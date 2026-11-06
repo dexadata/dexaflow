@@ -18,20 +18,20 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: LEOFLOW_REDIS_URL
+            name: DEXAFLOW_REDIS_URL
             valueFrom: {secretKeyRef: {name: leoflow-dexaflow-credentials, key: redisUrl}}
           any: true
       - notContains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_SENTINEL_MASTER}
+          content: {name: DEXAFLOW_REDIS_SENTINEL_MASTER}
           any: true
       - notContains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_READ_TIMEOUT}
+          content: {name: DEXAFLOW_REDIS_READ_TIMEOUT}
           any: true
       - notContains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_POOL_SIZE}
+          content: {name: DEXAFLOW_REDIS_POOL_SIZE}
           any: true
 
   - it: Sentinel without a URL renders the master, the sentinels and their password
@@ -43,18 +43,18 @@ tests:
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_SENTINEL_MASTER, value: mymaster}
+          content: {name: DEXAFLOW_REDIS_SENTINEL_MASTER, value: mymaster}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_SENTINEL_ADDRS, value: "s1:26379,s2:26379"}
+          content: {name: DEXAFLOW_REDIS_SENTINEL_ADDRS, value: "s1:26379,s2:26379"}
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: LEOFLOW_REDIS_SENTINEL_PASSWORD
+            name: DEXAFLOW_REDIS_SENTINEL_PASSWORD
             valueFrom: {secretKeyRef: {name: sentinel-creds, key: sentinelPassword}}
       - notContains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_URL}
+          content: {name: DEXAFLOW_REDIS_URL}
           any: true
 
   - it: a Cluster renders its seed nodes and the explicit timeouts
@@ -68,16 +68,16 @@ tests:
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_CLUSTER_ADDRS, value: "cfg.cache.example:6379"}
+          content: {name: DEXAFLOW_REDIS_CLUSTER_ADDRS, value: "cfg.cache.example:6379"}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_READ_TIMEOUT, value: 750ms}
+          content: {name: DEXAFLOW_REDIS_READ_TIMEOUT, value: 750ms}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_DIAL_TIMEOUT, value: 2s}
+          content: {name: DEXAFLOW_REDIS_DIAL_TIMEOUT, value: 2s}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: LEOFLOW_REDIS_POOL_SIZE, value: "20"}
+          content: {name: DEXAFLOW_REDIS_POOL_SIZE, value: "20"}
 
   - it: no Redis at all fails the render
     template: deployment.yaml
