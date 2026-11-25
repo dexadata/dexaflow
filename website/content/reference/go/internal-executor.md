@@ -25,8 +25,6 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [func ValidateResilienceLadder\(l ResilienceLadder\) error](<#ValidateResilienceLadder>)
 - [type AgentLostCandidate](<#AgentLostCandidate>)
 - [type Attempt](<#Attempt>)
-- [type AttemptLiveness](<#AttemptLiveness>)
-- [type AttemptState](<#AttemptState>)
 - [type AttemptStopper](<#AttemptStopper>)
 - [type BusyWarmWorkerSource](<#BusyWarmWorkerSource>)
 - [type DecisionRecorder](<#DecisionRecorder>)
@@ -52,7 +50,6 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func \(e \*KubernetesExecutor\) SetPodMetrics\(r PodCreationRecorder\)](<#KubernetesExecutor.SetPodMetrics>)
   - [func \(e \*KubernetesExecutor\) SetStagingStore\(s StagingStore\)](<#KubernetesExecutor.SetStagingStore>)
   - [func \(e \*KubernetesExecutor\) SetTeardownRecorder\(r DecisionRecorder\)](<#KubernetesExecutor.SetTeardownRecorder>)
-  - [func \(e \*KubernetesExecutor\) StopTaskPod\(ctx context.Context, pod \*corev1.Pod\) error](<#KubernetesExecutor.StopTaskPod>)
   - [func \(e \*KubernetesExecutor\) TaskPodPending\(ctx context.Context, a Attempt\) \(bool, error\)](<#KubernetesExecutor.TaskPodPending>)
   - [func \(e \*KubernetesExecutor\) TaskPodPresence\(ctx context.Context, a Attempt\) \(PodPresence, error\)](<#KubernetesExecutor.TaskPodPresence>)
 - [type KubernetesWarmPods](<#KubernetesWarmPods>)
@@ -68,6 +65,8 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func ResilienceLadderWarnings\(l ResilienceLadder\) \[\]LadderWarning](<#ResilienceLadderWarnings>)
 - [type OrphanStopper](<#OrphanStopper>)
 - [type OutcomeReporter](<#OutcomeReporter>)
+- [type PendingOutcomeReporter](<#PendingOutcomeReporter>)
+- [type PendingSettle](<#PendingSettle>)
 - [type PodCreationRecorder](<#PodCreationRecorder>)
 - [type PodIdentity](<#PodIdentity>)
   - [func ParseAgentIdentity\(raw string\) \(PodIdentity, error\)](<#ParseAgentIdentity>)
@@ -87,7 +86,6 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type PodPresenceCache](<#PodPresenceCache>)
 - [type PodSecurity](<#PodSecurity>)
 - [type PodSnapshotter](<#PodSnapshotter>)
-- [type PodStopper](<#PodStopper>)
 - [type ProcessLiveness](<#ProcessLiveness>)
 - [type ProvisionalInfraFailure](<#ProvisionalInfraFailure>)
 - [type ReapCandidate](<#ReapCandidate>)
@@ -96,7 +94,6 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type ReapStore](<#ReapStore>)
 - [type Reaper](<#Reaper>)
   - [func NewReaper\(store ReaperStore, pods PodManager, cache PodPresenceCache, warmPods WarmPodLister, rec DecisionRecorder, logger \*slog.Logger, cfg ReaperConfig, gates ReaperGates\) \*Reaper](<#NewReaper>)
-  - [func \(r \*Reaper\) GateOpen\(ctx context.Context\) bool](<#Reaper.GateOpen>)
   - [func \(r \*Reaper\) ReapOnce\(ctx context.Context\) error](<#Reaper.ReapOnce>)
   - [func \(r \*Reaper\) SetAttemptLifetimeCeiling\(d time.Duration\)](<#Reaper.SetAttemptLifetimeCeiling>)
   - [func \(r \*Reaper\) SetAttemptTokenTTL\(ttl time.Duration\)](<#Reaper.SetAttemptTokenTTL>)
@@ -113,9 +110,10 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func NewReconciler\(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter\) \*Reconciler](<#NewReconciler>)
   - [func \(r \*Reconciler\) LastSweepCompletedAt\(\) time.Time](<#Reconciler.LastSweepCompletedAt>)
   - [func \(r \*Reconciler\) Reconcile\(ctx context.Context\) error](<#Reconciler.Reconcile>)
-  - [func \(r \*Reconciler\) SetAbandonedPodTeardown\(store AttemptLiveness, stopper PodStopper, gate func\(context.Context\) bool, grace time.Duration, rec DecisionRecorder\)](<#Reconciler.SetAbandonedPodTeardown>)
+  - [func \(r \*Reconciler\) SetDecisionRecorder\(d DecisionRecorder\)](<#Reconciler.SetDecisionRecorder>)
   - [func \(r \*Reconciler\) SetInfraConfirmer\(c InfraConfirmer\)](<#Reconciler.SetInfraConfirmer>)
   - [func \(r \*Reconciler\) SetInfraOverrideObservers\(rec InfraOverrideRecorder, sink logSink\)](<#Reconciler.SetInfraOverrideObservers>)
+  - [func \(r \*Reconciler\) SetPendingTimeout\(d time.Duration\)](<#Reconciler.SetPendingTimeout>)
   - [func \(r \*Reconciler\) SetPodSnapshotter\(s PodSnapshotter\)](<#Reconciler.SetPodSnapshotter>)
   - [func \(r \*Reconciler\) SetSettledRunCollection\(c SettledRunChecker\)](<#Reconciler.SetSettledRunCollection>)
 - [type Request](<#Request>)
@@ -380,32 +378,6 @@ type Attempt struct {
 }
 ```
 
-<a name="AttemptLiveness"></a>
-## type [AttemptLiveness](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/abandoned_teardown.go#L43-L47>)
-
-AttemptLiveness reads the attempt each task instance is on. The scheduler store implements it.
-
-```go
-type AttemptLiveness interface {
-    // TaskAttempts returns the state of each listed task instance that still
-    // exists, keyed by its id. A missing id has no row any more.
-    TaskAttempts(ctx context.Context, taskInstanceIDs []string) (map[string]AttemptState, error)
-}
-```
-
-<a name="AttemptState"></a>
-## type [AttemptState](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/abandoned_teardown.go#L35-L39>)
-
-AttemptState is what the database holds for one task instance: the attempt it is on and whether that attempt may still run \(state queued or running\).
-
-```go
-type AttemptState struct {
-    TryNumber    int
-    AttemptEpoch int
-    Live         bool
-}
-```
-
 <a name="AttemptStopper"></a>
 ## type [AttemptStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/process_liveness.go#L51-L57>)
 
@@ -546,7 +518,7 @@ func (d Disposition) String() string
 String renders the disposition for logs and error notes.
 
 <a name="Executor"></a>
-## type [Executor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/executor.go#L178-L180>)
+## type [Executor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/executor.go#L173-L175>)
 
 Executor runs or dispatches a task. For asynchronous executors \(Kubernetes/Docker/subprocess\) the return reflects dispatch only, and the agent reports the final state over gRPC. The Disposition tells the scheduler WHY a dispatch failed \(transient cluster Backpressure, an Unavailable API, a permanent Rejected, among others\), so the orchestration layer never has to inspect runtime\-specific error types itself \(ADR 0051 Phase 4\). A successful dispatch returns \(Dispatched, nil\); a failure returns the classified disposition alongside the non\-nil cause \(its text feeds the scheduler's note/log\).
 
@@ -758,15 +730,6 @@ func (e *KubernetesExecutor) SetTeardownRecorder(r DecisionRecorder)
 
 SetTeardownRecorder wires the recorder that meters reap\_teardown\_delete\_fallback: a started pod a reap could not stop in place \(the patch was refused\) and deleted instead.
 
-<a name="KubernetesExecutor.StopTaskPod"></a>
-### func \(\*KubernetesExecutor\) [StopTaskPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/abandoned_teardown.go#L202>)
-
-```go
-func (e *KubernetesExecutor) StopTaskPod(ctx context.Context, pod *corev1.Pod) error
-```
-
-StopTaskPod stops one live task pod listed by the caller, the teardown a reaper applies \(stopOrDelete\): a started pod is stopped in place and keeps its outcome record, a pod that never started is deleted, and a pod already terminal is left alone. The write pins the pod's UID.
-
 <a name="KubernetesExecutor.TaskPodPending"></a>
 ### func \(\*KubernetesExecutor\) [TaskPodPending](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_terminate.go#L305>)
 
@@ -921,7 +884,7 @@ type OrphanStopper interface {
 ```
 
 <a name="OutcomeReporter"></a>
-## type [OutcomeReporter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L541-L550>)
+## type [OutcomeReporter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L544-L553>)
 
 OutcomeReporter records a terminal task\-instance outcome the reconciler recovered from a pod \(its durable outcome record, or its phase\). Every method is guarded by the attempt \(try\_number and attempt\_epoch, from the pod's labels\) so a stale reconciler acting on a previous attempt's pod never clobbers a live retry or re\-place \(\#1130\), and is idempotent: a settle on an already\-terminal or superseded instance is a no\-op, not an error.
 
@@ -936,6 +899,43 @@ type OutcomeReporter interface {
     // spending a task retry (ADR 0051, #1595).
     FailTaskInfra(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
 }
+```
+
+<a name="PendingOutcomeReporter"></a>
+## type [PendingOutcomeReporter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pending_bound.go#L88-L90>)
+
+PendingOutcomeReporter fails an attempt only while it has not started \(scheduled or queued\), as infra when infra is set, and reports what it found. The reconciler uses it for the Pending bounds when its reporter implements it; storage.ExecutionStore does.
+
+```go
+type PendingOutcomeReporter interface {
+    FailPendingTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string, infra bool) (PendingSettle, error)
+}
+```
+
+<a name="PendingSettle"></a>
+## type [PendingSettle](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pending_bound.go#L69>)
+
+PendingSettle is what a Pending bound's settle found.
+
+```go
+type PendingSettle int
+```
+
+<a name="PendingSettled"></a>
+
+```go
+const (
+    // PendingSettled means the attempt had not started and is now failed.
+    PendingSettled PendingSettle = iota
+    // PendingStarted means the same attempt is running, or may be starting
+    // (a start committed while the settle ran), so its pod may be its live
+    // execution (placed, or its pull succeeded, since the snapshot) and must
+    // be left alone.
+    PendingStarted
+    // PendingGone means the attempt was superseded or settled already; its pod is
+    // a leftover the bound may still collect.
+    PendingGone
+)
 ```
 
 <a name="PodCreationRecorder"></a>
@@ -1269,7 +1269,7 @@ type PodSecurity struct {
 ```
 
 <a name="PodSnapshotter"></a>
-## type [PodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L558-L563>)
+## type [PodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L561-L566>)
 
 PodSnapshotter supplies the reconciler's task\-pod set from a local cache instead of a live LIST every tick \(PR\-10\). It is safe here without a live confirm: the signal the reconciler acts on is presence of a terminal pod, which is monotonic \(a pod that reached Failed/Succeeded stays terminal\), and every settle is attempt\- and state\-guarded \(ADR 0052\), so at worst cache lag delays a settle by a tick. A nil snapshotter \(Lite/subprocess, or a cold start\) keeps the live LIST.
 
@@ -1279,17 +1279,6 @@ type PodSnapshotter interface {
     // (e.g. the cache has not synced) so the reconciler retries next tick rather
     // than treating an unsynced cache as an empty cluster.
     SnapshotTaskPods() ([]*corev1.Pod, error)
-}
-```
-
-<a name="PodStopper"></a>
-## type [PodStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/abandoned_teardown.go#L51-L53>)
-
-PodStopper stops one live task pod the way a reaper's teardown does. The Kubernetes executor implements it.
-
-```go
-type PodStopper interface {
-    StopTaskPod(ctx context.Context, pod *corev1.Pod) error
 }
 ```
 
@@ -1406,17 +1395,8 @@ NewReaper constructs the reapers and wires their pod\-teardown / liveness capabi
 
 warmPods is the live warm\-pod seam \(ADR 0058 N1d\-a2\), threaded to the two warm consumers exactly the way pods/cache are threaded: the warm\-worker\-lost reaper \(which recovers a dead worker's attempts\) and the dispatch\-lost reaper's H3 defer. Nil \(warm pools off / not wired\) makes the warm reaper a no\-op and the dispatch\-lost warm defer inert — with the flag off no TI ever carries a warm\_worker\_id either, so both warm paths are doubly inert, byte\-for\-byte today.
 
-<a name="Reaper.GateOpen"></a>
-### func \(\*Reaper\) [GateOpen](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L232>)
-
-```go
-func (r *Reaper) GateOpen(ctx context.Context) bool
-```
-
-GateOpen is the reapers' destructive gate \(mayReap\) for another pass that stops pods on the leader's behalf, the reconciler's abandoned pod teardown \(\#2430\): open only while ctx is live, this instance leads and is not stepping down.
-
 <a name="Reaper.ReapOnce"></a>
-### func \(\*Reaper\) [ReapOnce](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L433>)
+### func \(\*Reaper\) [ReapOnce](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L427>)
 
 ```go
 func (r *Reaper) ReapOnce(ctx context.Context) error
@@ -1429,7 +1409,7 @@ The whole tick is skipped — and the skip metered as reap\_gate\_skip — when 
 Each reaper's infra\-level list error is logged and metered but never returned: the reapers are independent backstops, so one's failure must not block the others, and a list error must not stall the caller's cycle. Per\-candidate failures are already isolated inside each reaper's run. ReapOnce therefore always returns nil today; the error return is kept for the seam so a future hard\-failure mode need not change the caller.
 
 <a name="Reaper.SetAttemptLifetimeCeiling"></a>
-### func \(\*Reaper\) [SetAttemptLifetimeCeiling](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L267>)
+### func \(\*Reaper\) [SetAttemptLifetimeCeiling](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L261>)
 
 ```go
 func (r *Reaper) SetAttemptLifetimeCeiling(d time.Duration)
@@ -1438,7 +1418,7 @@ func (r *Reaper) SetAttemptLifetimeCeiling(d time.Duration)
 SetAttemptLifetimeCeiling wires auth.max\_attempt\_credential\_lifetime into the agent\-lost reaper: a silent attempt that has been running longer than it is failed for the credential ceiling, as a task failure under its retry policy, instead of as agent\_lost, which would re\-place it with a fresh credential and run it again from the start \(\#1461\). Zero or negative \(the default when unset\) keeps every silent attempt agent\_lost, as before.
 
 <a name="Reaper.SetAttemptTokenTTL"></a>
-### func \(\*Reaper\) [SetAttemptTokenTTL](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L254>)
+### func \(\*Reaper\) [SetAttemptTokenTTL](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L248>)
 
 ```go
 func (r *Reaper) SetAttemptTokenTTL(ttl time.Duration)
@@ -1447,7 +1427,7 @@ func (r *Reaper) SetAttemptTokenTTL(ttl time.Duration)
 SetAttemptTokenTTL wires the TTL of the attempt credential minted at dispatch into the dispatch\-lost reaper \(\#1126\). A queued attempt whose pod is still Pending when that credential is StartCredentialMargin from running out is failed as start\_expired, an infra mark re\-placed off the retry budget with a fresh credential, instead of being left to start with a dead one. Only the Kubernetes path sets it; zero or a TTL no longer than the margin keeps the reaper deferring on every live pod, as before.
 
 <a name="Reaper.SetInformerSynced"></a>
-### func \(\*Reaper\) [SetInformerSynced](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L287>)
+### func \(\*Reaper\) [SetInformerSynced](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L281>)
 
 ```go
 func (r *Reaper) SetInformerSynced(fn func() bool)
@@ -1456,7 +1436,7 @@ func (r *Reaper) SetInformerSynced(fn func() bool)
 SetInformerSynced wires the pod informer's sync predicate into the settling gate. Until the cache has synced, the reapers' presence reads fall back to live LISTs \(safe, but the fleet view a fresh leader is about to judge from is still being assembled\), so the gate waits. Nil \(no informer: Lite, or a non\-Kubernetes executor\) leaves this condition satisfied.
 
 <a name="Reaper.SetLastSweepCompleted"></a>
-### func \(\*Reaper\) [SetLastSweepCompleted](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L297>)
+### func \(\*Reaper\) [SetLastSweepCompleted](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L291>)
 
 ```go
 func (r *Reaper) SetLastSweepCompleted(fn func() time.Time)
@@ -1465,7 +1445,7 @@ func (r *Reaper) SetLastSweepCompleted(fn func() time.Time)
 SetLastSweepCompleted wires the reconciler's last\-completed\-sweep record into the settling gate: the gate holds until a sweep has COMPLETED at or after leadership was acquired, because that sweep is what recovers the durable outcome of a task pod that finished during the outage; before it, "no live pod" and "no recent heartbeat" are indistinguishable from a lost task. Nil \(no reconciler: Lite\) leaves this condition satisfied.
 
 <a name="Reaper.SetLeaderSince"></a>
-### func \(\*Reaper\) [SetLeaderSince](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L278>)
+### func \(\*Reaper\) [SetLeaderSince](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L272>)
 
 ```go
 func (r *Reaper) SetLeaderSince(fn func() time.Time)
@@ -1474,7 +1454,7 @@ func (r *Reaper) SetLeaderSince(fn func() time.Time)
 SetLeaderSince wires the accessor the settling gate measures its grace from: when this instance last acquired scheduler leadership \(zero while not leading\). Measured from leadership acquisition, not process start, so a re\-election also resets the gate. Nil \(no leadership, as in tests\) disables the gate entirely, since the other two inputs are only meaningful under a leader. Lite wires it too: its detached agents survive a restart with a stale heartbeat, exactly the signal the grace exists for \(\#916\).
 
 <a name="Reaper.SetLogSink"></a>
-### func \(\*Reaper\) [SetLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L240>)
+### func \(\*Reaper\) [SetLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L234>)
 
 ```go
 func (r *Reaper) SetLogSink(s logSink)
@@ -1555,7 +1535,7 @@ type ReaperStore interface {
 ```
 
 <a name="Reconciler"></a>
-## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L586-L617>)
+## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L589-L625>)
 
 Reconciler detects task pods whose task instance was never settled by the agent \(a pod killed before or during its report\) and records the true outcome — from the pod's durable outcome record where present, else its phase — so retries and run finalization proceed instead of stranding the task. It also garbage\-collects finished pods once they age out.
 
@@ -1568,7 +1548,7 @@ type Reconciler struct {
 ```
 
 <a name="NewReconciler"></a>
-### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L620>)
+### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L628>)
 
 ```go
 func NewReconciler(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter) *Reconciler
@@ -1577,7 +1557,7 @@ func NewReconciler(clientset kubernetes.Interface, namespace string, reporter Ou
 NewReconciler builds a Reconciler over the given cluster and outcome reporter.
 
 <a name="Reconciler.LastSweepCompletedAt"></a>
-### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L642>)
+### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L650>)
 
 ```go
 func (r *Reconciler) LastSweepCompletedAt() time.Time
@@ -1588,7 +1568,7 @@ LastSweepCompletedAt reports when the last COMPLETED sweep started: the task\-po
 A sweep that could not list pods records nothing. A sweep whose individual settle failed on a DB error still counts: that pod is retried next sweep, and the gate's grace leaves room for the retry before any reaper may act.
 
 <a name="Reconciler.Reconcile"></a>
-### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L653>)
+### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L661>)
 
 ```go
 func (r *Reconciler) Reconcile(ctx context.Context) error
@@ -1596,14 +1576,14 @@ func (r *Reconciler) Reconcile(ctx context.Context) error
 
 Reconcile lists managed task pods, records each terminal one's outcome against its task instance, and garbage\-collects finished pods older than the grace period. A completed sweep is stamped for LastSweepCompletedAt.
 
-<a name="Reconciler.SetAbandonedPodTeardown"></a>
-### func \(\*Reconciler\) [SetAbandonedPodTeardown](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/abandoned_teardown.go#L74>)
+<a name="Reconciler.SetDecisionRecorder"></a>
+### func \(\*Reconciler\) [SetDecisionRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pending_bound.go#L66>)
 
 ```go
-func (r *Reconciler) SetAbandonedPodTeardown(store AttemptLiveness, stopper PodStopper, gate func(context.Context) bool, grace time.Duration, rec DecisionRecorder)
+func (r *Reconciler) SetDecisionRecorder(d DecisionRecorder)
 ```
 
-SetAbandonedPodTeardown turns on the abandoned pod teardown \(\#2430\): every sweep stops the live task pods whose attempt the database no longer runs, once they stayed so for grace. gate is the reapers' destructive gate. Left unset, no pod is stopped here.
+SetDecisionRecorder counts the Pending bounds' settles as scheduler decisions: pending\_bound\_unschedulable and pending\_bound\_image\_pull, their \_started forms for an attempt that is running since the snapshot \(its pod is left alone\) and \_gone forms for one superseded or settled already \(its pod is collected\). Nil records nothing.
 
 <a name="Reconciler.SetInfraConfirmer"></a>
 ### func \(\*Reconciler\) [SetInfraConfirmer](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/infra_confirm.go#L40>)
@@ -1623,8 +1603,17 @@ func (r *Reconciler) SetInfraOverrideObservers(rec InfraOverrideRecorder, sink l
 
 SetInfraOverrideObservers wires what makes an override visible: a counter by mark and the sink the system line is appended to. Either may be nil.
 
+<a name="Reconciler.SetPendingTimeout"></a>
+### func \(\*Reconciler\) [SetPendingTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pending_bound.go#L59>)
+
+```go
+func (r *Reconciler) SetPendingTimeout(d time.Duration)
+```
+
+SetPendingTimeout sets executor.pending\_timeout\_seconds: a task pod unschedulable for longer than d is deleted and its task failed. Zero or negative \(the default\) leaves such pods waiting, as before.
+
 <a name="Reconciler.SetPodSnapshotter"></a>
-### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L627>)
+### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L635>)
 
 ```go
 func (r *Reconciler) SetPodSnapshotter(s PodSnapshotter)
@@ -1642,7 +1631,7 @@ func (r *Reconciler) SetSettledRunCollection(c SettledRunChecker)
 SetSettledRunCollection turns on collecting a settled run's finished pods in one DeleteCollection. Nil \(the default\) keeps the age\-based GC only.
 
 <a name="Request"></a>
-## type [Request](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/executor.go#L35-L168>)
+## type [Request](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/executor.go#L35-L163>)
 
 Request bundles everything an executor needs to run a single task instance.
 
@@ -1767,11 +1756,6 @@ type Request struct {
     // the key in the cluster's secret store rather than in Dexaflow (ADR 0035).
     TaskSecretName      string
     TaskSecretMountPath string
-    // TaskSecretAliasPath, when set and different from TaskSecretMountPath,
-    // mounts the same Secret there too. The server sets it to the path the
-    // leoflow default used while the mount path is the dexaflow default, so a DAG
-    // that reads the old path keeps working (#2155).
-    TaskSecretAliasPath string
 
     // SecretsBackend / SecretsBackendKwargs, when set, are the operator's external
     // secrets backend (ADR 0060): the provider class the in-pod resolver drives and
