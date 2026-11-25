@@ -71,6 +71,9 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type PendingOutcomeReporter](<#PendingOutcomeReporter>)
 - [type PendingSettle](<#PendingSettle>)
 - [type PodCreationRecorder](<#PodCreationRecorder>)
+- [type PodEventSettler](<#PodEventSettler>)
+  - [func NewPodEventSettler\(rec \*Reconciler, pods \*PodInformer, leading func\(\) bool, mu sync.Locker\) \*PodEventSettler](<#NewPodEventSettler>)
+  - [func \(s \*PodEventSettler\) Run\(ctx context.Context\)](<#PodEventSettler.Run>)
 - [type PodIdentity](<#PodIdentity>)
   - [func ParseAgentIdentity\(raw string\) \(PodIdentity, error\)](<#ParseAgentIdentity>)
 - [type PodInformer](<#PodInformer>)
@@ -122,6 +125,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func \(r \*Reconciler\) SetPendingTimeout\(d time.Duration\)](<#Reconciler.SetPendingTimeout>)
   - [func \(r \*Reconciler\) SetPodSnapshotter\(s PodSnapshotter\)](<#Reconciler.SetPodSnapshotter>)
   - [func \(r \*Reconciler\) SetSettledRunCollection\(c SettledRunChecker\)](<#Reconciler.SetSettledRunCollection>)
+  - [func \(r \*Reconciler\) SettleFromEvent\(ctx context.Context, pod \*corev1.Pod, present bool\) \(bool, error\)](<#Reconciler.SettleFromEvent>)
 - [type Request](<#Request>)
 - [type ResilienceLadder](<#ResilienceLadder>)
 - [type RunRef](<#RunRef>)
@@ -992,6 +996,37 @@ type PodCreationRecorder interface {
 }
 ```
 
+<a name="PodEventSettler"></a>
+## type [PodEventSettler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_events.go#L40-L49>)
+
+PodEventSettler settles a task pod's attempt as soon as the pod informer sees it turn terminal \(\#2330\), instead of on the reconciler's next 30 s sweep: an OOMKilled container, an eviction or a pod the cluster stopped is recorded within the watch's latency. It is an accelerator, not a second source of truth: it runs the sweep's own per\-pod settle \(SettleFromEvent\), every settle stays attempt\- and state\-guarded \(ADR 0052\), and the sweep keeps running as the resync that repairs a missed or failed event.
+
+Every settle runs under the lock the maintenance cycle holds for its sweep and reap, so the order between the reconciler and the reapers is unchanged, and only while the replica leads; a follower drops the event, and the leader's first sweep covers it. It reads pods from the informer's cache only, so it adds no apiserver read: the watch is already open.
+
+```go
+type PodEventSettler struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewPodEventSettler"></a>
+### func [NewPodEventSettler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_events.go#L55>)
+
+```go
+func NewPodEventSettler(rec *Reconciler, pods *PodInformer, leading func() bool, mu sync.Locker) *PodEventSettler
+```
+
+NewPodEventSettler registers update and delete handlers on the informer's pods that queue a pod's key when it turns terminal. mu is the maintenance cycle's lock; leading gates every settle on leadership. Run starts the worker.
+
+<a name="PodEventSettler.Run"></a>
+### func \(\*PodEventSettler\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_events.go#L128>)
+
+```go
+func (s *PodEventSettler) Run(ctx context.Context)
+```
+
+Run settles queued pods until ctx ends.
+
 <a name="PodIdentity"></a>
 ## type [PodIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L429-L440>)
 
@@ -1699,6 +1734,15 @@ func (r *Reconciler) SetSettledRunCollection(c SettledRunChecker)
 ```
 
 SetSettledRunCollection turns on collecting a settled run's finished pods in one DeleteCollection. Nil \(the default\) keeps the age\-based GC only.
+
+<a name="Reconciler.SettleFromEvent"></a>
+### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L769>)
+
+```go
+func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, present bool) (bool, error)
+```
+
+SettleFromEvent is the sweep's settle for one pod, run when the pod informer sees the pod fail \(\#2330\): the same verdict, the same attempt\-guarded write, and the same immediate collection of a pod a Pending bound settled. Age\-based collection, the infra confirmation pass and the settled\-run collection stay with the sweep. present is false for the last state of a pod already deleted, which is settled but not collected. It reports whether it recorded an outcome; an error means the outcome was not recorded, and the caller may retry.
 
 <a name="Request"></a>
 ## type [Request](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/executor.go#L35-L168>)
