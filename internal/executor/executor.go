@@ -47,6 +47,10 @@ type Request struct {
 	// request (ADR 0106), 0 when unknown. It is stamped on the pod as
 	// LeaderTermAnnotation.
 	LeaderTerm int64
+	// Branch marks a branch or short-circuit task (ADR 0064): its pod is
+	// labeled so the reconciler settles a recovered success only with the
+	// decision the record carries.
+	Branch bool
 
 	Image           string
 	ImagePullPolicy string
