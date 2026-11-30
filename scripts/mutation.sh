@@ -11,6 +11,10 @@
 #                                              the tier 1 packages the change
 #                                              touches; lists the survivors
 #   scripts/mutation.sh packages <tier>        the package dirs of a tier
+#   scripts/mutation.sh matrix [<dir>...]      the jobs of a full run: each
+#                                              package (default: tiers 1 and
+#                                              2), the ones in SHARDS split
+#                                              into <dir>@<k>/<n>
 #   scripts/mutation.sh canary                 checks that gremlins tells a
 #                                              test that asserts from one that
 #                                              does not (run and diff do this
@@ -35,6 +39,14 @@ TARGETS="${MUTATION_TARGETS:-$ROOT/.github/mutation/targets.txt}"
 ACCEPTED="${MUTATION_ACCEPTED:-$ROOT/.github/mutation/accepted.txt}"
 OUT="${MUTATION_OUT:-$ROOT/.mutation}"
 GREMLINS="${GREMLINS:-gremlins}"
+
+# The packages too big for one job, as "<dir>:<shards>". internal/api and
+# internal/cli ran past the 240 minute job limit in every weekly run since
+# 2026-11-08, so their result was never known. A shard mutates only its share
+# of the package's files (balanced by line count) and runs as a job of its
+# own; `run <dir>@<k>/<n>` runs one. A floor in targets.txt is then checked
+# per shard.
+SHARDS="${MUTATION_SHARDS:-internal/api:4 internal/cli:8}"
 
 # The packages scripts/coverage-gate.sh excludes from the floor are out of
 # scope here too: generated code, main packages, version, and the harnesses.
@@ -89,6 +101,57 @@ exclude_args() {
 		done
 }
 
+# shards_of <dir>: the number of shards SHARDS gives a package, 1 when none.
+shards_of() {
+	local e
+	for e in $SHARDS; do
+		[ "${e%%:*}" = "$1" ] && { printf '%s\n' "${e##*:}"; return 0; }
+	done
+	echo 1
+}
+
+# matrix <dir>...: one line per job of a full run.
+matrix() {
+	local dir n k
+	for dir in "$@"; do
+		n=$(shards_of "$dir")
+		if [ "$n" -le 1 ]; then
+			printf '%s\n' "$dir"
+			continue
+		fi
+		for ((k = 1; k <= n; k++)); do printf '%s@%d/%d\n' "$dir" "$k" "$n"; done
+	done
+}
+
+# shard_files <dir> <k> <n>: the files of shard k of n, relative to the
+# package dir. Every mutable file (gremlins walks the subdirs too) goes, the
+# largest first, to the shard with the fewest lines so far, so the shards take
+# about the same time and the same file always lands in the same shard.
+shard_files() {
+	local dir="$1" k="$2" n="$3"
+	(cd "$ROOT/$dir" && git ls-files '*.go') | grep -v '_test\.go$' | grep -vE '\.(pb|gen)\.go$' |
+		while read -r f; do printf '%s %s\n' "$(wc -l <"$ROOT/$dir/$f" | tr -d ' ')" "$f"; done |
+		sort -k1,1nr -k2,2 |
+		awk -v k="$k" -v n="$n" '{
+			best = 1
+			for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+			load[best] += $1
+			if (best == k) print $2
+		}' | sort
+}
+
+# shard_exclude_args <dir> <k> <n>: --exclude-files for every file of the
+# package outside shard k.
+shard_exclude_args() {
+	local dir="$1" keep
+	keep=$(shard_files "$@")
+	(cd "$ROOT/$dir" && git ls-files '*.go') | grep -v '_test\.go$' | grep -vE '\.(pb|gen)\.go$' |
+		while read -r f; do
+			printf '%s\n' "$keep" | grep -qxF "$f" && continue
+			printf -- '--exclude-files\n^%s$\n' "$(printf '%s' "$f" | sed 's/\./\\./g')"
+		done
+}
+
 # survivors <dir> <json>: one "<dir>/<file>:<line>:<column> <MUTATOR>" line per
 # lived mutant of a gremlins report.
 survivors() {
@@ -121,6 +184,21 @@ below_floor() {
 	[ "$2" != "-" ] && awk -v e="$1" -v f="$2" 'BEGIN { exit !(e < f) }'
 }
 
+# in_shard <dir>: passes the accepted keys whose file the current shard
+# mutates (all of them outside a shard run), so a survivor of another shard is
+# not reported as stale.
+in_shard() {
+	if [ -z "${SHARD:-}" ]; then
+		cat
+		return 0
+	fi
+	local files
+	# shellcheck disable=SC2086 # SHARD is "<k> <n>"
+	files=$(shard_files "$1" $SHARD | sed "s|^|$1/|")
+	awk -v list="$files" 'BEGIN { n = split(list, a, "\n"); for (i = 1; i <= n; i++) keep[a[i]] = 1 }
+		{ f = $1; sub(/:[0-9]+:[0-9]+$/, "", f); if (f in keep) print }'
+}
+
 # report_package <dir> <json>: one Markdown section; returns 1 below the floor.
 report_package() {
 	local dir="$1" json="$2" floor k l a eff mcov verdict rc=0 unaccepted stale
@@ -136,7 +214,11 @@ report_package() {
 		awk -v e="$eff" -v f="$floor" 'BEGIN { exit !(e >= f + 1) }' &&
 			verdict="$verdict, raise it to $(awk -v e="$eff" 'BEGIN { printf "%d", e }')"
 	fi
-	printf '### `%s`\n\n' "$dir"
+	if [ -n "${SHARD:-}" ]; then
+		printf '### `%s`, shard %s of %s\n\n' "$dir" "${SHARD% *}" "${SHARD#* }"
+	else
+		printf '### `%s`\n\n' "$dir"
+	fi
 	printf 'Efficacy **%s%%** (%s), mutant coverage %s%%: %s killed, %s lived, %s of them accepted.\n\n' \
 		"$eff" "$verdict" "$mcov" "$k" "$l" "$a"
 	unaccepted=$(comm -23 <(survivors "$dir" "$json") <(accepted_keys))
@@ -144,7 +226,7 @@ report_package() {
 		printf '<details><summary>Survivors not accepted (%s)</summary>\n\n```\n%s\n```\n\n</details>\n\n' \
 			"$(printf '%s\n' "$unaccepted" | wc -l | tr -d ' ')" "$unaccepted"
 	fi
-	stale=$(comm -13 <(survivors "$dir" "$json") <(accepted_keys | awk -v d="$dir/" 'index($1, d) == 1'))
+	stale=$(comm -13 <(survivors "$dir" "$json") <(accepted_keys | awk -v d="$dir/" 'index($1, d) == 1' | in_shard "$dir"))
 	if [ -n "$stale" ]; then
 		printf 'Accepted in `.github/mutation/accepted.txt` but no longer a survivor here (the line moved, or a test kills it now); delete or update:\n\n```\n%s\n```\n\n' "$stale"
 	fi
@@ -160,6 +242,12 @@ run_gremlins() {
 	shift 2
 	local excl=()
 	mapfile -t excl < <(exclude_args "$dir")
+	if [ -n "${SHARD:-}" ]; then
+		local sx=()
+		# shellcheck disable=SC2086 # SHARD is "<k> <n>"
+		mapfile -t sx < <(shard_exclude_args "$dir" $SHARD)
+		excl+=("${sx[@]}")
+	fi
 	(cd "$ROOT/$dir" &&
 		GOFLAGS="${GOFLAGS:+$GOFLAGS }-count=1" \
 			GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.relative GIT_CONFIG_VALUE_0=true \
@@ -209,8 +297,18 @@ cmd_run() {
 	{ printf '## Mutation testing\n\n'; } | summary_out
 	for dir in "$@"; do
 		dir="${dir#./}"
+		SHARD=""
+		if [[ "$dir" =~ ^(.+)@([0-9]+)/([0-9]+)$ ]]; then
+			dir="${BASH_REMATCH[1]}"
+			SHARD="${BASH_REMATCH[2]} ${BASH_REMATCH[3]}"
+		fi
 		dir="${dir%/}"
-		json="$OUT/$(printf '%s' "$dir" | tr '/' '_').json"
+		# shellcheck disable=SC2086 # SHARD is "<k> <n>"
+		if [ -n "$SHARD" ] && [ -z "$(shard_files "$dir" $SHARD)" ]; then
+			printf '### `%s`, shard %s of %s\n\nNo file of the package falls in this shard.\n\n' "$dir" "${SHARD% *}" "${SHARD#* }" | summary_out
+			continue
+		fi
+		json="$OUT/$(printf '%s' "$dir" | tr '/' '_')${SHARD:+_$(printf '%s' "$SHARD" | sed 's/ /of/')}.json"
 		if ! run_gremlins "$dir" "$json"; then
 			printf '### `%s`\n\ngremlins failed; see the log above.\n\n' "$dir" | summary_out
 			rc=1
@@ -374,6 +472,16 @@ EOF
 	case "$out" in *"^dag_versions\.go$"*) echo "  FAIL a file the floor counts is excluded"; fail=1 ;; *) echo "  ok   a file the floor counts is not excluded" ;; esac
 	out=$(exclude_args internal/scheduler | tr '\n' ' ')
 	_is "only the excluded files of a package" "$out" '--exclude-files ^leader\.go$ '
+	_is "a package without shards is one job" "$(SHARDS="internal/x:3" matrix internal/a | tr '\n' ' ')" "internal/a "
+	_is "a sharded package is one job per shard" "$(SHARDS="internal/x:3" matrix internal/x | tr '\n' ' ')" \
+		"internal/x@1/3 internal/x@2/3 internal/x@3/3 "
+	all=$(cd "$ROOT/internal/api" && git ls-files '*.go' | grep -v '_test\.go$' | grep -vE '\.(pb|gen)\.go$' | sort)
+	parts=$(for k in 1 2 3; do shard_files internal/api "$k" 3; done | sort)
+	_is "the shards of a package hold each of its files once" "$parts" "$all"
+	out=$(shard_exclude_args internal/api 1 3 | grep -c -- '--exclude-files')
+	_is "a shard excludes the files of the other shards" "$out" "$(($(printf '%s\n' "$all" | wc -l) - $(shard_files internal/api 1 3 | wc -l)))"
+	printf '%s\n' 'internal/api/x.go:1:1 ARITHMETIC_BASE' "internal/api/$(shard_files internal/api 2 3 | head -1):1:1 ARITHMETIC_BASE" >"$tmp/keys"
+	_is "a shard reports only its own accepted entries" "$(SHARD="2 3" in_shard internal/api <"$tmp/keys" | wc -l | tr -d ' ')" "1"
 	printf '%s\n' 'mode: atomic' \
 		'github.com/x/y/internal/storage/repository.go:1.1,2.2 3 1' \
 		'github.com/x/y/internal/storage/repository.go:3.1,4.2 1 0' \
@@ -404,6 +512,14 @@ diff)
 	cmd_diff "$2"
 	;;
 canary) canary ;;
+matrix)
+	shift
+	if [ $# -eq 0 ]; then
+		# shellcheck disable=SC2046 # one package dir per word
+		set -- $(tier1_packages) $(tier2_packages)
+	fi
+	matrix "$@"
+	;;
 integration-coverage)
 	[ $# -eq 2 ] || { echo "usage: $0 integration-coverage <coverprofile>" >&2; exit 2; }
 	cmd_integration_coverage "$2"
