@@ -1,0 +1,182 @@
+# The single source of the platforms each release line runs on and talks to
+# (#2580). website/content/reference/compatibility.md renders it with the
+# compatibility shortcode; other pages link to that page instead of repeating
+# a version. Change a row in the pull request that changes what it describes,
+# and read every row against the CI jobs it links before each minor release
+# (RELEASING.md).
+#
+# status is one of: Tested in CI, Supported, Best effort, Retired.
+# evidence is Markdown.
+lines:
+- line: 0.6.x
+  rows:
+  - platform: Kubernetes
+    version: the node image of the pinned kind release
+    status: Tested in CI
+    evidence: "[`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) (chart install on kind), [`e2e-daemonless-deploy.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/e2e-daemonless-deploy.yaml), [`chaos-weekly.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/chaos-weekly.yaml) (k3d)"
+  - platform: Kubernetes
+    version: 1.27 to 1.31
+    status: Tested in CI
+    evidence: "[`pro-netpol-rwx.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/pro-netpol-rwx.yaml) runs every minor weekly (kind with Calico and an NFS RWX volume); 1.27 is the oldest the chart renders for"
+  - platform: Kubernetes
+    version: "GKE Standard and EKS, versions the provider still supports"
+    status: Supported
+    evidence: "validated by hand per release candidate ([cluster validation runbook](https://github.com/dexadata/dexaflow/blob/main/test/release/rc-cluster-validation.md)); GKE 1.36 with Dataplane V2 measured in November 2026"
+  - platform: Kubernetes
+    version: version skew across minors
+    status: Best effort
+    evidence: "not tested ([#526](https://github.com/dexadata/dexaflow/issues/526))"
+  - platform: Helm
+    version: v4.2
+    status: Tested in CI
+    evidence: "[`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml)"
+  - platform: Helm
+    version: v3
+    status: Supported
+    evidence: "the chart is `apiVersion: v2`, which Helm 3 installs"
+  - platform: PostgreSQL
+    version: '18'
+    status: Tested in CI
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests, E2E Lite), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) and every other workflow with a database; the version the [production profile](/operate/production-profile/) names"
+  - platform: PostgreSQL
+    version: '16'
+    status: Tested in CI
+    evidence: "the integration tests in [`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) run on 16 too, once per change in the merge queue; supported upstream until November 2028"
+  - platform: PostgreSQL
+    version: '17'
+    status: Supported
+    evidence: between the two tested majors; no CI job runs it
+  - platform: PostgreSQL
+    version: '15'
+    status: Supported
+    evidence: still supported upstream until November 2027; no CI job runs it
+  - platform: PostgreSQL
+    version: 13 and 14
+    status: Best effort
+    evidence: "both have reached their upstream end of life (13 in November 2025, 14 in November 2026); move to 16 or later"
+  - platform: PostgreSQL
+    version: "managed by `dexaflow lite` on Ubuntu 22.04, 24.04 and 26.04"
+    status: Tested in CI
+    evidence: "[`lite-managed-pg-distros.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/lite-managed-pg-distros.yaml)"
+  - platform: Redis
+    version: "7, standalone, Sentinel and Cluster"
+    status: Tested in CI
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests against a Sentinel pair and a three-node Cluster), [`e2e-redis-faults.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/e2e-redis-faults.yaml) (restart, failover, flush)"
+  - platform: Redis
+    version: 6.0 and later
+    status: Supported
+    evidence: "ACLs are required, so Redis 5 and earlier do not work"
+  - platform: Python (DAG runtime)
+    version: '3.11'
+    status: Tested in CI
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (`python-runtime`, `python-parser`)"
+  - platform: Python (DAG runtime)
+    version: "3.12, 3.13"
+    status: Supported
+    evidence: "a `dexaflow-runtime` base is built, scanned and published for each on every release ([`release.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/release.yaml), [published images](/reference/published-images/))"
+  - platform: Python (DAG runtime)
+    version: '3.10'
+    status: Retired
+    evidence: "last published by 0.5.7; see [`python_version`](/reference/configuration/)"
+  - platform: Python (parser on the host)
+    version: 3.11 to 3.13
+    status: Supported
+    evidence: "`dexaflow setup` uses one of these, or provisions 3.11 ([installation](/get-started/installation/))"
+  - platform: Airflow REST API
+    version: "`/api/v2` of Airflow 3.2.x"
+    status: Supported
+    evidence: "the surface the CLI, `pkg/client` and the UI use; [API compatibility](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/api-compat.yaml) fails a pull request that breaks Dexaflow's own published spec"
+  - platform: Airflow UI
+    version: "3.3.2, embedded"
+    status: Tested in CI
+    evidence: "`ui-smoke` in [`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml); see [UI compatibility](/concepts/ui-compatibility/)"
+  - platform: "Binaries (`dexaflow`, server, agent, MCP)"
+    version: "Linux (glibc and musl) and macOS, amd64 and arm64"
+    status: Tested in CI on Linux amd64; built for all four
+    evidence: "[`release.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/release.yaml) (install smoke)"
+  - platform: Container images
+    version: "linux/amd64, linux/arm64"
+    status: Supported
+    evidence: "[published images](/reference/published-images/)"
+  - platform: Windows
+    version: WSL2
+    status: Supported
+    evidence: "a glibc Linux; see [installation](/get-started/installation/)"
+  - platform: Windows
+    version: native
+    status: Best effort
+    evidence: no Windows binary is published
+- line: 0.5.x
+  rows:
+  - platform: Kubernetes
+    version: the node image of the pinned kind release
+    status: Tested in CI
+    evidence: "[`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) (chart install on kind), [`e2e-daemonless-deploy.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/e2e-daemonless-deploy.yaml) (k3d)"
+  - platform: Kubernetes
+    version: "EKS and GKE Standard, current versions"
+    status: Supported
+    evidence: "validated by hand per release candidate ([cluster validation runbook](https://github.com/dexadata/dexaflow/blob/main/test/release/rc-cluster-validation.md))"
+  - platform: Kubernetes
+    version: version skew across minors
+    status: Best effort
+    evidence: "not tested ([#526](https://github.com/dexadata/dexaflow/issues/526))"
+  - platform: Helm
+    version: v4.2
+    status: Tested in CI
+    evidence: "[`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml)"
+  - platform: Helm
+    version: v3
+    status: Supported
+    evidence: "the chart is `apiVersion: v2`, which Helm 3 installs"
+  - platform: PostgreSQL
+    version: '16'
+    status: Tested in CI
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests, E2E Lite), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml)"
+  - platform: PostgreSQL
+    version: 13 and later
+    status: Supported
+    evidence: "13 is the minimum ([datastore compatibility](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility))"
+  - platform: PostgreSQL
+    version: "managed by `dexaflow lite` on Ubuntu 22.04 and 24.04"
+    status: Tested in CI
+    evidence: "[`lite-managed-pg-distros.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/lite-managed-pg-distros.yaml)"
+  - platform: Redis
+    version: '7'
+    status: Tested in CI
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml)"
+  - platform: Redis
+    version: 6.0 and later
+    status: Supported
+    evidence: "ACLs are required, so Redis 5 and earlier do not work"
+  - platform: Python (DAG runtime)
+    version: '3.11'
+    status: Tested in CI
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (`python-runtime`, `python-parser`)"
+  - platform: Python (DAG runtime)
+    version: "3.12, 3.13"
+    status: Supported
+    evidence: "a `dexaflow-runtime` base is built, scanned and published for each on every release ([`release.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/release.yaml), [published images](/reference/published-images/))"
+  - platform: Python (DAG runtime)
+    version: '3.10'
+    status: Retired
+    evidence: "last published by 0.5.7; see [`python_version`](/reference/configuration/)"
+  - platform: Airflow REST API
+    version: "`/api/v2` of Airflow 3.2.x"
+    status: Supported
+    evidence: "the surface the CLI, `pkg/client` and the UI use; [API compatibility](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/api-compat.yaml) fails a pull request that breaks Dexaflow's own published spec"
+  - platform: Airflow UI
+    version: "3.3.2, embedded"
+    status: Tested in CI
+    evidence: "`ui-smoke` in [`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml); see [UI compatibility](/concepts/ui-compatibility/)"
+  - platform: "Binaries (`dexaflow`, server, agent, MCP)"
+    version: "Linux and macOS, amd64 and arm64"
+    status: Tested in CI on Linux amd64; built for all four
+    evidence: "[`release.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/release.yaml) (install smoke)"
+  - platform: Container images
+    version: "linux/amd64, linux/arm64"
+    status: Supported
+    evidence: "[published images](/reference/published-images/)"
+  - platform: Windows
+    version: any
+    status: Best effort
+    evidence: no Windows binary is published

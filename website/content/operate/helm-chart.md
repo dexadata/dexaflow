@@ -49,7 +49,7 @@ This operator-journey page is the entry point; the exhaustive values reference i
 maintained **alongside the chart source** so it never drifts from `values.yaml`:
 
 **[→ Helm chart README](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md)**
-(including the [datastore compatibility matrix](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility)).
+(including what the chart needs from its [datastores](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility); the versions are on the [compatibility page](/reference/compatibility/)).
 
 A first-class values reference on this site is a TODO for a later migration phase.
 {{% /alert %}}
