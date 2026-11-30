@@ -31,6 +31,9 @@ Package scheduler implements the Dexaflow scheduling state machine and loop.
   - [func \(a \*AsyncDispatchFailures\) MarkTaskDispatchFailed\(ctx context.Context, runID, taskID, reason string\) error](<#AsyncDispatchFailures.MarkTaskDispatchFailed>)
 - [type AsyncDispatchStore](<#AsyncDispatchStore>)
 - [type Dispatcher](<#Dispatcher>)
+- [type ExternalTarget](<#ExternalTarget>)
+- [type ExternalWaitStore](<#ExternalWaitStore>)
+- [type ExternalWaiter](<#ExternalWaiter>)
 - [type Lease](<#Lease>)
 - [type LeaseTerms](<#LeaseTerms>)
 - [type PlannedTransition](<#PlannedTransition>)
@@ -116,7 +119,7 @@ func CampaignAndRun(ctx context.Context, leader Lease, sched *Scheduler, logger 
 CampaignAndRun acquires scheduler leadership \(polling every leaderCheckInterval\) and runs the loop only while leader, so a single replica schedules at a time \(ADR 0009\). If leadership is lost mid\-run \(the advisory lock dropped because the connection blipped, was idle\-reaped, or recycled\), it steps down and re\-campaigns rather than scheduling alongside the new leader. It returns when ctx is done.
 
 <a name="CanTransition"></a>
-## func [CanTransition](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L95>)
+## func [CanTransition](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L102>)
 
 ```go
 func CanTransition(from, to domain.TaskState) bool
@@ -125,7 +128,7 @@ func CanTransition(from, to domain.TaskState) bool
 CanTransition reports whether a task instance may move from one state to another under the Dexaflow state machine.
 
 <a name="CanTransitionDagRun"></a>
-## func [CanTransitionDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L100>)
+## func [CanTransitionDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L107>)
 
 ```go
 func CanTransitionDagRun(from, to domain.DagRunState) bool
@@ -134,7 +137,7 @@ func CanTransitionDagRun(from, to domain.DagRunState) bool
 CanTransitionDagRun reports whether a dag run may move from one state to another.
 
 <a name="DagRunTransitions"></a>
-## func [DagRunTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L309>)
+## func [DagRunTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L317>)
 
 ```go
 func DagRunTransitions() [][2]domain.DagRunState
@@ -143,7 +146,7 @@ func DagRunTransitions() [][2]domain.DagRunState
 DagRunTransitions lists every legal dag run state transition as \(from, to\) pairs, sorted.
 
 <a name="FinalizeRun"></a>
-## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L542>)
+## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L546>)
 
 ```go
 func FinalizeRun(run RunState) (domain.DagRunState, bool)
@@ -161,7 +164,7 @@ func InfraReplaceMaxDelay() time.Duration
 InfraReplaceMaxDelay is the longest the planner may park an infra\-failed task before re\-placing it: the backoff before the last permitted re\-place \(attempt infraMaxAttempts\) plus the full de\-synchronizing jitter window. It is the upper bound on how long a run whose only live task is infra\-parked shows no activity, so the executor's orphan\-run threshold must sit above it or the orphan reaper fails a run that is still recovering. The two values live in packages that depend in one direction only \(the scheduler imports the executor\), so this is exported for the server to hand to the executor's boot\-time resilience ladder rather than read from there.
 
 <a name="PlannerTransitions"></a>
-## func [PlannerTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L297>)
+## func [PlannerTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L305>)
 
 ```go
 func PlannerTransitions() [][2]domain.TaskState
@@ -170,7 +173,7 @@ func PlannerTransitions() [][2]domain.TaskState
 PlannerTransitions lists the task state transitions the planner can ask for, as \(from, to\) pairs, sorted.
 
 <a name="PoolKey"></a>
-## func [PoolKey](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L182>)
+## func [PoolKey](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L186>)
 
 ```go
 func PoolKey(tenant, pool string) string
@@ -179,7 +182,7 @@ func PoolKey(tenant, pool string) string
 PoolKey composes the cross\-DAG admission\-budget key for a \(tenant, pool\) pair. Pools are tenant\-scoped, so a pool name is only meaningful within its tenant; the key namespaces the pool budget and occupancy maps by tenant. The NUL separator cannot occur in a tenant UUID or an Airflow pool name, so the join is unambiguous. The scheduler store builds its budget map with the same key.
 
 <a name="RetryDelay"></a>
-## func [RetryDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L377>)
+## func [RetryDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L381>)
 
 ```go
 func RetryDelay(run RunState, taskID string) time.Duration
@@ -190,7 +193,7 @@ RetryDelay is how long a task waits in up\_for\_retry after its failed try, comp
 Without a backoff multiplier \(0, 1 or unset\) it is retry\_delay\_seconds. With one, the floor is retry\_delay times multiplier to the power of the failed try minus one, at least one second; the delay is that floor plus a deterministic jitter below it, so tasks that failed together do not all come back in the same tick. It is capped by MaxRetryDelay, then by the task's max\_retry\_delay. As in Airflow, max\_retry\_delay applies only with a multiplier.
 
 <a name="TaskTransitions"></a>
-## func [TaskTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L303>)
+## func [TaskTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L311>)
 
 ```go
 func TaskTransitions() [][2]domain.TaskState
@@ -286,6 +289,69 @@ type Dispatcher interface {
 }
 ```
 
+<a name="ExternalTarget"></a>
+## type [ExternalTarget](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L44-L57>)
+
+ExternalTarget is what the store found for one waiter.
+
+```go
+type ExternalTarget struct {
+    // WaitingSince is when the waiter first deferred; nil when unknown.
+    WaitingSince *time.Time
+    // DagExists reports that the target DAG exists, and is active, in the
+    // waiter's tenant.
+    DagExists bool
+    // RunFound reports a target run; RunState and TaskStates are its states.
+    RunFound   bool
+    RunState   domain.DagRunState
+    TaskStates map[string]domain.TaskState
+    // CurrentTaskIDs are the task ids of the target DAG's current version,
+    // read only when the waiter checks existence.
+    CurrentTaskIDs []string
+}
+```
+
+<a name="ExternalWaitStore"></a>
+## type [ExternalWaitStore](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L15-L27>)
+
+ExternalWaitStore is the store side of external\_wait tasks \(ADR 0103, \#2342\). A store without it never defers such a task, so it stays in none.
+
+```go
+type ExternalWaitStore interface {
+    // DeferExternalWaits moves the listed none tasks of a run to deferred and
+    // returns the ids that moved.
+    DeferExternalWaits(ctx context.Context, runID string, taskIDs []string) ([]string, error)
+    // ExternalWaitTargets reads, in one round trip, what each waiter looks
+    // at. The result is indexed like waiters.
+    ExternalWaitTargets(ctx context.Context, waiters []ExternalWaiter) ([]ExternalTarget, error)
+    // PollExternalWait sets when a deferred wait is looked at next.
+    PollExternalWait(ctx context.Context, runID, taskID string, next time.Time) error
+    // SettleExternalWait ends a deferred wait in state to. final spends the
+    // retry budget, for a verdict no retry can change (a timeout).
+    SettleExternalWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string, final bool) (bool, error)
+}
+```
+
+<a name="ExternalWaiter"></a>
+## type [ExternalWaiter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L30-L41>)
+
+ExternalWaiter is one deferred external\_wait task and the run it targets.
+
+```go
+type ExternalWaiter struct {
+    RunID    string
+    TaskID   string
+    TenantID string
+    // DagID and LogicalDate name the target run (ADR 0103 item 2).
+    DagID       string
+    LogicalDate time.Time
+    // TaskIDs are the target tasks; empty means the whole run.
+    TaskIDs []string
+    // CheckExistence asks for the target DAG's current task ids.
+    CheckExistence bool
+}
+```
+
 <a name="Lease"></a>
 ## type [Lease](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/leadership.go#L28-L34>)
 
@@ -337,7 +403,7 @@ func PlanRun(run RunState) []PlannedTransition
 PlanRun computes the task transitions for one dag run. It first handles retries — a failed task with retry budget moves to up\_for\_retry, and an up\_for\_retry task resets \(none, try\_number\+1\) — then plans the rest off the resulting effective states: none \-\> scheduled \(or skipped / upstream\_failed per the trigger rule\) and scheduled \-\> queued. A failed task that can still recover — app\-retriable, or infra\-failed with re\-place budget left \(even while parked in its re\-place backoff\) — is treated as still active, so downstream tasks wait rather than seeing a failure; a downstream is condemned to upstream\_failed only once its upstream is terminally failed. The result is deterministic: identical inputs yield identical output.
 
 <a name="PoolReservation"></a>
-## type [PoolReservation](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L143-L146>)
+## type [PoolReservation](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L147-L150>)
 
 PoolReservation names the task a pool is reserved for \(ADR 0066 §4\).
 
@@ -999,7 +1065,7 @@ func (g *TaskGraph) Lookup(taskID string) (int, bool)
 Lookup returns the position of the task with the given id \(its first occurrence\), or false when the task is not in the list.
 
 <a name="TenantStopper"></a>
-## type [TenantStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L1154-L1156>)
+## type [TenantStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L1158-L1160>)
 
 TenantStopper is the optional store seam of the stop suspension mode \(\#2181\): it fails the queued and running task instances of a tenant suspended in stop mode and returns how many it failed. A store without it leaves stop applying only what drain does.
 
@@ -1034,7 +1100,7 @@ const (
 ```
 
 <a name="EvaluateTriggerRule"></a>
-### func [EvaluateTriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L143>)
+### func [EvaluateTriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L150>)
 
 ```go
 func EvaluateTriggerRule(rule domain.TriggerRule, upstreams []domain.TaskState) TriggerDecision

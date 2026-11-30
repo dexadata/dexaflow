@@ -346,6 +346,58 @@ than half-running:
 - **Dynamic task mapping** — [#376](https://github.com/dexadata/dexaflow/issues/376).
 - **Branching**: planned in [#787](https://github.com/dexadata/dexaflow/issues/787) ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
 
+### Waiting on another DAG: `ExternalTaskSensor`
+
+`ExternalTaskSensor` (from `airflow.providers.standard.sensors.external_task`)
+compiles to an `external_wait` task that **the scheduler evaluates itself, with
+no pod** ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
+[#2342](https://github.com/dexadata/dexaflow/issues/2342)). Once its own
+upstreams are done, the task moves to `deferred`, holds no pool slot and no
+`max_active_tasks` slot, and the scheduler answers its question from its own
+tables, in the same tenant:
+
+- The target run is the one of `external_dag_id` whose logical date is this
+  run's logical date minus `execution_delta`, an exact match as in Airflow. When
+  several runs share that date, the newest counts. A manual run therefore
+  matches only a target run with the same logical date.
+- With `external_task_id` or `external_task_ids`, the wait succeeds when every
+  named task is in `allowed_states` (default `["success"]`). Without them, it
+  succeeds when the target run's state is in `allowed_states`, and the states
+  are run states.
+- Any target in `failed_states` fails the task; any target in `skipped_states`
+  skips it.
+- Until then it looks again every `poke_interval` (default 60 seconds), and on
+  the tick after the target run changes, so it rarely waits a full interval.
+  No try is consumed while it waits.
+- After `timeout` (default seven days, counted from the first deferral) it
+  fails without retrying, as `AirflowSensorTimeout` does.
+- `check_existence=True` fails it at once when the target DAG, or one of the
+  named tasks in its current version, does not exist in the tenant. A DAG of
+  another tenant is never seen.
+- `mode` and `deferrable` are accepted and change nothing: the wait already
+  runs in the scheduler.
+
+Every value must be a literal. The compiler refuses, naming the field:
+`execution_date_fn` (use `execution_delta`), a Jinja template in any captured
+value, `external_task_group_id` (name the tasks in `external_task_ids`),
+`soft_fail=True`, `exponential_backoff` and `max_wait`. A subclass of
+`ExternalTaskSensor` is refused, because it may change what a poke checks.
+
+```python
+from datetime import timedelta
+from airflow.providers.standard.sensors.external_task import ExternalTaskSensor
+
+wait = ExternalTaskSensor(
+    task_id="wait_for_load",
+    external_dag_id="ingest",
+    external_task_id="load",              # None waits for the whole run
+    execution_delta=timedelta(hours=1),   # ingest runs an hour earlier
+    failed_states=["failed"],
+    poke_interval=timedelta(minutes=5),
+    timeout=timedelta(hours=6),
+)
+```
+
 ### Operators that need the Airflow metadata database
 
 A few standard operators do their work by reading or writing Airflow's metadata
@@ -356,7 +408,6 @@ failed on their first attempt, with the error in the last column:
 
 | Operator | What it needs | Error a task saw before 0.5.10 |
 | --- | --- | --- |
-| `ExternalTaskSensor` | the state of another DAG's runs and tasks | `the task instance has no attribute 'get_ti_count'` |
 | `ExternalTaskMarker` | the same cross-DAG lookup | `the task instance has no attribute 'get_ti_count'` |
 | `TriggerDagRunOperator` | a new run of another DAG, created by the scheduler | `DagRunTriggerException` |
 | `LatestOnlyOperator` | the DAG's run history and skip support for its downstream | `Operator <Task(LatestOnlyOperator): ...> has not been assigned to a Dag yet` |
@@ -365,8 +416,8 @@ failed on their first attempt, with the error in the last column:
 subclass, whatever its name: the compiler refuses them with the branching
 message.
 
-Cross-DAG dependencies are not supported yet; they are planned as waits the
-scheduler evaluates itself, with no pod
+`TriggerDagRunOperator` and `ExternalTaskMarker` are planned the same way as
+`ExternalTaskSensor`
 ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
 [#2340](https://github.com/dexadata/dexaflow/issues/2340)), and
 `LatestOnlyOperator` in [#2348](https://github.com/dexadata/dexaflow/issues/2348).

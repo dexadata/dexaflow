@@ -18,19 +18,21 @@ var allTaskStates = []domain.TaskState{
 	domain.TaskStateUpForRetry,
 	domain.TaskStateUpForReschedule,
 	domain.TaskStateRemoved,
+	domain.TaskStateDeferred,
 }
 
 // allowedTaskTransitions is the test's independent source of truth for the task
-// state machine; the implementation must agree with it on all 121 pairs. It
+// state machine; the implementation must agree with it on all 144 pairs. It
 // matches what the storage queries and the planner do (#2146): the agent can
 // report before queued is recorded, a clear resets any state to none, and only
 // a clear writes removed (ADR 0086), never on a queued or running task.
 var allowedTaskTransitions = map[domain.TaskState][]domain.TaskState{
-	domain.TaskStateNone:            {domain.TaskStateScheduled, domain.TaskStateSkipped, domain.TaskStateUpstreamFailed, domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateFailed, domain.TaskStateRemoved},
+	domain.TaskStateNone:            {domain.TaskStateScheduled, domain.TaskStateDeferred, domain.TaskStateSkipped, domain.TaskStateUpstreamFailed, domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateFailed, domain.TaskStateRemoved},
 	domain.TaskStateScheduled:       {domain.TaskStateQueued, domain.TaskStateFailed, domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateSkipped, domain.TaskStateUpForReschedule, domain.TaskStateNone, domain.TaskStateRemoved},
 	domain.TaskStateQueued:          {domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateFailed, domain.TaskStateSkipped, domain.TaskStateUpForReschedule, domain.TaskStateScheduled, domain.TaskStateNone},
 	domain.TaskStateRunning:         {domain.TaskStateSuccess, domain.TaskStateFailed, domain.TaskStateSkipped, domain.TaskStateUpForReschedule, domain.TaskStateNone},
 	domain.TaskStateUpForRetry:      {domain.TaskStateNone, domain.TaskStateRemoved},
+	domain.TaskStateDeferred:        {domain.TaskStateSuccess, domain.TaskStateFailed, domain.TaskStateSkipped, domain.TaskStateNone, domain.TaskStateRemoved},
 	domain.TaskStateUpForReschedule: {domain.TaskStateNone, domain.TaskStateRemoved},
 	domain.TaskStateSuccess:         {domain.TaskStateNone, domain.TaskStateRemoved},
 	domain.TaskStateFailed:          {domain.TaskStateUpForRetry, domain.TaskStateNone, domain.TaskStateSuccess, domain.TaskStateRemoved},

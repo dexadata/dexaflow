@@ -2174,3 +2174,83 @@ GROUP BY t.name, ti.state;
 SELECT ti.id, ti.try_number, ti.attempt_epoch, ti.state IN ('queued', 'running') AS live
 FROM task_instances ti
 WHERE ti.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: DeferExternalWaits :many
+-- An external_wait task whose own dependencies are met enters deferred (ADR
+-- 0103 item 2, #2342): no pod, no slot. started_at and first_reschedule_at
+-- mark the start of the wait (its timeout counts from there) and survive the
+-- re-polls; reschedule_at = now makes the next tick evaluate it. Guarded on
+-- none, the state the tick read, like UpdateTaskInstanceStatesByRunTasks.
+UPDATE task_instances
+SET state = 'deferred'::task_state,
+    started_at = COALESCE(started_at, now()),
+    first_reschedule_at = COALESCE(first_reschedule_at, now()),
+    reschedule_at = now()
+WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = ANY(sqlc.arg(task_ids)::text[])
+  AND state = 'none'
+RETURNING task_id;
+
+-- name: ExternalWaitTargets :many
+-- The scheduler's one read per tick for every external_wait it evaluates
+-- (ADR 0103 items 2 and 3). Row idx answers waiter idx (1-based): when the
+-- waiter started waiting, whether the target DAG exists in the waiter's
+-- tenant, the target run (the newest of that DAG with the logical date, by
+-- its time-ordered id) and, only when check_existence asks for it, the task
+-- ids of the target DAG's current version. A DAG of another tenant is not
+-- found, by construction. The dag_runs probe is served by
+-- idx_dag_runs_dag_logical.
+WITH w AS (
+  SELECT i AS idx,
+    (sqlc.arg(waiter_run_ids)::uuid[])[i] AS run_id,
+    (sqlc.arg(waiter_task_ids)::text[])[i] AS task_id,
+    (sqlc.arg(tenant_ids)::uuid[])[i] AS tenant_id,
+    (sqlc.arg(dag_ids)::text[])[i] AS dag_id,
+    (sqlc.arg(logical_dates)::timestamptz[])[i] AS logical_date,
+    (sqlc.arg(check_tasks)::boolean[])[i] AS check_tasks
+  FROM generate_subscripts(sqlc.arg(waiter_run_ids)::uuid[], 1) AS i
+)
+SELECT w.idx::integer AS idx,
+  wt.first_reschedule_at AS waiting_since,
+  (d.id IS NOT NULL)::boolean AS dag_exists,
+  r.id AS target_run_id,
+  COALESCE(r.state::text, '')::text AS target_run_state,
+  (CASE WHEN w.check_tasks AND v.spec IS NOT NULL
+    THEN ARRAY(SELECT jsonb_array_elements(v.spec->'tasks')->>'task_id')
+    ELSE '{}'::text[] END)::text[] AS current_task_ids
+FROM w
+LEFT JOIN task_instances wt ON wt.dag_run_id = w.run_id AND wt.task_id = w.task_id
+LEFT JOIN dags d ON d.tenant_id = w.tenant_id AND d.dag_id = w.dag_id AND d.is_active
+LEFT JOIN dag_versions v ON v.id = d.current_version_id
+LEFT JOIN LATERAL (
+  SELECT dag_runs.id, dag_runs.state FROM dag_runs
+  WHERE dag_runs.dag_id = d.id AND dag_runs.logical_date = w.logical_date
+  ORDER BY dag_runs.id DESC LIMIT 1
+) r ON true;
+
+-- name: TaskStatesOfRuns :many
+-- The task states of the runs external waits look at (ADR 0103).
+SELECT dag_run_id, task_id, state::text AS state
+FROM task_instances
+WHERE dag_run_id = ANY(sqlc.arg(dag_run_ids)::uuid[]);
+
+-- name: PollExternalWait :exec
+-- A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
+-- No try is consumed. Guarded on deferred so a clear or a mark wins.
+UPDATE task_instances
+SET reschedule_at = sqlc.arg(next_at)
+WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id) AND state = 'deferred';
+
+-- name: SettleExternalWait :execrows
+-- An external wait ends: success when its target is met, failed (with the
+-- reason, which names the target) or skipped. Guarded on deferred so a clear
+-- or a mark that came first wins.
+UPDATE task_instances
+SET state = sqlc.arg(state)::task_state,
+    ended_at = now(),
+    duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
+    reschedule_at = NULL,
+    error_message = sqlc.narg(error_message),
+    -- A timeout spends the retry budget, as AirflowSensorTimeout does; a
+    -- clear restores it.
+    max_tries = CASE WHEN sqlc.arg(final)::boolean THEN LEAST(max_tries, try_number) ELSE max_tries END
+WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id) AND state = 'deferred';

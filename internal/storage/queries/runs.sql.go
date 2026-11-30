@@ -684,6 +684,47 @@ func (q *Queries) DagRunVersionLabels(ctx context.Context, arg DagRunVersionLabe
 	return items, nil
 }
 
+const deferExternalWaits = `-- name: DeferExternalWaits :many
+UPDATE task_instances
+SET state = 'deferred'::task_state,
+    started_at = COALESCE(started_at, now()),
+    first_reschedule_at = COALESCE(first_reschedule_at, now()),
+    reschedule_at = now()
+WHERE dag_run_id = $1 AND task_id = ANY($2::text[])
+  AND state = 'none'
+RETURNING task_id
+`
+
+type DeferExternalWaitsParams struct {
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskIds  []string    `json:"task_ids"`
+}
+
+// An external_wait task whose own dependencies are met enters deferred (ADR
+// 0103 item 2, #2342): no pod, no slot. started_at and first_reschedule_at
+// mark the start of the wait (its timeout counts from there) and survive the
+// re-polls; reschedule_at = now makes the next tick evaluate it. Guarded on
+// none, the state the tick read, like UpdateTaskInstanceStatesByRunTasks.
+func (q *Queries) DeferExternalWaits(ctx context.Context, arg DeferExternalWaitsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deferExternalWaits, arg.DagRunID, arg.TaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var task_id string
+		if err := rows.Scan(&task_id); err != nil {
+			return nil, err
+		}
+		items = append(items, task_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteDagRun = `-- name: DeleteDagRun :execrows
 WITH invalidate AS (
   UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1
@@ -729,6 +770,96 @@ func (q *Queries) DispatchAttemptsForActive(ctx context.Context, arg DispatchAtt
 	var dispatch_attempts int32
 	err := row.Scan(&dispatch_attempts)
 	return dispatch_attempts, err
+}
+
+const externalWaitTargets = `-- name: ExternalWaitTargets :many
+WITH w AS (
+  SELECT i AS idx,
+    ($1::uuid[])[i] AS run_id,
+    ($2::text[])[i] AS task_id,
+    ($3::uuid[])[i] AS tenant_id,
+    ($4::text[])[i] AS dag_id,
+    ($5::timestamptz[])[i] AS logical_date,
+    ($6::boolean[])[i] AS check_tasks
+  FROM generate_subscripts($1::uuid[], 1) AS i
+)
+SELECT w.idx::integer AS idx,
+  wt.first_reschedule_at AS waiting_since,
+  (d.id IS NOT NULL)::boolean AS dag_exists,
+  r.id AS target_run_id,
+  COALESCE(r.state::text, '')::text AS target_run_state,
+  (CASE WHEN w.check_tasks AND v.spec IS NOT NULL
+    THEN ARRAY(SELECT jsonb_array_elements(v.spec->'tasks')->>'task_id')
+    ELSE '{}'::text[] END)::text[] AS current_task_ids
+FROM w
+LEFT JOIN task_instances wt ON wt.dag_run_id = w.run_id AND wt.task_id = w.task_id
+LEFT JOIN dags d ON d.tenant_id = w.tenant_id AND d.dag_id = w.dag_id AND d.is_active
+LEFT JOIN dag_versions v ON v.id = d.current_version_id
+LEFT JOIN LATERAL (
+  SELECT dag_runs.id, dag_runs.state FROM dag_runs
+  WHERE dag_runs.dag_id = d.id AND dag_runs.logical_date = w.logical_date
+  ORDER BY dag_runs.id DESC LIMIT 1
+) r ON true
+`
+
+type ExternalWaitTargetsParams struct {
+	WaiterRunIds  []pgtype.UUID        `json:"waiter_run_ids"`
+	WaiterTaskIds []string             `json:"waiter_task_ids"`
+	TenantIds     []pgtype.UUID        `json:"tenant_ids"`
+	DagIds        []string             `json:"dag_ids"`
+	LogicalDates  []pgtype.Timestamptz `json:"logical_dates"`
+	CheckTasks    []bool               `json:"check_tasks"`
+}
+
+type ExternalWaitTargetsRow struct {
+	Idx            int32              `json:"idx"`
+	WaitingSince   pgtype.Timestamptz `json:"waiting_since"`
+	DagExists      bool               `json:"dag_exists"`
+	TargetRunID    pgtype.UUID        `json:"target_run_id"`
+	TargetRunState string             `json:"target_run_state"`
+	CurrentTaskIds []string           `json:"current_task_ids"`
+}
+
+// The scheduler's one read per tick for every external_wait it evaluates
+// (ADR 0103 items 2 and 3). Row idx answers waiter idx (1-based): when the
+// waiter started waiting, whether the target DAG exists in the waiter's
+// tenant, the target run (the newest of that DAG with the logical date, by
+// its time-ordered id) and, only when check_existence asks for it, the task
+// ids of the target DAG's current version. A DAG of another tenant is not
+// found, by construction. The dag_runs probe is served by
+// idx_dag_runs_dag_logical.
+func (q *Queries) ExternalWaitTargets(ctx context.Context, arg ExternalWaitTargetsParams) ([]ExternalWaitTargetsRow, error) {
+	rows, err := q.db.Query(ctx, externalWaitTargets,
+		arg.WaiterRunIds,
+		arg.WaiterTaskIds,
+		arg.TenantIds,
+		arg.DagIds,
+		arg.LogicalDates,
+		arg.CheckTasks,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExternalWaitTargetsRow{}
+	for rows.Next() {
+		var i ExternalWaitTargetsRow
+		if err := rows.Scan(
+			&i.Idx,
+			&i.WaitingSince,
+			&i.DagExists,
+			&i.TargetRunID,
+			&i.TargetRunState,
+			&i.CurrentTaskIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const failDispatchExhausted = `-- name: FailDispatchExhausted :exec
@@ -3245,6 +3376,25 @@ func (q *Queries) OldestWaitingTaskAges(ctx context.Context) ([]OldestWaitingTas
 	return items, nil
 }
 
+const pollExternalWait = `-- name: PollExternalWait :exec
+UPDATE task_instances
+SET reschedule_at = $1
+WHERE dag_run_id = $2 AND task_id = $3 AND state = 'deferred'
+`
+
+type PollExternalWaitParams struct {
+	NextAt   pgtype.Timestamptz `json:"next_at"`
+	DagRunID pgtype.UUID        `json:"dag_run_id"`
+	TaskID   string             `json:"task_id"`
+}
+
+// A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
+// No try is consumed. Guarded on deferred so a clear or a mark wins.
+func (q *Queries) PollExternalWait(ctx context.Context, arg PollExternalWaitParams) error {
+	_, err := q.db.Exec(ctx, pollExternalWait, arg.NextAt, arg.DagRunID, arg.TaskID)
+	return err
+}
+
 const recordDispatchBackpressure = `-- name: RecordDispatchBackpressure :exec
 UPDATE task_instances
 SET next_dispatch_at = $3,
@@ -4478,6 +4628,44 @@ func (q *Queries) SetTaskInstanceStateByUser(ctx context.Context, arg SetTaskIns
 	return err
 }
 
+const settleExternalWait = `-- name: SettleExternalWait :execrows
+UPDATE task_instances
+SET state = $1::task_state,
+    ended_at = now(),
+    duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
+    reschedule_at = NULL,
+    error_message = $2,
+    -- A timeout spends the retry budget, as AirflowSensorTimeout does; a
+    -- clear restores it.
+    max_tries = CASE WHEN $3::boolean THEN LEAST(max_tries, try_number) ELSE max_tries END
+WHERE dag_run_id = $4 AND task_id = $5 AND state = 'deferred'
+`
+
+type SettleExternalWaitParams struct {
+	State        TaskState   `json:"state"`
+	ErrorMessage *string     `json:"error_message"`
+	Final        bool        `json:"final"`
+	DagRunID     pgtype.UUID `json:"dag_run_id"`
+	TaskID       string      `json:"task_id"`
+}
+
+// An external wait ends: success when its target is met, failed (with the
+// reason, which names the target) or skipped. Guarded on deferred so a clear
+// or a mark that came first wins.
+func (q *Queries) SettleExternalWait(ctx context.Context, arg SettleExternalWaitParams) (int64, error) {
+	result, err := q.db.Exec(ctx, settleExternalWait,
+		arg.State,
+		arg.ErrorMessage,
+		arg.Final,
+		arg.DagRunID,
+		arg.TaskID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const settleTaskInstancesForRunVerdict = `-- name: SettleTaskInstancesForRunVerdict :execrows
 UPDATE task_instances
 SET state = CASE
@@ -4814,6 +5002,39 @@ func (q *Queries) TaskInstancesForDagRuns(ctx context.Context, arg TaskInstances
 			&i.StartedAt,
 			&i.EndedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const taskStatesOfRuns = `-- name: TaskStatesOfRuns :many
+SELECT dag_run_id, task_id, state::text AS state
+FROM task_instances
+WHERE dag_run_id = ANY($1::uuid[])
+`
+
+type TaskStatesOfRunsRow struct {
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskID   string      `json:"task_id"`
+	State    string      `json:"state"`
+}
+
+// The task states of the runs external waits look at (ADR 0103).
+func (q *Queries) TaskStatesOfRuns(ctx context.Context, dagRunIds []pgtype.UUID) ([]TaskStatesOfRunsRow, error) {
+	rows, err := q.db.Query(ctx, taskStatesOfRuns, dagRunIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TaskStatesOfRunsRow{}
+	for rows.Next() {
+		var i TaskStatesOfRunsRow
+		if err := rows.Scan(&i.DagRunID, &i.TaskID, &i.State); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

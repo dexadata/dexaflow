@@ -172,6 +172,12 @@ type Querier interface {
 	// for every run it shows; a GetDagRun per run made that one round trip per
 	// column. See GetDagRunWithVersion for the LEFT JOIN.
 	DagRunVersionLabels(ctx context.Context, arg DagRunVersionLabelsParams) ([]DagRunVersionLabelsRow, error)
+	// An external_wait task whose own dependencies are met enters deferred (ADR
+	// 0103 item 2, #2342): no pod, no slot. started_at and first_reschedule_at
+	// mark the start of the wait (its timeout counts from there) and survive the
+	// re-polls; reschedule_at = now makes the next tick evaluate it. Guarded on
+	// none, the state the tick read, like UpdateTaskInstanceStatesByRunTasks.
+	DeferExternalWaits(ctx context.Context, arg DeferExternalWaitsParams) ([]string, error)
 	// Ends a sign-in once its outcome was answered: redeemed or denied. The
 	// poll answers that outcome only when this deleted the row, so a sign-in is
 	// answered once even if two polls read it.
@@ -251,6 +257,15 @@ type Querier interface {
 	// that declares an unknown Variable at registration (ADR 0055 D6); a name absent
 	// from the result does not exist.
 	ExistingVariableKeys(ctx context.Context, arg ExistingVariableKeysParams) ([]string, error)
+	// The scheduler's one read per tick for every external_wait it evaluates
+	// (ADR 0103 items 2 and 3). Row idx answers waiter idx (1-based): when the
+	// waiter started waiting, whether the target DAG exists in the waiter's
+	// tenant, the target run (the newest of that DAG with the logical date, by
+	// its time-ordered id) and, only when check_existence asks for it, the task
+	// ids of the target DAG's current version. A DAG of another tenant is not
+	// found, by construction. The dag_runs probe is served by
+	// idx_dag_runs_dag_logical.
+	ExternalWaitTargets(ctx context.Context, arg ExternalWaitTargetsParams) ([]ExternalWaitTargetsRow, error)
 	// The dispatch-attempt budget is spent (ADR 0031 Amendment A): fail the task with
 	// a dispatch_failed reason so the run can finalize instead of looping forever.
 	// error_message carries the underlying cause. Guarded to 'scheduled' for the same
@@ -926,6 +941,9 @@ type Querier interface {
 	// pod or worker). The state filter matches the partial index idx_ti_state, so
 	// the read touches only active rows. A tenant with nothing waiting has no row.
 	OldestWaitingTaskAges(ctx context.Context) ([]OldestWaitingTaskAgesRow, error)
+	// A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
+	// No try is consumed. Guarded on deferred so a clear or a mark wins.
+	PollExternalWait(ctx context.Context, arg PollExternalWaitParams) error
 	// Every named pool's slot cap across all tenants, for the scheduler's per-tick
 	// cross-DAG admission budget (ADR 0053 Stage 3). Keyed by (tenant_id, name) so a
 	// pool name is scoped to its tenant. Pro-only: Lite never calls this.
@@ -1269,6 +1287,10 @@ type Querier interface {
 	// stamps sessions_valid_after, so the sessions the user had stay refused after
 	// a reactivation; reactivating leaves the stamp as it is.
 	SetUserActive(ctx context.Context, arg SetUserActiveParams) (SetUserActiveRow, error)
+	// An external wait ends: success when its target is met, failed (with the
+	// reason, which names the target) or skipped. Guarded on deferred so a clear
+	// or a mark that came first wins.
+	SettleExternalWait(ctx context.Context, arg SettleExternalWaitParams) (int64, error)
 	// A user's run verdict settles the run's unfinished task instances in the
 	// transaction that sets the run's state, as Airflow 3's
 	// set_dag_run_state_to_failed and set_dag_run_state_to_success do (#2425).
@@ -1337,6 +1359,8 @@ type Querier interface {
 	// so the runtime's on_failure_callback gate must read it from here (#424).
 	TaskInstanceAttemptFields(ctx context.Context, arg TaskInstanceAttemptFieldsParams) (TaskInstanceAttemptFieldsRow, error)
 	TaskInstancesForDagRuns(ctx context.Context, arg TaskInstancesForDagRunsParams) ([]TaskInstancesForDagRunsRow, error)
+	// The task states of the runs external waits look at (ADR 0103).
+	TaskStatesOfRuns(ctx context.Context, dagRunIds []pgtype.UUID) ([]TaskStatesOfRunsRow, error)
 	TenantHasDefaultPool(ctx context.Context, name string) (bool, error)
 	// The five-minute throttle is this predicate, so concurrent requests write
 	// once and an older time never moves the last use back.

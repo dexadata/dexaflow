@@ -89,6 +89,10 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 		case domain.TaskStateNone:
 			upstreamStates = g.upstreamStates(run, s, effective, upstreamStates[:0])
 			if to, ok := decideNone(t, skips.has(s), upstreamStates); ok {
+				if to == domain.TaskStateScheduled && t.Type == domain.TaskTypeExternalWait {
+					// An external wait is evaluated here, never dispatched (ADR 0103).
+					to = domain.TaskStateDeferred
+				}
 				out = append(out, PlannedTransition{TaskID: t.TaskID, To: to})
 			}
 		case domain.TaskStateScheduled:

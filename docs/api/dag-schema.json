@@ -199,8 +199,26 @@
           "enum": [
             "python",
             "bash",
-            "airflow_operator"
+            "airflow_operator",
+            "external_wait"
           ]
+        },
+        "external_wait": {
+          "type": "object",
+          "description": "For type=external_wait: Airflow's ExternalTaskSensor, evaluated by the scheduler against the same tenant's runs with no pod (ADR 0103, #2342).",
+          "required": ["external_dag_id"],
+          "additionalProperties": false,
+          "properties": {
+            "external_dag_id": { "type": "string", "minLength": 1 },
+            "external_task_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The tasks waited for; absent means the whole run." },
+            "allowed_states": { "type": "array", "items": { "type": "string" }, "description": "Default [\"success\"]. Task states when external_task_ids is set, run states otherwise." },
+            "failed_states": { "type": "array", "items": { "type": "string" } },
+            "skipped_states": { "type": "array", "items": { "type": "string" } },
+            "execution_delta_seconds": { "type": "integer", "description": "Subtracted from the run's logical date to find the target run." },
+            "check_existence": { "type": "boolean" },
+            "poke_interval_seconds": { "type": "integer", "minimum": 0, "description": "Default 60." },
+            "timeout_seconds": { "type": "integer", "minimum": 0, "description": "Default 604800 (seven days), counted from the first deferral." }
+          }
         },
         "operator_class": {
           "type": "string",
@@ -445,6 +463,20 @@
           "then": {
             "required": [
               "entrypoint"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "external_wait"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "external_wait"
             ]
           }
         }

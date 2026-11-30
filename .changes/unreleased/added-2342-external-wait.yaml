@@ -1,0 +1,12 @@
+kind: Added
+body: |-
+  **`ExternalTaskSensor` waits without a pod.** It was refused at compile
+  (#2342). It now compiles to an `external_wait` task that the scheduler
+  evaluates against its own tables in the same tenant (ADR 0103): the task sits
+  in `deferred` with no pod and no slot, honors `external_task_id(s)` (or the
+  whole run), `allowed_states`, `failed_states`, `skipped_states`,
+  `execution_delta`, `check_existence`, `poke_interval` and `timeout`, and ends
+  on the tick after its target settles. `mode` and `deferrable` are accepted.
+  `execution_date_fn`, templates, `external_task_group_id` and `soft_fail` are
+  refused at compile, naming the field.
+time: 2026-11-30T22:30:00.000000000+00:00
