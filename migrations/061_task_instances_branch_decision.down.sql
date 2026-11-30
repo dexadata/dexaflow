@@ -1,5 +1,5 @@
--- 060_task_instances_branch_decision.down.sql
--- Drops the decisions: a binary before 060 does not apply them, so the
+-- 061_task_instances_branch_decision.down.sql
+-- Drops the decisions: a binary before 061 does not apply them, so the
 -- planner of that binary runs every child of a branch task.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

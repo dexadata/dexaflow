@@ -1,4 +1,4 @@
--- 060_task_instances_branch_decision.up.sql
+-- 061_task_instances_branch_decision.up.sql
 -- The branch decision a branch or short-circuit task reported with its
 -- success (ADR 0064 D1): {"follow_task_ids": [...]} for a branch task,
 -- {"short_circuit_falsy": true|false} for a short-circuit one. The planner
