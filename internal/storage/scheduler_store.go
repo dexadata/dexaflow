@@ -1459,7 +1459,7 @@ func (s *SchedulerStore) ExternalWaitTargets(ctx context.Context, waiters []sche
 		if i < 0 || i >= len(out) {
 			continue
 		}
-		t := scheduler.ExternalTarget{DagExists: r.DagExists, RunFound: r.TargetRunID.Valid,
+		t := scheduler.ExternalTarget{AttemptEpoch: r.AttemptEpoch, ExistenceChecked: r.ExistenceChecked, DagExists: r.DagExists, RunFound: r.TargetRunID.Valid,
 			RunState: domain.DagRunState(r.TargetRunState), CurrentTaskIDs: r.CurrentTaskIds}
 		if r.WaitingSince.Valid {
 			ws := r.WaitingSince.Time
@@ -1495,18 +1495,26 @@ func (s *SchedulerStore) ExternalWaitTargets(ctx context.Context, waiters []sche
 	return out, nil
 }
 
-// PollExternalWait sets when a deferred wait is looked at next.
-func (s *SchedulerStore) PollExternalWait(ctx context.Context, runID, taskID string, next time.Time) error {
-	rid, err := parseUUID(runID)
-	if err != nil {
-		return err
+// PollExternalWaits sets, in one statement, when each deferred wait is looked
+// at next.
+func (s *SchedulerStore) PollExternalWaits(ctx context.Context, polls []scheduler.ExternalWaitPoll) error {
+	p := queries.PollExternalWaitParams{}
+	for _, w := range polls {
+		rid, err := parseUUID(w.RunID)
+		if err != nil {
+			return err
+		}
+		p.DagRunIds = append(p.DagRunIds, rid)
+		p.TaskIds = append(p.TaskIds, w.TaskID)
+		p.Epochs = append(p.Epochs, w.Epoch)
+		p.NextAts = append(p.NextAts, pgtype.Timestamptz{Time: w.Next, Valid: true})
 	}
-	return s.q.PollExternalWait(ctx, queries.PollExternalWaitParams{
-		DagRunID: rid, TaskID: taskID, NextAt: pgtype.Timestamptz{Time: next, Valid: true}})
+	return s.q.PollExternalWait(ctx, p)
 }
 
-// SettleExternalWait ends a deferred wait; final spends the retry budget.
-func (s *SchedulerStore) SettleExternalWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string, final bool) (bool, error) {
+// SettleExternalWait ends a deferred wait of the given attempt epoch; final
+// spends the retry budget.
+func (s *SchedulerStore) SettleExternalWait(ctx context.Context, runID, taskID string, epoch int32, to domain.TaskState, reason string, final bool) (bool, error) {
 	rid, err := parseUUID(runID)
 	if err != nil {
 		return false, err
@@ -1516,6 +1524,6 @@ func (s *SchedulerStore) SettleExternalWait(ctx context.Context, runID, taskID s
 		msg = &reason
 	}
 	n, err := s.q.SettleExternalWait(ctx, queries.SettleExternalWaitParams{
-		State: queries.TaskState(to), DagRunID: rid, TaskID: taskID, ErrorMessage: msg, Final: final})
+		State: queries.TaskState(to), DagRunID: rid, TaskID: taskID, AttemptEpoch: epoch, ErrorMessage: msg, Final: final})
 	return n > 0, err
 }

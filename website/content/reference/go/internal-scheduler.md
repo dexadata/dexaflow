@@ -32,6 +32,7 @@ Package scheduler implements the Dexaflow scheduling state machine and loop.
 - [type AsyncDispatchStore](<#AsyncDispatchStore>)
 - [type Dispatcher](<#Dispatcher>)
 - [type ExternalTarget](<#ExternalTarget>)
+- [type ExternalWaitPoll](<#ExternalWaitPoll>)
 - [type ExternalWaitStore](<#ExternalWaitStore>)
 - [type ExternalWaiter](<#ExternalWaiter>)
 - [type Lease](<#Lease>)
@@ -290,12 +291,18 @@ type Dispatcher interface {
 ```
 
 <a name="ExternalTarget"></a>
-## type [ExternalTarget](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L44-L57>)
+## type [ExternalTarget](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L70-L89>)
 
 ExternalTarget is what the store found for one waiter.
 
 ```go
 type ExternalTarget struct {
+    // AttemptEpoch is the waiter's attempt epoch as read, the fence of the
+    // write that follows.
+    AttemptEpoch int32
+    // ExistenceChecked reports that this read checked check_existence: only
+    // the first look of a wait does.
+    ExistenceChecked bool
     // WaitingSince is when the waiter first deferred; nil when unknown.
     WaitingSince *time.Time
     // DagExists reports that the target DAG exists, and is active, in the
@@ -311,8 +318,22 @@ type ExternalTarget struct {
 }
 ```
 
+<a name="ExternalWaitPoll"></a>
+## type [ExternalWaitPoll](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L32-L37>)
+
+ExternalWaitPoll is one deferred wait to look at again at Next.
+
+```go
+type ExternalWaitPoll struct {
+    RunID  string
+    TaskID string
+    Epoch  int32
+    Next   time.Time
+}
+```
+
 <a name="ExternalWaitStore"></a>
-## type [ExternalWaitStore](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L15-L27>)
+## type [ExternalWaitStore](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L15-L29>)
 
 ExternalWaitStore is the store side of external\_wait tasks \(ADR 0103, \#2342\). A store without it never defers such a task, so it stays in none.
 
@@ -324,16 +345,18 @@ type ExternalWaitStore interface {
     // ExternalWaitTargets reads, in one round trip, what each waiter looks
     // at. The result is indexed like waiters.
     ExternalWaitTargets(ctx context.Context, waiters []ExternalWaiter) ([]ExternalTarget, error)
-    // PollExternalWait sets when a deferred wait is looked at next.
-    PollExternalWait(ctx context.Context, runID, taskID string, next time.Time) error
-    // SettleExternalWait ends a deferred wait in state to. final spends the
-    // retry budget, for a verdict no retry can change (a timeout).
-    SettleExternalWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string, final bool) (bool, error)
+    // PollExternalWaits sets, in one write, when each deferred wait is looked
+    // at next. A wait whose attempt epoch moved is left alone.
+    PollExternalWaits(ctx context.Context, polls []ExternalWaitPoll) error
+    // SettleExternalWait ends a deferred wait of attempt epoch in state to.
+    // final spends the retry budget, for a verdict no retry can change (a
+    // timeout). It reports false when a clear or a mark came first.
+    SettleExternalWait(ctx context.Context, runID, taskID string, epoch int32, to domain.TaskState, reason string, final bool) (bool, error)
 }
 ```
 
 <a name="ExternalWaiter"></a>
-## type [ExternalWaiter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L30-L41>)
+## type [ExternalWaiter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/external_wait.go#L48-L67>)
 
 ExternalWaiter is one deferred external\_wait task and the run it targets.
 
@@ -342,6 +365,8 @@ type ExternalWaiter struct {
     RunID    string
     TaskID   string
     TenantID string
+    // OwnDagID is the DAG of the waiting run, the label of its metrics.
+    OwnDagID string
     // DagID and LogicalDate name the target run (ADR 0103 item 2).
     DagID       string
     LogicalDate time.Time
@@ -349,6 +374,11 @@ type ExternalWaiter struct {
     TaskIDs []string
     // CheckExistence asks for the target DAG's current task ids.
     CheckExistence bool
+    // Woken marks a waiter due only because the snapshot shows its target
+    // settled; one the store finds not met is not re-polled, so its own
+    // poke_interval schedule stands.
+    Woken bool
+    // contains filtered or unexported fields
 }
 ```
 

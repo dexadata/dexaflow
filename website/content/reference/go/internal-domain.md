@@ -210,6 +210,14 @@ const (
 const (
     DefaultExternalWaitPokeInterval = 60 * time.Second
     DefaultExternalWaitTimeout      = 7 * 24 * time.Hour
+    // MinExternalWaitPokeInterval floors poke_interval: a wait also wakes
+    // on the tick its target settles, so a shorter interval only adds reads.
+    MinExternalWaitPokeInterval = 30 * time.Second
+    // MaxExternalWaitSeconds bounds timeout, poke_interval and
+    // execution_delta (ten years), far from a time.Duration overflow.
+    MaxExternalWaitSeconds = 10 * 365 * 24 * 60 * 60
+    // MaxExternalWaitTaskIDs bounds external_task_ids.
+    MaxExternalWaitTaskIDs = 100
 )
 ```
 
@@ -1848,7 +1856,7 @@ type ExecutionPolicyConfig struct {
 ```
 
 <a name="ExternalWaitSpec"></a>
-## type [ExternalWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L29-L39>)
+## type [ExternalWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L38-L48>)
 
 ExternalWaitSpec is what an external\_wait task waits for \(ADR 0103 item 1\). ExternalTaskIDs empty means the whole run of ExternalDagID; the states are then run states, otherwise task states. Zero durations take the defaults.
 
@@ -1867,7 +1875,7 @@ type ExternalWaitSpec struct {
 ```
 
 <a name="ExternalWaitSpec.Allowed"></a>
-### func \(\*ExternalWaitSpec\) [Allowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L42>)
+### func \(\*ExternalWaitSpec\) [Allowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L51>)
 
 ```go
 func (w *ExternalWaitSpec) Allowed() []string
@@ -1876,16 +1884,16 @@ func (w *ExternalWaitSpec) Allowed() []string
 Allowed returns the allowed states, success when none is set.
 
 <a name="ExternalWaitSpec.PokeInterval"></a>
-### func \(\*ExternalWaitSpec\) [PokeInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L51>)
+### func \(\*ExternalWaitSpec\) [PokeInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L61>)
 
 ```go
 func (w *ExternalWaitSpec) PokeInterval() time.Duration
 ```
 
-PokeInterval is how long a wait whose target is not met sleeps before the next look, when no event wakes it first.
+PokeInterval is how long a wait whose target is not met sleeps before the next look, when no event wakes it first. It is never under MinExternalWaitPokeInterval.
 
 <a name="ExternalWaitSpec.TargetLogicalDate"></a>
-### func \(\*ExternalWaitSpec\) [TargetLogicalDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L68>)
+### func \(\*ExternalWaitSpec\) [TargetLogicalDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L78>)
 
 ```go
 func (w *ExternalWaitSpec) TargetLogicalDate(own time.Time) time.Time
@@ -1894,7 +1902,7 @@ func (w *ExternalWaitSpec) TargetLogicalDate(own time.Time) time.Time
 TargetLogicalDate is the logical date of the run the wait looks at: the waiting run's own, minus execution\_delta.
 
 <a name="ExternalWaitSpec.Timeout"></a>
-### func \(\*ExternalWaitSpec\) [Timeout](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L59>)
+### func \(\*ExternalWaitSpec\) [Timeout](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L69>)
 
 ```go
 func (w *ExternalWaitSpec) Timeout() time.Duration

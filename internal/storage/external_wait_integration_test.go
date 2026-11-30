@@ -164,7 +164,7 @@ func TestExternalWaitTargetsIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := got[0]
-	if !mine.DagExists || !mine.RunFound || mine.WaitingSince == nil ||
+	if !mine.ExistenceChecked || !mine.DagExists || !mine.RunFound || mine.WaitingSince == nil ||
 		mine.TaskStates["load"] != domain.TaskStateNone || len(mine.CurrentTaskIDs) != 1 || mine.CurrentTaskIDs[0] != "load" {
 		t.Errorf("own tenant target = %+v, want the newest run with load and the current task ids", mine)
 	}
@@ -175,11 +175,34 @@ func TestExternalWaitTargetsIntegration(t *testing.T) {
 		t.Errorf("no run at that date: %+v, want the DAG and no run", got[2])
 	}
 
-	ok, err := store.SettleExternalWait(ctx, downUUID, "wait", domain.TaskStateFailed, "timed out", true)
+	// A re-poll fenced on a stale epoch writes nothing; on the read epoch it
+	// moves the next look, and the next read no longer checks existence.
+	epoch := mine.AttemptEpoch
+	next := time.Now().Add(time.Hour).Truncate(time.Microsecond)
+	if err := store.PollExternalWaits(ctx, []scheduler.ExternalWaitPoll{{RunID: downUUID, TaskID: "wait", Epoch: epoch + 1, Next: next}}); err != nil {
+		t.Fatal(err)
+	}
+	if at := rescheduleAtOf(t, ctx, store, downUUID); at != nil && at.Equal(next) {
+		t.Error("a re-poll with a stale attempt epoch moved the wait")
+	}
+	if err := store.PollExternalWaits(ctx, []scheduler.ExternalWaitPoll{{RunID: downUUID, TaskID: "wait", Epoch: epoch, Next: next}}); err != nil {
+		t.Fatal(err)
+	}
+	if at := rescheduleAtOf(t, ctx, store, downUUID); at == nil || !at.Equal(next) {
+		t.Errorf("reschedule_at = %v, want %v after the re-poll", at, next)
+	}
+	if again, err := store.ExternalWaitTargets(ctx, waiters[:1]); err != nil || again[0].ExistenceChecked || len(again[0].CurrentTaskIDs) != 0 {
+		t.Errorf("second look = %+v, %v; want no existence check after the first look", again, err)
+	}
+
+	if ok, err := store.SettleExternalWait(ctx, downUUID, "wait", epoch+1, domain.TaskStateSuccess, "", false); err != nil || ok {
+		t.Fatalf("settle on a stale epoch = %v, %v; want nothing moved", ok, err)
+	}
+	ok, err := store.SettleExternalWait(ctx, downUUID, "wait", epoch, domain.TaskStateFailed, "timed out", true)
 	if err != nil || !ok {
 		t.Fatalf("settle = %v, %v", ok, err)
 	}
-	if ok, _ = store.SettleExternalWait(ctx, downUUID, "wait", domain.TaskStateSkipped, "", false); ok {
+	if ok, _ = store.SettleExternalWait(ctx, downUUID, "wait", epoch, domain.TaskStateSkipped, "", false); ok {
 		t.Error("a second settle moved a wait that was no longer deferred")
 	}
 	runs, err := store.ActiveRuns(ctx)
@@ -190,5 +213,49 @@ func TestExternalWaitTargetsIntegration(t *testing.T) {
 		if r.RunID == downUUID && r.Tries["wait"] < r.MaxTries["wait"] {
 			t.Errorf("tries %d of %d: a timeout must spend the retry budget", r.Tries["wait"], r.MaxTries["wait"])
 		}
+	}
+}
+
+// rescheduleAtOf reads the wait task's next look among the active runs.
+func rescheduleAtOf(t *testing.T, ctx context.Context, store *storage.SchedulerStore, runUUID string) *time.Time {
+	t.Helper()
+	runs, err := store.ActiveRuns(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runs {
+		if r.RunID == runUUID {
+			return r.RescheduleAt["wait"]
+		}
+	}
+	t.Fatalf("run %s is not active", runUUID)
+	return nil
+}
+
+// TestDeferredWaitEndsWithItsRunIntegration: a user's run verdict settles a
+// deferred wait like any unfinished task instance (security review of #2342):
+// skipped when the run is marked failed, so nothing is left waiting under a
+// finished run.
+func TestDeferredWaitEndsWithItsRunIntegration(t *testing.T) {
+	pg, repo, store, _, ctx := openExecPG(t)
+	down := fmt.Sprintf("ext_verdict_%d", time.Now().UnixNano())
+	waitSpec := []domain.TaskSpec{{TaskID: "wait", Type: domain.TaskTypeExternalWait, ExternalWait: &domain.ExternalWaitSpec{ExternalDagID: "elsewhere"}}}
+	registerValid(t, ctx, repo, domain.DAGSpec{SchemaVersion: "1.0", DagID: down, DagVersion: "v1", Image: "img:v1", Tasks: waitSpec})
+	runAt(t, ctx, repo, down, "d1", time.Now().UTC())
+	downUUID := runUUIDOf(t, ctx, store, down, "d1")
+	if err := store.MaterializeTasks(ctx, downUUID, waitSpec); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := store.DeferExternalWaits(ctx, downUUID, []string{"wait"}); err != nil || len(moved) != 1 {
+		t.Fatalf("defer = %v, %v", moved, err)
+	}
+	if _, err := pg.Pool.Exec(ctx, `UPDATE dag_runs SET state = 'running' WHERE id = $1`, downUUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetDagRunState(ctx, "default", down, "d1", "failed"); err != nil {
+		t.Fatal(err)
+	}
+	if st := taskStates(t, ctx, repo, down, "d1")["wait"]; st != domain.TaskStateSkipped {
+		t.Errorf("wait = %s after the run was marked failed, want skipped", st)
 	}
 }

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -21,6 +22,14 @@ const TaskStateDeferred TaskState = "deferred"
 const (
 	DefaultExternalWaitPokeInterval = 60 * time.Second
 	DefaultExternalWaitTimeout      = 7 * 24 * time.Hour
+	// MinExternalWaitPokeInterval floors poke_interval: a wait also wakes
+	// on the tick its target settles, so a shorter interval only adds reads.
+	MinExternalWaitPokeInterval = 30 * time.Second
+	// MaxExternalWaitSeconds bounds timeout, poke_interval and
+	// execution_delta (ten years), far from a time.Duration overflow.
+	MaxExternalWaitSeconds = 10 * 365 * 24 * 60 * 60
+	// MaxExternalWaitTaskIDs bounds external_task_ids.
+	MaxExternalWaitTaskIDs = 100
 )
 
 // ExternalWaitSpec is what an external_wait task waits for (ADR 0103 item 1).
@@ -48,11 +57,12 @@ func (w *ExternalWaitSpec) Allowed() []string {
 
 // PokeInterval is how long a wait whose target is not met sleeps before the
 // next look, when no event wakes it first.
+// It is never under MinExternalWaitPokeInterval.
 func (w *ExternalWaitSpec) PokeInterval() time.Duration {
 	if w.PokeIntervalSeconds <= 0 {
 		return DefaultExternalWaitPokeInterval
 	}
-	return time.Duration(w.PokeIntervalSeconds) * time.Second
+	return max(time.Duration(min(w.PokeIntervalSeconds, MaxExternalWaitSeconds))*time.Second, MinExternalWaitPokeInterval)
 }
 
 // Timeout is how long the task may wait in total, from its first deferral.
@@ -60,13 +70,14 @@ func (w *ExternalWaitSpec) Timeout() time.Duration {
 	if w.TimeoutSeconds <= 0 {
 		return DefaultExternalWaitTimeout
 	}
-	return time.Duration(w.TimeoutSeconds) * time.Second
+	return time.Duration(min(w.TimeoutSeconds, MaxExternalWaitSeconds)) * time.Second
 }
 
 // TargetLogicalDate is the logical date of the run the wait looks at: the
 // waiting run's own, minus execution_delta.
 func (w *ExternalWaitSpec) TargetLogicalDate(own time.Time) time.Time {
-	return own.Add(-time.Duration(w.ExecutionDeltaSeconds) * time.Second)
+	delta := max(min(w.ExecutionDeltaSeconds, MaxExternalWaitSeconds), -MaxExternalWaitSeconds)
+	return own.Add(-time.Duration(delta) * time.Second)
 }
 
 var (
@@ -85,8 +96,11 @@ var (
 // validateExternalWaits checks each external_wait task the way the sensor's
 // constructor does: a target DAG, state names of the right kind (task states
 // when tasks are named, run states for a whole run), no state in two lists,
-// no negative duration. An external_wait task carries no entrypoint or image
-// work, so the spec is the whole task.
+// no negative duration. It also bounds what the scheduler evaluates (security
+// review of #2342): durations of at most ten years, at most
+// MaxExternalWaitTaskIDs target tasks, and no wait that can never end (its
+// own run as a whole, or itself). An external_wait task carries no entrypoint
+// or image work, so the spec is the whole task.
 func (d *DAGSpec) validateExternalWaits() error {
 	for _, t := range d.Tasks {
 		w := t.ExternalWait
@@ -102,9 +116,27 @@ func (d *DAGSpec) validateExternalWaits() error {
 		if err := w.validateStates(); err != nil {
 			return fmt.Errorf("external_wait task %q: %w", t.TaskID, err)
 		}
-		if w.PokeIntervalSeconds < 0 || w.TimeoutSeconds < 0 {
-			return fmt.Errorf("external_wait task %q: poke_interval and timeout must not be negative", t.TaskID)
+		if err := w.validateBounds(); err != nil {
+			return fmt.Errorf("external_wait task %q: %w", t.TaskID, err)
 		}
+		if w.ExternalDagID == d.DagID && w.ExecutionDeltaSeconds == 0 &&
+			(len(w.ExternalTaskIDs) == 0 || slices.Contains(w.ExternalTaskIDs, t.TaskID)) {
+			return fmt.Errorf("external_wait task %q waits on itself (its own run, execution_delta 0), which never ends", t.TaskID)
+		}
+	}
+	return nil
+}
+
+func (w *ExternalWaitSpec) validateBounds() error {
+	if w.PokeIntervalSeconds < 0 || w.TimeoutSeconds < 0 {
+		return fmt.Errorf("poke_interval and timeout must not be negative")
+	}
+	if w.PokeIntervalSeconds > MaxExternalWaitSeconds || w.TimeoutSeconds > MaxExternalWaitSeconds ||
+		w.ExecutionDeltaSeconds > MaxExternalWaitSeconds || w.ExecutionDeltaSeconds < -MaxExternalWaitSeconds {
+		return fmt.Errorf("poke_interval, timeout and execution_delta must be at most ten years (%d seconds)", MaxExternalWaitSeconds)
+	}
+	if len(w.ExternalTaskIDs) > MaxExternalWaitTaskIDs {
+		return fmt.Errorf("external_task_ids names %d tasks; at most %d", len(w.ExternalTaskIDs), MaxExternalWaitTaskIDs)
 	}
 	return nil
 }

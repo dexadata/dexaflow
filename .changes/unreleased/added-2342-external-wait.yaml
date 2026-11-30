@@ -8,5 +8,6 @@ body: |-
   `execution_delta`, `check_existence`, `poke_interval` and `timeout`, and ends
   on the tick after its target settles. `mode` and `deferrable` are accepted.
   `execution_date_fn`, templates, `external_task_group_id` and `soft_fail` are
-  refused at compile, naming the field.
+  refused at compile, naming the field. A `poke_interval` under 30 seconds
+  waits 30, and durations are capped at ten years.
 time: 2026-11-30T22:30:00.000000000+00:00

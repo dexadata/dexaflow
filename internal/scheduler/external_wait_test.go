@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -60,14 +61,18 @@ func TestDecideExternalWait(t *testing.T) {
 
 func TestDecideExternalWaitCheckExistence(t *testing.T) {
 	w := &domain.ExternalWaitSpec{ExternalDagID: "up", ExternalTaskIDs: []string{"load"}, CheckExistence: true}
-	if v := decideExternalWait(w, ExternalTarget{}, waitNow); v.To != domain.TaskStateFailed || v.Reason != "the DAG up does not exist" {
+	if v := decideExternalWait(w, ExternalTarget{ExistenceChecked: true}, waitNow); v.To != domain.TaskStateFailed || v.Reason != "the DAG up does not exist" {
 		t.Errorf("missing DAG: %+v", v)
 	}
-	v := decideExternalWait(w, ExternalTarget{DagExists: true, CurrentTaskIDs: []string{"other"}}, waitNow)
+	// Only the first look checks existence; later ones wait as without it.
+	if v := decideExternalWait(w, ExternalTarget{}, waitNow); v.To != "" {
+		t.Errorf("missing DAG on a later look: %+v, want a re-poll", v)
+	}
+	v := decideExternalWait(w, ExternalTarget{ExistenceChecked: true, DagExists: true, CurrentTaskIDs: []string{"other"}}, waitNow)
 	if v.To != domain.TaskStateFailed || v.Reason != "the task load does not exist in the DAG up" {
 		t.Errorf("missing task: %+v", v)
 	}
-	if v := decideExternalWait(w, ExternalTarget{DagExists: true, CurrentTaskIDs: []string{"load"}}, waitNow); v.To != "" {
+	if v := decideExternalWait(w, ExternalTarget{ExistenceChecked: true, DagExists: true, CurrentTaskIDs: []string{"load"}}, waitNow); v.To != "" {
 		t.Errorf("existing task, no run yet: %+v, want a re-poll", v)
 	}
 	// Without check_existence a missing DAG is waited for, as in Airflow.
@@ -91,7 +96,7 @@ func waitingRun(id, tenant string, st domain.TaskState, at *time.Time) RunState 
 	}
 }
 
-func TestExternalWaitersAreDueOnTimeOrOnAnActiveTarget(t *testing.T) {
+func TestExternalWaitersAreDueOnTimeOrOnASettledTarget(t *testing.T) {
 	later := ptime(waitNow.Add(time.Minute))
 	runs := []RunState{
 		waitingRun("due", "t", domain.TaskStateDeferred, ptime(waitNow)),
@@ -99,19 +104,94 @@ func TestExternalWaitersAreDueOnTimeOrOnAnActiveTarget(t *testing.T) {
 		waitingRun("not-deferred", "t", domain.TaskStateNone, nil),
 	}
 	got := externalWaiters(runs, waitNow)
-	if len(got) != 1 || got[0].RunID != "due" || got[0].DagID != "up" ||
+	if len(got) != 1 || got[0].RunID != "due" || got[0].DagID != "up" || got[0].OwnDagID != "down" || got[0].Woken ||
 		!got[0].LogicalDate.Equal(waitNow.Add(-time.Hour)) {
 		t.Fatalf("waiters = %+v, want only the due one, targeting up an hour earlier", got)
 	}
-	// The target run is active in the snapshot: the sleeping wait is looked at now.
-	target := RunState{RunID: "u1", DagID: "up", TenantID: "t", State: domain.DagRunStateRunning, LogicalDate: "2026-12-01T05:00:00+00:00"}
-	if got := externalWaiters(append(runs, target), waitNow); len(got) != 2 {
-		t.Errorf("waiters = %+v, want the sleeping wait too, its target run being active", got)
+	// The target run is only active: it wakes nothing, so a long wait does
+	// not cost a read every tick.
+	target := RunState{RunID: "u1", DagID: "up", TenantID: "t", State: domain.DagRunStateRunning, LogicalDate: "2026-12-01T05:00:00+00:00",
+		Tasks:  []domain.TaskSpec{{TaskID: "load", Type: domain.TaskTypeBash}},
+		States: map[string]domain.TaskState{"load": domain.TaskStateRunning}}
+	if got := externalWaiters(append(runs, target), waitNow); len(got) != 1 {
+		t.Errorf("waiters = %+v, an active target that is not done must not wake the wait", got)
+	}
+	// Every task of the target is done: the run finalizes this tick, so the
+	// sleeping whole-run wait is looked at now, marked woken.
+	target.States["load"] = domain.TaskStateSuccess
+	got = externalWaiters(append(runs, target), waitNow)
+	if len(got) != 2 || got[1].RunID != "sleeping" || !got[1].Woken {
+		t.Errorf("waiters = %+v, want the sleeping wait too, woken by its finished target", got)
 	}
 	// Another tenant's run of the same DAG and date wakes nothing.
 	target.TenantID = "other"
 	if got := externalWaiters(append(runs, target), waitNow); len(got) != 1 {
 		t.Errorf("waiters = %+v, another tenant's run must not wake the wait", got)
+	}
+	// A suspended tenant's waits are not evaluated.
+	suspended := waitingRun("suspended", "t", domain.TaskStateDeferred, nil)
+	suspended.Suspension = domain.SuspensionMode("drain")
+	if got := externalWaiters([]RunState{suspended}, waitNow); len(got) != 0 {
+		t.Errorf("waiters = %+v, want none for a suspended tenant", got)
+	}
+}
+
+// TestExternalWaitersWakeOnTargetTasks: a wait on named tasks wakes when the
+// snapshot shows them in a settling state, before the target run ends.
+func TestExternalWaitersWakeOnTargetTasks(t *testing.T) {
+	w := waitingRun("sleeping", "t", domain.TaskStateDeferred, ptime(waitNow.Add(time.Hour)))
+	w.Tasks = []domain.TaskSpec{waitTask(&domain.ExternalWaitSpec{ExternalDagID: "up", ExternalTaskIDs: []string{"load"},
+		FailedStates: []string{"failed"}, ExecutionDeltaSeconds: 3600})}
+	target := RunState{RunID: "u1", DagID: "up", TenantID: "t", State: domain.DagRunStateRunning, LogicalDate: "2026-12-01T05:00:00Z",
+		Tasks:  []domain.TaskSpec{{TaskID: "load", Type: domain.TaskTypeBash}, {TaskID: "other", Type: domain.TaskTypeBash}},
+		States: map[string]domain.TaskState{"load": domain.TaskStateRunning, "other": domain.TaskStateRunning}}
+	for _, tc := range []struct {
+		load domain.TaskState
+		wake bool
+	}{{domain.TaskStateRunning, false}, {domain.TaskStateSuccess, true}, {domain.TaskStateFailed, true}, {domain.TaskStateUpForRetry, false}} {
+		target.States["load"] = tc.load
+		got := externalWaiters([]RunState{w, target}, waitNow)
+		if (len(got) == 1) != tc.wake {
+			t.Errorf("load %s: waiters = %+v, want woken %v", tc.load, got, tc.wake)
+		}
+	}
+}
+
+// TestExternalWaitersAreCapped: one tick evaluates at most the per-tenant and
+// per-tick caps, oldest due first, so the rest wait for the next tick.
+func TestExternalWaitersAreCapped(t *testing.T) {
+	var runs []RunState
+	for i := range maxExternalWaitsPerTenant + 10 {
+		runs = append(runs, waitingRun(fmt.Sprintf("a%d", i), "a", domain.TaskStateDeferred, ptime(waitNow.Add(-time.Duration(i)*time.Second))))
+	}
+	for i := range maxExternalWaitsPerTick {
+		runs = append(runs, waitingRun(fmt.Sprintf("t%d", i), fmt.Sprintf("t%d", i%10), domain.TaskStateDeferred, ptime(waitNow)))
+	}
+	got := externalWaiters(runs, waitNow)
+	if len(got) != maxExternalWaitsPerTick {
+		t.Fatalf("got %d waiters, want the per-tick cap %d", len(got), maxExternalWaitsPerTick)
+	}
+	perTenant := map[string]int{}
+	for _, w := range got {
+		perTenant[w.TenantID]++
+	}
+	if perTenant["a"] != maxExternalWaitsPerTenant {
+		t.Errorf("tenant a got %d, want the per-tenant cap %d", perTenant["a"], maxExternalWaitsPerTenant)
+	}
+	if got[0].RunID != fmt.Sprintf("a%d", maxExternalWaitsPerTenant+9) {
+		t.Errorf("first waiter %s, want the oldest due one", got[0].RunID)
+	}
+}
+
+// TestDescribeTargetIsBounded: a reason names at most five task ids.
+func TestDescribeTargetIsBounded(t *testing.T) {
+	ids := make([]string, 40)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("task_%02d", i)
+	}
+	got := describeTarget(&domain.ExternalWaitSpec{ExternalDagID: "up", ExternalTaskIDs: ids})
+	if want := "task_00, task_01, task_02, task_03, task_04 and 35 more in up"; got != want {
+		t.Errorf("describeTarget = %q, want %q", got, want)
 	}
 }
 
@@ -124,6 +204,10 @@ type waitStore struct {
 	polled   map[string]time.Time
 	settled  map[string]domain.TaskState
 	final    map[string]bool
+	// pollWrites counts PollExternalWaits calls; panicOnSettle makes a
+	// settle panic.
+	pollWrites    int
+	panicOnSettle bool
 }
 
 func newWaitStore(runs ...RunState) *waitStore {
@@ -147,12 +231,18 @@ func (w *waitStore) ExternalWaitTargets(_ context.Context, ws []ExternalWaiter) 
 	return out, nil
 }
 
-func (w *waitStore) PollExternalWait(_ context.Context, runID, _ string, next time.Time) error {
-	w.polled[runID] = next
+func (w *waitStore) PollExternalWaits(_ context.Context, polls []ExternalWaitPoll) error {
+	w.pollWrites++
+	for _, p := range polls {
+		w.polled[p.RunID] = p.Next
+	}
 	return nil
 }
 
-func (w *waitStore) SettleExternalWait(_ context.Context, runID, _ string, to domain.TaskState, _ string, final bool) (bool, error) {
+func (w *waitStore) SettleExternalWait(_ context.Context, runID, _ string, _ int32, to domain.TaskState, _ string, final bool) (bool, error) {
+	if w.panicOnSettle {
+		panic("settle")
+	}
 	w.settled[runID] = to
 	w.final[runID] = final
 	return true, nil
@@ -209,6 +299,43 @@ func TestStepSettlesAndPollsExternalWaits(t *testing.T) {
 	}
 	if store.settled["expired"] != domain.TaskStateFailed || !store.final["expired"] {
 		t.Errorf("expired settled %q final %v, want a failure that spends the retries", store.settled["expired"], store.final["expired"])
+	}
+	if store.pollWrites != 1 {
+		t.Errorf("poll writes = %d, want one write for every re-poll of the tick", store.pollWrites)
+	}
+}
+
+// TestWokenWaitIsNotRepolled: a wait woken by its target but not met keeps its
+// own schedule; nothing is written for it.
+func TestWokenWaitIsNotRepolled(t *testing.T) {
+	run := waitingRun("woken", "t", domain.TaskStateDeferred, ptime(time.Now().Add(time.Hour)))
+	target := RunState{RunID: "u1", DagID: "up", TenantID: "t", State: domain.DagRunStateRunning, LogicalDate: "2026-12-01T05:00:00Z",
+		Tasks:  []domain.TaskSpec{{TaskID: "load", Type: domain.TaskTypeBash}},
+		States: map[string]domain.TaskState{"load": domain.TaskStateSuccess}}
+	store := newWaitStore(run, target)
+	// The store read disagrees with the snapshot (a clear came between).
+	store.targets["woken"] = ExternalTarget{WaitingSince: ptime(time.Now()), DagExists: true, RunFound: true, RunState: domain.DagRunStateRunning}
+	s := newScheduler(store)
+	s.SetDispatcher(&fakeDispatcher{})
+	s.evaluateExternalWaits(context.Background(), []RunState{run, target})
+	if len(store.asked) != 1 || !store.asked[0].Woken {
+		t.Fatalf("asked %+v, want the woken wait", store.asked)
+	}
+	if store.pollWrites != 0 || len(store.settled) != 0 {
+		t.Errorf("poll writes %d, settled %v; want nothing written for a woken wait not met", store.pollWrites, store.settled)
+	}
+}
+
+// TestExternalWaitPanicIsContained: a panic while evaluating waits is logged
+// and the tick goes on.
+func TestExternalWaitPanicIsContained(t *testing.T) {
+	store := newWaitStore(waitingRun("met", "t", domain.TaskStateDeferred, nil))
+	store.targets["met"] = ExternalTarget{DagExists: true, RunFound: true, RunState: domain.DagRunStateSuccess}
+	store.panicOnSettle = true
+	s := newScheduler(store)
+	s.SetDispatcher(&fakeDispatcher{})
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatalf("step = %v, want the panic contained", err)
 	}
 }
 

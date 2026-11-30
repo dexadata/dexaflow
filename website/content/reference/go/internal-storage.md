@@ -276,7 +276,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(s \*SchedulerStore\) MarkTaskPodLostOOMKilled\(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int\) \(bool, error\)](<#SchedulerStore.MarkTaskPodLostOOMKilled>)
   - [func \(s \*SchedulerStore\) MarkTaskStartExpired\(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int\) \(bool, error\)](<#SchedulerStore.MarkTaskStartExpired>)
   - [func \(s \*SchedulerStore\) MaterializeTasks\(ctx context.Context, runID string, tasks \[\]domain.TaskSpec\) error](<#SchedulerStore.MaterializeTasks>)
-  - [func \(s \*SchedulerStore\) PollExternalWait\(ctx context.Context, runID, taskID string, next time.Time\) error](<#SchedulerStore.PollExternalWait>)
+  - [func \(s \*SchedulerStore\) PollExternalWaits\(ctx context.Context, polls \[\]scheduler.ExternalWaitPoll\) error](<#SchedulerStore.PollExternalWaits>)
   - [func \(s \*SchedulerStore\) PoolBudgets\(ctx context.Context\) \(map\[string\]int, error\)](<#SchedulerStore.PoolBudgets>)
   - [func \(s \*SchedulerStore\) ReapRun\(ctx context.Context, runID string, quietBefore time.Time\) \(bool, error\)](<#SchedulerStore.ReapRun>)
   - [func \(s \*SchedulerStore\) RecordDispatchBackpressure\(ctx context.Context, runID, taskID string, nextAt time.Time\) error](<#SchedulerStore.RecordDispatchBackpressure>)
@@ -293,7 +293,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(s \*SchedulerStore\) SetRunState\(ctx context.Context, runID string, from, to domain.DagRunState\) \(bool, error\)](<#SchedulerStore.SetRunState>)
   - [func \(s \*SchedulerStore\) SetTaskNote\(ctx context.Context, runID, taskID, note string\) error](<#SchedulerStore.SetTaskNote>)
   - [func \(s \*SchedulerStore\) SetWarmExecution\(exec config.ExecutionSection, policy \*domain.ExecutionPolicy, placement domain.WarmPolicy\)](<#SchedulerStore.SetWarmExecution>)
-  - [func \(s \*SchedulerStore\) SettleExternalWait\(ctx context.Context, runID, taskID string, to domain.TaskState, reason string, final bool\) \(bool, error\)](<#SchedulerStore.SettleExternalWait>)
+  - [func \(s \*SchedulerStore\) SettleExternalWait\(ctx context.Context, runID, taskID string, epoch int32, to domain.TaskState, reason string, final bool\) \(bool, error\)](<#SchedulerStore.SettleExternalWait>)
   - [func \(s \*SchedulerStore\) StartQueuedRun\(ctx context.Context, runID, tenantID string\) \(bool, error\)](<#SchedulerStore.StartQueuedRun>)
   - [func \(s \*SchedulerStore\) TaskAttempts\(ctx context.Context, taskInstanceIDs \[\]string\) \(map\[string\]executor.AttemptState, error\)](<#SchedulerStore.TaskAttempts>)
 - [type SchemaWait](<#SchemaWait>)
@@ -2938,14 +2938,14 @@ func (s *SchedulerStore) MaterializeTasks(ctx context.Context, runID string, tas
 
 MaterializeTasks creates a none\-state task instance for each task in the run, in one batched COPY rather than T INSERT round\-trips. The rows are identical to the per\-task loop this replaced: try\_number pinned to 1, state none, and max\_tries derived from the task's retries \(default 1\). An empty task set is a no\-op \(a DAG with no tasks materializes nothing\).
 
-<a name="SchedulerStore.PollExternalWait"></a>
-### func \(\*SchedulerStore\) [PollExternalWait](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1499>)
+<a name="SchedulerStore.PollExternalWaits"></a>
+### func \(\*SchedulerStore\) [PollExternalWaits](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1500>)
 
 ```go
-func (s *SchedulerStore) PollExternalWait(ctx context.Context, runID, taskID string, next time.Time) error
+func (s *SchedulerStore) PollExternalWaits(ctx context.Context, polls []scheduler.ExternalWaitPoll) error
 ```
 
-PollExternalWait sets when a deferred wait is looked at next.
+PollExternalWaits sets, in one statement, when each deferred wait is looked at next.
 
 <a name="SchedulerStore.PoolBudgets"></a>
 ### func \(\*SchedulerStore\) [PoolBudgets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L493>)
@@ -3092,13 +3092,13 @@ func (s *SchedulerStore) SetWarmExecution(exec config.ExecutionSection, policy *
 SetWarmExecution records the operator's warm\-pool config so ActiveWarmTargets can resolve each active dag\_version's effective warm target, the execution allowlist so it skips a version whose image the allowlist refuses \(nil allows every image\), and the warm placement decision dispatch applies so it skips a version none of whose tasks dispatch would place on a warm worker \(\#2065\). main.go calls it only when warm pools are enabled; left unset, warm pools read as off \(every target 0\).
 
 <a name="SchedulerStore.SettleExternalWait"></a>
-### func \(\*SchedulerStore\) [SettleExternalWait](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1509>)
+### func \(\*SchedulerStore\) [SettleExternalWait](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1517>)
 
 ```go
-func (s *SchedulerStore) SettleExternalWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string, final bool) (bool, error)
+func (s *SchedulerStore) SettleExternalWait(ctx context.Context, runID, taskID string, epoch int32, to domain.TaskState, reason string, final bool) (bool, error)
 ```
 
-SettleExternalWait ends a deferred wait; final spends the retry budget.
+SettleExternalWait ends a deferred wait of the given attempt epoch; final spends the retry budget.
 
 <a name="SchedulerStore.StartQueuedRun"></a>
 ### func \(\*SchedulerStore\) [StartQueuedRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L786>)

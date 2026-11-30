@@ -358,7 +358,7 @@ tables, in the same tenant:
 
 - The target run is the one of `external_dag_id` whose logical date is this
   run's logical date minus `execution_delta`, an exact match as in Airflow. When
-  several runs share that date, the newest counts. A manual run therefore
+  several runs share that date, the most recently queued one counts. A manual run therefore
   matches only a target run with the same logical date.
 - With `external_task_id` or `external_task_ids`, the wait succeeds when every
   named task is in `allowed_states` (default `["success"]`). Without them, it
@@ -366,14 +366,15 @@ tables, in the same tenant:
   are run states.
 - Any target in `failed_states` fails the task; any target in `skipped_states`
   skips it.
-- Until then it looks again every `poke_interval` (default 60 seconds), and on
-  the tick after the target run changes, so it rarely waits a full interval.
-  No try is consumed while it waits.
+- Until then it looks again every `poke_interval` (default 60 seconds; a value
+  under 30 seconds waits 30), and on the tick after the scheduler sees the
+  target settle, so it rarely waits a full interval. No try is consumed while
+  it waits.
 - After `timeout` (default seven days, counted from the first deferral) it
   fails without retrying, as `AirflowSensorTimeout` does.
-- `check_existence=True` fails it at once when the target DAG, or one of the
-  named tasks in its current version, does not exist in the tenant. A DAG of
-  another tenant is never seen.
+- `check_existence=True` fails it at once when, on its first look, the target
+  DAG or one of the named tasks in its current version does not exist in the
+  tenant. A DAG of another tenant is never seen.
 - `mode` and `deferrable` are accepted and change nothing: the wait already
   runs in the scheduler.
 
@@ -382,6 +383,10 @@ Every value must be a literal. The compiler refuses, naming the field:
 value, `external_task_group_id` (name the tasks in `external_task_ids`),
 `soft_fail=True`, `exponential_backoff` and `max_wait`. A subclass of
 `ExternalTaskSensor` is refused, because it may change what a poke checks.
+Registration also refuses `timeout`, `poke_interval` or `execution_delta` over
+ten years, more than 100 target tasks, and a wait on its own run (or on
+itself) with no `execution_delta`, which could never end. The scheduler looks
+at up to 200 waits of one tenant per tick; more wait for the next tick.
 
 ```python
 from datetime import timedelta
