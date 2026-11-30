@@ -232,10 +232,14 @@ def _load_dags_shim(source: str):
     core.reset()
     # Put the DAG's own directory on sys.path so sibling-module imports
     # (`from helpers import ...` next to dag.py) resolve, as Airflow's DagBag does.
+    # It goes after the standard library, as Airflow appends its DAGs folder: a
+    # sibling email.py or queue.py must not replace the stdlib module for every
+    # import the DAG makes (#2564).
     source_dir = os.path.dirname(os.path.abspath(source))
     added_dir = source_dir not in sys.path
     if added_dir:
-        sys.path.insert(0, source_dir)
+        sys.path.insert(_after_stdlib(sys.path), source_dir)
+        _warn_stdlib_shadows(source_dir)
     before = set(sys.modules)
     try:
         runpy.run_path(source, run_name="__leoflow_dag__")
@@ -264,6 +268,55 @@ def _load_dags_shim(source: str):
             except ValueError:
                 pass
     return dict(core.COLLECTED), None
+
+
+def _stdlib_dir() -> str:
+    """The directory of the standard library this interpreter runs."""
+    return os.path.dirname(os.__file__)
+
+
+def _is_stdlib_entry(entry: str, stdlib: str) -> bool:
+    """Whether a sys.path entry holds the standard library: its directory, its
+    zip, or a directory under it (lib-dynload) that is not site-packages."""
+    entry = os.path.abspath(entry) if entry else ""
+    if not entry:
+        return False
+    if entry == stdlib:
+        return True
+    if entry.endswith(".zip") and os.path.dirname(entry) == os.path.dirname(stdlib):
+        return True
+    return entry.startswith(stdlib + os.sep) and \
+        not any(part in entry for part in ("site-packages", "dist-packages"))
+
+
+def _after_stdlib(path: list[str]) -> int:
+    """The sys.path index right after the last standard library entry, so a
+    directory inserted there loses to the stdlib and beats third-party packages
+    (#2564). With no stdlib entry found, the end."""
+    stdlib = _stdlib_dir()
+    last = -1
+    for i, entry in enumerate(path):
+        if _is_stdlib_entry(entry, stdlib):
+            last = i
+    return last + 1 if last >= 0 else len(path)
+
+
+def _warn_stdlib_shadows(directory: str) -> None:
+    """Warn about files in the DAG's directory named like a standard library
+    module: the stdlib wins, so `import <name>` there does not reach the file."""
+    names = getattr(sys, "stdlib_module_names", frozenset())
+    try:
+        entries = sorted(os.listdir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        stem, ext = os.path.splitext(entry)
+        package = not ext and os.path.isfile(os.path.join(directory, entry, "__init__.py"))
+        is_module = ext == ".py" or package
+        if is_module and stem in names and not stem.startswith("_"):
+            print(f"warning: {os.path.join(directory, entry)} is named like the standard "
+                  f"library module {stem!r}; `import {stem}` resolves to the standard "
+                  "library, as in Airflow. Rename the file to import it.", file=sys.stderr)
 
 
 def _unsupported(detail: str) -> str:
