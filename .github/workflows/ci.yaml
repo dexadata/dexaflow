@@ -471,7 +471,17 @@ jobs:
       # and host as flags, and a service container cannot be given arguments.
       - name: Start the GCS emulator
         run: |
-          docker run -d --name fake-gcs -p 4443:4443 mirror.gcr.io/fsouza/fake-gcs-server:1.52 \
+          # mirror.gcr.io answers 429 when its quota runs out: retry with a
+          # backoff, then fall back to Docker Hub for the same tag.
+          image=""
+          for attempt in 1 2 3 4; do
+            for ref in mirror.gcr.io/fsouza/fake-gcs-server:1.52 docker.io/fsouza/fake-gcs-server:1.52; do
+              if docker pull -q "$ref"; then image=$ref; break 2; fi
+            done
+            sleep $((attempt * 15))
+          done
+          [ -n "$image" ] || { echo "could not pull fake-gcs-server" >&2; exit 1; }
+          docker run -d --name fake-gcs -p 4443:4443 "$image" \
             -scheme http -port 4443 -public-host localhost:4443
           for _ in $(seq 60); do
             curl -sf http://localhost:4443/storage/v1/b >/dev/null && exit 0
