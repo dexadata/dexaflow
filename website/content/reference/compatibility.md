@@ -40,3 +40,8 @@ minor release the release owner reads it against the CI jobs it links and
 against the upstream end-of-life dates, adds the new line's table, and checks
 that every other page stating a requirement says the same
 ([RELEASING.md](https://github.com/dexadata/dexaflow/blob/main/RELEASING.md)).
+The "Tested in CI" rows of the current line are checked on every pull request
+by `scripts/check-compat-versions.py`: the PostgreSQL and Redis images, the
+kind node images, the Helm pin and `PYTHON_VERSION` in the workflows must be
+the ones the table lists, and a mismatch fails naming both
+([#2579](https://github.com/dexadata/dexaflow/issues/2579)).
