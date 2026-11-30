@@ -116,11 +116,8 @@ func decideExternalWait(w *domain.ExternalWaitSpec, target ExternalTarget, now t
 	if target.RunFound {
 		if to := ruleOutcome(w, targetStates(w, target.RunState, target.TaskStates)); to != "" {
 			v := externalVerdict{To: to}
-			switch to {
-			case domain.TaskStateFailed:
-				v.Reason = what + " reached a failed state"
-			case domain.TaskStateSkipped:
-				v.Reason = what + " reached a skipped state"
+			if to != domain.TaskStateSuccess {
+				v.Reason = fmt.Sprintf("%s reached a %s state", what, to)
 			}
 			return v
 		}

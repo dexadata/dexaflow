@@ -113,8 +113,8 @@ func TestExternalWaitersAreDueOnTimeOrOnASettledTarget(t *testing.T) {
 	target := RunState{RunID: "u1", DagID: "up", TenantID: "t", State: domain.DagRunStateRunning, LogicalDate: "2026-12-01T05:00:00+00:00",
 		Tasks:  []domain.TaskSpec{{TaskID: "load", Type: domain.TaskTypeBash}},
 		States: map[string]domain.TaskState{"load": domain.TaskStateRunning}}
-	if got := externalWaiters(append(runs, target), waitNow); len(got) != 1 {
-		t.Errorf("waiters = %+v, an active target that is not done must not wake the wait", got)
+	if active := externalWaiters(append(runs, target), waitNow); len(active) != 1 {
+		t.Errorf("waiters = %+v, an active target that is not done must not wake the wait", active)
 	}
 	// Every task of the target is done: the run finalizes this tick, so the
 	// sleeping whole-run wait is looked at now, marked woken.
@@ -160,7 +160,7 @@ func TestExternalWaitersWakeOnTargetTasks(t *testing.T) {
 // TestExternalWaitersAreCapped: one tick evaluates at most the per-tenant and
 // per-tick caps, oldest due first, so the rest wait for the next tick.
 func TestExternalWaitersAreCapped(t *testing.T) {
-	var runs []RunState
+	runs := make([]RunState, 0, maxExternalWaitsPerTenant+10+maxExternalWaitsPerTick)
 	for i := range maxExternalWaitsPerTenant + 10 {
 		runs = append(runs, waitingRun(fmt.Sprintf("a%d", i), "a", domain.TaskStateDeferred, ptime(waitNow.Add(-time.Duration(i)*time.Second))))
 	}
