@@ -10,10 +10,10 @@ name: Website (Hugo+Docsy) build check
 on:
   push:
     branches: [main]
-    paths: ["website/**", ".github/workflows/website-build.yml"]
+    paths: ["website/**", "test/fixtures/docs-links/**", ".github/workflows/website-build.yml"]
   pull_request:
     branches: [main, "release-*"]
-    paths: ["website/**", ".github/workflows/website-build.yml"]
+    paths: ["website/**", "test/fixtures/docs-links/**", ".github/workflows/website-build.yml"]
   workflow_dispatch:
 
 # Least-privilege: read-only. No pages/deploy permissions on purpose — this job
@@ -124,6 +124,31 @@ jobs:
             --root-dir "${{ github.workspace }}/website/public"
             "website/public/**/*.html"
           fail: true
+
+      # The planted failure (#2579): root-relative links to a page and an image
+      # the built site does not have, checked with the same flags as above.
+      # lychee must reject them, or the check above passes for the wrong reason.
+      - name: Check that a planted broken link fails
+        id: canary
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: >-
+            --config lychee.toml
+            --no-progress
+            --offline
+            --root-dir "${{ github.workspace }}/website/public"
+            test/fixtures/docs-links/broken.html
+          fail: false
+          jobSummary: false
+      - name: Require the planted broken link to fail
+        env:
+          EXIT_CODE: ${{ steps.canary.outputs.exit_code }}
+        run: |
+          if [ "$EXIT_CODE" = "0" ]; then
+            echo "::error::lychee passed test/fixtures/docs-links/broken.html, which has dead links"
+            exit 1
+          fi
+          echo "lychee rejected the planted broken links (exit $EXIT_CODE)"
 
       - name: Upload built site (artifact only — NOT a deploy)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

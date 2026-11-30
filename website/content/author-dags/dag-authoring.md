@@ -174,6 +174,7 @@ For a start or end marker, `EmptyOperator` from
 A DAG file is plain Python, so tasks built in a `for` loop compile, edges
 included:
 
+<!-- docs-example: skip (a fragment: the imports are elided) -->
 ```python
 TABLES = ["orders", "customers", "items"]
 
@@ -212,6 +213,7 @@ other ready tasks of the run wait in `scheduled` until one of its tasks
 finishes. Two runs of the DAG each get the full cap, so the DAG as a whole can
 have up to `max_active_runs` times `max_active_tasks` tasks active:
 
+<!-- docs-example: skip (a fragment: the task bodies are elided) -->
 ```python
 with DAG("fan_out", schedule="@daily", max_active_runs=2, max_active_tasks=4):
     ...  # at most 4 tasks of each run at once, 8 for the DAG
@@ -578,6 +580,7 @@ issue.
 bare value is a default; a `Param` adds a JSON Schema built from its keyword
 arguments, and a `Param` without a default is required:
 
+<!-- docs-example: skip (a fragment: the tasks are elided) -->
 ```python
 from airflow.sdk import DAG, Param
 
