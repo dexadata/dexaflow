@@ -90,7 +90,14 @@ which amends [ADR 0062](https://dexaflow.dexadata.ai/project/adrs/0062-release-b
   `gh workflow run docs-gap.yaml --ref <branch> -f version=X.Y.Z`.
 - **The compatibility page is read before each minor.** Before cutting
   `vX.Y.0-rc.1`, read [`reference/compatibility.md`](website/content/reference/compatibility.md)
-  against the CI jobs it links and add the new release line's table (#1566).
+  against the CI jobs it links and against the upstream end-of-life dates of
+  each platform (Kubernetes, PostgreSQL, Redis, Python), and add the new
+  release line's table (#1566). Then check that every other page stating a
+  requirement agrees with it: the root `README.md`, the chart README's
+  datastore table, `get-started/installation.md` (prerequisites, platforms,
+  Python), `operate/production-profile.md` and the Lite managed Postgres
+  distributions. A contradiction is fixed in the prepare work of that rc, not
+  left for the GA.
 - **Only the newest release branch takes patches.** The previous one takes
   security fixes for 8 weeks after the next minor's `X.Y.0` final ships, and
   nothing after that. The
