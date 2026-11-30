@@ -189,9 +189,19 @@ type TaskSpec struct {
 	// or running (Airflow's pool_slots, ADR 0066). Zero means 1, so a DAG that
 	// never sets it weighs exactly what it did before. dexaflow.yaml sets it as
 	// `size`. Ignored where Pool is (Lite).
-	PoolSlots         int  `json:"pool_slots,omitempty"`
-	Retries           *int `json:"retries,omitempty"`
-	RetryDelaySeconds *int `json:"retry_delay_seconds,omitempty"`
+	PoolSlots int `json:"pool_slots,omitempty"`
+	// MaxActiveTisPerDag caps how many instances of this task may be queued or
+	// running at once across every run of the DAG (Airflow's
+	// max_active_tis_per_dag, #2428): a non reentrant load runs once at a time
+	// without a pool. Zero means unlimited.
+	MaxActiveTisPerDag int `json:"max_active_tis_per_dag,omitempty"`
+	// MaxActiveTisPerDagrun is Airflow's max_active_tis_per_dagrun: the cap on
+	// this task's instances active at once within one run. Each task has one
+	// instance per run until dynamic task mapping lands (#376), so it is carried
+	// and never binds yet. Zero means unlimited.
+	MaxActiveTisPerDagrun int  `json:"max_active_tis_per_dagrun,omitempty"`
+	Retries               *int `json:"retries,omitempty"`
+	RetryDelaySeconds     *int `json:"retry_delay_seconds,omitempty"`
 	// RetryExponentialBackoff is Airflow's retry_exponential_backoff, the
 	// multiplier of the retry delay per earlier try (#2454). The parser writes
 	// True as 2 and leaves out 0; 0 and 1 keep the delay constant.
