@@ -2,6 +2,7 @@
 form instead of refusing it (#2444): an operator runs with deferrable=False in
 its pod, a sensor in mode="reschedule" so a long wait holds no pod between
 pokes. The task is marked deferrable_downgraded and the compile says so."""
+
 from __future__ import annotations
 
 import json
@@ -52,7 +53,9 @@ def test_synchronous_downgrades_operators_and_sensors(monkeypatch, tmp_path, cap
     assert "deferrable_downgraded" not in plain
     err = capsys.readouterr().err
     assert "task 'job': deferrable=True runs synchronously in its pod" in err
-    assert "task 'files': deferrable=True runs synchronously in its pod (mode=\"reschedule\")" in err
+    assert (
+        "task 'files': deferrable=True runs synchronously in its pod (mode=\"reschedule\")"
+    ) in err
     assert "'plain'" not in err
 
 
