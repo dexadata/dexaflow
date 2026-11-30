@@ -21,8 +21,8 @@
 # $REDIS_FAULTS_RESULTS (markdown) when set: operate/redis.md cites those
 # measured outcomes (#2378).
 #
-# The control plane runs on the host as one process (both roles) against its
-# default Postgres (LEOFLOW_DATABASE_URL overrides it; the database must be
+# The control plane runs on the host as one process (both roles) against the
+# leoflow database on localhost:5432 (LEOFLOW_DATABASE_URL overrides it; the database must be
 # migrated) and a Redis this script owns: a primary
 # with AOF, a replica, and the proxy, all on one Docker network. Images come
 # from Docker Hub's official library (redis, haproxy), through mirror.gcr.io
@@ -37,6 +37,11 @@ set -uo pipefail
 
 # shellcheck source=test/e2e/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+# The server's default database names moved to dexaflow in 0.6.0 (#2155); the
+# workflow's Postgres service keeps the leoflow role and database, as every
+# other e2e script here does.
+export LEOFLOW_DATABASE_URL="${LEOFLOW_DATABASE_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable}"
 
 CLUSTER="${1:-dexaflow-redis-faults}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
