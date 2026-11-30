@@ -101,7 +101,7 @@ Everything else is a **loud compile-time rejection**, never a silent
 mistranslation — including a message shaped like:
 
 ```
-<construct>: not supported by Dexaflow (supported: Bash, Http, Python/@task; no dynamic task mapping or task groups)
+<construct>: not supported by Dexaflow (supported: Bash, Http, Python/@task; no dynamic task mapping)
 ```
 
 The construct named most often in real deploys:
@@ -117,9 +117,6 @@ The construct named most often in real deploys:
   as a provider operator via `airflow_operator`.
 - **Dynamic task mapping** (`.expand`/`.partial`) — refused; static fan-in works,
   dynamic fan-**out** does not yet.
-- **Task groups** (`TaskGroup`, `@task_group`) — refused outside the dbt
-  integration's own group construct (`dbt_group()`); a general-purpose `dag.py`
-  `TaskGroup` is not supported.
 
 The full, current, authoritative list (including reschedule-mode sensors,
 deferrable operators, branching, `PythonVirtualenvOperator`, per-task

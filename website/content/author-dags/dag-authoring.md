@@ -169,6 +169,53 @@ For a start or end marker, `EmptyOperator` from
 `airflow.providers.standard.operators.empty` compiles to a bash task that runs
 `true`.
 
+### Task groups
+
+`TaskGroup` (from `airflow.sdk` or `airflow.utils.task_group`) and the
+`@task_group` decorator compile as on Airflow
+([#2338](https://github.com/dexadata/dexaflow/issues/2338)):
+
+- A task declared in a group gets the group id as a prefix: `load` in the
+  group `sales` is the task `sales.load`, and in a nested group `stage` it is
+  `sales.stage.load`. `prefix_group_id=False` keeps the plain id. These are
+  the ids the API, the UI and the `tasks:` overrides of `dexaflow.yaml` use.
+- A group on either side of `>>`, `<<`, `chain()` or in a list stands for its
+  tasks: `start >> group` links `start` to the group's first tasks, and
+  `group >> end` links the group's last tasks to `end`. `group_a >> group_b`
+  works the same way.
+- A group's `default_args` apply to its tasks, over the DAG's; an argument set
+  on the task itself still wins.
+- Groups built by a helper function, nested groups, and tasks or
+  `python_callable`s declared inside that function all compile and run. A
+  function declared inside another function is found through its task when
+  it runs, so it may share its name with a module-level function.
+- `@task_group` called more than once gets `__1`, `__2` suffixes, as on
+  Airflow, and `.override(group_id=...)` names it.
+
+A group is only a name and a nesting for the UI. It changes nothing in how the
+tasks run. The DAG keeps its groups (with `tooltip`, `ui_color` and
+`ui_fgcolor`) in `dag.json` under `task_groups`. Mapping a group
+(`.expand()`) is refused, like any dynamic task mapping.
+
+```python
+from airflow.sdk import DAG, TaskGroup, task
+from airflow.providers.standard.operators.bash import BashOperator
+
+
+def table_group(table: str) -> TaskGroup:
+    with TaskGroup(group_id=table) as group:
+        @task
+        def load():
+            ...
+
+        load() >> BashOperator(task_id="check", bash_command=f"check {table}")
+    return group
+
+
+with DAG("tables", schedule="@daily"):
+    table_group("orders") >> table_group("items")
+```
+
 ### Generating tasks in a loop
 
 A DAG file is plain Python, so tasks built in a `for` loop compile, edges
@@ -415,12 +462,6 @@ issue.
   ([#2347](https://github.com/dexadata/dexaflow/issues/2347)).
 - **Trigger rules** `one_done`, `all_skipped`, `all_done_min_one_success`
   and `all_done_setup_success`: refused.
-- **Task groups** (`TaskGroup`, `@task_group`): refused at compile, with this
-  advice in the message. Flatten the group into
-  plain tasks and prefix the ids by hand (for example `extract_load` for
-  `extract.load`). The dbt integration's own `dbt_group()` is the one group
-  construct that works. Planned as a grouping and UI construct, with no change
-  to execution, in [#2338](https://github.com/dexadata/dexaflow/issues/2338).
 - **Dynamic task mapping** (`.expand` / `.partial`): refused. Static fan-in
   (collecting a list of task calls into a downstream task) works; dynamic
   fan-out, expanding one task into N instances at run time, does not.
