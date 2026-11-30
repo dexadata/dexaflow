@@ -20,21 +20,36 @@ chart's own values (image, replicas, ingress, Postgres/Redis wiring), see the
 
 ## dexaflow.yaml
 
-| Key | Type | Notes |
-|---|---|---|
-| `dag_id` *(required)* | string | Unique DAG id (`^[A-Za-z0-9_][A-Za-z0-9_-]{0,199}$`). |
-| `description`, `owner`, `tags` | string / string / list | Metadata. |
-| `python_version` | `3.11`\|`3.12`\|`3.13` | Base image Python (default 3.11). Lines past their upstream EOL are retired, see [Python version support](#python-version-support). |
-| `base_image` | string | Override the runtime base image. |
-| `dependencies` | list | pip specifiers baked into the image. Version floors (`"setuptools>=80.9.0"`) and [PEP 508](https://peps.python.org/pep-0508/) environment markers both work — see the `dependencies` row under [Defaults](#defaults) for what the build does with them. |
-| `connectors` | list | Short connector names (`postgres`, `http`, …) expanded at compile to their `apache-airflow-providers-*` packages. Sugar over `dependencies` — see [Installing a connector's provider](/connections/#installing-a-connectors-provider). |
-| `system_packages` | list | apt packages, installed into the DAG image at compile. Resolved against the task base image's Debian suite, now **Debian 13 (trixie)** — it was Debian 12 (bookworm) through v0.4.5, so a package name or version pin that only existed in bookworm has to be re-pinned. |
-| `dag_source` | string | DAG file (default `dag.py`). |
-| `build`, `registry` | object | Image build + push settings. |
-| `defaults` | object | DAG-level `retries`, `retry_delay_seconds`, `execution_timeout_seconds`, `size`, `resources`. |
-| `staging` | object | Opt-in per-run RWX volume: `enabled`, `size`, `storage_class` (ADR 0022). |
-| `min_idle_workers` | integer, 0 to 100 | Idle warm workers kept for the DAG's current version, so its tasks skip the cold pod start. With warm pools on, an unpaused DAG that declares it is prewarmed as soon as a version becomes current ([Prewarm and drain on deploy](/operate/warm-pools/#prewarm-and-drain-on-deploy)). The server clamps it to `execution.max_pool_size`; with warm pools off it does nothing. Refused with `staging.enabled`. |
-| `tasks.<task_id>` | object | Per-task overrides (ADR 0023): `retries`, `retry_delay_seconds`, `execution_timeout_seconds`, `size`, `env`, `resources`, `execution`. `size` is the task's pool slots, 1 to 1024 (ADR 0066, see [Task size](/author-dags/dag-authoring/#task-size-size-adr-0066)). |
+<!-- BEGIN GENERATED configref project -->
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `schema_version` | string | `1.0` | Version of the dexaflow.yaml format. Only `1.0` exists; leave it out. |
+| `dag_id` _(required)_ | string | _(none)_ | Unique DAG id (`^[A-Za-z0-9_][A-Za-z0-9_-]{0,199}$`). With several DAGs in one file, the one to build. |
+| `description` | string | _(none)_ | Shown in the UI and the API. |
+| `owner` | string | _(none)_ | Shown in the UI and the API. |
+| `tags` | list | _(none)_ | Shown in the UI and the API; the DAG's own `tags` are used when this is unset. |
+| `python_version` | `3.11`, `3.12`, `3.13` | `3.11` | Base image Python. Lines past their upstream EOL are retired, see [Python version support](#python-version-support). |
+| `base_image` | string | _(none)_ | Override the runtime base image the DAG is built from. A pinned base also freezes the interpreter and OS packages at what it carried that day (ADR 0003). |
+| `dependencies` | list | _(none)_ | pip specifiers baked into the image. Version floors (`"setuptools>=80.9.0"`) and [PEP 508](https://peps.python.org/pep-0508/) environment markers both work; see the `dependencies` row under [Defaults](#defaults) for what the build does with them. |
+| `connectors` | list | _(none)_ | Short connector names (`postgres`, `http`, and so on) expanded at compile to their `apache-airflow-providers-*` packages. Sugar over `dependencies`; see [Installing a connector's provider](/connections/#installing-a-connectors-provider). |
+| `connections` | list | _(none)_ | Managed connection ids the DAG declares (ADR 0045, ADR 0055). A task receives a connection only if it is declared; `tasks.<task_id>` narrows it per task. |
+| `variables` | list | _(none)_ | Airflow Variable names the DAG declares (ADR 0045, ADR 0055). A task receives a Variable only if it is declared; `tasks.<task_id>` narrows it per task. |
+| `system_packages` | list | _(none)_ | apt packages, installed into the DAG image at compile. Resolved against the task base image's Debian suite, now **Debian 13 (trixie)**; it was Debian 12 (bookworm) through v0.4.5, so a package name or version pin that only existed in bookworm has to be re-pinned. |
+| `dag_source` | string | `dag.py` | The DAG file, relative to dexaflow.yaml. |
+| `include_paths` | list | `.` | Files and directories copied into the image, relative to dexaflow.yaml. |
+| `exclude_paths` | list | `.git`, `__pycache__`, `*.pyc`, `.venv`, `venv` | Paths left out of what `include_paths` copies. |
+| `build` | object | _(none)_ | Image build settings. |
+| `registry` | object | _(none)_ | Where the built image is pushed. |
+| `defaults` | object | _(none)_ | DAG-level `retries`, `retry_delay_seconds`, `execution_timeout_seconds`, `size`, `resources`. A task's own value always wins (ADR 0023). |
+| `min_idle_workers` | integer, 0 to 100 | _(none)_ | Idle warm workers kept for the DAG's current version, so its tasks skip the cold pod start. With warm pools on, an unpaused DAG that declares it is prewarmed as soon as a version becomes current ([Prewarm and drain on deploy](/operate/warm-pools/#prewarm-and-drain-on-deploy)). The server clamps it to `execution.max_pool_size`; with warm pools off it does nothing. Refused with `staging.enabled`. |
+| `staging` | object | _(none)_ | Opt-in per-run RWX volume mounted at `/staging`: `enabled`, `size`, `storage_class` (ADR 0022). |
+| `dbt` | object | _(none)_ | A dbt project as the DAG source, instead of `dag.py` (ADR 0042); see [dbt](/author-dags/dbt/). |
+| `dbt_groups` | object | _(none)_ | dbt projects embedded as task groups in a `dag.py` (ADR 0043), each key the name passed to `dbt_group(name)`; see [dbt](/author-dags/dbt/). |
+| `alerts` | object | _(none)_ | On-failure alerts the scheduler sends when a run fails, with no task pod; see [Alerting](/author-dags/alerting/). |
+| `tasks` | object, keyed by task_id | _(none)_ | Per-task overrides (ADR 0023): `retries`, `retry_delay_seconds`, `execution_timeout_seconds`, `size`, `env`, `resources`, `execution`, `connections`, `variables`. An unknown task id fails the compile. `size` is the task's pool slots, 1 to 1024 (ADR 0066, see [Task size](/author-dags/dag-authoring/#task-size-size-adr-0066)). |
+
+<!-- END GENERATED configref -->
 
 See [DAG authoring](/author-dags/dag-authoring/) for the override layers.
 

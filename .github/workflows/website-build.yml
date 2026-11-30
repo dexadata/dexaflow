@@ -10,10 +10,10 @@ name: Website (Hugo+Docsy) build check
 on:
   push:
     branches: [main]
-    paths: ["website/**", "test/fixtures/docs-links/**", ".github/workflows/website-build.yml"]
+    paths: ["website/**", "test/fixtures/docs-links/**", "helm/dexaflow/README.md", ".github/workflows/website-build.yml"]
   pull_request:
     branches: [main, "release-*"]
-    paths: ["website/**", "test/fixtures/docs-links/**", ".github/workflows/website-build.yml"]
+    paths: ["website/**", "test/fixtures/docs-links/**", "helm/dexaflow/README.md", ".github/workflows/website-build.yml"]
   workflow_dispatch:
 
 # Least-privilege: read-only. No pages/deploy permissions on purpose — this job
@@ -100,6 +100,8 @@ jobs:
         run: ./website/scripts/gen-openapi.sh
       - name: Generate Python runtime API (pdoc)
         run: ./website/scripts/gen-python.sh
+      - name: Generate the Helm values reference
+        run: ./website/scripts/gen-helm-values.sh
 
       # No `hugo mod get -u` — that would upgrade past the pinned Docsy version in
       # go.mod. `hugo --gc` auto-downloads modules at exactly the pinned versions.
