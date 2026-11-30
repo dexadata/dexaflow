@@ -45,6 +45,9 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: DEXAFLOW_EXECUTOR_PENDING_TIMEOUT_SECONDS, value: "900"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_LEASE_FENCING, value: "true"}
       # The dedicated database pools add connections on every pod, so they stay
       # out of the profile and are set by hand.
       - notContains:
@@ -60,7 +63,11 @@ tests:
       executor.kubeClient.maintenanceQps: 0
       executor.pendingTimeoutSeconds: 0
       goMemLimit.enabled: false
+      config.scheduler.leaseFencing: false
     asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_LEASE_FENCING, value: "false"}
       - notContains:
           path: spec.template.spec.containers[0].env
           content: {name: DEXAFLOW_EXECUTOR_PENDING_TIMEOUT_SECONDS}
@@ -106,6 +113,10 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content: {name: DEXAFLOW_SCHEDULER_DISPATCH_BUFFER_SIZE}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_LEASE_FENCING}
           any: true
       - notContains:
           path: spec.template.spec.containers[0].env

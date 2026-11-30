@@ -470,8 +470,8 @@ EOF
 	out=$(exclude_args internal/storage | tr '\n' ' ')
 	_has "a file the coverage floor excludes is excluded" "$out" '--exclude-files ^repository\.go$ '
 	case "$out" in *"^dag_versions\.go$"*) echo "  FAIL a file the floor counts is excluded"; fail=1 ;; *) echo "  ok   a file the floor counts is not excluded" ;; esac
-	out=$(exclude_args internal/scheduler | tr '\n' ' ')
-	_is "only the excluded files of a package" "$out" '--exclude-files ^leader\.go$ '
+	out=$(exclude_args internal/logs | tr '\n' ' ')
+	_is "only the excluded files of a package" "$out" '--exclude-files ^tail\.go$ '
 	_is "a package without shards is one job" "$(SHARDS="internal/x:3" matrix internal/a | tr '\n' ' ')" "internal/a "
 	_is "a sharded package is one job per shard" "$(SHARDS="internal/x:3" matrix internal/x | tr '\n' ' ')" \
 		"internal/x@1/3 internal/x@2/3 internal/x@3/3 "
