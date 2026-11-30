@@ -37,6 +37,12 @@ _SUPPORTED_TRIGGER_RULES = {
 }
 
 
+def _synchronous_deferrable(config: dict) -> bool:
+    """compat.deferrable from dexaflow.yaml (#2444); refuse is the default."""
+    compat = config.get("compat") or {}
+    return compat.get("deferrable") == "synchronous"
+
+
 def compile_dag(
     source: str,
     config_path: str,
@@ -53,7 +59,8 @@ def compile_dag(
         "dag_id": dag.dag_id,
         "dag_version": dag_version,
         "image": image,
-        "tasks": [_map_task(task, source, dag) for task in _ordered_tasks(dag)],
+        "tasks": [_map_task(task, source, dag, _synchronous_deferrable(config))
+                  for task in _ordered_tasks(dag)],
     }
 
     schedule = _schedule(dag)
@@ -474,23 +481,49 @@ def _check_literal_payload_size(task_id: str, kind: str, payload: dict[str, Any]
         )
 
 
+def _sets_deferrable(task) -> bool:
+    args = getattr(task, "__leoflow_args__", None) or {}
+    return getattr(task, "deferrable", None) is True or args.get("deferrable") is True
+
+
 def _reject_deferrable(task) -> None:
     """Refuse an operator that sets ``deferrable=True`` at COMPILE time, before the
     image build — rather than letting it fail inside the pod after ``execute()``
     raises TaskDeferred (the runtime keeps its own reject as defense-in-depth).
     Explicit-kwarg only: an operator whose deferrable defaults through Airflow
     config carries no kwarg here, so this never fires on it. Dexaflow has no
-    triggerer, so deferral is not supported; the fix is a synchronous poke or a
-    reschedule-mode sensor.
+    triggerer, so deferral is not supported; the fix is a synchronous poke, a
+    reschedule-mode sensor, or compat.deferrable: synchronous (#2444).
     """
-    args = getattr(task, "__leoflow_args__", None) or {}
-    if getattr(task, "deferrable", None) is True or args.get("deferrable") is True:
+    if _sets_deferrable(task):
         raise ValueError(
             f"task {task.task_id!r} sets deferrable=True, which Dexaflow does not "
             "support (no triggerer). Set deferrable=False so the operator runs "
             "synchronously in the pod (poke-style), or use a reschedule-mode "
-            "sensor for a long wait."
+            "sensor for a long wait. To compile every deferrable=True of the project "
+            "that way without editing the DAG, set in dexaflow.yaml:\n"
+            "  compat:\n    deferrable: synchronous"
         )
+
+
+def _downgrade_deferrable(task, entry: dict[str, Any]) -> None:
+    """compat.deferrable: synchronous (#2444): run a deferrable=True operator
+    synchronously in its pod, and a sensor in mode="reschedule" so a long wait
+    frees its pod between pokes. Airflow gives the same result; only where the
+    wait happens differs. One stderr line per task says so."""
+    args = entry.setdefault("operator_args", {})
+    args["deferrable"] = False
+    how = ""
+    if _is_sensor(entry.get("operator_class", "")):
+        args["mode"] = "reschedule"
+        how = ' (mode="reschedule")'
+    entry["deferrable_downgraded"] = True
+    print(f"task {task.task_id!r}: deferrable=True runs synchronously in its pod{how} "
+          "(compat.deferrable: synchronous)", file=sys.stderr)
+
+
+def _is_sensor(operator_class: str) -> bool:
+    return ".sensors." in operator_class or operator_class.endswith("Sensor")
 
 
 # Operators that do their work in the Airflow metadata database, which a task
@@ -787,12 +820,15 @@ def _reject_unhonored_args(task, dag) -> None:
             issue, advice))
 
 
-def _map_task(task, source: str, dag=None) -> dict[str, Any]:
+def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False) -> dict[str, Any]:
     _reject_metadata_db_operator(task)
     _reject_unrunnable_operator(task)
     task_type = _operator_type(task)
     _reject_provider_subclass(task)
-    _reject_deferrable(task)
+    downgrade = (synchronous_deferrable and task_type == "airflow_operator"
+                 and _sets_deferrable(task))
+    if not downgrade:
+        _reject_deferrable(task)
     _reject_unhonored_args(task, dag)
     entry: dict[str, Any] = {"task_id": task.task_id, "type": task_type}
 
@@ -827,6 +863,8 @@ def _map_task(task, source: str, dag=None) -> dict[str, Any]:
         if operator_args:
             _check_literal_payload_size(task.task_id, "operator_args", operator_args)
             entry["operator_args"] = operator_args
+        if downgrade:
+            _downgrade_deferrable(task, entry)
     _check_callbacks(task, task_type, entry, dag)
     if task_type == "airflow_operator" and entry.get(_ON_FAILURE_CALLBACK):
         # The callable cannot travel in operator_args, so the runtime imports

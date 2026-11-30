@@ -495,7 +495,10 @@ issue.
   Dexaflow has no triggerer
   ([ADR 0016](/project/adrs/0016-deferrable-tasks/)). Pass `deferrable=False`
   for a synchronous poke, or use `mode="reschedule"` on a sensor for a long
-  wait.
+  wait. To compile a DAG that sets `deferrable=True` without editing it, set
+  `compat: {deferrable: synchronous}` in its `dexaflow.yaml`: each such task
+  then runs synchronously in its pod, a sensor in reschedule mode
+  ([configuration](/reference/configuration/#defaults)).
 - **Time sensors** (`TimeDeltaSensor`, `DateTimeSensor`, `TimeSensor`,
   `WaitSensor`): an operator argument that is a `timedelta` or a `datetime`
   (other than `retry_delay` and `execution_timeout`) is refused, because the
