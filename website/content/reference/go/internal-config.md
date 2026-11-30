@@ -84,6 +84,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
   - [func \(c \*ServerConfig\) AdvertisedDeployDefaults\(\) domain.DeployDefaults](<#ServerConfig.AdvertisedDeployDefaults>)
   - [func \(c \*ServerConfig\) ClusterEdition\(\) bool](<#ServerConfig.ClusterEdition>)
   - [func \(c \*ServerConfig\) PoolsEnabled\(\) bool](<#ServerConfig.PoolsEnabled>)
+  - [func \(c \*ServerConfig\) ResolveLegacyPaths\(\) \[\]string](<#ServerConfig.ResolveLegacyPaths>)
   - [func \(c \*ServerConfig\) Validate\(\) error](<#ServerConfig.Validate>)
 - [type ServerSection](<#ServerSection>)
   - [func \(s ServerSection\) EffectiveRole\(\) string](<#ServerSection.EffectiveRole>)
@@ -133,6 +134,33 @@ const (
 )
 ```
 
+<a name="DefaultDatabaseURL"></a>Defaults that carry the product name. They named leoflow before 0.6.0 \(\#2155\); the Legacy constants are those older defaults, which an install upgraded in place may still depend on.
+
+```go
+const (
+    // DefaultDatabaseURL is database.url when nothing sets it: a local
+    // development Postgres.
+    DefaultDatabaseURL = "postgres://dexaflow:dexaflow@localhost:5432/dexaflow?sslmode=disable"
+    // DefaultTaskNamespace is executor.task_namespace when nothing sets it.
+    DefaultTaskNamespace = "dexaflow"
+    // DefaultAgentPath is executor.agent_path when nothing sets it.
+    DefaultAgentPath = "dexaflow-agent"
+    // LegacyAgentPath is the agent binary name before 0.6.0.
+    LegacyAgentPath = "leoflow-agent"
+    // DefaultTaskSecretMountPath is executor.task_secret_mount_path when
+    // nothing sets it.
+    DefaultTaskSecretMountPath = "/etc/dexaflow/secrets"
+    // LegacyTaskSecretMountPath is the task secret mount path before 0.6.0. A
+    // task pod also gets the secret there while the default is in use, so a DAG
+    // that reads the old path keeps working.
+    LegacyTaskSecretMountPath = "/etc/leoflow/secrets"
+    // DefaultLogsDir is logs.dir when nothing sets it.
+    DefaultLogsDir = "/var/log/dexaflow"
+    // LegacyLogsDir is the logs directory before 0.6.0.
+    LegacyLogsDir = "/var/log/leoflow"
+)
+```
+
 <a name="RoleAll"></a>Server roles \(ADR 0049\).
 
 ```go
@@ -155,6 +183,17 @@ const (
     // AuthProviderOIDC enables the OIDC/SSO login flow. It is Pro-gated and
     // requires the auth.oidc.* configuration; boot fails closed otherwise.
     AuthProviderOIDC = "oidc"
+)
+```
+
+<a name="OIDCLogoutIDP"></a>OIDC sign\-out modes \(auth.oidc.logout\).
+
+```go
+const (
+    // OIDCLogoutIDP ends the identity provider's session too.
+    OIDCLogoutIDP = "idp"
+    // OIDCLogoutLocal ends only this server's session.
+    OIDCLogoutLocal = "local"
 )
 ```
 
@@ -903,7 +942,7 @@ type DeploySection struct {
 ```
 
 <a name="DispatchSection"></a>
-## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L345-L364>)
+## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L346-L365>)
 
 DispatchSection sizes the BufferedDispatcher \(\#127\). BufferSize=0 keeps the scheduler tick synchronous with the inner dispatcher, the right shape for Lite \(subprocess fork is microseconds\). BufferSize\>0 enables the worker pool, the right shape for Pro \(Kubernetes API calls add real latency\). The defaults are set per\-edition by configsetup so the user does not have to think about this; an operator can still tune the knobs.
 
@@ -931,7 +970,7 @@ type DispatchSection struct {
 ```
 
 <a name="ExecutionAllowlistSection"></a>
-## type [ExecutionAllowlistSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L179-L194>)
+## type [ExecutionAllowlistSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L180-L195>)
 
 ExecutionAllowlistSection is executor.defaults.execution\_allowlist. A DAG that sets a field \(or priority class\) outside it is refused at registration and, for a DAG registered before the list changed, at dispatch.
 
@@ -955,7 +994,7 @@ type ExecutionAllowlistSection struct {
 ```
 
 <a name="ExecutionAllowlistSection.ExecutionPolicyConfig"></a>
-### func \(ExecutionAllowlistSection\) [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L197>)
+### func \(ExecutionAllowlistSection\) [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L198>)
 
 ```go
 func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolicyConfig
@@ -964,7 +1003,7 @@ func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolic
 ExecutionPolicyConfig is the section as the domain parser takes it.
 
 <a name="ExecutionSection"></a>
-## type [ExecutionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L211-L287>)
+## type [ExecutionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L212-L288>)
 
 ExecutionSection configures warm worker pools, Pro\-gated N:1 pod reuse \(ADR 0058\). Every field is operator\-set \(never DAG\-author\-set\), consistent with the secret\-scoping stance: whether a pod may be reused across attempts is an operator's security decision, not a DAG author's. All fields default to a byte\-for\-byte no\-op, warm pools OFF means dedicated pod\-per\-task, today's behavior, and are read for runtime behavior only in a later brick; N1a introduces the knobs plus the fail\-closed boot guard \(validateExecution\).
 
@@ -1049,7 +1088,7 @@ type ExecutionSection struct {
 ```
 
 <a name="ExecutionSection.EffectiveMinIdle"></a>
-### func \(ExecutionSection\) [EffectiveMinIdle](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L296>)
+### func \(ExecutionSection\) [EffectiveMinIdle](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L297>)
 
 ```go
 func (e ExecutionSection) EffectiveMinIdle(dagMinIdle int) int
@@ -1058,7 +1097,7 @@ func (e ExecutionSection) EffectiveMinIdle(dagMinIdle int) int
 EffectiveMinIdle resolves the warm\-worker target for one dag\_version \(domain.WarmPoolDefaults.EffectiveMinIdle\).
 
 <a name="ExecutionSection.WarmPoolDefaults"></a>
-### func \(ExecutionSection\) [WarmPoolDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L290>)
+### func \(ExecutionSection\) [WarmPoolDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L291>)
 
 ```go
 func (e ExecutionSection) WarmPoolDefaults() domain.WarmPoolDefaults
@@ -1067,7 +1106,7 @@ func (e ExecutionSection) WarmPoolDefaults() domain.WarmPoolDefaults
 WarmPoolDefaults is e's warm pool settings as the domain carries them.
 
 <a name="ExecutorSection"></a>
-## type [ExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L11-L83>)
+## type [ExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L11-L84>)
 
 ExecutorSection configures how tasks are executed.
 
@@ -1084,13 +1123,14 @@ type ExecutorSection struct {
     // TaskNamespace is the Kubernetes namespace the server creates task pods and
     // per-run staging PVCs in. It MUST match the namespace the Helm chart grants
     // the executor Role in (chart `taskNamespace` → LEOFLOW_EXECUTOR_TASK_NAMESPACE);
-    // a mismatch 403s every dispatch (#480). Defaults to "leoflow".
+    // a mismatch 403s every dispatch (#480). Defaults to "dexaflow" (DefaultTaskNamespace).
     TaskNamespace string `mapstructure:"task_namespace"`
     // Type selects the pod-path executor: "kubernetes" (default, pod-per-task) or
     // "subprocess" (dev only, runs the agent on the host without isolation, used
     // by `dexaflow lite`).
     Type string `mapstructure:"type"`
-    // AgentPath is the leoflow-agent binary the subprocess executor runs (dev only).
+    // AgentPath is the agent binary the subprocess executor runs (dev only).
+    // Defaults to dexaflow-agent (DefaultAgentPath).
     AgentPath string `mapstructure:"agent_path"`
     // SubprocessWorkDir is the working directory the subprocess executor runs the
     // agent in, so it can import the project's dag.py (dev only). Empty keeps the
@@ -1148,7 +1188,7 @@ type ExecutorSection struct {
 ```
 
 <a name="ExecutorSection.PendingTimeout"></a>
-### func \(ExecutorSection\) [PendingTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L86>)
+### func \(ExecutorSection\) [PendingTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L87>)
 
 ```go
 func (e ExecutorSection) PendingTimeout() time.Duration
@@ -1157,7 +1197,7 @@ func (e ExecutorSection) PendingTimeout() time.Duration
 PendingTimeout is PendingTimeoutSeconds as a duration; zero when unset.
 
 <a name="ExecutorUnitSection"></a>
-## type [ExecutorUnitSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L97-L102>)
+## type [ExecutorUnitSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L98-L103>)
 
 ExecutorUnitSection is executor.unit: the CPU and memory of one pool slot, as Kubernetes quantities \(both or neither\), how a task that does not fit its size is treated \(refuse or warn\), and the largest pool\_slots a task may have while the unit is set.
 
@@ -1171,7 +1211,7 @@ type ExecutorUnitSection struct {
 ```
 
 <a name="ExecutorUnitSection.ResourceUnitConfig"></a>
-### func \(ExecutorUnitSection\) [ResourceUnitConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L105>)
+### func \(ExecutorUnitSection\) [ResourceUnitConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L106>)
 
 ```go
 func (u ExecutorUnitSection) ResourceUnitConfig() domain.ResourceUnitConfig
@@ -1180,7 +1220,7 @@ func (u ExecutorUnitSection) ResourceUnitConfig() domain.ResourceUnitConfig
 ResourceUnitConfig is the section as the domain parser takes it.
 
 <a name="HTTPExecutorSection"></a>
-## type [HTTPExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L302-L306>)
+## type [HTTPExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L303-L307>)
 
 HTTPExecutorSection configures HTTP\-related executor knobs.
 
@@ -1257,7 +1297,7 @@ type JWTSection struct {
 ```
 
 <a name="KubeClientSection"></a>
-## type [KubeClientSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L116-L127>)
+## type [KubeClientSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L117-L128>)
 
 KubeClientSection sets the client\-side rate limits \(client\-go token buckets\) of the control plane's Kubernetes clients. The dispatch client creates task pods; the agent token exchange builds its own client with the same limits. Maintenance work \(pod informer, reconciler, reapers, staging GC, warm pool reconciler\) shares the dispatch client unless MaintenanceQPS is set, in which case it gets a separate client and token bucket so a maintenance burst cannot starve pod creation.
 
@@ -1341,7 +1381,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L237-L319>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L237-L334>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 
@@ -1426,6 +1466,21 @@ type OIDCSection struct {
     // behind an explicit ?local=1, so a denial still lands somewhere readable and
     // a break-glass account can always reach the form.
     AutoRedirect bool `mapstructure:"auto_redirect"`
+    // Logout decides what sign-out ends (#1165, ADR 0110). "idp" (the default)
+    // also ends the session at the identity provider, through its discovered
+    // end_session_endpoint (OpenID Connect RP-Initiated Logout), so the sign-in
+    // button does not sign the user straight back in. "local" ends only this
+    // server's session, for deployments where several applications share the
+    // IdP session and one sign-out must not end them all. An issuer that
+    // publishes no end_session_endpoint (Google) gets the local sign-out either
+    // way, with a warning at boot. auth.external_signout_url, when set, wins.
+    // Empty reads as "idp".
+    Logout string `mapstructure:"logout"`
+    // PostLogoutRedirectURL is where the identity provider returns the browser
+    // after it ended its session (post_logout_redirect_uri). It must be
+    // registered with the IdP, like RedirectURL. Empty sends none, and the IdP
+    // shows its own signed-out page.
+    PostLogoutRedirectURL string `mapstructure:"post_logout_redirect_url"`
     // ClockSkewSeconds is the tolerance applied to the ID token's exp/iat/nbf
     // checks to absorb small clock differences between the IdP and this server.
     // Defaults to 60.
@@ -1514,7 +1569,7 @@ type ObservabilitySection struct {
 ```
 
 <a name="PlatformDefaultsSection"></a>
-## type [PlatformDefaultsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L131-L174>)
+## type [PlatformDefaultsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L132-L175>)
 
 PlatformDefaultsSection configures the lowest\-precedence \(L0\) task defaults, applied at dispatch to fill gaps the DAG left empty \(ADR 0023\).
 
@@ -1566,7 +1621,7 @@ type PlatformDefaultsSection struct {
 ```
 
 <a name="PoolsSection"></a>
-## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L331-L337>)
+## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L332-L338>)
 
 PoolsSection is scheduler.pools \(\#2173\).
 
@@ -1620,7 +1675,7 @@ type RemoteBuilderSection struct {
 ```
 
 <a name="RetentionSection"></a>
-## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L371-L397>)
+## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L372-L398>)
 
 RetentionSection configures the leader\-only retention janitor, which deletes metadata rows past a per\-class age. Runs and the audit log are kept by default \(0 days\); the usage events keep 30 days, and they exist only once an operator turns their recording on. The pacing knobs keep each statement small and each cycle bounded.
 
@@ -1655,7 +1710,7 @@ type RetentionSection struct {
 ```
 
 <a name="RetentionSection.Active"></a>
-### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L413>)
+### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L414>)
 
 ```go
 func (r RetentionSection) Active(usageRecording bool) bool
@@ -1664,7 +1719,7 @@ func (r RetentionSection) Active(usageRecording bool) bool
 Active reports whether the janitor has work: a run or audit class, or the usage events window while recording is on. With recording off the table only holds what an earlier recording left, pruned whenever the janitor runs for another class.
 
 <a name="RetentionSection.Enabled"></a>
-### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L405>)
+### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L406>)
 
 ```go
 func (r RetentionSection) Enabled() bool
@@ -1673,7 +1728,7 @@ func (r RetentionSection) Enabled() bool
 Enabled reports whether the runs or the audit log class is configured.
 
 <a name="RetentionSection.Validate"></a>
-### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L418>)
+### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L419>)
 
 ```go
 func (r RetentionSection) Validate() error
@@ -1682,7 +1737,7 @@ func (r RetentionSection) Validate() error
 Validate is ValidateWith for an install that does not record usage events.
 
 <a name="RetentionSection.ValidateWith"></a>
-### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L425>)
+### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L426>)
 
 ```go
 func (r RetentionSection) ValidateWith(usageRecording bool) error
@@ -1691,7 +1746,7 @@ func (r RetentionSection) ValidateWith(usageRecording bool) error
 ValidateWith rejects a negative window always, and pacing that would make the janitor unbounded or a busy loop when it has work \(Active\): a run or audit class, or the usage events window while usageRecording is on. So the default 30 day window checks nothing new on an install that does not record.
 
 <a name="SchedulerSection"></a>
-## type [SchedulerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L309-L328>)
+## type [SchedulerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L310-L329>)
 
 SchedulerSection configures the scheduler loop.
 
@@ -1840,6 +1895,20 @@ func (c *ServerConfig) PoolsEnabled() bool
 ```
 
 PoolsEnabled reports whether named pools are on: scheduler.pools.enabled when it is set, otherwise the cluster edition \(\#2173\).
+
+<a name="ServerConfig.ResolveLegacyPaths"></a>
+### func \(\*ServerConfig\) [ResolveLegacyPaths](<https://github.com/dexadata/dexaflow/blob/main/internal/config/legacy_paths.go#L47>)
+
+```go
+func (c *ServerConfig) ResolveLegacyPaths() []string
+```
+
+ResolveLegacyPaths keeps an install upgraded in place on the paths the leoflow defaults gave it, when the setting was left at its default and only the old path exists on this host:
+
+- logs.dir: /var/log/leoflow exists and /var/log/dexaflow does not;
+- executor.agent\_path, under the subprocess executor: leoflow\-agent is on PATH and dexaflow\-agent is not.
+
+It returns one warning per path it kept, naming the setting to pin. Neither executor.task\_namespace nor database.url has such a fallback: a namespace or a database cannot be probed safely from here, so the upgrade notes ask an install that relies on the old defaults to pin them.
 
 <a name="ServerConfig.Validate"></a>
 ### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L483>)
