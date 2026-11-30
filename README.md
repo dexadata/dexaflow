@@ -107,7 +107,7 @@ A release installed before the rename keeps upgrading with
 
 Cluster deploys the control plane on a real cluster (`dexaflow-server` Deployment
 + RBAC for the pod-per-task executor + a pre-install migrations Job). **External**
-Postgres 13+ and Redis 6+ are required (the chart fails the install otherwise —
+Postgres (16 recommended, 15 supported) and Redis 6+ are required (the chart fails the install without them;
 embedded datastores are Lite-only). Managed datastores work out of the box
 (Cloud SQL / RDS / Memorystore / ElastiCache / Azure Cache), with optional
 `caConfigMap` knobs for verified TLS. See the
