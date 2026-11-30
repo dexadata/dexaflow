@@ -68,10 +68,18 @@ class PythonOperator(BaseOperator):
 
 
 class _TaskBranchOperator(PythonOperator):
-    """The @task.branch shape. Branching needs scheduler skip-state (ADR 0040
-    Phase D) that Dexaflow does not have yet; the 'Branch' in the class name routes
-    it to the compiler's clean #225 reject instead of an opaque AttributeError at
-    import time."""
+    """The @task.branch shape: a python task whose result names the downstream
+    task ids to follow (ADR 0064). The marker is read on this exact class only,
+    so a subclass is not taken for a supported branch operator."""
+
+    __leoflow_branch__ = "branch"
+
+
+class _TaskShortCircuitOperator(PythonOperator):
+    """The @task.short_circuit shape: a python task whose falsy result skips
+    its downstream (ADR 0064)."""
+
+    __leoflow_branch__ = "short_circuit"
 
 
 class _TaskBashOperator(PythonOperator):
@@ -161,13 +169,19 @@ def task(fn=None, **dec_kwargs):
 
 
 def _task_branch(fn=None, **dec_kwargs):
-    """@task.branch: TaskFlow branching. Captured as a Branch-named operator so
-    the compiler refuses it with the clear ADR 0040 Phase D message, rather than
-    the wrapped ``task`` raising an opaque AttributeError for the missing
-    attribute at import."""
+    """@task.branch: the function returns the task ids to follow."""
 
     def wrap(func):
         return _task_factory(func, _TaskBranchOperator, dec_kwargs, mappable=False)
+
+    return wrap(fn) if callable(fn) else wrap
+
+
+def _task_short_circuit(fn=None, **dec_kwargs):
+    """@task.short_circuit: a falsy result skips the downstream tasks."""
+
+    def wrap(func):
+        return _task_factory(func, _TaskShortCircuitOperator, dec_kwargs, mappable=False)
 
     return wrap(fn) if callable(fn) else wrap
 
@@ -202,9 +216,6 @@ _REFUSED_DECORATORS = {
     "external_python": ("runs another interpreter", _DEPENDENCIES_ADVICE),
     "pyspark": ("needs a Spark session from a Spark connection",
                 "create the session inside a @task"),
-    "short_circuit": ("skips downstream tasks, which needs skip support Dexaflow "
-                      "does not have yet (#787)",
-                      "fail fast in a @task, or split the DAG"),
     "sensor": ("needs the sensor poke loop around a function (#2339)",
                "use a provider sensor in reschedule mode, or a @task that polls "
                "with a bounded loop"),
@@ -227,9 +238,10 @@ def _refused_decorator(name):
     return refuse
 
 
-# @task.branch and @task.bash are attributes of the @task decorator in the
-# TaskFlow API; so are the decorators refused above.
+# @task.branch, @task.short_circuit and @task.bash are attributes of the @task
+# decorator in the TaskFlow API; so are the decorators refused above.
 task.branch = _task_branch
+task.short_circuit = _task_short_circuit
 task.bash = _task_bash
 for _name in _REFUSED_DECORATORS:
     setattr(task, _name, _refused_decorator(_name))

@@ -376,7 +376,32 @@ func (d *DAGSpec) Validate() error {
 	if err := d.validateTaskPlacement(); err != nil {
 		return err
 	}
+	if err := d.validateBranches(); err != nil {
+		return err
+	}
 	return d.validateResourceQuantities()
+}
+
+// validateBranches refuses the branch shapes the schema cannot express
+// (ADR 0064 D3): branch on a task that is not python, whose result the runtime
+// never reads, and ignore_downstream_trigger_rules on a kind other than
+// short_circuit, where it means nothing.
+func (d *DAGSpec) validateBranches() error {
+	for _, t := range d.Tasks {
+		if t.Branch == nil {
+			continue
+		}
+		if t.Type != TaskTypePython {
+			return fmt.Errorf("task %q declares branch on a %s task: branching reads a python task's result, "+
+				"so only type python can carry it (@task.branch, BranchPythonOperator, @task.short_circuit, ShortCircuitOperator)",
+				t.TaskID, t.Type)
+		}
+		if t.Branch.Kind != BranchKindShortCircuit && t.Branch.IgnoreDownstreamTriggerRules != nil {
+			return fmt.Errorf("task %q sets branch.ignore_downstream_trigger_rules with kind %q: "+
+				"the option belongs to short_circuit (ShortCircuitOperator) only", t.TaskID, t.Branch.Kind)
+		}
+	}
+	return nil
 }
 
 // validateExecutionMetadata rejects a task whose execution.labels or

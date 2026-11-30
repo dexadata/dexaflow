@@ -724,7 +724,7 @@ const (
 
 BranchSpec marks a python task whose successful result decides which of its downstream tasks run \(ADR 0064 D3\). It is a property of the task, not a task type: the task runs like any python task.
 
-The schema does not accept it yet \(ADR 0064 Phased path, step 3\), so a registered dag.json cannot carry it; the planner already applies it, so every binary a rollback can reach does once the schema does.
+The planner applied it one release before the schema accepted it \(ADR 0064 Phased path, steps 2 and 3\), so every binary a supported rollback reaches honors a registered branch.
 
 ```go
 type BranchSpec struct {
