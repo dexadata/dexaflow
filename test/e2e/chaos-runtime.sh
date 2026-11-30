@@ -196,6 +196,10 @@ cat > "$WORKDIR/$DAG_ID/Dockerfile" <<DOCKER
 FROM ${BASE_IMAGE}
 COPY dag.py /home/leoflow/dag.py
 ENV PYTHONPATH=/home/leoflow
+# Scenario A sends a stuck task SIGABRT on failure (#2470); with the fault
+# handler on, Python first writes every thread's traceback to stderr, which the
+# agent ships to the task log.
+ENV PYTHONFAULTHANDLER=1
 DOCKER
 
 log "Building base image + cluster"
@@ -336,12 +340,34 @@ scenario_scheduler_crash() {
   done
   if [ "$(date +%s)" -ge "$deadline" ]; then
     bad "A: run did not resume to success within 180s (task states: $(echo "$states" | tr '\n' ' '))"
-    # Keep the agent's side of the story (#2470): the work pod is reaped once
-    # the grace ends, and with it the only record of why its report did not land.
-    # A stuck agent logs nothing (its failures all log, and none did), so a
-    # SIGQUIT first makes the Go runtime print every goroutine's stack, which
-    # names the call it is blocked in. The agent is PID 1 of the container.
+    # Keep both sides of the story (#2470): the work pod is reaped once the
+    # grace ends, and with it the only record of why the task did not finish.
+    # The agent's goroutine dump of 2026-11-25 showed it waiting, correctly, on
+    # its task process, which was still alive past its 90s sleep. So first the
+    # task side: the process table of the pod (state and kernel wait channel of
+    # each process), then SIGABRT to every process but the agent, which with
+    # PYTHONFAULTHANDLER makes Python print each thread's traceback to stderr
+    # before it dies; the agent ships that to the task log, read from the API.
+    # Then a SIGQUIT makes the agent (PID 1) print every goroutine's stack.
     local p
+    for p in $(kubectl get pods -n leoflow --no-headers 2>/dev/null | awk '/chaosdag-work-.*Running/{print $1}'); do
+      # shellcheck disable=SC2016 # expanded by the pod's shell
+      kubectl exec -n leoflow "$p" -- sh -c '
+        for d in /proc/[0-9]*; do
+          pid=${d#/proc/}
+          printf "pid=%s state=%s wchan=%s cmd=%s\n" "$pid" \
+            "$(sed -n "s/^State:[[:space:]]*//p" "$d/status" 2>/dev/null)" \
+            "$(cat "$d/wchan" 2>/dev/null)" "$(tr "\0" " " <"$d/cmdline" 2>/dev/null)"
+        done
+        for d in /proc/[0-9]*; do
+          pid=${d#/proc/}
+          [ "$pid" = 1 ] || [ "$pid" = "$$" ] || kill -ABRT "$pid" 2>/dev/null
+        done' >"$WORKDIR/A-$p-procs.log" 2>&1 || true
+    done
+    sleep 5
+    curl -fsS --max-time 10 -H "Authorization: Bearer $TOKEN" \
+      "$API/api/v2/dags/$DAG_ID/dagRuns/$run/taskInstances/work/logs/1" \
+      >"$WORKDIR/A-work-task.log" 2>&1 || true
     for p in $(kubectl get pods -n leoflow --no-headers 2>/dev/null | awk '/chaosdag-work-.*Running/{print $1}'); do
       kubectl exec -n leoflow "$p" -- sh -c 'kill -QUIT 1' >/dev/null 2>&1 || true
     done
