@@ -409,6 +409,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 		TryNumber:            r.TryNumber,
 		AttemptEpoch:         r.AttemptEpoch,
 		LeaderTerm:           d.currentLeaderTerm(),
+		Branch:               task.Branch != nil,
 		Image:                r.Image,
 		ImagePullPolicy:      r.ImagePullPolicy,
 		Source:               r.Source,
