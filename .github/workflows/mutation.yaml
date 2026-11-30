@@ -81,11 +81,13 @@ jobs:
         env:
           PACKAGES: ${{ inputs.packages }}
         run: |
+          # A package too big for one job (SHARDS in scripts/mutation.sh)
+          # becomes one job per shard, named <dir>@<k>/<n>.
           if [ -n "${PACKAGES:-}" ]; then
             read -ra pkgs <<<"$PACKAGES"
-            list=$(printf '%s\n' "${pkgs[@]}")
+            list=$(scripts/mutation.sh matrix "${pkgs[@]}")
           else
-            list=$({ scripts/mutation.sh packages 1; scripts/mutation.sh packages 2; })
+            list=$(scripts/mutation.sh matrix)
           fi
           echo "packages=$(printf '%s\n' "$list" | jq -R . | jq -cs .)" >>"$GITHUB_OUTPUT"
 
@@ -96,7 +98,10 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      max-parallel: 2
+      # Three at a time: the shards of internal/api and internal/cli add 10
+      # jobs, and the weekly run starts on a Sunday, when no pull request
+      # needs the runners.
+      max-parallel: 3
       matrix:
         package: ${{ fromJSON(needs.plan.outputs.packages) }}
     steps:
