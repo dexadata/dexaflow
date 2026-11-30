@@ -403,8 +403,9 @@ UPSTREAM_XCOM_FILE_ENV = "LEOFLOW_UPSTREAM_XCOM_FILE"
 
 class XComNotDeliveredError(LookupError):
     """XComNotDeliveredError is raised by ``ti.xcom_pull`` for a value Dexaflow
-    does not deliver to the task: a custom key, a task that is not a declared
-    upstream, another DAG, or an upstream value too large for the environment.
+    does not deliver to the task: a custom key, a task that is not an ancestor
+    of it in the DAG, another DAG, or an upstream value too large for the
+    environment.
     Airflow would return the value; returning None instead let the task run on
     with the wrong data (#2452)."""
 
@@ -620,16 +621,17 @@ class _StandaloneTaskInstance(_ContextObject):
     def xcom_pull(self, task_ids=None, dag_id=None, key="return_value", *args, **kwargs):
         """Resolve an upstream task's ``return_value``, the Airflow-idiomatic way
         chained operators and PythonOperator callables pass data
-        (``ti.xcom_pull('compile')['name']``). The agent delivers each declared
-        upstream's return_value in UPSTREAM_XCOM_ENV and the declared upstreams in
-        UPSTREAM_TASK_IDS_ENV. ``task_ids`` may be a single id (one value) or a list
-        (a list, like Airflow); a declared upstream with no value resolves to
-        ``default`` (Airflow's kwarg, None unless the caller passes one), and so does
+        (``ti.xcom_pull('compile')['name']``). The agent delivers the return_value
+        of each ancestor (the direct upstreams and the tasks they depend on, #2566)
+        in UPSTREAM_XCOM_ENV and their ids in UPSTREAM_TASK_IDS_ENV. ``task_ids`` may
+        be a single id (one value) or a list (a list, like Airflow); an ancestor with
+        no value resolves to ``default`` (Airflow's kwarg, None unless the caller
+        passes one), and so does
         a pull from the task itself, whose earlier pushes are not delivered.
 
         What Dexaflow cannot deliver raises :class:`XComNotDeliveredError` instead of
-        returning None (#2452): a custom ``key`` of an upstream, a task that is not a
-        declared upstream, another DAG's task, and an upstream value too large for
+        returning None (#2452): a custom ``key`` of an upstream, a task that is not an
+        ancestor, another DAG's task, and an upstream value too large for
         the environment.
         """
         default = kwargs.get("default")
@@ -655,8 +657,9 @@ class _StandaloneTaskInstance(_ContextObject):
         if task_id not in self._upstream_ids:
             raise XComNotDeliveredError(
                 f"ti.xcom_pull(task_ids={task_id!r}) on task {self.task_id!r}: "
-                f"{task_id!r} is not an upstream of this task, so its value is not "
-                "delivered. Make it upstream (for example "
+                f"{task_id!r} is not an ancestor of this task (a task it depends on, "
+                "directly or through others), so its value is not delivered: it may "
+                "still be running. Make it upstream (for example "
                 f"{task_id} >> {self.task_id}) and pull it again.")
         if key not in (None, "return_value"):
             raise XComNotDeliveredError(
