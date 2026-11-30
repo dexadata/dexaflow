@@ -96,3 +96,19 @@ with DAG("g"):
     msg = str(ei.value)
     assert "airflow.providers.google.cloud.hooks.bigquery.BigQueryHook" in msg
     assert "inside" in msg
+
+
+def test_hook_stand_in_keeps_hasattr_meaning(monkeypatch, tmp_path):
+    """A probe with hasattr() or getattr(..., default) on a stand-in reads as a
+    missing attribute, as on any class; using the attribute still refuses."""
+    spec = _compile(monkeypatch, tmp_path, """
+from airflow.sdk import DAG, task
+from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
+assert not hasattr(BigQueryHook, "default_conn_name")
+assert getattr(BigQueryHook, "default_conn_name", "fallback") == "fallback"
+@task
+def a(): ...
+with DAG("g"):
+    a()
+""")
+    assert [t["task_id"] for t in spec["tasks"]] == ["a"]

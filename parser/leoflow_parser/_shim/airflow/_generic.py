@@ -34,8 +34,14 @@ def _is_hook_module(fullname: str) -> bool:
     return ".hooks." in f"{fullname}."
 
 
-def _hook_refusal(path: str) -> NotImplementedError:
-    return NotImplementedError(
+class HookRefusal(AttributeError, NotImplementedError):
+    """Using a provider hook while the DAG file is parsed. An AttributeError,
+    so hasattr() and getattr() with a default keep their meaning on a stand-in,
+    and a NotImplementedError, as every other refusal of the shim."""
+
+
+def _hook_refusal(path: str) -> HookRefusal:
+    return HookRefusal(
         f"the provider hook {path} is used while the DAG file is parsed, and the "
         "parser has no providers installed, so it is not supported by Dexaflow: use "
         "the hook only inside a task's callable (a @task or a PythonOperator "
