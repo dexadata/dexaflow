@@ -245,7 +245,7 @@ the tables inside it. Versions we test against in CI and the minimums we support
 
 | Datastore | Tested in CI | Recommended minimum | Notes |
 |---|---|---|---|
-| **PostgreSQL** | 16.x (`postgres:16`) | **PostgreSQL 16** (15 is supported but untested) | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. 13 and 14 have reached their upstream end of life and are best effort only; see [compatibility](https://dexaflow.dexadata.ai/reference/compatibility/). |
+| **PostgreSQL** | 18.x and 16.x (`postgres:18`, `postgres:16`) | **PostgreSQL 16** (18 recommended; 15 and 17 are supported but untested) | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. 13 and 14 have reached their upstream end of life and are best effort only; see [compatibility](https://dexaflow.dexadata.ai/reference/compatibility/). |
 | **Redis** | 7.x (`redis:7-alpine`) | **Redis 6.0** | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. Streams aren't used today but may be in the future. |
 
 The PoC recipe pins Bitnami chart majors that bundle the tested

@@ -372,7 +372,7 @@ ok "binaries in $BIN"
 
 log "starting the soak Postgres (dedicated container, 1 CPU / 1 GiB)"
 # --wait blocks on the compose healthcheck rather than on the container merely
-# existing. That matters here: `postgres:16-alpine` runs initdb on a fresh volume
+# existing. That matters here: `postgres:18-alpine` runs initdb on a fresh volume
 # behind a BOOTSTRAP postmaster, accepts on the Unix socket, then shuts it down
 # and starts the real server. A readiness check that catches the bootstrap window
 # reports ready a second or two too early.

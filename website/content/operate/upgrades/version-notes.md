@@ -1497,3 +1497,29 @@ the advisory lock alone without it), then:
 ```sh
 migrate -path migrations -database "$DATABASE_URL" goto 59
 ```
+
+## Upgrading to 0.6.1: PostgreSQL 18 is the tested version
+
+From 0.6.1, CI tests every change on PostgreSQL 18, and still runs the
+integration tests on 16 (supported upstream until November 2028), so a
+database on 16 needs no change. 17 is supported between the two. Dexaflow's
+schema and queries are the same on every supported major; nothing in the
+upgrade depends on the database version
+([#2572](https://github.com/dexadata/dexaflow/issues/2572)).
+
+To move the database itself to 18, upgrade it in place with your provider's
+major version upgrade (Cloud SQL, RDS and Azure Database for PostgreSQL each
+have one), or with `pg_upgrade` on your own server. Take a backup first, and
+stop the control plane for the upgrade window, as for any major version
+upgrade. Two changes in PostgreSQL 18 can matter to the database you run:
+
+- **MD5 passwords are deprecated.** Use SCRAM (`password_encryption =
+  scram-sha-256`, the default since 14) for the Dexaflow role; a role whose
+  password was set under MD5 keeps working but logs a warning at each login.
+- **Data checksums are on by default** for a cluster created by `initdb` on
+  18. `pg_upgrade` needs the old and new clusters to match, so pass
+  `--no-data-checksums` to the new `initdb` when the old cluster has none.
+  Managed services handle this for you.
+
+A Lite install keeps its PostgreSQL 16 datastore; moving Lite to 18 is
+[#2570](https://github.com/dexadata/dexaflow/issues/2570).

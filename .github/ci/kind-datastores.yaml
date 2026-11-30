@@ -35,7 +35,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: mirror.gcr.io/library/postgres:16-alpine
+          image: mirror.gcr.io/library/postgres:18-alpine
           env:
             - name: POSTGRES_USER
               value: leoflow
