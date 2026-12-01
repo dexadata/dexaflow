@@ -60,7 +60,8 @@ build() {
 # directory of that tree so test data resolves as under `go test`.
 run_one() {
 	local tree="$1" side="$2" pkg="$3"
-	local bin="$OUT/bin/$side-$(basename "$pkg").test"
+	local bin
+	bin="$OUT/bin/$side-$(basename "$pkg").test"
 	[ -x "$bin" ] || return 0
 	(cd "$tree/$pkg" && "$bin" -test.run '^$' -test.bench "$PATTERN" -test.benchmem -test.count 1) >>"$OUT/$side.txt"
 }
