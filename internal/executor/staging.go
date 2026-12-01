@@ -40,13 +40,6 @@ func stagingAccessMode(mode string) corev1.PersistentVolumeAccessMode {
 	}
 }
 
-// StagingClaimName is the deterministic PVC name for a run's staging volume. It
-// must be stable across retries and clear+re-run so the same PVC is re-attached
-// (ADR 0022), and DNS-safe.
-func StagingClaimName(dagID, runID string) string {
-	return fmt.Sprintf("leoflow-staging-%s-%s", sanitizeLabel(dagID), sanitizeLabel(runID))
-}
-
 // ensureStagingClaim creates the run's RWX staging PVC if it does not already
 // exist (idempotent — called per task). An existing claim is reused, which is
 // what makes a clear+re-run keep the upstream tasks' data.

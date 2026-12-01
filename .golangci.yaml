@@ -128,6 +128,23 @@ linters:
               desc: "depend on an interface the server wires a store into (#1948)"
             - pkg: github.com/jackc/pgx
               desc: "SQL belongs in internal/storage behind a port the server wires in, as scheduler.Lease is (#2329)"
+        # The orchestration layer reads the execution contract from
+        # internal/execution, a leaf; the backends in internal/executor link
+        # the Kubernetes client (#2516, ADR 0051). TestOrchestrationLinksNoClientGo
+        # in internal/execution checks the transitive graph as well.
+        execution-contract:
+          list-mode: lax
+          files:
+            - "**/internal/scheduler/**"
+            - "**/internal/storage/**"
+            - "**/internal/dispatch/**"
+            - "**/internal/execution/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/dexadata/dexaflow/internal/executor
+              desc: "use the contract in internal/execution; internal/executor links client-go (#2516)"
+            - pkg: k8s.io/client-go
+              desc: "the orchestration layer does not talk to Kubernetes (ADR 0051, #2516)"
     gocyclo:
       # ADR 0012: hard cap at 15. Critical paths target <=10 but that is not enforced here.
       min-complexity: 15

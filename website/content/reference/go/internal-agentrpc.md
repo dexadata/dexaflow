@@ -1,7 +1,7 @@
 ---
 title: "internal/agentrpc"
 linkTitle: "internal/agentrpc"
-weight: 6
+weight: 7
 ---
 
 ```go

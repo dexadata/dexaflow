@@ -1,7 +1,7 @@
 ---
 title: "internal/dispatch"
 linkTitle: "internal/dispatch"
-weight: 4
+weight: 5
 ---
 
 ```go
@@ -20,11 +20,11 @@ Package dispatch launches pod\-path task instances: it resolves a task's executi
 - [type BufferedDispatcher](<#BufferedDispatcher>)
   - [func NewBuffered\(inner Inner, sink FailureSink, logger \*slog.Logger, metrics MetricsRecorder, cfg BufferConfig\) \*BufferedDispatcher](<#NewBuffered>)
   - [func \(b \*BufferedDispatcher\) Close\(\) error](<#BufferedDispatcher.Close>)
-  - [func \(b \*BufferedDispatcher\) Dispatch\(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec\) \(executor.Disposition, error\)](<#BufferedDispatcher.Dispatch>)
+  - [func \(b \*BufferedDispatcher\) Dispatch\(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec\) \(execution.Disposition, error\)](<#BufferedDispatcher.Dispatch>)
   - [func \(b \*BufferedDispatcher\) SetTermCheck\(check func\(context.Context\) bool\)](<#BufferedDispatcher.SetTermCheck>)
 - [type Dispatcher](<#Dispatcher>)
-  - [func NewDispatcher\(exec executor.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration\) \*Dispatcher](<#NewDispatcher>)
-  - [func \(d \*Dispatcher\) Dispatch\(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec\) \(executor.Disposition, error\)](<#Dispatcher.Dispatch>)
+  - [func NewDispatcher\(exec execution.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration\) \*Dispatcher](<#NewDispatcher>)
+  - [func \(d \*Dispatcher\) Dispatch\(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec\) \(execution.Disposition, error\)](<#Dispatcher.Dispatch>)
   - [func \(d \*Dispatcher\) SetAdmission\(hooks \[\]admission.Hook, opts AdmissionOptions\)](<#Dispatcher.SetAdmission>)
   - [func \(d \*Dispatcher\) SetAgentTLSCAConfigMap\(name string\)](<#Dispatcher.SetAgentTLSCAConfigMap>)
   - [func \(d \*Dispatcher\) SetAgentTokenTransport\(transport, audience string, expirationSeconds int64\)](<#Dispatcher.SetAgentTokenTransport>)
@@ -86,13 +86,13 @@ const (
 
 ## Variables
 
-<a name="ErrAtCapacity"></a>ErrAtCapacity is returned by BufferedDispatcher.Dispatch when the buffered queue cannot accept another request. It travels with executor.Deferred: the scheduler leaves the TI scheduled so a later tick re\-tries, without counting it as a failed dispatch. It is the backpressure signal that bounds tick latency under load \(ADR 0031: tick rate decoupled from executor latency\).
+<a name="ErrAtCapacity"></a>ErrAtCapacity is returned by BufferedDispatcher.Dispatch when the buffered queue cannot accept another request. It travels with execution.Deferred: the scheduler leaves the TI scheduled so a later tick re\-tries, without counting it as a failed dispatch. It is the backpressure signal that bounds tick latency under load \(ADR 0031: tick rate decoupled from executor latency\).
 
 ```go
 var ErrAtCapacity = errors.New("dispatch buffer at capacity; will retry next tick")
 ```
 
-<a name="ErrBufferWaitExceeded"></a>ErrBufferWaitExceeded is the cause a worker hands to a RetrySink, with executor.Backpressure, for a request that waited in the buffer longer than BufferConfig.MaxWait. The task is re\-offered instead of dispatched \(\#1607\).
+<a name="ErrBufferWaitExceeded"></a>ErrBufferWaitExceeded is the cause a worker hands to a RetrySink, with execution.Backpressure, for a request that waited in the buffer longer than BufferConfig.MaxWait. The task is re\-offered instead of dispatched \(\#1607\).
 
 ```go
 var ErrBufferWaitExceeded = errors.New("dispatch request waited in the buffer past its bound; re-offering")
@@ -152,7 +152,7 @@ type BufferConfig struct {
     // soon as the buffer accepts it, so time spent in the buffer counts toward
     // the dispatch-lost threshold; a request older than MaxWait when a worker
     // takes it is not dispatched. When the sink is a RetrySink it is handed back
-    // as executor.Backpressure, which re-offers the task with no dispatch
+    // as execution.Backpressure, which re-offers the task with no dispatch
     // attempt charged and a fresh queued_at on its next queued episode (#1607).
     // Zero selects half the default dispatch-lost threshold; a negative value
     // disables the bound.
@@ -195,7 +195,7 @@ The wait is bounded by cfg.DrainTimeout \(\#463\). A worker sits in the inner di
 ### func \(\*BufferedDispatcher\) [Dispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L174>)
 
 ```go
-func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error)
+func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 ```
 
 Dispatch hands a task off to the inner dispatcher. In passthrough mode the inner call happens inline. In buffered mode the request is enqueued non\- blockingly: success returns \(Dispatched, nil\) immediately \(the scheduler then records the TI as \`queued\`\); a full or closed channel returns \(Deferred, ErrAtCapacity\). Deferred tells the scheduler nothing was attempted, so the TI stays scheduled for a later tick without touching its dispatch\-attempt budget \(review item S2: a full buffer is backpressure, not a dispatch failure\).
@@ -224,7 +224,7 @@ type Dispatcher struct {
 ### func [NewDispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L268>)
 
 ```go
-func NewDispatcher(exec executor.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration) *Dispatcher
+func NewDispatcher(exec execution.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration) *Dispatcher
 ```
 
 NewDispatcher builds a Dispatcher that launches tasks via exec, resolves their context with resolver, mints tokens with issuer \(valid for tokenTTL\), and tells the agent to reach the control plane at controlAddr.
@@ -233,10 +233,10 @@ NewDispatcher builds a Dispatcher that launches tasks via exec, resolves their c
 ### func \(\*Dispatcher\) [Dispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L327>)
 
 ```go
-func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error)
+func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 ```
 
-Dispatch resolves the task, mints its agent token, and executes it. The executor classifies its own dispatch outcome and returns it as an executor.Disposition \(ADR 0051 Phase 4\). A dispatcher\-INTERNAL failure that happens BEFORE Execute \(task resolve, token mint\) is permanent and so returns executor.Rejected — those bare errors classified as permanent before this change, so Rejected preserves the behavior exactly.
+Dispatch resolves the task, mints its agent token, and executes it. The executor classifies its own dispatch outcome and returns it as an execution.Disposition \(ADR 0051 Phase 4\). A dispatcher\-INTERNAL failure that happens BEFORE Execute \(task resolve, token mint\) is permanent and so returns execution.Rejected — those bare errors classified as permanent before this change, so Rejected preserves the behavior exactly.
 
 <a name="Dispatcher.SetAdmission"></a>
 ### func \(\*Dispatcher\) [SetAdmission](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/admission.go#L94>)
@@ -449,7 +449,7 @@ Inner is the underlying synchronous dispatcher BufferedDispatcher wraps — matc
 
 ```go
 type Inner interface {
-    Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error)
+    Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 }
 ```
 
@@ -500,7 +500,7 @@ type PlatformDefaults struct {
     // their own task, which is the same self-service escalation as picking an
     // arbitrary service_account. It is populated from the cluster's configured
     // defaults (runAsNonRoot on), which an operator can override.
-    PodSecurity executor.PodSecurity
+    PodSecurity execution.PodSecurity
     // ExecutionPolicy is the operator's allowlist of task execution fields
     // (executor.defaults.execution_allowlist, issue #629). Registration refuses a
     // DAG that breaks it; dispatch refuses a task of a DAG registered before the
@@ -558,7 +558,7 @@ RetrySink is a FailureSink that can also re\-offer a task whose dispatch failed 
 ```go
 type RetrySink interface {
     FailureSink
-    HandleDispatchFailure(ctx context.Context, runID, taskID string, disp executor.Disposition, cause error) error
+    HandleDispatchFailure(ctx context.Context, runID, taskID string, disp execution.Disposition, cause error) error
 }
 ```
 

@@ -10,46 +10,6 @@ import (
 	"github.com/dexadata/dexaflow/internal/logs"
 )
 
-// StaleQueuedCandidate is one task instance in `queued` whose dispatch may
-// have been lost — typically because the scheduler crashed mid-tick between
-// committing the scheduled→queued transition and actually dispatching the TI
-// to an executor. The reaper compares the gap from QueuedAt to "now" against
-// a dispatch-lost threshold; a non-zero gap larger than the threshold means
-// the dispatch is presumed gone and the TI is failed with reason
-// `dispatch_lost`. This unblocks the orphan-run reaper, which keeps stuck
-// runs out of its candidate set as long as any TI looks active (#202).
-type StaleQueuedCandidate struct {
-	TaskInstanceID string
-	DagRunID       string
-	// TenantID names the attempt's log stream for a start_expired marker.
-	TenantID string
-	DagID    string
-	TaskID   string
-	// TryNumber is the attempt the queued row is on, so a best-effort pod
-	// delete after the mark targets exactly that attempt's pod (#474).
-	TryNumber int
-	// AttemptEpoch is the epoch the row's current execution was dispatched
-	// with (ADR 0051 amendment). The mark and the pod teardown are pinned to it
-	// as well as to TryNumber, so a row re-placed or re-dispatched between the
-	// list and the write is a different attempt and is left alone.
-	AttemptEpoch int
-	QueuedAt     time.Time
-	// WarmWorkerID is the warm pod durably bound to this attempt (ADR 0058
-	// N1d-a2), or "" for a dedicated task or a warm attempt not yet acked. When
-	// set AND the worker is in the live warm-pod set, the dispatch-lost reaper
-	// DEFERS: the warm worker holds this attempt and is merely slow to transition
-	// queued->running, so failing it would double-run the task (review finding
-	// H3). A warm attempt has no task pod, so the existing pod-presence gate
-	// cannot protect it — this warm check is what does.
-	WarmWorkerID string
-}
-
-// attempt is the execution this candidate names, for the presence reads and
-// the pod teardown.
-func (c StaleQueuedCandidate) attempt() Attempt {
-	return Attempt{RunID: c.DagRunID, TaskID: c.TaskID, TryNumber: c.TryNumber, AttemptEpoch: c.AttemptEpoch}
-}
-
 // IsDispatchLost reports whether a queued TI has been waiting long enough to
 // be declared dispatch-lost. A zero QueuedAt is treated as alive — a TI
 // without that stamp is too poorly observed to reap defensively. Future
@@ -207,7 +167,7 @@ func (r *dispatchLostReaper) run(ctx context.Context) error {
 		// Past the start deadline the cache cannot defer: whether the live pod is
 		// still Pending decides between deferring and start_expired (#1126).
 		startDue := r.startDue(c, now)
-		if !startDue && r.cache != nil && r.cache.CachedPodActive(c.attempt()) {
+		if !startDue && r.cache != nil && r.cache.CachedPodActive(c.Attempt()) {
 			r.record("dispatch_lost_cache_active")
 			continue
 		}
@@ -230,7 +190,7 @@ func (r *dispatchLostReaper) podDefers(ctx context.Context, c StaleQueuedCandida
 	if r.pods == nil {
 		return false
 	}
-	presence, perr := r.pods.TaskPodPresence(ctx, c.attempt())
+	presence, perr := r.pods.TaskPodPresence(ctx, c.Attempt())
 	if perr != nil {
 		r.logger.Warn("dispatch-lost: pod liveness unknown; deferring",
 			"ti", c.TaskInstanceID, "run", c.DagRunID, "task", c.TaskID, "error", perr)
@@ -296,7 +256,7 @@ func (r *dispatchLostReaper) reapOne(ctx context.Context, c StaleQueuedCandidate
 		r.record("dispatch_lost_teardown_gate_skip")
 		return
 	}
-	td, derr := r.pods.DeleteTaskPod(ctx, c.attempt())
+	td, derr := r.pods.DeleteTaskPod(ctx, c.Attempt())
 	recordPreserved(r.record, "dispatch_lost_terminal_pod_preserved", td)
 	if derr != nil {
 		r.logger.Error("deleting dispatch-lost task pod",
@@ -321,7 +281,7 @@ func (r *dispatchLostReaper) startDue(c StaleQueuedCandidate, now time.Time) boo
 // whether it took the candidate (reaped it, or deferred on an unknown read);
 // false means the pod has started and the ordinary live-pod defer applies.
 func (r *dispatchLostReaper) startExpired(ctx context.Context, c StaleQueuedCandidate) bool {
-	pending, err := r.pods.TaskPodPending(ctx, c.attempt())
+	pending, err := r.pods.TaskPodPending(ctx, c.Attempt())
 	if err != nil {
 		r.logger.Warn("dispatch-lost: pod start unknown; deferring",
 			"ti", c.TaskInstanceID, "run", c.DagRunID, "task", c.TaskID, "error", err)
@@ -357,7 +317,7 @@ func (r *dispatchLostReaper) startExpired(ctx context.Context, c StaleQueuedCand
 		r.record("start_expired_teardown_gate_skip")
 		return true
 	}
-	td, derr := r.pods.DeleteTaskPod(ctx, c.attempt())
+	td, derr := r.pods.DeleteTaskPod(ctx, c.Attempt())
 	recordPreserved(r.record, "start_expired_terminal_pod_preserved", td)
 	if derr != nil {
 		r.logger.Error("deleting start-expired task pod",
