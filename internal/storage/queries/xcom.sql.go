@@ -58,17 +58,14 @@ func (q *Queries) DeleteXComIndexForTasks(ctx context.Context, arg DeleteXComInd
 }
 
 const deleteXComIndexOfRun = `-- name: DeleteXComIndexOfRun :many
-DELETE FROM xcom_index x
-USING dag_runs r
-WHERE r.tenant_id = $1 AND r.dag_id = $2 AND r.run_id = $3
-  AND x.tenant_id = r.tenant_id AND x.dag_run_id = r.id
-RETURNING x.redis_key
+DELETE FROM xcom_index
+WHERE tenant_id = $1 AND dag_run_id = $2
+RETURNING redis_key
 `
 
 type DeleteXComIndexOfRunParams struct {
 	TenantID pgtype.UUID `json:"tenant_id"`
-	DagID    pgtype.UUID `json:"dag_id"`
-	RunID    string      `json:"run_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
 }
 
 // Removes the XCom index rows of one run a delete is removing and returns their
@@ -76,7 +73,7 @@ type DeleteXComIndexOfRunParams struct {
 // their TTL (#2360). The run's own delete would cascade the rows but lose the
 // keys.
 func (q *Queries) DeleteXComIndexOfRun(ctx context.Context, arg DeleteXComIndexOfRunParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, deleteXComIndexOfRun, arg.TenantID, arg.DagID, arg.RunID)
+	rows, err := q.db.Query(ctx, deleteXComIndexOfRun, arg.TenantID, arg.DagRunID)
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +220,29 @@ func (q *Queries) ListXComEntries(ctx context.Context, arg ListXComEntriesParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockDagRunForDelete = `-- name: LockDagRunForDelete :one
+SELECT id FROM dag_runs
+WHERE tenant_id = $1 AND dag_id = $2 AND run_id = $3
+FOR UPDATE
+`
+
+type LockDagRunForDeleteParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagID    pgtype.UUID `json:"dag_id"`
+	RunID    string      `json:"run_id"`
+}
+
+// Locks the run a delete is removing, before its XCom index rows, in the order
+// retention takes them (run, then children), so the two never deadlock, and an
+// XCom indexed meanwhile waits on the run instead of escaping the key list
+// (#2360).
+func (q *Queries) LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockDagRunForDelete, arg.TenantID, arg.DagID, arg.RunID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const recordXCom = `-- name: RecordXCom :exec

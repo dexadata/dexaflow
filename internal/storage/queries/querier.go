@@ -791,6 +791,11 @@ type Querier interface {
 	// another register, but not the KEY SHARE lock every dag_runs insert takes on
 	// its DAG, so run creation is not blocked while a version registers.
 	LockDagByDagID(ctx context.Context, arg LockDagByDagIDParams) (Dag, error)
+	// Locks the run a delete is removing, before its XCom index rows, in the order
+	// retention takes them (run, then children), so the two never deadlock, and an
+	// XCom indexed meanwhile waits on the run instead of escaping the key list
+	// (#2360).
+	LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error)
 	// A tenant's runs that settled (success or failed) before the cutoff, oldest
 	// first, whose task instances are all settled and that no live staging volume
 	// still points at. "Settled" is the predicate the pod reconciler's settled-run

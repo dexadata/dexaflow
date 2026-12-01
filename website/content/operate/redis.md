@@ -99,17 +99,23 @@ memory ≈ XCom pushes per day × average value size × factor × 7
 ```
 
 `7` is the TTL in days. The factor covers the key, the envelope and Redis
-overhead: `1.33` with the default `redis.xcom_format: json` (Helm
-`redis.xcomFormat`), whose envelope holds the value base64 encoded, and about
-`1.1` with `binary`, which holds it as is (#2360). A single value is capped at
-256 KB. For example, 200,000 pushes a day of 2 KB each need about 3.7 GB with
-`json` and about 2.9 GB with `binary`; set `maxmemory` with headroom above
-that, since `noeviction` turns a full instance into failed pushes.
+overhead, which weigh most on small values. With the default
+`redis.xcom_format: json` (Helm `redis.xcomFormat`), whose envelope holds the
+value base64 encoded, it is about `1.6` for values of a few KB and `1.4` for
+large ones; with `binary`, which holds the value as is (#2360), about `1.35`
+and `1.1`. A single value is capped at 256 KB. For example, 200,000 pushes a
+day of 2 KB each need about 4.5 GB with `json` and about 3.8 GB with
+`binary`. For a sharper figure, sample `MEMORY USAGE` on a few of your own
+keys. Set `maxmemory` with headroom above that, since `noeviction` turns a
+full instance into failed pushes.
 
 Turn on `binary` once every replica runs a release that reads it, and no
 rollback would return to one that does not: an older release cannot read a
-value written that way. Every release reads both formats, so values written
-before the switch stay readable until their TTL.
+value written that way, and setting the format back to `json` does not
+rewrite the values already written. A rollback is safe again one TTL (7 days
+by default) after the last binary write. Every release that has the setting
+reads both formats, so values written before the switch stay readable until
+their TTL.
 
 Deleting a run, or purging it with [retention](/operate/data-retention/), deletes
 its XCom values too, so the TTL bounds only the values of runs you keep.

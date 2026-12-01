@@ -152,13 +152,20 @@ func (b *RedisBackend) Delete(ctx context.Context, key string) error {
 // deleteChunk bounds the keys of one DeleteMany pipeline.
 const deleteChunk = 500
 
-// DeleteMany removes the entries at keys, pipelined in chunks: one round trip
-// per chunk on a single node, and on a Cluster one batch per node, since a DEL
-// across hash slots is refused (CROSSSLOT). An absent key is not an error.
+// DeleteMany removes the entries at keys in chunks: one UNLINK per chunk on a
+// single node, and on a Cluster a pipeline of one DEL per key, which the
+// client sends as one batch per node, since a command across hash slots is
+// refused (CROSSSLOT). An absent key is not an error.
 func (b *RedisBackend) DeleteMany(ctx context.Context, keys []string) error {
 	for start := 0; start < len(keys); start += deleteChunk {
 		chunk := keys[start:min(start+deleteChunk, len(keys))]
-		if _, err := b.client.Pipelined(ctx, func(p redis.Pipeliner) error {
+		if b.cluster == nil {
+			if err := b.client.Unlink(ctx, chunk...).Err(); err != nil {
+				return fmt.Errorf("deleting xcom from redis: %w", err)
+			}
+			continue
+		}
+		if _, err := b.cluster.Pipelined(ctx, func(p redis.Pipeliner) error {
 			for _, k := range chunk {
 				p.Del(ctx, k)
 			}

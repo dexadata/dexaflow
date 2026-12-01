@@ -183,10 +183,12 @@ func (r *Repository) DagRunVersionLabels(ctx context.Context, tenant, dagID stri
 
 // DeleteDagRun removes one run (and, by cascade, its task instances) with its
 // XCom: the index rows and the stored values, which would otherwise stay in
-// Redis until their TTL (#2360). The values go inside the transaction, as a
-// clear's do, so a store that refuses the delete leaves the run in place for a
-// retry. It returns domain.ErrNotFound when no run with that id exists for the
-// DAG, so the API can answer 404 rather than a silent 204 for a bad id.
+// Redis until their TTL (#2360). The run row is locked first, as retention
+// does, and the values go before the statement that locks the DAG row, under
+// xcomDeleteTimeout, so a slow store holds as little as it can; a store that
+// refuses the delete leaves the run in place for a retry. It returns
+// domain.ErrNotFound when no run with that id exists for the DAG, so the API
+// can answer 404 rather than a silent 204 for a bad id.
 func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error {
 	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
@@ -198,9 +200,19 @@ func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID stri
 	}
 	defer func() { _ = tx.Rollback(ctx) }() //nolint:errcheck // best-effort; the commit path returns the meaningful error
 	qtx := r.q.WithTx(tx)
-	keys, err := qtx.DeleteXComIndexOfRun(ctx, queries.DeleteXComIndexOfRunParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
+	run, err := qtx.LockDagRunForDelete(ctx, queries.LockDagRunForDeleteParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
+	if err != nil {
+		return mapNotFound(err)
+	}
+	keys, err := qtx.DeleteXComIndexOfRun(ctx, queries.DeleteXComIndexOfRunParams{TenantID: dag.TenantID, DagRunID: run})
 	if err != nil {
 		return fmt.Errorf("deleting the run's xcom index: %w", err)
+	}
+	vctx, cancel := context.WithTimeout(ctx, xcomDeleteTimeout)
+	err = deleteXComValues(vctx, r.xcomValues, keys)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("deleting the run's xcom values: %w", err)
 	}
 	n, err := qtx.DeleteDagRun(ctx, queries.DeleteDagRunParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
 	if err != nil {
@@ -208,9 +220,6 @@ func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID stri
 	}
 	if n == 0 {
 		return domain.ErrNotFound
-	}
-	if err := deleteXComValues(ctx, r.xcomValues, keys); err != nil {
-		return fmt.Errorf("deleting the run's xcom values: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("committing run delete tx: %w", err)

@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -60,6 +61,11 @@ type XComValueDeleter interface {
 type xcomBatchDeleter interface {
 	DeleteMany(ctx context.Context, keys []string) error
 }
+
+// xcomDeleteTimeout bounds the deletion of a run's stored XCom values inside
+// the run delete's transaction, so a degraded store fails the delete, which
+// can be retried, instead of holding the run's rows for its client's retries.
+const xcomDeleteTimeout = 10 * time.Second
 
 // deleteXComValues removes the stored values at keys, in one batch when the
 // store can, else one by one. A nil store has nothing to delete.
