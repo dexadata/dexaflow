@@ -1269,7 +1269,7 @@ type HelmSection struct {
 ```
 
 <a name="HomeLinkSection"></a>
-## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L59-L64>)
+## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L66-L71>)
 
 HomeLinkSection is the operator's way back from the UI: a label and the absolute http\(s\) URL it opens, in the same tab. Both are set or neither.
 
@@ -2302,7 +2302,7 @@ func (s TrustedIssuerSection) Enabled() bool
 Enabled reports whether a trusted issuer is configured.
 
 <a name="UISection"></a>
-## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L12-L55>)
+## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L12-L62>)
 
 UISection configures the embedded Airflow UI.
 
@@ -2350,6 +2350,13 @@ type UISection struct {
     // before any use. Off by default (ADR 0062 gate): every UI route keeps
     // no-store.
     ETagRevalidation bool `mapstructure:"etag_revalidation"`
+    // PluginsDir is a directory of UI plugins (#1456): one subdirectory per
+    // plugin, each with a plugin.yaml that declares react_apps and
+    // external_views, and the files they load. The server lists them at
+    // /api/v2/plugins, where the Airflow 3 UI discovers them, and serves the
+    // files at /ui/plugins/<plugin>/ to signed-in users. Read once at boot.
+    // Empty serves no plugins besides the built-in one.
+    PluginsDir string `mapstructure:"plugins_dir"`
 }
 ```
 
