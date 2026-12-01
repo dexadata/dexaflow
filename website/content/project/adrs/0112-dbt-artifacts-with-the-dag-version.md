@@ -5,7 +5,7 @@ weight: 1120
 description: "ADR 0112: the manifest.json a dbt DAG was compiled from is stored with its DAG version and can be exported, which makes Slim CI a supported procedure; a fused dbt group keeps its run_results.json per attempt, so a retry runs dbt retry instead of rebuilding the group, only when the retry provably runs the same manifest."
 ---
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-01)
 **Date:** 2026-12-01
 **Relates:** ADR 0042 (dbt native rendering), ADR 0043 (fused task groups), ADR 0050 (MCP server), #569, #570, #576
 
@@ -38,21 +38,35 @@ worse than a retry that rebuilds green models.
 ### 1. The manifest is stored with the DAG version
 
 `dexaflow compile` keeps the `manifest.json` each dbt project was rendered from,
-and `dexaflow push` uploads it with the DAG version. The server stores it in a
-table of its own, `dbt_manifests (dag_version_id, project, sha256, body)`, body
-gzip-compressed, outside the `spec` JSONB so the GIN index and the scheduler's
-spec reads never see it.
+and `dexaflow push` uploads it after the register with
+`PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest?group=<dbt_group>`.
+The DAG spec does not change: its schema refuses unknown fields, so a new field
+would break a push to an older server, which instead answers 404 to the upload
+and the CLI warns. The manifest lives in tables of its own, outside the `spec`
+JSONB, so the GIN index and the scheduler's spec reads never see it:
+`dbt_manifest_blobs (tenant_id, sha256, size_bytes, body)` holds each distinct
+manifest once per tenant, gzip-compressed, and `dag_version_dbt_manifests
+(dag_version_id, grp, tenant_id, sha256)` says which one each project of a
+version was compiled from. A blob is deleted with the last version that refers
+to it.
 
-- A fixed size cap of 256 MiB uncompressed refuses a larger upload with a
-  `400` and a clear error. Large projects' manifests are tens of MiB, and
-  compressed they are a few, so the cap leaves room without a setting; one is
-  added if a real project reaches it.
-- A DAG version without a stored manifest (pushed before this change) answers
-  `404` with a detail that says to push again.
-- The task spec carries the manifest's `sha256` (`dbt_manifest_sha256`), so a
-  pod and the server agree on which manifest a task was rendered from.
-- Read: `GET /api/v2/dags/{dag_id}/dbtManifest?project=<name>&version=<v>`
-  (current version by default), with the DAG read permission, and
+- A version keeps the manifest it was first pushed with: the same one again is
+  accepted, another one is a `409`. A version is immutable.
+- The control plane never holds more than the compressed body. The request
+  body is capped at 64 MiB as sent (a `413` past it, whatever
+  `server.max_upload_body_bytes` says), and the uncompressed manifest is
+  counted, hashed and checked as one JSON object while it streams, refused
+  past 256 MiB. At most two uploads or downloads hold a body at once, so CI
+  jobs pushing together cannot take a pod past the chart's memory limit.
+  Large projects' manifests are tens of MiB, and compressed they are a few.
+- A proxy may cap bodies lower (ingress-nginx: 1 MiB by default). The CLI
+  names the setting on a `413`, and retries a 404, 405 or 5xx twice, which
+  covers an older replica during a rolling upgrade.
+- A DAG version without a stored manifest (pushed before this change, or whose
+  upload was refused) answers `404` with a detail that says to push again.
+- Read: `GET /api/v2/dags/{dag_id}/dbtManifest?group=<name>&version=<v>`
+  (current version by default) and `GET /api/v2/dags/{dag_id}/dbtManifests`,
+  with the DAG read permission that a deploy token also has, and
   `dexaflow dags dbt-manifest <dag_id> [-o file]`. Lite serves it the same way.
 
 The alternative, baking the manifest into the DAG image and reading it back from
@@ -96,7 +110,8 @@ and deleted with the run). A retry pod:
 
 1. asks the agent for the previous attempt's `run_results.json`;
 2. runs `dbt retry` only when all of these hold: the file exists and parses,
-   the task spec's `dbt_manifest_sha256` equals the one recorded with the file,
+   the retry runs the same DAG version as the attempt that wrote the file (the
+   same version is the same image and the same rendered manifest),
    the attempt that wrote it ended by dbt's own exit (not a kill or an OOM,
    which the agent knows), and the dbt version supports `retry`;
 3. otherwise runs the full `dbt build --select <members>`, as today, and logs
@@ -122,8 +137,10 @@ alone.
 
 - The deployed manifest becomes an API resource: CI can diff against it, and the
   MCP server can name dbt models in a diagnosis.
-- Postgres stores one compressed manifest per DAG version that has dbt. DAG
-  version retention bounds it like the versions themselves.
+- Postgres stores each distinct compressed manifest once per tenant; a deploy
+  that does not change the dbt project adds a reference, not a copy. Nothing
+  prunes DAG versions yet, so the distinct manifests of a DAG's history stay
+  until the DAG is deleted; version retention is a separate decision.
 - A fused retry may run fewer nodes than before, only under conditions that make
   the skipped nodes provably unchanged since they succeeded. Every condition that
   is not met falls back to today's full rebuild.
