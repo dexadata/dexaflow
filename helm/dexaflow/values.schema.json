@@ -707,6 +707,15 @@
             "null"
           ]
         },
+        "publicUrl": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
         "alerts": {
           "type": [
             "object",

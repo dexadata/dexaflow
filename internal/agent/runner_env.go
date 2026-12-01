@@ -3,7 +3,9 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -131,6 +133,14 @@ func (r *Runner) outputPathEnv() ([]string, error) {
 		// The runtime writes the operator's custom-keyed XCom pushes here (multi-key
 		// XCom). Off the LEOFLOW_XCOM_ prefix so _merge_operator_xcom does not consume it.
 		env = append(env, "LEOFLOW_PUSHES_PATH="+r.PushesPath)
+	}
+	if r.CallbackErrorPath != "" {
+		// A failing on_failure_callback is recorded here (#2565). A warm worker
+		// reuses the path, so an earlier attempt's record is removed first.
+		if err := os.Remove(r.CallbackErrorPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("clearing the callback error file: %w", err)
+		}
+		env = append(env, "LEOFLOW_CALLBACK_ERROR_PATH="+r.CallbackErrorPath)
 	}
 	if r.ReschedulePath != "" {
 		// A reschedule-mode sensor writes its next-poke time here and exits with
@@ -391,6 +401,8 @@ func dagRunEnv(spec *agentv1.TaskSpec) []string {
 		{"LEOFLOW_RUN_START_DATE=", spec.GetRunStartDate()},
 		{"LEOFLOW_RUN_AFTER=", spec.GetRunAfter()},
 		{"LEOFLOW_RUN_STATE=", spec.GetRunState()},
+		// The UI page of this try's log, ti.log_url to a failure callback (#2565).
+		{"LEOFLOW_LOG_URL=", spec.GetLogUrl()},
 	} {
 		if f.value != "" {
 			env = append(env, f.name+f.value)
