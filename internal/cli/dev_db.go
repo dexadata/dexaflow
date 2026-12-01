@@ -61,7 +61,7 @@ func bringUpDependencies(ctx context.Context, cmd *cobra.Command, o *devOptions)
 	}
 	o.composeFile = cf
 	devPrintf(cmd.OutOrStdout(), "▸ Postgres (Docker) on localhost:%d  [project %s]\n", port, devProjectName())
-	if err := devComposeUp(ctx, cmd, *o, "postgres"); err != nil {
+	if _, err := bringUpDockerPostgres(ctx, cmd, *o); err != nil {
 		return noop, err
 	}
 	pinExplicitDatastore(cmd, explicit, datastoreDocker)

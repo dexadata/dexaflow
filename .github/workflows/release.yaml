@@ -1255,11 +1255,11 @@ jobs:
         run: |
           set -u
           for i in 1 2 3; do
-            docker pull postgres:16 && exit 0
+            docker pull postgres:18 && exit 0
             echo "pull attempt $i failed; retrying in 10s" >&2
             sleep 10
           done
-          echo "::warning::could not pre-pull postgres:16; the pull will happen inside the boot budget instead"
+          echo "::warning::could not pre-pull postgres:18; the pull will happen inside the boot budget instead"
       - name: Boot dexaflow lite and wait for /readyz
         run: |
           set -eu

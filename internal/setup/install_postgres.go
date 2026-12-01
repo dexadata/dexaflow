@@ -37,7 +37,7 @@ func EnsurePostgres(ctx context.Context, o EnsureOpts) (string, error) {
 	if stat == nil {
 		stat = os.Stat
 	}
-	build, err := ResolvePostgres(o.GOOS, o.GOARCH, o.Libc, o.Glibc)
+	build, err := ResolvePostgres(o.PostgresMajor, o.GOOS, o.GOARCH, o.Libc, o.Glibc)
 	if err != nil {
 		return "", err
 	}
@@ -46,7 +46,9 @@ func EnsurePostgres(ctx context.Context, o EnsureOpts) (string, error) {
 	// upgrade never re-extracted (it silently kept the prior release's Postgres),
 	// and a partial extract (interrupted, or an older on-disk layout) was trusted
 	// blindly. Moving between the linked and the self-contained build re-extracts
-	// the same way; both are PostgreSQL 16, so the data directory carries over.
+	// the same way; both are the same major, so the data directory carries over.
+	// The caller picks the major from the data directory (DataDirPostgresMajor),
+	// so a 16 cluster never gets the 18 binaries.
 	if _, serr := stat(managed); serr == nil && readManagedPostgresVersion(pgRoot) == build.Version {
 		return binDir, nil
 	}
@@ -58,6 +60,14 @@ func EnsurePostgres(ctx context.Context, o EnsureOpts) (string, error) {
 	data, err := fetchVerify(ctx, client, build.URL, build.SHA256, maxPostgresArchiveBytes, "PostgreSQL")
 	if err != nil {
 		return "", err
+	}
+	// Another major's binaries are removed first, so none of its libraries or
+	// extension files is left beside the new ones. pgRoot holds binaries only;
+	// the data directory lives elsewhere.
+	if prev := readManagedPostgresVersion(pgRoot); prev != "" && pgMajor(prev) != pgMajor(build.Version) {
+		if rerr := os.RemoveAll(pgRoot); rerr != nil {
+			return "", fmt.Errorf("removing the managed PostgreSQL %s binaries: %w", prev, rerr)
+		}
 	}
 	// theseus-rs nests everything under a single postgresql-<version>-<triple>/
 	// directory; strip it so bin/postgres lands at Home/postgres/bin/postgres
@@ -83,6 +93,12 @@ func readManagedPostgresVersion(pgRoot string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
+}
+
+// pgMajor returns the major of a PostgreSQL build version ("18.7.0" is "18").
+func pgMajor(version string) string {
+	major, _, _ := strings.Cut(version, ".")
+	return major
 }
 
 // extractTarGzStrip unpacks a gzipped tar into destDir, dropping the first strip

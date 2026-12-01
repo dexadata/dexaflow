@@ -139,15 +139,20 @@ func bringUpDockerForKeys(ctx context.Context, cmd *cobra.Command, stateDir stri
 		return keyDatastore{}, noop, false, nil
 	}
 	project := projectName(stateDir)
-	volume := project + "_leoflow_pgdata"
-	// `volume ls` with an exact-name filter prints nothing when the volume is
-	// absent and fails only when Docker itself does; a failure is a refusal,
-	// never "no datastore here".
-	listed, lerr := exec.CommandContext(ctx, "docker", "volume", "ls", "-q", "--filter", "name=^"+volume+"$").Output() //nolint:gosec // fixed args, derived volume name
-	if lerr != nil {
-		return keyDatastore{}, noop, false, fmt.Errorf("refusing to migrate: could not ask Docker whether this install's volume %s exists (%w); no file and no row was written", volume, lerr)
+	// Either volume is this install's datastore: 18 since 0.6.1, 16 before
+	// (#2570). A failure to ask is a refusal, never "no datastore here".
+	volume := ""
+	for _, v := range []string{dockerPGVolume, dockerPG16Volume} {
+		exists, verr := depsFrom(ctx).dockerVolumeExists(ctx, project+"_"+v)
+		if verr != nil {
+			return keyDatastore{}, noop, false, fmt.Errorf("refusing to migrate: %w; no file and no row was written", verr)
+		}
+		if exists {
+			volume = project + "_" + v
+			break
+		}
 	}
-	if strings.TrimSpace(string(listed)) == "" {
+	if volume == "" {
 		return keyDatastore{}, noop, false, nil
 	}
 	port := devDBPort(devDir)
@@ -157,8 +162,12 @@ func bringUpDockerForKeys(ctx context.Context, cmd *cobra.Command, stateDir stri
 	if cerr != nil {
 		return keyDatastore{}, noop, false, cerr
 	}
+	service, serr := dockerPostgresService(ctx, project, cf)
+	if serr != nil {
+		return keyDatastore{}, noop, false, fmt.Errorf("refusing to migrate: %w; no file and no row was written", serr)
+	}
 	if !wasRunning {
-		if uerr := devComposeUp(ctx, cmd, devOptions{composeFile: cf}, "postgres"); uerr != nil {
+		if uerr := devComposeUp(ctx, cmd, devOptions{composeFile: cf}, service); uerr != nil {
 			return keyDatastore{}, noop, false, fmt.Errorf("refusing to migrate: %s exists but cannot be started (%w); no file and no row was written", name, uerr)
 		}
 	}
@@ -166,7 +175,7 @@ func bringUpDockerForKeys(ctx context.Context, cmd *cobra.Command, stateDir stri
 		if wasRunning {
 			return
 		}
-		c := exec.CommandContext(context.Background(), "docker", "compose", "-f", cf, "stop", "postgres") //nolint:gosec // fixed args, managed compose path
+		c := exec.CommandContext(context.Background(), "docker", "compose", "-f", cf, "stop", service) //nolint:gosec // fixed args, managed compose path
 		c.Env = composeEnv()
 		_ = c.Run() //nolint:errcheck // best effort: leave the datastore as it was found
 	}
@@ -182,10 +191,19 @@ func hostDockerUsable(ctx context.Context) bool {
 	return dockerResponsive(ctx)
 }
 
-// dockerPostgresRunning reports whether this install's Postgres container runs.
+// dockerPostgresRunning reports whether this install's Postgres container runs,
+// on 18 (the postgres service) or 16 (postgres16, #2570).
 func dockerPostgresRunning(ctx context.Context, project string) bool {
-	out, err := exec.CommandContext(ctx, "docker", "ps", "-q", //nolint:gosec // fixed args, derived project name
+	out, err := exec.CommandContext(ctx, "docker", "ps", //nolint:gosec // fixed args, derived project name
 		"--filter", "label=com.docker.compose.project="+project,
-		"--filter", "label=com.docker.compose.service=postgres").Output()
-	return err == nil && strings.TrimSpace(string(out)) != ""
+		"--format", `{{.Label "com.docker.compose.service"}}`).Output()
+	if err != nil {
+		return false
+	}
+	for _, service := range strings.Fields(string(out)) {
+		if service == dockerPGService || service == dockerPG16Service {
+			return true
+		}
+	}
+	return false
 }

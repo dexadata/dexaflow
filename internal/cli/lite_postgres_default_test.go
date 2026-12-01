@@ -7,7 +7,7 @@ import (
 )
 
 // TestLitePostgresDefaultIsAuto pins the default datastore selection: `leoflow
-// lite` resolves the Postgres backend for the host — the Docker postgres:16 when
+// lite` resolves the Postgres backend for the host: the Docker postgres:18 when
 // Docker is present (the realistic case, since the k3d executor needs Docker
 // too), else the managed relocatable PG (Docker-free), with both forceable.
 func TestLitePostgresDefaultIsAuto(t *testing.T) {
