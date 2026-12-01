@@ -429,7 +429,9 @@ async function resolveUser() {
     if (!ti) throw new Error(`run ${run.dag_run_id} has no task instance`);
     await page.goto(`${URL}/dags/hello/runs/${encodeURIComponent(run.dag_run_id)}/tasks/${encodeURIComponent(ti.task_id)}`,
       { waitUntil: 'networkidle' });
-    await page.getByRole('tab', { name: 'Run notes' }).click({ timeout: 8000 });
+    // The task instance page's tabs are links in Airflow 3's SPA, not ARIA tabs.
+    await page.getByRole('link', { name: 'Run notes' }).or(page.getByRole('tab', { name: 'Run notes' }))
+      .first().click({ timeout: 8000 });
     await page.waitForURL(/\/plugin\/run-notes$/, { timeout: 5000 });
     await page.getByText(`Run notes for ${ti.task_id} in hello/${run.dag_run_id}`).waitFor({ timeout: 8000 });
   });
