@@ -253,6 +253,10 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 		tel.Logger.Warn("AUTHENTICATION DISABLED (auth.dev_no_auth): every request is treated as admin. Dev only: NEVER use in production")
 	}
 	uiSrv, editorFS := selectUIServer(cfg, extras.ui, tel.Logger)
+	plugins, err := loadUIPlugins(cfg, tel.Logger)
+	if err != nil {
+		return nil, err
+	}
 
 	// CI OIDC (ADR 0092): unchanged deps unless auth.ci_oidc lists an issuer.
 	handler, err := api.NewServer(withCIOIDC(withAPITokens(api.Dependencies{
@@ -334,6 +338,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			Theme:                      uiTheme(cfg),
 			ETagRevalidation:           cfg.UI.ETagRevalidation,
 			SPA:                        uiSrv,
+			Plugins:                    plugins,
 			Workspace:                  editorFS,
 			MonacoDir:                  cfg.UI.MonacoDir,
 			ExamplesFS:                 dexaflow.ExampleDAGs(),
@@ -382,6 +387,24 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 		return nil, err
 	}
 	return newHTTPServer(cfg.Server.HTTPAddr, handler, cfg), nil
+}
+
+// loadUIPlugins reads ui.plugins_dir (#1456). A directory that cannot be read
+// fails boot; a plugin that does not validate is logged and reported at
+// /api/v2/plugins/importErrors, and the others are served.
+func loadUIPlugins(cfg *config.ServerConfig, logger *slog.Logger) (*api.UIPlugins, error) {
+	plugins, err := api.LoadUIPlugins(cfg.UI.PluginsDir)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.UI.PluginsDir == "" {
+		return plugins, nil
+	}
+	for _, e := range plugins.ImportErrors() {
+		logger.Warn("ui plugin skipped", "source", e.Source, "error", e.Error)
+	}
+	logger.Info("ui plugins loaded", "dir", cfg.UI.PluginsDir, "plugins", plugins.Len(), "import_errors", len(plugins.ImportErrors()))
+	return plugins, nil
 }
 
 // newHTTPServer builds an HTTP listener with the configured timeouts. The

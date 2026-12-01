@@ -1733,6 +1733,16 @@ settings:
       Comma-separated stylesheets every UI page loads in `<head>`, typically the
       web fonts a theme names. Each must be http(s) or root-relative and contain
       no comma. Helm: `ui.stylesheetUrls`.
+  ui.plugins_dir:
+    edition: both
+    description: >-
+      Directory of UI plugins: one subdirectory per plugin, each with a `plugin.yaml`
+      that declares `react_apps` and `external_views`, and the files they load. The
+      server lists them at `/api/v2/plugins`, where the UI discovers them, and serves
+      their files at `/ui/plugins/<plugin>/` to signed-in users. Read once at boot.
+      Boot fails when the directory cannot be read; a plugin that does not validate is
+      skipped and listed at `/api/v2/plugins/importErrors`. Empty serves only the
+      built-in plugin. Helm: `ui.plugins.volume`. See [UI plugins](/operate/ui-plugins/).
   ui.etag_revalidation:
     edition: both
     description: >-

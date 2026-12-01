@@ -1,0 +1,88 @@
+suite: UI plugins volume (#1456)
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: leoflow
+set:
+  nameOverride: leoflow
+  agentTLS.enabled: true
+  agentTLS.serverCertSecret: leoflow-tls
+  agentTLS.caConfigMap: leoflow-ca
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: s
+tests:
+  - it: mounts the volume read-only and points the server at it
+    set:
+      ui.plugins.volume:
+        configMap:
+          name: ui-plugins
+          items:
+            - key: plugin.yaml
+              path: run-notes/plugin.yaml
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_UI_PLUGINS_DIR
+            value: /etc/dexaflow/ui-plugins
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: ui-plugins
+            mountPath: /etc/dexaflow/ui-plugins
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: ui-plugins
+            configMap:
+              name: ui-plugins
+              items:
+                - key: plugin.yaml
+                  path: run-notes/plugin.yaml
+
+  - it: renders nothing when unset
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_UI_PLUGINS_DIR
+            value: /etc/dexaflow/ui-plugins
+      - notContains:
+          path: spec.template.spec.volumes
+          any: true
+          content:
+            name: ui-plugins
+
+  - it: mounts it in the api Deployment of a split install, not the scheduler
+    set:
+      split.enabled: true
+      logs.persistence.accessMode: ReadWriteMany
+      ui.plugins.volume:
+        persistentVolumeClaim:
+          claimName: ui-plugins
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: ui-plugins
+            persistentVolumeClaim:
+              claimName: ui-plugins
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.volumes
+          any: true
+          content:
+            name: ui-plugins
+        documentIndex: 1
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_UI_PLUGINS_DIR
+            value: /etc/dexaflow/ui-plugins
+        documentIndex: 1

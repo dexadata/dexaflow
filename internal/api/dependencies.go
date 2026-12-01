@@ -230,6 +230,10 @@ type UIDeps struct {
 	// SPA serves the embedded SPA. When nil the server is API-only.
 	SPA UIServer
 
+	// Plugins are the UI plugins ui.plugins_dir declares (#1456), loaded at
+	// boot by LoadUIPlugins. Nil lists only the built-in plugin.
+	Plugins *UIPlugins
+
 	// Workspace backs the Lite web editor (ADR 0025). When nil the editor's
 	// filesystem API is not registered (Production, or Lite without a workspace).
 	Workspace WorkspaceFS
