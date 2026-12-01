@@ -320,6 +320,16 @@ dexaflow dags dbt-manifest shop --version v42 --group marts -o prod-state/manife
 
 A version pushed before 0.6.1 has no stored manifest; push it again to store one.
 
+A version keeps the manifest it was pushed with: pushing the same version again
+with the same manifest is accepted, and with a different one is refused (`409`).
+The server stores each distinct manifest once per tenant, so a deploy that does
+not change the dbt project adds nothing to the database. An upload is at most
+64 MiB as sent (push sends it gzip-compressed) and 256 MiB uncompressed. A proxy
+in front of the server may cap request bodies lower: ingress-nginx refuses bodies
+over 1 MiB by default, which a large project's compressed manifest passes. Raise
+it with the `nginx.ingress.kubernetes.io/proxy-body-size` annotation (for example
+`64m`). Push warns, and still deploys, when the upload is refused.
+
 ### Slim CI
 
 With the deployed manifest in a directory of the project, `dbt.state` turns a

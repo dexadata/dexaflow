@@ -1474,7 +1474,7 @@ func (r *Repository) DagsArePausedAtCreation() bool
 DagsArePausedAtCreation reports the setting WithDagsArePausedAtCreation gave.
 
 <a name="Repository.DbtManifestBody"></a>
-### func \(\*Repository\) [DbtManifestBody](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L57>)
+### func \(\*Repository\) [DbtManifestBody](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L84>)
 
 ```go
 func (r *Repository) DbtManifestBody(ctx context.Context, tenant, dagID, version, group string) ([]byte, error)
@@ -1843,7 +1843,7 @@ func (r *Repository) ListDagsWithFilter(ctx context.Context, tenant string, filt
 ListDagsWithFilter returns a page of active DAGs matching the given filter criteria and the total count of matching DAGs.
 
 <a name="Repository.ListDbtManifests"></a>
-### func \(\*Repository\) [ListDbtManifests](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L39>)
+### func \(\*Repository\) [ListDbtManifests](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L66>)
 
 ```go
 func (r *Repository) ListDbtManifests(ctx context.Context, tenant, dagID, version string) ([]domain.DbtManifestInfo, error)
@@ -1964,13 +1964,13 @@ func (r *Repository) PoolSlotUsage(ctx context.Context, tenant string) (map[stri
 PoolSlotUsage returns per\-pool occupancy for the tenant, keyed by pool name \(a task instance with no pool is counted under the implicit default\_pool\). Each state sums its task instances' pool\_slots, so the slots match what the admission gate charges \(ADR 0066, \#1499\). It feeds the Airflow PoolResponse occupancy fields.
 
 <a name="Repository.PutDbtManifest"></a>
-### func \(\*Repository\) [PutDbtManifest](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L18>)
+### func \(\*Repository\) [PutDbtManifest](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L21>)
 
 ```go
 func (r *Repository) PutDbtManifest(ctx context.Context, tenant, dagID, version, group string, info domain.DbtManifestInfo, gz []byte) error
 ```
 
-PutDbtManifest stores the gzip\-compressed manifest of one dbt project \(group, empty for a dbt\-only DAG\) of a version of the tenant's DAG \(\#570\), replacing the one stored before. info describes the uncompressed file. domain.ErrNotFound when the tenant has no such DAG or version.
+PutDbtManifest records the gzip\-compressed manifest of one dbt project \(group, empty for a dbt\-only DAG\) of a version of the tenant's DAG \(\#570\). info describes the uncompressed file. The file is stored once per tenant and content, so pushing an unchanged manifest with a new version adds no copy. A version is immutable: pushing the same manifest again is accepted, a different one is domain.ErrConflict. domain.ErrNotFound when the tenant has no such DAG or version.
 
 <a name="Repository.ReconcileUserRoles"></a>
 ### func \(\*Repository\) [ReconcileUserRoles](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L235>)

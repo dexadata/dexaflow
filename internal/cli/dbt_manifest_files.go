@@ -132,8 +132,14 @@ func groupSuffix(group string) string {
 	return " of dbt_group " + group
 }
 
+// dbtManifestUploadWaits are the pauses before each retry of an upload that
+// failed in a way a moment can fix: a network error, a 5xx, or a 404 or 405
+// from an older replica still answering during a rolling upgrade.
+var dbtManifestUploadWaits = []time.Duration{time.Second, 3 * time.Second}
+
 // putDbtManifest sends one kept manifest to
-// /api/v2/dags/{dag_id}/versions/{version}/dbtManifest.
+// /api/v2/dags/{dag_id}/versions/{version}/dbtManifest, retrying what may be
+// transient.
 func putDbtManifest(ctx context.Context, serverURL, token, dagID, version, group, path string) error {
 	body, err := os.ReadFile(path) //nolint:gosec // written by the compile next to the dag.json
 	if err != nil {
@@ -143,26 +149,49 @@ func putDbtManifest(ctx context.Context, serverURL, token, dagID, version, group
 	if group != "" {
 		u += "?group=" + url.QueryEscape(group)
 	}
+	for attempt := 0; ; attempt++ {
+		retry, err := putDbtManifestOnce(ctx, u, token, version, body)
+		if err == nil || !retry || attempt >= len(dbtManifestUploadWaits) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(dbtManifestUploadWaits[attempt]):
+		}
+	}
+}
+
+// putDbtManifestOnce makes one upload and says whether a failure is worth
+// another try.
+func putDbtManifestOnce(ctx context.Context, u, token, version string, body []byte) (retry bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Content-Encoding", "gzip")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := cliHTTPClient(2 * time.Minute).Do(req)
+	// Large projects' manifests are tens of MiB compressed at worst, and CI
+	// links can be slow.
+	resp, err := cliHTTPClient(10 * time.Minute).Do(req)
 	if err != nil {
-		return err
+		return ctx.Err() == nil, err
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096)) //nolint:errcheck // only for the error message
 	_ = resp.Body.Close()                                 //nolint:errcheck // read-only
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed:
-		return fmt.Errorf("the server does not store dbt manifests (it is older than 0.6.1) or has no version %s", version)
+		return true, fmt.Errorf("the server does not store dbt manifests (it is older than 0.6.1) or has no version %s", version)
+	case resp.StatusCode == http.StatusRequestEntityTooLarge:
+		return false, fmt.Errorf("the manifest (%d KiB compressed) was refused as too large (413). A proxy in front of the server may cap request bodies, such as ingress-nginx at 1 MiB by default: raise it (nginx.ingress.kubernetes.io/proxy-body-size) for this route. %w",
+			len(body)>>10, apiStatusError(resp.StatusCode, raw))
+	case resp.StatusCode >= http.StatusInternalServerError:
+		return true, apiStatusError(resp.StatusCode, raw)
 	case resp.StatusCode >= http.StatusMultipleChoices:
-		return apiStatusError(resp.StatusCode, raw)
+		return false, apiStatusError(resp.StatusCode, raw)
 	}
-	return nil
+	return false, nil
 }

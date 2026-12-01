@@ -11,11 +11,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const getDbtManifestBody = `-- name: GetDbtManifestBody :one
-SELECT m.body
+const dbtManifestSha = `-- name: DbtManifestSha :one
+SELECT m.sha256
 FROM dags d
 JOIN dag_versions v ON v.dag_id = d.id
 JOIN dag_version_dbt_manifests m ON m.dag_version_id = v.id
+WHERE d.tenant_id = $1 AND d.dag_id = $2 AND v.version = $3::text AND m.grp = $4::text
+`
+
+type DbtManifestShaParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagID    string      `json:"dag_id"`
+	Version  string      `json:"version"`
+	Grp      string      `json:"grp"`
+}
+
+// The sha256 a project of a version already records, to tell a repeated push
+// of the same manifest from one that would change a version.
+func (q *Queries) DbtManifestSha(ctx context.Context, arg DbtManifestShaParams) (string, error) {
+	row := q.db.QueryRow(ctx, dbtManifestSha,
+		arg.TenantID,
+		arg.DagID,
+		arg.Version,
+		arg.Grp,
+	)
+	var sha256 string
+	err := row.Scan(&sha256)
+	return sha256, err
+}
+
+const getDbtManifestBody = `-- name: GetDbtManifestBody :one
+SELECT b.body
+FROM dags d
+JOIN dag_versions v ON v.dag_id = d.id
+JOIN dag_version_dbt_manifests m ON m.dag_version_id = v.id
+JOIN dbt_manifest_blobs b ON b.tenant_id = m.tenant_id AND b.sha256 = m.sha256
 WHERE d.tenant_id = $1 AND d.dag_id = $2 AND v.version = $3::text AND m.grp = $4::text
 `
 
@@ -38,11 +68,46 @@ func (q *Queries) GetDbtManifestBody(ctx context.Context, arg GetDbtManifestBody
 	return body, err
 }
 
+const linkDbtManifest = `-- name: LinkDbtManifest :execrows
+INSERT INTO dag_version_dbt_manifests (dag_version_id, grp, tenant_id, sha256)
+SELECT v.id, $1::text, d.tenant_id, $2::text
+FROM dag_versions v
+JOIN dags d ON d.id = v.dag_id
+WHERE d.tenant_id = $3 AND d.dag_id = $4 AND v.version = $5::text
+ON CONFLICT (dag_version_id, grp) DO NOTHING
+`
+
+type LinkDbtManifestParams struct {
+	Grp      string      `json:"grp"`
+	Sha256   string      `json:"sha256"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagID    string      `json:"dag_id"`
+	Version  string      `json:"version"`
+}
+
+// Records that one dbt project of a version of a DAG of the tenant was
+// compiled from the manifest with this sha256. Zero rows: no such DAG or
+// version, or the project already has a manifest (see DbtManifestSha).
+func (q *Queries) LinkDbtManifest(ctx context.Context, arg LinkDbtManifestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, linkDbtManifest,
+		arg.Grp,
+		arg.Sha256,
+		arg.TenantID,
+		arg.DagID,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listDbtManifests = `-- name: ListDbtManifests :many
-SELECT m.grp, m.sha256, m.size_bytes, v.version
+SELECT m.grp, m.sha256, b.size_bytes, v.version
 FROM dags d
 JOIN dag_versions v ON v.dag_id = d.id
 JOIN dag_version_dbt_manifests m ON m.dag_version_id = v.id
+JOIN dbt_manifest_blobs b ON b.tenant_id = m.tenant_id AND b.sha256 = m.sha256
 WHERE d.tenant_id = $1 AND d.dag_id = $2
   AND CASE WHEN $3::text = '' THEN v.id = d.current_version_id ELSE v.version = $3::text END
 ORDER BY m.grp
@@ -89,41 +154,27 @@ func (q *Queries) ListDbtManifests(ctx context.Context, arg ListDbtManifestsPara
 	return items, nil
 }
 
-const putDbtManifest = `-- name: PutDbtManifest :execrows
-INSERT INTO dag_version_dbt_manifests (dag_version_id, grp, sha256, size_bytes, body)
-SELECT v.id, $1::text, $2::text, $3::bigint, $4::bytea
-FROM dag_versions v
-JOIN dags d ON d.id = v.dag_id
-WHERE d.tenant_id = $5 AND d.dag_id = $6 AND v.version = $7::text
-ON CONFLICT (dag_version_id, grp) DO UPDATE
-SET sha256 = EXCLUDED.sha256, size_bytes = EXCLUDED.size_bytes, body = EXCLUDED.body, created_at = now()
+const putDbtManifestBlob = `-- name: PutDbtManifestBlob :exec
+INSERT INTO dbt_manifest_blobs (tenant_id, sha256, size_bytes, body)
+VALUES ($1, $2::text, $3::bigint, $4::bytea)
+ON CONFLICT (tenant_id, sha256) DO NOTHING
 `
 
-type PutDbtManifestParams struct {
-	Grp       string      `json:"grp"`
+type PutDbtManifestBlobParams struct {
+	TenantID  pgtype.UUID `json:"tenant_id"`
 	Sha256    string      `json:"sha256"`
 	SizeBytes int64       `json:"size_bytes"`
 	Body      []byte      `json:"body"`
-	TenantID  pgtype.UUID `json:"tenant_id"`
-	DagID     string      `json:"dag_id"`
-	Version   string      `json:"version"`
 }
 
-// Stores one dbt project's manifest for a version of a DAG of the tenant
-// (#570). Zero rows: no such DAG or version in the tenant. A push of the same
-// version again replaces it.
-func (q *Queries) PutDbtManifest(ctx context.Context, arg PutDbtManifestParams) (int64, error) {
-	result, err := q.db.Exec(ctx, putDbtManifest,
-		arg.Grp,
+// Stores a manifest file of the tenant once per content (#570). A file the
+// tenant already has is kept as it is.
+func (q *Queries) PutDbtManifestBlob(ctx context.Context, arg PutDbtManifestBlobParams) error {
+	_, err := q.db.Exec(ctx, putDbtManifestBlob,
+		arg.TenantID,
 		arg.Sha256,
 		arg.SizeBytes,
 		arg.Body,
-		arg.TenantID,
-		arg.DagID,
-		arg.Version,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	return err
 }

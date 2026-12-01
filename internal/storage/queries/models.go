@@ -279,10 +279,17 @@ type DagVersion struct {
 type DagVersionDbtManifest struct {
 	DagVersionID pgtype.UUID        `json:"dag_version_id"`
 	Grp          string             `json:"grp"`
+	TenantID     pgtype.UUID        `json:"tenant_id"`
 	Sha256       string             `json:"sha256"`
-	SizeBytes    int64              `json:"size_bytes"`
-	Body         []byte             `json:"body"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type DbtManifestBlob struct {
+	TenantID  pgtype.UUID        `json:"tenant_id"`
+	Sha256    string             `json:"sha256"`
+	SizeBytes int64              `json:"size_bytes"`
+	Body      []byte             `json:"body"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type ImportError struct {

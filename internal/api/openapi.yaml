@@ -1079,10 +1079,11 @@ paths:
       summary: Store the dbt manifest of a version (Dexaflow)
       description: >-
         Stores the manifest.json a dbt project of a registered version was
-        compiled from (ADR 0112), replacing the one the version had for that
-        group. dexaflow push and deploy send it after the register. The body is
-        the manifest, gzip-compressed when the request says Content-Encoding:
-        gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy
+        compiled from (ADR 0112). dexaflow push and deploy send it after the
+        register. A version keeps its manifest: the same one again is accepted,
+        a different one is a 409. The body is the manifest, gzip-compressed
+        when the request says Content-Encoding: gzip; it must be one JSON
+        object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy
         or write on dags (scope dexaflow:deploy).
       operationId: putDagDbtManifest
       tags: [DAGs]
@@ -1098,7 +1099,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DbtManifestInfo" }
         "400":
-          description: The body is not JSON, not gzip as it says, or too large
+          description: The body is not a JSON object, not gzip as it says, or larger than 256 MiB uncompressed
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1109,6 +1110,16 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The version already has a different manifest for this group
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413":
+          description: The request body is larger than 64 MiB
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/v2/dags/{dag_id}/dbtManifests:
     parameters:

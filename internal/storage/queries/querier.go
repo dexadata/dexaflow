@@ -172,6 +172,9 @@ type Querier interface {
 	// for every run it shows; a GetDagRun per run made that one round trip per
 	// column. See GetDagRunWithVersion for the LEFT JOIN.
 	DagRunVersionLabels(ctx context.Context, arg DagRunVersionLabelsParams) ([]DagRunVersionLabelsRow, error)
+	// The sha256 a project of a version already records, to tell a repeated push
+	// of the same manifest from one that would change a version.
+	DbtManifestSha(ctx context.Context, arg DbtManifestShaParams) (string, error)
 	// Ends a sign-in once its outcome was answered: redeemed or denied. The
 	// poll answers that outcome only when this deleted the row, so a sign-in is
 	// answered once even if two polls read it.
@@ -465,6 +468,10 @@ type Querier interface {
 	// without an epoch cannot be pinned that way and needs queued or running.
 	IsTaskInstanceLive(ctx context.Context, arg IsTaskInstanceLiveParams) (bool, error)
 	LatestRunsForDags(ctx context.Context, arg LatestRunsForDagsParams) ([]LatestRunsForDagsRow, error)
+	// Records that one dbt project of a version of a DAG of the tenant was
+	// compiled from the manifest with this sha256. Zero rows: no such DAG or
+	// version, or the project already has a manifest (see DbtManifestSha).
+	LinkDbtManifest(ctx context.Context, arg LinkDbtManifestParams) (int64, error)
 	// The tenant's unrevoked tokens, newest first; owner_id NULL lists every
 	// owner's. Never selects token_hash.
 	ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([]ListAPITokensRow, error)
@@ -942,10 +949,9 @@ type Querier interface {
 	// PoolResponse occupancy fields; the gate itself counts queued+running as the
 	// occupied slots.
 	PoolSlotUsage(ctx context.Context, tenantID pgtype.UUID) ([]PoolSlotUsageRow, error)
-	// Stores one dbt project's manifest for a version of a DAG of the tenant
-	// (#570). Zero rows: no such DAG or version in the tenant. A push of the same
-	// version again replaces it.
-	PutDbtManifest(ctx context.Context, arg PutDbtManifestParams) (int64, error)
+	// Stores a manifest file of the tenant once per content (#570). A file the
+	// tenant already has is kept as it is.
+	PutDbtManifestBlob(ctx context.Context, arg PutDbtManifestBlobParams) error
 	// A pod CREATE was refused by cluster backpressure — a ResourceQuota 403 or an
 	// API Priority & Fairness 429 (ADR 0053). Back off the next attempt to $3 WITHOUT
 	// touching dispatch_attempts: backpressure is a temporary "no room," retriable
