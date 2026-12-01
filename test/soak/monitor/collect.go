@@ -140,9 +140,16 @@ type sample struct {
 	RunsSuccess int64 `json:"runs_success_total"`
 	RunsFailed  int64 `json:"runs_failed_total"`
 
-	InFaultWindow bool   `json:"in_fault_window"`
-	Violations    int    `json:"violations"`
-	SampleError   string `json:"sample_error,omitempty"`
+	InFaultWindow bool `json:"in_fault_window"`
+	// FaultKind and FaultStart name the declared window the sample falls in,
+	// so a check can tell a pgpause from a sigstop. Empty outside a window.
+	FaultKind  string    `json:"fault_kind,omitempty"`
+	FaultStart time.Time `json:"fault_start,omitzero"`
+	// ExpectedStepDowns counts the step-downs on this sample that a declared
+	// pgpause required and leader_churn therefore did not report.
+	ExpectedStepDowns float64 `json:"expected_step_downs,omitempty"`
+	Violations        int     `json:"violations"`
+	SampleError       string  `json:"sample_error,omitempty"`
 }
 
 // metric is a scraped counter that may not have been scraped at all. NaN means

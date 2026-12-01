@@ -174,8 +174,11 @@ func run() (int, error) {
 			s.SampleError = serr.Error()
 		}
 		windows := ck.loadFaultWindows()
-		s.InFaultWindow = ck.inFaultWindow(s.At, windows)
+		if w, ok := ck.faultAt(s.At, windows); ok {
+			s.InFaultWindow, s.FaultKind, s.FaultStart = true, w.Kind, w.Start
+		}
 		vs := ck.Check(s)
+		s.ExpectedStepDowns = ck.LastExcusedStepDowns()
 		s.Violations = len(vs)
 		rep.WriteSample(s, vs)
 
