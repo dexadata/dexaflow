@@ -327,10 +327,16 @@ type SchedulerSection struct {
 	// carry the term, a new leader ends the sessions of older terms, and the
 	// database refuses a write from a session of an older term. Off by
 	// default for one minor; the chart's cluster profile turns it on.
-	LeaseFencing bool            `mapstructure:"lease_fencing"`
-	Dispatch     DispatchSection `mapstructure:"dispatch"`
-	Alerts       AlertsSection   `mapstructure:"alerts"`
-	Pools        PoolsSection    `mapstructure:"pools"`
+	LeaseFencing bool `mapstructure:"lease_fencing"`
+	// MaxRunsPerTenantPerTick caps the runs of one tenant a tick plans
+	// (#2327), so a tenant with many active runs cannot make every other
+	// tenant's tasks start later. A tenant over the cap is planned round
+	// robin: each tick takes its next runs after the last one planned. 0
+	// (default) plans every active run; negative fails boot.
+	MaxRunsPerTenantPerTick int             `mapstructure:"max_runs_per_tenant_per_tick"`
+	Dispatch                DispatchSection `mapstructure:"dispatch"`
+	Alerts                  AlertsSection   `mapstructure:"alerts"`
+	Pools                   PoolsSection    `mapstructure:"pools"`
 	// PoolStarvationThreshold is how long a task held only by its pool waits
 	// before the pool is reserved for it, so tasks of fewer slots cannot keep
 	// a larger one out forever (ADR 0066 §4). 0 disables reservations. Read

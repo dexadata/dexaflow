@@ -927,6 +927,14 @@ settings:
       Most tasks one tenant may dispatch in one tick, so a tenant with a wide fan-out
       or many runs leaves dispatch room for the others; the rest wait for the next
       tick with no attempt charged. `0` means no cap; negative fails boot.
+  scheduler.max_runs_per_tenant_per_tick:
+    edition: both
+    description: >-
+      Most active runs of one tenant the scheduler plans in one tick. A tenant with
+      thousands of active runs otherwise makes every tick read and plan all of them
+      before the other tenants' runs; with a cap its runs are planned in turns across
+      ticks and the other tenants are planned every tick. `0` means no cap; negative
+      fails boot. Per-tenant tick time is in `dexaflow_scheduler_tenant_plan_seconds_total`.
   scheduler.alerts.block_private_destinations:
     edition: both
     description: >-

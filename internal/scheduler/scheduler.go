@@ -411,7 +411,13 @@ type Scheduler struct {
 	// Tick goroutine only.
 	dispatchTenantLimit int
 	tenantDispatches    map[string]int
-	alerter             Alerter
+	// planTenantLimit caps the runs of one tenant a tick plans
+	// (scheduler.max_runs_per_tenant_per_tick, #2327); 0 means no cap.
+	// tenantCursor holds, per tenant over the cap, the last run planned, so
+	// the next tick starts after it. Tick goroutine only.
+	planTenantLimit int
+	tenantCursor    map[string]string
+	alerter         Alerter
 	// alertSem bounds concurrent on-failure alert dispatches (#424): a mass
 	// failure must not spawn an unbounded burst of alert goroutines/POSTs. A
 	// buffered channel used as a counting semaphore; a saturated slot drops the
@@ -516,6 +522,23 @@ func (s *Scheduler) SetDispatchTenantLimit(n int) {
 		n = 0
 	}
 	s.dispatchTenantLimit = n
+}
+
+// SetPlanTenantLimit caps how many runs of one tenant one tick plans
+// (scheduler.max_runs_per_tenant_per_tick, #2327). 0 or less means no cap.
+// Call before the scheduler starts ticking.
+func (s *Scheduler) SetPlanTenantLimit(n int) {
+	if n < 0 {
+		n = 0
+	}
+	s.planTenantLimit = n
+}
+
+// TenantTickRecorder is an optional Recorder extension: the time one tick
+// spent planning one tenant's runs and the task instance rows it read for
+// them (#2327).
+type TenantTickRecorder interface {
+	RecordSchedulerTenantTick(tenant string, d time.Duration, taskInstances int)
 }
 
 // defaultStepTimeout bounds how long one scheduling tick may run before it is
@@ -814,10 +837,16 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	start := rotateAfter(runs, s.deferredRun)
 	s.deferredRun = ""
 	s.openDispatchWindow()
+	planned := s.tenantPlan(runs, start, startable)
+	tenantTicks := s.tenantTickRecorder()
 	for k := range runs {
 		run := runs[(start+k)%len(runs)]
-		if run.State == domain.DagRunStateQueued && !startable[run.RunID] {
+		if !inTick(run, startable, planned) {
 			continue
+		}
+		var begun time.Time
+		if tenantTicks != nil {
+			begun = time.Now()
 		}
 		// max_active_tasks is per run (Airflow 3, #2427): a run's headroom is
 		// its own cap minus its own active task instances, so what a sibling
@@ -829,6 +858,9 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		run.PoolActive = poolOccupied
 		run.PoolReservations = reservations
 		res := s.advanceSafely(ctx, run)
+		if tenantTicks != nil {
+			tenantTicks.RecordSchedulerTenantTick(run.TenantID, time.Since(begun), len(run.States))
+		}
 		for k, n := range res.byPool {
 			poolOccupied[k] += n
 		}
@@ -840,6 +872,93 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		s.recordPoolWaits(s.clock(), runs, waits, poolBudgets)
 	}
 	return createErr
+}
+
+// inTick reports whether this tick plans the run: a queued run only when it
+// is started this tick, and with a tenant cap only the runs tenantPlan picked.
+func inTick(run RunState, startable, planned map[string]bool) bool {
+	if run.State == domain.DagRunStateQueued && !startable[run.RunID] {
+		return false
+	}
+	return planned == nil || planned[run.RunID]
+}
+
+// tenantTickRecorder returns the recorder's per tenant extension, nil when it
+// has none.
+func (s *Scheduler) tenantTickRecorder() TenantTickRecorder {
+	if r, ok := s.recorder.(TenantTickRecorder); ok {
+		return r
+	}
+	return nil
+}
+
+// tenantPlan picks the runs this tick plans when planTenantLimit caps each
+// tenant (#2327): at most that many of each tenant's runs, in tick order,
+// starting after the run the tenant's last capped tick planned last, so a
+// tenant with more runs than the cap gets through all of them in turn while
+// every other tenant is planned on every tick. It returns nil, every run
+// planned, without a cap. Queued runs this tick does not start do not count.
+func (s *Scheduler) tenantPlan(runs []RunState, start int, startable map[string]bool) map[string]bool {
+	if s.planTenantLimit <= 0 || len(runs) == 0 {
+		return nil
+	}
+	order, byTenant := tenantRuns(runs, start, startable)
+	if s.tenantCursor == nil {
+		s.tenantCursor = map[string]string{}
+	}
+	for tenant := range s.tenantCursor {
+		if _, active := byTenant[tenant]; !active {
+			delete(s.tenantCursor, tenant)
+		}
+	}
+	planned := make(map[string]bool, len(runs))
+	for _, tenant := range order {
+		ids := byTenant[tenant]
+		if len(ids) <= s.planTenantLimit {
+			delete(s.tenantCursor, tenant)
+			for _, id := range ids {
+				planned[id] = true
+			}
+			continue
+		}
+		first := cursorNext(ids, s.tenantCursor[tenant])
+		var last string
+		for i := range s.planTenantLimit {
+			last = ids[(first+i)%len(ids)]
+			planned[last] = true
+		}
+		s.tenantCursor[tenant] = last
+		s.record("tenant_plan_cap")
+	}
+	return planned
+}
+
+// tenantRuns groups the runs this tick may plan by tenant, in tick order, and
+// returns the tenants in the order their first run comes.
+func tenantRuns(runs []RunState, start int, startable map[string]bool) (order []string, byTenant map[string][]string) {
+	byTenant = map[string][]string{}
+	for k := range runs {
+		run := &runs[(start+k)%len(runs)]
+		if !inTick(*run, startable, nil) {
+			continue
+		}
+		if _, seen := byTenant[run.TenantID]; !seen {
+			order = append(order, run.TenantID)
+		}
+		byTenant[run.TenantID] = append(byTenant[run.TenantID], run.RunID)
+	}
+	return order, byTenant
+}
+
+// cursorNext returns the index after the cursor run in ids, or 0 when the
+// cursor run is gone.
+func cursorNext(ids []string, cursor string) int {
+	for i, id := range ids {
+		if id == cursor {
+			return (i + 1) % len(ids)
+		}
+	}
+	return 0
 }
 
 // waitsForUnpause reports whether the tick must leave the run untouched: a

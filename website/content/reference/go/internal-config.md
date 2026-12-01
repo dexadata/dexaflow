@@ -341,7 +341,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L634>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L637>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -946,7 +946,7 @@ type DeploySection struct {
 ```
 
 <a name="DispatchSection"></a>
-## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L356-L375>)
+## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L362-L381>)
 
 DispatchSection sizes the BufferedDispatcher \(\#127\). BufferSize=0 keeps the scheduler tick synchronous with the inner dispatcher, the right shape for Lite \(subprocess fork is microseconds\). BufferSize\>0 enables the worker pool, the right shape for Pro \(Kubernetes API calls add real latency\). The defaults are set per\-edition by configsetup so the user does not have to think about this; an operator can still tune the knobs.
 
@@ -1629,7 +1629,7 @@ type PlatformDefaultsSection struct {
 ```
 
 <a name="PoolsSection"></a>
-## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L342-L348>)
+## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L348-L354>)
 
 PoolsSection is scheduler.pools \(\#2173\).
 
@@ -1749,7 +1749,7 @@ type RemoteBuilderSection struct {
 ```
 
 <a name="RetentionSection"></a>
-## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L382-L408>)
+## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L388-L414>)
 
 RetentionSection configures the leader\-only retention janitor, which deletes metadata rows past a per\-class age. Runs and the audit log are kept by default \(0 days\); the usage events keep 30 days, and they exist only once an operator turns their recording on. The pacing knobs keep each statement small and each cycle bounded.
 
@@ -1784,7 +1784,7 @@ type RetentionSection struct {
 ```
 
 <a name="RetentionSection.Active"></a>
-### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L424>)
+### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L430>)
 
 ```go
 func (r RetentionSection) Active(usageRecording bool) bool
@@ -1793,7 +1793,7 @@ func (r RetentionSection) Active(usageRecording bool) bool
 Active reports whether the janitor has work: a run or audit class, or the usage events window while recording is on. With recording off the table only holds what an earlier recording left, pruned whenever the janitor runs for another class.
 
 <a name="RetentionSection.Enabled"></a>
-### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L416>)
+### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L422>)
 
 ```go
 func (r RetentionSection) Enabled() bool
@@ -1802,7 +1802,7 @@ func (r RetentionSection) Enabled() bool
 Enabled reports whether the runs or the audit log class is configured.
 
 <a name="RetentionSection.Validate"></a>
-### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L429>)
+### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L435>)
 
 ```go
 func (r RetentionSection) Validate() error
@@ -1811,7 +1811,7 @@ func (r RetentionSection) Validate() error
 Validate is ValidateWith for an install that does not record usage events.
 
 <a name="RetentionSection.ValidateWith"></a>
-### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L436>)
+### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L442>)
 
 ```go
 func (r RetentionSection) ValidateWith(usageRecording bool) error
@@ -1820,7 +1820,7 @@ func (r RetentionSection) ValidateWith(usageRecording bool) error
 ValidateWith rejects a negative window always, and pacing that would make the janitor unbounded or a busy loop when it has work \(Active\): a run or audit class, or the usage events window while usageRecording is on. So the default 30 day window checks nothing new on an install that does not record.
 
 <a name="SchedulerSection"></a>
-## type [SchedulerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L314-L339>)
+## type [SchedulerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L314-L345>)
 
 SchedulerSection configures the scheduler loop.
 
@@ -1841,10 +1841,16 @@ type SchedulerSection struct {
     // carry the term, a new leader ends the sessions of older terms, and the
     // database refuses a write from a session of an older term. Off by
     // default for one minor; the chart's cluster profile turns it on.
-    LeaseFencing bool            `mapstructure:"lease_fencing"`
-    Dispatch     DispatchSection `mapstructure:"dispatch"`
-    Alerts       AlertsSection   `mapstructure:"alerts"`
-    Pools        PoolsSection    `mapstructure:"pools"`
+    LeaseFencing bool `mapstructure:"lease_fencing"`
+    // MaxRunsPerTenantPerTick caps the runs of one tenant a tick plans
+    // (#2327), so a tenant with many active runs cannot make every other
+    // tenant's tasks start later. A tenant over the cap is planned round
+    // robin: each tick takes its next runs after the last one planned. 0
+    // (default) plans every active run; negative fails boot.
+    MaxRunsPerTenantPerTick int             `mapstructure:"max_runs_per_tenant_per_tick"`
+    Dispatch                DispatchSection `mapstructure:"dispatch"`
+    Alerts                  AlertsSection   `mapstructure:"alerts"`
+    Pools                   PoolsSection    `mapstructure:"pools"`
     // PoolStarvationThreshold is how long a task held only by its pool waits
     // before the pool is reserved for it, so tasks of fewer slots cannot keep
     // a larger one out forever (ADR 0066 §4). 0 disables reservations. Read
@@ -1991,7 +1997,7 @@ ResolveLegacyPaths keeps an install upgraded in place on the paths the leoflow d
 It returns one warning per path it kept, naming the setting to pin. Neither executor.task\_namespace nor database.url has such a fallback: a namespace or a database cannot be probed safely from here, so the upgrade notes ask an install that relies on the old defaults to pin them.
 
 <a name="ServerConfig.Validate"></a>
-### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L558>)
+### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L561>)
 
 ```go
 func (c *ServerConfig) Validate() error

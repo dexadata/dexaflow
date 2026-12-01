@@ -1,0 +1,12 @@
+kind: Added
+body: |-
+  **A cap on how many runs of one tenant a scheduler tick plans.** With
+  `scheduler.max_runs_per_tenant_per_tick` the scheduler plans at most that many
+  active runs of each tenant per tick and takes the rest in turns over the next
+  ticks, so a tenant with thousands of active runs no longer makes every tick
+  slower for the others (#2327). Off by default. The new counters
+  `dexaflow_scheduler_tenant_plan_seconds_total` and
+  `dexaflow_scheduler_tenant_task_instances_read_total` show which tenant the
+  tick time goes to. See [Per-tenant
+  limits](https://dexaflow.dexadata.ai/operate/multitenancy/#per-tenant-limits).
+time: 2026-12-01T19:50:00.000000000+00:00
