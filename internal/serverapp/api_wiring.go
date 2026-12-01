@@ -280,6 +280,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			MaxUploadBodyBytes:  cfg.Server.MaxUploadBodyBytes,
 			Pools:               cfg.PoolsEnabled(),
 			PoolsReadOnly:       cfg.Server.PoolsReadOnly,
+			ReadReplica:         extras.reads != nil,
 		},
 		Auth: api.AuthDeps{
 			// withAPITokens puts the API tokens (ADR 0074) in front of it unless

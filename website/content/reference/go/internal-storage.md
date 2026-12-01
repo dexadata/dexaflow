@@ -70,6 +70,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(c \*PoolCollector\) Describe\(ch chan\<\- \*prometheus.Desc\)](<#PoolCollector.Describe>)
 - [type Postgres](<#Postgres>)
   - [func NewPostgres\(ctx context.Context, cfg config.DatabaseSection\) \(\*Postgres, error\)](<#NewPostgres>)
+  - [func NewReplicaPostgres\(ctx context.Context, cfg config.DatabaseSection\) \(\*Postgres, error\)](<#NewReplicaPostgres>)
   - [func \(p \*Postgres\) CheckRowSecurity\(ctx context.Context\) error](<#Postgres.CheckRowSecurity>)
   - [func \(p \*Postgres\) Close\(\)](<#Postgres.Close>)
   - [func \(p \*Postgres\) ForAgents\(ctx context.Context, cfg config.DatabaseSection\) \(\*Postgres, func\(\), error\)](<#Postgres.ForAgents>)
@@ -98,8 +99,8 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*ReadRouted\) ListDags\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#ReadRouted.ListDags>)
   - [func \(r \*ReadRouted\) ListDagsFiltered\(ctx context.Context, tenant, runState string, paused \*bool, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#ReadRouted.ListDagsFiltered>)
   - [func \(r \*ReadRouted\) ListDagsWithFilter\(ctx context.Context, tenant string, filter domain.DagFilter\) \(\[\]domain.DAG, int, error\)](<#ReadRouted.ListDagsWithFilter>)
-  - [func \(r \*ReadRouted\) ListTaskInstances\(ctx context.Context, tenant, dagID, runID string, limit, offset int\) \(\[\]domain.TaskInstance, int, error\)](<#ReadRouted.ListTaskInstances>)
   - [func \(r \*ReadRouted\) ListTaskInstancesWithFilter\(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter\) \(tis \[\]domain.TaskInstance, total int, err error\)](<#ReadRouted.ListTaskInstancesWithFilter>)
+  - [func \(r \*ReadRouted\) SetFallbackObserver\(f func\(reason string, err error\)\)](<#ReadRouted.SetFallbackObserver>)
   - [func \(r \*ReadRouted\) TaskInstancesForRuns\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(\[\]domain.TaskInstance, error\)](<#ReadRouted.TaskInstancesForRuns>)
 - [type Redis](<#Redis>)
   - [func NewRedis\(ctx context.Context, cfg config.RedisSection\) \(\*Redis, error\)](<#NewRedis>)
@@ -346,6 +347,22 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 
 ## Constants
 
+<a name="FallbackUnreachable"></a>The reasons a routed read falls back to the primary, as SetFallbackObserver reports them.
+
+```go
+const (
+    // FallbackUnreachable: no connection to the replica could be made, or
+    // the statement was never sent.
+    FallbackUnreachable = "unreachable"
+    // FallbackRecovery: the replica canceled the query for a conflict with
+    // recovery (40001) or is shutting down or restarting (57P01 to 57P03).
+    FallbackRecovery = "recovery"
+    // FallbackNotFound: the replica has not replayed the resource yet, a run
+    // or DAG created a moment ago.
+    FallbackNotFound = "not_found"
+)
+```
+
 <a name="SchemaReasonAbsent"></a>Schema reasons are the fixed classes of a schema this binary cannot serve yet \(ADR 0090 decision 2\), and the reason label of dexaflow\_schema\_ready \(decision 6\). They carry no version, so a migration that moves the version does not start a new series and restart an alert's wait; the versions are in SchemaWait.Reason.
 
 ```go
@@ -468,7 +485,7 @@ func KeyMigrationLockHeld(ctx context.Context, q RowQueryer) (bool, error)
 KeyMigrationLockHeld reports whether any session holds the key\-migration lock, in either mode, without taking it. A Lite server holds it shared for its whole life, so a command that only needs to know whether a server is running against this datastore \(\`dexaflow lite reset\-password\`, \#413\) asks here instead of trying the lock, which for a moment could make a server that is starting refuse to boot.
 
 <a name="NewLeaderPool"></a>
-## func [NewLeaderPool](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L372>)
+## func [NewLeaderPool](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L400>)
 
 ```go
 func NewLeaderPool(ctx context.Context, cfg config.DatabaseSection) (*pgxpool.Pool, error)
@@ -997,8 +1014,17 @@ func NewPostgres(ctx context.Context, cfg config.DatabaseSection) (*Postgres, er
 
 NewPostgres opens a connection pool and verifies connectivity, retrying transient failures during boot for up to pgStartupBudget. Pre\-2026\-06, the first failed ping fatal\-ed the server, so a docker compose race or any Pro failover blip became a hard crash. The retry loop keeps Lite boot ergonomic and Pro startup resilient under realistic upstream\-PG dynamics. A truly broken setup \(wrong DSN, bad auth\) still surfaces quickly because the underlying error is wrapped into the final error.
 
+<a name="NewReplicaPostgres"></a>
+### func [NewReplicaPostgres](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L239>)
+
+```go
+func NewReplicaPostgres(ctx context.Context, cfg config.DatabaseSection) (*Postgres, error)
+```
+
+NewReplicaPostgres opens the pool of a read replica \(database.read\_url, \#2331\). Unlike NewPostgres it neither waits for the replica nor opens a health pool: the replica is optional, every read routed to it falls back to the primary, and a replica that is down at boot must not keep the API from starting. A first ping is tried once and only logged by the caller.
+
 <a name="Postgres.CheckRowSecurity"></a>
-### func \(\*Postgres\) [CheckRowSecurity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_binding.go#L110>)
+### func \(\*Postgres\) [CheckRowSecurity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_binding.go#L119>)
 
 ```go
 func (p *Postgres) CheckRowSecurity(ctx context.Context) error
@@ -1007,7 +1033,7 @@ func (p *Postgres) CheckRowSecurity(ctx context.Context) error
 CheckRowSecurity returns ErrRowSecurityOff, naming the tables, unless every tenant table has row level security on, forced and with its policy.
 
 <a name="Postgres.Close"></a>
-### func \(\*Postgres\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L501>)
+### func \(\*Postgres\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L529>)
 
 ```go
 func (p *Postgres) Close()
@@ -1016,7 +1042,7 @@ func (p *Postgres) Close()
 Close releases the connection pools.
 
 <a name="Postgres.ForAgents"></a>
-### func \(\*Postgres\) [ForAgents](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L463>)
+### func \(\*Postgres\) [ForAgents](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L491>)
 
 ```go
 func (p *Postgres) ForAgents(ctx context.Context, cfg config.DatabaseSection) (*Postgres, func(), error)
@@ -1036,7 +1062,7 @@ func (p *Postgres) ForFencedScheduler(ctx context.Context, cfg config.DatabaseSe
 ForFencedScheduler is ForScheduler for a leader with scheduler.lease\_fencing on: always a dedicated pool, of database.scheduler\_max\_conns connections or 8 when it is unset, whose sessions carry lease's term. onFenced, when set, is called for each write the fence refuses.
 
 <a name="Postgres.ForScheduler"></a>
-### func \(\*Postgres\) [ForScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L442>)
+### func \(\*Postgres\) [ForScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L470>)
 
 ```go
 func (p *Postgres) ForScheduler(ctx context.Context, cfg config.DatabaseSection) (*Postgres, func(), error)
@@ -1047,7 +1073,7 @@ ForScheduler returns the handle the scheduler side should use, and a func that r
 With database.scheduler\_max\_conns unset it is p itself and the release func does nothing: the scheduler shares the main pool, as it always has. With it set, it is a dedicated pool of that size, without the API statement timeout, so a burst of API traffic holding every main pool connection cannot stall a scheduler tick or a reaper behind it. The dedicated handle shares p's spec cache, so the scheduler and the agent path still decode each version once.
 
 <a name="Postgres.Ping"></a>
-### func \(\*Postgres\) [Ping](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L496>)
+### func \(\*Postgres\) [Ping](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L524>)
 
 ```go
 func (p *Postgres) Ping(ctx context.Context) error
@@ -1114,11 +1140,11 @@ func (p *Postgres) SetSchemaObserver(observe func(class string))
 SetSchemaObserver registers what readiness reports each schema verdict to: the class of a not\-ready schema, or "" when it is ready. It feeds dexaflow\_schema\_ready for a pod that was already serving. Set it once, at boot, before the probes run.
 
 <a name="ReadRouted"></a>
-## type [ReadRouted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L22-L25>)
+## type [ReadRouted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L28-L35>)
 
 ReadRouted is a Repository whose list and dashboard reads go to a read replica \(database.read\_url, \#2331\), while every other method, each write and each read of one resource a user acts on, stays on the primary. It embeds the primary Repository, so every interface the primary satisfies, optional ones included, is still satisfied; the methods below take precedence.
 
-A replica lags the primary, so a routed read can miss a change made a moment ago \(a run just triggered, a DAG just registered\) until the replica replays it. The UI polls these reads, so the change shows on a later poll.
+A replica lags the primary, so a routed list can miss a change made a moment ago \(a run just triggered, a DAG just registered\) until the replica replays it. The UI polls these reads, so the change shows on a later poll; a read of one resource the replica does not have yet falls back to the primary, and a request that writes or comes right after a write reads the primary \(readroute.Primary\).
 
 ```go
 type ReadRouted struct {
@@ -1128,7 +1154,7 @@ type ReadRouted struct {
 ```
 
 <a name="NewReadRouted"></a>
-### func [NewReadRouted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L29>)
+### func [NewReadRouted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L39>)
 
 ```go
 func NewReadRouted(primary *Repository, replica *Postgres) *ReadRouted
@@ -1137,7 +1163,7 @@ func NewReadRouted(primary *Repository, replica *Postgres) *ReadRouted
 NewReadRouted routes primary's list and dashboard reads to replica, which must be a connection to a replica of the primary's database.
 
 <a name="ReadRouted.DagRunVersionLabels"></a>
-### func \(\*ReadRouted\) [DagRunVersionLabels](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L134>)
+### func \(\*ReadRouted\) [DagRunVersionLabels](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L144>)
 
 ```go
 func (r *ReadRouted) DagRunVersionLabels(ctx context.Context, tenant, dagID string, runIDs []string) (map[string]string, error)
@@ -1146,7 +1172,7 @@ func (r *ReadRouted) DagRunVersionLabels(ctx context.Context, tenant, dagID stri
 DagRunVersionLabels reads from the replica.
 
 <a name="ReadRouted.DagStats"></a>
-### func \(\*ReadRouted\) [DagStats](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L176>)
+### func \(\*ReadRouted\) [DagStats](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L175>)
 
 ```go
 func (r *ReadRouted) DagStats(ctx context.Context, tenant string) (domain.DagStats, error)
@@ -1155,7 +1181,7 @@ func (r *ReadRouted) DagStats(ctx context.Context, tenant string) (domain.DagSta
 DagStats reads from the replica.
 
 <a name="ReadRouted.HistoricalMetrics"></a>
-### func \(\*ReadRouted\) [HistoricalMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L186>)
+### func \(\*ReadRouted\) [HistoricalMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L185>)
 
 ```go
 func (r *ReadRouted) HistoricalMetrics(ctx context.Context, tenant string, since, until time.Time) (domain.HistoricalMetrics, error)
@@ -1164,7 +1190,7 @@ func (r *ReadRouted) HistoricalMetrics(ctx context.Context, tenant string, since
 HistoricalMetrics reads from the replica.
 
 <a name="ReadRouted.LatestRunsForDags"></a>
-### func \(\*ReadRouted\) [LatestRunsForDags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L81>)
+### func \(\*ReadRouted\) [LatestRunsForDags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L91>)
 
 ```go
 func (r *ReadRouted) LatestRunsForDags(ctx context.Context, tenant string, dagIDs []string, perDag int) (map[string][]domain.DagRun, error)
@@ -1173,7 +1199,7 @@ func (r *ReadRouted) LatestRunsForDags(ctx context.Context, tenant string, dagID
 LatestRunsForDags reads from the replica.
 
 <a name="ReadRouted.ListAuditLogs"></a>
-### func \(\*ReadRouted\) [ListAuditLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L196>)
+### func \(\*ReadRouted\) [ListAuditLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L195>)
 
 ```go
 func (r *ReadRouted) ListAuditLogs(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.AuditLogEntry, int, error)
@@ -1182,7 +1208,7 @@ func (r *ReadRouted) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 ListAuditLogs reads from the replica.
 
 <a name="ReadRouted.ListAuditLogsAfter"></a>
-### func \(\*ReadRouted\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L207>)
+### func \(\*ReadRouted\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L206>)
 
 ```go
 func (r *ReadRouted) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
@@ -1191,7 +1217,7 @@ func (r *ReadRouted) ListAuditLogsAfter(ctx context.Context, tenant, dagID strin
 ListAuditLogsAfter reads from the replica.
 
 <a name="ReadRouted.ListDagRuns"></a>
-### func \(\*ReadRouted\) [ListDagRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L91>)
+### func \(\*ReadRouted\) [ListDagRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L101>)
 
 ```go
 func (r *ReadRouted) ListDagRuns(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.DagRun, int, error)
@@ -1200,7 +1226,7 @@ func (r *ReadRouted) ListDagRuns(ctx context.Context, tenant, dagID string, limi
 ListDagRuns reads from the replica.
 
 <a name="ReadRouted.ListDagRunsAfter"></a>
-### func \(\*ReadRouted\) [ListDagRunsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L123>)
+### func \(\*ReadRouted\) [ListDagRunsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L133>)
 
 ```go
 func (r *ReadRouted) ListDagRunsAfter(ctx context.Context, tenant, dagID string, states []string, after domain.PageCursor, limit int) ([]domain.DagRun, int, error)
@@ -1209,7 +1235,7 @@ func (r *ReadRouted) ListDagRunsAfter(ctx context.Context, tenant, dagID string,
 ListDagRunsAfter reads from the replica.
 
 <a name="ReadRouted.ListDagRunsPage"></a>
-### func \(\*ReadRouted\) [ListDagRunsPage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L113>)
+### func \(\*ReadRouted\) [ListDagRunsPage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L123>)
 
 ```go
 func (r *ReadRouted) ListDagRunsPage(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.DagRun, error)
@@ -1218,7 +1244,7 @@ func (r *ReadRouted) ListDagRunsPage(ctx context.Context, tenant, dagID string, 
 ListDagRunsPage reads from the replica.
 
 <a name="ReadRouted.ListDagRunsWithFilter"></a>
-### func \(\*ReadRouted\) [ListDagRunsWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L102>)
+### func \(\*ReadRouted\) [ListDagRunsWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L112>)
 
 ```go
 func (r *ReadRouted) ListDagRunsWithFilter(ctx context.Context, tenant, dagID string, filter domain.DagRunFilter) (runs []domain.DagRun, total int, err error)
@@ -1227,7 +1253,7 @@ func (r *ReadRouted) ListDagRunsWithFilter(ctx context.Context, tenant, dagID st
 ListDagRunsWithFilter reads from the replica.
 
 <a name="ReadRouted.ListDagTags"></a>
-### func \(\*ReadRouted\) [ListDagTags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L70>)
+### func \(\*ReadRouted\) [ListDagTags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L80>)
 
 ```go
 func (r *ReadRouted) ListDagTags(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (tags []string, total int, err error)
@@ -1236,7 +1262,7 @@ func (r *ReadRouted) ListDagTags(ctx context.Context, tenant, pattern, prefixPat
 ListDagTags reads from the replica.
 
 <a name="ReadRouted.ListDags"></a>
-### func \(\*ReadRouted\) [ListDags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L37>)
+### func \(\*ReadRouted\) [ListDags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L47>)
 
 ```go
 func (r *ReadRouted) ListDags(ctx context.Context, tenant string, limit, offset int) ([]domain.DAG, int, error)
@@ -1245,7 +1271,7 @@ func (r *ReadRouted) ListDags(ctx context.Context, tenant string, limit, offset 
 ListDags reads from the replica.
 
 <a name="ReadRouted.ListDagsFiltered"></a>
-### func \(\*ReadRouted\) [ListDagsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L48>)
+### func \(\*ReadRouted\) [ListDagsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L58>)
 
 ```go
 func (r *ReadRouted) ListDagsFiltered(ctx context.Context, tenant, runState string, paused *bool, limit, offset int) ([]domain.DAG, int, error)
@@ -1254,7 +1280,7 @@ func (r *ReadRouted) ListDagsFiltered(ctx context.Context, tenant, runState stri
 ListDagsFiltered reads from the replica.
 
 <a name="ReadRouted.ListDagsWithFilter"></a>
-### func \(\*ReadRouted\) [ListDagsWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L59>)
+### func \(\*ReadRouted\) [ListDagsWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L69>)
 
 ```go
 func (r *ReadRouted) ListDagsWithFilter(ctx context.Context, tenant string, filter domain.DagFilter) ([]domain.DAG, int, error)
@@ -1262,17 +1288,8 @@ func (r *ReadRouted) ListDagsWithFilter(ctx context.Context, tenant string, filt
 
 ListDagsWithFilter reads from the replica.
 
-<a name="ReadRouted.ListTaskInstances"></a>
-### func \(\*ReadRouted\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L144>)
-
-```go
-func (r *ReadRouted) ListTaskInstances(ctx context.Context, tenant, dagID, runID string, limit, offset int) ([]domain.TaskInstance, int, error)
-```
-
-ListTaskInstances reads from the replica.
-
 <a name="ReadRouted.ListTaskInstancesWithFilter"></a>
-### func \(\*ReadRouted\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L155>)
+### func \(\*ReadRouted\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L154>)
 
 ```go
 func (r *ReadRouted) ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) (tis []domain.TaskInstance, total int, err error)
@@ -1280,8 +1297,17 @@ func (r *ReadRouted) ListTaskInstancesWithFilter(ctx context.Context, tenant, da
 
 ListTaskInstancesWithFilter reads from the replica.
 
+<a name="ReadRouted.SetFallbackObserver"></a>
+### func \(\*ReadRouted\) [SetFallbackObserver](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L291>)
+
+```go
+func (r *ReadRouted) SetFallbackObserver(f func(reason string, err error))
+```
+
+SetFallbackObserver sets the function told about each read that fell back to the primary, with the reason and the replica's error. Call it before serving.
+
 <a name="ReadRouted.TaskInstancesForRuns"></a>
-### func \(\*ReadRouted\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L166>)
+### func \(\*ReadRouted\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L165>)
 
 ```go
 func (r *ReadRouted) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
@@ -2676,7 +2702,7 @@ type RowQueryer interface {
 ```
 
 <a name="RowSecurityStatus"></a>
-## type [RowSecurityStatus](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_binding.go#L69-L74>)
+## type [RowSecurityStatus](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_binding.go#L78-L83>)
 
 RowSecurityStatus reports, per tenant table, whether row level security is enabled and forced, and whether its tenant policy exists.
 
@@ -2690,7 +2716,7 @@ type RowSecurityStatus struct {
 ```
 
 <a name="ReadRowSecurity"></a>
-### func [ReadRowSecurity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_binding.go#L87>)
+### func [ReadRowSecurity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_binding.go#L96>)
 
 ```go
 func ReadRowSecurity(ctx context.Context, db queryer) ([]RowSecurityStatus, error)
@@ -2699,7 +2725,7 @@ func ReadRowSecurity(ctx context.Context, db queryer) ([]RowSecurityStatus, erro
 ReadRowSecurity reads the row level security state of the tenant tables.
 
 <a name="RowSecurityStatus.On"></a>
-### func \(RowSecurityStatus\) [On](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_binding.go#L79>)
+### func \(RowSecurityStatus\) [On](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_binding.go#L88>)
 
 ```go
 func (s RowSecurityStatus) On() bool

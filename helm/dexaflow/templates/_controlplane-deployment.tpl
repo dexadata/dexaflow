@@ -816,8 +816,9 @@ spec:
                   name: {{ .ctx.Values.database.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
                   key: databaseUrl
             {{- /* Read replica (#2331): from readUrl, or from the existing
-                 Secret's optional databaseReadUrl key. */}}
-            {{- if or .ctx.Values.database.readUrl .ctx.Values.database.existingSecret }}
+                 Secret's optional databaseReadUrl key. Only the roles that
+                 serve the API read from it. */}}
+            {{- if and (ne .role "scheduler") (or .ctx.Values.database.readUrl .ctx.Values.database.existingSecret) }}
             - name: DEXAFLOW_DATABASE_READ_URL
               valueFrom:
                 secretKeyRef:

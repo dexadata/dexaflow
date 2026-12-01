@@ -49,3 +49,25 @@ tests:
             name: DEXAFLOW_DATABASE_READ_URL
             valueFrom:
               secretKeyRef: {name: db-creds, key: databaseReadUrl, optional: true}
+
+  - it: the scheduler role does not read the replica
+    set:
+      database.url: postgres://h/d
+      database.readUrl: postgres://replica/d
+      split.enabled: true
+    template: deployment.yaml
+    documentIndex: 1
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATABASE_READ_URL}
+          any: true
+
+  - it: readUrl with an existing Secret fails
+    set:
+      database.existingSecret: db-creds
+      database.readUrl: postgres://replica/d
+    template: deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: database.readUrl is ignored when database.existingSecret is set

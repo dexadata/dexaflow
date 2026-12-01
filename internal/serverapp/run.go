@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/api"
@@ -211,7 +212,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer dsCleanup()
 
-	repo, reads, closeReads, err := openRepositories(ctx, cfg, pg, xcomBackend, tel.Logger)
+	repo, reads, closeReads, err := openRepositories(ctx, cfg, pg, xcomBackend, tel)
 	if err != nil {
 		return err
 	}
@@ -658,35 +659,6 @@ func LogEnvCompat(r envcompat.Report) {
 // newServerRepository builds the control plane's repository with every
 // dependency it reads given at construction (#1949), then runs the boot sweeps
 // over the stored secrets.
-// openRepositories builds the server's repository and, with database.read_url,
-// its replica-routed form for the API's list pages (#2331).
-func openRepositories(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, xcomBackend storage.XComValueDeleter, logger *slog.Logger) (repo *storage.Repository, reads *storage.ReadRouted, closeReads func(), err error) {
-	if repo, err = newServerRepository(ctx, cfg, pg, xcomBackend, logger); err != nil {
-		return nil, nil, nil, err
-	}
-	if reads, closeReads, err = openReadReplica(ctx, cfg, repo, logger); err != nil {
-		return nil, nil, nil, err
-	}
-	return repo, reads, closeReads, nil
-}
-
-// openReadReplica opens database.read_url (#2331), the replica the API's list
-// pages and dashboard read from, and routes repo's reads there. Without it,
-// it returns nil and everything reads from the primary.
-func openReadReplica(ctx context.Context, cfg *config.ServerConfig, repo *storage.Repository, logger *slog.Logger) (*storage.ReadRouted, func(), error) {
-	if cfg.Database.ReadURL == "" {
-		return nil, func() {}, nil
-	}
-	sec := cfg.Database
-	sec.URL = sec.ReadURL
-	replica, err := storage.NewPostgres(ctx, sec)
-	if err != nil {
-		return nil, nil, fmt.Errorf("database.read_url: %w", err)
-	}
-	logger.Info("database: list pages and the dashboard read from the replica at database.read_url")
-	return storage.NewReadRouted(repo, replica), replica.Close, nil
-}
-
 func newServerRepository(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, xcomBackend storage.XComValueDeleter, logger *slog.Logger) (*storage.Repository, error) {
 	secretOpts, varMode, err := secretOptions(cfg, logger)
 	if err != nil {
@@ -701,6 +673,75 @@ func newServerRepository(ctx context.Context, cfg *config.ServerConfig, pg *stor
 	}
 	convergeSecrets(ctx, repo, cfg, varMode, logger)
 	return repo, nil
+}
+
+// openRepositories builds the server's repository and, with database.read_url
+// on a process that serves the API, its replica-routed form for the API's list
+// pages (#2331).
+func openRepositories(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, xcomBackend storage.XComValueDeleter, tel *observability.Telemetry) (repo *storage.Repository, reads *storage.ReadRouted, closeReads func(), err error) {
+	if repo, err = newServerRepository(ctx, cfg, pg, xcomBackend, tel.Logger); err != nil {
+		return nil, nil, nil, err
+	}
+	if !cfg.Server.ServesAPI() {
+		return repo, nil, func() {}, nil
+	}
+	if reads, closeReads, err = openReadReplica(ctx, cfg, repo, tel); err != nil {
+		return nil, nil, nil, err
+	}
+	return repo, reads, closeReads, nil
+}
+
+// openReadReplica opens database.read_url (#2331), the replica the API's list
+// pages and dashboard read from, and routes repo's reads there. Without it,
+// it returns nil and everything reads from the primary. A replica that cannot
+// be reached at boot is logged and does not stop the boot: its reads fall back
+// to the primary until it is back. With row level security on, a replica role
+// that bypasses it fails the boot, as it would on the primary.
+func openReadReplica(ctx context.Context, cfg *config.ServerConfig, repo *storage.Repository, tel *observability.Telemetry) (*storage.ReadRouted, func(), error) {
+	if cfg.Database.ReadURL == "" {
+		return nil, func() {}, nil
+	}
+	logger := tel.Logger
+	sec := cfg.Database
+	sec.URL = sec.ReadURL
+	replica, err := storage.NewReplicaPostgres(ctx, sec)
+	if err != nil {
+		return nil, nil, fmt.Errorf("database.read_url: %w", err)
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if perr := replica.Pool.Ping(pingCtx); perr != nil {
+		logger.Warn("database: the replica at database.read_url cannot be reached; the list pages read from the primary until it can", "error", perr)
+	} else if cfg.Database.RowLevelSecurity {
+		if rerr := replica.CheckRowSecurity(pingCtx); rerr != nil {
+			replica.Close()
+			return nil, nil, fmt.Errorf("database.read_url: %w", rerr)
+		}
+	}
+	reads := storage.NewReadRouted(repo, replica)
+	reads.SetFallbackObserver(replicaFallbackObserver(tel))
+	logger.Info("database: list pages and the dashboard read from the replica at database.read_url")
+	return reads, replica.Close, nil
+}
+
+// replicaFallbackObserver counts each read that fell back from the replica and
+// logs at most one warning a minute for a replica that cannot be reached.
+func replicaFallbackObserver(tel *observability.Telemetry) func(reason string, err error) {
+	var lastWarn atomic.Int64
+	return func(reason string, err error) {
+		if tel.Metrics != nil {
+			tel.Metrics.RecordReplicaFallback(reason)
+		}
+		if reason != storage.FallbackUnreachable {
+			return
+		}
+		now := time.Now().UnixNano()
+		last := lastWarn.Load()
+		if now-last < int64(time.Minute) || !lastWarn.CompareAndSwap(last, now) {
+			return
+		}
+		tel.Logger.Warn("database: the replica at database.read_url cannot be reached; the list pages read from the primary", "error", err)
+	}
 }
 
 // registrationOption is the setting DAG registration reads: whether a DAG

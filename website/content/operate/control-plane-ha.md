@@ -524,21 +524,35 @@ or the `databaseReadUrl` key of `database.existingSecret`) points them at a
 streaming replica of the primary
 ([#2331](https://github.com/dexadata/dexaflow/issues/2331)):
 
-- **Read from the replica:** the DAG list and its latest runs, the run and
-  task instance lists, the grid, the audit log, and the dashboard counts.
-- **Kept on the primary:** every write, every read of one DAG, run or task
-  instance a user acts on, the scheduler, the agents and sign-in.
-- **Lag:** a change shows on those pages once the replica has replayed it,
-  usually well under a second. A run just triggered or a DAG just registered
-  can be missing from the next poll, and appears on a later one. Alert on the
-  replica's lag (`pg_last_xact_replay_timestamp()` on the replica, or your
-  provider's replica lag metric) if pages must not trail by more than a few
-  seconds.
-- **Outage:** when the replica cannot be reached, those reads go to the
-  primary, so the pages keep working at the primary's cost.
-- **Connections:** each pod opens a pool of up to `maxOpenConns` on the
-  replica, plus 2 for its health checks. Count them in the replica's
-  `max_connections`, not the primary's.
+- **Read from the replica:** the DAG list and its latest runs, the run lists,
+  the task instance lists of the grid and the dashboard, the audit log, and the
+  dashboard counts.
+- **Kept on the primary:** every write and every read made by a request that
+  writes (the task instance a mark-state returns, the runs a clear picks), a
+  browser's reads for 5 seconds after it wrote (so a pause toggle or a trigger
+  shows on the next refetch), every read of one DAG, run or task instance, the
+  scheduler, the agents and sign-in.
+- **Lag:** a change made by another user or by the scheduler shows on those
+  pages once the replica has replayed it, usually well under a second. A read
+  of a run or DAG the replica does not have yet is retried on the primary. Alert
+  on the replica's lag (`pg_last_xact_replay_timestamp()` on the replica, or
+  your provider's replica lag metric) if pages must not trail by more than a
+  few seconds.
+- **Outage:** a replica that cannot be reached, at boot or later, does not stop
+  the API. Those reads go to the primary, which then carries their load, and
+  for 10 seconds after a failed connection they skip the replica altogether.
+  A query the replica cancels for a recovery conflict, or while it restarts, is
+  retried on the primary too. `dexaflow_db_replica_fallbacks_total{reason}`
+  counts each read that fell back; alert on a steady `unreachable` rate. A
+  replica connection waits at most 2 seconds unless `read_url` sets
+  `connect_timeout`.
+- **Tenant isolation:** with `database.row_level_security` on, the replica's
+  role is checked at boot as the primary's is, and a superuser or `BYPASSRLS`
+  role fails the boot.
+- **Connections:** each pod that serves the API opens connections to the
+  replica on demand, up to `maxOpenConns`, and none at boot; the scheduler role
+  opens none. Count them in the replica's `max_connections`, not the
+  primary's.
 
 The dashboard counts are also cached for `ui.dashboard_cache_ttl`, which cuts
 their cost with or without a replica.

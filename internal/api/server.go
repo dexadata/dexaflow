@@ -45,6 +45,25 @@ func NewServer(deps Dependencies) (*gin.Engine, error) {
 	return newServer(deps), nil
 }
 
+// optionalMiddleware returns the middleware the server settings turn on, in
+// the order newServer installs them.
+func optionalMiddleware(sd ServerDeps) []gin.HandlerFunc {
+	var mw []gin.HandlerFunc
+	if sd.MaxPageLimit > 0 {
+		mw = append(mw, maxPageLimit(sd.MaxPageLimit))
+	}
+	if sd.MaxRequestBodyBytes > 0 || sd.MaxUploadBodyBytes > 0 {
+		mw = append(mw, BodyLimit(sd.MaxRequestBodyBytes, sd.MaxUploadBodyBytes))
+	}
+	if sd.GzipResponses {
+		mw = append(mw, GzipJSON())
+	}
+	if sd.ReadReplica {
+		mw = append(mw, PrimaryReadsAfterWrites())
+	}
+	return mw
+}
+
 // newServer builds the engine NewServer returns from validated deps.
 func newServer(deps Dependencies) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
@@ -76,15 +95,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.Use(RejectEncodedPathSeparators())
 	r.Use(CORS(deps.Server.CORSOrigins))
 	r.Use(NoStoreOnVolatileRoutes())
-	if deps.Server.MaxPageLimit > 0 {
-		r.Use(maxPageLimit(deps.Server.MaxPageLimit))
-	}
-	if deps.Server.MaxRequestBodyBytes > 0 || deps.Server.MaxUploadBodyBytes > 0 {
-		r.Use(BodyLimit(deps.Server.MaxRequestBodyBytes, deps.Server.MaxUploadBodyBytes))
-	}
-	if deps.Server.GzipResponses {
-		r.Use(GzipJSON())
-	}
+	r.Use(optionalMiddleware(deps.Server)...)
 	if deps.Auth.DevNoAuth {
 		r.Use(DevBypassAuth())
 	} else {
