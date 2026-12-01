@@ -13,7 +13,9 @@ import (
 
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 // LogResumeMetadataKey is the request metadata key with which the agent asks
@@ -82,6 +84,7 @@ type grpcLogSink struct {
 	ackWait time.Duration                        // logResumeAckTimeout; tests shorten it
 
 	mu           sync.Mutex
+	batches      bool               // the control plane serves StreamLogBatches (#2328)
 	stream       logStream          // nil while the stream is down
 	cancelStream context.CancelFunc // ends a re-opened stream; nil for the first
 	pending      []*agentv1.LogLine
@@ -98,12 +101,76 @@ type grpcLogSink struct {
 // without this the stream would fail fast on a cold connection (the "opening log
 // stream" EOF in #36) rather than waiting for the control plane to be reachable.
 // ctx also bounds the streams the sink re-opens.
+//
+// It ships the lines in batches on StreamLogBatches (#2328) when the control
+// plane confirms it serves that RPC, and line by line on StreamLogs otherwise:
+// a control plane older than the batches answers Unimplemented at once.
 func OpenLogSink(ctx context.Context, client agentv1.AgentServiceClient) (LogSink, error) {
+	s := &grpcLogSink{ctx: ctx, client: client, after: time.After, ackWait: logResumeAckTimeout}
+	if stream, cancel, ok := s.openBatches(ctx); ok {
+		s.batches, s.stream, s.cancelStream = true, stream, cancel
+		return s, nil
+	}
 	stream, err := client.StreamLogs(ctx, grpc.WaitForReady(true))
 	if err != nil {
 		return nil, fmt.Errorf("opening log stream: %w", err)
 	}
-	return &grpcLogSink{ctx: ctx, client: client, after: time.After, ackWait: logResumeAckTimeout, stream: stream}, nil
+	s.stream = stream
+	return s, nil
+}
+
+// openBatches opens a first StreamLogBatches stream and returns it once the
+// control plane confirmed it with logBatchesHeaderKey, which it sends before
+// it opens the attempt's writer. Anything else (Unimplemented from an older
+// control plane, a refusal, no answer within ackWait) returns false, and the
+// caller uses StreamLogs as before, which reports a refusal the way it always
+// has.
+func (s *grpcLogSink) openBatches(ctx context.Context) (logStream, context.CancelFunc, bool) {
+	sctx, cancel := context.WithCancel(ctx)
+	stream, err := s.client.StreamLogBatches(sctx, grpc.WaitForReady(true))
+	if err != nil {
+		cancel()
+		return nil, nil, false
+	}
+	md, err := headerWithin(stream, s.ackWait)
+	if err != nil || len(md.Get(logBatchesHeaderKey)) == 0 {
+		cancel()
+		return nil, nil, false
+	}
+	return newBatchStream(stream, s.batchFailed), cancel, true
+}
+
+// headerWithin waits for the stream's response header for at most wait.
+func headerWithin(stream grpc.ClientStream, wait time.Duration) (metadata.MD, error) {
+	type header struct {
+		md  metadata.MD
+		err error
+	}
+	got := make(chan header, 1)
+	go func() {
+		md, err := stream.Header()
+		got <- header{md, err}
+	}()
+	select {
+	case h := <-got:
+		return h.md, h.err
+	case <-time.After(wait):
+		return nil, errResumeUnsupported
+	}
+}
+
+// batchFailed is the batchStream's onFail: a timer flush failed, so the
+// stream ended while no Send was running. It takes the stream out of service
+// and keeps the batch's lines for the re-open, as Send does.
+func (s *grpcLogSink) batchFailed(b *batchStream) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stream != logStream(b) {
+		return // Send already saw the failure
+	}
+	err := b.failed()
+	s.streamEndedLocked()
+	s.requeueLocked(b, nil, err)
 }
 
 // Send forwards a single log line to the control plane, serialized so concurrent
@@ -123,22 +190,52 @@ func (s *grpcLogSink) Send(line *agentv1.LogLine) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stream != nil {
-		err := s.stream.Send(line)
+		stream := s.stream
+		err := stream.Send(line)
 		if err == nil {
 			return nil
 		}
 		s.streamEndedLocked()
-		if !errors.Is(err, io.EOF) {
-			// The client itself failed this line (it could not be sent at all):
-			// queueing it would fail the re-opened stream the same way.
+		if s.gone {
+			return errLogStreamGone
+		}
+		// A line the client itself failed (it could not be sent at all) is
+		// dropped by requeueLocked: queueing it would fail the re-opened
+		// stream the same way.
+		if !s.requeueLocked(stream, line, err) {
 			return err
 		}
+		return nil
 	}
 	if s.gone {
 		return errLogStreamGone
 	}
 	s.queueLocked(line)
 	return nil
+}
+
+// requeueLocked puts the lines a failed send on stream left back at the front
+// of the lines waiting for the re-open: line alone on a StreamLogs stream, the
+// unsent batch with it on a StreamLogBatches one. It reports false, and keeps
+// nothing, when err is not the stream's end but the client failing the
+// message. Caller holds mu.
+func (s *grpcLogSink) requeueLocked(stream logStream, line *agentv1.LogLine, err error) bool {
+	lines := []*agentv1.LogLine{line}
+	if b, ok := stream.(*batchStream); ok {
+		lines = b.takeUnsent()
+	} else if line == nil {
+		lines = nil
+	}
+	if !errors.Is(err, io.EOF) {
+		return false
+	}
+	n := 0
+	for _, l := range lines {
+		n += len(l.Message)
+	}
+	s.pending = append(lines, s.pending...)
+	s.pendingBytes += n
+	return true
 }
 
 // queueLocked keeps a line for the re-opened stream, or drops it once the
@@ -216,12 +313,50 @@ func (s *grpcLogSink) reopen(ctx context.Context, ended logStream, cancelEnded c
 // the attempt's log, and returns it once the control plane confirmed the
 // resume. A refusal comes back as the stream's status; no confirmation within
 // ackWait is a control plane that cannot resume, reported as errResumeUnsupported.
+//
+// A sink on StreamLogBatches re-opens on it. A control plane that answers
+// Unimplemented (an older replica, during a rolling upgrade) is asked again on
+// StreamLogs, and the sink stays on StreamLogs from then on.
 func (s *grpcLogSink) openResumed(ctx context.Context) (logStream, context.CancelFunc, error) {
+	s.mu.Lock()
+	batches := s.batches
+	s.mu.Unlock()
+	if !batches {
+		return s.openResumedOn(ctx, false)
+	}
+	stream, cancel, err := s.openResumedOn(ctx, true)
+	if !isUnimplemented(err) {
+		return stream, cancel, err
+	}
+	s.mu.Lock()
+	s.batches = false
+	s.mu.Unlock()
+	return s.openResumedOn(ctx, false)
+}
+
+// isUnimplemented reports whether err carries the gRPC status Unimplemented.
+func isUnimplemented(err error) bool {
+	var se interface{ GRPCStatus() *status.Status }
+	return errors.As(err, &se) && se.GRPCStatus().Code() == codes.Unimplemented
+}
+
+// openResumedOn is openResumed on StreamLogBatches (batches) or StreamLogs.
+func (s *grpcLogSink) openResumedOn(ctx context.Context, batches bool) (logStream, context.CancelFunc, error) {
 	// The stream outlives the re-open (whose ctx ends when it returns), so it
 	// hangs off the sink's context, and ctx only ends it until it is confirmed.
 	sctx, cancel := context.WithCancel(metadata.AppendToOutgoingContext(s.ctx, LogResumeMetadataKey, "1"))
 	detach := context.AfterFunc(ctx, cancel)
-	stream, err := s.client.StreamLogs(sctx, grpc.WaitForReady(true)) //nolint:contextcheck // the stream intentionally outlives ctx, see above
+	var stream logStream
+	var err error
+	if batches {
+		var bs grpc.BidiStreamingClient[agentv1.LogBatch, agentv1.LogAck]
+		bs, err = s.client.StreamLogBatches(sctx, grpc.WaitForReady(true)) //nolint:contextcheck // the stream intentionally outlives ctx, see above
+		if err == nil {
+			stream = newBatchStream(bs, s.batchFailed)
+		}
+	} else {
+		stream, err = s.client.StreamLogs(sctx, grpc.WaitForReady(true)) //nolint:contextcheck // the stream intentionally outlives ctx, see above
+	}
 	if err != nil {
 		cancel()
 		return nil, nil, fmt.Errorf("re-opening log stream: %w", err)
@@ -272,13 +407,17 @@ func (s *grpcLogSink) install(stream logStream, cancel context.CancelFunc) bool 
 	defer s.mu.Unlock()
 	for len(s.pending) > 0 {
 		line := s.pending[0]
+		s.dropPendingHeadLocked()
 		if err := stream.Send(line); err != nil {
-			if !errors.Is(err, io.EOF) {
-				s.dropPendingHeadLocked()
-			}
+			s.requeueLocked(stream, line, err)
 			return false
 		}
-		s.dropPendingHeadLocked()
+	}
+	if b, ok := stream.(*batchStream); ok {
+		if err := b.Flush(); err != nil {
+			s.requeueLocked(stream, nil, err)
+			return false
+		}
 	}
 	if s.dropped > 0 {
 		slog.Warn("task log lines were dropped while the log stream was down", "lines", s.dropped)
@@ -331,6 +470,23 @@ func drainStream(stream logStream, timeout time.Duration) error {
 	}
 }
 
+// awaitReopen gives a running re-open up to logReopenGrace to finish, then
+// stops it.
+func (s *grpcLogSink) awaitReopen() {
+	s.mu.Lock()
+	done, stop := s.reopenDone, s.cancelReopen
+	s.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(logReopenGrace):
+		stop()
+		<-done
+	}
+}
+
 // Close signals the control plane that no more log lines will be sent, then
 // waits (briefly) for the server to consume them. The drain is essential:
 // stream.Send only QUEUES a line into the gRPC transport, and CloseSend merely
@@ -346,19 +502,21 @@ func drainStream(stream logStream, timeout time.Duration) error {
 // returns and the caller closes the connection, losing at most the tail of the
 // logs, never the task.
 func (s *grpcLogSink) Close() error {
+	s.awaitReopen()
+	// The last batch goes out first: when its send finds the stream ended,
+	// its lines wait for a re-open like any other, which gets the same grace.
 	s.mu.Lock()
-	done, stop := s.reopenDone, s.cancelReopen
-	s.mu.Unlock()
-	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(logReopenGrace):
-			stop()
-			<-done
+	if b, ok := s.stream.(*batchStream); ok {
+		if err := b.Flush(); err != nil {
+			s.streamEndedLocked()
+			if !s.gone {
+				s.requeueLocked(b, nil, err)
+			}
+			s.mu.Unlock()
+			s.awaitReopen()
+			s.mu.Lock()
 		}
 	}
-
-	s.mu.Lock()
 	stream, cancel := s.stream, s.cancelStream
 	if stream == nil {
 		lost := len(s.pending) + s.dropped

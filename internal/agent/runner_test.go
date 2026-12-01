@@ -143,6 +143,10 @@ func (f *fakeClient) StreamLogs(context.Context, ...grpc.CallOption) (grpc.BidiS
 	return nil, errors.New("not used in these tests")
 }
 
+func (f *fakeClient) StreamLogBatches(context.Context, ...grpc.CallOption) (grpc.BidiStreamingClient[agentv1.LogBatch, agentv1.LogAck], error) {
+	return nil, errors.New("not used in these tests")
+}
+
 func (f *fakeClient) ReportState(_ context.Context, in *agentv1.ReportStateRequest, _ ...grpc.CallOption) (*agentv1.ReportStateResponse, error) {
 	f.reportAttempts++
 	if f.reportAttempts <= f.reportFailTimes {
