@@ -13,6 +13,10 @@ import (
 type PlannedTransition struct {
 	TaskID string
 	To     domain.TaskState
+	// Decision is set on the success of a task the scheduler settles itself
+	// with a branch decision, a latest_only task (#2348). The decision is
+	// written with the success in one guarded write.
+	Decision *domain.BranchDecision
 }
 
 // PlanRun computes the task transitions for one dag run. It first handles
@@ -89,9 +93,15 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 		case domain.TaskStateNone:
 			upstreamStates = g.upstreamStates(run, s, effective, upstreamStates[:0])
 			if to, ok := decideNone(t, skips.has(s), upstreamStates); ok {
-				out = append(out, PlannedTransition{TaskID: t.TaskID, To: to})
+				out = append(out, settleWithoutDispatch(run, g, s, PlannedTransition{TaskID: t.TaskID, To: to}))
 			}
 		case domain.TaskStateScheduled:
+			if t.Type == domain.TaskTypeLatestOnly {
+				// Scheduled by a replica of an older release during a rolling
+				// upgrade: settle it here too, never dispatch it (#2348).
+				out = append(out, settleLatestOnlyTransition(run, g, s, t.TaskID))
+				continue
+			}
 			// A previous dispatch may have failed; hold off re-dispatch until the
 			// backoff elapses (ADR 0031 Amendment A), mirroring the reschedule gate.
 			if !readyToDispatch(run, t.TaskID) {

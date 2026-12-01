@@ -14,6 +14,11 @@
 #     skipped, the join included (ignore_downstream_trigger_rules defaults true).
 #   - Clearing a skipped child alone leaves it skipped, because the planner
 #     applies the branch task's stored decision again.
+#   - LatestOnlyOperator (#2348), answered by the scheduler with no task
+#     process: on a daily schedule with catchup, the catch-up runs skip its
+#     downstream and the newest one runs it; a manual run always runs it.
+#     (The newest run's window ends at the next midnight UTC, so a run of this
+#     script that straddles 00:00 UTC can see one more run.)
 #
 # Needs a local Postgres (docker-compose.dev.yaml) and the parser on PYTHONPATH.
 # Run from the repo root:  PYTHONPATH=parser bash test/e2e/lite-branch.sh
@@ -52,9 +57,9 @@ export PATH="$TMP:$PATH"
 echo "==> resetting the database (migrated, empty)"
 "$TMP/leoflow" db reset --yes >/dev/null
 
-echo "==> workspace: three DAGs with branch and short-circuit tasks"
-mkdir -p "$WS/pick" "$WS/pickop" "$WS/gate"
-for d in pick pickop gate; do
+echo "==> workspace: four DAGs with branch, short-circuit and latest-only tasks"
+mkdir -p "$WS/pick" "$WS/pickop" "$WS/gate" "$WS/latest"
+for d in pick pickop gate latest; do
   printf 'schema_version: "1.0"\ndag_id: %s\n' "$d" > "$WS/$d/dexaflow.yaml"
 done
 cat > "$WS/pick/dag.py" <<'PY'
@@ -123,6 +128,24 @@ with DAG("gate", schedule=None):
     gate() >> after() >> finally_()
 PY
 
+cat > "$WS/latest/dag.py" <<'PY'
+from datetime import datetime, timedelta, timezone
+
+from airflow.providers.standard.operators.latest_only import LatestOnlyOperator
+from airflow.sdk import DAG, task
+
+
+@task
+def publish():
+    return "published"
+
+
+with DAG("latest", schedule="@daily", catchup=True,
+         start_date=datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+         - timedelta(days=3)):
+    LatestOnlyOperator(task_id="latest_only") >> publish()
+PY
+
 start_lite() { # $1=logfile
   "$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
   LITE_PID=$!
@@ -137,11 +160,11 @@ start_lite() { # $1=logfile
 
 echo "==> booting Lite (subprocess executor, no-auth loopback)"
 start_lite "$TMP/lite.log" || fail "Lite did not become ready" "$TMP/lite.log"
-for d in pick pickop gate; do
+for d in pick pickop gate latest; do
   for _ in $(seq 1 120); do grep -q "registered \"$d\"" "$TMP/lite.log" && break; sleep 1; done
   grep -q "registered \"$d\"" "$TMP/lite.log" || fail "$d was not registered" "$TMP/lite.log"
 done
-pass "Lite registered pick, pickop and gate"
+pass "Lite registered pick, pickop, gate and latest"
 
 trigger() { # $1=dag_id -> run id
   curl -fsS -X POST "${BASE}/api/v2/dags/$1/dagRuns" -H 'content-type: application/json' -d '{}' \
@@ -191,6 +214,30 @@ curl -fsS -X POST "${BASE}/api/v2/dags/pick/clearTaskInstances" -H 'content-type
 sleep 3
 expect pick "$PICK_RUN" success "choose:success,join:success,left:success,right:skipped"
 
+echo "==> LatestOnlyOperator: catch-up runs skip publish, the newest scheduled run and a manual run publish"
+# The catchup creates the four daily slots up to today; wait for them to end.
+SCHEDULED=""
+for _ in $(seq 1 "${RUN_TRIES:-300}"); do
+  SCHEDULED="$(curl -fsS "${BASE}/api/v2/dags/latest/dagRuns?limit=50" \
+    | jq -r '[.dag_runs[] | select(.run_type == "scheduled")] as $r
+             | if ($r | length) >= 4 and all($r[]; .state == "success" or .state == "failed")
+               then [$r | sort_by(.logical_date)[] | .dag_run_id] | join(" ") else empty end')"
+  [ -n "$SCHEDULED" ] && break
+  sleep 1
+done
+[ -n "$SCHEDULED" ] || fail "latest: the four catch-up runs did not end" "$TMP/lite.log"
+read -r -a RUNS <<<"$SCHEDULED"
+NEWEST="${RUNS[${#RUNS[@]}-1]}"
+for r in "${RUNS[@]}"; do
+  if [ "$r" = "$NEWEST" ]; then
+    expect latest "$r" success "latest_only:success,publish:success"
+  else
+    expect latest "$r" success "latest_only:success,publish:skipped"
+  fi
+done
+expect latest "$(trigger latest)" success "latest_only:success,publish:success"
+
 echo
 echo "  Branching verified end to end: @task.branch, BranchPythonOperator and"
-echo "  @task.short_circuit skip the paths not taken, through Lite (#2347)."
+echo "  @task.short_circuit skip the paths not taken, and LatestOnlyOperator skips"
+echo "  the downstream of every run but the latest, through Lite (#2347, #2348)."

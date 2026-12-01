@@ -51,7 +51,13 @@ type RunState struct {
 	// run. Carried here so an alert can say which interval failed without a
 	// second query.
 	LogicalDate string
-	DagID       string
+	// Trigger is the run's dag_runs.trigger (scheduled, manual, backfill or
+	// dataset). With Schedule and ScheduleTimezone, the DAG version's schedule,
+	// it is what a latest_only task decides on (#2348).
+	Trigger          string
+	Schedule         string
+	ScheduleTimezone string
+	DagID            string
 	// DagVersionID is the dag_versions row this run pins (dag_runs.dag_version_id).
 	// It names the warm-worker pool a task is placed onto (ADR 0058 N1b1-place):
 	// dispatch threads it to the placer so an attempt reuses a worker of the exact
@@ -249,6 +255,12 @@ type Store interface {
 	// returns the task ids that actually moved; the guarded none-rail resets stay
 	// on their own methods.
 	ApplyTransitions(ctx context.Context, runID string, taskIDs []string, from, to domain.TaskState) ([]string, error)
+	// SettleLatestOnly moves a latest_only task from none (or scheduled, by a
+	// replica of an older release) to success with its branch decision in one
+	// write (#2348), guarded on the task still being in one of those states and
+	// its run running. It reports false when the row moved on (a
+	// user's mark, a clear), and then writes nothing.
+	SettleLatestOnly(ctx context.Context, runID, taskID string, decision domain.BranchDecision) (bool, error)
 	// ResetForRetry returns a task to 'none' and increments its try number so a
 	// retry re-evaluates and re-runs it. It is guarded to the up_for_retry source
 	// state; the bool reports whether the reset actually fired (false = the TI was
