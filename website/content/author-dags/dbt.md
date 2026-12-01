@@ -339,7 +339,7 @@ dbt:
 
 ```bash
 dexaflow dags dbt-manifest shop -o prod-state/manifest.json
-dexaflow deploy --image registry.example.com/shop:ci-$GIT_SHA
+dexaflow deploy
 ```
 
 - Push a Slim CI DAG under its own `dag_id` (or to a CI server). Pushed over the
