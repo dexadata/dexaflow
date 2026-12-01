@@ -72,6 +72,9 @@ func pluginFixture(t *testing.T) string {
 	writePlugin(t, dir, "javascript-href", map[string]string{
 		"plugin.yaml": "external_views:\n  - name: X\n    href: javascript:alert(1)\n",
 	})
+	writePlugin(t, dir, "backslash-url", map[string]string{
+		"plugin.yaml": "react_apps:\n  - name: X\n    bundle: /\\evil.example/x.js\n",
+	})
 	writePlugin(t, dir, ".hidden", map[string]string{"plugin.yaml": "react_apps: []\n"})
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("not a plugin"), 0o600); err != nil {
 		t.Fatal(err)
@@ -85,7 +88,6 @@ func pluginServer(t *testing.T, dir string) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = plugins.Close() })
 	return newTestServer(Dependencies{
 		Observability: ObservabilityDeps{Logger: discardLogger()},
 		Auth: AuthDeps{
@@ -184,6 +186,7 @@ func TestUIPluginImportErrors(t *testing.T) {
 		"bad-destination/plugin.yaml": `destination "sidebar" is not one of`,
 		"escapes/plugin.yaml":         "is not a file of the plugin",
 		"javascript-href/plugin.yaml": "must be an http(s) URL",
+		"backslash-url/plugin.yaml":   "backslash",
 		"missing-bundle/plugin.yaml":  `"nope.js"`,
 		"takes-tokens/plugin.yaml":    `url_route "api-tokens" is already used by plugin "dexaflow"`,
 		"typo/plugin.yaml":            "field react_app not found",
@@ -273,5 +276,53 @@ func TestUIPluginsDirMustBeReadable(t *testing.T) {
 	}
 	if errs := pageGet(t, srv, "/api/v2/plugins/importErrors", "session-jwt"); !strings.Contains(errs.Body.String(), `"import_errors":[]`) {
 		t.Errorf("importErrors = %s, want an empty list", errs.Body.String())
+	}
+}
+
+// TestUIPluginsFromAConfigMapVolume: the kubelet lays a ConfigMap volume out
+// as a "..<timestamp>" directory, a "..data" link to it, and one link per
+// top-level entry. A plugin directory reached through such a link loads, and
+// when the ConfigMap changes and the kubelet swaps "..data", the server serves
+// the new files without a restart. A page named index.html is served as
+// itself, not redirected to its directory.
+func TestUIPluginsFromAConfigMapVolume(t *testing.T) {
+	dir := t.TempDir()
+	writePlugin(t, dir, "..2026_12_01_1", map[string]string{
+		"run-notes/plugin.yaml": "react_apps:\n  - name: Run notes\n    bundle: run-notes.js\nexternal_views:\n  - name: Page\n    href: index.html\n",
+		"run-notes/run-notes.js": "// v1\n",
+		"run-notes/index.html":   "<p>v1</p>",
+	})
+	if err := os.Symlink("..2026_12_01_1", filepath.Join(dir, "..data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..data", "run-notes"), filepath.Join(dir, "run-notes")); err != nil {
+		t.Fatal(err)
+	}
+	srv := pluginServer(t, dir)
+	if rec := pageGet(t, srv, "/api/v2/plugins", "session-jwt"); !strings.Contains(rec.Body.String(), "/ui/plugins/run-notes/run-notes.js") {
+		t.Fatalf("plugins = %s, want run-notes listed", rec.Body.String())
+	}
+	if rec := pageGet(t, srv, "/ui/plugins/run-notes/run-notes.js", "session-jwt"); rec.Code != http.StatusOK || rec.Body.String() != "// v1\n" {
+		t.Fatalf("bundle = %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := pageGet(t, srv, "/ui/plugins/run-notes/index.html", "session-jwt"); rec.Code != http.StatusOK || rec.Body.String() != "<p>v1</p>" {
+		t.Errorf("index.html = %d %q", rec.Code, rec.Body.String())
+	}
+
+	writePlugin(t, dir, "..2026_12_01_2", map[string]string{
+		"run-notes/plugin.yaml":  "react_apps:\n  - name: Run notes\n    bundle: run-notes.js\n",
+		"run-notes/run-notes.js": "// v2\n",
+	})
+	if err := os.Symlink("..2026_12_01_2", filepath.Join(dir, "..data_tmp")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "..data_tmp"), filepath.Join(dir, "..data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "..2026_12_01_1")); err != nil {
+		t.Fatal(err)
+	}
+	if rec := pageGet(t, srv, "/ui/plugins/run-notes/run-notes.js", "session-jwt"); rec.Code != http.StatusOK || rec.Body.String() != "// v2\n" {
+		t.Errorf("bundle after the ConfigMap changed = %d %q, want v2", rec.Code, rec.Body.String())
 	}
 }

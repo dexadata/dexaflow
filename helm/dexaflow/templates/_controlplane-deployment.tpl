@@ -218,7 +218,7 @@ spec:
               value: {{ .url | quote }}
             {{- end }}
             {{- end }}
-            {{- if and (dig "plugins" "volume" nil .ctx.Values.ui) (ne .role "scheduler") }}
+            {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
             # UI plugins (#1456), mounted below; only the pods that serve the
             # API list and serve them.
             - name: DEXAFLOW_UI_PLUGINS_DIR
@@ -1128,7 +1128,7 @@ spec:
           volumeMounts:
             - name: logs
               mountPath: {{ .ctx.Values.config.logsDir }}
-            {{- if and (dig "plugins" "volume" nil .ctx.Values.ui) (ne .role "scheduler") }}
+            {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
             - name: ui-plugins
               mountPath: /etc/dexaflow/ui-plugins
               readOnly: true
@@ -1196,9 +1196,9 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
-        {{- if and (dig "plugins" "volume" nil .ctx.Values.ui) (ne .role "scheduler") }}
+        {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
         - name: ui-plugins
-          {{- toYaml (dig "plugins" "volume" nil .ctx.Values.ui) | nindent 10 }}
+          {{- toYaml ((.ctx.Values.ui.plugins | default dict).volume) | nindent 10 }}
         {{- end }}
         - name: logs
           {{- if .ctx.Values.logs.persistence.enabled }}

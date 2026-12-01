@@ -86,3 +86,14 @@ tests:
             name: DEXAFLOW_UI_PLUGINS_DIR
             value: /etc/dexaflow/ui-plugins
         documentIndex: 1
+
+  - it: renders with ui.plugins set to null
+    set:
+      ui.plugins: null
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          any: true
+          content:
+            name: ui-plugins

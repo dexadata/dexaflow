@@ -140,8 +140,12 @@ func validateBranding(u UISection) error {
 
 // checkAssetURL accepts an absolute http(s) URL with a host or a root-relative
 // path ("/brand/logo.svg"). It refuses every other scheme and the
-// protocol-relative "//host" form, which would load from a host nobody named.
+// protocol-relative "//host" form, which would load from a host nobody named,
+// also when spelled "/\\host".
 func checkAssetURL(raw string) error {
+	if strings.ContainsRune(raw, '\\') {
+		return fmt.Errorf("%q must not contain a backslash, which a browser reads as a slash", raw)
+	}
 	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
 		return nil
 	}

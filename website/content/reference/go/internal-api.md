@@ -95,7 +95,6 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type UIPluginImportError](<#UIPluginImportError>)
 - [type UIPlugins](<#UIPlugins>)
   - [func LoadUIPlugins\(dir string\) \(\*UIPlugins, error\)](<#LoadUIPlugins>)
-  - [func \(p \*UIPlugins\) Close\(\) error](<#UIPlugins.Close>)
   - [func \(p \*UIPlugins\) ImportErrors\(\) \[\]UIPluginImportError](<#UIPlugins.ImportErrors>)
   - [func \(p \*UIPlugins\) Len\(\) int](<#UIPlugins.Len>)
 - [type UIServer](<#UIServer>)
@@ -1380,7 +1379,7 @@ type UIDeps struct {
 ```
 
 <a name="UIPluginImportError"></a>
-## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L134>)
+## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L155>)
 
 UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
 
@@ -1389,7 +1388,7 @@ type UIPluginImportError = uiPluginImportError
 ```
 
 <a name="UIPlugins"></a>
-## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L84-L90>)
+## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L84-L92>)
 
 UIPlugins is what ui.plugins\_dir declared: the plugins that validated, in Airflow's PluginResponse shape, and one import error per plugin that did not.
 
@@ -1400,7 +1399,7 @@ type UIPlugins struct {
 ```
 
 <a name="LoadUIPlugins"></a>
-### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L96>)
+### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L98>)
 
 ```go
 func LoadUIPlugins(dir string) (*UIPlugins, error)
@@ -1408,17 +1407,8 @@ func LoadUIPlugins(dir string) (*UIPlugins, error)
 
 LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir that cannot be read is an error, so a typo in ui.plugins\_dir fails boot instead of serving no plugins in silence; a single plugin that does not validate only becomes an import error.
 
-<a name="UIPlugins.Close"></a>
-### func \(\*UIPlugins\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L140>)
-
-```go
-func (p *UIPlugins) Close() error
-```
-
-Close releases the plugin directories.
-
 <a name="UIPlugins.ImportErrors"></a>
-### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L137>)
+### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L158>)
 
 ```go
 func (p *UIPlugins) ImportErrors() []UIPluginImportError
@@ -1427,7 +1417,7 @@ func (p *UIPlugins) ImportErrors() []UIPluginImportError
 ImportErrors are the plugins that did not load.
 
 <a name="UIPlugins.Len"></a>
-### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L130>)
+### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L151>)
 
 ```go
 func (p *UIPlugins) Len() int

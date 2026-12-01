@@ -86,7 +86,16 @@ not hand its own React to a plugin, so a bundle that uses React hooks brings
 its own copy of React.
 
 The component calls the API the way the UI does: from the same origin, with the
-user's session. It sees only what that user may see.
+user's session.
+
+## Trust
+
+A plugin runs with the full rights of whoever views it, admins included, and in
+every tenant: a bundle, or a page a view frames from the plugin, can call any
+API that user can, such as creating an API token. Plugins are server-wide, not
+per tenant. Install only code you would build into the server itself, and treat
+write access to the plugins directory or volume like write access to the server
+image.
 
 ## How the files are served
 
@@ -95,7 +104,9 @@ The server serves a plugin's files at `/ui/plugins/<plugin>/<path>`, and a
 `/ui` route, the files need a signed-in user, so a bundle can stay private. A
 JavaScript file is served as `text/javascript`, which a module import requires.
 `plugin.yaml`, hidden files, and anything outside the plugin's directory are
-never served, including through a symbolic link.
+never served, including through a symbolic link. A symbolic link that stays
+inside the directory is followed, whatever it points at there, so do not link
+to `plugin.yaml` or a hidden file.
 
 ## Errors and reloads
 
@@ -107,8 +118,11 @@ The server reads the directory once, at boot:
   `GET /api/v2/plugins/importErrors` lists the skipped plugin with the reason,
   the same way Airflow lists a plugin that fails to import.
 
-A change to `plugin.yaml` takes effect after a restart. A changed file of a
-plugin that already loaded is served at once.
+A change to `plugin.yaml`, and a new plugin, take effect after a restart. A
+changed file of a plugin that already loaded is served at once, including when
+the kubelet updates a ConfigMap volume, which it does about a minute after the
+ConfigMap changes. To roll the pods on a change instead, put a checksum of the
+ConfigMap in `podAnnotations`.
 
 ## Ship plugins with the Helm chart
 

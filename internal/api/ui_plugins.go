@@ -84,9 +84,11 @@ type uiPluginImportError struct {
 type UIPlugins struct {
 	plugins []gin.H
 	errors  []uiPluginImportError
-	// roots maps a served plugin to its directory, opened as an os.Root so a
-	// request can never leave it, through ".." or a symbolic link.
-	roots map[string]*os.Root
+	// dirs maps a plugin that loaded to its directory. A request opens it as
+	// an os.Root, so it can never leave it through ".." or a symbolic link,
+	// and opens it by name each time, so a ConfigMap volume that the kubelet
+	// swaps to a new directory serves the new files.
+	dirs map[string]string
 }
 
 // LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir
@@ -94,7 +96,7 @@ type UIPlugins struct {
 // instead of serving no plugins in silence; a single plugin that does not
 // validate only becomes an import error.
 func LoadUIPlugins(dir string) (*UIPlugins, error) {
-	out := &UIPlugins{roots: map[string]*os.Root{}}
+	out := &UIPlugins{dirs: map[string]string{}}
 	if dir == "" {
 		return out, nil
 	}
@@ -104,26 +106,45 @@ func LoadUIPlugins(dir string) (*UIPlugins, error) {
 	}
 	routes := map[string]string{apiTokensURLRoute: "dexaflow"}
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		name := e.Name()
+		if strings.HasPrefix(name, ".") || !isDirEntry(dir, e) {
 			continue
 		}
-		name := e.Name()
 		source := path.Join(name, uiPluginManifest)
-		root, err := os.OpenRoot(filepath.Join(dir, name))
+		plugin, err := loadUIPluginDir(filepath.Join(dir, name), name, routes)
 		if err != nil {
 			out.errors = append(out.errors, uiPluginImportError{Source: source, Error: err.Error()})
 			continue
 		}
-		plugin, err := loadUIPlugin(name, root.FS(), routes)
-		if err != nil {
-			out.errors = append(out.errors, uiPluginImportError{Source: source, Error: errors.Join(err, root.Close()).Error()})
-			continue
-		}
 		plugin["source"] = source
 		out.plugins = append(out.plugins, plugin)
-		out.roots[name] = root
+		out.dirs[name] = filepath.Join(dir, name)
 	}
 	return out, nil
+}
+
+// isDirEntry says whether a ui.plugins_dir entry is a directory, following a
+// symbolic link: a ConfigMap or Secret volume lays each top-level directory
+// out as a link into its current "..data" directory.
+func isDirEntry(dir string, e fs.DirEntry) bool {
+	if e.IsDir() {
+		return true
+	}
+	if e.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && info.IsDir()
+}
+
+// loadUIPluginDir opens one plugin directory and validates it.
+func loadUIPluginDir(dir, name string, routes map[string]string) (gin.H, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	plugin, err := loadUIPlugin(name, root.FS(), routes)
+	return plugin, errors.Join(err, root.Close())
 }
 
 // Len is the number of plugins that loaded.
@@ -135,18 +156,6 @@ type UIPluginImportError = uiPluginImportError
 
 // ImportErrors are the plugins that did not load.
 func (p *UIPlugins) ImportErrors() []UIPluginImportError { return p.errors }
-
-// Close releases the plugin directories.
-func (p *UIPlugins) Close() error {
-	if p == nil {
-		return nil
-	}
-	var errs []error
-	for _, r := range p.roots {
-		errs = append(errs, r.Close())
-	}
-	return errors.Join(errs...)
-}
 
 // loadUIPlugin validates one plugin directory and renders its PluginResponse.
 // routes holds the url_routes already taken, by plugin, and gains this one's.
@@ -309,6 +318,9 @@ func uiPluginOptionalAsset(plugin string, fsys fs.FS, ref string) (string, error
 // the protocol-relative "//host" form. Airflow's href placeholders ({DAG_ID},
 // {RUN_ID} and the like) are left for the UI to fill.
 func checkPluginURL(ref string) error {
+	if strings.ContainsRune(ref, '\\') {
+		return fmt.Errorf("%q must not contain a backslash, which a browser reads as a slash", ref)
+	}
 	if strings.HasPrefix(ref, "/") && !strings.HasPrefix(ref, "//") {
 		return nil
 	}
@@ -350,8 +362,9 @@ func sortedKeys(m map[string]bool) []string {
 
 // registerUIPlugins mounts GET /api/v2/plugins, GET /api/v2/plugins/importErrors
 // and the plugins' own files. tokens adds the built-in plugin that carries the
-// API tokens screen (#1886). Any signed-in user may read them, as in Airflow; a
-// scoped token needs dexaflow:read for the two API routes.
+// API tokens screen (#1886). Any signed-in user may read them, as in Airflow.
+// They check no permission of their own, so a scoped API token cannot call
+// them: they are UI routes.
 func registerUIPlugins(r gin.IRouter, plugins *UIPlugins, tokens bool) {
 	if plugins == nil {
 		plugins = &UIPlugins{}
@@ -371,10 +384,10 @@ func registerUIPlugins(r gin.IRouter, plugins *UIPlugins, tokens bool) {
 	errBody := gin.H{"import_errors": importErrors, "total_entries": len(importErrors)}
 	r.GET("/api/v2/plugins/importErrors", func(c *gin.Context) { c.JSON(http.StatusOK, errBody) })
 
-	if len(plugins.roots) == 0 {
+	if len(plugins.dirs) == 0 {
 		return
 	}
-	serve := uiPluginFileHandler(plugins.roots)
+	serve := uiPluginFileHandler(plugins.dirs)
 	r.GET(uiPluginsPrefix+":plugin/*filepath", serve)
 	r.HEAD(uiPluginsPrefix+":plugin/*filepath", serve)
 }
@@ -382,19 +395,22 @@ func registerUIPlugins(r gin.IRouter, plugins *UIPlugins, tokens bool) {
 // uiPluginFileHandler serves a plugin's files from its directory. plugin.yaml
 // and hidden files are not served, and nothing outside the directory can be:
 // the os.Root refuses "..", absolute paths and symbolic links that leave it.
-func uiPluginFileHandler(roots map[string]*os.Root) gin.HandlerFunc {
+// http.ServeContent rather than ServeFileFS, which redirects a file named
+// index.html to its directory.
+func uiPluginFileHandler(dirs map[string]string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		root, ok := roots[c.Param("plugin")]
+		dir, ok := dirs[c.Param("plugin")]
 		file := strings.TrimPrefix(c.Param("filepath"), "/")
 		if !ok || !fs.ValidPath(file) || file == "." || file == uiPluginManifest || hiddenPath(file) {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
-		info, err := fs.Stat(root.FS(), file)
-		if err != nil || !info.Mode().IsRegular() {
+		f, info, err := openUIPluginFile(dir, file)
+		if err != nil {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
+		defer func() { _ = f.Close() }() //nolint:errcheck // read-only
 		if isJavaScript(file) {
 			// A module import refuses any other type.
 			c.Header("Content-Type", "text/javascript; charset=utf-8")
@@ -402,6 +418,26 @@ func uiPluginFileHandler(roots map[string]*os.Root) gin.HandlerFunc {
 		c.Header("X-Content-Type-Options", "nosniff")
 		// Served only to a signed-in user, so not to a shared cache.
 		c.Header("Cache-Control", "private, no-cache")
-		http.ServeFileFS(c.Writer, c.Request, root.FS(), file)
+		http.ServeContent(c.Writer, c.Request, path.Base(file), info.ModTime(), f)
 	}
+}
+
+// openUIPluginFile opens a regular file of a plugin through an os.Root of its
+// directory. The root is closed before returning; the open file stays valid.
+func openUIPluginFile(dir, file string) (*os.File, fs.FileInfo, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = root.Close() }() //nolint:errcheck // the file opened through it stays valid
+	f, err := root.Open(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = f.Close() //nolint:errcheck // read-only
+		return nil, nil, errors.New("not a regular file")
+	}
+	return f, info, nil
 }
