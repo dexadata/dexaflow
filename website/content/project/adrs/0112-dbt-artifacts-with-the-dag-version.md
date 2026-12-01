@@ -103,19 +103,30 @@ replace the production task set.
 
 ### 3. A fused group keeps run_results.json per attempt
 
-After a fused group's `dbt build` exits non-zero, the runtime uploads
-`target/run_results.json` through the agent as an artifact of that task attempt
-(stored like XCom values, under the attempt's key, kept with the task instance
-and deleted with the run). A retry pod:
+The compile wraps a fused group's `dbt build` in a runtime step. After the
+build exits non-zero, the step keeps `target/run_results.json` and a small record
+of the attempt (try number, attempt budget, DAG version, exit code) in a
+directory that outlives the attempt: the run's staging volume on Kubernetes
+(ADR 0022, so the DAG enables it), or a directory per run that the Lite executor
+names. Both are deleted with the run, and a success removes the task's part. A
+retry:
 
-1. asks the agent for the previous attempt's `run_results.json`;
-2. runs `dbt retry` only when all of these hold: the file exists and parses,
-   the retry runs the same DAG version as the attempt that wrote the file (the
-   same version is the same image and the same rendered manifest),
-   the attempt that wrote it ended by dbt's own exit (not a kill or an OOM,
-   which the agent knows), and the dbt version supports `retry`;
+1. reads the record and the `run_results.json` the attempt before it left;
+2. runs `dbt retry` only when all of these hold: the record is from the
+   attempt right before this one, under the same attempt budget (a clear
+   restores the budget, so a cleared task is told apart from a retry); the
+   retry runs the same DAG version as the attempt that wrote the file (the
+   same version is the same image and the same rendered manifest); that
+   attempt ended by dbt's own exit (the step deletes the record before dbt
+   starts, so a kill or an OOM leaves none); and the dbt version supports
+   `retry`;
 3. otherwise runs the full `dbt build --select <members>`, as today, and logs
    why it did not resume.
+
+The first version of this ADR sent the file through the agent as an artifact of
+the attempt. The staging volume already is per-run storage every attempt
+mounts, so the agent stays out of it; a DAG without the volume rebuilds on retry
+and the task log says why.
 
 `dbt retry` re-runs the errored and skipped nodes of that file, which are a
 subset of the group's members, so it never runs a node outside the task. A
@@ -129,8 +140,8 @@ alone.
 
 1. The manifest store, export endpoint and CLI (#570, part 1).
 2. Slim CI compile options and the cookbook (#570, part 2).
-3. Resumable fused retries (#569), first on Lite, where `target/` already sits
-   in the task's working directory, then on Kubernetes through the agent.
+3. Resumable fused retries (#569), on Lite and on Kubernetes with the staging
+   volume.
 4. #576 reads the stored manifest; no new storage.
 
 ## Consequences
@@ -145,5 +156,5 @@ alone.
   the skipped nodes provably unchanged since they succeeded. Every condition that
   is not met falls back to today's full rebuild.
 - Each attempt is still an independent pod from an immutable image; the only new
-  input is a small file the attempt before it wrote, checked against the
-  manifest hash.
+  input is a small file the attempt before it wrote, checked against the DAG
+  version.
