@@ -496,16 +496,14 @@ issue.
   ([ADR 0016](/project/adrs/0016-deferrable-tasks/)). Pass `deferrable=False`
   for a synchronous poke, or use `mode="reschedule"` on a sensor for a long
   wait.
-- **Time sensors** (`TimeDeltaSensor`, `DateTimeSensor`, `TimeSensor`,
-  `WaitSensor`): an operator argument that is a `timedelta` or a `datetime`
-  (other than `retry_delay` and `execution_timeout`) is refused, because the
-  value cannot be carried in `dag.json`, so `TimeDeltaSensor` does not
-  compile; the others run as ordinary sensors when their arguments are plain
-  values, one pod per poke. Planned as scheduler waits
-  with no pod in [#2345](https://github.com/dexadata/dexaflow/issues/2345).
-- **`PythonSensor(python_callable=...)` and `@task.sensor`**: refused. Poll the
-  condition inside a `@task`, or use a provider sensor in `mode="reschedule"`.
-  Planned in [#2339](https://github.com/dexadata/dexaflow/issues/2339).
+- **Time sensors** (`DateTimeSensor`, `TimeSensor`): an operator argument that
+  is a `datetime` or a `time` is refused, because the value cannot be carried
+  in `dag.json`; pass `target_time` as a string or a template instead. A
+  `timedelta` argument compiles from 0.6.1, so `TimeDeltaSensor` and
+  `WaitSensor` run as ordinary sensors, one pod per poke (see
+  [Sensors that run your function](/author-dags/operators-sensors/#sensors-that-run-your-function)).
+  Scheduler waits with no pod are planned in
+  [#2345](https://github.com/dexadata/dexaflow/issues/2345).
 - **`on_failure_callback` on `@task.bash`**: refused. The command replaces the
   Python process, so nothing is left to run the callback; use a `@task` that
   runs the command with `subprocess`, or a downstream task with
