@@ -374,6 +374,7 @@ type Querier interface {
 	// spec (zero when it declares none), the cap per DAG run the scheduler applies
 	// (#2427); it has no dags column since only these reads show it.
 	GetDagWithVersion(ctx context.Context, arg GetDagWithVersionParams) (GetDagWithVersionRow, error)
+	GetDbtManifestBody(ctx context.Context, arg GetDbtManifestBodyParams) ([]byte, error)
 	GetDefaultTenant(ctx context.Context) (GetDefaultTenantRow, error)
 	GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, error)
 	GetRoleByName(ctx context.Context, arg GetRoleByNameParams) (pgtype.UUID, error)
@@ -576,6 +577,10 @@ type Querier interface {
 	// version" only when they differ, so leaving it null either hides the control or
 	// shows it unconditionally — neither of which tells the operator the truth.
 	ListDagsWithVersion(ctx context.Context, arg ListDagsWithVersionParams) ([]ListDagsWithVersionRow, error)
+	// The dbt manifests of a version of a DAG of the tenant, without their
+	// bodies: the version named, or the current one when version is empty. The
+	// version column says which one that was.
+	ListDbtManifests(ctx context.Context, arg ListDbtManifestsParams) ([]ListDbtManifestsRow, error)
 	// Every connection's ciphertext, across every tenant, for the key-rotation
 	// pass. The id is returned because the rewrite targets a row, not a
 	// (tenant, conn_id) pair, and nothing here decrypts: the caller holds the keys.
@@ -937,6 +942,10 @@ type Querier interface {
 	// PoolResponse occupancy fields; the gate itself counts queued+running as the
 	// occupied slots.
 	PoolSlotUsage(ctx context.Context, tenantID pgtype.UUID) ([]PoolSlotUsageRow, error)
+	// Stores one dbt project's manifest for a version of a DAG of the tenant
+	// (#570). Zero rows: no such DAG or version in the tenant. A push of the same
+	// version again replaces it.
+	PutDbtManifest(ctx context.Context, arg PutDbtManifestParams) (int64, error)
 	// A pod CREATE was refused by cluster backpressure — a ResourceQuota 403 or an
 	// API Priority & Fairness 429 (ADR 0053). Back off the next attempt to $3 WITHOUT
 	// touching dispatch_attempts: backpressure is a temporary "no room," retriable

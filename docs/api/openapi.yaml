@@ -1063,6 +1063,130 @@ paths:
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 
+  /api/v2/dags/{dag_id}/versions/{version}/dbtManifest:
+    parameters:
+      - $ref: "#/components/parameters/DagID"
+      - name: version
+        in: path
+        required: true
+        description: The registered version label.
+        schema: { type: string }
+      - name: group
+        in: query
+        description: The dbt_group the manifest belongs to; leave it out for a dbt-only DAG.
+        schema: { type: string }
+    put:
+      summary: Store the dbt manifest of a version (Dexaflow)
+      description: >-
+        Stores the manifest.json a dbt project of a registered version was
+        compiled from (ADR 0112), replacing the one the version had for that
+        group. dexaflow push and deploy send it after the register. The body is
+        the manifest, gzip-compressed when the request says Content-Encoding:
+        gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy
+        or write on dags (scope dexaflow:deploy).
+      operationId: putDagDbtManifest
+      tags: [DAGs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: The manifest is stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DbtManifestInfo" }
+        "400":
+          description: The body is not JSON, not gzip as it says, or too large
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: The caller may not deploy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v2/dags/{dag_id}/dbtManifests:
+    parameters:
+      - $ref: "#/components/parameters/DagID"
+      - name: version
+        in: query
+        description: The version label; the current version when left out.
+        schema: { type: string }
+    get:
+      summary: List the dbt manifests of a version (Dexaflow)
+      description: >-
+        The dbt manifests stored with a version of the DAG, the current one by
+        default, without their content. Empty for a version pushed before
+        0.6.1 or without dbt. Needs read on dags (scope dexaflow:read or
+        dexaflow:deploy).
+      operationId: listDagDbtManifests
+      tags: [DAGs]
+      responses:
+        "200":
+          description: The manifests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dbt_manifests, total_entries]
+                properties:
+                  dbt_manifests:
+                    type: array
+                    items: { $ref: "#/components/schemas/DbtManifestInfo" }
+                  total_entries: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v2/dags/{dag_id}/dbtManifest:
+    parameters:
+      - $ref: "#/components/parameters/DagID"
+      - name: version
+        in: query
+        description: The version label; the current version when left out.
+        schema: { type: string }
+      - name: group
+        in: query
+        description: >-
+          The dbt_group whose manifest to return. May be left out when the
+          version has one manifest, or for a dbt-only DAG's.
+        schema: { type: string }
+    get:
+      summary: Export the dbt manifest of a version (Dexaflow)
+      description: >-
+        The gzip-compressed manifest.json a dbt project of the version was
+        compiled from, the deployed state dbt's Slim CI compares against
+        (ADR 0112). The X-Dag-Version and X-Dbt-Manifest-Sha256 headers name
+        the version and the sha256 of the uncompressed manifest. Needs read
+        on dags (scope dexaflow:read or dexaflow:deploy).
+      operationId: getDagDbtManifest
+      tags: [DAGs]
+      responses:
+        "200":
+          description: The gzip-compressed manifest.json
+          headers:
+            X-Dag-Version:
+              description: The version the manifest belongs to.
+              schema: { type: string }
+            X-Dbt-Manifest-Sha256:
+              description: The sha256 of the uncompressed manifest, in hex.
+              schema: { type: string }
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: >-
+            No such DAG or version, the version has no dbt manifest (pushed
+            before 0.6.1), or it has several and group names none of them
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /api/v2/dags/{dag_id}/currentVersion:
     parameters:
       - $ref: "#/components/parameters/DagID"
@@ -2080,6 +2204,16 @@ components:
         builder: { type: string, description: The builder that produced the image. }
         base_image: { type: string, description: The base image the DAG image was built from; it carries the task agent. }
         cli_version: { type: string, description: The version of the CLI that built and registered the version. }
+
+    DbtManifestInfo:
+      type: object
+      description: A dbt manifest stored with a DAG version (ADR 0112).
+      required: [group, sha256, size_bytes, version]
+      properties:
+        group: { type: string, description: The dbt_group name, empty for a dbt-only DAG. }
+        sha256: { type: string, description: The sha256 of the uncompressed manifest, in hex. }
+        size_bytes: { type: integer, format: int64, description: The size of the uncompressed manifest. }
+        version: { type: string, description: The DAG version the manifest belongs to. }
 
     DagCurrentVersionRequest:
       type: object

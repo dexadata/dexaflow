@@ -276,6 +276,15 @@ type DagVersion struct {
 	BuildInfo      []byte             `json:"build_info"`
 }
 
+type DagVersionDbtManifest struct {
+	DagVersionID pgtype.UUID        `json:"dag_version_id"`
+	Grp          string             `json:"grp"`
+	Sha256       string             `json:"sha256"`
+	SizeBytes    int64              `json:"size_bytes"`
+	Body         []byte             `json:"body"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type ImportError struct {
 	ID         pgtype.UUID        `json:"id"`
 	TenantID   pgtype.UUID        `json:"tenant_id"`
