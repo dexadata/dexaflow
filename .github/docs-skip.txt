@@ -16,3 +16,5 @@
 #1392 migration 038 and attempt epochs documented in the 0.5.1 upgrade notes (#1446)
 #1394 attempt epoch token documented in the 0.5.1 upgrade notes (#1446)
 #2270 pkg/server documented by its generated reference (reference/go/pkg-server) and by the option sections of #2272, #2273, #2275, #2276 and #2280 (operate/admission-hooks, reference/configuration)
+#2522 dependency bumps only (uv in the CLI image, postcss-cli for the website); no setting or visible behaviour. Listed here because the v0.6.0-rc.1 cut could not read the pull request's Skip-docs line with gh
+#2555 operate/sso-other-providers.md (Sign-out) already documents auth.oidc.logout and postLogoutRedirectUrl; the pull request only makes the chart render them
