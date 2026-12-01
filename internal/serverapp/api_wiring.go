@@ -431,17 +431,20 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, servesAPI bool, apiSrv,
 	return awaitShutdown(ctx, errCh, logger, servers...)
 }
 
-// sharedRateLimits returns the Redis counter the sign-in rate limits share
-// across API replicas when Redis is the datastore, or nil (Lite, or no Redis),
-// which keeps every limiter in process (#2357).
 // aggregateStore picks the store the dashboard's aggregates are shared
-// through: Redis when the server has it, so every API replica shares one value
-// per key, else process memory (Lite, a single process).
-func aggregateStore(redisHealth api.HealthChecker) aggcache.Store {
-	if rd, ok := redisHealth.(*storage.Redis); ok && rd != nil {
-		return aggcache.NewRedisStore(rd.Client)
+// through: Redis when the server has it, through a client of its own that
+// fails fast, so every API replica shares one value per key; else process
+// memory (Lite, a single process). The returned func closes what it opened.
+func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcache.Store, closeStore func()) {
+	if !cfg.Redis.Configured() || cfg.UI.DashboardCacheTTL <= 0 {
+		return aggcache.NewMemoryStore(), func() {}
 	}
-	return aggcache.NewMemoryStore()
+	client, err := storage.NewCacheRedisClient(cfg.Redis)
+	if err != nil {
+		logger.Warn("dashboard cache: no Redis client; caching in process", "error", err)
+		return aggcache.NewMemoryStore(), func() {}
+	}
+	return aggcache.NewRedisStore(client), func() { _ = client.Close() } //nolint:errcheck // shutdown
 }
 
 // dashboardStats serves the home dashboard's aggregates through the cache
@@ -457,6 +460,9 @@ func dashboardStats(cfg *config.ServerConfig, repo *storage.Repository, store ag
 	return aggcache.NewDashboard(repo, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
 }
 
+// sharedRateLimits returns the Redis counter the sign-in rate limits share
+// across API replicas when Redis is the datastore, or nil (Lite, or no Redis),
+// which keeps every limiter in process (#2357).
 func sharedRateLimits(redisHealth api.HealthChecker) auth.SharedCounter {
 	rd, ok := redisHealth.(*storage.Redis)
 	if !ok || rd == nil {

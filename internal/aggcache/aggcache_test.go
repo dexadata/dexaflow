@@ -134,7 +134,7 @@ func TestDashboardFailsOpen(t *testing.T) {
 			t.Fatalf("DagStats = %+v, %v", s, err)
 		}
 	}
-	if inner.stats.Load() != 2 || rec.seen["dag_stats/error"] != 2 {
+	if inner.stats.Load() != 2 || rec.seen["dag_stats/error"] != 2 || len(rec.seen) != 1 {
 		t.Errorf("queries %d, recorded %v; want the database to answer each", inner.stats.Load(), rec.seen)
 	}
 }
@@ -177,6 +177,7 @@ func TestHistoricalWindowsShareAKeyWithinTheTTL(t *testing.T) {
 	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	for _, ms := range []int{0, 300, 900, 1999} {
 		now := base.Add(time.Duration(ms) * time.Millisecond)
+		d.now = func() time.Time { return now }
 		m, err := d.HistoricalMetrics(context.Background(), "default", now.Add(-24*time.Hour), now)
 		if err != nil || m.RunStates["success"] != 3 {
 			t.Fatalf("HistoricalMetrics = %+v, %v", m, err)
@@ -188,6 +189,7 @@ func TestHistoricalWindowsShareAKeyWithinTheTTL(t *testing.T) {
 	if want := base.Add(-24 * time.Hour); !inner.lastSince.Equal(want) {
 		t.Errorf("queried since %s, want it truncated to %s", inner.lastSince, want)
 	}
+	d.now = func() time.Time { return base.Add(2 * time.Second) }
 	if _, err := d.HistoricalMetrics(context.Background(), "default", base.Add(-22*time.Hour), base.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -221,5 +223,46 @@ func TestMemoryStoreStaysBounded(t *testing.T) {
 	}
 	if n := len(s.entries); n > memoryMaxEntries {
 		t.Errorf("%d entries, want at most %d", n, memoryMaxEntries)
+	}
+}
+
+// A window that ended in the past is read as asked, not truncated.
+func TestHistoricalPastWindowIsExact(t *testing.T) {
+	inner := &countingReader{}
+	d := NewDashboard(inner, New(NewMemoryStore(), 2*time.Second, nil, nil))
+	since := time.Date(2026, 11, 30, 0, 0, 1, 0, time.UTC)
+	if _, err := d.HistoricalMetrics(context.Background(), "default", since, since.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if !inner.lastSince.Equal(since) {
+		t.Errorf("queried since %s, want the exact %s", inner.lastSince, since)
+	}
+}
+
+// A request that goes away stops waiting for the shared read, which still
+// completes for the others.
+func TestWaiterReturnsOnItsOwnCancellation(t *testing.T) {
+	inner := &countingReader{block: make(chan struct{})}
+	d := NewDashboard(inner, New(NewMemoryStore(), time.Minute, nil, nil))
+	leader := make(chan error, 1)
+	go func() {
+		_, err := d.DagStats(context.Background(), "default")
+		leader <- err
+	}()
+	for inner.stats.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := d.DagStats(ctx, "default"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiter returned %v, want its deadline", err)
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Errorf("waiter blocked %s after its deadline", waited)
+	}
+	close(inner.block)
+	if err := <-leader; err != nil {
+		t.Fatal(err)
 	}
 }

@@ -2,7 +2,6 @@ package aggcache
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -20,12 +19,13 @@ type DashboardReader interface {
 type Dashboard struct {
 	inner DashboardReader
 	cache *Cache
+	now   func() time.Time
 }
 
 // NewDashboard wraps inner with cache. A nil cache, or a TTL of 0, reads
 // through.
 func NewDashboard(inner DashboardReader, cache *Cache) *Dashboard {
-	return &Dashboard{inner: inner, cache: cache}
+	return &Dashboard{inner: inner, cache: cache, now: time.Now}
 }
 
 // DagStats returns the dashboard's DAG counters, at most one TTL old.
@@ -36,15 +36,16 @@ func (d *Dashboard) DagStats(ctx context.Context, tenant string) (domain.DagStat
 }
 
 // HistoricalMetrics returns the run and task instance counts of the window.
-// The UI sends a window that ends now and starts a fixed span before, so its
-// bounds differ on every poll: they are truncated to the TTL, which lets the
-// polls of one TTL share a key, and moves each bound back by less than the
-// TTL, the staleness the cache allows anyway.
+// The UI asks for a window that ends now and starts a fixed span before, so
+// its bounds differ on every poll. Such a window, one that ends within a TTL
+// of now, has both bounds truncated to the TTL: the polls of one TTL share a
+// key, and each bound moves back by less than the TTL, the staleness the cache
+// allows anyway. A window that ends earlier is keyed and read as asked.
 func (d *Dashboard) HistoricalMetrics(ctx context.Context, tenant string, since, until time.Time) (domain.HistoricalMetrics, error) {
-	if ttl := d.cache.TTL(); ttl > 0 {
+	if ttl := d.cache.TTL(); ttl > 0 && until.After(d.now().Add(-ttl)) {
 		since, until = since.Truncate(ttl), until.Truncate(ttl)
 	}
-	key := "historical:" + strconv.FormatInt(since.UnixNano(), 10) + ":" + strconv.FormatInt(until.UnixNano(), 10) + ":" + tenant
+	key := "historical:" + since.UTC().Format(time.RFC3339Nano) + "|" + until.UTC().Format(time.RFC3339Nano) + ":" + tenant
 	return Load(ctx, d.cache, "historical_metrics", key, func(ctx context.Context) (domain.HistoricalMetrics, error) {
 		return d.inner.HistoricalMetrics(ctx, tenant, since, until)
 	})

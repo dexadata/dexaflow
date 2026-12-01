@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -31,7 +32,7 @@ type Store interface {
 type Recorder interface {
 	// RecordAggregateCache counts one lookup of kind; result is "hit" (from the
 	// store), "shared" (another request's query), "miss" (a query of its own)
-	// or "error" (the store failed and the database answered).
+	// or "error" (the store could not be read and the database answered).
 	RecordAggregateCache(kind, result string)
 }
 
@@ -46,8 +47,13 @@ type Cache struct {
 }
 
 // storeTimeout bounds one Store call, so a slow Redis costs a request at most
-// this before the database answers.
+// this before the database answers. It holds only with a client that honors
+// context deadlines (storage.NewCacheRedisClient).
 const storeTimeout = 250 * time.Millisecond
+
+// loadTimeout bounds the shared database read, which runs on a context of its
+// own: no request's cancellation stops it, so this is what does.
+const loadTimeout = 30 * time.Second
 
 // New builds a Cache over store with the given TTL. logger and rec may be nil.
 func New(store Store, ttl time.Duration, logger *slog.Logger, rec Recorder) *Cache {
@@ -75,61 +81,77 @@ func (c *Cache) record(kind, result string) {
 // it. kind names the aggregate for metrics and logs. The load runs once per
 // key per replica however many requests wait on it, on a context that is not
 // canceled when the request that started it goes away, since the others still
-// want its answer.
+// want its answer, and is bounded by loadTimeout. Each waiter still returns as
+// soon as its own context ends.
 func Load[T any](ctx context.Context, c *Cache, kind, key string, load func(context.Context) (T, error)) (T, error) {
+	var zero T
 	if c == nil || c.ttl <= 0 || c.store == nil {
 		return load(ctx)
 	}
-	if v, ok := c.get(ctx, kind, key); ok {
+	v, ok, gerr := c.get(ctx, kind, key)
+	if ok {
 		var out T
 		if err := json.Unmarshal(v, &out); err == nil {
 			c.record(kind, "hit")
 			return out, nil
 		}
+		c.logger.Debug("aggregate cache: a stored value does not decode; reading the database", "kind", kind)
 	}
-	ran := false // this request's own query, not another's it waited on
-	res, err, _ := c.group.Do(key, func() (any, error) {
-		ran = true
-		lctx := context.WithoutCancel(ctx)
-		val, lerr := load(lctx)
-		if lerr != nil {
-			return val, lerr
-		}
-		if enc, merr := json.Marshal(val); merr == nil {
-			sctx, cancel := context.WithTimeout(lctx, storeTimeout)
-			if serr := c.store.Set(sctx, key, enc, c.ttl); serr != nil {
-				c.logger.Warn("aggregate cache: storing a value failed", "kind", kind, "error", serr)
-			}
-			cancel()
-		}
-		return val, nil
+	var ran atomic.Bool // this request's own query, not another's it waited on
+	ch := c.group.DoChan(key, func() (any, error) {
+		ran.Store(true)
+		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
+		defer cancel()
+		return load(lctx)
 	})
-	if ran {
+	var res singleflight.Result
+	select {
+	case res = <-ch:
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	}
+	switch {
+	case gerr:
+		c.record(kind, "error")
+	case ran.Load():
 		c.record(kind, "miss")
-	} else {
+	default:
 		c.record(kind, "shared")
 	}
-	if err != nil {
-		var zero T
-		return zero, err
+	if res.Err != nil {
+		return zero, res.Err
 	}
-	out, ok := res.(T)
+	out, ok := res.Val.(T)
 	if !ok {
-		var zero T
-		return zero, fmt.Errorf("aggregate cache: %s loaded %T", kind, res)
+		return zero, fmt.Errorf("aggregate cache: %s loaded %T", kind, res.Val)
+	}
+	if ran.Load() {
+		// The request that ran the read stores it, after every waiter has its
+		// answer, so a slow store delays only this one request.
+		if enc, merr := json.Marshal(out); merr == nil {
+			c.set(context.WithoutCancel(ctx), kind, key, enc)
+		}
 	}
 	return out, nil
 }
 
-// get reads key from the store, failing open.
-func (c *Cache) get(ctx context.Context, kind, key string) ([]byte, bool) {
+// set stores an encoded value, failing open.
+func (c *Cache) set(ctx context.Context, kind, key string, enc []byte) {
+	sctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	if err := c.store.Set(sctx, key, enc, c.ttl); err != nil {
+		c.logger.Debug("aggregate cache: storing a value failed", "kind", kind, "error", err)
+	}
+}
+
+// get reads key from the store, failing open: failed reports a store error.
+func (c *Cache) get(ctx context.Context, kind, key string) (val []byte, ok, failed bool) {
 	gctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
 	v, ok, err := c.store.Get(gctx, key)
 	if err != nil {
-		c.record(kind, "error")
 		c.logger.Debug("aggregate cache: reading a value failed; reading the database", "kind", kind, "error", err)
-		return nil, false
+		return nil, false, true
 	}
-	return v, ok
+	return v, ok, false
 }
