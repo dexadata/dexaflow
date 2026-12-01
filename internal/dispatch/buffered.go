@@ -186,11 +186,7 @@ func NewBuffered(inner Inner, sink FailureSink, logger *slog.Logger, metrics Met
 // (review item S2: a full buffer is backpressure, not a dispatch failure).
 func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error) {
 	if b.queue == nil {
-		spanCtx, span := startDispatchSpan(ctx, runID, dagID, task.TaskID)
-		defer span.End()
-		disp, err := b.inner.Dispatch(spanCtx, runID, dagID, dagVersionID, task)
-		failDispatchSpan(span, disp, err)
-		return disp, err
+		return b.inner.Dispatch(ctx, runID, dagID, dagVersionID, task)
 	}
 	// RLock pairs with Close's Lock: while any Dispatch holds it, Close can't
 	// close the queue channel, so the non-blocking send below can never hit a
@@ -290,6 +286,7 @@ func (b *BufferedDispatcher) dispatchOne(req dispatchRequest) {
 	req.ctx = ctx
 	defer func() {
 		if rec := recover(); rec != nil {
+			span.SetStatus(codes.Error, "dispatch worker panic")
 			b.logger.Error("dispatch worker panic recovered",
 				"run", req.runID, "dag", req.dagID, "task", req.task.TaskID,
 				"panic", rec, "stack", string(debug.Stack()))
@@ -297,9 +294,11 @@ func (b *BufferedDispatcher) dispatchOne(req dispatchRequest) {
 		}
 	}()
 	if b.reofferExpired(req) {
+		span.AddEvent("re-offered: waited in the buffer past max_wait")
 		return
 	}
 	if b.termSuperseded(req) {
+		span.AddEvent("dropped: another replica holds a newer lease term")
 		return
 	}
 	// req.ctx carries no cancellation (see dispatchRequest): the tick that
@@ -388,8 +387,9 @@ func (b *BufferedDispatcher) reportFailure(req dispatchRequest, reason string) {
 const termCheckTimeout = 2 * time.Second
 
 // sinkTimeout bounds each failure report or re-offer a worker writes. One the
-// database does not answer in time leaves the task queued, and the stale
-// queued reaper places it again, which is better than a worker held for good.
+// database does not answer in time leaves the task queued with no pod: the
+// dispatch-lost reaper then handles it as a lost dispatch, as it would after a
+// crash, which is better than a worker held for good.
 const sinkTimeout = 10 * time.Second
 
 // startDispatchSpan opens the span of one task's dispatch on the global
@@ -404,15 +404,19 @@ func startDispatchSpan(ctx context.Context, runID, dagID, taskID string) (contex
 	))
 }
 
-// failDispatchSpan marks span failed with err and the disposition, if err is
-// set.
+// failDispatchSpan records err and the disposition on span, if err is set.
+// Backpressure and a deferral (the client rate limit under a wide fan-out) are
+// expected and charge no attempt, so only the other outcomes mark the span
+// failed.
 func failDispatchSpan(span trace.Span, disp executor.Disposition, err error) {
 	if err == nil {
 		return
 	}
 	span.RecordError(err)
-	span.SetStatus(codes.Error, "dispatch failed")
 	span.SetAttributes(attribute.String("dexaflow.disposition", disp.String()))
+	if disp != executor.Backpressure && disp != executor.Deferred {
+		span.SetStatus(codes.Error, "dispatch failed")
+	}
 }
 
 // SetTermCheck makes every worker ask check, right before the pod create,

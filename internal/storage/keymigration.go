@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -229,9 +230,13 @@ func MigrateSecretValues(ctx context.Context, db TxBeginner, enc secrets.Cipher,
 		return res, fmt.Errorf("beginning the key migration: %w", err)
 	}
 	// The rollback must run even when ctx was canceled mid-pass, so it keeps
-	// only ctx's values (#2517); it is a no-op after COMMIT, and a dead session
-	// rolls back by itself.
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() //nolint:errcheck // see above
+	// only ctx's values, under a bound of its own (#2517); it is a no-op after
+	// COMMIT, and a dead session rolls back by itself.
+	defer func() {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = tx.Rollback(rctx) //nolint:errcheck // see above
+	}()
 
 	if lerr := lockEncryptedTables(ctx, tx); lerr != nil {
 		return res, lerr

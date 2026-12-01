@@ -181,7 +181,7 @@ func NewBuffered(inner Inner, sink FailureSink, logger *slog.Logger, metrics Met
 NewBuffered constructs a BufferedDispatcher. BufferSize=0 returns a passthrough that is byte\-for\-byte equivalent to using the inner dispatcher directly \(Lite path\). BufferSize\>0 spawns the worker pool.
 
 <a name="BufferedDispatcher.Close"></a>
-### func \(\*BufferedDispatcher\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L240>)
+### func \(\*BufferedDispatcher\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L236>)
 
 ```go
 func (b *BufferedDispatcher) Close() error
@@ -201,7 +201,7 @@ func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVers
 Dispatch hands a task off to the inner dispatcher. In passthrough mode the inner call happens inline. In buffered mode the request is enqueued non\- blockingly: success returns \(Dispatched, nil\) immediately \(the scheduler then records the TI as \`queued\`\); a full or closed channel returns \(Deferred, ErrAtCapacity\). Deferred tells the scheduler nothing was attempted, so the TI stays scheduled for a later tick without touching its dispatch\-attempt budget \(review item S2: a full buffer is backpressure, not a dispatch failure\).
 
 <a name="BufferedDispatcher.SetTermCheck"></a>
-### func \(\*BufferedDispatcher\) [SetTermCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L424>)
+### func \(\*BufferedDispatcher\) [SetTermCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L428>)
 
 ```go
 func (b *BufferedDispatcher) SetTermCheck(check func(context.Context) bool)
