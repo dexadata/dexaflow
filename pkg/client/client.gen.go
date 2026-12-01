@@ -555,21 +555,6 @@ type DagVersionCollection struct {
 	TotalEntries *int          `json:"total_entries,omitempty"`
 }
 
-// DbtManifestInfo A dbt manifest stored with a DAG version (ADR 0112).
-type DbtManifestInfo struct {
-	// Group The dbt_group name
-	Group string `json:"group"`
-
-	// Sha256 The sha256 of the uncompressed manifest
-	Sha256 string `json:"sha256"`
-
-	// SizeBytes The size of the uncompressed manifest.
-	SizeBytes int64 `json:"size_bytes"`
-
-	// Version The DAG version the manifest belongs to.
-	Version string `json:"version"`
-}
-
 // Error defines model for Error.
 type Error struct {
 	Detail   *string `json:"detail,omitempty"`
@@ -898,21 +883,6 @@ type ClearDagRun200JSONResponseBody struct {
 	union json.RawMessage
 }
 
-// GetDagDbtManifestParams defines parameters for GetDagDbtManifest.
-type GetDagDbtManifestParams struct {
-	// Version The version label; the current version when left out.
-	Version *string `form:"version,omitempty" json:"version,omitempty"`
-
-	// Group The dbt_group whose manifest to return. May be left out when the version has one manifest, or for a dbt-only DAG's.
-	Group *string `form:"group,omitempty" json:"group,omitempty"`
-}
-
-// ListDagDbtManifestsParams defines parameters for ListDagDbtManifests.
-type ListDagDbtManifestsParams struct {
-	// Version The version label; the current version when left out.
-	Version *string `form:"version,omitempty" json:"version,omitempty"`
-}
-
 // RegisterDagVersionParams defines parameters for RegisterDagVersion.
 type RegisterDagVersionParams struct {
 	// IsPaused Sets the DAG's is_paused for this register (true or false). Any other value is refused with 400. Sending it needs write on dags, and a scoped token also needs the dexaflow:run scope (403 otherwise).
@@ -941,15 +911,6 @@ type RegisterDagVersionParams struct {
 
 	// BuildCliVersion The version of the CLI that built and registered the version, at most 128 bytes, with no space, control or format character.
 	BuildCliVersion *string `form:"build_cli_version,omitempty" json:"build_cli_version,omitempty"`
-}
-
-// PutDagDbtManifestJSONBody defines parameters for PutDagDbtManifest.
-type PutDagDbtManifestJSONBody map[string]interface{}
-
-// PutDagDbtManifestParams defines parameters for PutDagDbtManifest.
-type PutDagDbtManifestParams struct {
-	// Group The dbt_group the manifest belongs to; leave it out for a dbt-only DAG.
-	Group *string `form:"group,omitempty" json:"group,omitempty"`
 }
 
 // ListUsersParams defines parameters for ListUsers.
@@ -996,9 +957,6 @@ type PatchTaskInstanceDryRunJSONRequestBody = TaskInstanceStateUpdate
 
 // RegisterDagVersionJSONRequestBody defines body for RegisterDagVersion for application/json ContentType.
 type RegisterDagVersionJSONRequestBody = DagSpec
-
-// PutDagDbtManifestJSONRequestBody defines body for PutDagDbtManifest for application/json ContentType.
-type PutDagDbtManifestJSONRequestBody PutDagDbtManifestJSONBody
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUserRequest
@@ -1534,20 +1492,6 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v2/dags/{dag_id}/dagVersions/{version_number} (the `GetDagVersion` operationId).
 	GetDagVersion(ctx context.Context, dagId DagID, versionNumber int, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetDagDbtManifest Export the dbt manifest of a version (Dexaflow)
-	//
-	// The gzip-compressed manifest.json a dbt project of the version was compiled from, the deployed state dbt's Slim CI compares against (ADR 0112). The X-Dag-Version and X-Dbt-Manifest-Sha256 headers name the version and the sha256 of the uncompressed manifest. Needs read on dags (scope dexaflow:read or dexaflow:deploy).
-	//
-	// Corresponds with GET /api/v2/dags/{dag_id}/dbtManifest (the `GetDagDbtManifest` operationId).
-	GetDagDbtManifest(ctx context.Context, dagId DagID, params *GetDagDbtManifestParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListDagDbtManifests List the dbt manifests of a version (Dexaflow)
-	//
-	// The dbt manifests stored with a version of the DAG, the current one by default, without their content. Empty for a version pushed before 0.6.1 or without dbt. Needs read on dags (scope dexaflow:read or dexaflow:deploy).
-	//
-	// Corresponds with GET /api/v2/dags/{dag_id}/dbtManifests (the `ListDagDbtManifests` operationId).
-	ListDagDbtManifests(ctx context.Context, dagId DagID, params *ListDagDbtManifestsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// GetDagSpec Get a DAG's compiled spec (the dag.json artifact)
 	//
 	// Corresponds with GET /api/v2/dags/{dag_id}/spec (the `GetDagSpec` operationId).
@@ -1576,24 +1520,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v2/dags/{dag_id}/versions (the `RegisterDagVersion` operationId).
 	RegisterDagVersion(ctx context.Context, dagId DagID, params *RegisterDagVersionParams, body RegisterDagVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// PutDagDbtManifestWithBody Store the dbt manifest of a version (Dexaflow)
-	//
-	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest (the `PutDagDbtManifest` operationId).
-	PutDagDbtManifestWithBody(ctx context.Context, dagId DagID, version string, params *PutDagDbtManifestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// PutDagDbtManifest Store the dbt manifest of a version (Dexaflow)
-	//
-	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest (the `PutDagDbtManifest` operationId).
-	PutDagDbtManifest(ctx context.Context, dagId DagID, version string, params *PutDagDbtManifestParams, body PutDagDbtManifestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMonitorExecutor Executor capability and configuration
 	//
@@ -2367,40 +2293,6 @@ func (c *Client) GetDagVersion(ctx context.Context, dagId DagID, versionNumber i
 	return c.Client.Do(req)
 }
 
-// GetDagDbtManifest Export the dbt manifest of a version (Dexaflow)
-//
-// The gzip-compressed manifest.json a dbt project of the version was compiled from, the deployed state dbt's Slim CI compares against (ADR 0112). The X-Dag-Version and X-Dbt-Manifest-Sha256 headers name the version and the sha256 of the uncompressed manifest. Needs read on dags (scope dexaflow:read or dexaflow:deploy).
-//
-// Corresponds with GET /api/v2/dags/{dag_id}/dbtManifest (the `GetDagDbtManifest` operationId).
-func (c *Client) GetDagDbtManifest(ctx context.Context, dagId DagID, params *GetDagDbtManifestParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetDagDbtManifestRequest(c.Server, dagId, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ListDagDbtManifests List the dbt manifests of a version (Dexaflow)
-//
-// The dbt manifests stored with a version of the DAG, the current one by default, without their content. Empty for a version pushed before 0.6.1 or without dbt. Needs read on dags (scope dexaflow:read or dexaflow:deploy).
-//
-// Corresponds with GET /api/v2/dags/{dag_id}/dbtManifests (the `ListDagDbtManifests` operationId).
-func (c *Client) ListDagDbtManifests(ctx context.Context, dagId DagID, params *ListDagDbtManifestsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListDagDbtManifestsRequest(c.Server, dagId, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // GetDagSpec Get a DAG's compiled spec (the dag.json artifact)
 //
 // Corresponds with GET /api/v2/dags/{dag_id}/spec (the `GetDagSpec` operationId).
@@ -2450,44 +2342,6 @@ func (c *Client) RegisterDagVersionWithBody(ctx context.Context, dagId DagID, pa
 // Corresponds with POST /api/v2/dags/{dag_id}/versions (the `RegisterDagVersion` operationId).
 func (c *Client) RegisterDagVersion(ctx context.Context, dagId DagID, params *RegisterDagVersionParams, body RegisterDagVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRegisterDagVersionRequest(c.Server, dagId, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// PutDagDbtManifestWithBody Store the dbt manifest of a version (Dexaflow)
-//
-// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest (the `PutDagDbtManifest` operationId).
-func (c *Client) PutDagDbtManifestWithBody(ctx context.Context, dagId DagID, version string, params *PutDagDbtManifestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPutDagDbtManifestRequestWithBody(c.Server, dagId, version, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// PutDagDbtManifest Store the dbt manifest of a version (Dexaflow)
-//
-// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest (the `PutDagDbtManifest` operationId).
-func (c *Client) PutDagDbtManifest(ctx context.Context, dagId DagID, version string, params *PutDagDbtManifestParams, body PutDagDbtManifestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPutDagDbtManifestRequest(c.Server, dagId, version, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4102,140 +3956,6 @@ func NewGetDagVersionRequest(server string, dagId DagID, versionNumber int) (*ht
 	return req, nil
 }
 
-// NewGetDagDbtManifestRequest constructs an http.Request for the GetDagDbtManifest method
-func NewGetDagDbtManifestRequest(server string, dagId DagID, params *GetDagDbtManifestParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dag_id", dagId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/dags/%s/dbtManifest", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Version != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "version", *params.Version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Group != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group", *params.Group, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewListDagDbtManifestsRequest constructs an http.Request for the ListDagDbtManifests method
-func NewListDagDbtManifestsRequest(server string, dagId DagID, params *ListDagDbtManifestsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dag_id", dagId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/dags/%s/dbtManifests", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Version != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "version", *params.Version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewGetDagSpecRequest constructs an http.Request for the GetDagSpec method
 func NewGetDagSpecRequest(server string, dagId DagID) (*http.Request, error) {
 	var err error
@@ -4431,87 +4151,6 @@ func NewRegisterDagVersionRequestWithBody(server string, dagId DagID, params *Re
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewPutDagDbtManifestRequest calls the generic PutDagDbtManifest builder with application/json body
-func NewPutDagDbtManifestRequest(server string, dagId DagID, version string, params *PutDagDbtManifestParams, body PutDagDbtManifestJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewPutDagDbtManifestRequestWithBody(server, dagId, version, params, "application/json", bodyReader)
-}
-
-// NewPutDagDbtManifestRequestWithBody constructs an http.Request for the PutDagDbtManifest method, with any body, and a specified content type
-func NewPutDagDbtManifestRequestWithBody(server string, dagId DagID, version string, params *PutDagDbtManifestParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dag_id", dagId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "version", version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/dags/%s/versions/%s/dbtManifest", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Group != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group", *params.Group, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -5420,24 +5059,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v2/dags/{dag_id}/dagVersions/{version_number} (the `GetDagVersion` operationId).
 	GetDagVersionWithResponse(ctx context.Context, dagId DagID, versionNumber int, reqEditors ...RequestEditorFn) (*GetDagVersionResponse, error)
 
-	// GetDagDbtManifestWithResponse Export the dbt manifest of a version (Dexaflow)
-	//
-	// The gzip-compressed manifest.json a dbt project of the version was compiled from, the deployed state dbt's Slim CI compares against (ADR 0112). The X-Dag-Version and X-Dbt-Manifest-Sha256 headers name the version and the sha256 of the uncompressed manifest. Needs read on dags (scope dexaflow:read or dexaflow:deploy).
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v2/dags/{dag_id}/dbtManifest (the `GetDagDbtManifest` operationId).
-	GetDagDbtManifestWithResponse(ctx context.Context, dagId DagID, params *GetDagDbtManifestParams, reqEditors ...RequestEditorFn) (*GetDagDbtManifestResponse, error)
-
-	// ListDagDbtManifestsWithResponse List the dbt manifests of a version (Dexaflow)
-	//
-	// The dbt manifests stored with a version of the DAG, the current one by default, without their content. Empty for a version pushed before 0.6.1 or without dbt. Needs read on dags (scope dexaflow:read or dexaflow:deploy).
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v2/dags/{dag_id}/dbtManifests (the `ListDagDbtManifests` operationId).
-	ListDagDbtManifestsWithResponse(ctx context.Context, dagId DagID, params *ListDagDbtManifestsParams, reqEditors ...RequestEditorFn) (*ListDagDbtManifestsResponse, error)
-
 	// GetDagSpecWithResponse Get a DAG's compiled spec (the dag.json artifact)
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5468,24 +5089,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v2/dags/{dag_id}/versions (the `RegisterDagVersion` operationId).
 	RegisterDagVersionWithResponse(ctx context.Context, dagId DagID, params *RegisterDagVersionParams, body RegisterDagVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*RegisterDagVersionResponse, error)
-
-	// PutDagDbtManifestWithBodyWithResponse Store the dbt manifest of a version (Dexaflow)
-	//
-	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest (the `PutDagDbtManifest` operationId).
-	PutDagDbtManifestWithBodyWithResponse(ctx context.Context, dagId DagID, version string, params *PutDagDbtManifestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutDagDbtManifestResponse, error)
-
-	// PutDagDbtManifestWithResponse Store the dbt manifest of a version (Dexaflow)
-	//
-	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest (the `PutDagDbtManifest` operationId).
-	PutDagDbtManifestWithResponse(ctx context.Context, dagId DagID, version string, params *PutDagDbtManifestParams, body PutDagDbtManifestJSONRequestBody, reqEditors ...RequestEditorFn) (*PutDagDbtManifestResponse, error)
 
 	// GetMonitorExecutorWithResponse Executor capability and configuration
 	//
@@ -7328,123 +6931,6 @@ func (r GetDagVersionResponse) ContentType() string {
 	return ""
 }
 
-// GetDagDbtManifestResponse200Headers the declared response headers of an HTTP 200 response for GetDagDbtManifest
-type GetDagDbtManifestResponse200Headers struct {
-	XDagVersion        *string
-	XDbtManifestSha256 *string
-}
-
-type GetDagDbtManifestResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Unauthorized
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *Error
-	// Headers200 the parsed response headers for an HTTP 200 response
-	Headers200 *GetDagDbtManifestResponse200Headers
-}
-
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r GetDagDbtManifestResponse) GetJSON401() *Unauthorized {
-	return r.JSON401
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetDagDbtManifestResponse) GetJSON404() *Error {
-	return r.JSON404
-}
-
-// GetBody returns the raw response body bytes
-func (r GetDagDbtManifestResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetDagDbtManifestResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetDagDbtManifestResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetDagDbtManifestResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ListDagDbtManifestsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *struct {
-		DbtManifests []DbtManifestInfo `json:"dbt_manifests"`
-		TotalEntries int               `json:"total_entries"`
-	}
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Unauthorized
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListDagDbtManifestsResponse) GetJSON200() *struct {
-	DbtManifests []DbtManifestInfo `json:"dbt_manifests"`
-	TotalEntries int               `json:"total_entries"`
-} {
-	return r.JSON200
-}
-
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r ListDagDbtManifestsResponse) GetJSON401() *Unauthorized {
-	return r.JSON401
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r ListDagDbtManifestsResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetBody returns the raw response body bytes
-func (r ListDagDbtManifestsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ListDagDbtManifestsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListDagDbtManifestsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ListDagDbtManifestsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 // GetDagSpecResponse503Headers the declared response headers of an HTTP 503 response for GetDagSpec
 type GetDagSpecResponse503Headers struct {
 	RetryAfter *int
@@ -7598,89 +7084,6 @@ func (r RegisterDagVersionResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RegisterDagVersionResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type PutDagDbtManifestResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *DbtManifestInfo
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *Error
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Unauthorized
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Error
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Error
-	// JSON413 the response for an HTTP 413 `application/json` response
-	JSON413 *Error
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r PutDagDbtManifestResponse) GetJSON200() *DbtManifestInfo {
-	return r.JSON200
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r PutDagDbtManifestResponse) GetJSON400() *Error {
-	return r.JSON400
-}
-
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r PutDagDbtManifestResponse) GetJSON401() *Unauthorized {
-	return r.JSON401
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r PutDagDbtManifestResponse) GetJSON403() *Error {
-	return r.JSON403
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r PutDagDbtManifestResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r PutDagDbtManifestResponse) GetJSON409() *Error {
-	return r.JSON409
-}
-
-// GetJSON413 returns the response for an HTTP 413 `application/json` response
-func (r PutDagDbtManifestResponse) GetJSON413() *Error {
-	return r.JSON413
-}
-
-// GetBody returns the raw response body bytes
-func (r PutDagDbtManifestResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r PutDagDbtManifestResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r PutDagDbtManifestResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r PutDagDbtManifestResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -9048,36 +8451,6 @@ func (c *ClientWithResponses) GetDagVersionWithResponse(ctx context.Context, dag
 	return ParseGetDagVersionResponse(rsp)
 }
 
-// GetDagDbtManifestWithResponse Export the dbt manifest of a version (Dexaflow)
-//
-// The gzip-compressed manifest.json a dbt project of the version was compiled from, the deployed state dbt's Slim CI compares against (ADR 0112). The X-Dag-Version and X-Dbt-Manifest-Sha256 headers name the version and the sha256 of the uncompressed manifest. Needs read on dags (scope dexaflow:read or dexaflow:deploy).
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v2/dags/{dag_id}/dbtManifest (the `GetDagDbtManifest` operationId).
-func (c *ClientWithResponses) GetDagDbtManifestWithResponse(ctx context.Context, dagId DagID, params *GetDagDbtManifestParams, reqEditors ...RequestEditorFn) (*GetDagDbtManifestResponse, error) {
-	rsp, err := c.GetDagDbtManifest(ctx, dagId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetDagDbtManifestResponse(rsp)
-}
-
-// ListDagDbtManifestsWithResponse List the dbt manifests of a version (Dexaflow)
-//
-// The dbt manifests stored with a version of the DAG, the current one by default, without their content. Empty for a version pushed before 0.6.1 or without dbt. Needs read on dags (scope dexaflow:read or dexaflow:deploy).
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v2/dags/{dag_id}/dbtManifests (the `ListDagDbtManifests` operationId).
-func (c *ClientWithResponses) ListDagDbtManifestsWithResponse(ctx context.Context, dagId DagID, params *ListDagDbtManifestsParams, reqEditors ...RequestEditorFn) (*ListDagDbtManifestsResponse, error) {
-	rsp, err := c.ListDagDbtManifests(ctx, dagId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListDagDbtManifestsResponse(rsp)
-}
-
 // GetDagSpecWithResponse Get a DAG's compiled spec (the dag.json artifact)
 //
 // Returns a wrapper object for the known response body format(s).
@@ -9125,36 +8498,6 @@ func (c *ClientWithResponses) RegisterDagVersionWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseRegisterDagVersionResponse(rsp)
-}
-
-// PutDagDbtManifestWithBodyWithResponse Store the dbt manifest of a version (Dexaflow)
-//
-// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest (the `PutDagDbtManifest` operationId).
-func (c *ClientWithResponses) PutDagDbtManifestWithBodyWithResponse(ctx context.Context, dagId DagID, version string, params *PutDagDbtManifestParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutDagDbtManifestResponse, error) {
-	rsp, err := c.PutDagDbtManifestWithBody(ctx, dagId, version, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParsePutDagDbtManifestResponse(rsp)
-}
-
-// PutDagDbtManifestWithResponse Store the dbt manifest of a version (Dexaflow)
-//
-// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest (the `PutDagDbtManifest` operationId).
-func (c *ClientWithResponses) PutDagDbtManifestWithResponse(ctx context.Context, dagId DagID, version string, params *PutDagDbtManifestParams, body PutDagDbtManifestJSONRequestBody, reqEditors ...RequestEditorFn) (*PutDagDbtManifestResponse, error) {
-	rsp, err := c.PutDagDbtManifest(ctx, dagId, version, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParsePutDagDbtManifestResponse(rsp)
 }
 
 // GetMonitorExecutorWithResponse Executor capability and configuration
@@ -10868,102 +10211,6 @@ func ParseGetDagVersionResponse(rsp *http.Response) (*GetDagVersionResponse, err
 	return response, nil
 }
 
-// ParseGetDagDbtManifestResponse parses an HTTP response from a GetDagDbtManifestWithResponse call
-func ParseGetDagDbtManifestResponse(rsp *http.Response) (*GetDagDbtManifestResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetDagDbtManifestResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 200:
-		var headers GetDagDbtManifestResponse200Headers
-		if values := rsp.Header.Values("X-Dag-Version"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-Dag-Version", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.XDagVersion = &value
-		}
-		if values := rsp.Header.Values("X-Dbt-Manifest-Sha256"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-Dbt-Manifest-Sha256", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.XDbtManifestSha256 = &value
-		}
-		response.Headers200 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseListDagDbtManifestsResponse parses an HTTP response from a ListDagDbtManifestsWithResponse call
-func ParseListDagDbtManifestsResponse(rsp *http.Response) (*ListDagDbtManifestsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListDagDbtManifestsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest struct {
-			DbtManifests []DbtManifestInfo `json:"dbt_manifests"`
-			TotalEntries int               `json:"total_entries"`
-		}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseGetDagSpecResponse parses an HTTP response from a GetDagSpecWithResponse call
 func ParseGetDagSpecResponse(rsp *http.Response) (*GetDagSpecResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -11103,74 +10350,6 @@ func ParseRegisterDagVersionResponse(rsp *http.Response) (*RegisterDagVersionRes
 			headers.RetryAfter = &value
 		}
 		response.Headers503 = &headers
-	}
-
-	return response, nil
-}
-
-// ParsePutDagDbtManifestResponse parses an HTTP response from a PutDagDbtManifestWithResponse call
-func ParsePutDagDbtManifestResponse(rsp *http.Response) (*PutDagDbtManifestResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &PutDagDbtManifestResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest DbtManifestInfo
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
-		var dest Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON413 = &dest
-
 	}
 
 	return response, nil
