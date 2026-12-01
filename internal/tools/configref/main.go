@@ -16,6 +16,9 @@
 //     a leading "!" excludes. Every server setting must land in exactly one block.
 //   - env GROUP: the variables of that group in settings.yaml's environment list.
 //   - cli: the developer CLI's config keys (~/.dexaflow/config.yaml).
+//   - project: the top-level keys of dexaflow.yaml, from its JSON Schema
+//     (internal/domain/schemas), with notes from settings.yaml's project map.
+//     Every key must be on exactly one such table.
 //
 // Names, types and defaults come from the structs and default maps the loaders
 // use (config.ServerSettings, config.CLISettings). The purpose of a key comes
@@ -88,6 +91,7 @@ func run(root string, check bool) error {
 // registry is settings.yaml.
 type registry struct {
 	Settings    map[string]settingDoc `yaml:"settings"`
+	Project     map[string]projectDoc `yaml:"project"`
 	Environment []envDoc              `yaml:"environment"`
 	TestOnly    []testOnlyDoc         `yaml:"test_only"`
 }
@@ -188,6 +192,10 @@ type generator struct {
 	cli      []config.Setting
 	used     map[string]int
 	usedEnvs map[string]bool
+	// project and usedProject are the dexaflow.yaml keys of the schema and
+	// how many tables each landed on.
+	project     []projectKey
+	usedProject map[string]int
 }
 
 // generate returns page with every generated block re-rendered.
@@ -200,10 +208,15 @@ func generate(root string, page []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	project, err := loadProjectKeys(root)
+	if err != nil {
+		return nil, err
+	}
 	g := &generator{
 		reg: reg, docs: docs,
 		server: config.ServerSettings(), cli: config.CLISettings(),
 		used: map[string]int{}, usedEnvs: map[string]bool{},
+		project: project, usedProject: map[string]int{},
 	}
 	out, err := g.rewrite(string(page))
 	if err != nil {
@@ -249,6 +262,8 @@ func (g *generator) block(args []string) (string, error) {
 		return g.envTable(args[1])
 	case len(args) == 1 && args[0] == "cli":
 		return g.cliTable()
+	case len(args) == 1 && args[0] == "project":
+		return g.projectTable()
 	default:
 		return "", fmt.Errorf("unknown block %q", strings.Join(args, " "))
 	}
@@ -415,6 +430,7 @@ func (g *generator) checkCoverage() error {
 			problems = append(problems, fmt.Sprintf("environment variable %s has no description", e.Name))
 		}
 	}
+	problems = append(problems, g.projectCoverage()...)
 	if len(problems) > 0 {
 		return fmt.Errorf("%s", strings.Join(problems, "\n"))
 	}
