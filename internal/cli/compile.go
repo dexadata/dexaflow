@@ -416,6 +416,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 		Local:       local && !dbtProjectHasProfiles(filepath.Join(dir, cfg.Dbt.Project)),
 		Selected:    selected,
 		State:       cfg.Dbt.State,
+		Resume:      cfg.Dbt.ResumesRetries(),
 	})
 	if err != nil {
 		return fmt.Errorf("dbt compile: %w", err)
@@ -524,6 +525,7 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.L
 			Local:    local && !dbtProjectHasProfiles(filepath.Join(dir, gc.Project)),
 			Selected: selected,
 			State:    gc.State,
+			Resume:   gc.ResumesRetries(),
 		})
 	}
 	tasks, err := dbt.ExpandGroups(spec.Tasks, render)

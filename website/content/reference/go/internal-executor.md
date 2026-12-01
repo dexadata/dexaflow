@@ -2079,7 +2079,7 @@ type StaleQueuedCandidate struct {
 ```
 
 <a name="SubprocessExecutor"></a>
-## type [SubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L50-L67>)
+## type [SubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L52-L69>)
 
 SubprocessExecutor runs the agent as a host subprocess with no isolation. It is for dev mode only and logs a prominent warning on construction.
 
@@ -2090,7 +2090,7 @@ type SubprocessExecutor struct {
 ```
 
 <a name="NewSubprocessExecutor"></a>
-### func [NewSubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L73>)
+### func [NewSubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L75>)
 
 ```go
 func NewSubprocessExecutor(agentPath string, logger *slog.Logger) *SubprocessExecutor
@@ -2108,7 +2108,7 @@ func (e *SubprocessExecutor) AttemptProcessAlive(_ context.Context, runID, taskI
 AttemptProcessAlive reports whether the agent spawned for the \(run, task, try\) attempt is alive, by the PID this executor recorded when it spawned it, or, when that agent is gone, whether any process of the task group the agent recorded is still running \(an agent killed outright leaves its task behind, \#916\). No record of either means nothing is known for the attempt: \(false, nil\). A record that cannot be read, or a PID whose liveness cannot be probed, is an error so the caller defers, and so is a record directory another user could have tampered with \(see checkPIDDir\). A recorded PID that the OS reuses for an unrelated process reads alive; that only defers a reap, it never authorizes one.
 
 <a name="SubprocessExecutor.Execute"></a>
-### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L179>)
+### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L191>)
 
 ```go
 func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposition, error)
@@ -2128,7 +2128,7 @@ func (e *SubprocessExecutor) SetPIDDir(dir string)
 SetPIDDir sets the directory the executor records each spawned agent's PID in, one file per \(run, task, try\) attempt. The record lives on disk, not in memory, because the agent is detached and outlives a control\-plane restart: the restarted server must still be able to tell that an attempt's agent is alive. Empty restores the default under the system temp directory.
 
 <a name="SubprocessExecutor.SetWorkDir"></a>
-### func \(\*SubprocessExecutor\) [SetWorkDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L106>)
+### func \(\*SubprocessExecutor\) [SetWorkDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L108>)
 
 ```go
 func (e *SubprocessExecutor) SetWorkDir(dir string)
