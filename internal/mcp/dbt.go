@@ -187,15 +187,12 @@ func newDbtManifests(api *apiclient.ClientWithResponses, dagID, version string) 
 func (d *dbtManifests) groupOf(ctx context.Context, taskID string) (string, bool) {
 	if !d.listed {
 		d.listed = true
-		params := &apiclient.ListDagDbtManifestsParams{}
-		if d.version != "" {
-			params.Version = &d.version
-		}
-		resp, err := d.api.ListDagDbtManifestsWithResponse(ctx, d.dagID, params)
-		if err == nil && resp.StatusCode() == http.StatusOK && resp.JSON200 != nil {
-			d.groups = map[string]bool{}
-			for _, m := range resp.JSON200.DbtManifests {
-				d.groups[m.Group] = true
+		if c, ok := d.api.ClientInterface.(*apiclient.Client); ok {
+			if list, err := c.ListDbtManifests(ctx, d.dagID, d.version); err == nil {
+				d.groups = map[string]bool{}
+				for _, m := range list {
+					d.groups[m.Group] = true
+				}
 			}
 		}
 	}
@@ -219,22 +216,16 @@ func (d *dbtManifests) get(ctx context.Context, group string) (*dbtManifestView,
 		}
 		return m, nil
 	}
-	params := &apiclient.GetDagDbtManifestParams{}
-	if d.version != "" {
-		params.Version = &d.version
-	}
-	if group != "" {
-		params.Group = &group
-	}
 	d.cache[group] = nil
-	resp, err := d.api.GetDagDbtManifestWithResponse(ctx, d.dagID, params)
+	c, ok := d.api.ClientInterface.(*apiclient.Client)
+	if !ok {
+		return nil, errors.New("this client cannot read dbt manifests")
+	}
+	body, err := c.GetDbtManifest(ctx, d.dagID, d.version, group)
 	if err != nil {
 		return nil, fmt.Errorf("fetching the dbt manifest: %w", err)
 	}
-	if resp.StatusCode() != http.StatusOK {
-		return nil, fmt.Errorf("the control plane returned %d for the dbt manifest", resp.StatusCode())
-	}
-	m, err := decodeDbtManifest(resp.Body)
+	m, err := decodeDbtManifest(body)
 	if err != nil {
 		return nil, err
 	}

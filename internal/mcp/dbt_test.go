@@ -105,7 +105,7 @@ func TestDiagnoseRunResolvesDbtFailures(t *testing.T) {
 			_, _ = io.WriteString(w, `{"dag_version":"v3","tasks":[{"task_id":"transform__level_1","entrypoint":"dbt build --select mart mart_b"}]}`)
 		case "/api/v2/dags/shop/dbtManifests?version=v3":
 			_, _ = io.WriteString(w, `{"dbt_manifests":[{"version":"v3","group":"transform","sha256":"x","size_bytes":1}],"total_entries":1}`)
-		case "/api/v2/dags/shop/dbtManifest?version=v3&group=transform":
+		case "/api/v2/dags/shop/dbtManifest?group=transform&version=v3":
 			w.Header().Set("Content-Type", "application/gzip")
 			_, _ = w.Write(manifest)
 		default:
