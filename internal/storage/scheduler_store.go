@@ -1227,7 +1227,7 @@ func (s *SchedulerStore) ListWarmBoundRunningTIs(ctx context.Context) ([]executi
 // each live warm pod as busy or idle, so scale-down/drain deletes only IDLE
 // workers and never kills an in-flight attempt (review findings M1/M2). With warm
 // pools off no TI is ever bound, so the set is always empty and every worker
-// classifies as idle — byte-for-byte today. Implements
+// classifies as idle, byte-for-byte today. Implements
 // execution.BusyWarmWorkerSource without the executor importing storage.
 func (s *SchedulerStore) ListBusyWarmWorkerPods(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.q.ListBusyWarmWorkerPods(ctx)

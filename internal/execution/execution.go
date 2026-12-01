@@ -21,7 +21,7 @@ type PodSecurity struct {
 	// RunAsNonRoot refuses to start a task container whose image resolves to
 	// UID 0. It completes the `restricted` set and is on by default: the images
 	// Dexaflow ships now satisfy it. runtime/Dockerfile runs as the numeric
-	// non-root UID 65532 (`USER 65532:65532` — a name the kubelet cannot resolve
+	// non-root UID 65532 (`USER 65532:65532`, a name the kubelet cannot resolve
 	// is what previously blocked this), and every examples/*/image inherits it.
 	// When set, BuildPod also stamps a pod-level fsGroup (nonRootFSGroup) so the
 	// per-run staging PVC (ADR 0022) stays writable by that non-root user.
@@ -79,7 +79,7 @@ type Request struct {
 	// retry for as long as the control plane is unreachable, and without a floor
 	// a total control-plane outage would leave every such pod Running forever,
 	// holding its requests and blocking node scale-down. Past the ceiling the pod
-	// can do nothing useful — heartbeat renewal stops and its bearer lapses. A
+	// can do nothing useful: heartbeat renewal stops and its bearer lapses. A
 	// user-declared TimeoutSeconds always wins, even when longer. Non-positive
 	// means "no ceiling" (the same convention as the warm worker's attempt
 	// watchdog for the same knob) and applies no floor. Ignored by the subprocess
@@ -107,7 +107,7 @@ type Request struct {
 
 	// Source is the dag.py text captured at compile time. The SubprocessExecutor
 	// materializes it to a per-TI temp dir so `python -m leoflow_runtime
-	// dag:<task>` can importlib it from there — this is how multi-DAG Lite setups
+	// dag:<task>` can importlib it from there; this is how multi-DAG Lite setups
 	// avoid the ModuleNotFoundError that hit Lima 2026-06-01 when the agent's
 	// global workdir didn't carry the user's dag.py. The K8s executor ignores it
 	// unless SourceMode is set (the container image carries the source).
@@ -124,7 +124,7 @@ type Request struct {
 
 	// AgentTokenTransport selects how the agent's bearer credential reaches the
 	// pod (ADR 0055 Fix #3): "" / "envvar" (the default) sets AgentToken as a
-	// plaintext LEOFLOW_AGENT_TOKEN env var — today's behavior, byte-identical;
+	// plaintext LEOFLOW_AGENT_TOKEN env var, today's behavior, byte-identical;
 	// "exchange" keeps the plaintext token OFF the pod object and instead projects
 	// a ServiceAccount token the agent exchanges for a task-scoped JWT. Ignored by
 	// the subprocess executor (Lite has no pod/SA).
@@ -140,7 +140,7 @@ type Request struct {
 	// AgentTokenSecretName / AgentTokenSecretKey select the SecretKeyRef fallback
 	// for the exchange transport (a cluster that cannot project an SA token): when
 	// AgentTokenSecretName is set, LEOFLOW_AGENT_TOKEN is sourced from that Secret
-	// via SecretKeyRef rather than projected — still off the plaintext pod spec.
+	// via SecretKeyRef rather than projected, still off the plaintext pod spec.
 	AgentTokenSecretName string
 	AgentTokenSecretKey  string
 
@@ -175,7 +175,7 @@ type Request struct {
 	// SecretsBackend / SecretsBackendKwargs, when set, are the operator's external
 	// secrets backend (ADR 0060): the provider class the in-pod resolver drives and
 	// its raw kwargs JSON. Injected as LEOFLOW_SECRETS_BACKEND[_KWARGS] pod env, in
-	// the leoflow-owned group (operator-sourced — an author's task env cannot set
+	// the leoflow-owned group (operator-sourced: an author's task env cannot set
 	// LEOFLOW_ keys, #828). Empty = no external backend (chain stays vault-only).
 	SecretsBackend       string
 	SecretsBackendKwargs string

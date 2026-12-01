@@ -322,7 +322,7 @@ func (d *Dispatcher) SetAgentTokenTransport(transport, audience string, expirati
 // executor classifies its own dispatch outcome and returns it as an
 // execution.Disposition (ADR 0051 Phase 4). A dispatcher-INTERNAL failure that
 // happens BEFORE Execute (task resolve, token mint) is permanent and so returns
-// execution.Rejected — those bare errors classified as permanent before this
+// execution.Rejected: those bare errors classified as permanent before this
 // change, so Rejected preserves the behavior exactly.
 func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error) {
 	r, err := d.resolver.ResolveTask(ctx, runID, task.TaskID)

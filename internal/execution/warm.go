@@ -25,7 +25,7 @@ type WarmBoundTI struct {
 // ready for (model A2, ADR 0058 N1d-b). Image is the DAG's image the warm worker
 // runs the agent from.
 //
-// EffectiveMinIdle is the number of IDLE workers to keep ready for this version —
+// EffectiveMinIdle is the number of IDLE workers to keep ready for this version:
 // the warm buffer, already resolved through the clamp/fallback/flag gate (see
 // config.ExecutionSection.EffectiveMinIdle). It is NOT a total pool size: busy
 // workers do not count against it, so under load the pool grows past min_idle to
@@ -85,13 +85,13 @@ type WarmTargetSource interface {
 
 // BusyWarmWorkerSource yields the set of warm-worker pod names currently serving a
 // `running` attempt (ADR 0058 N1d-b): a warm worker is BUSY iff some `running`
-// task_instance is durably bound to it (warm_worker_id = the pod's own name — the
+// task_instance is durably bound to it (warm_worker_id = the pod's own name; the
 // binding landed in N1d-a1/a2). Returned as a set keyed by pod name so the
 // reconciler classifies each live pod in O(1).
 //
 // Implemented on the storage side and defined HERE so the reconciler depends on a
 // narrow capability rather than importing storage. With warm pools off no TI is
-// ever bound, so the set is always empty and every worker classifies as idle —
+// ever bound, so the set is always empty and every worker classifies as idle:
 // byte-for-byte today's dedicated pod-per-task behavior.
 type BusyWarmWorkerSource interface {
 	ListBusyWarmWorkerPods(ctx context.Context) (map[string]bool, error)

@@ -83,7 +83,7 @@ func (c AgentLostCandidate) Attempt() Attempt {
 }
 
 // PodLostCandidate is one task instance in `running` whose backing pod may have
-// vanished — deleted, evicted, OOM-killed, or lost with its node — before any
+// vanished (deleted, evicted, OOM-killed, or lost with its node) before any
 // other reaper could catch it. RunningSince is when the TI entered `running`;
 // the reaper only checks pod liveness once the TI has been running past a grace
 // period, so a just-dispatched TI whose pod is still materializing is never
@@ -119,7 +119,7 @@ func (c PodLostCandidate) Attempt() Attempt {
 }
 
 // StaleQueuedCandidate is one task instance in `queued` whose dispatch may
-// have been lost — typically because the scheduler crashed mid-tick between
+// have been lost, typically because the scheduler crashed mid-tick between
 // committing the scheduled→queued transition and actually dispatching the TI
 // to an executor. The reaper compares the gap from QueuedAt to "now" against
 // a dispatch-lost threshold; a non-zero gap larger than the threshold means
@@ -148,7 +148,7 @@ type StaleQueuedCandidate struct {
 	// DEFERS: the warm worker holds this attempt and is merely slow to transition
 	// queued->running, so failing it would double-run the task (review finding
 	// H3). A warm attempt has no task pod, so the existing pod-presence gate
-	// cannot protect it — this warm check is what does.
+	// cannot protect it; this warm check is what does.
 	WarmWorkerID string
 }
 

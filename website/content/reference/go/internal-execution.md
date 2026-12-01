@@ -166,9 +166,9 @@ type BranchOutcomeReporter interface {
 <a name="BusyWarmWorkerSource"></a>
 ## type [BusyWarmWorkerSource](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/warm.go#L96-L98>)
 
-BusyWarmWorkerSource yields the set of warm\-worker pod names currently serving a \`running\` attempt \(ADR 0058 N1d\-b\): a warm worker is BUSY iff some \`running\` task\_instance is durably bound to it \(warm\_worker\_id = the pod's own name — the binding landed in N1d\-a1/a2\). Returned as a set keyed by pod name so the reconciler classifies each live pod in O\(1\).
+BusyWarmWorkerSource yields the set of warm\-worker pod names currently serving a \`running\` attempt \(ADR 0058 N1d\-b\): a warm worker is BUSY iff some \`running\` task\_instance is durably bound to it \(warm\_worker\_id = the pod's own name; the binding landed in N1d\-a1/a2\). Returned as a set keyed by pod name so the reconciler classifies each live pod in O\(1\).
 
-Implemented on the storage side and defined HERE so the reconciler depends on a narrow capability rather than importing storage. With warm pools off no TI is ever bound, so the set is always empty and every worker classifies as idle — byte\-for\-byte today's dedicated pod\-per\-task behavior.
+Implemented on the storage side and defined HERE so the reconciler depends on a narrow capability rather than importing storage. With warm pools off no TI is ever bound, so the set is always empty and every worker classifies as idle: byte\-for\-byte today's dedicated pod\-per\-task behavior.
 
 ```go
 type BusyWarmWorkerSource interface {
@@ -179,7 +179,7 @@ type BusyWarmWorkerSource interface {
 <a name="Disposition"></a>
 ## type [Disposition](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/disposition.go#L8>)
 
-Disposition is the typed outcome of a dispatch attempt, returned by Executor.Execute so the scheduler can act on WHY a dispatch failed without reaching into Kubernetes error types itself. Classification lives on the execution layer — the only layer that knows how a given runtime signals backpressure — and travels up the seam as this enum \(ADR 0051 Phase 4\).
+Disposition is the typed outcome of a dispatch attempt, returned by Executor.Execute so the scheduler can act on WHY a dispatch failed without reaching into Kubernetes error types itself. Classification lives on the execution layer \(the only layer that knows how a given runtime signals backpressure\) and travels up the seam as this enum \(ADR 0051 Phase 4\).
 
 ```go
 type Disposition int
@@ -195,7 +195,7 @@ const (
     // never touches classification reads as a clean hand-off.
     Dispatched Disposition = iota
     // Backpressure is transient cluster backpressure from the Kubernetes apiserver
-    // — a ResourceQuota 403 or an API Priority & Fairness 429 — that clears once
+    // (a ResourceQuota 403 or an API Priority & Fairness 429) that clears once
     // the cluster has headroom again. The scheduler backs the task off and
     // re-offers it indefinitely, never counting it against the dispatch-attempt
     // budget and never driving the task to dispatch_failed: the cluster asking
@@ -367,7 +367,7 @@ const (
 <a name="PodLostCandidate"></a>
 ## type [PodLostCandidate](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/reap.go#L91-L113>)
 
-PodLostCandidate is one task instance in \`running\` whose backing pod may have vanished — deleted, evicted, OOM\-killed, or lost with its node — before any other reaper could catch it. RunningSince is when the TI entered \`running\`; the reaper only checks pod liveness once the TI has been running past a grace period, so a just\-dispatched TI whose pod is still materializing is never reaped on a transient "no pod yet".
+PodLostCandidate is one task instance in \`running\` whose backing pod may have vanished \(deleted, evicted, OOM\-killed, or lost with its node\) before any other reaper could catch it. RunningSince is when the TI entered \`running\`; the reaper only checks pod liveness once the TI has been running past a grace period, so a just\-dispatched TI whose pod is still materializing is never reaped on a transient "no pod yet".
 
 ```go
 type PodLostCandidate struct {
@@ -423,7 +423,7 @@ type PodSecurity struct {
     // RunAsNonRoot refuses to start a task container whose image resolves to
     // UID 0. It completes the `restricted` set and is on by default: the images
     // Dexaflow ships now satisfy it. runtime/Dockerfile runs as the numeric
-    // non-root UID 65532 (`USER 65532:65532` — a name the kubelet cannot resolve
+    // non-root UID 65532 (`USER 65532:65532`, a name the kubelet cannot resolve
     // is what previously blocked this), and every examples/*/image inherits it.
     // When set, BuildPod also stamps a pod-level fsGroup (nonRootFSGroup) so the
     // per-run staging PVC (ADR 0022) stays writable by that non-root user.
@@ -556,7 +556,7 @@ type Request struct {
     // retry for as long as the control plane is unreachable, and without a floor
     // a total control-plane outage would leave every such pod Running forever,
     // holding its requests and blocking node scale-down. Past the ceiling the pod
-    // can do nothing useful — heartbeat renewal stops and its bearer lapses. A
+    // can do nothing useful: heartbeat renewal stops and its bearer lapses. A
     // user-declared TimeoutSeconds always wins, even when longer. Non-positive
     // means "no ceiling" (the same convention as the warm worker's attempt
     // watchdog for the same knob) and applies no floor. Ignored by the subprocess
@@ -584,7 +584,7 @@ type Request struct {
 
     // Source is the dag.py text captured at compile time. The SubprocessExecutor
     // materializes it to a per-TI temp dir so `python -m leoflow_runtime
-    // dag:<task>` can importlib it from there — this is how multi-DAG Lite setups
+    // dag:<task>` can importlib it from there; this is how multi-DAG Lite setups
     // avoid the ModuleNotFoundError that hit Lima 2026-06-01 when the agent's
     // global workdir didn't carry the user's dag.py. The K8s executor ignores it
     // unless SourceMode is set (the container image carries the source).
@@ -601,7 +601,7 @@ type Request struct {
 
     // AgentTokenTransport selects how the agent's bearer credential reaches the
     // pod (ADR 0055 Fix #3): "" / "envvar" (the default) sets AgentToken as a
-    // plaintext LEOFLOW_AGENT_TOKEN env var — today's behavior, byte-identical;
+    // plaintext LEOFLOW_AGENT_TOKEN env var, today's behavior, byte-identical;
     // "exchange" keeps the plaintext token OFF the pod object and instead projects
     // a ServiceAccount token the agent exchanges for a task-scoped JWT. Ignored by
     // the subprocess executor (Lite has no pod/SA).
@@ -617,7 +617,7 @@ type Request struct {
     // AgentTokenSecretName / AgentTokenSecretKey select the SecretKeyRef fallback
     // for the exchange transport (a cluster that cannot project an SA token): when
     // AgentTokenSecretName is set, LEOFLOW_AGENT_TOKEN is sourced from that Secret
-    // via SecretKeyRef rather than projected — still off the plaintext pod spec.
+    // via SecretKeyRef rather than projected, still off the plaintext pod spec.
     AgentTokenSecretName string
     AgentTokenSecretKey  string
 
@@ -652,7 +652,7 @@ type Request struct {
     // SecretsBackend / SecretsBackendKwargs, when set, are the operator's external
     // secrets backend (ADR 0060): the provider class the in-pod resolver drives and
     // its raw kwargs JSON. Injected as LEOFLOW_SECRETS_BACKEND[_KWARGS] pod env, in
-    // the leoflow-owned group (operator-sourced — an author's task env cannot set
+    // the leoflow-owned group (operator-sourced: an author's task env cannot set
     // LEOFLOW_ keys, #828). Empty = no external backend (chain stays vault-only).
     SecretsBackend       string
     SecretsBackendKwargs string
@@ -674,7 +674,7 @@ type RunRef struct {
 <a name="StaleQueuedCandidate"></a>
 ## type [StaleQueuedCandidate](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/reap.go#L129-L153>)
 
-StaleQueuedCandidate is one task instance in \`queued\` whose dispatch may have been lost — typically because the scheduler crashed mid\-tick between committing the scheduled→queued transition and actually dispatching the TI to an executor. The reaper compares the gap from QueuedAt to "now" against a dispatch\-lost threshold; a non\-zero gap larger than the threshold means the dispatch is presumed gone and the TI is failed with reason \`dispatch\_lost\`. This unblocks the orphan\-run reaper, which keeps stuck runs out of its candidate set as long as any TI looks active \(\#202\).
+StaleQueuedCandidate is one task instance in \`queued\` whose dispatch may have been lost, typically because the scheduler crashed mid\-tick between committing the scheduled→queued transition and actually dispatching the TI to an executor. The reaper compares the gap from QueuedAt to "now" against a dispatch\-lost threshold; a non\-zero gap larger than the threshold means the dispatch is presumed gone and the TI is failed with reason \`dispatch\_lost\`. This unblocks the orphan\-run reaper, which keeps stuck runs out of its candidate set as long as any TI looks active \(\#202\).
 
 ```go
 type StaleQueuedCandidate struct {
@@ -699,7 +699,7 @@ type StaleQueuedCandidate struct {
     // DEFERS: the warm worker holds this attempt and is merely slow to transition
     // queued->running, so failing it would double-run the task (review finding
     // H3). A warm attempt has no task pod, so the existing pod-presence gate
-    // cannot protect it — this warm check is what does.
+    // cannot protect it; this warm check is what does.
     WarmWorkerID string
 }
 ```
@@ -749,7 +749,7 @@ type WarmBoundTI struct {
 
 WarmTarget is one active dag\_version the warm\-pool reconciler keeps warm workers ready for \(model A2, ADR 0058 N1d\-b\). Image is the DAG's image the warm worker runs the agent from.
 
-EffectiveMinIdle is the number of IDLE workers to keep ready for this version — the warm buffer, already resolved through the clamp/fallback/flag gate \(see config.ExecutionSection.EffectiveMinIdle\). It is NOT a total pool size: busy workers do not count against it, so under load the pool grows past min\_idle to keep the idle buffer available.
+EffectiveMinIdle is the number of IDLE workers to keep ready for this version: the warm buffer, already resolved through the clamp/fallback/flag gate \(see config.ExecutionSection.EffectiveMinIdle\). It is NOT a total pool size: busy workers do not count against it, so under load the pool grows past min\_idle to keep the idle buffer available.
 
 MaxPoolSize is the TOTAL ceiling of live workers \(idle \+ busy\) the version may hold at once \(config.ExecutionSection.MaxPoolSize\). The reconciler never creates past it, so the pool breathes between EffectiveMinIdle\-idle \+ busy and this cap. The N1a boot validation guarantees max\_pool\_size \>= 1 when warm pools are on and EffectiveMinIdle is clamped to it upstream, so MaxPoolSize \>= EffectiveMinIdle in practice; the reconciler still handles MaxPoolSize \< EffectiveMinIdle defensively by taking the effective ceiling as max\(EffectiveMinIdle, MaxPoolSize\): the idle buffer must always be creatable. TenantID is the tenant that owns this dag\_version, threaded through so the per\-tenant aggregate warm\-pod cap \(M4\) can sum a tenant's promised idle floors and ration its shared budget across versions. It comes from the active run's tenant\_id \(or the DAG's, for a prewarm target\); the reconciler groups targets and live pods by it.
 

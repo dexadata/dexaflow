@@ -236,7 +236,7 @@ NewDispatcher builds a Dispatcher that launches tasks via exec, resolves their c
 func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 ```
 
-Dispatch resolves the task, mints its agent token, and executes it. The executor classifies its own dispatch outcome and returns it as an execution.Disposition \(ADR 0051 Phase 4\). A dispatcher\-INTERNAL failure that happens BEFORE Execute \(task resolve, token mint\) is permanent and so returns execution.Rejected — those bare errors classified as permanent before this change, so Rejected preserves the behavior exactly.
+Dispatch resolves the task, mints its agent token, and executes it. The executor classifies its own dispatch outcome and returns it as an execution.Disposition \(ADR 0051 Phase 4\). A dispatcher\-INTERNAL failure that happens BEFORE Execute \(task resolve, token mint\) is permanent and so returns execution.Rejected: those bare errors classified as permanent before this change, so Rejected preserves the behavior exactly.
 
 <a name="Dispatcher.SetAdmission"></a>
 ### func \(\*Dispatcher\) [SetAdmission](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/admission.go#L94>)

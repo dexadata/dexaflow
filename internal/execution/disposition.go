@@ -3,8 +3,8 @@ package execution
 // Disposition is the typed outcome of a dispatch attempt, returned by
 // Executor.Execute so the scheduler can act on WHY a dispatch failed without
 // reaching into Kubernetes error types itself. Classification lives on the
-// execution layer — the only layer that knows how a given runtime signals
-// backpressure — and travels up the seam as this enum (ADR 0051 Phase 4).
+// execution layer (the only layer that knows how a given runtime signals
+// backpressure) and travels up the seam as this enum (ADR 0051 Phase 4).
 type Disposition int
 
 const (
@@ -14,7 +14,7 @@ const (
 	// never touches classification reads as a clean hand-off.
 	Dispatched Disposition = iota
 	// Backpressure is transient cluster backpressure from the Kubernetes apiserver
-	// — a ResourceQuota 403 or an API Priority & Fairness 429 — that clears once
+	// (a ResourceQuota 403 or an API Priority & Fairness 429) that clears once
 	// the cluster has headroom again. The scheduler backs the task off and
 	// re-offers it indefinitely, never counting it against the dispatch-attempt
 	// budget and never driving the task to dispatch_failed: the cluster asking
