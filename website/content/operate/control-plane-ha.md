@@ -515,6 +515,34 @@ connection. The chart takes one `database.url` for every role, so it cannot
 send the api Deployment through PgBouncer and the scheduler around it; until
 it can, size the pools as above.
 
+### A read replica for the list pages
+
+The list pages and the dashboard are what every open UI tab polls, and on a
+large install their counts are the heaviest reads the API makes, on the same
+primary the scheduler writes to. `database.read_url` (Helm `database.readUrl`,
+or the `databaseReadUrl` key of `database.existingSecret`) points them at a
+streaming replica of the primary
+([#2331](https://github.com/dexadata/dexaflow/issues/2331)):
+
+- **Read from the replica:** the DAG list and its latest runs, the run and
+  task instance lists, the grid, the audit log, and the dashboard counts.
+- **Kept on the primary:** every write, every read of one DAG, run or task
+  instance a user acts on, the scheduler, the agents and sign-in.
+- **Lag:** a change shows on those pages once the replica has replayed it,
+  usually well under a second. A run just triggered or a DAG just registered
+  can be missing from the next poll, and appears on a later one. Alert on the
+  replica's lag (`pg_last_xact_replay_timestamp()` on the replica, or your
+  provider's replica lag metric) if pages must not trail by more than a few
+  seconds.
+- **Outage:** when the replica cannot be reached, those reads go to the
+  primary, so the pages keep working at the primary's cost.
+- **Connections:** each pod opens a pool of up to `maxOpenConns` on the
+  replica, plus 2 for its health checks. Count them in the replica's
+  `max_connections`, not the primary's.
+
+The dashboard counts are also cached for `ui.dashboard_cache_ttl`, which cuts
+their cost with or without a replica.
+
 ## The PodDisruptionBudget — and the single-replica trap
 
 A PodDisruptionBudget tells the eviction API how many pods must stay up during a

@@ -171,6 +171,18 @@ settings:
       Postgres DSN. On Lite, `dexaflow lite` sets it for the server to Lite's
       own database and ignores one exported in the shell: Lite does not run on
       another database, and `dexaflow db reset` refuses while it names one.
+  database.read_url:
+    edition: Cluster
+    description: >-
+      DSN of a read replica of `database.url` (#2331). The API serves its list
+      pages and the dashboard from it: the DAG list and its latest runs, the run
+      and task instance lists, the grid, the audit log and the dashboard counts.
+      Every write and every read of one resource stays on the primary. A
+      replica lags, so those pages can show a change a little later. When the
+      replica cannot be reached, the reads go to the primary. The replica gets
+      a pool of its own of `database.max_open_conns` connections. Empty (the
+      default) reads everything from the primary. Helm: `database.readUrl`, or
+      the `databaseReadUrl` key of `database.existingSecret`.
   database.max_open_conns:
     edition: both
     description: >-

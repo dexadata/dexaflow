@@ -82,6 +82,25 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(p \*Postgres\) SetOnReplaced\(f func\(\)\)](<#Postgres.SetOnReplaced>)
   - [func \(p \*Postgres\) SetRecoveryHint\(hint func\(class string\) string\)](<#Postgres.SetRecoveryHint>)
   - [func \(p \*Postgres\) SetSchemaObserver\(observe func\(class string\)\)](<#Postgres.SetSchemaObserver>)
+- [type ReadRouted](<#ReadRouted>)
+  - [func NewReadRouted\(primary \*Repository, replica \*Postgres\) \*ReadRouted](<#NewReadRouted>)
+  - [func \(r \*ReadRouted\) DagRunVersionLabels\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(map\[string\]string, error\)](<#ReadRouted.DagRunVersionLabels>)
+  - [func \(r \*ReadRouted\) DagStats\(ctx context.Context, tenant string\) \(domain.DagStats, error\)](<#ReadRouted.DagStats>)
+  - [func \(r \*ReadRouted\) HistoricalMetrics\(ctx context.Context, tenant string, since, until time.Time\) \(domain.HistoricalMetrics, error\)](<#ReadRouted.HistoricalMetrics>)
+  - [func \(r \*ReadRouted\) LatestRunsForDags\(ctx context.Context, tenant string, dagIDs \[\]string, perDag int\) \(map\[string\]\[\]domain.DagRun, error\)](<#ReadRouted.LatestRunsForDags>)
+  - [func \(r \*ReadRouted\) ListAuditLogs\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogs>)
+  - [func \(r \*ReadRouted\) ListAuditLogsAfter\(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogsAfter>)
+  - [func \(r \*ReadRouted\) ListDagRuns\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.DagRun, int, error\)](<#ReadRouted.ListDagRuns>)
+  - [func \(r \*ReadRouted\) ListDagRunsAfter\(ctx context.Context, tenant, dagID string, states \[\]string, after domain.PageCursor, limit int\) \(\[\]domain.DagRun, int, error\)](<#ReadRouted.ListDagRunsAfter>)
+  - [func \(r \*ReadRouted\) ListDagRunsPage\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.DagRun, error\)](<#ReadRouted.ListDagRunsPage>)
+  - [func \(r \*ReadRouted\) ListDagRunsWithFilter\(ctx context.Context, tenant, dagID string, filter domain.DagRunFilter\) \(runs \[\]domain.DagRun, total int, err error\)](<#ReadRouted.ListDagRunsWithFilter>)
+  - [func \(r \*ReadRouted\) ListDagTags\(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int\) \(tags \[\]string, total int, err error\)](<#ReadRouted.ListDagTags>)
+  - [func \(r \*ReadRouted\) ListDags\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#ReadRouted.ListDags>)
+  - [func \(r \*ReadRouted\) ListDagsFiltered\(ctx context.Context, tenant, runState string, paused \*bool, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#ReadRouted.ListDagsFiltered>)
+  - [func \(r \*ReadRouted\) ListDagsWithFilter\(ctx context.Context, tenant string, filter domain.DagFilter\) \(\[\]domain.DAG, int, error\)](<#ReadRouted.ListDagsWithFilter>)
+  - [func \(r \*ReadRouted\) ListTaskInstances\(ctx context.Context, tenant, dagID, runID string, limit, offset int\) \(\[\]domain.TaskInstance, int, error\)](<#ReadRouted.ListTaskInstances>)
+  - [func \(r \*ReadRouted\) ListTaskInstancesWithFilter\(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter\) \(tis \[\]domain.TaskInstance, total int, err error\)](<#ReadRouted.ListTaskInstancesWithFilter>)
+  - [func \(r \*ReadRouted\) TaskInstancesForRuns\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(\[\]domain.TaskInstance, error\)](<#ReadRouted.TaskInstancesForRuns>)
 - [type Redis](<#Redis>)
   - [func NewRedis\(ctx context.Context, cfg config.RedisSection\) \(\*Redis, error\)](<#NewRedis>)
   - [func \(r \*Redis\) Close\(\) error](<#Redis.Close>)
@@ -1093,6 +1112,182 @@ func (p *Postgres) SetSchemaObserver(observe func(class string))
 ```
 
 SetSchemaObserver registers what readiness reports each schema verdict to: the class of a not\-ready schema, or "" when it is ready. It feeds dexaflow\_schema\_ready for a pod that was already serving. Set it once, at boot, before the probes run.
+
+<a name="ReadRouted"></a>
+## type [ReadRouted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L22-L25>)
+
+ReadRouted is a Repository whose list and dashboard reads go to a read replica \(database.read\_url, \#2331\), while every other method, each write and each read of one resource a user acts on, stays on the primary. It embeds the primary Repository, so every interface the primary satisfies, optional ones included, is still satisfied; the methods below take precedence.
+
+A replica lags the primary, so a routed read can miss a change made a moment ago \(a run just triggered, a DAG just registered\) until the replica replays it. The UI polls these reads, so the change shows on a later poll.
+
+```go
+type ReadRouted struct {
+    *Repository
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewReadRouted"></a>
+### func [NewReadRouted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L29>)
+
+```go
+func NewReadRouted(primary *Repository, replica *Postgres) *ReadRouted
+```
+
+NewReadRouted routes primary's list and dashboard reads to replica, which must be a connection to a replica of the primary's database.
+
+<a name="ReadRouted.DagRunVersionLabels"></a>
+### func \(\*ReadRouted\) [DagRunVersionLabels](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L134>)
+
+```go
+func (r *ReadRouted) DagRunVersionLabels(ctx context.Context, tenant, dagID string, runIDs []string) (map[string]string, error)
+```
+
+DagRunVersionLabels reads from the replica.
+
+<a name="ReadRouted.DagStats"></a>
+### func \(\*ReadRouted\) [DagStats](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L176>)
+
+```go
+func (r *ReadRouted) DagStats(ctx context.Context, tenant string) (domain.DagStats, error)
+```
+
+DagStats reads from the replica.
+
+<a name="ReadRouted.HistoricalMetrics"></a>
+### func \(\*ReadRouted\) [HistoricalMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L186>)
+
+```go
+func (r *ReadRouted) HistoricalMetrics(ctx context.Context, tenant string, since, until time.Time) (domain.HistoricalMetrics, error)
+```
+
+HistoricalMetrics reads from the replica.
+
+<a name="ReadRouted.LatestRunsForDags"></a>
+### func \(\*ReadRouted\) [LatestRunsForDags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L81>)
+
+```go
+func (r *ReadRouted) LatestRunsForDags(ctx context.Context, tenant string, dagIDs []string, perDag int) (map[string][]domain.DagRun, error)
+```
+
+LatestRunsForDags reads from the replica.
+
+<a name="ReadRouted.ListAuditLogs"></a>
+### func \(\*ReadRouted\) [ListAuditLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L196>)
+
+```go
+func (r *ReadRouted) ListAuditLogs(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogs reads from the replica.
+
+<a name="ReadRouted.ListAuditLogsAfter"></a>
+### func \(\*ReadRouted\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L207>)
+
+```go
+func (r *ReadRouted) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsAfter reads from the replica.
+
+<a name="ReadRouted.ListDagRuns"></a>
+### func \(\*ReadRouted\) [ListDagRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L91>)
+
+```go
+func (r *ReadRouted) ListDagRuns(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.DagRun, int, error)
+```
+
+ListDagRuns reads from the replica.
+
+<a name="ReadRouted.ListDagRunsAfter"></a>
+### func \(\*ReadRouted\) [ListDagRunsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L123>)
+
+```go
+func (r *ReadRouted) ListDagRunsAfter(ctx context.Context, tenant, dagID string, states []string, after domain.PageCursor, limit int) ([]domain.DagRun, int, error)
+```
+
+ListDagRunsAfter reads from the replica.
+
+<a name="ReadRouted.ListDagRunsPage"></a>
+### func \(\*ReadRouted\) [ListDagRunsPage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L113>)
+
+```go
+func (r *ReadRouted) ListDagRunsPage(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.DagRun, error)
+```
+
+ListDagRunsPage reads from the replica.
+
+<a name="ReadRouted.ListDagRunsWithFilter"></a>
+### func \(\*ReadRouted\) [ListDagRunsWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L102>)
+
+```go
+func (r *ReadRouted) ListDagRunsWithFilter(ctx context.Context, tenant, dagID string, filter domain.DagRunFilter) (runs []domain.DagRun, total int, err error)
+```
+
+ListDagRunsWithFilter reads from the replica.
+
+<a name="ReadRouted.ListDagTags"></a>
+### func \(\*ReadRouted\) [ListDagTags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L70>)
+
+```go
+func (r *ReadRouted) ListDagTags(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (tags []string, total int, err error)
+```
+
+ListDagTags reads from the replica.
+
+<a name="ReadRouted.ListDags"></a>
+### func \(\*ReadRouted\) [ListDags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L37>)
+
+```go
+func (r *ReadRouted) ListDags(ctx context.Context, tenant string, limit, offset int) ([]domain.DAG, int, error)
+```
+
+ListDags reads from the replica.
+
+<a name="ReadRouted.ListDagsFiltered"></a>
+### func \(\*ReadRouted\) [ListDagsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L48>)
+
+```go
+func (r *ReadRouted) ListDagsFiltered(ctx context.Context, tenant, runState string, paused *bool, limit, offset int) ([]domain.DAG, int, error)
+```
+
+ListDagsFiltered reads from the replica.
+
+<a name="ReadRouted.ListDagsWithFilter"></a>
+### func \(\*ReadRouted\) [ListDagsWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L59>)
+
+```go
+func (r *ReadRouted) ListDagsWithFilter(ctx context.Context, tenant string, filter domain.DagFilter) ([]domain.DAG, int, error)
+```
+
+ListDagsWithFilter reads from the replica.
+
+<a name="ReadRouted.ListTaskInstances"></a>
+### func \(\*ReadRouted\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L144>)
+
+```go
+func (r *ReadRouted) ListTaskInstances(ctx context.Context, tenant, dagID, runID string, limit, offset int) ([]domain.TaskInstance, int, error)
+```
+
+ListTaskInstances reads from the replica.
+
+<a name="ReadRouted.ListTaskInstancesWithFilter"></a>
+### func \(\*ReadRouted\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L155>)
+
+```go
+func (r *ReadRouted) ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) (tis []domain.TaskInstance, total int, err error)
+```
+
+ListTaskInstancesWithFilter reads from the replica.
+
+<a name="ReadRouted.TaskInstancesForRuns"></a>
+### func \(\*ReadRouted\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L166>)
+
+```go
+func (r *ReadRouted) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
+```
+
+TaskInstancesForRuns reads from the replica.
 
 <a name="Redis"></a>
 ## type [Redis](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L18-L23>)

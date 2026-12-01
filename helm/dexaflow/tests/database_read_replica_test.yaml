@@ -1,0 +1,51 @@
+suite: a read replica for the list pages and the dashboard (#2331)
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: leoflow
+set:
+  redis.url: redis://h/0
+  auth.jwtSecret: jwt
+  secretKey: leoflow-unittest-secretkey-32by!
+  bootstrap.password: bootstrap-pw
+tests:
+  - it: no replica renders no read URL
+    set:
+      database.url: postgres://h/d
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATABASE_READ_URL}
+          any: true
+
+  - it: readUrl goes to the credentials Secret and the env
+    set:
+      database.url: postgres://h/d
+      database.readUrl: postgres://replica/d
+    asserts:
+      - template: secret.yaml
+        equal:
+          path: stringData.databaseReadUrl
+          value: postgres://replica/d
+        documentIndex: 0
+      - template: deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_DATABASE_READ_URL
+            valueFrom:
+              secretKeyRef: {name: leoflow-dexaflow-credentials, key: databaseReadUrl, optional: true}
+
+  - it: an existing Secret may carry the read URL
+    set:
+      database.existingSecret: db-creds
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_DATABASE_READ_URL
+            valueFrom:
+              secretKeyRef: {name: db-creds, key: databaseReadUrl, optional: true}

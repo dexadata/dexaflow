@@ -815,6 +815,16 @@ spec:
                 secretKeyRef:
                   name: {{ .ctx.Values.database.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
                   key: databaseUrl
+            {{- /* Read replica (#2331): from readUrl, or from the existing
+                 Secret's optional databaseReadUrl key. */}}
+            {{- if or .ctx.Values.database.readUrl .ctx.Values.database.existingSecret }}
+            - name: DEXAFLOW_DATABASE_READ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .ctx.Values.database.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  key: databaseReadUrl
+                  optional: true
+            {{- end }}
             # The installation id the migration Job keeps (ADR 0090 decision
             # 3): the server serves only a database that carries it. Read from
             # the ConfigMap, never rendered from installation.id, so a rollback
