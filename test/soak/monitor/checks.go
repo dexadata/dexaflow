@@ -134,6 +134,17 @@ func (c *checker) faultAt(t time.Time, ws []faultWindow) (faultWindow, bool) {
 	return faultWindow{}, false
 }
 
+// CheckInWindows stamps s with the declared window it falls in, runs Check,
+// and records on s the step-downs that window required.
+func (c *checker) CheckInWindows(s *sample, ws []faultWindow) []violation {
+	if w, ok := c.faultAt(s.At, ws); ok {
+		s.InFaultWindow, s.FaultKind, s.FaultStart = true, w.Kind, w.Start
+	}
+	vs := c.Check(*s)
+	s.ExpectedStepDowns = c.LastExcusedStepDowns()
+	return vs
+}
+
 // expectedStepDowns returns how many of `since` new step-downs a declared
 // pgpause required. The leader steps down after maxLeaderCheckFailures failed
 // lock checks, about 15 s without its database (#1599), so a pgpause window of

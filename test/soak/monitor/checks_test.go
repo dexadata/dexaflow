@@ -905,3 +905,20 @@ func TestOneStepDownIsExpectedInsideADeclaredPostgresPause(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckInWindowsStampsTheSample pins the wiring the run loop relies on: the
+// window kind reaches the check, and the excused step-down reaches the sample.
+func TestCheckInWindowsStampsTheSample(t *testing.T) {
+	c := newChecker(defaultOptions())
+	start := time.Now().Add(-10 * time.Second)
+	ws := []faultWindow{{Kind: "pgpause", Start: start, End: start.Add(45 * time.Second)}}
+	s := healthySample()
+	s.StepDowns = 1
+	vs := c.CheckInWindows(&s, ws)
+	if checkNames(vs)["leader_churn"] {
+		t.Fatalf("the step-down of a declared pgpause was reported: %v", vs)
+	}
+	if !s.InFaultWindow || s.FaultKind != "pgpause" || !s.FaultStart.Equal(start) || s.ExpectedStepDowns != 1 {
+		t.Fatalf("sample not stamped: in=%v kind=%q start=%v expected=%v", s.InFaultWindow, s.FaultKind, s.FaultStart, s.ExpectedStepDowns)
+	}
+}

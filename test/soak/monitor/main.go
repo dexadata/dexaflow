@@ -173,12 +173,7 @@ func run() (int, error) {
 			// outage. It becomes a violation only through the health check.
 			s.SampleError = serr.Error()
 		}
-		windows := ck.loadFaultWindows()
-		if w, ok := ck.faultAt(s.At, windows); ok {
-			s.InFaultWindow, s.FaultKind, s.FaultStart = true, w.Kind, w.Start
-		}
-		vs := ck.Check(s)
-		s.ExpectedStepDowns = ck.LastExcusedStepDowns()
+		vs := ck.CheckInWindows(&s, ck.loadFaultWindows())
 		s.Violations = len(vs)
 		rep.WriteSample(s, vs)
 
