@@ -835,3 +835,90 @@ func TestAnUnreachableDatastoreAbortsInsteadOfFailing(t *testing.T) {
 		t.Error("a recovered datastore still counted as gone")
 	}
 }
+
+// TestOneStepDownIsExpectedInsideADeclaredPostgresPause pins the single
+// exception to leader_churn being a correctness invariant. The leader revalidates
+// its lock every leaderCheckInterval and steps down after maxLeaderCheckFailures
+// failed checks (#1599), about 15 s without its database. A declared pgpause of
+// 45 s therefore MUST produce one step-down: a leader that kept leading through
+// it would be the bug. The 24 h soak for 0.6.0 recorded exactly that step-down
+// 22 s into its pgpause window and turned the verdict red on the fencing working.
+//
+// The exception is narrow on purpose. It covers one step-down per declared
+// pgpause window. A second one in the same window, one in a window of any other
+// kind (sigstop, restart, the deliberately short overrun), and one outside any
+// window are still violations.
+func TestOneStepDownIsExpectedInsideADeclaredPostgresPause(t *testing.T) {
+	churn := func(vs []violation) int {
+		n := 0
+		for _, v := range vs {
+			if v.Check == "leader_churn" {
+				n++
+			}
+		}
+		return n
+	}
+	pause := time.Date(2026, 12, 1, 0, 23, 10, 0, time.UTC)
+	inPause := func(stepDowns float64) sample {
+		s := healthySample()
+		s.InFaultWindow = true
+		s.FaultKind, s.FaultStart = "pgpause", pause
+		s.StepDowns = metric(stepDowns)
+		return s
+	}
+
+	c := newChecker(defaultOptions())
+	if got := churn(c.Check(inPause(1))); got != 0 {
+		t.Fatalf("the step-down a declared pgpause requires was reported %d times, want 0", got)
+	}
+	if c.ExcusedStepDowns() != 1 {
+		t.Fatalf("the expected step-down was not recorded: ExcusedStepDowns = %v, want 1", c.ExcusedStepDowns())
+	}
+	if got := churn(c.Check(inPause(2))); got != 1 {
+		t.Fatalf("a second step-down in the same pgpause window reported %d times, want 1", got)
+	}
+
+	// A jump of two inside one window: one is expected, the other is not.
+	c = newChecker(defaultOptions())
+	if got := churn(c.Check(inPause(2))); got != 1 {
+		t.Fatalf("two step-downs in one pgpause window reported %d times, want 1", got)
+	}
+
+	// A later pgpause window gets its own allowance.
+	c = newChecker(defaultOptions())
+	_ = c.Check(inPause(1))
+	later := inPause(2)
+	later.FaultStart = pause.Add(6 * time.Hour)
+	if got := churn(c.Check(later)); got != 0 {
+		t.Fatalf("the step-down of a second, separate pgpause window reported %d times, want 0", got)
+	}
+
+	for _, kind := range []string{"sigstop", "restart", "overrun", ""} {
+		c := newChecker(defaultOptions())
+		s := inPause(1)
+		s.FaultKind = kind
+		if kind == "" {
+			s.InFaultWindow, s.FaultStart = false, time.Time{}
+		}
+		if got := churn(c.Check(s)); got != 1 {
+			t.Fatalf("a step-down in a %q window reported %d times, want 1; only a declared pgpause excuses one", kind, got)
+		}
+	}
+}
+
+// TestCheckInWindowsStampsTheSample pins the wiring the run loop relies on: the
+// window kind reaches the check, and the excused step-down reaches the sample.
+func TestCheckInWindowsStampsTheSample(t *testing.T) {
+	c := newChecker(defaultOptions())
+	start := time.Now().Add(-10 * time.Second)
+	ws := []faultWindow{{Kind: "pgpause", Start: start, End: start.Add(45 * time.Second)}}
+	s := healthySample()
+	s.StepDowns = 1
+	vs := c.CheckInWindows(&s, ws)
+	if checkNames(vs)["leader_churn"] {
+		t.Fatalf("the step-down of a declared pgpause was reported: %v", vs)
+	}
+	if !s.InFaultWindow || s.FaultKind != "pgpause" || !s.FaultStart.Equal(start) || s.ExpectedStepDowns != 1 {
+		t.Fatalf("sample not stamped: in=%v kind=%q start=%v expected=%v", s.InFaultWindow, s.FaultKind, s.FaultStart, s.ExpectedStepDowns)
+	}
+}
