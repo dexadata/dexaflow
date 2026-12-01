@@ -95,6 +95,8 @@ func classRef(t domain.TaskSpec) classRefDTO {
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.python"), ClassName: operatorName(t)}
 	case domain.TaskTypeBash:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.bash"), ClassName: "BashOperator"}
+	case domain.TaskTypeLatestOnly:
+		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.latest_only"), ClassName: "LatestOnlyOperator"}
 	default:
 		// A leoflow-owned module rather than an Airflow one. The pair means "this
 		// class, in this module", so naming a real Airflow module that does not
@@ -125,6 +127,8 @@ func operatorName(t domain.TaskSpec) string {
 		return "PythonOperator"
 	case domain.TaskTypeBash:
 		return "BashOperator"
+	case domain.TaskTypeLatestOnly:
+		return "LatestOnlyOperator"
 	default:
 		return string(t.Type)
 	}

@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  `LatestOnlyOperator` compiles and runs as in Airflow: the scheduler answers it from the run and the DAG's schedule, with no pod, and skips its direct downstream on every run but the latest ([#2348](https://github.com/dexadata/dexaflow/issues/2348)). A subclass stays refused at compile. Register DAGs that use it once every replica runs 0.6.1; see [LatestOnlyOperator is a new task type](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#latestonlyoperator-is-a-new-task-type).
+time: 2026-12-01T03:00:00.000000+00:00

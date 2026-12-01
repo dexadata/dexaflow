@@ -493,6 +493,23 @@ def _reject_deferrable(task) -> None:
         )
 
 
+# LatestOnlyOperator compiles to a latest_only task the scheduler answers from
+# the run and the DAG's schedule, with no pod (#2348). Only the standard
+# provider's own class: a subclass may override choose_branch, which nothing
+# would run, so it stays refused below as a metadata database operator.
+_LATEST_ONLY_CLASS = "airflow.providers.standard.operators.latest_only.LatestOnlyOperator"
+
+
+def _is_latest_only(task) -> bool:
+    """The exact LatestOnlyOperator class: the shim's capture of it, or the real
+    class (the golden backend)."""
+    klass = type(task)
+    captured = klass.__dict__.get("__leoflow_operator_class__")
+    if captured is not None:
+        return captured == _LATEST_ONLY_CLASS
+    return f"{klass.__module__}.{klass.__qualname__}" == _LATEST_ONLY_CLASS
+
+
 # Operators that do their work in the Airflow metadata database, which a task
 # pod does not have (#2336). They compiled as airflow_operator and failed on
 # their first attempt. Matched on every class of the task's MRO, so a subclass
@@ -508,9 +525,11 @@ _METADATA_DB_OPERATORS = {
                            "#2340"),
     "TriggerDagRunOperator": ("a new run of another DAG, created by the scheduler",
                               _CROSS_DAG_ADVICE, "#2340"),
-    "LatestOnlyOperator": ("the DAG's run history and skip support for its downstream tasks",
-                           "Check the run's logical date against the schedule in a @task "
-                           "and fail fast, or leave catchup off", "#2348"),
+    # Reached only by a subclass: the class itself compiles to latest_only.
+    "LatestOnlyOperator": ("the DAG's run history",
+                           "Use LatestOnlyOperator itself, which the Dexaflow scheduler "
+                           "evaluates; a subclass's own choose_branch would never run",
+                           "#2349"),
 }
 _METADATA_DB_DOCS = (
     "https://dexaflow.dexadata.ai/author-dags/operators-sensors/"
@@ -788,11 +807,16 @@ def _reject_unhonored_args(task, dag) -> None:
 
 
 def _map_task(task, source: str, dag=None) -> dict[str, Any]:
-    _reject_metadata_db_operator(task)
-    _reject_unrunnable_operator(task)
-    task_type = _operator_type(task)
-    _reject_provider_subclass(task)
-    _reject_deferrable(task)
+    if _is_latest_only(task):
+        # The scheduler answers it with no pod (#2348), so the metadata
+        # database refusal does not apply to this class.
+        task_type = "latest_only"
+    else:
+        _reject_metadata_db_operator(task)
+        _reject_unrunnable_operator(task)
+        task_type = _operator_type(task)
+        _reject_provider_subclass(task)
+        _reject_deferrable(task)
     _reject_unhonored_args(task, dag)
     entry: dict[str, Any] = {"task_id": task.task_id, "type": task_type}
 
@@ -934,9 +958,10 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
     own = _has_callback(task, _ON_FAILURE_CALLBACK)
     if not (own or inherited):
         return
-    if inherited and not own and _is_empty_operator(task):
+    if inherited and not own and (_is_empty_operator(task) or task_type == "latest_only"):
         # An EmptyOperator does nothing and cannot fail (Airflow does not even
-        # execute one), so a failure callback it inherits would never run. It is
+        # execute one), and neither can a latest_only the scheduler answers
+        # (#2348), so a failure callback it inherits would never run. It is
         # not refused: default_args with a callback and an EmptyOperator is the
         # common Airflow shape, and refusing it failed the whole DAG's compile.
         return
@@ -950,6 +975,11 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
             "run: the command replaces the Python process. Use a @task that runs the "
             "command with subprocess, an alerts: block in dexaflow.yaml, or a "
             "downstream @task with trigger_rule='one_failed'.")
+    if task_type == "latest_only":
+        raise ValueError(
+            f"on_failure_callback on LatestOnlyOperator task {task.task_id!r} would never "
+            "run: Dexaflow answers that operator in the scheduler, where it cannot fail. "
+            "Remove the callback.")
     if task_type in _CALLBACK_CAPABLE_TYPES:
         entry[_ON_FAILURE_CALLBACK] = True
         return

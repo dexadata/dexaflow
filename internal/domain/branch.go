@@ -51,3 +51,18 @@ type BranchDecision struct {
 func (d BranchDecision) Follows(taskID string) bool {
 	return slices.Contains(d.FollowTaskIDs, taskID)
 }
+
+// BranchSpecOf returns the branch spec the planner applies to t: its declared
+// one, or for a latest_only task the implicit kind branch, since
+// LatestOnlyOperator is a BaseBranchOperator that follows all of its direct
+// children or none of them (#2348). ok is false for a task that is not a
+// branch.
+func BranchSpecOf(t TaskSpec) (spec BranchSpec, ok bool) {
+	if t.Branch != nil {
+		return *t.Branch, true
+	}
+	if t.Type == TaskTypeLatestOnly {
+		return BranchSpec{Kind: BranchKindBranch}, true
+	}
+	return BranchSpec{}, false
+}
