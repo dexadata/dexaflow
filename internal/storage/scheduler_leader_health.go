@@ -38,6 +38,8 @@ func NewLeaderHealthReader(pool *pgxpool.Pool) *LeaderHealthReader {
 // healthy (the reader has no cross-process tick time); it is unused by the
 // handler when the status is unhealthy.
 func (r *LeaderHealthReader) Heartbeat() (healthy bool, last time.Time) {
+	// api.Heartbeater takes no context (see withProbeBudget in internal/api),
+	// so the probe is bounded by r.timeout alone (#2517).
 	ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
 	defer cancel()
 	// Same (classid, objid, objsubid=1) encoding of the 64-bit advisory key as

@@ -126,6 +126,8 @@ func run() int {
 		return runHTTP(mcp.HTTPHandler(srv, pr), listen, server)
 	}
 	slog.Info("dexaflow-mcp starting", "server", server, "transport", "stdio", "version", version)
+	// The stdio session ends when the client closes stdin; this is the
+	// process root, so there is no caller's context to derive from.
 	if err := srv.SDK().Run(context.Background(), &mcpsdk.StdioTransport{}); err != nil {
 		slog.Error("mcp server exited", "error", err)
 		return 1

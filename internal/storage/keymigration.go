@@ -228,7 +228,10 @@ func MigrateSecretValues(ctx context.Context, db TxBeginner, enc secrets.Cipher,
 	if err != nil {
 		return res, fmt.Errorf("beginning the key migration: %w", err)
 	}
-	defer func() { _ = tx.Rollback(context.Background()) }() //nolint:errcheck,contextcheck // no-op after COMMIT; a dead session rolls back by itself
+	// The rollback must run even when ctx was canceled mid-pass, so it keeps
+	// only ctx's values (#2517); it is a no-op after COMMIT, and a dead session
+	// rolls back by itself.
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() //nolint:errcheck // see above
 
 	if lerr := lockEncryptedTables(ctx, tx); lerr != nil {
 		return res, lerr

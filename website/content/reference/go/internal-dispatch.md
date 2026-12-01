@@ -134,7 +134,7 @@ type AdmissionRecorder interface {
 ```
 
 <a name="BufferConfig"></a>
-## type [BufferConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L72-L90>)
+## type [BufferConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L77-L95>)
 
 BufferConfig sizes the BufferedDispatcher's worker pool. BufferSize=0 means "passthrough sync" \(Lite mode, zero overhead\): no goroutines spawned, no channel, the inner dispatcher is called inline. Any BufferSize\>0 spawns max\(Workers, 1\) worker goroutines and a buffered channel of BufferSize slots.
 
@@ -161,7 +161,7 @@ type BufferConfig struct {
 ```
 
 <a name="BufferedDispatcher"></a>
-## type [BufferedDispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L114-L133>)
+## type [BufferedDispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L127-L146>)
 
 BufferedDispatcher fronts a synchronous Inner dispatcher with a bounded worker pool, so the scheduler tick is never blocked by a slow remote API call. ADR 0031: two\-phase scheduler — planning sync, dispatch async.
 
@@ -172,7 +172,7 @@ type BufferedDispatcher struct {
 ```
 
 <a name="NewBuffered"></a>
-### func [NewBuffered](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L138>)
+### func [NewBuffered](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L151>)
 
 ```go
 func NewBuffered(inner Inner, sink FailureSink, logger *slog.Logger, metrics MetricsRecorder, cfg BufferConfig) *BufferedDispatcher
@@ -181,7 +181,7 @@ func NewBuffered(inner Inner, sink FailureSink, logger *slog.Logger, metrics Met
 NewBuffered constructs a BufferedDispatcher. BufferSize=0 returns a passthrough that is byte\-for\-byte equivalent to using the inner dispatcher directly \(Lite path\). BufferSize\>0 spawns the worker pool.
 
 <a name="BufferedDispatcher.Close"></a>
-### func \(\*BufferedDispatcher\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L223>)
+### func \(\*BufferedDispatcher\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L240>)
 
 ```go
 func (b *BufferedDispatcher) Close() error
@@ -192,7 +192,7 @@ Close stops accepting new dispatches, drains the in\-flight queue \(each buffere
 The wait is bounded by cfg.DrainTimeout \(\#463\). A worker sits in the inner dispatcher with a detached context, so a remote API that accepts the connection and never answers would otherwise block shutdown forever — the process then dies by SIGKILL and loses the drain \#133 added. On expiry Close returns an error naming how many workers were abandoned; the caller logs it and proceeds with shutdown rather than hanging. The abandoned goroutines die with the process.
 
 <a name="BufferedDispatcher.Dispatch"></a>
-### func \(\*BufferedDispatcher\) [Dispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L174>)
+### func \(\*BufferedDispatcher\) [Dispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L187>)
 
 ```go
 func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error)
@@ -201,7 +201,7 @@ func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVers
 Dispatch hands a task off to the inner dispatcher. In passthrough mode the inner call happens inline. In buffered mode the request is enqueued non\- blockingly: success returns \(Dispatched, nil\) immediately \(the scheduler then records the TI as \`queued\`\); a full or closed channel returns \(Deferred, ErrAtCapacity\). Deferred tells the scheduler nothing was attempted, so the TI stays scheduled for a later tick without touching its dispatch\-attempt budget \(review item S2: a full buffer is backpressure, not a dispatch failure\).
 
 <a name="BufferedDispatcher.SetTermCheck"></a>
-### func \(\*BufferedDispatcher\) [SetTermCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L368>)
+### func \(\*BufferedDispatcher\) [SetTermCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L424>)
 
 ```go
 func (b *BufferedDispatcher) SetTermCheck(check func(context.Context) bool)
@@ -383,7 +383,7 @@ func (d *Dispatcher) WarmPolicy() domain.WarmPolicy
 WarmPolicy is the warm placement decision this dispatcher applies \(ADR 0058\): warm pools are on when a placer is wired, and a warm pod has the default task ServiceAccount, the resource unit or default limits, and no source. The register response reports each task's execution mode from the same policy, built from the same configuration \(\#1707\).
 
 <a name="FailureSink"></a>
-## type [FailureSink](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L44-L46>)
+## type [FailureSink](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L49-L51>)
 
 FailureSink lets a worker report that an asynchronously\-dispatched task failed inside the inner dispatcher, so the scheduler can fail the TI with a clear reason. Without this callback a \`queued\` TI whose dispatch failed would sit forever \(no reaper targets \`queued\`; ADR 0031 \#128 only targets \`running\`\).
 
@@ -443,7 +443,7 @@ func (p *ForcePolicy) Summary() []string
 Summary lists the fields the policy forces, for the boot log.
 
 <a name="Inner"></a>
-## type [Inner](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L35-L37>)
+## type [Inner](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L40-L42>)
 
 Inner is the underlying synchronous dispatcher BufferedDispatcher wraps — matches scheduler.Dispatcher exactly so production wires through one type.
 
@@ -454,7 +454,7 @@ type Inner interface {
 ```
 
 <a name="MetricsRecorder"></a>
-## type [MetricsRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L60-L65>)
+## type [MetricsRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L65-L70>)
 
 MetricsRecorder records dispatch\-pool observability signals.
 
@@ -551,7 +551,7 @@ type Resolver interface {
 ```
 
 <a name="RetrySink"></a>
-## type [RetrySink](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L54-L57>)
+## type [RetrySink](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L59-L62>)
 
 RetrySink is a FailureSink that can also re\-offer a task whose dispatch failed in a worker, given the disposition the inner dispatcher classified the error as. When the sink implements it, a worker failure is handled the way the scheduler handles a synchronous one \(scheduler.AsyncDispatchFailures\): backpressure and transient errors put the task back to scheduled with a backoff instead of failing it. A plain FailureSink keeps failing the task.
 
