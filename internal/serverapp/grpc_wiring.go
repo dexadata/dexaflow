@@ -122,8 +122,8 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	agentSrv.SetShutdown(ctx)
 	agentSrv.SetLogSink(logSink)
 	agentSrv.SetLogPublisher(logTailer)
-	// logs.tail.publish: "always" (default) publishes every line; "on_demand"
-	// publishes only while someone follows the attempt.
+	// logs.tail.publish: "on_demand" (default) publishes only while someone
+	// follows the attempt; "always" publishes every line.
 	agentSrv.SetTailPublishOnDemand(tailOnDemand)
 	agentSrv.SetTailReplayBudget(tailReplayBudget, metrics)
 	agentSrv.SetSecrets(secretsStore, allowInsecureSecrets)

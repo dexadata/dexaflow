@@ -1497,3 +1497,25 @@ the advisory lock alone without it), then:
 ```sh
 migrate -path migrations -database "$DATABASE_URL" goto 59
 ```
+
+## Upgrading to 0.6.1: the live log tail is published on demand by default
+
+The server now defaults `logs.tail.publish` to `on_demand`, as the chart's
+`cluster` profile has since 0.5.10
+([#2356](https://github.com/dexadata/dexaflow/issues/2356)): a received log line
+is published for the live tail only while someone follows the attempt, instead
+of one Redis `PUBLISH` per line whether anyone follows or not. A follower still
+receives every line after it subscribed: the lines held since the last check
+are replayed when it is noticed, at most a second later.
+`logs.tail.replay_budget_bytes` now defaults to 64 MiB, so the lines held for a
+follower who may subscribe stay bounded per control-plane process; over it, the
+stream silent the longest drops its held lines first, and a follower reads them
+from the stored log.
+
+| Your install | What the upgrade does |
+|---|---|
+| The chart under the `cluster` profile | Already publishes `on_demand`. The 64 MiB replay budget now applies. |
+| The chart under `legacy` | Nothing changes: the chart still renders `always`. |
+| Lite, or a server configured outside the chart, that leaves the setting unset | Publishes `on_demand` with the 64 MiB budget. Safe during the rolling upgrade: every version since 0.5.1 skips the replayed lines it already served. |
+| You want to keep publishing every line | Set `logs.tail.publish: always`. |
+| You want the held lines unbounded, as before | Set `logs.tail.replay_budget_bytes: 0` (Helm: `extraEnv` `DEXAFLOW_LOGS_TAIL_REPLAY_BUDGET_BYTES=0`). |
