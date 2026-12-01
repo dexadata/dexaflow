@@ -2221,8 +2221,8 @@ components:
       description: A dbt manifest stored with a DAG version (ADR 0112).
       required: [group, sha256, size_bytes, version]
       properties:
-        group: { type: string, description: The dbt_group name, empty for a dbt-only DAG. }
-        sha256: { type: string, description: The sha256 of the uncompressed manifest, in hex. }
+        group: { type: string, description: "The dbt_group name, empty for a dbt-only DAG." }
+        sha256: { type: string, description: "The sha256 of the uncompressed manifest, in hex." }
         size_bytes: { type: integer, format: int64, description: The size of the uncompressed manifest. }
         version: { type: string, description: The DAG version the manifest belongs to. }
 
