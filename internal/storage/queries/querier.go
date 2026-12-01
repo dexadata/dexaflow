@@ -226,7 +226,14 @@ type Querier interface {
 	// carries no try number, so rows left behind would serve the cleared attempt's
 	// values to the next attempt's downstream.
 	DeleteXComIndexForTasks(ctx context.Context, arg DeleteXComIndexForTasksParams) ([]string, error)
-	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) (int64, error)
+	// Removes the XCom index rows of one run a delete is removing and returns their
+	// backend keys, so the stored values go with the run instead of waiting out
+	// their TTL (#2360). The run's own delete would cascade the rows but lose the
+	// keys.
+	DeleteXComIndexOfRun(ctx context.Context, arg DeleteXComIndexOfRunParams) ([]string, error)
+	// Returns the backend keys of the rows it removes, so the stored values can be
+	// deleted too (#2360).
+	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) ([]string, error)
 	// Records that the person canceled a pending, unexpired sign-in.
 	DenyCLIDevice(ctx context.Context, id pgtype.UUID) (int64, error)
 	// The consecutive dispatch-failure count of a task still waiting to run

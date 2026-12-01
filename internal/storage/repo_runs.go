@@ -181,20 +181,39 @@ func (r *Repository) DagRunVersionLabels(ctx context.Context, tenant, dagID stri
 	return out, nil
 }
 
-// DeleteDagRun removes one run (and, by cascade, its task instances and XCom).
-// It returns domain.ErrNotFound when no run with that id exists for the DAG, so
-// the API can answer 404 rather than a silent 204 for a bad id.
+// DeleteDagRun removes one run (and, by cascade, its task instances) with its
+// XCom: the index rows and the stored values, which would otherwise stay in
+// Redis until their TTL (#2360). The values go inside the transaction, as a
+// clear's do, so a store that refuses the delete leaves the run in place for a
+// retry. It returns domain.ErrNotFound when no run with that id exists for the
+// DAG, so the API can answer 404 rather than a silent 204 for a bad id.
 func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error {
 	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
 		return err
 	}
-	n, err := r.q.DeleteDagRun(ctx, queries.DeleteDagRunParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("beginning run delete tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() //nolint:errcheck // best-effort; the commit path returns the meaningful error
+	qtx := r.q.WithTx(tx)
+	keys, err := qtx.DeleteXComIndexOfRun(ctx, queries.DeleteXComIndexOfRunParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
+	if err != nil {
+		return fmt.Errorf("deleting the run's xcom index: %w", err)
+	}
+	n, err := qtx.DeleteDagRun(ctx, queries.DeleteDagRunParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
 	if err != nil {
 		return fmt.Errorf("deleting dag run: %w", err)
 	}
 	if n == 0 {
 		return domain.ErrNotFound
+	}
+	if err := deleteXComValues(ctx, r.xcomValues, keys); err != nil {
+		return fmt.Errorf("deleting the run's xcom values: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("committing run delete tx: %w", err)
 	}
 	return nil
 }
@@ -508,13 +527,8 @@ func (r *Repository) deleteClearedXCom(ctx context.Context, q *queries.Queries, 
 	if err != nil {
 		return fmt.Errorf("deleting the cleared tasks' xcom index: %w", err)
 	}
-	if r.xcomValues == nil {
-		return nil
-	}
-	for _, key := range keys {
-		if err := r.xcomValues.Delete(ctx, key); err != nil {
-			return fmt.Errorf("deleting the cleared tasks' xcom value %q: %w", key, err)
-		}
+	if err := deleteXComValues(ctx, r.xcomValues, keys); err != nil {
+		return fmt.Errorf("deleting the cleared tasks' xcom values: %w", err)
 	}
 	return nil
 }

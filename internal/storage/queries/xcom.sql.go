@@ -57,6 +57,44 @@ func (q *Queries) DeleteXComIndexForTasks(ctx context.Context, arg DeleteXComInd
 	return items, nil
 }
 
+const deleteXComIndexOfRun = `-- name: DeleteXComIndexOfRun :many
+DELETE FROM xcom_index x
+USING dag_runs r
+WHERE r.tenant_id = $1 AND r.dag_id = $2 AND r.run_id = $3
+  AND x.tenant_id = r.tenant_id AND x.dag_run_id = r.id
+RETURNING x.redis_key
+`
+
+type DeleteXComIndexOfRunParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagID    pgtype.UUID `json:"dag_id"`
+	RunID    string      `json:"run_id"`
+}
+
+// Removes the XCom index rows of one run a delete is removing and returns their
+// backend keys, so the stored values go with the run instead of waiting out
+// their TTL (#2360). The run's own delete would cascade the rows but lose the
+// keys.
+func (q *Queries) DeleteXComIndexOfRun(ctx context.Context, arg DeleteXComIndexOfRunParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteXComIndexOfRun, arg.TenantID, arg.DagID, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var redis_key string
+		if err := rows.Scan(&redis_key); err != nil {
+			return nil, err
+		}
+		items = append(items, redis_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getXComByNames = `-- name: GetXComByNames :one
 SELECT x.redis_key, x.content_type, x.size_bytes, x.created_at
 FROM xcom_index x

@@ -216,6 +216,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) TenantSuspension\(ctx context.Context, tenant string\) \(domain.TenantSuspension, error\)](<#Repository.TenantSuspension>)
   - [func \(r \*Repository\) TenantUUID\(ctx context.Context, name string\) \(string, error\)](<#Repository.TenantUUID>)
   - [func \(r \*Repository\) TouchAPIToken\(ctx context.Context, id string, at time.Time\) \(bool, error\)](<#Repository.TouchAPIToken>)
+  - [func \(r \*Repository\) XComValues\(\) XComValueDeleter](<#Repository.XComValues>)
 - [type RetentionStore](<#RetentionStore>)
   - [func NewRetentionStore\(pg \*Postgres\) \*RetentionStore](<#NewRetentionStore>)
   - [func \(s \*RetentionStore\) CountEligible\(ctx context.Context, runCutoff, auditCutoff, usageCutoff \*time.Time\) \(retention.Counts, error\)](<#RetentionStore.CountEligible>)
@@ -225,6 +226,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(s \*RetentionStore\) DeleteUsageEvents\(ctx context.Context, cutoff time.Time, limit int\) \(int64, error\)](<#RetentionStore.DeleteUsageEvents>)
   - [func \(s \*RetentionStore\) RecordRetentionPurge\(ctx context.Context, tenant string, rows int64, cutoff time.Time\) error](<#RetentionStore.RecordRetentionPurge>)
   - [func \(s \*RetentionStore\) TenantIDs\(ctx context.Context\) \(\[\]string, error\)](<#RetentionStore.TenantIDs>)
+  - [func \(s \*RetentionStore\) WithXComValues\(d XComValueDeleter, logger \*slog.Logger\) \*RetentionStore](<#RetentionStore.WithXComValues>)
 - [type RowQuerier](<#RowQuerier>)
 - [type RowQueryer](<#RowQueryer>)
 - [type RowSecurityStatus](<#RowSecurityStatus>)
@@ -1279,7 +1281,7 @@ func (r ReencryptResult) Clean() bool
 Clean reports whether the pass moved everything it found: nothing skipped and nothing unreadable. Only a clean pass completes a rotation.
 
 <a name="Repository"></a>
-## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L29-L49>)
+## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L30-L50>)
 
 Repository implements the API resource and auth user\-store interfaces over Postgres using the sqlc\-generated query set.
 
@@ -1290,7 +1292,7 @@ type Repository struct {
 ```
 
 <a name="NewRepository"></a>
-### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L72>)
+### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L96>)
 
 ```go
 func NewRepository(pg *Postgres, opts ...Option) *Repository
@@ -1371,7 +1373,7 @@ func (r *Repository) ClearImportError(ctx context.Context, tenant, filename stri
 ClearImportError removes any recorded error for a file \(a good re\-import\).
 
 <a name="Repository.ClearTaskInstances"></a>
-### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L395>)
+### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L414>)
 
 ```go
 func (r *Repository) ClearTaskInstances(ctx context.Context, tenant, dagID, runID string, taskIDs []string, onlyFailed bool, opts domain.ClearOptions) (int, error)
@@ -1413,7 +1415,7 @@ func (r *Repository) CreateCLIDeviceAuthorization(ctx context.Context, req auth.
 CreateCLIDeviceAuthorization starts a device sign\-in of the CLI \(ADR 0081\) that expires req.TTL from now on the database's clock and may be polled every req.Interval. It stores only the hashes and the requester's address. In one transaction serialized with every other start, it forgets sign\-ins that expired a while ago and refuses with auth.ErrDeviceSignInsFull when req.MaxLive are live, or auth.ErrDeviceSignInsFromRequester when the requester holds req.MaxLivePerRequester, so the caps hold exactly. A start that cannot take its turn within cliDeviceStartLockTimeout is auth.ErrDeviceStartsBusy. A user code hash already in use is domain.ErrConflict: the caller draws another.
 
 <a name="Repository.CreateDagRun"></a>
-### func \(\*Repository\) [CreateDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L210>)
+### func \(\*Repository\) [CreateDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L229>)
 
 ```go
 func (r *Repository) CreateDagRun(ctx context.Context, tenant, dagID string, run domain.DagRun) (domain.DagRun, error)
@@ -1462,7 +1464,7 @@ func (r *Repository) DagStats(ctx context.Context, tenant string) (domain.DagSta
 DagStats returns the home dashboard's DAG counters: the total active DAG count plus how many DAGs have a latest run in the failed/running/queued state.
 
 <a name="Repository.DagsArePausedAtCreation"></a>
-### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L83>)
+### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L107>)
 
 ```go
 func (r *Repository) DagsArePausedAtCreation() bool
@@ -1498,13 +1500,13 @@ func (r *Repository) DeleteDag(ctx context.Context, tenant, dagID string) error
 DeleteDag removes a DAG and \(via ON DELETE CASCADE\) its versions, runs, task instances, and XCom index rows. It returns ErrNotFound when no DAG matched.
 
 <a name="Repository.DeleteDagRun"></a>
-### func \(\*Repository\) [DeleteDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L187>)
+### func \(\*Repository\) [DeleteDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L190>)
 
 ```go
 func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error
 ```
 
-DeleteDagRun removes one run \(and, by cascade, its task instances and XCom\). It returns domain.ErrNotFound when no run with that id exists for the DAG, so the API can answer 404 rather than a silent 204 for a bad id.
+DeleteDagRun removes one run \(and, by cascade, its task instances\) with its XCom: the index rows and the stored values, which would otherwise stay in Redis until their TTL \(\#2360\). The values go inside the transaction, as a clear's do, so a store that refuses the delete leaves the run in place for a retry. It returns domain.ErrNotFound when no run with that id exists for the DAG, so the API can answer 404 rather than a silent 204 for a bad id.
 
 <a name="Repository.DeleteExpiredCLIDeviceAuthorizations"></a>
 ### func \(\*Repository\) [DeleteExpiredCLIDeviceAuthorizations](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/cli_device.go#L218>)
@@ -1858,7 +1860,7 @@ func (r *Repository) ListPools(ctx context.Context, tenant string, limit, offset
 ListPools returns a page of the tenant's named pools and the total count.
 
 <a name="Repository.ListTaskInstanceAttempts"></a>
-### func \(\*Repository\) [ListTaskInstanceAttempts](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L261>)
+### func \(\*Repository\) [ListTaskInstanceAttempts](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L280>)
 
 ```go
 func (r *Repository) ListTaskInstanceAttempts(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskInstance, error)
@@ -1867,7 +1869,7 @@ func (r *Repository) ListTaskInstanceAttempts(ctx context.Context, tenant, dagID
 ListTaskInstanceAttempts returns every attempt for \(run, task\), oldest first, the current task\_instances row UNIONed with all archived task\_instance\_history rows. The UI's /tries endpoint needs this to render one navigable tab per attempt; without history, a cleared task shows only the latest attempt and the user cannot inspect prior failures \(Lima bug \#241\).
 
 <a name="Repository.ListTaskInstances"></a>
-### func \(\*Repository\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L306>)
+### func \(\*Repository\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L325>)
 
 ```go
 func (r *Repository) ListTaskInstances(ctx context.Context, tenant, dagID, runID string, _, _ int) ([]domain.TaskInstance, int, error)
@@ -1876,7 +1878,7 @@ func (r *Repository) ListTaskInstances(ctx context.Context, tenant, dagID, runID
 ListTaskInstances returns the task instances of a run.
 
 <a name="Repository.ListTaskInstancesWithFilter"></a>
-### func \(\*Repository\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L327>)
+### func \(\*Repository\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L346>)
 
 ```go
 func (r *Repository) ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) (tis []domain.TaskInstance, total int, err error)
@@ -2203,7 +2205,7 @@ func (r *Repository) SetCurrentDagVersionAs(ctx context.Context, tenant string, 
 SetCurrentDagVersionAs is SetCurrentDagVersion for req, whose RequireDigest, while warn or enforce, the audit entry records with whether the target's image is pinned by digest \(\#1703\).
 
 <a name="Repository.SetDagRunState"></a>
-### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L567>)
+### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L581>)
 
 ```go
 func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
@@ -2248,7 +2250,7 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 SetPool creates or updates a pool \(its slot cap and description\). The is\_default flag is not writable through this path: only the seed migration marks the implicit default pool.
 
 <a name="Repository.SetTaskInstanceState"></a>
-### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L615>)
+### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L629>)
 
 ```go
 func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
@@ -2302,7 +2304,7 @@ func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.
 SuspendTenant suspends the tenant, or changes the mode or reason of its suspension \(\#2181\). From then on no new run is created for it, manual or scheduled; its DAGs keep their own paused flag. Under stop it also fails the tenant's queued and running task instances; the scheduler repeats that on every tick, so an attempt dispatched while this call ran is stopped too. An unknown tenant is ErrNotFound and a suspension the engine cannot apply is ErrValidation.
 
 <a name="Repository.TaskInstancesForRuns"></a>
-### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L634>)
+### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L648>)
 
 ```go
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
@@ -2375,8 +2377,17 @@ func (r *Repository) TouchAPIToken(ctx context.Context, id string, at time.Time)
 
 TouchAPIToken records that the token was used at at, unless its last use is less than five minutes before at, and reports whether it wrote. The throttle is the UPDATE's own predicate, so concurrent requests write once, and an older time never moves the last use back. It implements auth.APITokenStore.
 
+<a name="Repository.XComValues"></a>
+### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L100>)
+
+```go
+func (r *Repository) XComValues() XComValueDeleter
+```
+
+XComValues returns the XCom value store the repository deletes cleared and deleted runs' values from, nil when none was set, so the retention janitor purges the values of the runs it removes from the same store \(\#2360\).
+
 <a name="RetentionStore"></a>
-## type [RetentionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L17-L25>)
+## type [RetentionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L18-L30>)
 
 RetentionStore is the sqlc\-backed implementation of retention.Store.
 
@@ -2387,7 +2398,7 @@ type RetentionStore struct {
 ```
 
 <a name="NewRetentionStore"></a>
-### func [NewRetentionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L35>)
+### func [NewRetentionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L40>)
 
 ```go
 func NewRetentionStore(pg *Postgres) *RetentionStore
@@ -2396,7 +2407,7 @@ func NewRetentionStore(pg *Postgres) *RetentionStore
 NewRetentionStore builds a RetentionStore over the given Postgres connection.
 
 <a name="RetentionStore.CountEligible"></a>
-### func \(\*RetentionStore\) [CountEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L248>)
+### func \(\*RetentionStore\) [CountEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L272>)
 
 ```go
 func (s *RetentionStore) CountEligible(ctx context.Context, runCutoff, auditCutoff, usageCutoff *time.Time) (retention.Counts, error)
@@ -2405,7 +2416,7 @@ func (s *RetentionStore) CountEligible(ctx context.Context, runCutoff, auditCuto
 CountEligible counts what a retention cycle would delete, for the dry run: expired settled runs and their task instances when runCutoff is set, audit rows when auditCutoff is set \(system rows included\), usage events when usageCutoff is set. Each tenant is counted through its own index range and stops at the dry\-run cap, so the count's cost is bounded per tenant; Capped reports that some tenant reached it and the totals are a lower bound.
 
 <a name="RetentionStore.CountEligibleForTenant"></a>
-### func \(\*RetentionStore\) [CountEligibleForTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L286>)
+### func \(\*RetentionStore\) [CountEligibleForTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L310>)
 
 ```go
 func (s *RetentionStore) CountEligibleForTenant(ctx context.Context, tenant string, runCutoff, auditCutoff *time.Time) (retention.Counts, error)
@@ -2414,7 +2425,7 @@ func (s *RetentionStore) CountEligibleForTenant(ctx context.Context, tenant stri
 CountEligibleForTenant is CountEligible for one tenant, each class stopped at the dry\-run cap.
 
 <a name="RetentionStore.DeleteAuditLog"></a>
-### func \(\*RetentionStore\) [DeleteAuditLog](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L188>)
+### func \(\*RetentionStore\) [DeleteAuditLog](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L212>)
 
 ```go
 func (s *RetentionStore) DeleteAuditLog(ctx context.Context, tenant string, cutoff time.Time, limit int) (int64, error)
@@ -2423,7 +2434,7 @@ func (s *RetentionStore) DeleteAuditLog(ctx context.Context, tenant string, cuto
 DeleteAuditLog removes up to limit of the tenant's audit rows older than cutoff, oldest first. An empty tenant means the tenant\-less system rows.
 
 <a name="RetentionStore.DeleteFinishedRuns"></a>
-### func \(\*RetentionStore\) [DeleteFinishedRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L60>)
+### func \(\*RetentionStore\) [DeleteFinishedRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L76>)
 
 ```go
 func (s *RetentionStore) DeleteFinishedRuns(ctx context.Context, tenant string, cutoff time.Time, maxRuns, rowLimit int) (retention.Counts, error)
@@ -2432,7 +2443,7 @@ func (s *RetentionStore) DeleteFinishedRuns(ctx context.Context, tenant string, 
 DeleteFinishedRuns removes, in one transaction, at most rowLimit rows of up to maxRuns of the tenant's settled runs that ended before cutoff, run rows included. The runs are locked first \(which re\-checks that they are still eligible\), then their rows go children first: attempt history, XCom index, task instances, and last the runs whose children are all gone. When the limit runs out inside a run, the transaction commits what it removed and the next call picks the run up again, so no transaction grows with the size of a DAG. The FK cascades find nothing left to do.
 
 <a name="RetentionStore.DeleteUsageEvents"></a>
-### func \(\*RetentionStore\) [DeleteUsageEvents](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L231>)
+### func \(\*RetentionStore\) [DeleteUsageEvents](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L255>)
 
 ```go
 func (s *RetentionStore) DeleteUsageEvents(ctx context.Context, cutoff time.Time, limit int) (int64, error)
@@ -2441,7 +2452,7 @@ func (s *RetentionStore) DeleteUsageEvents(ctx context.Context, cutoff time.Time
 DeleteUsageEvents removes up to limit usage events older than cutoff, a prefix of the order the service API serves them, and moves the pruned mark to the last one in the same statement \(see DeleteExpiredUsageEvents\).
 
 <a name="RetentionStore.RecordRetentionPurge"></a>
-### func \(\*RetentionStore\) [RecordRetentionPurge](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L212>)
+### func \(\*RetentionStore\) [RecordRetentionPurge](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L236>)
 
 ```go
 func (s *RetentionStore) RecordRetentionPurge(ctx context.Context, tenant string, rows int64, cutoff time.Time) error
@@ -2450,13 +2461,22 @@ func (s *RetentionStore) RecordRetentionPurge(ctx context.Context, tenant string
 RecordRetentionPurge writes an audit entry recording that a retention cycle deleted rows audit rows older than cutoff in the tenant's scope; an empty tenant is the system rows.
 
 <a name="RetentionStore.TenantIDs"></a>
-### func \(\*RetentionStore\) [TenantIDs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L40>)
+### func \(\*RetentionStore\) [TenantIDs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L56>)
 
 ```go
 func (s *RetentionStore) TenantIDs(ctx context.Context) ([]string, error)
 ```
 
 TenantIDs lists every tenant.
+
+<a name="RetentionStore.WithXComValues"></a>
+### func \(\*RetentionStore\) [WithXComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/retention_store.go#L47>)
+
+```go
+func (s *RetentionStore) WithXComValues(d XComValueDeleter, logger *slog.Logger) *RetentionStore
+```
+
+WithXComValues makes the purge of a run delete its stored XCom values too, after the batch commits \(\#2360\). A value the store fails to delete is logged and left to its TTL: the purge of the rows stands either way.
 
 <a name="RowQuerier"></a>
 ## type [RowQuerier](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L69-L71>)
@@ -3415,7 +3435,7 @@ func (r *XComReader) ListXComEntries(ctx context.Context, tenant, dagID, runID, 
 ListXComEntries returns the metadata of every non\-expired XCom pushed by a task instance \(keys and timestamps, no values\), for the XCom list view.
 
 <a name="XComValueDeleter"></a>
-## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L53-L55>)
+## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L54-L56>)
 
 XComValueDeleter deletes a stored XCom value by its backend key. xcom.Backend satisfies it \(Redis in production, xcom\_store under Lite\).
 

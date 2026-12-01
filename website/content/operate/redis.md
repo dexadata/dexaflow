@@ -95,13 +95,24 @@ XCom is the only data that occupies memory. Size for the values alive inside
 the TTL:
 
 ```text
-memory ≈ XCom pushes per day × average value size × 1.33 × 7
+memory ≈ XCom pushes per day × average value size × factor × 7
 ```
 
-The `1.33` covers the key, the envelope and Redis overhead, and `7` is the TTL
-in days. A single value is capped at 256 KB. For example, 200,000 pushes a day
-of 2 KB each need about 3.7 GB; set `maxmemory` with headroom above that, since
-`noeviction` turns a full instance into failed pushes.
+`7` is the TTL in days. The factor covers the key, the envelope and Redis
+overhead: `1.33` with the default `redis.xcom_format: json` (Helm
+`redis.xcomFormat`), whose envelope holds the value base64 encoded, and about
+`1.1` with `binary`, which holds it as is (#2360). A single value is capped at
+256 KB. For example, 200,000 pushes a day of 2 KB each need about 3.7 GB with
+`json` and about 2.9 GB with `binary`; set `maxmemory` with headroom above
+that, since `noeviction` turns a full instance into failed pushes.
+
+Turn on `binary` once every replica runs a release that reads it, and no
+rollback would return to one that does not: an older release cannot read a
+value written that way. Every release reads both formats, so values written
+before the switch stay readable until their TTL.
+
+Deleting a run, or purging it with [retention](/operate/data-retention/), deletes
+its XCom values too, so the TTL bounds only the values of runs you keep.
 
 ## What a loss costs
 
