@@ -44,7 +44,7 @@ gzip-compressed, outside the `spec` JSONB so the GIN index and the scheduler's
 spec reads never see it.
 
 - A fixed size cap of 256 MiB uncompressed refuses a larger upload with a
-  `413` and a clear error. Large projects' manifests are tens of MiB, and
+  `400` and a clear error. Large projects' manifests are tens of MiB, and
   compressed they are a few, so the cap leaves room without a setting; one is
   added if a real project reaches it.
 - A DAG version without a stored manifest (pushed before this change) answers
