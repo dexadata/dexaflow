@@ -86,6 +86,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type DagVersion](<#DagVersion>)
 - [type DagVersionSelector](<#DagVersionSelector>)
 - [type DbtConfig](<#DbtConfig>)
+  - [func \(c DbtConfig\) ResumesRetries\(\) bool](<#DbtConfig.ResumesRetries>)
 - [type DbtManifestInfo](<#DbtManifestInfo>)
 - [type DefaultArgs](<#DefaultArgs>)
 - [type DefaultLimits](<#DefaultLimits>)
@@ -748,7 +749,7 @@ func (b BranchSpec) IgnoresDownstreamTriggerRules() bool
 IgnoresDownstreamTriggerRules reports whether a falsy short\-circuit skips every downstream task rather than only its direct children.
 
 <a name="BuildConfig"></a>
-## type [BuildConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L153-L172>)
+## type [BuildConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L161-L180>)
 
 BuildConfig controls how the container image is built from the project.
 
@@ -954,7 +955,7 @@ type CloudBuildConfig struct {
 ```
 
 <a name="ConfigDefaults"></a>
-## type [ConfigDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L187-L200>)
+## type [ConfigDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L195-L208>)
 
 ConfigDefaults holds task defaults applied to every task generated from the project at compile time.
 
@@ -1438,7 +1439,7 @@ type DagVersionSelector struct {
 ```
 
 <a name="DbtConfig"></a>
-## type [DbtConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L99-L129>)
+## type [DbtConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L99-L133>)
 
 DbtConfig declares a dbt project as the DAG source \(ADR 0042\). The compiler reads the project's manifest.json and renders one task per dbt node \(or per group\), so a dbt project becomes a Dexaflow DAG with no Cosmos or Airflow.
 
@@ -1473,8 +1474,21 @@ type DbtConfig struct {
     // Select is the dbt selector of a Slim CI compile; empty means
     // state:modified+. It needs State.
     Select string `json:"select,omitempty" yaml:"select,omitempty"`
+    // ResumeRetries, when false, makes a retry of a fused group rebuild the
+    // whole group (#569, ADR 0112). Unset or true resumes it with dbt retry
+    // when the attempt before left its results and ran the same DAG version.
+    ResumeRetries *bool `json:"resume_retries,omitempty" yaml:"resume_retries,omitempty"`
 }
 ```
+
+<a name="DbtConfig.ResumesRetries"></a>
+### func \(DbtConfig\) [ResumesRetries](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L137>)
+
+```go
+func (c DbtConfig) ResumesRetries() bool
+```
+
+ResumesRetries says whether a retry of a fused group resumes \(\#569\): on unless resume\_retries is false.
 
 <a name="DbtManifestInfo"></a>
 ## type [DbtManifestInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dbt_manifest.go#L6-L15>)
@@ -1555,7 +1569,7 @@ func (l *DefaultLimits) WarmResources() *Resources
 WarmResources is what a warm pod \(ADR 0058\) gets from the default limits when no executor.unit is set: the limits of a task that declares nothing, with Kubernetes setting the requests to them. A warm pod is created before any task is known, so this is the only way the default limits reach a task placed on a warm worker. Nil without default limits, leaving warm pods unsized as before.
 
 <a name="DefaultResources"></a>
-## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L203-L206>)
+## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L211-L214>)
 
 DefaultResources expresses default CPU and memory for generated tasks.
 
@@ -1567,7 +1581,7 @@ type DefaultResources struct {
 ```
 
 <a name="DefaultResources.AsResources"></a>
-### func \(\*DefaultResources\) [AsResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L218>)
+### func \(\*DefaultResources\) [AsResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L226>)
 
 ```go
 func (d *DefaultResources) AsResources() *Resources
@@ -1961,7 +1975,7 @@ type LeoflowConfig struct {
 ```
 
 <a name="LeoflowConfig.ApplyDefaults"></a>
-### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L238>)
+### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L246>)
 
 ```go
 func (c *LeoflowConfig) ApplyDefaults()
@@ -1972,7 +1986,7 @@ ApplyDefaults fills zero\-valued fields with the defaults declared in the canoni
 Centralizing defaults here \(instead of scattered \`if x == ""\` fallbacks at each consumer\) is what lets the multi\-DAG workspace synthesize a working config when a subdir ships no dexaflow.yaml, while keeping the resolved values debuggable from one place.
 
 <a name="LeoflowConfig.EffectiveDependencies"></a>
-### func \(\*LeoflowConfig\) [EffectiveDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L285>)
+### func \(\*LeoflowConfig\) [EffectiveDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L293>)
 
 ```go
 func (c *LeoflowConfig) EffectiveDependencies() ([]string, error)
@@ -1983,7 +1997,7 @@ EffectiveDependencies resolves the full pip install list the image/venv needs: t
 An unknown connector name is a compile error, not a silent drop: a typo that slipped through would otherwise surface as a ModuleNotFoundError inside the task pod, far from its cause. The message names the offender, lists the known types, and points at the dependencies: escape hatch.
 
 <a name="LeoflowConfig.Validate"></a>
-### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L306>)
+### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L314>)
 
 ```go
 func (c *LeoflowConfig) Validate() error
@@ -2128,7 +2142,7 @@ func RetiredPythonVersion(v string) (PythonDeprecation, bool)
 RetiredPythonVersion reports the record of a Python line that is no longer published, if the schema carries one. Such a line is not in the enum, so Validate refuses it; the record is what lets the refusal name the replacement.
 
 <a name="RegistryConfig"></a>
-## type [RegistryConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L175-L183>)
+## type [RegistryConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L183-L191>)
 
 RegistryConfig describes where the built image is pushed and how it is tagged.
 
@@ -2409,7 +2423,7 @@ func (m SuspensionMode) HoldsDispatch() bool
 HoldsDispatch reports whether the mode dispatches nothing of the tenant: drain and stop.
 
 <a name="TaskConfig"></a>
-## type [TaskConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L135-L150>)
+## type [TaskConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L143-L158>)
 
 TaskConfig holds the dexaflow.yaml per\-task overrides bound by task\_id \(ADR 0023\). Every field is optional; a set field overrides the value compiled from the DAG \(most specific wins: task override \> DAG default\_args\). These are Dexaflow deployment concerns, not Airflow operator attributes.
 
