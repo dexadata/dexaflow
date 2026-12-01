@@ -49,7 +49,7 @@ func TestDockerPostgresServiceFollowsTheVolume(t *testing.T) {
 		{"another install's 16 volume", []string{"q_leoflow_pgdata"}, dockerPGService},
 	}
 	for _, c := range cases {
-		got, err := dockerPostgresService(fakeVolumes(c.volumes...), "p", compose)
+		got, err := dockerPostgresService(fakeVolumes(c.volumes...), "p", compose, t.TempDir())
 		if err != nil || got != c.want {
 			t.Errorf("%s: %q, %v; want %q", c.name, got, err, c.want)
 		}
@@ -64,7 +64,7 @@ func TestDockerPostgresServiceWithAnOperatorCompose(t *testing.T) {
 	if err := os.WriteFile(compose, []byte("services:\n  postgres:\n    image: postgres:latest\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := dockerPostgresService(fakeVolumes("p_leoflow_pgdata"), "p", compose)
+	got, err := dockerPostgresService(fakeVolumes("p_leoflow_pgdata"), "p", compose, t.TempDir())
 	if err != nil || got != dockerPGService {
 		t.Errorf("%q, %v; want %q", got, err, dockerPGService)
 	}
@@ -75,7 +75,7 @@ func TestDockerPostgresServiceWithAnOperatorCompose(t *testing.T) {
 func TestDockerPostgresServiceRefusesWhenDockerCannotAnswer(t *testing.T) {
 	d := testDeps()
 	d.dockerVolumeExists = func(context.Context, string) (bool, error) { return false, errors.New("daemon gone") }
-	if _, err := dockerPostgresService(testCtx(d), "p", embeddedCompose(t)); err == nil {
+	if _, err := dockerPostgresService(testCtx(d), "p", embeddedCompose(t), t.TempDir()); err == nil {
 		t.Fatal("want the Docker error, got nil")
 	}
 }

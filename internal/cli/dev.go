@@ -386,6 +386,7 @@ func newLiteCommand() *cobra.Command {
 	cmd.AddCommand(newBackupCommand())
 	cmd.AddCommand(newRestoreCommand())
 	cmd.AddCommand(newMigrateKeyCommand())
+	cmd.AddCommand(newLitePostgresCommand())
 	return cmd
 }
 

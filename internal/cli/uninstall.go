@@ -208,7 +208,8 @@ func removeLeoflowHome(cmd *cobra.Command, root string, purge bool) error {
 	return nil
 }
 
-// removeHomeExcept deletes everything under root except the entry named keep — the
+// removeHomeExcept deletes everything under root except the entry named keep (and
+// the keep-* entries an upgrade set aside), the
 // datastore (managed pgdata), preserved on a plain uninstall so a reinstall at the
 // same HOME reconnects to its data (symmetric with the Docker volume, which a plain
 // uninstall also leaves intact). If keep is absent (e.g. a Docker-only install),
@@ -220,7 +221,9 @@ func removeHomeExcept(root, keep string) error {
 	}
 	kept := false
 	for _, e := range entries {
-		if e.Name() == keep {
+		// keep-* is the data dir an upgrade set aside (pgdata-pg16, #2571):
+		// data too, preserved the same way.
+		if e.Name() == keep || strings.HasPrefix(e.Name(), keep+"-") {
 			kept = true
 			continue
 		}
