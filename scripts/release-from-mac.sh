@@ -29,6 +29,7 @@
 #
 # Usage:
 #   sh scripts/release-from-mac.sh vX.Y.Z[-rc.N]
+#   sh scripts/release-from-mac.sh vX.Y.Z[-rc.N] --rehearse   # steps 1 to 5 only, nothing published
 #   sh scripts/release-from-mac.sh --self-test
 #   DEXAFLOW_REPO=<clone> overrides the clone (default ~/dev/dexaflow).
 set -eu
@@ -79,6 +80,10 @@ self_test() {
 	check "footer removed" "$body" "$(printf 'text\n\nSkip-docs: x')"
 	body="$(printf 'keep --- this\n' | strip_footer)"
 	check "body without footer unchanged" "$body" "keep --- this"
+	porcelain="$(printf 'worktree /Users/a/dev/dexaflow\nHEAD 1\nbranch refs/heads/main\n\nworktree /private/tmp/cut-060rc1\nHEAD 2\nbranch refs/heads/release/v0.6.0-rc.1\n\nworktree /private/tmp/cut-060rc1b\nHEAD 3\ndetached\n\nworktree /private/tmp/soak-060\nHEAD 4\ndetached\n\nworktree /Users/a/elsewhere\nHEAD 5\nbranch refs/heads/rehearse/v0.6.0-rc.1\n')"
+	check "leftovers: /private/tmp/cut-* and any holder of the tag branches" \
+		"$(printf '%s\n' "$porcelain" | leftover_worktrees v0.6.0-rc.1 | tr '\n' ' ')" \
+		"/private/tmp/cut-060rc1 /private/tmp/cut-060rc1b /Users/a/elsewhere "
 	if [ "$fails" = 0 ]; then echo "self-test: PASS"; else echo "self-test: FAIL"; return 1; fi
 }
 
@@ -105,7 +110,20 @@ setup_tools() {
 	for t in git gh jq helm helm-docs changie python3; do
 		command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 	done
-	python3 -c 'import yaml' 2>/dev/null || die "PyYAML is missing for $(command -v python3): install it for that python (with Homebrew's python: brew install pyyaml)"
+	# The gates need PyYAML. Which python3 comes first and what it has
+	# installed differs per Mac (Homebrew's has none, and Homebrew no longer
+	# ships a pyyaml formula), so the cut uses its own virtual environment with
+	# PyYAML, made once and reused. v0.6.0-rc.1 stopped here twice.
+	venv="$HOME/.cache/dexaflow-cut-venv"
+	if ! "$venv/bin/python3" -c 'import yaml' 2>/dev/null; then
+		say "creating $venv with PyYAML"
+		rm -rf "$venv"
+		python3 -m venv "$venv" || die "python3 -m venv failed ($(command -v python3))"
+		"$venv/bin/python3" -m pip install -q pyyaml || die "pip install pyyaml into $venv failed (network?)"
+	fi
+	PATH="$venv/bin:$PATH"
+	export PATH
+	python3 -c 'import yaml' 2>/dev/null || die "PyYAML is still missing for $(command -v python3)"
 	bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' || die "bash 4 or newer must come first on PATH"
 }
 
@@ -118,16 +136,32 @@ check_reach() {
 	[ "$left" -ge 300 ] 2>/dev/null || die "gh has $left API calls left this hour; the cut needs a few hundred. Run the same command again after the reset"
 }
 
+# leftover_worktrees <tag>: reads `git worktree list --porcelain` on stdin and
+# prints every worktree an earlier cut left: one under /tmp/cut-* (macOS lists
+# /tmp as /private/tmp) or one that has release/<tag> or rehearse/<tag> checked
+# out, wherever it is.
+leftover_worktrees() {
+	awk -v t="$1" '
+		/^worktree / { wt = substr($0, 10) }
+		/^branch /   { br = substr($0, 8) }
+		/^$/         { emit() }
+		END          { emit() }
+		function emit() {
+			if (wt != "" && (wt ~ /^(\/private)?\/tmp\/cut-/ || br == "refs/heads/release/" t || br == "refs/heads/rehearse/" t)) print wt
+			wt = ""; br = ""
+		}'
+}
+
 clean_leftovers() {
-	git -C "$REPO" worktree list --porcelain | awk '/^worktree /{print $2}' | grep '^/tmp/cut-' | while read -r wt; do
+	git -C "$REPO" worktree list --porcelain | leftover_worktrees "$TAG" | while read -r wt; do
 		say "removing leftover worktree $wt"
-		git -C "$REPO" worktree remove --force "$wt" || true
+		git -C "$REPO" worktree remove --force "$wt" || die "could not remove the leftover worktree $wt"
 	done
 	git -C "$REPO" worktree prune
 	for b in "release/$TAG" "rehearse/$TAG"; do
 		if git -C "$REPO" show-ref --verify --quiet "refs/heads/$b"; then
 			say "removing leftover local branch $b"
-			git -C "$REPO" branch -D "$b" >/dev/null
+			git -C "$REPO" branch -D "$b" >/dev/null || die "could not delete the leftover branch $b"
 		fi
 	done
 }
@@ -171,6 +205,8 @@ main() {
 	[ "$#" -ge 1 ] || die "usage: release-from-mac.sh vX.Y.Z[-rc.N] | --self-test"
 	if [ "$1" = --self-test ]; then self_test; return; fi
 	TAG="$(normalize_version "$1")" || die "invalid version '$1' (want vX.Y.Z or vX.Y.Z-rc.N)"
+	ONLY_REHEARSE=0
+	if [ "${2:-}" = --rehearse ]; then ONLY_REHEARSE=1; elif [ -n "${2:-}" ]; then die "unknown argument: $2"; fi
 	REPO="${DEXAFLOW_REPO:-$HOME/dev/dexaflow}"
 	[ -d "$REPO/.git" ] || [ -f "$REPO/.git" ] || die "no clone at $REPO (set DEXAFLOW_REPO)"
 
@@ -182,6 +218,10 @@ main() {
 	[ "$BASE" = main ] || git -C "$REPO" fetch -q origin "$BASE" || die "origin has no $BASE"
 	say "3/7 leftovers of earlier attempts"; clean_leftovers
 	MODE="$(cut_mode)"
+	if [ "$MODE" != cut ] && [ "$ONLY_REHEARSE" = 1 ]; then
+		say "$TAG is past its prepare step ($MODE); there is nothing left to rehearse"
+		return
+	fi
 	if [ "$MODE" = tagged ]; then
 		say "$TAG is already tagged; only the footers are left"
 		strip_footers
@@ -194,6 +234,12 @@ main() {
 	if [ "$MODE" = cut ]; then
 		say "5/7 rehearsal: preflight, prepare commit and every gate, nothing pushed"
 		bash scripts/cut-release.sh "$TAG" --rehearse || die "the rehearsal failed (above). Nothing was pushed, opened or tagged"
+		if [ "$ONLY_REHEARSE" = 1 ]; then
+			cd /
+			git -C "$REPO" worktree remove --force "$WT" || true
+			say "REHEARSAL PASS for $TAG; nothing was published. Without --rehearse the same command cuts it"
+			return
+		fi
 		say "6/7 cut $TAG"
 		bash scripts/cut-release.sh "$TAG" --yes || die "the cut stopped (above). Run this same command again: it resumes once the prepare pull request has merged"
 	else
