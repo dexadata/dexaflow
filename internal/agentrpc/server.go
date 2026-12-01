@@ -858,10 +858,21 @@ func toXComUpstreamsMap(in map[string][]string) map[string]*agentv1.XComUpstream
 	return out
 }
 
-// identify extracts and verifies the agent token from the request metadata. A
-// refusal is metered and logged with its reason (#1125); the agent is told only
-// that its token was missing or invalid.
+// identify returns the caller's identity: the one AuthUnaryInterceptor or
+// AuthStreamInterceptor already authenticated, or, on a server wired without
+// them, the agent token from the request metadata verified here. A refusal is
+// metered and logged with its reason (#1125); the agent is told only that its
+// token was missing or invalid.
 func (s *Server) identify(ctx context.Context) (*auth.AgentIdentity, error) {
+	if id, ok := identityFrom(ctx); ok {
+		return id, nil
+	}
+	return s.authenticate(ctx)
+}
+
+// authenticate verifies the bearer token on ctx and returns its identity. A
+// missing or invalid token is metered and refused as Unauthenticated.
+func (s *Server) authenticate(ctx context.Context) (*auth.AgentIdentity, error) {
 	token, ok := bearerFromContext(ctx)
 	if !ok {
 		s.rejectToken(ctx, &auth.AgentTokenRejection{Reason: tokenMissing})

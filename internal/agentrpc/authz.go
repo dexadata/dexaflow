@@ -27,9 +27,8 @@ import (
 // sole province (delivered in-band over WorkAssignment). Returns nil for a task
 // token (the default scope), leaving today's behavior unchanged.
 func (s *Server) requireAttemptToken(id *auth.AgentIdentity) error {
-	if id.Scope == auth.ScopeWarmWorker {
-		return status.Error(codes.PermissionDenied,
-			"a warm-worker token authorizes only Register and AwaitAssignment, not secrets or task RPCs")
+	if err := requireAttemptScope(id); err != nil {
+		return err
 	}
 	// A task token minted before the attempt epoch existed carries no claim. It
 	// is accepted under the epoch-0 rule for this release and metered, so an
@@ -37,6 +36,16 @@ func (s *Server) requireAttemptToken(id *auth.AgentIdentity) error {
 	// (ADR 0051 amendment).
 	if box := s.legacyTokens.Load(); !id.HasAttemptEpoch && box != nil && box.r != nil {
 		box.r.RecordLegacyAttemptToken()
+	}
+	return nil
+}
+
+// requireAttemptScope is the scope half of requireAttemptToken, without the
+// legacy-token meter, for the interceptor: the handler meters the call.
+func requireAttemptScope(id *auth.AgentIdentity) error {
+	if id.Scope == auth.ScopeWarmWorker {
+		return status.Error(codes.PermissionDenied,
+			"a warm-worker token authorizes only Register and AwaitAssignment, not secrets or task RPCs")
 	}
 	return nil
 }
@@ -64,6 +73,11 @@ func (s *Server) SetLegacyTokenRecorder(r LegacyTokenRecorder) {
 // the assignment stream; a task token calling it is a misuse (or an attempt to
 // pull assignments with the wrong credential) and is denied.
 func (s *Server) requireWarmWorkerToken(id *auth.AgentIdentity) error {
+	return requireWarmWorkerScope(id)
+}
+
+// requireWarmWorkerScope is requireWarmWorkerToken for the interceptor.
+func requireWarmWorkerScope(id *auth.AgentIdentity) error {
 	if id.Scope != auth.ScopeWarmWorker {
 		return status.Error(codes.PermissionDenied,
 			"AwaitAssignment requires a warm-worker token")

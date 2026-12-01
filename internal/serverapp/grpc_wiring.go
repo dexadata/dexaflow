@@ -172,10 +172,12 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	// worker pod cannot crash the control plane (it returns Internal instead).
 	// The in-flight counter sits INSIDE recovery so recovery stays outermost (it
 	// must cover every later interceptor), and so a panicking handler is counted
-	// out by the counter's own defer before recovery translates the panic.
+	// out by the counter's own defer before recovery translates the panic. The
+	// auth interceptors come last: they refuse an RPC without a policy entry
+	// and authenticate the agent token once, for the handler (#2515).
 	opts := []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(agentrpc.RecoveryUnaryInterceptor(logger), inflight.UnaryInterceptor()),
-		grpc.ChainStreamInterceptor(agentrpc.RecoveryStreamInterceptor(logger), inflight.StreamInterceptor()),
+		grpc.ChainUnaryInterceptor(agentrpc.RecoveryUnaryInterceptor(logger), inflight.UnaryInterceptor(), agentSrv.AuthUnaryInterceptor()),
+		grpc.ChainStreamInterceptor(agentrpc.RecoveryStreamInterceptor(logger), inflight.StreamInterceptor(), agentSrv.AuthStreamInterceptor()),
 		// Tolerate the agents' keepalive pings, including on an otherwise idle
 		// connection or assignment stream, so gRPC does not GOAWAY them as
 		// abusive (ADR 0058 N1b, #946). This only RELAXES the server's default
