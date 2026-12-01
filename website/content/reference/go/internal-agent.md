@@ -232,7 +232,7 @@ type LogSink interface {
 ```
 
 <a name="OpenLogSink"></a>
-### func [OpenLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/logstream.go#L108>)
+### func [OpenLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/logstream.go#L117>)
 
 ```go
 func OpenLogSink(ctx context.Context, client agentv1.AgentServiceClient) (LogSink, error)
