@@ -168,13 +168,14 @@ func TestMergeEnvStripsTheControlPlaneAddress(t *testing.T) {
 // A filter that caught them would break XCom, TaskFlow args and the staging path.
 func TestMergeEnvKeepsInjectedRuntimeVariables(t *testing.T) {
 	got := mergeEnv(
-		[]string{"LEOFLOW_STAGING_DIR=/staging", "LEOFLOW_TASK_INSTANCE_ID=ti-1"},
+		[]string{"LEOFLOW_STAGING_DIR=/staging", "LEOFLOW_TASK_INSTANCE_ID=ti-1", "LEOFLOW_DBT_RESUME_DIR=/tmp/r"},
 		map[string]string{"AIRFLOW_VAR_GREETING": "hi"},
 		[]string{"LEOFLOW_XCOM_VALUE=42"},
 	)
 	for _, want := range []string{
 		"LEOFLOW_STAGING_DIR=/staging", // user code reads this
 		"LEOFLOW_TASK_INSTANCE_ID=ti-1",
+		"LEOFLOW_DBT_RESUME_DIR=/tmp/r", // Lite's dbt resume directory (#569)
 		"AIRFLOW_VAR_GREETING=hi",
 		"LEOFLOW_XCOM_VALUE=42",
 	} {
@@ -250,5 +251,17 @@ func TestMergeEnvKeepsTaskVisibleVariablesUnderBothNames(t *testing.T) {
 		if !slices.Contains(got, want) {
 			t.Errorf("missing %q from %v", want, got)
 		}
+	}
+}
+
+// The run's DAG version reaches the task, so a fused dbt group resumes a
+// retry only from results the same version wrote (#569).
+func TestRunContextEnvStampsTheDagVersion(t *testing.T) {
+	env := runContextEnv(&agentv1.TaskSpec{DagId: "d", DagVersion: "v7"})
+	if !slices.Contains(env, "LEOFLOW_DAG_VERSION=v7") {
+		t.Errorf("env = %v, want LEOFLOW_DAG_VERSION=v7", env)
+	}
+	if env := runContextEnv(&agentv1.TaskSpec{DagId: "d"}); slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "LEOFLOW_DAG_VERSION=") }) {
+		t.Errorf("an empty version was stamped: %v", env)
 	}
 }

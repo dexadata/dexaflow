@@ -345,6 +345,11 @@ func runContextEnv(spec *agentv1.TaskSpec) []string {
 	if v := spec.GetDagId(); v != "" {
 		env = append(env, "LEOFLOW_DAG_ID="+v)
 	}
+	if v := spec.GetDagVersion(); v != "" {
+		// The run's DAG version: a fused dbt group resumes a retry only from
+		// results the same version wrote (#569).
+		env = append(env, "LEOFLOW_DAG_VERSION="+v)
+	}
 	if n := spec.GetTryNumber(); n > 0 {
 		env = append(env, fmt.Sprintf("LEOFLOW_TRY_NUMBER=%d", n))
 	}
@@ -620,8 +625,11 @@ const dexaflowEnvPrefix = "DEXAFLOW_"
 // without having to enumerate PATH, HOME, TZ, LANG, proxies and whatever a
 // user's base image depends on, those pass through untouched.
 //
-// Only two entries qualify, and both are set by podEnv for the task's own use:
-// the staging mount path user code reads, and the task-instance id it may log.
+// Only three entries qualify. Two are set by podEnv for the task's own use: the
+// staging mount path user code reads, and the task-instance id it may log. The
+// third is the Lite subprocess executor's stand-in for the staging volume, the
+// per-run directory where a fused dbt group keeps what a retry resumes from
+// (#569); it is a path, never a secret.
 // Everything the runtime needs beyond these is INJECTED by mergeEnv's later
 // arguments rather than inherited, so it never passes through this filter,
 // verified by cross-checking every LEOFLOW_ name the Python runtime reads
@@ -635,6 +643,7 @@ const dexaflowEnvPrefix = "DEXAFLOW_"
 var taskVisibleLeoflowEnv = []string{
 	"LEOFLOW_STAGING_DIR",
 	"LEOFLOW_TASK_INSTANCE_ID",
+	"LEOFLOW_DBT_RESUME_DIR",
 }
 
 // isAgentOnlyEnv reports whether name is one of the agent's own variables, under

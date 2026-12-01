@@ -81,6 +81,12 @@ type Options struct {
 	// State, when set, is the directory holding the deployed manifest.json,
 	// relative to the project; each command gets --defer --state with it.
 	State string
+	// Resume wraps each fused group's `dbt build` in the runtime step that
+	// resumes a retry with `dbt retry` (#569, ADR 0112). It applies only where
+	// the command already runs the runtime (a managed connection, or Lite's
+	// default duckdb): an image that brings its own profiles.yml may not have
+	// it.
+	Resume bool
 }
 
 // dbtVerb maps each executable dbt resource type to the dbt subcommand that runs
@@ -236,6 +242,28 @@ func deferToState(tasks []domain.TaskSpec, opts Options) {
 	}
 }
 
+// resumeCommand is the runtime step a fused group's dbt build runs under, so
+// a retry resumes from the results of the attempt before (#569).
+const resumeCommand = "python -m leoflow_runtime --dbt-resume "
+
+// resumeGroups wraps each fused group's `dbt build` in resumeCommand, when
+// opts.Resume is set and the command already relies on the runtime. Node
+// tasks run one node each and need no resumption.
+func resumeGroups(tasks []domain.TaskSpec, opts Options) {
+	if !opts.Resume || opts.Granularity == "" || opts.Granularity == GranularityNode {
+		return
+	}
+	runsRuntime := opts.Connection != "" || (opts.Local && opts.Profile != "")
+	if !runsRuntime {
+		return
+	}
+	for i := range tasks {
+		if strings.HasPrefix(tasks[i].Entrypoint, "dbt build ") {
+			tasks[i].Entrypoint = resumeCommand + tasks[i].Entrypoint
+		}
+	}
+}
+
 // decorateCommands scopes each task's dbt command to a subdir project (--project-dir)
 // and, for a managed connection, prefixes the runtime profile-generation step.
 func decorateCommands(tasks []domain.TaskSpec, opts Options) {
@@ -245,6 +273,7 @@ func decorateCommands(tasks []domain.TaskSpec, opts Options) {
 		}
 	}
 	deferToState(tasks, opts)
+	resumeGroups(tasks, opts)
 	var prefix string
 	switch {
 	case opts.Connection != "":
