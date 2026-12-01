@@ -85,3 +85,4 @@ test/install/install-sh.sh
 test/soak/soak.sh
 test/soak/warmpool-ab.sh
 website/scripts/ci/render-version-config.py
+scripts/release-from-mac.sh
