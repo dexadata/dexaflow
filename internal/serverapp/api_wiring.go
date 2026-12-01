@@ -12,6 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	dexaflow "github.com/dexadata/dexaflow"
+	"github.com/dexadata/dexaflow/internal/aggcache"
 	"github.com/dexadata/dexaflow/internal/api"
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
@@ -140,6 +141,9 @@ type apiExtras struct {
 	// sharedLimits is the Redis counter the sign-in rate limits share across
 	// API replicas (#2357), nil without Redis (Lite).
 	sharedLimits auth.SharedCounter
+	// aggregates is the store the dashboard's aggregates are shared through
+	// (#2359): Redis across API replicas, process memory without Redis.
+	aggregates aggcache.Store
 }
 
 // withConfiguredIssuer returns e with the trusted issuer auth.trusted_issuer
@@ -366,7 +370,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			LatestRuns:     repo,
 			TaskSummary:    repo,
 			DagVersions:    repo,
-			DashboardStats: repo,
+			DashboardStats: dashboardStats(cfg, repo, extras.aggregates, tel),
 			AuditLog:       repo,
 			Variables:      repo,
 			Users:          repo,
@@ -430,6 +434,29 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, servesAPI bool, apiSrv,
 // sharedRateLimits returns the Redis counter the sign-in rate limits share
 // across API replicas when Redis is the datastore, or nil (Lite, or no Redis),
 // which keeps every limiter in process (#2357).
+// aggregateStore picks the store the dashboard's aggregates are shared
+// through: Redis when the server has it, so every API replica shares one value
+// per key, else process memory (Lite, a single process).
+func aggregateStore(redisHealth api.HealthChecker) aggcache.Store {
+	if rd, ok := redisHealth.(*storage.Redis); ok && rd != nil {
+		return aggcache.NewRedisStore(rd.Client)
+	}
+	return aggcache.NewMemoryStore()
+}
+
+// dashboardStats serves the home dashboard's aggregates through the cache
+// ui.dashboard_cache_ttl sets; 0 reads the repository on every request.
+func dashboardStats(cfg *config.ServerConfig, repo *storage.Repository, store aggcache.Store, tel *observability.Telemetry) api.DashboardStatsReader {
+	if cfg.UI.DashboardCacheTTL <= 0 || store == nil {
+		return repo
+	}
+	var rec aggcache.Recorder
+	if tel.Metrics != nil {
+		rec = tel.Metrics
+	}
+	return aggcache.NewDashboard(repo, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
+}
+
 func sharedRateLimits(redisHealth api.HealthChecker) auth.SharedCounter {
 	rd, ok := redisHealth.(*storage.Redis)
 	if !ok || rd == nil {

@@ -1733,6 +1733,22 @@ settings:
       Comma-separated stylesheets every UI page loads in `<head>`, typically the
       web fonts a theme names. Each must be http(s) or root-relative and contain
       no comma. Helm: `ui.stylesheetUrls`.
+  ui.dashboard_cache_ttl:
+    edition: both
+    description: >-
+      How long the home dashboard's aggregates (the DAG counters and the run and
+      task instance state counts) are shared before the database is read again
+      (#2359). On a large install they are the slowest read the API makes, and
+      every open UI tab polls them on the same primary the scheduler uses. In
+      the cluster edition the value is kept in Redis, so all API replicas share
+      it; Lite keeps it in process. Within a replica, polls that arrive while
+      a value is being read wait for that read instead of starting their own.
+      The counters are at most this old, and the state counts' window moves in
+      steps of this length. Keep it below the UI's refresh interval
+      (`ui.auto_refresh_interval_seconds`). A Redis that fails is skipped: the
+      database answers. `0` reads the database on every poll; a negative value
+      fails boot. Helm: set it through `extraEnv`. Hits and misses are counted
+      in `dexaflow_aggregate_cache_lookups_total`.
   ui.etag_revalidation:
     edition: both
     description: >-
