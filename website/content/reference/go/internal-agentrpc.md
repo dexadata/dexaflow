@@ -316,7 +316,7 @@ func (c *InflightHandlers) UnaryInterceptor() grpc.UnaryServerInterceptor
 UnaryInterceptor counts a unary handler for the duration of its call.
 
 <a name="LegacyTokenRecorder"></a>
-## type [LegacyTokenRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz.go#L56-L58>)
+## type [LegacyTokenRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz.go#L58-L60>)
 
 LegacyTokenRecorder counts agent RPCs authenticated by a task token that carries no attempt\_epoch claim \(ADR 0051 amendment\). \*observability.Metrics satisfies it.
 
@@ -658,7 +658,7 @@ func (s *Server) SetLeaderCheck(fn func() bool)
 SetLeaderCheck gates AwaitAssignment to the scheduler leader \(warm\-pool Hole B\). Each scheduler replica wires its OWN leadership predicate, so a follower refuses the stream \(FailedPrecondition\) and only the leader \(whose leader\-only placer consults the same in\-memory registry the worker registers into\) serves it. An open stream re\-checks the predicate, so a leader that steps down sends its idle workers away with the same code \(\#1602\). A nil predicate \(the default\) leaves the handler unchecked, so a single\-node or unwired deployment serves exactly as before.
 
 <a name="Server.SetLegacyTokenRecorder"></a>
-### func \(\*Server\) [SetLegacyTokenRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz.go#L67>)
+### func \(\*Server\) [SetLegacyTokenRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz.go#L69>)
 
 ```go
 func (s *Server) SetLegacyTokenRecorder(r LegacyTokenRecorder)

@@ -72,7 +72,7 @@ func (s *Server) authorize(ctx context.Context, fullMethod string) (context.Cont
 		err = requireAttemptScope(id)
 	case warmOnly:
 		err = requireWarmWorkerScope(id)
-	case anyAgentToken, projectedToken:
+	default:
 	}
 	if err != nil {
 		return ctx, err

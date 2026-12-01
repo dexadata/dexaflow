@@ -8,9 +8,11 @@ import (
 
 // Scope gating (ADR 0058 D2) — the security guarantee that a warm worker's
 // bootstrap credential authorizes ONLY the control channel and can never resolve
-// secrets or a task. It is enforced per-RPC, right after identify(), so a
-// leaked or forged warm-worker token that reaches a secret/task handler is
-// rejected before it touches the vault, the task spec, or XCom.
+// secrets or a task. It is enforced twice per RPC: by the auth interceptors from
+// the method's entry in agentRPCPolicies, before the handler runs (#2515), and
+// in the handler right after identify(), so a leaked or forged warm-worker
+// token that reaches a secret/task handler is rejected before it touches the
+// vault, the task spec, or XCom.
 //
 // The two credentials are disjoint by scope:
 //   - a warm-worker token (Scope == auth.ScopeWarmWorker) is accepted ONLY on

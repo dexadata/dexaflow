@@ -199,3 +199,23 @@ func BenchmarkStreamLogsAuth(b *testing.B) {
 		})
 	}
 }
+
+// A refused token is metered once, by the interceptor, and the handler never
+// runs.
+func TestInterceptorMetersARefusedTokenOnce(t *testing.T) {
+	srv, _ := newServer(&fakeStore{})
+	rec := &countingRejections{}
+	srv.SetTokenRejectionRecorder(rec)
+	called := false
+	_, err := srv.AuthUnaryInterceptor()(bearerCtx("forged"), &agentv1.HeartbeatRequest{},
+		&grpc.UnaryServerInfo{FullMethod: agentv1.AgentService_Heartbeat_FullMethodName},
+		func(context.Context, any) (any, error) { called = true; return struct{}{}, nil })
+	if status.Code(err) != codes.Unauthenticated || called {
+		t.Fatalf("code = %v, handler called = %v, want Unauthenticated and no call", status.Code(err), called)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.reasons) != 1 {
+		t.Errorf("rejections metered = %v, want one", rec.reasons)
+	}
+}
