@@ -55,6 +55,9 @@ type Meta struct {
 	// the step that writes a default duckdb profiles.yml (the zero-config local
 	// warehouse). Ignored on the Pro/image path. See Options.Local.
 	Local bool
+	// Selected and State make a Slim CI compile (#570); see Options.
+	Selected map[string]bool
+	State    string
 }
 
 // Compile renders a dbt manifest.json into tasks and assembles a complete
@@ -76,6 +79,8 @@ func Compile(manifestJSON []byte, meta Meta) (domain.DAGSpec, error) {
 		// So the DAG's declarations survive the managed connection being
 		// stamped on each task (see Options.DagConnections).
 		DagConnections: meta.Connections,
+		Selected:       meta.Selected,
+		State:          meta.State,
 	})
 	if err != nil {
 		return domain.DAGSpec{}, err

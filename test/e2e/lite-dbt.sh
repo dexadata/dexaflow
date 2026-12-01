@@ -155,6 +155,30 @@ LEAKED="$(find "$WS" -name profiles.yml 2>/dev/null || true)"
 [ -n "$LEAKED" ] && fail "profiles.yml leaked into the workspace at: $LEAKED — #882: the dbt profile step must write to the private scratch (DBT_PROFILES_DIR the Lite executor injects), never the task CWD, or a managed connection's secret would clobber a versioned profiles.yml" "$TMP/lite.log"
 pass "workspace stayed profiles-less after the run (generated profile went to the private scratch, #882)"
 
+echo "==> Slim CI (#570): a compile against the deployed state renders only what changed"
+SLIM="$TMP/slim"
+cp -R "$PROJ" "$SLIM"
+rm -rf "$SLIM/target" "$SLIM/leoflow_local.duckdb"
+mkdir -p "$SLIM/prod-state"
+cp "$PROJ/target/manifest.json" "$SLIM/prod-state/manifest.json"
+echo "select id, sum(v) as total, count(*) as n from {{ ref('stg') }} group by id" >"$SLIM/models/mart.sql"
+cat >"$SLIM/dexaflow.yaml" <<YAML
+schema_version: "1.0"
+dag_id: ${DAG_ID}_ci
+dbt:
+  project: .
+  granularity: node
+  state: prod-state
+YAML
+( export PATH="$PARSE_VENV/bin:$PATH" DBT_PROFILES_DIR="$TMP/parseprofiles"
+  "$TMP/leoflow" compile "$SLIM" --image registry.local/shop:ci -o "$SLIM/dag.json" >"$TMP/slim.log" 2>&1 ) \
+  || fail "the Slim CI compile failed" "$TMP/slim.log"
+TASKS="$(jq -r '[.tasks[].task_id] | sort | join(",")' "$SLIM/dag.json")"
+[ "$TASKS" = "mart" ] || fail "the Slim CI compile rendered [$TASKS], want only the changed model [mart]" "$TMP/slim.log"
+jq -e '.tasks[0].entrypoint | contains("--defer --state prod-state")' "$SLIM/dag.json" >/dev/null \
+  || fail "the Slim CI task does not defer to the deployed state: $(jq -r '.tasks[0].entrypoint' "$SLIM/dag.json")"
+pass "Slim CI compile rendered only mart, with --defer --state prod-state"
+
 echo
 echo "  ✅ Lite dbt (duckdb) verified end to end: zero-config compile (#575) -> subprocess"
 echo "     execution -> models materialized, no warehouse and no profiles.yml needed."

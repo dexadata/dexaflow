@@ -318,10 +318,7 @@ dexaflow dags dbt-manifest shop -o prod-state/manifest.json
 dexaflow dags dbt-manifest shop --version v42 --group marts -o prod-state/manifest.json
 ```
 
-That is the state dbt's **Slim CI** compares against: with it in `prod-state/`, a
-CI job that drives dbt itself runs
-`dbt build --select state:modified+ --defer --state prod-state`. A version pushed
-before 0.6.1 has no stored manifest; push it again to store one.
+A version pushed before 0.6.1 has no stored manifest; push it again to store one.
 
 A version keeps the manifest it was pushed with: pushing the same version again
 with the same manifest is accepted, and with a different one is refused (`409`).
@@ -331,9 +328,36 @@ not change the dbt project adds nothing to the database. An upload is at most
 in front of the server may cap request bodies lower: ingress-nginx refuses bodies
 over 1 MiB by default, which a large project's compressed manifest passes. Raise
 it with the `nginx.ingress.kubernetes.io/proxy-body-size` annotation (for example
-`64m`). Push warns, and still deploys, when the upload is refused. The compiler does
-not emit state selectors yet
-([#570](https://github.com/dexadata/dexaflow/issues/570)).
+`64m`). Push warns, and still deploys, when the upload is refused.
+
+### Slim CI
+
+With the deployed manifest in a directory of the project, `dbt.state` turns a
+compile into dbt's **Slim CI**: it runs `dbt ls --select state:modified+ --state
+<dir>` and renders only the nodes that changed and their children, and every task
+command gets `--defer --state <dir>`, so a `ref()` to a model that was not rendered
+reads the deployed relation instead of building it.
+
+```yaml
+# dexaflow.yaml of the CI copy of the project
+dag_id: shop_ci          # its own DAG, never the production one
+dbt:
+  project: .
+  state: prod-state      # inside the project, so it is in the image too
+  select: state:modified+  # the default; any dbt selector works
+```
+
+```bash
+dexaflow dags dbt-manifest shop -o prod-state/manifest.json
+dexaflow deploy
+```
+
+- Push a Slim CI DAG under its own `dag_id` (or to a CI server). Pushed over the
+  production DAG it would replace the production task set with the changed nodes.
+- `--defer` reads the deployed relations through the profile the task uses, so the
+  CI target must be able to read the production schema.
+- `dbt ls` needs dbt and the project's profile at compile time, like a fresh
+  `dbt parse`. A selection that picks nothing fails the compile: nothing changed.
 
 **Run-time errors** (a model that compiles but fails against the warehouse) are
 isolated by granularity:
@@ -546,6 +570,8 @@ this problem.
 | `manifest` | optional pre-built `manifest.json` path (project-relative); empty runs `dbt parse` |
 | `connection` | managed Dexaflow connection id; empty = bring-your-own `profiles.yml` |
 | `schema` | overrides the dbt target schema in the generated profile |
+| `state` | Slim CI: a directory inside the project with the deployed `manifest.json`; the compile renders only what `select` picks against it and defers the rest ([Slim CI](#slim-ci)) |
+| `select` | Slim CI: the dbt selector to render, `state:modified+` by default; needs `state` |
 | `schedule` | *(whole-DAG `dbt:` only)* cron/preset; empty = on-demand. Declared **under `dbt:`** — a `dag.py` DAG takes its schedule from `DAG(schedule=…)` instead. There is no top-level `schedule:` key, and `dexaflow.yaml` rejects one. |
 
 ## Cosmos at a glance
