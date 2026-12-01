@@ -24,11 +24,15 @@ import (
 // endFirstAfter batches, the way a control plane shutting down does; a
 // resumed batch stream is answered Unimplemented when oldOnResume is set, as
 // an older replica would during a rolling upgrade, and StreamLogs then takes
-// the resume.
+// the resume. old refuses every batch stream as unknown, as a control plane
+// older than the batches does, and slowHeader holds the first stream's header
+// back.
 type batchServer struct {
 	agentv1.UnimplementedAgentServiceServer
 	endFirstAfter int
 	oldOnResume   bool
+	old           bool
+	slowHeader    time.Duration
 
 	mu          sync.Mutex
 	streams     int
@@ -44,8 +48,11 @@ func (s *batchServer) StreamLogBatches(stream grpc.BidiStreamingServer[agentv1.L
 	first := s.streams == 0
 	s.streams++
 	s.mu.Unlock()
-	if resumed && s.oldOnResume {
-		return status.Error(codes.Unimplemented, "unknown method StreamLogBatches")
+	if s.old || (resumed && s.oldOnResume) {
+		return status.Error(codes.Unimplemented, "unknown method StreamLogBatches for service dexaflow.agent.v1.AgentService")
+	}
+	if first && s.slowHeader > 0 {
+		time.Sleep(s.slowHeader)
 	}
 	header := metadata.Pairs(logBatchesHeaderKey, "1")
 	if resumed {
@@ -106,6 +113,15 @@ func (s *batchServer) received() (lines []string, batches, lineStreams int) {
 
 func openBatchSink(t *testing.T, srv *batchServer) *grpcLogSink {
 	t.Helper()
+	s := openSinkOn(t, srv, logBatchesHeaderWait)
+	if !s.batches {
+		t.Fatal("the sink did not take the batch stream the server offers")
+	}
+	return s
+}
+
+func openSinkOn(t *testing.T, srv *batchServer, batchWait time.Duration) *grpcLogSink {
+	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	g := grpc.NewServer()
 	agentv1.RegisterAgentServiceServer(g, srv)
@@ -120,20 +136,81 @@ func openBatchSink(t *testing.T, srv *batchServer) *grpcLogSink {
 	t.Cleanup(func() { _ = conn.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
-	sink, err := OpenLogSink(ctx, agentv1.NewAgentServiceClient(conn))
+	s, err := openLogSink(ctx, agentv1.NewAgentServiceClient(conn), batchWait)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := sink.(*grpcLogSink)
 	s.after = func(time.Duration) <-chan time.Time {
 		ch := make(chan time.Time, 1)
 		ch <- time.Time{}
 		return ch
 	}
-	if !s.batches {
-		t.Fatal("the sink did not take the batch stream the server offers")
-	}
 	return s
+}
+
+// A control plane older than the batches refuses the RPC as unknown, and the
+// sink ships the task's lines on StreamLogs.
+func TestLogBatchFirstOpenFallsBackToStreamLogs(t *testing.T) {
+	srv := &batchServer{old: true}
+	s := openSinkOn(t, srv, logBatchesHeaderWait)
+	if s.batches {
+		t.Fatal("the sink took batches from a control plane that refused them")
+	}
+	sendLines(t, s, "a", 3)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if lines, batches, lineStreams := srv.received(); len(lines) != 3 || batches != 0 || lineStreams != 1 {
+		t.Errorf("got %d lines, %d batches on %d line streams; want 3 lines on one StreamLogs", len(lines), batches, lineStreams)
+	}
+}
+
+// A confirmation slower than the wait keeps the batch stream: only a control
+// plane that serves it answers slowly, and dropping it for StreamLogs would
+// leave a second writer open for the attempt.
+func TestLogBatchSlowConfirmationKeepsTheBatchStream(t *testing.T) {
+	srv := &batchServer{slowHeader: 300 * time.Millisecond}
+	start := time.Now()
+	s := openSinkOn(t, srv, 50*time.Millisecond)
+	if waited := time.Since(start); waited > 250*time.Millisecond {
+		t.Errorf("the sink waited %s for the confirmation, want about the 50ms bound", waited)
+	}
+	if !s.batches {
+		t.Fatal("the sink left the batch stream on a slow confirmation")
+	}
+	sendLines(t, s, "a", 3)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if lines, _, lineStreams := srv.received(); len(lines) != 3 || lineStreams != 0 {
+		t.Errorf("got %d lines with %d line streams; want 3 on the batch stream", len(lines), lineStreams)
+	}
+}
+
+// A quiet line whose batch the timer sends on a stream that already ended is
+// kept, and reaches the control plane on the re-opened stream without another
+// line from the task to trigger it.
+func TestLogBatchTimerFlushOnAnEndedStreamIsResent(t *testing.T) {
+	srv := &batchServer{endFirstAfter: 1}
+	s := openBatchSink(t, srv)
+	sendLines(t, s, "a", logBatchLines) // one full batch; the server then ends the stream
+	waitStreams(t, srv, 1)
+	time.Sleep(50 * time.Millisecond) // let the end reach the client
+	sendLines(t, s, "quiet", 1)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		lines, _, _ := srv.received()
+		if lines[len(lines)-1] == "quiet" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the quiet line never reached the control plane")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A quiet task's line reaches the control plane within the batch interval,

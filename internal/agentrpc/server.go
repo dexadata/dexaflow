@@ -829,6 +829,18 @@ func drainLogs[M any](shutdown <-chan struct{}, recv func() (M, error), write fu
 		select {
 		case r = <-msgs:
 		case <-shutdown:
+			// A message the receiver already holds is stored before the
+			// stream closes: with batches it is up to a whole batch, which
+			// the agent does not keep once it was sent.
+			select {
+			case r = <-msgs:
+				if r.err == nil {
+					if werr := write(r.msg); werr != nil {
+						return werr
+					}
+				}
+			default:
+			}
 			return status.Error(codes.Unavailable, "control plane shutting down; log stream closed")
 		}
 		if errors.Is(r.err, io.EOF) {

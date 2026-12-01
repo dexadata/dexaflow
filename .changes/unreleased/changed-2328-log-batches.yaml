@@ -4,8 +4,10 @@ body: |-
   plane one gRPC message per log line. The agent now sends up to 100 lines or
   256 KiB per message on the new `StreamLogBatches` RPC, and a line waits at
   most 200 ms before it is sent, so a live tail still follows within that
-  (#2328). Stored lines are also encoded without reflection. In a benchmark of
-  a chatty task the control plane's cost per line drops about 3x. An agent
+  (#2328). Stored lines are also encoded without reflection, which helps
+  older agents too. In an in-process benchmark of a chatty task a line costs
+  1.1 us instead of 3.9 us: 2.9 us from the encoder alone, the rest from the
+  batches. An agent
   against a control plane older than this release, and an older agent against
   this one, keep shipping line by line on `StreamLogs`, and a stream that ends
   mid-task resumes on either RPC.

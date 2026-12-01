@@ -49,6 +49,13 @@ const logReopenGrace = 2 * time.Second
 // back before it answers.
 const logResumeAckTimeout = 30 * time.Second
 
+// logBatchesHeaderWait bounds how long a first stream waits for the control
+// plane to confirm StreamLogBatches (#2328). The header goes out before the
+// writer opens, so it takes about one round trip; an older control plane
+// answers Unimplemented as fast. Past the bound the sink ships batches anyway
+// (see openBatches), so a slow answer never holds the task's output back long.
+const logBatchesHeaderWait = 3 * time.Second
+
 // maxPendingLogBytes bounds the task output the sink keeps while its stream is
 // down, waiting for the re-open. Lines past it are dropped and counted.
 const maxPendingLogBytes = 4 << 20
@@ -82,6 +89,8 @@ type grpcLogSink struct {
 	client  agentv1.AgentServiceClient
 	after   func(time.Duration) <-chan time.Time // backoff waits; tests replace it
 	ackWait time.Duration                        // logResumeAckTimeout; tests shorten it
+	// batchWait is logBatchesHeaderWait; tests shorten it.
+	batchWait time.Duration
 
 	mu           sync.Mutex
 	batches      bool               // the control plane serves StreamLogBatches (#2328)
@@ -106,7 +115,12 @@ type grpcLogSink struct {
 // plane confirms it serves that RPC, and line by line on StreamLogs otherwise:
 // a control plane older than the batches answers Unimplemented at once.
 func OpenLogSink(ctx context.Context, client agentv1.AgentServiceClient) (LogSink, error) {
-	s := &grpcLogSink{ctx: ctx, client: client, after: time.After, ackWait: logResumeAckTimeout}
+	return openLogSink(ctx, client, logBatchesHeaderWait)
+}
+
+// openLogSink is OpenLogSink with the wait for the batch confirmation given.
+func openLogSink(ctx context.Context, client agentv1.AgentServiceClient, batchWait time.Duration) (*grpcLogSink, error) {
+	s := &grpcLogSink{ctx: ctx, client: client, after: time.After, ackWait: logResumeAckTimeout, batchWait: batchWait}
 	if stream, cancel, ok := s.openBatches(ctx); ok {
 		s.batches, s.stream, s.cancelStream = true, stream, cancel
 		return s, nil
@@ -121,10 +135,15 @@ func OpenLogSink(ctx context.Context, client agentv1.AgentServiceClient) (LogSin
 
 // openBatches opens a first StreamLogBatches stream and returns it once the
 // control plane confirmed it with logBatchesHeaderKey, which it sends before
-// it opens the attempt's writer. Anything else (Unimplemented from an older
-// control plane, a refusal, no answer within ackWait) returns false, and the
-// caller uses StreamLogs as before, which reports a refusal the way it always
-// has.
+// it opens the attempt's writer. An answer without it (Unimplemented from an
+// older control plane, a refusal) returns false, and the caller uses
+// StreamLogs as before, which reports a refusal the way it always has.
+//
+// No answer within batchWait keeps the stream: only a control plane that
+// serves the RPC is slow to answer it, since an unknown method is refused at
+// once. Abandoning it would also leave the control plane a writer for the
+// attempt that could close over the one a fallback stream opens. If the
+// stream fails later, the sink re-opens it as for any other end.
 func (s *grpcLogSink) openBatches(ctx context.Context) (logStream, context.CancelFunc, bool) {
 	sctx, cancel := context.WithCancel(ctx)
 	stream, err := s.client.StreamLogBatches(sctx, grpc.WaitForReady(true))
@@ -132,7 +151,10 @@ func (s *grpcLogSink) openBatches(ctx context.Context) (logStream, context.Cance
 		cancel()
 		return nil, nil, false
 	}
-	md, err := headerWithin(stream, s.ackWait)
+	md, err := headerWithin(stream, s.batchWait)
+	if errors.Is(err, errHeaderTimeout) {
+		return newBatchStream(stream, s.batchFailed), cancel, true
+	}
 	if err != nil || len(md.Get(logBatchesHeaderKey)) == 0 {
 		cancel()
 		return nil, nil, false
@@ -155,9 +177,13 @@ func headerWithin(stream grpc.ClientStream, wait time.Duration) (metadata.MD, er
 	case h := <-got:
 		return h.md, h.err
 	case <-time.After(wait):
-		return nil, errResumeUnsupported
+		return nil, errHeaderTimeout
 	}
 }
+
+// errHeaderTimeout reports a stream whose response header did not arrive in
+// time.
+var errHeaderTimeout = errors.New("the control plane did not answer the log stream in time")
 
 // batchFailed is the batchStream's onFail: a timer flush failed, so the
 // stream ended while no Send was running. It takes the stream out of service
@@ -334,10 +360,17 @@ func (s *grpcLogSink) openResumed(ctx context.Context) (logStream, context.Cance
 	return s.openResumedOn(ctx, false)
 }
 
-// isUnimplemented reports whether err carries the gRPC status Unimplemented.
+// isUnimplemented reports whether err is gRPC's refusal of a method the
+// control plane does not serve: Unimplemented with gRPC's own "unknown method"
+// or "unknown service" text, not a handler's Unimplemented (a sink that cannot
+// resume), which StreamLogs would answer the same way.
 func isUnimplemented(err error) bool {
 	var se interface{ GRPCStatus() *status.Status }
-	return errors.As(err, &se) && se.GRPCStatus().Code() == codes.Unimplemented
+	if !errors.As(err, &se) || se.GRPCStatus().Code() != codes.Unimplemented {
+		return false
+	}
+	msg := se.GRPCStatus().Message()
+	return strings.HasPrefix(msg, "unknown method") || strings.HasPrefix(msg, "unknown service")
 }
 
 // openResumedOn is openResumed on StreamLogBatches (batches) or StreamLogs.
