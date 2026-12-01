@@ -29,6 +29,7 @@
 #
 # Usage:
 #   sh scripts/release-from-mac.sh vX.Y.Z[-rc.N]
+#   sh scripts/release-from-mac.sh vX.Y.Z[-rc.N] --rehearse   # steps 1 to 5 only, nothing published
 #   sh scripts/release-from-mac.sh --self-test
 #   DEXAFLOW_REPO=<clone> overrides the clone (default ~/dev/dexaflow).
 set -eu
@@ -105,13 +106,20 @@ setup_tools() {
 	for t in git gh jq helm helm-docs changie python3; do
 		command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 	done
-	if ! python3 -c 'import yaml' 2>/dev/null && [ "$(uname -s)" = Darwin ]; then
-		# Homebrew's python comes first on PATH here, and it has no PyYAML
-		# unless the pyyaml formula is installed (v0.6.0-rc.1 stopped on it).
-		say "installing PyYAML for $(command -v python3) with brew"
-		brew install pyyaml || die "brew install pyyaml failed"
+	# The gates need PyYAML. Which python3 comes first and what it has
+	# installed differs per Mac (Homebrew's has none, and Homebrew no longer
+	# ships a pyyaml formula), so the cut uses its own virtual environment with
+	# PyYAML, made once and reused. v0.6.0-rc.1 stopped here twice.
+	venv="$HOME/.cache/dexaflow-cut-venv"
+	if ! "$venv/bin/python3" -c 'import yaml' 2>/dev/null; then
+		say "creating $venv with PyYAML"
+		rm -rf "$venv"
+		python3 -m venv "$venv" || die "python3 -m venv failed ($(command -v python3))"
+		"$venv/bin/python3" -m pip install -q pyyaml || die "pip install pyyaml into $venv failed (network?)"
 	fi
-	python3 -c 'import yaml' 2>/dev/null || die "PyYAML is missing for $(command -v python3): install it for that python (with Homebrew's python: brew install pyyaml)"
+	PATH="$venv/bin:$PATH"
+	export PATH
+	python3 -c 'import yaml' 2>/dev/null || die "PyYAML is still missing for $(command -v python3)"
 	bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' || die "bash 4 or newer must come first on PATH"
 }
 
@@ -177,6 +185,8 @@ main() {
 	[ "$#" -ge 1 ] || die "usage: release-from-mac.sh vX.Y.Z[-rc.N] | --self-test"
 	if [ "$1" = --self-test ]; then self_test; return; fi
 	TAG="$(normalize_version "$1")" || die "invalid version '$1' (want vX.Y.Z or vX.Y.Z-rc.N)"
+	ONLY_REHEARSE=0
+	if [ "${2:-}" = --rehearse ]; then ONLY_REHEARSE=1; elif [ -n "${2:-}" ]; then die "unknown argument: $2"; fi
 	REPO="${DEXAFLOW_REPO:-$HOME/dev/dexaflow}"
 	[ -d "$REPO/.git" ] || [ -f "$REPO/.git" ] || die "no clone at $REPO (set DEXAFLOW_REPO)"
 
@@ -188,6 +198,10 @@ main() {
 	[ "$BASE" = main ] || git -C "$REPO" fetch -q origin "$BASE" || die "origin has no $BASE"
 	say "3/7 leftovers of earlier attempts"; clean_leftovers
 	MODE="$(cut_mode)"
+	if [ "$MODE" != cut ] && [ "$ONLY_REHEARSE" = 1 ]; then
+		say "$TAG is past its prepare step ($MODE); there is nothing left to rehearse"
+		return
+	fi
 	if [ "$MODE" = tagged ]; then
 		say "$TAG is already tagged; only the footers are left"
 		strip_footers
@@ -200,6 +214,12 @@ main() {
 	if [ "$MODE" = cut ]; then
 		say "5/7 rehearsal: preflight, prepare commit and every gate, nothing pushed"
 		bash scripts/cut-release.sh "$TAG" --rehearse || die "the rehearsal failed (above). Nothing was pushed, opened or tagged"
+		if [ "$ONLY_REHEARSE" = 1 ]; then
+			cd /
+			git -C "$REPO" worktree remove --force "$WT" || true
+			say "REHEARSAL PASS for $TAG; nothing was published. Without --rehearse the same command cuts it"
+			return
+		fi
 		say "6/7 cut $TAG"
 		bash scripts/cut-release.sh "$TAG" --yes || die "the cut stopped (above). Run this same command again: it resumes once the prepare pull request has merged"
 	else
