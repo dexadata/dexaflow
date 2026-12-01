@@ -974,7 +974,8 @@ func TestValidateServiceToken(t *testing.T) {
 }
 
 // TestLoadServerLogsTailPublish pins the live-tail publish gate: it defaults to
-// "on_demand" from 0.6.1 with a 64 MiB replay budget (#2356), binds from the DEXAFLOW_* and the
+// on_demand on a server with Redis and always without one from 0.6.1, with a
+// 64 MiB replay budget (#2356), binds from the DEXAFLOW_* and the
 // legacy LEOFLOW_* variable and from a legacy leoflow.yaml, and rejects an
 // unknown value.
 func TestLoadServerLogsTailPublish(t *testing.T) {
@@ -982,8 +983,14 @@ func TestLoadServerLogsTailPublish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadServer: %v", err)
 	}
-	if c.Logs.Tail.Publish != "on_demand" || c.Logs.Tail.ReplayBudgetBytes != 64<<20 {
-		t.Errorf("Logs.Tail = %+v, want on_demand with a 64 MiB replay budget by default", c.Logs.Tail)
+	if c.Logs.Tail.Publish != "" || c.Logs.Tail.ReplayBudgetBytes != 64<<20 {
+		t.Errorf("Logs.Tail = %+v, want unset with a 64 MiB replay budget by default", c.Logs.Tail)
+	}
+	if !c.Logs.Tail.OnDemand(true) || c.Logs.Tail.OnDemand(false) {
+		t.Error("unset logs.tail.publish must mean on_demand with Redis and always without")
+	}
+	if !(LogTailSection{Publish: "on_demand"}).OnDemand(false) || (LogTailSection{Publish: "always"}).OnDemand(true) {
+		t.Error("an explicit logs.tail.publish must win over the Redis default")
 	}
 	for _, env := range []string{"DEXAFLOW_LOGS_TAIL_PUBLISH", "LEOFLOW_LOGS_TAIL_PUBLISH"} {
 		t.Run(env, func(t *testing.T) {

@@ -1,10 +1,11 @@
 kind: Upgrade
 body: |-
-  **The live log tail is published on demand by default** (#2356): the server
-  defaults `logs.tail.publish` to `on_demand`, as the chart's `cluster` profile
-  has since 0.5.10, so a log line costs a Redis `PUBLISH` only while someone
-  follows the attempt. `logs.tail.replay_budget_bytes` now defaults to 64 MiB.
-  The chart under `legacy` still renders `always`. Set `logs.tail.publish:
+  **The live log tail is published on demand by default** (#2356): a server
+  with Redis defaults `logs.tail.publish` to `on_demand`, as the chart's
+  `cluster` profile has since 0.5.10, so a log line costs a Redis `PUBLISH`
+  only while someone follows the attempt. `logs.tail.replay_budget_bytes` now
+  defaults to 64 MiB per process. Lite and the chart under `legacy` keep
+  `always`. Set `logs.tail.publish:
   always` to keep publishing every line. See [Upgrading to 0.6.1: the live log
   tail is published on demand by
   default](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-061-the-live-log-tail-is-published-on-demand-by-default).

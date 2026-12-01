@@ -34,26 +34,37 @@ const (
 	// LogTailPublishOnDemand publishes only while a follower is subscribed,
 	// probing at most once a second per log stream and replaying the lines
 	// held since the last probe that found nobody. The default from 0.6.1
-	// (#2356).
+	// on a server with Redis (#2356).
 	LogTailPublishOnDemand = "on_demand"
 )
 
 // LogTailSection configures the live-tail fan-out.
 type LogTailSection struct {
-	// Publish is "on_demand" (the default from 0.6.1: lines are published only
-	// while someone follows the attempt; a new follower may see its first live
-	// lines up to about a second late) or "always" (every line is published,
-	// the default until 0.6.0).
+	// Publish is "on_demand" (lines are published only while someone follows
+	// the attempt; a new follower may see its first live lines up to about a
+	// second late) or "always" (every line is published). Empty, the default
+	// from 0.6.1, is on_demand on a server with Redis and always without one
+	// (Lite), see OnDemand; the default until 0.6.0 was always.
 	// Bind via DEXAFLOW_LOGS_TAIL_PUBLISH (legacy LEOFLOW_LOGS_TAIL_PUBLISH).
 	Publish string `mapstructure:"publish"`
 	// ReplayBudgetBytes bounds what the on_demand gates of all log streams hold
 	// for replay together (#1621). Each stream holds at most 1 MiB, so without
 	// it a thousand silent streams can hold about 500 MiB; over the budget the
-	// longest silent stream's held lines are dropped first, and a follower of
-	// that stream reads them from the stored log. The default is 64 MiB from
+	// longest silent stream's held lines are dropped first: a follower that
+	// subscribes later reads them from the stored log, and one already waiting
+	// for them sees them only when it reloads the log. The default is 64 MiB from
 	// 0.6.1 (#2356); 0 bounds nothing, the default until 0.6.0. Read only with
 	// Publish "on_demand".
 	ReplayBudgetBytes int64 `mapstructure:"replay_budget_bytes"`
+}
+
+// OnDemand reports whether the live tail publishes on demand: when Publish
+// says so, or, unset, when the server has Redis (#2356). Without Redis the
+// in-process tailer publishes for next to nothing, and its subscribers'
+// buffers are smaller than a replay burst, so Lite keeps publishing every
+// line.
+func (t LogTailSection) OnDemand(redis bool) bool {
+	return t.Publish == LogTailPublishOnDemand || (t.Publish == "" && redis)
 }
 
 // ObjectLogSection configures the object-store log backend for both the "s3" and

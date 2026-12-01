@@ -228,8 +228,8 @@ var serverDefaults = map[string]any{
 	"logs.dir":                           DefaultLogsDir,
 	"logs.backend":                       "disk",
 	"logs.persistence_enabled":           true,
-	"logs.tail.publish":                  LogTailPublishOnDemand, // #2356: always until 0.6.0
-	"logs.tail.replay_budget_bytes":      int64(64 << 20),        // #2356: 0 (no budget) until 0.6.0 (#1621)
+	"logs.tail.publish":                  "",              // #2356: on_demand with Redis, always without (LogTailSection.OnDemand); always until 0.6.0
+	"logs.tail.replay_budget_bytes":      int64(64 << 20), // #2356: 0 (no budget) until 0.6.0 (#1621)
 	"logs.sink.bucket":                   "",
 	"logs.sink.prefix":                   "",
 	"logs.sink.region":                   "",
