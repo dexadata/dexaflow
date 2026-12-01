@@ -80,6 +80,10 @@ self_test() {
 	check "footer removed" "$body" "$(printf 'text\n\nSkip-docs: x')"
 	body="$(printf 'keep --- this\n' | strip_footer)"
 	check "body without footer unchanged" "$body" "keep --- this"
+	porcelain="$(printf 'worktree /Users/a/dev/dexaflow\nHEAD 1\nbranch refs/heads/main\n\nworktree /private/tmp/cut-060rc1\nHEAD 2\nbranch refs/heads/release/v0.6.0-rc.1\n\nworktree /private/tmp/cut-060rc1b\nHEAD 3\ndetached\n\nworktree /private/tmp/soak-060\nHEAD 4\ndetached\n\nworktree /Users/a/elsewhere\nHEAD 5\nbranch refs/heads/rehearse/v0.6.0-rc.1\n')"
+	check "leftovers: /private/tmp/cut-* and any holder of the tag branches" \
+		"$(printf '%s\n' "$porcelain" | leftover_worktrees v0.6.0-rc.1 | tr '\n' ' ')" \
+		"/private/tmp/cut-060rc1 /private/tmp/cut-060rc1b /Users/a/elsewhere "
 	if [ "$fails" = 0 ]; then echo "self-test: PASS"; else echo "self-test: FAIL"; return 1; fi
 }
 
@@ -132,16 +136,32 @@ check_reach() {
 	[ "$left" -ge 300 ] 2>/dev/null || die "gh has $left API calls left this hour; the cut needs a few hundred. Run the same command again after the reset"
 }
 
+# leftover_worktrees <tag>: reads `git worktree list --porcelain` on stdin and
+# prints every worktree an earlier cut left: one under /tmp/cut-* (macOS lists
+# /tmp as /private/tmp) or one that has release/<tag> or rehearse/<tag> checked
+# out, wherever it is.
+leftover_worktrees() {
+	awk -v t="$1" '
+		/^worktree / { wt = substr($0, 10) }
+		/^branch /   { br = substr($0, 8) }
+		/^$/         { emit() }
+		END          { emit() }
+		function emit() {
+			if (wt != "" && (wt ~ /^(\/private)?\/tmp\/cut-/ || br == "refs/heads/release/" t || br == "refs/heads/rehearse/" t)) print wt
+			wt = ""; br = ""
+		}'
+}
+
 clean_leftovers() {
-	git -C "$REPO" worktree list --porcelain | awk '/^worktree /{print $2}' | grep '^/tmp/cut-' | while read -r wt; do
+	git -C "$REPO" worktree list --porcelain | leftover_worktrees "$TAG" | while read -r wt; do
 		say "removing leftover worktree $wt"
-		git -C "$REPO" worktree remove --force "$wt" || true
+		git -C "$REPO" worktree remove --force "$wt" || die "could not remove the leftover worktree $wt"
 	done
 	git -C "$REPO" worktree prune
 	for b in "release/$TAG" "rehearse/$TAG"; do
 		if git -C "$REPO" show-ref --verify --quiet "refs/heads/$b"; then
 			say "removing leftover local branch $b"
-			git -C "$REPO" branch -D "$b" >/dev/null
+			git -C "$REPO" branch -D "$b" >/dev/null || die "could not delete the leftover branch $b"
 		fi
 	done
 }
