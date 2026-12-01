@@ -105,6 +105,12 @@ setup_tools() {
 	for t in git gh jq helm helm-docs changie python3; do
 		command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 	done
+	if ! python3 -c 'import yaml' 2>/dev/null && [ "$(uname -s)" = Darwin ]; then
+		# Homebrew's python comes first on PATH here, and it has no PyYAML
+		# unless the pyyaml formula is installed (v0.6.0-rc.1 stopped on it).
+		say "installing PyYAML for $(command -v python3) with brew"
+		brew install pyyaml || die "brew install pyyaml failed"
+	fi
 	python3 -c 'import yaml' 2>/dev/null || die "PyYAML is missing for $(command -v python3): install it for that python (with Homebrew's python: brew install pyyaml)"
 	bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' || die "bash 4 or newer must come first on PATH"
 }
