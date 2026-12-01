@@ -55,6 +55,8 @@ tests:
       database.url: postgres://h/d
       database.readUrl: postgres://replica/d
       split.enabled: true
+      # Split runs more than one pod, which needs a logs volume each can mount.
+      logs.persistence.accessMode: ReadWriteMany
     template: deployment.yaml
     documentIndex: 1
     asserts:
