@@ -113,6 +113,12 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 const DefaultUIAutoRefreshIntervalSeconds = 5
 ```
 
+<a name="MaxDbtManifestBodyBytes"></a>MaxDbtManifestBodyBytes caps the request body of an upload: the compressed manifest, or the plain one when the client does not compress. It applies whatever server.max\_upload\_body\_bytes says, because the handler holds the body in memory until it is stored.
+
+```go
+const MaxDbtManifestBodyBytes = 64 << 20
+```
+
 <a name="MaxDbtManifestBytes"></a>MaxDbtManifestBytes caps an uploaded manifest.json, uncompressed. The manifests of large dbt projects are tens of MiB.
 
 ```go

@@ -1579,7 +1579,7 @@ type ClientInterface interface {
 
 	// PutDagDbtManifestWithBody Store the dbt manifest of a version (Dexaflow)
 	//
-	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112), replacing the one the version had for that group. dexaflow push and deploy send it after the register. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
+	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -1588,7 +1588,7 @@ type ClientInterface interface {
 
 	// PutDagDbtManifest Store the dbt manifest of a version (Dexaflow)
 	//
-	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112), replacing the one the version had for that group. dexaflow push and deploy send it after the register. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
+	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2462,7 +2462,7 @@ func (c *Client) RegisterDagVersion(ctx context.Context, dagId DagID, params *Re
 
 // PutDagDbtManifestWithBody Store the dbt manifest of a version (Dexaflow)
 //
-// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112), replacing the one the version had for that group. dexaflow push and deploy send it after the register. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
+// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
 //
 // Takes any type of body and a specified content type.
 //
@@ -2481,7 +2481,7 @@ func (c *Client) PutDagDbtManifestWithBody(ctx context.Context, dagId DagID, ver
 
 // PutDagDbtManifest Store the dbt manifest of a version (Dexaflow)
 //
-// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112), replacing the one the version had for that group. dexaflow push and deploy send it after the register. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
+// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5471,7 +5471,7 @@ type ClientWithResponsesInterface interface {
 
 	// PutDagDbtManifestWithBodyWithResponse Store the dbt manifest of a version (Dexaflow)
 	//
-	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112), replacing the one the version had for that group. dexaflow push and deploy send it after the register. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
+	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5480,7 +5480,7 @@ type ClientWithResponsesInterface interface {
 
 	// PutDagDbtManifestWithResponse Store the dbt manifest of a version (Dexaflow)
 	//
-	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112), replacing the one the version had for that group. dexaflow push and deploy send it after the register. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
+	// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -7617,6 +7617,10 @@ type PutDagDbtManifestResponse struct {
 	JSON403 *Error
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Error
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -7642,6 +7646,16 @@ func (r PutDagDbtManifestResponse) GetJSON403() *Error {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r PutDagDbtManifestResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r PutDagDbtManifestResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r PutDagDbtManifestResponse) GetJSON413() *Error {
+	return r.JSON413
 }
 
 // GetBody returns the raw response body bytes
@@ -9115,7 +9129,7 @@ func (c *ClientWithResponses) RegisterDagVersionWithResponse(ctx context.Context
 
 // PutDagDbtManifestWithBodyWithResponse Store the dbt manifest of a version (Dexaflow)
 //
-// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112), replacing the one the version had for that group. dexaflow push and deploy send it after the register. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
+// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9130,7 +9144,7 @@ func (c *ClientWithResponses) PutDagDbtManifestWithBodyWithResponse(ctx context.
 
 // PutDagDbtManifestWithResponse Store the dbt manifest of a version (Dexaflow)
 //
-// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112), replacing the one the version had for that group. dexaflow push and deploy send it after the register. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be JSON and at most 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
+// Stores the manifest.json a dbt project of a registered version was compiled from (ADR 0112). dexaflow push and deploy send it after the register. A version keeps its manifest: the same one again is accepted, a different one is a 409. The body is the manifest, gzip-compressed when the request says Content-Encoding: gzip; it must be one JSON object, at most 64 MiB as sent and 256 MiB uncompressed. Needs deploy or write on dags (scope dexaflow:deploy).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -11142,6 +11156,20 @@ func ParsePutDagDbtManifestResponse(rsp *http.Response) (*PutDagDbtManifestRespo
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
 
 	}
 

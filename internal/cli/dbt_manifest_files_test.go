@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The compile keeps one gzip file per dbt project next to dag.json, the same
@@ -88,6 +89,51 @@ func TestUploadDbtManifests(t *testing.T) {
 	uploadDbtManifests(context.Background(), &warn, old.URL, "tok", "shop", out, []byte(`{"version":"v7"}`))
 	if !strings.Contains(warn.String(), "older than 0.6.1") {
 		t.Errorf("an older server must be a warning, got %q", warn.String())
+	}
+}
+
+// An upload that fails in a way a moment can fix is tried again: an older
+// replica answering 404 during a rolling upgrade, or a 5xx. A 413 is not, and
+// says which proxy setting usually causes it (#570 review).
+func TestUploadDbtManifestRetriesAndExplains413(t *testing.T) {
+	saved := dbtManifestUploadWaits
+	dbtManifestUploadWaits = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { dbtManifestUploadWaits = saved })
+	dir := t.TempDir()
+	out := filepath.Join(dir, "dag.json")
+	if err := keepDbtManifest(out, "", []byte(`{"nodes":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if calls == 2 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer flaky.Close()
+	var warn bytes.Buffer
+	uploadDbtManifests(context.Background(), &warn, flaky.URL, "tok", "shop", out, []byte(`{"version":"v7"}`))
+	if calls != 3 || warn.Len() != 0 {
+		t.Errorf("calls = %d, warning %q; want the third try to store it", calls, warn.String())
+	}
+
+	calls = 0
+	tooLarge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer tooLarge.Close()
+	warn.Reset()
+	uploadDbtManifests(context.Background(), &warn, tooLarge.URL, "tok", "shop", out, []byte(`{"version":"v7"}`))
+	if calls != 1 || !strings.Contains(warn.String(), "proxy-body-size") {
+		t.Errorf("413: calls = %d, warning %q", calls, warn.String())
 	}
 }
 
