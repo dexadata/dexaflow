@@ -288,7 +288,7 @@ func TestUIPluginsDirMustBeReadable(t *testing.T) {
 func TestUIPluginsFromAConfigMapVolume(t *testing.T) {
 	dir := t.TempDir()
 	writePlugin(t, dir, "..2026_12_01_1", map[string]string{
-		"run-notes/plugin.yaml": "react_apps:\n  - name: Run notes\n    bundle: run-notes.js\nexternal_views:\n  - name: Page\n    href: index.html\n",
+		"run-notes/plugin.yaml":  "react_apps:\n  - name: Run notes\n    bundle: run-notes.js\nexternal_views:\n  - name: Page\n    href: index.html\n",
 		"run-notes/run-notes.js": "// v1\n",
 		"run-notes/index.html":   "<p>v1</p>",
 	})
