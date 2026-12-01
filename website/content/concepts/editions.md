@@ -117,8 +117,8 @@ whose data is from an earlier release keeps running PostgreSQL 16, because 16
 data does not start on 18: the managed backend picks its binaries by the
 major in `~/.dexaflow/pgdata/PG_VERSION`, and the Docker backend keeps the 16
 image on the `leoflow_pgdata` volume (18 uses a new `dexaflow_pgdata` volume).
-Nothing moves until you upgrade it; the opt-in upgrade is tracked in
-[#2571](https://github.com/dexadata/dexaflow/issues/2571).
+Nothing moves until you run `dexaflow lite postgres upgrade`; see
+[moving the datastore from PostgreSQL 16 to 18](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
 
 An install restored with `dexaflow lite restore` is pinned to the managed
 Postgres, where the restored data lives, so a plain `dexaflow lite` starts it

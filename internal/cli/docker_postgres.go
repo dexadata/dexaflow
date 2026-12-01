@@ -23,24 +23,29 @@ const (
 	dockerPGVolume      = "dexaflow_pgdata"
 	dockerPG16Volume    = "leoflow_pgdata"
 	dockerPG16Profile   = "pg16"
-	dockerPG16Retention = "▸ keeping PostgreSQL 16 for the Docker datastore: its data (volume %s) is from before 0.6.1, and new installs get PostgreSQL 18\n"
+	dockerPG16Retention = "▸ the Docker datastore runs PostgreSQL 16 (volume %s, from before 0.6.1); `dexaflow lite postgres upgrade` moves it to 18\n"
 )
 
 // dockerPostgresService returns the compose service that holds this install's
 // Docker datastore: postgres16 when the compose declares it, the 16 volume
-// exists and the 18 one does not; postgres otherwise. A compose without the
+// exists and the 18 one does not (or an upgrade to 18 is still in progress);
+// postgres otherwise. A compose without the
 // postgres16 service (an operator's own file) runs postgres, as it always did.
-func dockerPostgresService(ctx context.Context, project, composeFile string) (string, error) {
+func dockerPostgresService(ctx context.Context, project, composeFile, devDir string) (string, error) {
 	if !composeDeclaresService(composeFile, dockerPG16Service) {
 		return dockerPGService, nil
 	}
 	exists := depsFrom(ctx).dockerVolumeExists
-	has18, err := exists(ctx, project+"_"+dockerPGVolume)
-	if err != nil {
-		return "", err
-	}
-	if has18 {
-		return dockerPGService, nil
+	// An upgrade in progress (#2571) may have left a partial 18 volume: 16
+	// stays the datastore until the upgrade verified the 18 copy.
+	if !dockerUpgradeInProgress(devDir) {
+		has18, err := exists(ctx, project+"_"+dockerPGVolume)
+		if err != nil {
+			return "", err
+		}
+		if has18 {
+			return dockerPGService, nil
+		}
 	}
 	has16, err := exists(ctx, project+"_"+dockerPG16Volume)
 	if err != nil {
@@ -97,7 +102,7 @@ func releaseLegacyPostgres(ctx context.Context, composeFile string, out io.Write
 // bringUpDockerPostgres starts this install's Docker datastore service and
 // returns its name.
 func bringUpDockerPostgres(ctx context.Context, cmd *cobra.Command, o devOptions) (string, error) {
-	service, err := dockerPostgresService(ctx, devProjectName(), o.composeFile)
+	service, err := dockerPostgresService(ctx, devProjectName(), o.composeFile, liteDevDir())
 	if err != nil {
 		return "", err
 	}

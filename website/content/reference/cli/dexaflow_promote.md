@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_promote/
 title: "dexaflow promote"
 linkTitle: "promote"
-weight: 52
+weight: 54
 ---
 
 Register on one target the exact version another target runs (same digest, no build).
