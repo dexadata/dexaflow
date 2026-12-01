@@ -328,11 +328,13 @@ type SchedulerSection struct {
 	// database refuses a write from a session of an older term. Off by
 	// default for one minor; the chart's cluster profile turns it on.
 	LeaseFencing bool `mapstructure:"lease_fencing"`
-	// MaxRunsPerTenantPerTick caps the runs of one tenant a tick plans
+	// MaxRunsPerTenantPerTick caps the runs of one tenant a tick advances
 	// (#2327), so a tenant with many active runs cannot make every other
-	// tenant's tasks start later. A tenant over the cap is planned round
-	// robin: each tick takes its next runs after the last one planned. 0
-	// (default) plans every active run; negative fails boot.
+	// tenant's tasks start later. A tenant over the cap is taken in turns:
+	// each tick advances runs its current rotation has not reached. The tick
+	// still reads every active run; the cap saves the planning, state writes
+	// and dispatches of the runs it leaves for later. 0 (default) advances
+	// every active run; negative fails boot.
 	MaxRunsPerTenantPerTick int             `mapstructure:"max_runs_per_tenant_per_tick"`
 	Dispatch                DispatchSection `mapstructure:"dispatch"`
 	Alerts                  AlertsSection   `mapstructure:"alerts"`

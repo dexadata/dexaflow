@@ -154,7 +154,7 @@ Server settings that share the engine fairly between tenants:
 
 | Setting | What it does |
 |---|---|
-| `scheduler.max_runs_per_tenant_per_tick` | Most active runs of one tenant the scheduler plans per tick, so a tenant with thousands of runs does not slow every tick for the others. Its runs are planned in turns across ticks. |
+| `scheduler.max_runs_per_tenant_per_tick` | Most active runs of one tenant the scheduler advances per tick, so a tenant with thousands of runs does not slow every tick for the others. Its runs are taken in turns across ticks, and a run whose tasks have all finished ends on time. |
 | `scheduler.dispatch.max_per_tenant_per_tick` | Most tasks one tenant dispatches per scheduler tick, so a wide fan-out does not delay the others. |
 | `execution.max_warm_pods_per_tenant` | Most warm worker pods one tenant holds (100 by default). |
 | `server.pools_read_only` | Locks the pools API, so tenants cannot raise their own slots, and puts tasks that name an undefined pool in `default_pool`. |

@@ -930,11 +930,15 @@ settings:
   scheduler.max_runs_per_tenant_per_tick:
     edition: both
     description: >-
-      Most active runs of one tenant the scheduler plans in one tick. A tenant with
-      thousands of active runs otherwise makes every tick read and plan all of them
-      before the other tenants' runs; with a cap its runs are planned in turns across
-      ticks and the other tenants are planned every tick. `0` means no cap; negative
-      fails boot. Per-tenant tick time is in `dexaflow_scheduler_tenant_plan_seconds_total`.
+      Most active runs of one tenant the scheduler advances in one tick. A tenant
+      with thousands of active runs otherwise has all of them planned, written and
+      dispatched every tick before the other tenants' runs; with a cap its runs are
+      taken in turns across ticks, each reached within `runs / cap` ticks, and the
+      other tenants are advanced every tick. A run whose tasks have all finished is
+      advanced anyway, so it ends on time. The tick still reads every active run, so
+      the cap bounds the work done per tick, not the read. `0` means no cap; negative
+      fails boot. With a cap, `dexaflow_scheduler_tenant_plan_seconds_total` shows the
+      tick time each tenant takes.
   scheduler.alerts.block_private_destinations:
     edition: both
     description: >-
