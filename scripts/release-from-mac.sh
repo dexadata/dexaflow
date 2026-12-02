@@ -18,7 +18,10 @@
 #   3. Leftovers of an earlier attempt: /tmp/cut-* worktrees and the local
 #      release/<tag> and rehearse/<tag> branches are removed. A pushed
 #      release/<tag> whose pull request has not merged stops the run.
-#   4. A fresh worktree at /tmp/cut-<tag> on the release base.
+#   4. A fresh worktree at /tmp/cut-<tag> on the release base, linted with a
+#      fresh golangci-lint cache. The shared cache keeps the paths of the
+#      worktree it last saw; once that worktree is removed it reports hundreds
+#      of findings under the old path, which stopped the v0.6.0-rc.2 rehearsal.
 #   5. Rehearsal: cut-release.sh --rehearse runs every preflight check, the
 #      prepare commit and every gate, and pushes nothing. A failure stops here.
 #   6. The cut: cut-release.sh --yes (or --resume --yes when the prepare pull
@@ -230,6 +233,9 @@ main() {
 	WT="/tmp/cut-$TAG"
 	say "4/7 fresh worktree $WT on origin/$BASE ($(git -C "$REPO" rev-parse --short=8 "origin/$BASE"))"
 	git -C "$REPO" worktree add -q --detach "$WT" "origin/$BASE" || die "could not create $WT"
+	GOLANGCI_LINT_CACHE="/tmp/cut-lint-cache-$TAG"
+	rm -rf "$GOLANGCI_LINT_CACHE" && mkdir -p "$GOLANGCI_LINT_CACHE" || die "could not create $GOLANGCI_LINT_CACHE"
+	export GOLANGCI_LINT_CACHE
 	cd "$WT"
 	if [ "$MODE" = cut ]; then
 		say "5/7 rehearsal: preflight, prepare commit and every gate, nothing pushed"
@@ -237,6 +243,7 @@ main() {
 		if [ "$ONLY_REHEARSE" = 1 ]; then
 			cd /
 			git -C "$REPO" worktree remove --force "$WT" || true
+			rm -rf "$GOLANGCI_LINT_CACHE"
 			say "REHEARSAL PASS for $TAG; nothing was published. Without --rehearse the same command cuts it"
 			return
 		fi
@@ -250,6 +257,7 @@ main() {
 	say "7/7 footers"; strip_footers
 	cd /
 	git -C "$REPO" worktree remove --force "$WT" || true
+	rm -rf "$GOLANGCI_LINT_CACHE"
 	say "$TAG done"
 }
 
