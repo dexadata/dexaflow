@@ -771,6 +771,18 @@ ok "soak_http and soak_pg registered"
 # providers, although the data runtime image carries them. Those go through
 # the documented by-hand route instead: compile against the runtime image,
 # push, unpause. The route each DAG took is recorded with the evidence.
+# soak_token is hourly with a 40 minute body and max_active_runs=1, and a
+# fresh deploy creates the slot just due at once. Deployed after :48, that
+# first run is still active at the next hour and pushes it more than the
+# monitor's half-period budget late: a start-up artefact, not a scheduler
+# fault. Waiting for the hour avoids it.
+min="$(date -u +%M)"; min="${min#0}"
+if [ "$min" -ge 48 ]; then
+  wait_s=$(( (61 - min) * 60 ))
+  log "waiting ${wait_s}s for the hour, so soak_token's first run does not delay its second"
+  sleep "$wait_s"
+fi
+
 log "deploying the seven DAGs in source mode"
 : > "$STATE/deploy-routes.txt"
 for d in "$RENDER/workspace"/*/; do

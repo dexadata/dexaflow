@@ -47,6 +47,8 @@ reports() {
 verdict() {
   local v=PASS missed
   grep -q '"exit":1' "$EV/segments.jsonl" 2>/dev/null && v=FAIL
+  # The running segment's own verdict, so a violation shows before it ends.
+  grep -qsE '"verdict": *"FAIL"' "$EV"/monitor/seg-*/verdict.json && v=FAIL
   # slots-missed.csv is a header plus one line per missed slot.
   missed="$(($(wc -l < "$EV/reports/slots-missed.csv" 2>/dev/null || echo 1) - 1))"
   [ "$missed" -gt 0 ] && v=FAIL
