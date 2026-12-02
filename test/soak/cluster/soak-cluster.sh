@@ -418,7 +418,9 @@ $(node_selector_yaml 6 "$CONTROL_POOL")
           resources:
             requests: {cpu: "1", memory: 3Gi}
             limits: {cpu: "2", memory: 3Gi}
-          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: shm, mountPath: /dev/shm}
         - name: faultctl
           image: $PG_IMAGE
           command: ["sleep", "infinity"]
@@ -426,6 +428,10 @@ $(node_selector_yaml 6 "$CONTROL_POOL")
           resources:
             requests: {cpu: 10m, memory: 16Mi}
             limits: {cpu: 100m, memory: 64Mi}
+      # The container default /dev/shm is 64 MiB, too small for parallel
+      # queries over a 1M-run history ("could not resize shared memory segment").
+      volumes:
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 512Mi}}
   volumeClaimTemplates:
     - metadata: {name: data}
       spec:
