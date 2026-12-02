@@ -41,6 +41,11 @@ type faultWindow struct {
 type checker struct {
 	o      options
 	counts map[string]int
+	// slotsSeen holds every slot already judged, so a finding is reported once
+	// and not on every sample whose window still covers it; overrunSkips counts
+	// the skips max_active_runs=1 explains.
+	slotsSeen    map[string]bool
+	overrunSkips int
 	// firstUnhealthy tracks the start of the current unhealthy streak so the
 	// health check can express itself as a duration rather than a sample count.
 	firstUnhealthy time.Time
@@ -75,7 +80,7 @@ type checker struct {
 }
 
 func newChecker(o options) *checker {
-	return &checker{o: o, counts: map[string]int{}, excusedWindows: map[time.Time]bool{}}
+	return &checker{o: o, counts: map[string]int{}, excusedWindows: map[time.Time]bool{}, slotsSeen: map[string]bool{}}
 }
 
 // ExcusedStepDowns returns how many step-downs a declared pgpause required and
@@ -142,6 +147,16 @@ func (c *checker) CheckInWindows(s *sample, ws []faultWindow) []violation {
 	}
 	vs := c.Check(*s)
 	s.ExpectedStepDowns = c.LastExcusedStepDowns()
+	// Slot reconciliation runs here and not in Check: it records the skips it
+	// explains on the sample itself, and it holds even when the API is down,
+	// because it reads only the database.
+	c.checkSlots(s, func(name, detail string, value, limit float64) {
+		vs = append(vs, violation{
+			At: s.At, ElapsedS: s.ElapsedS, Check: name, Detail: detail,
+			Value: value, Limit: limit, Label: s.Label,
+		})
+		c.counts[name]++
+	})
 	return vs
 }
 
