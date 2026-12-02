@@ -45,7 +45,9 @@ not create. `down` refuses until `collect` has run in the past hour.
 3. Postgres 16 (StatefulSet, with a `faultctl` container sharing its process
    namespace) and Redis 7 (`noeviction`).
 4. The monitor, the fixture and the seeder, built for the nodes' architecture,
-   and a checksum-verified `kubectl`, copied into the evidence volume.
+   and a checksum-verified `kubectl`, copied into the evidence volume. The
+   driver starts the fixture as soon as its binary lands, and `up` waits for it,
+   so the first operator run never meets a connection refused.
 5. The chart with `profile: cluster`, source mode on the pinned runtime image,
    the task NetworkPolicy with private ranges blocked except the soak's own
    Postgres and fixture.
