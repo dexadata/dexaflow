@@ -26,7 +26,8 @@
 #   * a Cloud Scheduler job that deletes the cluster at --until, whatever
 #     happens to this laptop, and a reaper service account that runs it;
 #   * a budget on the billing account, filtered to purpose=dexaflow-val, that
-#     alerts at 50%, 90% and 100% (alerts only: a budget never stops spend).
+#     alerts at 50%, 90% and 100% of the spend before credits (alerts only:
+#     a budget never stops spend, and credits would hide it).
 #
 # `pool-up` adds a fixed-size pool for a test window (at most 4 nodes per zone,
 # one zone) with its own deletion job; `sql-up` the smallest regional Cloud SQL
@@ -204,6 +205,7 @@ EOF
     if [ -n "$acct" ]; then
       G billing budgets create --billing-account "$acct" --display-name "$CLUSTER" \
         --budget-amount "$BUDGET" --filter-projects "projects/$PROJECT" --filter-labels "purpose=dexaflow-val" \
+        --credit-types-treatment exclude-all-credits \
         --threshold-rule percent=0.5 --threshold-rule percent=0.9 --threshold-rule percent=1.0 >/dev/null \
         && ok "budget $BUDGET on purpose=dexaflow-val (alerts only)" || warn "budget not created"
     fi
