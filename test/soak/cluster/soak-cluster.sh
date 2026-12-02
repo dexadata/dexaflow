@@ -265,7 +265,7 @@ if [ "$CMD" = status ]; then
   need kubectl
   KN get pods -o wide || die "cannot read namespace $NAMESPACE on $CONTEXT"
   pod="$(driver_pod)"; [ -n "$pod" ] || die "no running driver pod"
-  KN exec "$pod" -c driver -- sh -c 'cat /evidence/state/progress 2>/dev/null; echo; tail -n 40 /evidence/monitor/current/summary.md 2>/dev/null; echo; cat /evidence/segments.jsonl 2>/dev/null'
+  KN exec "$pod" -c driver -- sh -c 'cat /evidence/state/progress 2>/dev/null; echo; tail -n 40 /evidence/monitor/current/summary.md 2>/dev/null; echo; cat /evidence/segments.jsonl 2>/dev/null; true'
   v="$(KN exec "$pod" -c driver -- cat /evidence/verdict 2>/dev/null)"
   echo "verdict so far: ${v:-PENDING}"
   [ "$v" = FAIL ] && exit 1
@@ -693,6 +693,12 @@ tar -C "$BIN" -cf - soak-monitor soak-fixture query-plans kubectl \
   | KN exec -i "$DRIVER" -c driver -- sh -c 'mkdir -p /evidence/bin && tar -C /evidence/bin -xf -' || die "copying binaries"
 tar -C "$ROOT/internal/storage" -cf - queries \
   | KN exec -i "$DRIVER" -c driver -- sh -c 'tar -C /evidence/bin -xf -' || die "copying queries"
+for _ in $(seq 1 60); do
+  KN exec "$DRIVER" -c driver -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/18701' >/dev/null 2>&1 && break
+  sleep 2
+done
+KN exec "$DRIVER" -c driver -- bash -c 'exec 3<>/dev/tcp/127.0.0.1/18701' >/dev/null 2>&1 || die "the fixture did not start in the driver pod"
+ok "fixture listening"
 
 # ── Control plane ─────────────────────────────────────────────────────────────
 log "installing the chart $CHART_VERSION"

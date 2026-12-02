@@ -176,13 +176,17 @@ progress() {
 }
 
 run() {
-  note "driver started; waiting for run.env and the monitor token"
-  until [ -s "$EV/run.env" ] && [ -s /run/soak-token/token ] && [ -x "$BIN/soak-monitor" ]; do sleep 5; done
+  note "driver started; waiting for the binaries"
+  until [ -x "$BIN/soak-fixture" ] && [ -x "$BIN/soak-monitor" ]; do sleep 5; done
+  # The fixture starts before the DAGs are deployed (up waits for it), so the
+  # first operator run does not meet a connection refused.
+  fixture_loop &
+  note "fixture started; waiting for run.env and the monitor token"
+  until [ -s "$EV/run.env" ] && [ -s /run/soak-token/token ]; do sleep 5; done
   load_env
   export SOAK_API_TOKEN; SOAK_API_TOKEN="$(cat /run/soak-token/token)"
   note "run $(iso "$SOAK_START") to $(iso "$SOAK_END"), faults: ${SOAK_FAULTS:-none}"
 
-  fixture_loop &
   if [ ! -f "$STATE/done" ]; then
     fault_loop &
     vacuum_loop &
