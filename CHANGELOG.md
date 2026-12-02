@@ -63,6 +63,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The per-architecture images (`dexaflow-server`, `dexaflow-mcp` and `dexaflow-cli` under `vX-amd64` and `vX-arm64`) are signed with cosign like the multi-architecture lists, so they verify on their own and a GA can promote them.
+
 - **Task pods that never start are bounded.** A pod the scheduler could not
   place (a `node_selector` no node matches, a missing toleration, a request
   larger than any node) left its task `queued` forever, holding its pool slot,
