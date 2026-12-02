@@ -501,6 +501,67 @@ func (q *Queries) CreateDagRun(ctx context.Context, arg CreateDagRunParams) (Dag
 	return i, err
 }
 
+const createMissedScheduledRuns = `-- name: CreateMissedScheduledRuns :many
+INSERT INTO dag_runs (tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, started_at, ended_at, note)
+SELECT d.tenant_id, d.id, d.current_version_id, s.run_id,
+  s.slot, s.slot, s.slot, 'failed', 'scheduled', now(), now(), $1::text
+FROM dags d
+CROSS JOIN (SELECT unnest($2::text[]) AS run_id, unnest($3::timestamptz[]) AS slot) s
+WHERE d.tenant_id = $4 AND d.dag_id = $5 AND d.current_version_id IS NOT NULL
+ON CONFLICT (dag_id, run_id) DO NOTHING
+RETURNING id, run_id, logical_date, dag_version_id
+`
+
+type CreateMissedScheduledRunsParams struct {
+	Note     string               `json:"note"`
+	RunIds   []string             `json:"run_ids"`
+	Slots    []pgtype.Timestamptz `json:"slots"`
+	TenantID pgtype.UUID          `json:"tenant_id"`
+	DagID    string               `json:"dag_id"`
+}
+
+type CreateMissedScheduledRunsRow struct {
+	ID           pgtype.UUID        `json:"id"`
+	RunID        string             `json:"run_id"`
+	LogicalDate  pgtype.Timestamptz `json:"logical_date"`
+	DagVersionID pgtype.UUID        `json:"dag_version_id"`
+}
+
+// Records the slots a DAG with catchup off skipped as failed runs (#2631): no
+// task instances, ended at once, with a note saying why. They never start, so
+// they do not count toward the tenant's daily run limit. A slot whose run
+// exists is left as it is. Returns the runs it created.
+func (q *Queries) CreateMissedScheduledRuns(ctx context.Context, arg CreateMissedScheduledRunsParams) ([]CreateMissedScheduledRunsRow, error) {
+	rows, err := q.db.Query(ctx, createMissedScheduledRuns,
+		arg.Note,
+		arg.RunIds,
+		arg.Slots,
+		arg.TenantID,
+		arg.DagID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CreateMissedScheduledRunsRow{}
+	for rows.Next() {
+		var i CreateMissedScheduledRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RunID,
+			&i.LogicalDate,
+			&i.DagVersionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createScheduledRunByDagID = `-- name: CreateScheduledRunByDagID :execrows
 INSERT INTO dag_runs (tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger)
 SELECT d.tenant_id, d.id, d.current_version_id, $1, $2, $2, $2, 'queued', 'scheduled'
@@ -686,7 +747,7 @@ func (q *Queries) DagRunVersionLabels(ctx context.Context, arg DagRunVersionLabe
 
 const deleteDagRun = `-- name: DeleteDagRun :execrows
 WITH invalidate AS (
-  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1
+  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1, schedule_tracked_since = now()
   WHERE d.tenant_id = $1 AND d.id = $2
 )
 DELETE FROM dag_runs r
@@ -702,6 +763,8 @@ type DeleteDagRunParams struct {
 // Removes one run; its task_instances and XCom rows cascade (ON DELETE CASCADE).
 // The DAG's stored next due time is cleared in the same statement (#2175): the
 // deleted run may have been its latest, which the time was computed from.
+// The deleted run's slot, and any older one, is never recorded as missed
+// (#2631): a run deleted by hand is not a slot the scheduler skipped.
 func (q *Queries) DeleteDagRun(ctx context.Context, arg DeleteDagRunParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteDagRun, arg.TenantID, arg.DagID, arg.RunID)
 	if err != nil {
@@ -2180,7 +2243,7 @@ func (q *Queries) ListRunningTasks(ctx context.Context, arg ListRunningTasksPara
 
 const listScheduledDags = `-- name: ListScheduledDags :many
 SELECT d.tenant_id, d.dag_id, d.schedule, d.schedule_timezone, d.catchup, d.start_date, d.max_active_runs,
-  d.next_run_at, d.schedule_epoch,
+  d.next_run_at, d.schedule_epoch, d.schedule_tracked_since,
   (SELECT max(dr.logical_date) FROM dag_runs dr WHERE dr.dag_id = d.id) AS last_logical
 FROM dags d
 JOIN tenants t ON t.id = d.tenant_id
@@ -2191,16 +2254,17 @@ WHERE d.is_active = true AND d.is_paused = false
 `
 
 type ListScheduledDagsRow struct {
-	TenantID         pgtype.UUID        `json:"tenant_id"`
-	DagID            string             `json:"dag_id"`
-	Schedule         *string            `json:"schedule"`
-	ScheduleTimezone *string            `json:"schedule_timezone"`
-	Catchup          bool               `json:"catchup"`
-	StartDate        pgtype.Timestamptz `json:"start_date"`
-	MaxActiveRuns    int32              `json:"max_active_runs"`
-	NextRunAt        pgtype.Timestamptz `json:"next_run_at"`
-	ScheduleEpoch    int64              `json:"schedule_epoch"`
-	LastLogical      interface{}        `json:"last_logical"`
+	TenantID             pgtype.UUID        `json:"tenant_id"`
+	DagID                string             `json:"dag_id"`
+	Schedule             *string            `json:"schedule"`
+	ScheduleTimezone     *string            `json:"schedule_timezone"`
+	Catchup              bool               `json:"catchup"`
+	StartDate            pgtype.Timestamptz `json:"start_date"`
+	MaxActiveRuns        int32              `json:"max_active_runs"`
+	NextRunAt            pgtype.Timestamptz `json:"next_run_at"`
+	ScheduleEpoch        int64              `json:"schedule_epoch"`
+	ScheduleTrackedSince pgtype.Timestamptz `json:"schedule_tracked_since"`
+	LastLogical          interface{}        `json:"last_logical"`
 }
 
 // Returns each cron-scheduled DAG with the bits the scheduler needs to decide
@@ -2232,6 +2296,7 @@ func (q *Queries) ListScheduledDags(ctx context.Context, now pgtype.Timestamptz)
 			&i.MaxActiveRuns,
 			&i.NextRunAt,
 			&i.ScheduleEpoch,
+			&i.ScheduleTrackedSince,
 			&i.LastLogical,
 		); err != nil {
 			return nil, err

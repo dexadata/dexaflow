@@ -111,7 +111,11 @@ func (s *Scheduler) scheduleDAG(ctx context.Context, d ScheduledDAG, now time.Ti
 	}
 	settled = true
 	var latest *time.Time
-	for _, logical := range dueSlots(d, now) {
+	due := dueSlots(d, now)
+	if !s.recordMissedSlots(ctx, d, due) {
+		return time.Time{}, false
+	}
+	for _, logical := range due {
 		if !s.hasHeadroom(d, key, active, createdThisTick) {
 			s.recordCapSkip(d)
 			settled = false

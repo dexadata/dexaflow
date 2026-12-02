@@ -13,7 +13,7 @@ import (
 
 const clearDagRuns = `-- name: ClearDagRuns :execrows
 WITH invalidate AS (
-  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1
+  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1, schedule_tracked_since = now()
   WHERE d.tenant_id = $1 AND d.id = $2
 )
 DELETE FROM dag_runs r WHERE r.tenant_id = $1 AND r.dag_id = $2
@@ -24,7 +24,8 @@ type ClearDagRunsParams struct {
 	DagID    pgtype.UUID `json:"dag_id"`
 }
 
-// The DAG's stored next due time goes with its runs (#2175).
+// The DAG's stored next due time goes with its runs (#2175), and the slots of
+// the deleted runs are never recorded as missed (#2631).
 func (q *Queries) ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, clearDagRuns, arg.TenantID, arg.DagID)
 	if err != nil {
@@ -262,7 +263,7 @@ func (q *Queries) GetCurrentDagSpec(ctx context.Context, arg GetCurrentDagSpecPa
 }
 
 const getDagByDagID = `-- name: GetDagByDagID :one
-SELECT id, tenant_id, dag_id, description, is_paused, is_active, owner, tags, schedule, schedule_timezone, start_date, end_date, max_active_runs, catchup, current_version_id, created_at, updated_at, next_run_at, schedule_epoch FROM dags WHERE tenant_id = $1 AND dag_id = $2
+SELECT id, tenant_id, dag_id, description, is_paused, is_active, owner, tags, schedule, schedule_timezone, start_date, end_date, max_active_runs, catchup, current_version_id, created_at, updated_at, next_run_at, schedule_epoch, schedule_tracked_since FROM dags WHERE tenant_id = $1 AND dag_id = $2
 `
 
 type GetDagByDagIDParams struct {
@@ -293,6 +294,7 @@ func (q *Queries) GetDagByDagID(ctx context.Context, arg GetDagByDagIDParams) (D
 		&i.UpdatedAt,
 		&i.NextRunAt,
 		&i.ScheduleEpoch,
+		&i.ScheduleTrackedSince,
 	)
 	return i, err
 }
@@ -328,7 +330,7 @@ func (q *Queries) GetDagVersionByHash(ctx context.Context, arg GetDagVersionByHa
 }
 
 const getDagWithVersion = `-- name: GetDagWithVersion :one
-SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch, v.version AS current_version_label,
+SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch, d.schedule_tracked_since, v.version AS current_version_label,
        COALESCE((v.spec->>'max_active_tasks')::integer, 0)::integer AS max_active_tasks
 FROM dags d
 LEFT JOIN dag_versions v ON v.id = d.current_version_id
@@ -341,27 +343,28 @@ type GetDagWithVersionParams struct {
 }
 
 type GetDagWithVersionRow struct {
-	ID                  pgtype.UUID        `json:"id"`
-	TenantID            pgtype.UUID        `json:"tenant_id"`
-	DagID               string             `json:"dag_id"`
-	Description         *string            `json:"description"`
-	IsPaused            bool               `json:"is_paused"`
-	IsActive            bool               `json:"is_active"`
-	Owner               *string            `json:"owner"`
-	Tags                []string           `json:"tags"`
-	Schedule            *string            `json:"schedule"`
-	ScheduleTimezone    *string            `json:"schedule_timezone"`
-	StartDate           pgtype.Timestamptz `json:"start_date"`
-	EndDate             pgtype.Timestamptz `json:"end_date"`
-	MaxActiveRuns       int32              `json:"max_active_runs"`
-	Catchup             bool               `json:"catchup"`
-	CurrentVersionID    pgtype.UUID        `json:"current_version_id"`
-	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	NextRunAt           pgtype.Timestamptz `json:"next_run_at"`
-	ScheduleEpoch       int64              `json:"schedule_epoch"`
-	CurrentVersionLabel *string            `json:"current_version_label"`
-	MaxActiveTasks      int32              `json:"max_active_tasks"`
+	ID                   pgtype.UUID        `json:"id"`
+	TenantID             pgtype.UUID        `json:"tenant_id"`
+	DagID                string             `json:"dag_id"`
+	Description          *string            `json:"description"`
+	IsPaused             bool               `json:"is_paused"`
+	IsActive             bool               `json:"is_active"`
+	Owner                *string            `json:"owner"`
+	Tags                 []string           `json:"tags"`
+	Schedule             *string            `json:"schedule"`
+	ScheduleTimezone     *string            `json:"schedule_timezone"`
+	StartDate            pgtype.Timestamptz `json:"start_date"`
+	EndDate              pgtype.Timestamptz `json:"end_date"`
+	MaxActiveRuns        int32              `json:"max_active_runs"`
+	Catchup              bool               `json:"catchup"`
+	CurrentVersionID     pgtype.UUID        `json:"current_version_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	NextRunAt            pgtype.Timestamptz `json:"next_run_at"`
+	ScheduleEpoch        int64              `json:"schedule_epoch"`
+	ScheduleTrackedSince pgtype.Timestamptz `json:"schedule_tracked_since"`
+	CurrentVersionLabel  *string            `json:"current_version_label"`
+	MaxActiveTasks       int32              `json:"max_active_tasks"`
 }
 
 // See ListDagsWithVersion. max_active_tasks is read from the current version's
@@ -390,6 +393,7 @@ func (q *Queries) GetDagWithVersion(ctx context.Context, arg GetDagWithVersionPa
 		&i.UpdatedAt,
 		&i.NextRunAt,
 		&i.ScheduleEpoch,
+		&i.ScheduleTrackedSince,
 		&i.CurrentVersionLabel,
 		&i.MaxActiveTasks,
 	)
@@ -526,7 +530,7 @@ func (q *Queries) ListDagVersions(ctx context.Context, arg ListDagVersionsParams
 }
 
 const listDags = `-- name: ListDags :many
-SELECT id, tenant_id, dag_id, description, is_paused, is_active, owner, tags, schedule, schedule_timezone, start_date, end_date, max_active_runs, catchup, current_version_id, created_at, updated_at, next_run_at, schedule_epoch FROM dags
+SELECT id, tenant_id, dag_id, description, is_paused, is_active, owner, tags, schedule, schedule_timezone, start_date, end_date, max_active_runs, catchup, current_version_id, created_at, updated_at, next_run_at, schedule_epoch, schedule_tracked_since FROM dags
 WHERE tenant_id = $1 AND is_active = true
 ORDER BY dag_id
 LIMIT $2 OFFSET $3
@@ -567,6 +571,7 @@ func (q *Queries) ListDags(ctx context.Context, arg ListDagsParams) ([]Dag, erro
 			&i.UpdatedAt,
 			&i.NextRunAt,
 			&i.ScheduleEpoch,
+			&i.ScheduleTrackedSince,
 		); err != nil {
 			return nil, err
 		}
@@ -579,7 +584,7 @@ func (q *Queries) ListDags(ctx context.Context, arg ListDagsParams) ([]Dag, erro
 }
 
 const listDagsFiltered = `-- name: ListDagsFiltered :many
-SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch
+SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch, d.schedule_tracked_since
 FROM dags d
 LEFT JOIN LATERAL (
     SELECT r.state
@@ -641,6 +646,7 @@ func (q *Queries) ListDagsFiltered(ctx context.Context, arg ListDagsFilteredPara
 			&i.UpdatedAt,
 			&i.NextRunAt,
 			&i.ScheduleEpoch,
+			&i.ScheduleTrackedSince,
 		); err != nil {
 			return nil, err
 		}
@@ -653,7 +659,7 @@ func (q *Queries) ListDagsFiltered(ctx context.Context, arg ListDagsFilteredPara
 }
 
 const listDagsWithFilter = `-- name: ListDagsWithFilter :many
-SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch, v.version AS current_version_label,
+SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch, d.schedule_tracked_since, v.version AS current_version_label,
        COALESCE((v.spec->>'max_active_tasks')::integer, 0)::integer AS max_active_tasks
 FROM dags d
 LEFT JOIN dag_versions v ON v.id = d.current_version_id
@@ -722,27 +728,28 @@ type ListDagsWithFilterParams struct {
 }
 
 type ListDagsWithFilterRow struct {
-	ID                  pgtype.UUID        `json:"id"`
-	TenantID            pgtype.UUID        `json:"tenant_id"`
-	DagID               string             `json:"dag_id"`
-	Description         *string            `json:"description"`
-	IsPaused            bool               `json:"is_paused"`
-	IsActive            bool               `json:"is_active"`
-	Owner               *string            `json:"owner"`
-	Tags                []string           `json:"tags"`
-	Schedule            *string            `json:"schedule"`
-	ScheduleTimezone    *string            `json:"schedule_timezone"`
-	StartDate           pgtype.Timestamptz `json:"start_date"`
-	EndDate             pgtype.Timestamptz `json:"end_date"`
-	MaxActiveRuns       int32              `json:"max_active_runs"`
-	Catchup             bool               `json:"catchup"`
-	CurrentVersionID    pgtype.UUID        `json:"current_version_id"`
-	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	NextRunAt           pgtype.Timestamptz `json:"next_run_at"`
-	ScheduleEpoch       int64              `json:"schedule_epoch"`
-	CurrentVersionLabel *string            `json:"current_version_label"`
-	MaxActiveTasks      int32              `json:"max_active_tasks"`
+	ID                   pgtype.UUID        `json:"id"`
+	TenantID             pgtype.UUID        `json:"tenant_id"`
+	DagID                string             `json:"dag_id"`
+	Description          *string            `json:"description"`
+	IsPaused             bool               `json:"is_paused"`
+	IsActive             bool               `json:"is_active"`
+	Owner                *string            `json:"owner"`
+	Tags                 []string           `json:"tags"`
+	Schedule             *string            `json:"schedule"`
+	ScheduleTimezone     *string            `json:"schedule_timezone"`
+	StartDate            pgtype.Timestamptz `json:"start_date"`
+	EndDate              pgtype.Timestamptz `json:"end_date"`
+	MaxActiveRuns        int32              `json:"max_active_runs"`
+	Catchup              bool               `json:"catchup"`
+	CurrentVersionID     pgtype.UUID        `json:"current_version_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	NextRunAt            pgtype.Timestamptz `json:"next_run_at"`
+	ScheduleEpoch        int64              `json:"schedule_epoch"`
+	ScheduleTrackedSince pgtype.Timestamptz `json:"schedule_tracked_since"`
+	CurrentVersionLabel  *string            `json:"current_version_label"`
+	MaxActiveTasks       int32              `json:"max_active_tasks"`
 }
 
 // The Airflow 3.3 DAG list's search, tag, owner, favorite and sort controls
@@ -794,6 +801,7 @@ func (q *Queries) ListDagsWithFilter(ctx context.Context, arg ListDagsWithFilter
 			&i.UpdatedAt,
 			&i.NextRunAt,
 			&i.ScheduleEpoch,
+			&i.ScheduleTrackedSince,
 			&i.CurrentVersionLabel,
 			&i.MaxActiveTasks,
 		); err != nil {
@@ -808,7 +816,7 @@ func (q *Queries) ListDagsWithFilter(ctx context.Context, arg ListDagsWithFilter
 }
 
 const listDagsWithVersion = `-- name: ListDagsWithVersion :many
-SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch, v.version AS current_version_label,
+SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch, d.schedule_tracked_since, v.version AS current_version_label,
        COALESCE((v.spec->>'max_active_tasks')::integer, 0)::integer AS max_active_tasks
 FROM dags d
 LEFT JOIN dag_versions v ON v.id = d.current_version_id
@@ -824,27 +832,28 @@ type ListDagsWithVersionParams struct {
 }
 
 type ListDagsWithVersionRow struct {
-	ID                  pgtype.UUID        `json:"id"`
-	TenantID            pgtype.UUID        `json:"tenant_id"`
-	DagID               string             `json:"dag_id"`
-	Description         *string            `json:"description"`
-	IsPaused            bool               `json:"is_paused"`
-	IsActive            bool               `json:"is_active"`
-	Owner               *string            `json:"owner"`
-	Tags                []string           `json:"tags"`
-	Schedule            *string            `json:"schedule"`
-	ScheduleTimezone    *string            `json:"schedule_timezone"`
-	StartDate           pgtype.Timestamptz `json:"start_date"`
-	EndDate             pgtype.Timestamptz `json:"end_date"`
-	MaxActiveRuns       int32              `json:"max_active_runs"`
-	Catchup             bool               `json:"catchup"`
-	CurrentVersionID    pgtype.UUID        `json:"current_version_id"`
-	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	NextRunAt           pgtype.Timestamptz `json:"next_run_at"`
-	ScheduleEpoch       int64              `json:"schedule_epoch"`
-	CurrentVersionLabel *string            `json:"current_version_label"`
-	MaxActiveTasks      int32              `json:"max_active_tasks"`
+	ID                   pgtype.UUID        `json:"id"`
+	TenantID             pgtype.UUID        `json:"tenant_id"`
+	DagID                string             `json:"dag_id"`
+	Description          *string            `json:"description"`
+	IsPaused             bool               `json:"is_paused"`
+	IsActive             bool               `json:"is_active"`
+	Owner                *string            `json:"owner"`
+	Tags                 []string           `json:"tags"`
+	Schedule             *string            `json:"schedule"`
+	ScheduleTimezone     *string            `json:"schedule_timezone"`
+	StartDate            pgtype.Timestamptz `json:"start_date"`
+	EndDate              pgtype.Timestamptz `json:"end_date"`
+	MaxActiveRuns        int32              `json:"max_active_runs"`
+	Catchup              bool               `json:"catchup"`
+	CurrentVersionID     pgtype.UUID        `json:"current_version_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	NextRunAt            pgtype.Timestamptz `json:"next_run_at"`
+	ScheduleEpoch        int64              `json:"schedule_epoch"`
+	ScheduleTrackedSince pgtype.Timestamptz `json:"schedule_tracked_since"`
+	CurrentVersionLabel  *string            `json:"current_version_label"`
+	MaxActiveTasks       int32              `json:"max_active_tasks"`
 }
 
 // The DAG plus the LABEL of its current version. The UI's clear dialog compares
@@ -880,6 +889,7 @@ func (q *Queries) ListDagsWithVersion(ctx context.Context, arg ListDagsWithVersi
 			&i.UpdatedAt,
 			&i.NextRunAt,
 			&i.ScheduleEpoch,
+			&i.ScheduleTrackedSince,
 			&i.CurrentVersionLabel,
 			&i.MaxActiveTasks,
 		); err != nil {
@@ -1007,7 +1017,7 @@ func (q *Queries) ListWarmCurrentVersions(ctx context.Context, arg ListWarmCurre
 }
 
 const lockDagByDagID = `-- name: LockDagByDagID :one
-SELECT id, tenant_id, dag_id, description, is_paused, is_active, owner, tags, schedule, schedule_timezone, start_date, end_date, max_active_runs, catchup, current_version_id, created_at, updated_at, next_run_at, schedule_epoch FROM dags WHERE tenant_id = $1 AND dag_id = $2 FOR NO KEY UPDATE
+SELECT id, tenant_id, dag_id, description, is_paused, is_active, owner, tags, schedule, schedule_timezone, start_date, end_date, max_active_runs, catchup, current_version_id, created_at, updated_at, next_run_at, schedule_epoch, schedule_tracked_since FROM dags WHERE tenant_id = $1 AND dag_id = $2 FOR NO KEY UPDATE
 `
 
 type LockDagByDagIDParams struct {
@@ -1043,6 +1053,7 @@ func (q *Queries) LockDagByDagID(ctx context.Context, arg LockDagByDagIDParams) 
 		&i.UpdatedAt,
 		&i.NextRunAt,
 		&i.ScheduleEpoch,
+		&i.ScheduleTrackedSince,
 	)
 	return i, err
 }
@@ -1067,9 +1078,10 @@ func (q *Queries) SetCurrentDagVersion(ctx context.Context, arg SetCurrentDagVer
 }
 
 const setDagPaused = `-- name: SetDagPaused :one
-UPDATE dags SET is_paused = $3, updated_at = now()
+UPDATE dags SET is_paused = $3, updated_at = now(),
+  schedule_tracked_since = CASE WHEN is_paused AND NOT $3::bool THEN now() ELSE schedule_tracked_since END
 WHERE tenant_id = $1 AND dag_id = $2
-RETURNING id, tenant_id, dag_id, description, is_paused, is_active, owner, tags, schedule, schedule_timezone, start_date, end_date, max_active_runs, catchup, current_version_id, created_at, updated_at, next_run_at, schedule_epoch
+RETURNING id, tenant_id, dag_id, description, is_paused, is_active, owner, tags, schedule, schedule_timezone, start_date, end_date, max_active_runs, catchup, current_version_id, created_at, updated_at, next_run_at, schedule_epoch, schedule_tracked_since
 `
 
 type SetDagPausedParams struct {
@@ -1078,6 +1090,9 @@ type SetDagPausedParams struct {
 	IsPaused bool        `json:"is_paused"`
 }
 
+// Unpausing restarts the time since which the scheduler answers for the DAG's
+// slots (#2631): the slots that passed while it was paused were meant not to
+// run, so none is recorded as missed.
 func (q *Queries) SetDagPaused(ctx context.Context, arg SetDagPausedParams) (Dag, error) {
 	row := q.db.QueryRow(ctx, setDagPaused, arg.TenantID, arg.DagID, arg.IsPaused)
 	var i Dag
@@ -1101,13 +1116,18 @@ func (q *Queries) SetDagPaused(ctx context.Context, arg SetDagPausedParams) (Dag
 		&i.UpdatedAt,
 		&i.NextRunAt,
 		&i.ScheduleEpoch,
+		&i.ScheduleTrackedSince,
 	)
 	return i, err
 }
 
 const updateDagMetadata = `-- name: UpdateDagMetadata :exec
 UPDATE dags
-SET description = $3,
+SET schedule_tracked_since = CASE
+      WHEN schedule IS DISTINCT FROM $6 OR schedule_timezone IS DISTINCT FROM $7
+        OR start_date IS DISTINCT FROM $8 OR catchup IS DISTINCT FROM $10
+      THEN now() ELSE schedule_tracked_since END,
+    description = $3,
     owner = $4,
     tags = $5,
     schedule = $6,
@@ -1134,7 +1154,11 @@ type UpdateDagMetadataParams struct {
 
 // Applies the spec of the version that is becoming current to the dags row, in
 // the same transaction as SetCurrentDagVersion. is_paused is never touched:
-// pausing is an operator decision, not a deploy one.
+// pausing is an operator decision, not a deploy one. A change to when the DAG
+// runs (schedule, time zone, start_date, catchup) restarts the time since
+// which the scheduler answers for its slots (#2631): the slots of the old
+// schedule are never recorded as missed. The right-hand side reads the row as
+// it was before this update.
 func (q *Queries) UpdateDagMetadata(ctx context.Context, arg UpdateDagMetadataParams) error {
 	_, err := q.db.Exec(ctx, updateDagMetadata,
 		arg.ID,
