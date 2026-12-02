@@ -203,7 +203,7 @@ EOF
   if [ -n "$BUDGET" ]; then
     acct="$(G billing projects describe "$PROJECT" --format='value(billingAccountName)' | sed 's|billingAccounts/||')"
     if [ -n "$acct" ]; then
-      G billing budgets create --billing-account "$acct" --display-name "$CLUSTER" \
+      G billing budgets create --billing-project "$PROJECT" --billing-account "$acct" --display-name "$CLUSTER" \
         --budget-amount "$BUDGET" --filter-projects "projects/$PROJECT" --filter-labels "purpose=dexaflow-val" \
         --credit-types-treatment exclude-all-credits \
         --threshold-rule percent=0.5 --threshold-rule percent=0.9 --threshold-rule percent=1.0 >/dev/null \
