@@ -124,6 +124,7 @@ die()  { printf '\033[1;31merror\033[0m %s\n' "$*" >&2; exit 2; }
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 case "$CMD" in
   up|status|collect|down|self-test) ;;
+  --self-test) CMD=self-test ;;
   -h|--help|help|"") usage; exit 0 ;;
   *) usage; die "unknown subcommand: $CMD" ;;
 esac
