@@ -1,0 +1,3 @@
+kind: Fixed
+body: The per-architecture images (`dexaflow-server`, `dexaflow-mcp` and `dexaflow-cli` under `vX-amd64` and `vX-arm64`) are signed with cosign like the multi-architecture lists, so they verify on their own and a GA can promote them.
+time: 2026-12-02T05:00:00.000000000Z
