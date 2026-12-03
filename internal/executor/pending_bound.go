@@ -65,30 +65,6 @@ func (r *Reconciler) SetPendingTimeout(d time.Duration) { r.pendingTimeout = d }
 // pod is collected). Nil records nothing.
 func (r *Reconciler) SetDecisionRecorder(d DecisionRecorder) { r.decisions = d }
 
-// PendingSettle is what a Pending bound's settle found.
-type PendingSettle int
-
-const (
-	// PendingSettled means the attempt had not started and is now failed.
-	PendingSettled PendingSettle = iota
-	// PendingStarted means the same attempt is running, or may be starting
-	// (a start committed while the settle ran), so its pod may be its live
-	// execution (placed, or its pull succeeded, since the snapshot) and must
-	// be left alone.
-	PendingStarted
-	// PendingGone means the attempt was superseded or settled already; its pod is
-	// a leftover the bound may still collect.
-	PendingGone
-)
-
-// PendingOutcomeReporter fails an attempt only while it has not started
-// (scheduled or queued), as infra when infra is set, and reports what it
-// found. The reconciler uses it for the Pending bounds when its reporter
-// implements it; storage.ExecutionStore does.
-type PendingOutcomeReporter interface {
-	FailPendingTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string, infra bool) (PendingSettle, error)
-}
-
 // errAttemptStarted is settleBound's answer for an attempt that started since
 // the snapshot: not a failure to log, but its pod must not be collected.
 var errAttemptStarted = errors.New("the attempt started since the pod was read")

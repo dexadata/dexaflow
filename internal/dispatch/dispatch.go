@@ -14,7 +14,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 	"github.com/google/uuid"
 )
@@ -132,7 +132,7 @@ type PlatformDefaults struct {
 	// their own task, which is the same self-service escalation as picking an
 	// arbitrary service_account. It is populated from the cluster's configured
 	// defaults (runAsNonRoot on), which an operator can override.
-	PodSecurity executor.PodSecurity
+	PodSecurity execution.PodSecurity
 	// ExecutionPolicy is the operator's allowlist of task execution fields
 	// (executor.defaults.execution_allowlist, issue #629). Registration refuses a
 	// DAG that breaks it; dispatch refuses a task of a DAG registered before the
@@ -144,7 +144,7 @@ type PlatformDefaults struct {
 // Dispatcher builds executor requests for queued pod-path tasks and runs them.
 type Dispatcher struct {
 	leaderTerm     func() int64
-	exec           executor.Executor
+	exec           execution.Executor
 	resolver       Resolver
 	issuer         TokenIssuer
 	controlAddr    string
@@ -265,7 +265,7 @@ func (d *Dispatcher) SetDefaultTaskServiceAccount(name string) { d.defaultTaskSe
 // NewDispatcher builds a Dispatcher that launches tasks via exec, resolves their
 // context with resolver, mints tokens with issuer (valid for tokenTTL), and
 // tells the agent to reach the control plane at controlAddr.
-func NewDispatcher(exec executor.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration) *Dispatcher {
+func NewDispatcher(exec execution.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration) *Dispatcher {
 	return &Dispatcher{exec: exec, resolver: resolver, issuer: issuer, controlAddr: controlAddr, tokenTTL: tokenTTL}
 }
 
@@ -320,18 +320,18 @@ func (d *Dispatcher) SetAgentTokenTransport(transport, audience string, expirati
 
 // Dispatch resolves the task, mints its agent token, and executes it. The
 // executor classifies its own dispatch outcome and returns it as an
-// executor.Disposition (ADR 0051 Phase 4). A dispatcher-INTERNAL failure that
+// execution.Disposition (ADR 0051 Phase 4). A dispatcher-INTERNAL failure that
 // happens BEFORE Execute (task resolve, token mint) is permanent and so returns
-// executor.Rejected — those bare errors classified as permanent before this
+// execution.Rejected: those bare errors classified as permanent before this
 // change, so Rejected preserves the behavior exactly.
-func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error) {
+func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error) {
 	r, err := d.resolver.ResolveTask(ctx, runID, task.TaskID)
 	if err != nil {
-		return executor.Rejected, fmt.Errorf("resolving task %s: %w", task.TaskID, err)
+		return execution.Rejected, fmt.Errorf("resolving task %s: %w", task.TaskID, err)
 	}
 	sourceMode, refused := d.refuseBeforeToken(runID, dagID, task, r)
 	if refused != nil {
-		return executor.Refused, refused
+		return execution.Refused, refused
 	}
 	// Admission hooks (ADR 0100) see the attempt once the built-in refusals
 	// passed and before any credential exists. authored is the task's own
@@ -359,7 +359,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 		HasAttemptEpoch: true,
 	}, d.tokenTTL)
 	if err != nil {
-		return executor.Rejected, fmt.Errorf("issuing agent token for %s: %w", task.TaskID, err)
+		return execution.Rejected, fmt.Errorf("issuing agent token for %s: %w", task.TaskID, err)
 	}
 
 	// Warm placement (ADR 0058 N1b1-place). With warm pools on, offer the attempt
@@ -396,11 +396,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 			setAssignmentSource(wa, r.Source)
 		}
 		if d.placer.Assign(dagVersionID, wa) {
-			return executor.Dispatched, nil
+			return execution.Dispatched, nil
 		}
 	}
 
-	req := executor.Request{
+	req := execution.Request{
 		TaskInstanceID:       r.TaskInstanceID,
 		TenantID:             r.TenantID,
 		DagID:                dagID,
@@ -447,7 +447,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 	if r.Staging != nil && r.Staging.Enabled {
 		// All of the run's tasks share one PVC, named deterministically so a
 		// clear+re-run re-attaches it (ADR 0022). The executor provisions it.
-		req.StagingClaim = executor.StagingClaimName(dagID, runID)
+		req.StagingClaim = execution.StagingClaimName(dagID, runID)
 		// L0: the DAG opted into staging but may not have pinned size/class; fill
 		// from the per-cluster default without overriding an explicit value.
 		req.StagingSize = firstNonEmpty(r.Staging.Size, d.defaults.StagingSize)

@@ -24,42 +24,6 @@ type logSink interface {
 	AppendEvent(ref logs.Ref, ev logs.Event) error
 }
 
-// AgentLostCandidate is one task instance in `running` whose agent may have
-// gone silent, with the timestamp of its most recent heartbeat. The reaper
-// compares the gap from this stamp to "now" against a stall threshold; a
-// non-zero gap larger than the threshold means the agent is presumed gone
-// and the TI is failed with reason "agent_lost".
-type AgentLostCandidate struct {
-	TaskInstanceID string
-	TenantID       string
-	DagRunID       string
-	DagID          string
-	TaskID         string
-	// TryNumber is the attempt the candidate row is on, so the reaper can
-	// tear down EXACTLY that attempt's pod after failing it (#474). A retry
-	// bumps try_number in place and dispatches a new pod with a new
-	// try-number label, so pinning it here means a newer live attempt's pod
-	// can never be deleted by mistake.
-	TryNumber int
-	// AttemptEpoch is the epoch the row's current execution was dispatched
-	// with (ADR 0051 amendment). The mark and the pod teardown are pinned to it
-	// as well as to TryNumber, so a row re-placed or re-dispatched between the
-	// list and the write is a different attempt and is left alone.
-	AttemptEpoch int
-	// StartedAt is when the attempt entered running (zero when unknown). The
-	// reaper measures LastHeartbeat from it against
-	// auth.max_attempt_credential_lifetime: an attempt that went silent past the
-	// ceiling stopped getting its credential renewed, so its silence is the
-	// credential lapsing, not a lost agent (#1461).
-	StartedAt     time.Time
-	LastHeartbeat time.Time
-}
-
-// attempt is the execution this candidate names, for the pod teardown.
-func (c AgentLostCandidate) attempt() Attempt {
-	return Attempt{RunID: c.DagRunID, TaskID: c.TaskID, TryNumber: c.TryNumber, AttemptEpoch: c.AttemptEpoch}
-}
-
 // IsAgentLost reports whether the agent has been silent long enough to be
 // declared lost. A zero LastHeartbeat (never reported) is treated as alive,
 // not lost — the TI may be inline (no agent ever exists), or simply has not
@@ -479,7 +443,7 @@ func (r *agentLostReaper) reapOne(ctx context.Context, c AgentLostCandidate, now
 		r.record("agent_lost_teardown_gate_skip")
 		return
 	}
-	td, derr := r.pods.DeleteTaskPod(ctx, c.attempt())
+	td, derr := r.pods.DeleteTaskPod(ctx, c.Attempt())
 	recordPreserved(r.record, "agent_lost_terminal_pod_preserved", td)
 	if derr != nil {
 		r.logger.Error("deleting agent-lost task pod",

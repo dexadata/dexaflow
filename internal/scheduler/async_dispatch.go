@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/dispatch"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 )
 
 // AsyncDispatchStore is what AsyncDispatchFailures needs from storage.
@@ -63,7 +63,7 @@ func (a *AsyncDispatchFailures) MarkTaskDispatchFailed(ctx context.Context, runI
 // HandleDispatchFailure re-offers or fails a task whose buffered dispatch
 // failed with the given disposition. A task that is no longer scheduled or
 // queued (the agent reported, an operator acted) is left alone.
-func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID, taskID string, disp executor.Disposition, cause error) error {
+func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID, taskID string, disp execution.Disposition, cause error) error {
 	attempts, active, err := a.store.DispatchAttempts(ctx, runID, taskID)
 	if err != nil {
 		return fmt.Errorf("reading dispatch attempts for %s: %w", taskID, err)
@@ -71,11 +71,11 @@ func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID
 	if !active {
 		return nil
 	}
-	if disp == executor.Refused {
+	if disp == execution.Refused {
 		a.logger.Error("buffered dispatch refused; failing task", "run", runID, "task", taskID, "error", cause)
 		return a.store.FailDispatchRefused(ctx, runID, taskID, refusedReason(cause))
 	}
-	if disp == executor.Unavailable {
+	if disp == execution.Unavailable {
 		out, uerr := holdUnavailable(ctx, a.store.RecordDispatchUnavailable, runID, taskID, a.now(), cause)
 		if uerr != nil {
 			return fmt.Errorf("re-offering %s: %w", taskID, uerr)
@@ -93,7 +93,7 @@ func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID
 	}
 	// Neither cluster backpressure nor a dispatch that never left the control
 	// plane (Deferred: the client rate limiter refused it) is a failed attempt.
-	counted := disp != executor.Backpressure && disp != executor.Deferred
+	counted := disp != execution.Backpressure && disp != execution.Deferred
 	if counted && attempts+1 >= dispatchMaxAttempts {
 		reason := fmt.Sprintf("dispatch_failed after %d attempts: %v", attempts+1, cause)
 		a.logger.Error("dispatch attempts exhausted; failing task",
@@ -104,8 +104,8 @@ func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID
 	// it ends an outage window (ADR 0093). A Deferred refusal and a buffer wait
 	// past its bound (reported as Backpressure) never reached the API and keep
 	// it, or a saturated buffer during an outage would reset it forever.
-	clearUnavailable := disp == executor.Rejected ||
-		(disp == executor.Backpressure && !errors.Is(cause, dispatch.ErrBufferWaitExceeded))
+	clearUnavailable := disp == execution.Rejected ||
+		(disp == execution.Backpressure && !errors.Is(cause, dispatch.ErrBufferWaitExceeded))
 	nextAt := a.now().Add(dispatchBackoff(attempts + 1))
 	a.logger.Warn("buffered dispatch failed; re-offering the task after a backoff",
 		"run", runID, "task", taskID, "disposition", disp.String(), "counted", counted,

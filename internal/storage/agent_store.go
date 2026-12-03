@@ -12,7 +12,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/dispatch"
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/scheduler"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 	"github.com/jackc/pgx/v5"
@@ -410,7 +410,7 @@ func (s *ExecutionStore) IsTaskInstanceLive(ctx context.Context, id auth.AgentId
 
 // FailTask marks a task instance failed by its ID, guarded by the attempt
 // (try_number and attempt_epoch, from the pod's labels) and the active states so it never clobbers a different attempt or a
-// terminal row. It implements part of executor.OutcomeReporter for the pod
+// terminal row. It implements part of execution.OutcomeReporter for the pod
 // reconciler (ADR 0052).
 func (s *ExecutionStore) FailTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error {
 	tid, err := parseUUID(taskInstanceID)
@@ -431,11 +431,11 @@ func (s *ExecutionStore) FailTask(ctx context.Context, taskInstanceID string, tr
 // running, and as infra when infra is set. It reports whether it settled the
 // attempt, found it started (running since the reconciler's snapshot), or
 // found it gone (superseded or settled already). It implements
-// executor.PendingOutcomeReporter.
-func (s *ExecutionStore) FailPendingTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string, infra bool) (executor.PendingSettle, error) {
+// execution.PendingOutcomeReporter.
+func (s *ExecutionStore) FailPendingTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string, infra bool) (execution.PendingSettle, error) {
 	tid, err := parseUUID(taskInstanceID)
 	if err != nil {
-		return executor.PendingGone, err
+		return execution.PendingGone, err
 	}
 	msg := reason
 	row, err := s.q.FailTaskInstanceIfNotStarted(ctx, queries.FailTaskInstanceIfNotStartedParams{
@@ -447,25 +447,25 @@ func (s *ExecutionStore) FailPendingTask(ctx context.Context, taskInstanceID str
 	})
 	switch {
 	case err != nil:
-		return executor.PendingGone, err
+		return execution.PendingGone, err
 	case row.Applied > 0:
-		return executor.PendingSettled, nil
+		return execution.PendingSettled, nil
 	case row.AttemptState == "" || terminalTaskState(row.AttemptState):
-		return executor.PendingGone, nil
+		return execution.PendingGone, nil
 	default:
 		// running, or a state the guard would have failed (none, scheduled,
 		// queued) although the update matched nothing: the statement read the
 		// row before a concurrent start committed, and the update re-checked
 		// it after (READ COMMITTED). Either way the attempt may be live, so
 		// its pod is left for the next sweep to judge afresh.
-		return executor.PendingStarted, nil
+		return execution.PendingStarted, nil
 	}
 }
 
 // FailTaskInfra marks a task instance failed for an infrastructure reason by
 // its ID (last_failure_kind 'infra', confirmed), guarded like FailTask, so the
 // planner re-places it on the infra budget instead of spending a task retry.
-// It implements part of executor.OutcomeReporter for a pod the cluster stopped
+// It implements part of execution.OutcomeReporter for a pod the cluster stopped
 // (ADR 0051, #1595).
 func (s *ExecutionStore) FailTaskInfra(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error {
 	tid, err := parseUUID(taskInstanceID)
@@ -492,7 +492,7 @@ func (s *ExecutionStore) SucceedTask(ctx context.Context, taskInstanceID string,
 // SucceedTaskIfActive is SucceedTask reporting whether it changed the row. A
 // false with no error means the attempt was not active: already terminal,
 // superseded, or marked by a reaper meanwhile. It implements part of
-// executor.InfraOverrideReporter.
+// execution.InfraOverrideReporter.
 func (s *ExecutionStore) SucceedTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error) {
 	tid, err := parseUUID(taskInstanceID)
 	if err != nil {
@@ -512,7 +512,7 @@ func (s *ExecutionStore) SucceedTaskIfActive(ctx context.Context, taskInstanceID
 // SucceedBranchTaskIfActive settles a branch task succeeded from its durable
 // outcome record together with the decision the record carries (ADR 0064 D6),
 // guarded like SucceedTaskIfActive. It implements
-// executor.BranchOutcomeReporter.
+// execution.BranchOutcomeReporter.
 func (s *ExecutionStore) SucceedBranchTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, decision domain.BranchDecision) (bool, error) {
 	tid, err := parseUUID(taskInstanceID)
 	if err != nil {
@@ -540,11 +540,11 @@ func (s *ExecutionStore) SucceedBranchTaskIfActive(ctx context.Context, taskInst
 // scheduler.InfraConfirmMaxWait, on a running run; otherwise it changes
 // nothing and reports false. On success it returns the mark it overrode and
 // the attempt's log location. It implements part of
-// executor.InfraOverrideReporter.
-func (s *ExecutionStore) SucceedTaskOverInfraMark(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (executor.InfraOverride, bool, error) {
+// execution.InfraOverrideReporter.
+func (s *ExecutionStore) SucceedTaskOverInfraMark(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (execution.InfraOverride, bool, error) {
 	tid, err := parseUUID(taskInstanceID)
 	if err != nil {
-		return executor.InfraOverride{}, false, err
+		return execution.InfraOverride{}, false, err
 	}
 	row, err := s.q.SucceedTaskInstanceOverInfraMark(ctx, queries.SucceedTaskInstanceOverInfraMarkParams{
 		ID:                    tid,
@@ -553,12 +553,12 @@ func (s *ExecutionStore) SucceedTaskOverInfraMark(ctx context.Context, taskInsta
 		ConfirmMaxWaitSeconds: scheduler.InfraConfirmMaxWait.Seconds(),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return executor.InfraOverride{}, false, nil
+		return execution.InfraOverride{}, false, nil
 	}
 	if err != nil {
-		return executor.InfraOverride{}, false, fmt.Errorf("settling a success over an infra mark: %w", err)
+		return execution.InfraOverride{}, false, fmt.Errorf("settling a success over an infra mark: %w", err)
 	}
-	return executor.InfraOverride{
+	return execution.InfraOverride{
 		Mark:     row.Mark,
 		TenantID: uuidToString(row.TenantID),
 		DagID:    row.DagIDText,
@@ -753,7 +753,7 @@ func (s *ExecutionStore) taskOfRun(ctx context.Context, run queries.DagRun, runI
 // and upstream_failed. It serves the reconciler's settled-run pod collection.
 // A pair that is not two UUIDs, names no such run, or names a run of another
 // tenant is left out, so its pods are never collected early.
-func (s *ExecutionStore) SettledRuns(ctx context.Context, refs []executor.RunRef) (map[executor.RunRef]bool, error) {
+func (s *ExecutionStore) SettledRuns(ctx context.Context, refs []execution.RunRef) (map[execution.RunRef]bool, error) {
 	tenants := make([]pgtype.UUID, 0, len(refs))
 	runs := make([]pgtype.UUID, 0, len(refs))
 	for _, ref := range refs {
@@ -764,7 +764,7 @@ func (s *ExecutionStore) SettledRuns(ctx context.Context, refs []executor.RunRef
 			runs = append(runs, rid)
 		}
 	}
-	out := make(map[executor.RunRef]bool, len(runs))
+	out := make(map[execution.RunRef]bool, len(runs))
 	if len(runs) == 0 {
 		return out, nil
 	}
@@ -773,7 +773,7 @@ func (s *ExecutionStore) SettledRuns(ctx context.Context, refs []executor.RunRef
 		return nil, fmt.Errorf("listing settled runs: %w", err)
 	}
 	for _, row := range rows {
-		out[executor.RunRef{Tenant: uuidToString(row.TenantID), Run: uuidToString(row.ID)}] = true
+		out[execution.RunRef{Tenant: uuidToString(row.TenantID), Run: uuidToString(row.ID)}] = true
 	}
 	return out, nil
 }
@@ -815,4 +815,4 @@ var _ agentrpc.BranchReporter = (*ExecutionStore)(nil)
 
 // The reconciler settles a branch task's recovered success only through a
 // BranchOutcomeReporter (ADR 0064 D6).
-var _ executor.BranchOutcomeReporter = (*ExecutionStore)(nil)
+var _ execution.BranchOutcomeReporter = (*ExecutionStore)(nil)
