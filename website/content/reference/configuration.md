@@ -1409,7 +1409,9 @@ for example `the tenant reached its limit max_runs_per_day of 50 for today
 scheduler logs one warning per tenant and day and counts it in
 `dexaflow_scheduler_decisions_total{decision_type="tenant_daily_run_cap"}`, and the slot
 is created on a later tick once the UTC day turns (with `catchup`, the slots
-missed in between are created too, and count against the new day).
+missed in between are created too, and count against the new day; without it,
+they show as failed missed runs, which count against no day: see
+[missed schedule slots](/concepts/core-concepts/#late-runs-and-missed-schedule-slots)).
 
 How each limit is measured:
 

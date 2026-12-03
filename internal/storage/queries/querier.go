@@ -64,7 +64,8 @@ type Querier interface {
 	// duplicate dispatch cannot move the epoch of the live attempt. The row is the
 	// task's latest try, matching how the dispatcher has always resolved it.
 	ClaimAttemptEpoch(ctx context.Context, arg ClaimAttemptEpochParams) (ClaimAttemptEpochRow, error)
-	// The DAG's stored next due time goes with its runs (#2175).
+	// The DAG's stored next due time goes with its runs (#2175), and the slots of
+	// the deleted runs are never recorded as missed (#2631).
 	ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error)
 	// The reconciler confirms a provisional infra mark (ADR 0052 amendment, part
 	// 2): the attempt's pods show no SUCCESS record and no task container still
@@ -143,6 +144,11 @@ type Querier interface {
 	// (CronTriggerTimetable) for every run type; a run without a logical date has
 	// none (#2446).
 	CreateDagRun(ctx context.Context, arg CreateDagRunParams) (DagRun, error)
+	// Records the slots a DAG with catchup off skipped as failed runs (#2631): no
+	// task instances, ended at once, with a note saying why. They never start, so
+	// they do not count toward the tenant's daily run limit. A slot whose run
+	// exists is left as it is. Returns the runs it created.
+	CreateMissedScheduledRuns(ctx context.Context, arg CreateMissedScheduledRunsParams) ([]CreateMissedScheduledRunsRow, error)
 	// Zero rows means the slot's run already exists (or the DAG has no current
 	// version): the caller then rolls back the charge it took from the tenant's
 	// daily run cap.
@@ -181,6 +187,8 @@ type Querier interface {
 	// Removes one run; its task_instances and XCom rows cascade (ON DELETE CASCADE).
 	// The DAG's stored next due time is cleared in the same statement (#2175): the
 	// deleted run may have been its latest, which the time was computed from.
+	// The deleted run's slot, and any older one, is never recorded as missed
+	// (#2631): a run deleted by hand is not a slot the scheduler skipped.
 	DeleteDagRun(ctx context.Context, arg DeleteDagRunParams) (int64, error)
 	// Removes the locked runs whose children are all gone, up to row_limit. The
 	// stored next due time of each DAG they belong to is cleared (#2175), in case
@@ -1249,6 +1257,9 @@ type Querier interface {
 	// tick until it commits. The time is only a hint, so a skipped write leaves the
 	// earlier one, and such a change usually clears it anyway.
 	SetDagNextRunAt(ctx context.Context, arg SetDagNextRunAtParams) error
+	// Unpausing restarts the time since which the scheduler answers for the DAG's
+	// slots (#2631): the slots that passed while it was paused were meant not to
+	// run, so none is recorded as missed.
 	SetDagPaused(ctx context.Context, arg SetDagPausedParams) (Dag, error)
 	SetTaskInstanceNote(ctx context.Context, arg SetTaskInstanceNoteParams) error
 	// The mark-state endpoint's write (mark success / mark failed). Same stamping
@@ -1362,7 +1373,11 @@ type Querier interface {
 	UpdateConnectionCiphertext(ctx context.Context, arg UpdateConnectionCiphertextParams) (int64, error)
 	// Applies the spec of the version that is becoming current to the dags row, in
 	// the same transaction as SetCurrentDagVersion. is_paused is never touched:
-	// pausing is an operator decision, not a deploy one.
+	// pausing is an operator decision, not a deploy one. A change to when the DAG
+	// runs (schedule, time zone, start_date, catchup) restarts the time since
+	// which the scheduler answers for its slots (#2631): the slots of the old
+	// schedule are never recorded as missed. The right-hand side reads the row as
+	// it was before this update.
 	UpdateDagMetadata(ctx context.Context, arg UpdateDagMetadataParams) error
 	UpdateDagRunState(ctx context.Context, arg UpdateDagRunStateParams) (DagRun, error)
 	UpdateTaskInstanceState(ctx context.Context, arg UpdateTaskInstanceStateParams) (TaskInstance, error)

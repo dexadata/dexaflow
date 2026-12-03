@@ -1,0 +1,12 @@
+kind: Added
+body: |-
+  **A skipped schedule slot shows as a failed run.** A DAG with `catchup=False`
+  runs only its latest due slot when the scheduler falls behind (a restart, a
+  leader change, `max_active_runs`, a tenant limit). Each older slot it skipped
+  is now recorded as a failed run with a note saying why, the DAG's on-failure
+  alerts fire once for the gap, and clearing the run runs its slot. Slots while
+  the DAG was paused, before a schedule change, or before a run was deleted by
+  hand are not recorded. Late is acceptable, silently skipped is not (#2631).
+  See [missed schedule
+  slots](https://dexaflow.dexadata.ai/concepts/core-concepts/#late-runs-and-missed-schedule-slots).
+time: 2026-12-02T18:00:00.000000000Z

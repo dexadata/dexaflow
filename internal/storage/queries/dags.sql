@@ -24,9 +24,17 @@ SELECT * FROM dags WHERE tenant_id = $1 AND dag_id = $2 FOR NO KEY UPDATE;
 -- name: UpdateDagMetadata :exec
 -- Applies the spec of the version that is becoming current to the dags row, in
 -- the same transaction as SetCurrentDagVersion. is_paused is never touched:
--- pausing is an operator decision, not a deploy one.
+-- pausing is an operator decision, not a deploy one. A change to when the DAG
+-- runs (schedule, time zone, start_date, catchup) restarts the time since
+-- which the scheduler answers for its slots (#2631): the slots of the old
+-- schedule are never recorded as missed. The right-hand side reads the row as
+-- it was before this update.
 UPDATE dags
-SET description = $3,
+SET schedule_tracked_since = CASE
+      WHEN schedule IS DISTINCT FROM $6 OR schedule_timezone IS DISTINCT FROM $7
+        OR start_date IS DISTINCT FROM $8 OR catchup IS DISTINCT FROM $10
+      THEN now() ELSE schedule_tracked_since END,
+    description = $3,
     owner = $4,
     tags = $5,
     schedule = $6,
@@ -73,7 +81,11 @@ WHERE d.tenant_id = $1 AND d.dag_id = $2;
 SELECT count(*) FROM dags WHERE tenant_id = $1 AND is_active = true;
 
 -- name: SetDagPaused :one
-UPDATE dags SET is_paused = $3, updated_at = now()
+-- Unpausing restarts the time since which the scheduler answers for the DAG's
+-- slots (#2631): the slots that passed while it was paused were meant not to
+-- run, so none is recorded as missed.
+UPDATE dags SET is_paused = $3, updated_at = now(),
+  schedule_tracked_since = CASE WHEN is_paused AND NOT $3::bool THEN now() ELSE schedule_tracked_since END
 WHERE tenant_id = $1 AND dag_id = $2
 RETURNING *;
 
@@ -160,9 +172,10 @@ WHERE d.tenant_id = $1 AND d.is_active = true
   AND (sqlc.narg('run_state')::dag_run_state IS NULL OR l.state = sqlc.narg('run_state'));
 
 -- name: ClearDagRuns :execrows
--- The DAG's stored next due time goes with its runs (#2175).
+-- The DAG's stored next due time goes with its runs (#2175), and the slots of
+-- the deleted runs are never recorded as missed (#2631).
 WITH invalidate AS (
-  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1
+  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1, schedule_tracked_since = now()
   WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.id = sqlc.arg(dag_id)
 )
 DELETE FROM dag_runs r WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id);

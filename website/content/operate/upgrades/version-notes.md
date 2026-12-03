@@ -259,6 +259,7 @@ holds, then re-run.
 | 059 (tenant row security policies) | 59 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 58; retry when the tenant tables are quiet |
 | 060 (scheduler lease term) | 60 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 59; retry when `dag_runs` and `task_instances` are quiet |
 | 061 (`branch_decision`) | 61 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 60; retry when `task_instances` is quiet |
+| 062 (`schedule_tracked_since`) | 62 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 61; retry when `dags` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1497,3 +1498,21 @@ the advisory lock alone without it), then:
 ```sh
 migrate -path migrations -database "$DATABASE_URL" goto 59
 ```
+
+## Upgrading to 0.6.1: a skipped schedule slot is a failed run
+
+A DAG with `catchup=False` that falls behind its schedule still runs only its
+latest due slot, but each older slot it skipped now shows as a failed run with
+a note, and the DAG's on-failure alerts fire once for the gap
+([#2631](https://github.com/dexadata/dexaflow/issues/2631)). Until 0.6.1 such a
+slot left a hole in the grid and nothing else. See
+[missed schedule slots](/concepts/core-concepts/#late-runs-and-missed-schedule-slots)
+for which slots count.
+
+Migration `062_dags_schedule_tracked_since` adds `schedule_tracked_since` to
+`dags`, the time since which the scheduler answers for the DAG's slots. The
+upgrade sets it to the time of the migration for every DAG, so no slot before
+the upgrade is ever recorded as missed. The column is additive: 0.6.0 neither
+reads nor writes it, so a rollback keeps working, and a DAG unpaused by 0.6.0
+during the rollout keeps the time it had (a slot of that pause can then be
+recorded once the upgrade completes).
