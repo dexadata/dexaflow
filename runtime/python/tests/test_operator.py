@@ -842,8 +842,8 @@ def test_ti_xcom_pull_serves_declared_upstreams(monkeypatch):
 
 
 @pytest.mark.parametrize("call, match", [
-    (lambda ti: ti.xcom_pull("other"), "not an upstream"),
-    (lambda ti: ti.xcom_pull(task_ids=["extract", "other"]), "not an upstream"),
+    (lambda ti: ti.xcom_pull("other"), "not an ancestor"),
+    (lambda ti: ti.xcom_pull(task_ids=["extract", "other"]), "not an ancestor"),
     (lambda ti: ti.xcom_pull("extract", key="row_count"), "return value only"),
     (lambda ti: ti.xcom_pull("extract", dag_id="another_dag"), "another DAG"),
     (lambda ti: ti.xcom_pull("huge"), "too large"),
