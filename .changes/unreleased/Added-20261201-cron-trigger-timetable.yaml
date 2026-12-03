@@ -1,0 +1,3 @@
+kind: Added
+body: '**`CronTriggerTimetable` compiles** (#2351): `schedule=CronTriggerTimetable("0 3 * * *", timezone="Europe/Lisbon")`, imported from `airflow.sdk`, becomes the DAG''s cron schedule read in that zone, which wins over the `start_date`''s zone as in Airflow. Its `interval` and `run_immediately` arguments are refused, since Dexaflow runs have no data interval; every other timetable stays refused, now with a message naming the supported forms. An import from `airflow.timetables`, which is not in the task image, is refused with the `airflow.sdk` spelling.'
+time: 2026-12-01T01:00:00.000000+00:00

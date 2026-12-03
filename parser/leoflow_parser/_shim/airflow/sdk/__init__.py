@@ -30,11 +30,13 @@ from airflow._names import (
     get_parsing_context,
     literal,
 )
+from airflow.sdk.timetables import CronTriggerTimetable
 
 # EmptyOperator is not exported: Airflow's airflow.sdk has no such name, so a DAG
 # importing it from here would compile and then fail to import in the task pod.
 # It lives in airflow.providers.standard.operators.empty, as in Airflow.
 __all__ = [
+    "CronTriggerTimetable",
     "DAG",
     "BaseOperator",
     "Label",
