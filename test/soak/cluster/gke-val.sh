@@ -290,8 +290,10 @@ if [ "$CMD" = sql-up ]; then
     --tier db-custom-1-3840 --availability-type REGIONAL --storage-type SSD --storage-size 10 \
     --no-storage-auto-increase --backup-start-time 03:00 --enable-point-in-time-recovery \
     --ssl-mode ENCRYPTED_ONLY --authorized-networks "$nets" --no-deletion-protection \
-    --labels "$LABELS" \
     --root-password "$pass" >/dev/null
+  # Labelled so the budget's purpose filter sees the spend; the GA track of
+  # `sql instances patch` refuses --update-labels.
+  G beta sql instances patch "$SQL" --update-labels "$LABELS" >/dev/null || warn "labels not set on $SQL"
   ip="$(G sql instances describe "$SQL" --format='value(ipAddresses[0].ipAddress)')"
   kubectl --context "$CTX" create ns "$SQL_NS" --dry-run=client -o yaml | kubectl --context "$CTX" apply -f - >/dev/null
   kubectl --context "$CTX" label ns "$SQL_NS" soak.dexaflow.io/owner=soak-cluster --overwrite >/dev/null
@@ -321,7 +323,7 @@ if [ "$CMD" = sql-pitr ]; then
   t0="$(date -u +%s)"
   log "cloning $SQL to $SQL_PITR at the point $AT"
   G sql instances clone "$SQL" "$SQL_PITR" --point-in-time "$AT" >/dev/null || die "clone of $SQL failed"
-  G sql instances patch "$SQL_PITR" --update-labels "$LABELS" >/dev/null || warn "labels not set on $SQL_PITR"
+  G beta sql instances patch "$SQL_PITR" --update-labels "$LABELS" >/dev/null || warn "labels not set on $SQL_PITR"
   reaper_job "$CLUSTER-sql-pitr-expire" "$at" \
     "https://sqladmin.googleapis.com/v1/projects/$PROJECT/instances/$SQL_PITR"
   ip="$(G sql instances describe "$SQL_PITR" --format='value(ipAddresses[0].ipAddress)')"
