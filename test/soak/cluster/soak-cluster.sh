@@ -355,11 +355,15 @@ spec:
         ('leoflow.io/tenant-id' in object.metadata.labels || 'leoflow.io/warm-worker' in object.metadata.labels)
   failurePolicy: Fail
   reinvocationPolicy: Never
+  # PodSpec.nodeSelector is an atomic map, which ApplyConfiguration may not
+  # mutate; a JSON patch adds the key and keeps any other selector.
   mutations:
-    - patchType: ApplyConfiguration
-      applyConfiguration:
+    - patchType: JSONPatch
+      jsonPatch:
         expression: >-
-          Object{spec: Object.spec{nodeSelector: {"soak.dexaflow.io/pool": "$pool"}}}
+          has(object.spec.nodeSelector)
+          ? [JSONPatch{op: "add", path: "/spec/nodeSelector/" + jsonpatch.escapeKey("soak.dexaflow.io/pool"), value: "$pool"}]
+          : [JSONPatch{op: "add", path: "/spec/nodeSelector", value: {"soak.dexaflow.io/pool": "$pool"}}]
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding
@@ -890,11 +894,11 @@ if [ -n "$TASK_POOL" ]; then
   # must come back with the selector (the binding can take a few seconds).
   for _ in $(seq 1 12); do
     got="$(KN run soak-policy-probe --image=busybox --restart=Never --labels=leoflow.io/tenant-id=probe \
-      --dry-run=server -o jsonpath='{.spec.nodeSelector.soak\.dexaflow\.io/pool}' 2>/dev/null)"
+      --dry-run=server -o jsonpath='{.spec.nodeSelector.soak\.dexaflow\.io/pool}' 2>"$STATE/policy-probe.err")"
     [ "$got" = "$TASK_POOL" ] && break
     sleep 5
   done
-  [ "$got" = "$TASK_POOL" ] || die "the task pool policy does not place pods on $TASK_POOL (got '$got')"
+  [ "$got" = "$TASK_POOL" ] || die "the task pool policy does not place pods on $TASK_POOL (got '$got'): $(tail -3 "$STATE/policy-probe.err")"
   ok "task pods go to pool $TASK_POOL (admission policy)"
 fi
 if [ -z "$EXTERNAL_DB" ]; then
