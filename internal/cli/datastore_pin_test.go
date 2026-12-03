@@ -33,7 +33,7 @@ func TestAutoDatastoreFollowsAManagedPin(t *testing.T) {
 
 // A Docker pin, or none, keeps the ADR 0030 rule: Docker when it answers.
 func TestAutoDatastoreWithoutAManagedPinKeepsTheDockerRule(t *testing.T) {
-	for name, pin := range map[string]string{"none": "", "docker": datastoreDocker, "garbage": "postgres:16"} {
+	for name, pin := range map[string]string{"none": "", "docker": datastoreDocker, "garbage": "postgres:18"} {
 		t.Run(name, func(t *testing.T) {
 			dockerWithoutCompose(t) // a docker on PATH, so Docker counts as present
 			d := testDeps()

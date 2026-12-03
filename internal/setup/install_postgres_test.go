@@ -5,7 +5,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -142,7 +145,7 @@ func TestEnsurePostgresReturnsExistingManaged(t *testing.T) {
 	}
 	// A managed Postgres already present AT THE BUNDLED VERSION must short-circuit
 	// before any download.
-	if err := os.WriteFile(filepath.Join(home, "postgres", pgVersionFile), []byte(pgVersion), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "postgres", pgVersionFile), []byte(postgresBuilds[PostgresMajorDefault].linked), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := EnsurePostgres(context.Background(), EnsureOpts{
@@ -350,5 +353,73 @@ func TestExtractTarGzStripRejectsBadHardlink(t *testing.T) {
 				t.Errorf("the refused link was written: %v", err)
 			}
 		})
+	}
+}
+
+// bytesRoundTripper answers every request with body.
+type bytesRoundTripper struct{ body []byte }
+
+func (b bytesRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(b.body)), ContentLength: int64(len(b.body))}, nil
+}
+
+// installFakePostgres runs EnsurePostgres for major over a managed tree whose
+// sentinel records prev and which holds a stale file, serving a fake archive
+// whose checksum is pinned for the test. It returns the managed root.
+func installFakePostgres(t *testing.T, prev, major string) string {
+	t.Helper()
+	home := t.TempDir()
+	pgRoot := filepath.Join(home, "postgres")
+	if err := os.MkdirAll(filepath.Join(pgRoot, "lib"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pgRoot, "lib", "stale.so"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pgRoot, pgVersionFile), []byte(prev), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archive := tarGz(t, []*tar.Header{
+		{Name: "postgresql-x/", Typeflag: tar.TypeDir, Mode: 0o750},
+		{Name: "postgresql-x/bin/postgres", Typeflag: tar.TypeReg, Mode: 0o750},
+	}, []string{"", "#!/bin/sh\n"})
+	sum := sha256.Sum256(archive)
+	saved := postgresBuilds[major]
+	set := saved
+	set.linkedSHA = map[string]string{"aarch64-unknown-linux-gnu": hex.EncodeToString(sum[:])}
+	postgresBuilds[major] = set
+	t.Cleanup(func() { postgresBuilds[major] = saved })
+
+	if _, err := EnsurePostgres(context.Background(), EnsureOpts{
+		Home: home, GOOS: "linux", GOARCH: "arm64", PostgresMajor: major,
+		Client: &http.Client{Transport: bytesRoundTripper{archive}},
+	}); err != nil {
+		t.Fatalf("EnsurePostgres: %v", err)
+	}
+	if got := readManagedPostgresVersion(pgRoot); got != set.linked {
+		t.Errorf("sentinel = %q, want %q", got, set.linked)
+	}
+	return pgRoot
+}
+
+// TestEnsurePostgresMajorSwitchRemovesOldBinaries: moving the managed binaries
+// to another major removes the old tree first, so no 16 library or extension
+// file stays beside the 18 ones (#2570).
+func TestEnsurePostgresMajorSwitchRemovesOldBinaries(t *testing.T) {
+	pgRoot := installFakePostgres(t, "16.13.0", PostgresMajor18)
+	if _, err := os.Stat(filepath.Join(pgRoot, "lib", "stale.so")); !os.IsNotExist(err) {
+		t.Errorf("a 16 file survived the move to 18: stat err %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pgRoot, "bin", "postgres")); err != nil {
+		t.Errorf("18 binary missing: %v", err)
+	}
+}
+
+// TestEnsurePostgresSameMajorKeepsTheTree: a build change within a major (the
+// linked and the self-contained build) extracts over the tree, as before.
+func TestEnsurePostgresSameMajorKeepsTheTree(t *testing.T) {
+	pgRoot := installFakePostgres(t, "16.16.0", PostgresMajor16)
+	if _, err := os.Stat(filepath.Join(pgRoot, "lib", "stale.so")); err != nil {
+		t.Errorf("a same-major re-extract removed the tree: %v", err)
 	}
 }

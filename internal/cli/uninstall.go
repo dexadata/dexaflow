@@ -243,7 +243,9 @@ func composeDownVolumes(cmd *cobra.Command, composeFile string) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return
 	}
-	c := exec.CommandContext(cmdContext(cmd), "docker", "compose", "-f", composeFile, "down", "-v") //nolint:gosec // fixed args, managed compose path
+	// The pg16 profile brings the PostgreSQL 16 service and its volume into
+	// `down` (#2570); a compose that does not declare it ignores the flag.
+	c := exec.CommandContext(cmdContext(cmd), "docker", "compose", "-f", composeFile, "--profile", dockerPG16Profile, "down", "-v") //nolint:gosec // fixed args, managed compose path
 	// Run under this install's project name so `down -v` removes exactly this
 	// install's container and volume, never a co-resident user's.
 	c.Env = composeEnv()

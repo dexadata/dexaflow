@@ -46,7 +46,7 @@ edition badge reads CLUSTER either way.
 | Executors | a local **k3d** mini-cluster (real pods, **requires Docker** to host the cluster) or **subprocess** (dev-only, unsandboxed, no Docker) | **Kubernetes only**, at scale |
 | Deploy | edit + hot-reload | GitOps: `dexaflow compile` in CI → immutable image + `dag.json` |
 | Intended use | local, small, or **light production** projects on a **trusted/internal network** | teams and production workloads at scale |
-| Datastores | **Postgres, auto-selected** (Docker `postgres:16` or embedded managed); **no Redis** — see [below](#datastore-auto-selected-no-redis) | **external** managed Postgres + Redis ([versions](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility)) |
+| Datastores | **Postgres, auto-selected** (Docker `postgres:18` or embedded managed); **no Redis**; see [below](#datastore-auto-selected-no-redis) | **external** managed Postgres + Redis ([versions](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility)) |
 
 ## Runtime modes (Lite · Cluster · Demo)
 
@@ -102,7 +102,7 @@ installs upgrade in place.
 ### Datastore (auto-selected), no Redis
 
 Lite's datastore is **Postgres, chosen automatically for the host**: when Docker is
-present it uses the `postgres:16` container; when it is not, it falls back to an
+present it uses the `postgres:18` container; when it is not, it falls back to an
 **embedded managed Postgres** (a pinned, checksum-verified relocatable build
 downloaded under `~/.dexaflow`, on a local Unix socket) — so `dexaflow lite` runs on
 a **Docker-free host with nothing to install**. (Force either with
@@ -111,6 +111,14 @@ a **Docker-free host with nothing to install**. (Force either with
 Docker daemon answers but the Compose v2 plugin is not installed, and says so.
 An explicit `--postgres docker` on such a host stops with what to do: install
 the Compose v2 plugin, or use `--postgres managed`.
+
+From 0.6.1 a new install runs **PostgreSQL 18**, in both backends. An install
+whose data is from an earlier release keeps running PostgreSQL 16, because 16
+data does not start on 18: the managed backend picks its binaries by the
+major in `~/.dexaflow/pgdata/PG_VERSION`, and the Docker backend keeps the 16
+image on the `leoflow_pgdata` volume (18 uses a new `dexaflow_pgdata` volume).
+Nothing moves until you upgrade it; the opt-in upgrade is tracked in
+[#2571](https://github.com/dexadata/dexaflow/issues/2571).
 
 An install restored with `dexaflow lite restore` is pinned to the managed
 Postgres, where the restored data lives, so a plain `dexaflow lite` starts it

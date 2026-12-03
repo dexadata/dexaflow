@@ -27,16 +27,19 @@ const pyVersionFile = ".py-version"
 
 // EnsureOpts configures EnsurePython and EnsureManagedPython.
 type EnsureOpts struct {
-	Home       string // the managed root, e.g. ~/.dexaflow
-	GOOS       string
-	GOARCH     string
-	Libc       string
-	Glibc      string // the host glibc version ("2.39") on glibc Linux, else ""
-	LookPath   func(string) (string, error)
-	RunVersion VersionFunc // probes a host interpreter's version; nil runs `--version`
-	Stat       func(string) (os.FileInfo, error)
-	Client     *http.Client
-	Logf       func(string, ...any) // optional progress callback
+	Home   string // the managed root, e.g. ~/.dexaflow
+	GOOS   string
+	GOARCH string
+	Libc   string
+	Glibc  string // the host glibc version ("2.39") on glibc Linux, else ""
+	// PostgresMajor is the managed PostgreSQL major EnsurePostgres installs
+	// ("16" or "18"); "" is PostgresMajorDefault.
+	PostgresMajor string
+	LookPath      func(string) (string, error)
+	RunVersion    VersionFunc // probes a host interpreter's version; nil runs `--version`
+	Stat          func(string) (os.FileInfo, error)
+	Client        *http.Client
+	Logf          func(string, ...any) // optional progress callback
 }
 
 // EnsurePython returns the interpreter `dexaflow setup` points the parser at:

@@ -138,13 +138,13 @@ func dockerResponsive(ctx context.Context) bool { return depsFrom(ctx).dockerPin
 func datastoreNote(mode string, host dockerHost) string {
 	switch {
 	case mode == datastoreDocker:
-		return "▸ Docker detected — using the Docker Postgres (postgres:16). Pass --postgres managed for a Docker-free Postgres."
+		return "▸ Docker detected, using the Docker Postgres (postgres:18). Pass --postgres managed for a Docker-free Postgres."
 	case host == dockerNoCompose:
 		return "▸ Docker detected but the Compose v2 plugin is missing (`docker compose`), so using a managed Postgres (no Docker). Install the Compose v2 plugin for the Docker Postgres."
 	case host == dockerUnresponsive:
 		return "▸ Docker detected but not responding — using a managed Postgres (no Docker). Fix Docker, or pass --postgres docker to force it."
 	default:
-		return "▸ no Docker detected — using a managed Postgres (downloaded under ~/.dexaflow, no Docker). Install Docker for the postgres:16 container instead."
+		return "▸ no Docker detected, using a managed Postgres (downloaded under ~/.dexaflow, no Docker). Install Docker for the postgres:18 container instead."
 	}
 }
 
@@ -157,6 +157,31 @@ func managedPGPaths() (binDir, dataDir string, err error) {
 	}
 	root := stateDirIn(h)
 	return filepath.Join(root, "postgres", "bin"), filepath.Join(root, "pgdata"), nil
+}
+
+// ensureManagedPostgresBinaries installs the managed PostgreSQL binaries under
+// root when needed and returns their bin dir. The binaries follow the data
+// directory: a cluster initialized with 16 keeps 16, and a new one gets 18
+// (#2570), since a 16 cluster does not start on 18.
+func ensureManagedPostgresBinaries(ctx context.Context, out io.Writer, root string) (string, error) {
+	libc, glibc := detectLibc(), ""
+	if runtime.GOOS == "linux" && libc != "musl" {
+		glibc = setup.HostGlibcVersion(ctx)
+	}
+	major, err := setup.DataDirPostgresMajor(filepath.Join(root, "pgdata"))
+	if err != nil {
+		return "", err
+	}
+	binDir, err := setup.EnsurePostgres(ctx, setup.EnsureOpts{
+		Home: root, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Libc: libc, Glibc: glibc,
+		PostgresMajor: major,
+		Stat:          os.Stat,
+		Logf:          func(format string, a ...any) { devPrintf(out, "  "+format+"\n", a...) },
+	})
+	if err != nil {
+		return "", fmt.Errorf("installing managed Postgres: %w", err)
+	}
+	return binDir, nil
 }
 
 // startManagedPostgres downloads the relocatable PostgreSQL if needed, initdb's a
@@ -178,17 +203,9 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 		return false, fmt.Errorf("resolving home dir: %w", herr)
 	}
 	root := stateDirIn(h)
-	libc, glibc := detectLibc(), ""
-	if runtime.GOOS == "linux" && libc != "musl" {
-		glibc = setup.HostGlibcVersion(ctx)
-	}
-	binDir, eerr := setup.EnsurePostgres(ctx, setup.EnsureOpts{
-		Home: root, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Libc: libc, Glibc: glibc,
-		Stat: os.Stat,
-		Logf: func(format string, a ...any) { devPrintf(out, "  "+format+"\n", a...) },
-	})
+	binDir, eerr := ensureManagedPostgresBinaries(ctx, out, root)
 	if eerr != nil {
-		return false, fmt.Errorf("installing managed Postgres: %w", eerr)
+		return false, eerr
 	}
 	dataDir := filepath.Join(root, "pgdata")
 	if serr := checkSocketPathLen(dataDir); serr != nil {

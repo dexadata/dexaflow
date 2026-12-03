@@ -1,7 +1,29 @@
 # Local development dependencies for Dexaflow.
 # Usage: docker compose -f docker-compose.dev.yaml up -d && make migrate-up
 services:
+  # PostgreSQL 18, for new installs. The 18 image keeps its data under
+  # /var/lib/postgresql/18/docker, so the volume mounts at /var/lib/postgresql.
   postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: leoflow
+      POSTGRES_PASSWORD: leoflow
+      POSTGRES_DB: leoflow
+    ports:
+      - "${LEOFLOW_DB_PORT:-5432}:5432"
+    volumes:
+      - dexaflow_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leoflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # PostgreSQL 16, for an install whose data is in the leoflow_pgdata volume
+  # from before 0.6.1: 16 data does not start on 18. Lite starts it by name when
+  # that volume exists and the 18 one does not; a plain `up` leaves it out.
+  postgres16:
+    profiles: ["pg16"]
     image: postgres:16
     environment:
       POSTGRES_USER: leoflow
@@ -31,5 +53,6 @@ services:
       retries: 10
 
 volumes:
+  dexaflow_pgdata:
   leoflow_pgdata:
   leoflow_redisdata:
