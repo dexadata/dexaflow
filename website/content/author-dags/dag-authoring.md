@@ -138,6 +138,31 @@ A module the compile cannot import is reported as missing from the Python that
 compiles the DAG, not as a Dexaflow limitation: import it inside the task body,
 which runs only in the task image, or install it where `dexaflow compile` runs.
 
+A provider hook imported at the top of the file compiles from 0.6.1
+([#2567](https://github.com/dexadata/dexaflow/issues/2567)), as long as it is
+used only inside a task's callable (a `@task` body or a `PythonOperator`
+`python_callable`), which runs in the task image with the provider installed:
+
+```python
+from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
+
+def _load():
+    BigQueryHook(gcp_conn_id="gcp").get_client()
+```
+
+Using the hook while the file is compiled (instantiating it at module level,
+reading one of its attributes, or subclassing it) is refused with the hook's
+name. Declare the provider in `dexaflow.yaml` (`connectors:` or
+`dependencies:`) so the task image has it.
+
+Files beside the DAG file are importable as modules (`from helpers import
+...`), after the standard library, as in Airflow: a file named like a standard
+library module (`email.py`, `queue.py`, `logging.py`) no longer replaces that
+module for every import, which broke `requests` and the like
+([#2564](https://github.com/dexadata/dexaflow/issues/2564)). The compile
+prints a warning naming such a file, since `import email` reaches the standard
+library and not the file. A DAG file with such a name still runs.
+
 The core `airflow.operators.*` operators, however, were **removed** from Airflow
 in 3.0 and relocated to `apache-airflow-providers-standard`. Importing one (e.g.
 `from airflow.operators.bash import BashOperator`) fails the compile with a
