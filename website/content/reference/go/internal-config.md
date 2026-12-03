@@ -100,6 +100,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
   - [func CLISettings\(\) \[\]Setting](<#CLISettings>)
   - [func ServerSettings\(\) \[\]Setting](<#ServerSettings>)
 - [type SourceModeSection](<#SourceModeSection>)
+  - [func \(s SourceModeSection\) PreviousRuntimeImages\(\) \[\]string](<#SourceModeSection.PreviousRuntimeImages>)
   - [func \(s SourceModeSection\) RuntimeImage\(\) string](<#SourceModeSection.RuntimeImage>)
   - [func \(s SourceModeSection\) WarmPoolsOn\(\) bool](<#SourceModeSection.WarmPoolsOn>)
 - [type TrustedIssuerSection](<#TrustedIssuerSection>)
@@ -2187,7 +2188,7 @@ func ServerSettings() []Setting
 ServerSettings lists every key of ServerConfig in struct order, with the defaults LoadServer applies.
 
 <a name="SourceModeSection"></a>
-## type [SourceModeSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L192-L209>)
+## type [SourceModeSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L192-L216>)
 
 SourceModeSection is execution.source\_mode \(ADR 0067 §3\).
 
@@ -2201,6 +2202,13 @@ type SourceModeSection struct {
     // source-mode versions name as their image. Bind via
     // DEXAFLOW_EXECUTION_SOURCE_MODE_IMAGE (legacy LEOFLOW_EXECUTION_SOURCE_MODE_IMAGE).
     Image string `mapstructure:"image"`
+    // PreviousImages lists runtime images, each pinned by a full sha256
+    // digest, that versions registered before Image changed still run on in
+    // source mode, so an upgrade that moves the runtime image does not strand
+    // them (their tasks would start without dag.py). New registrations still
+    // name Image. Empty by default. Bind via
+    // DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES, comma separated.
+    PreviousImages []string `mapstructure:"previous_images"`
     // WarmPools lets a source-mode version run on warm workers, which receive
     // its dag.py with each assignment instead of in the pod spec (ADR 0095).
     // Default false: source-mode versions run on dedicated pods. Turn it on
@@ -2212,8 +2220,17 @@ type SourceModeSection struct {
 }
 ```
 
+<a name="SourceModeSection.PreviousRuntimeImages"></a>
+### func \(SourceModeSection\) [PreviousRuntimeImages](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L233>)
+
+```go
+func (s SourceModeSection) PreviousRuntimeImages() []string
+```
+
+PreviousRuntimeImages returns the previous runtime images when source mode is on, and nil when it is off.
+
 <a name="SourceModeSection.RuntimeImage"></a>
-### func \(SourceModeSection\) [RuntimeImage](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L217>)
+### func \(SourceModeSection\) [RuntimeImage](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L224>)
 
 ```go
 func (s SourceModeSection) RuntimeImage() string
@@ -2222,7 +2239,7 @@ func (s SourceModeSection) RuntimeImage() string
 RuntimeImage returns the runtime image when source mode is on, and "" when it is off, the form the dispatcher and the register check take.
 
 <a name="SourceModeSection.WarmPoolsOn"></a>
-### func \(SourceModeSection\) [WarmPoolsOn](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L213>)
+### func \(SourceModeSection\) [WarmPoolsOn](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L220>)
 
 ```go
 func (s SourceModeSection) WarmPoolsOn() bool
