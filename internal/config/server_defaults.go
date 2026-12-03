@@ -142,7 +142,8 @@ var serverDefaults = map[string]any{
 	"scheduler.pools.enabled": nil,
 	// Off by default (ADR 0062 feature gate): promotion keeps its one-step-per-
 	// tick cadence until an operator opts in.
-	"scheduler.eager_promotion": false,
+	"scheduler.eager_promotion":              false,
+	"scheduler.max_runs_per_tenant_per_tick": 0, // #2327
 	// Leader write fencing by lease term (ADR 0106, #2329): off by default
 	// for one minor, on under the chart's cluster profile.
 	"scheduler.lease_fencing": false,

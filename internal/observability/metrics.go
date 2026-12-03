@@ -128,6 +128,12 @@ type Metrics struct {
 	LogTailReplayBytes     prometheus.Gauge
 	LogTailReplayEvictions prometheus.Counter
 
+	// SchedulerTenantPlanSeconds and SchedulerTenantTaskInstancesPlanned are the
+	// leader tick's time spent planning, and the task instance rows it read,
+	// per tenant (#2327).
+	SchedulerTenantPlanSeconds          *prometheus.CounterVec
+	SchedulerTenantTaskInstancesPlanned *prometheus.CounterVec
+
 	// ResilienceBackstopDisabled is 1 for each resilience backstop a boot
 	// setting removed and 0 for each one in place, set once at boot (#941).
 	ResilienceBackstopDisabled *prometheus.GaugeVec
@@ -350,6 +356,18 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 				"A follower of a dropped stream reads the dropped lines from the stored log.",
 		}),
 
+		SchedulerTenantPlanSeconds: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_scheduler_tenant_plan_seconds_total",
+			Help: "Seconds the leader's ticks spent advancing the active runs of each tenant, planning, state writes and dispatch included " +
+				"(tenant is the tenant id). Recorded only with scheduler.max_runs_per_tenant_per_tick set; one tenant's share of the rate " +
+				"shows how much of every tick its runs take.",
+		}, []string{"tenant"}),
+		SchedulerTenantTaskInstancesPlanned: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_scheduler_tenant_task_instances_planned_total",
+			Help: "Task instances of each tenant's runs the leader's ticks planned over (tenant is the tenant id). " +
+				"Recorded only with scheduler.max_runs_per_tenant_per_tick set.",
+		}, []string{"tenant"}),
+
 		ResilienceBackstopDisabled: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_resilience_backstop_disabled",
 			Help: "1 when this process booted with the resilience backstop of config_key disabled, 0 when it is in place. " +
@@ -532,6 +550,16 @@ func (m *Metrics) RecordLogTailReplayEviction() {
 		return
 	}
 	m.LogTailReplayEvictions.Inc()
+}
+
+// RecordSchedulerTenantTick adds one tick's time and planned task instances
+// for one tenant to its counters (#2327). No-op on a nil receiver.
+func (m *Metrics) RecordSchedulerTenantTick(tenant string, d time.Duration, taskInstances int) {
+	if m == nil {
+		return
+	}
+	m.SchedulerTenantPlanSeconds.WithLabelValues(tenant).Add(d.Seconds())
+	m.SchedulerTenantTaskInstancesPlanned.WithLabelValues(tenant).Add(float64(taskInstances))
 }
 
 // RecordResilienceBackstop sets the boot posture of the backstop of key:
