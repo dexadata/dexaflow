@@ -333,6 +333,9 @@ type StoreDeps struct {
 	Favorites      FavoriteStore
 	ImportErrors   ImportErrorStore
 	Audit          AuditWriter
+	// DbtManifests keeps the dbt manifests stored with DAG versions (ADR
+	// 0112, #570). Nil leaves the dbt manifest routes unregistered.
+	DbtManifests DbtManifestStore
 }
 
 // ErrMissingDependency is wrapped by the error NewServer returns for a

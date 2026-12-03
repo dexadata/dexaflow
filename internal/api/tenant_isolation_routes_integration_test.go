@@ -83,11 +83,12 @@ func xtWriteBodies(f *routeWalkFixture) map[string]string {
 		"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/*action": `{"new_state":"failed"}`,
 		"POST /api/v2/dags/:dag_id/clearTaskInstances": fmt.Sprintf(
 			`{"dry_run":false,"task_ids":["t1"],"dag_run_id":%q,"only_failed":false}`, f.runID),
-		"POST /api/v2/dags/:dag_id/dagRuns/:dag_run_id/clear": `{"dry_run":false}`,
-		"POST /api/v2/dags/:dag_id/versions":                  spec,
-		"POST /api/v2/dags/:dag_id/versions/dry_run":          spec,
-		"PUT /api/v2/dags/:dag_id/currentVersion":             `{"version_number":1}`,
-		"PATCH /api/v2/variables/:variable_key":               fmt.Sprintf(`{"key":%q,"value":"changed-by-a"}`, f.variable),
+		"POST /api/v2/dags/:dag_id/dagRuns/:dag_run_id/clear":    `{"dry_run":false}`,
+		"POST /api/v2/dags/:dag_id/versions":                     spec,
+		"POST /api/v2/dags/:dag_id/versions/dry_run":             spec,
+		"PUT /api/v2/dags/:dag_id/currentVersion":                `{"version_number":1}`,
+		"PUT /api/v2/dags/:dag_id/versions/:version/dbtManifest": `{"nodes":{}}`,
+		"PATCH /api/v2/variables/:variable_key":                  fmt.Sprintf(`{"key":%q,"value":"changed-by-a"}`, f.variable),
 		"PATCH /api/v2/connections/:connection_id": fmt.Sprintf(
 			`{"connection_id":%q,"conn_type":"http","host":"changed-by-a"}`, f.connection),
 		"PATCH /api/v2/pools/:pool_name": fmt.Sprintf(`{"name":%q,"slots":99,"description":"changed-by-a"}`, f.pool),
@@ -245,6 +246,7 @@ func newRouteWalkFixture(t *testing.T) *routeWalkFixture {
 				Pools:          repo,
 				Favorites:      repo,
 				ImportErrors:   repo,
+				DbtManifests:   repo,
 				Audit:          repo,
 			},
 		})
@@ -259,6 +261,7 @@ func (f *routeWalkFixture) seedB(t *testing.T, sink logs.Sink, backend xcom.Back
 	t.Helper()
 	b := f.b
 	xtExpect(t, b, http.MethodPost, "/api/v2/dags/"+f.dagID+"/versions", f.spec("v1"), http.StatusCreated)
+	xtExpect(t, b, http.MethodPut, "/api/v2/dags/"+f.dagID+"/versions/v1/dbtManifest", `{"nodes":{}}`, http.StatusOK)
 	if _, err := f.repo.CreateDagRun(f.ctx, f.tenantB, f.dagID, domain.DagRun{
 		RunID: f.runID, State: domain.DagRunStateRunning, RunType: "manual", LogicalDate: time.Now().UTC(),
 	}); err != nil {
@@ -337,6 +340,7 @@ func (f *routeWalkFixture) params() map[string]string {
 		":pool_name":      f.pool,
 		":token_id":       f.tokenID,
 		":version_number": "1",
+		":version":        "v1",
 		":asset_id":       "1",
 		":group_id":       "g1",
 		":file_token":     "x",
