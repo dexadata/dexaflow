@@ -4,9 +4,11 @@
 # paid resource capped, labelled and scheduled for deletion.
 #
 #   bash test/soak/cluster/gke-val.sh create   --project P [--until 2026-12-13T12:00:00Z]
-#   bash test/soak/cluster/gke-val.sh pool-up  --project P --pool load --nodes 3 --hours 6
+#   bash test/soak/cluster/gke-val.sh pool-up  --project P --pool load --nodes 3 --hours 6 [--zones both]
 #   bash test/soak/cluster/gke-val.sh pool-down --project P --pool load
 #   bash test/soak/cluster/gke-val.sh sql-up   --project P --hours 4
+#   bash test/soak/cluster/gke-val.sh sql-failover --project P
+#   bash test/soak/cluster/gke-val.sh sql-pitr --project P --at 2026-12-04T15:00:00Z --hours 3
 #   bash test/soak/cluster/gke-val.sh sql-down --project P
 #   bash test/soak/cluster/gke-val.sh status   --project P
 #   bash test/soak/cluster/gke-val.sh teardown --project P
@@ -29,10 +31,15 @@
 #     alerts at 50%, 90% and 100% of the spend before credits (alerts only:
 #     a budget never stops spend, and credits would hide it).
 #
-# `pool-up` adds a fixed-size pool for a test window (at most 4 nodes per zone,
-# one zone) with its own deletion job; `sql-up` the smallest regional Cloud SQL
-# for the failover and PITR drill, no storage auto-increase, with its own
-# deletion job. `teardown` deletes the namespaces first (so their disks are
+# `pool-up` adds a fixed-size pool for a test window (at most 4 nodes in all,
+# in the first zone, or --zones both for the zone-loss test) with its own
+# deletion job, after checking the region's CPU quota; `sql-up` the smallest
+# regional Cloud SQL for the failover and PITR drill, no storage
+# auto-increase, with its own deletion job (create the pool first: the
+# instance admits the nodes' addresses only). `sql-failover` forces its
+# failover; `sql-pitr` clones it to a point in time as <cluster>-sql-pitr,
+# with its own deletion job, and writes that instance's host to the secret
+# cloudsql-pitr. `teardown` deletes the namespaces first (so their disks are
 # released), then the jobs, Cloud SQL, the cluster and the labelled disks, and
 # lists anything left. It refuses while the evidence in the bucket is older
 # than an hour, unless --force-no-evidence.
@@ -52,11 +59,14 @@ HOURS=""
 UNTIL=""
 BUDGET=""
 FORCE=0
+ZONES="one"
+AT=""
+SQL_NS="dexaflow-drill"
 LABELS="purpose=dexaflow-val"
 NAMESPACES="dexaflow-soak dexaflow-load dexaflow-resilience dexaflow-upgrade dexaflow-drill"
 MAX_POOL_NODES=4
 
-usage() { sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m ok\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarn\033[0m %s\n' "$*" >&2; }
@@ -73,12 +83,15 @@ while [ $# -gt 0 ]; do
     --hours) HOURS="${2:?}"; shift 2 ;;
     --until) UNTIL="${2:?}"; shift 2 ;;
     --budget) BUDGET="${2:?}"; shift 2 ;;
+    --zones) ZONES="${2:?}"; shift 2 ;;
+    --at) AT="${2:?}"; shift 2 ;;
+    --namespace) SQL_NS="${2:?}"; shift 2 ;;
     --force-no-evidence) FORCE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown flag: $1" ;;
   esac
 done
-case "$CMD" in create|pool-up|pool-down|sql-up|sql-down|status|teardown) ;; *) usage; exit 2 ;; esac
+case "$CMD" in create|pool-up|pool-down|sql-up|sql-failover|sql-pitr|sql-down|status|teardown) ;; *) usage; exit 2 ;; esac
 [ -n "$PROJECT" ] || die "--project is required"
 case "$CLUSTER" in *showcase*) die "refusing a cluster name that contains 'showcase'" ;; esac
 command -v gcloud >/dev/null || die "gcloud is required"
@@ -90,6 +103,7 @@ EVIDENCE_SA="$CLUSTER-evidence@$PROJECT.iam.gserviceaccount.com"
 REAPER_SA="$CLUSTER-reaper@$PROJECT.iam.gserviceaccount.com"
 CTX="gke_${PROJECT}_${REGION}_${CLUSTER}"
 SQL="$CLUSTER-sql"
+SQL_PITR="$CLUSTER-sql-pitr"
 
 # epoch_of ISO prints seconds since the epoch (GNU or BSD date).
 epoch_of() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s; }
@@ -224,12 +238,22 @@ fi
 if [ "$CMD" = pool-up ]; then
   [ -n "$POOL" ] && [ -n "$HOURS" ] || die "pool-up needs --pool and --hours"
   case "$POOL" in soak|default-pool) die "the soak pool is not managed here" ;; esac
-  [ "$NODES" -ge 1 ] && [ "$NODES" -le "$MAX_POOL_NODES" ] || die "--nodes must be 1..$MAX_POOL_NODES"
+  case "$ZONES" in
+    one) locs="${SOAK_ZONES%%,*}"; nzones=1 ;;
+    both) locs="$SOAK_ZONES"; nzones=2 ;;
+    *) die "--zones must be one or both" ;;
+  esac
+  [ "$NODES" -ge 1 ] && [ $(( NODES * nzones )) -le "$MAX_POOL_NODES" ] || die "--nodes per zone times zones must be 1..$MAX_POOL_NODES"
   [ "$HOURS" -ge 1 ] && [ "$HOURS" -le 48 ] || die "--hours must be 1..48"
+  # A pool the quota cannot hold fails half-made; check first.
+  want=$(( NODES * nzones * $(G compute machine-types describe "$MACHINE" --zone "${SOAK_ZONES%%,*}" --format='value(guestCpus)') ))
+  read -r qlimit qusage <<<"$(G compute regions describe "$REGION" --format=json \
+    | python3 -c 'import json,sys; q=[x for x in json.load(sys.stdin)["quotas"] if x["metric"]=="CPUS"][0]; print(int(q["limit"]), int(q["usage"]))')"
+  [ $(( qusage + want )) -le "$qlimit" ] || die "the pool needs $want vCPUs; $REGION has $qusage of $qlimit in use"
   at="$(iso_in_hours "$HOURS")"
-  log "pool $POOL: $NODES x $MACHINE in ${SOAK_ZONES%%,*}, fixed size, deleted at $at"
+  log "pool $POOL: $NODES x $MACHINE in each of $locs ($want vCPUs, quota $qusage of $qlimit used), fixed size, deleted at $at"
   G container node-pools create "$POOL" --cluster "$CLUSTER" --region "$REGION" \
-    --node-locations "${SOAK_ZONES%%,*}" --num-nodes "$NODES" --machine-type "$MACHINE" \
+    --node-locations "$locs" --num-nodes "$NODES" --machine-type "$MACHINE" \
     --disk-type pd-balanced --disk-size 100 --node-labels "soak.dexaflow.io/pool=$POOL" \
     --labels "$LABELS,expires=$(echo "$at" | cut -c1-10)" --workload-metadata GKE_METADATA \
     --enable-autorepair >/dev/null
@@ -265,21 +289,53 @@ if [ "$CMD" = sql-up ]; then
     --ssl-mode ENCRYPTED_ONLY --authorized-networks "$nets" --no-deletion-protection \
     --root-password "$pass" >/dev/null
   ip="$(G sql instances describe "$SQL" --format='value(ipAddresses[0].ipAddress)')"
-  kubectl --context "$CTX" create ns dexaflow-drill --dry-run=client -o yaml | kubectl --context "$CTX" apply -f - >/dev/null
-  kubectl --context "$CTX" label ns dexaflow-drill soak.dexaflow.io/owner=soak-cluster --overwrite >/dev/null
-  kubectl --context "$CTX" -n dexaflow-drill create secret generic cloudsql \
+  kubectl --context "$CTX" create ns "$SQL_NS" --dry-run=client -o yaml | kubectl --context "$CTX" apply -f - >/dev/null
+  kubectl --context "$CTX" label ns "$SQL_NS" soak.dexaflow.io/owner=soak-cluster --overwrite >/dev/null
+  kubectl --context "$CTX" -n "$SQL_NS" create secret generic cloudsql \
     --from-literal=host="$ip" --from-literal=user=postgres --from-literal=password="$pass" \
     --dry-run=client -o yaml | kubectl --context "$CTX" apply -f - >/dev/null
   unset pass
-  ok "$SQL at $ip; credentials in secret dexaflow-drill/cloudsql (never printed)"
+  ok "$SQL at $ip; credentials in secret $SQL_NS/cloudsql (never printed)"
   reaper_job "$CLUSTER-sql-expire" "$at" \
     "https://sqladmin.googleapis.com/v1/projects/$PROJECT/instances/$SQL"
   exit 0
 fi
+if [ "$CMD" = sql-failover ]; then
+  G sql instances describe "$SQL" >/dev/null 2>&1 || die "no instance $SQL"
+  t0="$(date -u +%s)"
+  log "forcing the failover of $SQL"
+  G sql instances failover "$SQL" >/dev/null || die "failover of $SQL failed"
+  ok "failover of $SQL done in $(( $(date -u +%s) - t0 ))s (operation time)"
+  exit 0
+fi
+if [ "$CMD" = sql-pitr ]; then
+  [ -n "$AT" ] && [ -n "$HOURS" ] || die "sql-pitr needs --at and --hours"
+  [ "$HOURS" -ge 1 ] && [ "$HOURS" -le 8 ] || die "--hours must be 1..8"
+  epoch_of "$AT" >/dev/null || die "--at must be like 2026-12-04T15:00:00Z"
+  G sql instances describe "$SQL_PITR" >/dev/null 2>&1 && die "$SQL_PITR exists; sql-down removes it"
+  at="$(iso_in_hours "$HOURS")"
+  t0="$(date -u +%s)"
+  log "cloning $SQL to $SQL_PITR at the point $AT"
+  G sql instances clone "$SQL" "$SQL_PITR" --point-in-time "$AT" >/dev/null || die "clone of $SQL failed"
+  G sql instances patch "$SQL_PITR" --update-labels "$LABELS" >/dev/null || warn "labels not set on $SQL_PITR"
+  reaper_job "$CLUSTER-sql-pitr-expire" "$at" \
+    "https://sqladmin.googleapis.com/v1/projects/$PROJECT/instances/$SQL_PITR"
+  ip="$(G sql instances describe "$SQL_PITR" --format='value(ipAddresses[0].ipAddress)')"
+  # The clone keeps the users and passwords of the source; only the host moves.
+  kubectl --context "$CTX" -n "$SQL_NS" get secret cloudsql -o json \
+    | python3 -c 'import json,sys,base64; d=json.load(sys.stdin); d["metadata"]={"name":"cloudsql-pitr"}; d["data"]["host"]=base64.b64encode(sys.argv[1].encode()).decode(); print(json.dumps(d))' "$ip" \
+    | kubectl --context "$CTX" -n "$SQL_NS" apply -f - >/dev/null || die "writing secret cloudsql-pitr"
+  ok "$SQL_PITR at $ip, restored to $AT in $(( $(date -u +%s) - t0 ))s; host in secret $SQL_NS/cloudsql-pitr"
+  exit 0
+fi
 if [ "$CMD" = sql-down ]; then
-  G sql instances delete "$SQL" >/dev/null || warn "$SQL not deleted"
+  for i in "$SQL_PITR" "$SQL"; do
+    G sql instances describe "$i" >/dev/null 2>&1 || continue
+    G sql instances delete "$i" >/dev/null || warn "$i not deleted"
+  done
   G scheduler jobs delete "$CLUSTER-sql-expire" --location "$REGION" >/dev/null 2>&1 || true
-  ok "$SQL gone"
+  G scheduler jobs delete "$CLUSTER-sql-pitr-expire" --location "$REGION" >/dev/null 2>&1 || true
+  ok "$SQL and $SQL_PITR gone"
   exit 0
 fi
 
@@ -287,7 +343,7 @@ fi
 leftovers() {
   echo "-- cluster";      G container clusters list --filter="name=$CLUSTER" --format='table(name,location,status,currentNodeCount)' 2>/dev/null
   echo "-- node pools";   cluster_exists && G container node-pools list --cluster "$CLUSTER" --region "$REGION" --format='table(name,config.machineType,initialNodeCount,locations.list())' 2>/dev/null
-  echo "-- cloud sql";    G sql instances list --filter="name=$SQL" --format='table(name,state,settings.tier)' 2>/dev/null
+  echo "-- cloud sql";    G sql instances list --filter="name:$SQL" --format='table(name,state,settings.tier)' 2>/dev/null
   echo "-- jobs";         G scheduler jobs list --location "$REGION" --filter="name~$CLUSTER" --format='table(name.basename(),schedule,state)' 2>/dev/null
   echo "-- disks";        G compute disks list --filter="labels.purpose=dexaflow-val" --format='table(name,zone.basename(),sizeGb,users.len())' 2>/dev/null
   echo "-- addresses";    G compute addresses list --filter="name~$CLUSTER OR description~$CLUSTER" --format='table(name,region.basename(),status)' 2>/dev/null
@@ -327,9 +383,11 @@ log "deleting the scheduled jobs"
 for j in $(G scheduler jobs list --location "$REGION" --filter="name~$CLUSTER" --format='value(name.basename())' 2>/dev/null); do
   G scheduler jobs delete "$j" --location "$REGION" >/dev/null && ok "job $j"
 done
-if G sql instances describe "$SQL" >/dev/null 2>&1; then
-  log "deleting Cloud SQL $SQL"; G sql instances delete "$SQL" >/dev/null && ok "$SQL"
-fi
+for i in "$SQL_PITR" "$SQL"; do
+  if G sql instances describe "$i" >/dev/null 2>&1; then
+    log "deleting Cloud SQL $i"; G sql instances delete "$i" >/dev/null && ok "$i"
+  fi
+done
 if cluster_exists; then
   log "deleting cluster $CLUSTER (a few minutes)"
   G container clusters delete "$CLUSTER" --region "$REGION" >/dev/null && ok "$CLUSTER"
