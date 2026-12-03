@@ -344,7 +344,11 @@ Capabilities that need scheduler/control-plane work are rejected loudly rather
 than half-running:
 
 - **Dynamic task mapping** — [#376](https://github.com/dexadata/dexaflow/issues/376).
-- **Branching**: planned in [#787](https://github.com/dexadata/dexaflow/issues/787) ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Branch operators other than `@task.branch`, `BranchPythonOperator`,
+  `@task.short_circuit` and `ShortCircuitOperator`**, which are supported from
+  0.6.1 ([DAG authoring](/author-dags/dag-authoring/)): planned in
+  [#2349](https://github.com/dexadata/dexaflow/issues/2349)
+  ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
 
 ### Operators that need the Airflow metadata database
 

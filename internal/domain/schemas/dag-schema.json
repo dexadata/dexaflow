@@ -237,6 +237,27 @@
           ],
           "default": "all_success"
         },
+        "branch": {
+          "type": "object",
+          "description": "Marks a python task whose successful result decides which downstream tasks run (ADR 0064): kind branch for @task.branch and BranchPythonOperator, short_circuit for @task.short_circuit and ShortCircuitOperator. Only on type=python.",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "branch",
+                "short_circuit"
+              ]
+            },
+            "ignore_downstream_trigger_rules": {
+              "type": "boolean",
+              "description": "ShortCircuitOperator's argument of the same name, only with kind short_circuit. Absent means true: a falsy result skips every downstream task. False skips only the direct children and lets the trigger rules decide below them."
+            }
+          }
+        },
         "pool": {
           "type": "string",
           "description": "The named task pool this task draws a concurrency slot from (Airflow's pool). Empty means the implicit default_pool. Enforced Pro-only (ADR 0053); ignored on Lite."
