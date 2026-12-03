@@ -324,6 +324,7 @@ var serverDefaults = map[string]any{
 	"execution.warm_require_attempt_home_sweep": false,
 	"execution.source_mode.enabled":             false,
 	"execution.source_mode.image":               "",
+	"execution.source_mode.previous_images":     []string{},
 	"execution.source_mode.warm_pools":          false,
 	// Dispatch admission hooks (ADR 0100). An empty webhook URL installs none.
 	"execution.admission.timeout":            "500ms",

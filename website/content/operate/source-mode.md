@@ -203,6 +203,36 @@ Any deploy flow of your own can register the same version without
 
 A `400` names the problem: no source, or a source over the cap.
 
+## Moving the runtime image
+
+A version runs in source mode only while its `image` matches a runtime image the
+server runs in source mode. When you move `execution.source_mode.image` to a
+new digest, for example on an upgrade that ships a new runtime, every DAG
+deployed on the old digest stops matching: its Python tasks start without their
+`dag.py` and fail with `No module named 'dag'`, runs in flight included. The
+server and your deploys cannot switch at the same instant, so list the old
+digest as a previous image for the switch:
+
+```yaml
+execution:
+  sourceMode:
+    enabled: true
+    image: ghcr.io/dexadata/dexaflow-runtime:py3.11-<new>@sha256:<new digest>
+    previousImages:
+      - ghcr.io/dexadata/dexaflow-runtime:py3.11-<old>@sha256:<old digest>
+```
+
+1. Upgrade with the new `image` and the old one in `previousImages`
+   (`DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES`, comma separated, outside
+   the chart). Versions on the old digest keep running from their `dag.py` on
+   the old runtime; new deploys register on the new one.
+2. Deploy every source-mode DAG again, so its versions name the new image.
+3. Once no run of a version on the old digest is active, remove it from
+   `previousImages`.
+
+Each previous image must be pinned by a full digest, as `image` is; the server
+refuses to start otherwise, and the chart refuses to render it.
+
 ## What a source-mode DAG can and cannot do
 
 - **One file.** The task gets `dag.py` and nothing else: no sibling modules,
@@ -292,7 +322,9 @@ not change it. To turn the setting on:
    `execution.source_mode.image` to its new digest.
 2. Deploy every source-mode DAG again, so its versions name the new image. A
    version on the old digest no longer matches the runtime image, so it no
-   longer runs in source mode and its tasks would run without their `dag.py`.
+   longer runs in source mode and its tasks would run without their `dag.py`,
+   unless you list the old digest in `previousImages` while you redeploy
+   ([Moving the runtime image](#moving-the-runtime-image)).
 3. Turn `execution.source_mode.warm_pools` on.
 
 A warm worker that does not confirm source delivery is never given a

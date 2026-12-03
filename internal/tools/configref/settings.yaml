@@ -1297,6 +1297,16 @@ settings:
       the server refuses to start with a tag alone or a short digest. Helm:
       `execution.sourceMode.image`; the chart refuses to render the same values the
       server refuses.
+  execution.source_mode.previous_images:
+    edition: Cluster
+    description: >-
+      Runtime images, each pinned by a full digest, that versions registered before
+      `execution.source_mode.image` changed still run on in source mode. List the old
+      image when an upgrade moves the runtime image, so DAGs deployed on it keep
+      receiving their `dag.py` until they are deployed again; new deploys name the
+      new image. Comma separated in the environment. Empty by default. See [Moving the
+      runtime image](/operate/source-mode/#moving-the-runtime-image). Helm:
+      `execution.sourceMode.previousImages`.
   execution.source_mode.warm_pools:
     edition: Cluster
     description: >-
