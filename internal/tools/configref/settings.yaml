@@ -354,6 +354,15 @@ settings:
     description: >-
       Bound on writing one command. `0s` keeps the client's default, the read
       timeout. Helm: `redis.writeTimeout`.
+  redis.xcom_format:
+    edition: Cluster
+    description: >-
+      How new XCom values are stored. `json` keeps the envelope every release reads,
+      with the value base64 encoded. `binary` stores the value as is in a compact
+      envelope, up to a quarter less Redis memory and no encode on push and fetch. Values in
+      either format are always read. Switch to `binary` once no replica runs a release
+      older than 0.6.1 and you will not roll back past it; values pushed while it is on
+      are unreadable to an older release until their TTL ends. Helm: `redis.xcomFormat`.
   redis.pool_size:
     edition: Cluster
     description: >-

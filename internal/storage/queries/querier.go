@@ -226,7 +226,14 @@ type Querier interface {
 	// carries no try number, so rows left behind would serve the cleared attempt's
 	// values to the next attempt's downstream.
 	DeleteXComIndexForTasks(ctx context.Context, arg DeleteXComIndexForTasksParams) ([]string, error)
-	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) (int64, error)
+	// Removes the XCom index rows of one run a delete is removing and returns their
+	// backend keys, so the stored values go with the run instead of waiting out
+	// their TTL (#2360). The run's own delete would cascade the rows but lose the
+	// keys.
+	DeleteXComIndexOfRun(ctx context.Context, arg DeleteXComIndexOfRunParams) ([]string, error)
+	// Returns the backend keys of the rows it removes, so the stored values can be
+	// deleted too (#2360).
+	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) ([]string, error)
 	// Records that the person canceled a pending, unexpired sign-in.
 	DenyCLIDevice(ctx context.Context, id pgtype.UUID) (int64, error)
 	// The consecutive dispatch-failure count of a task still waiting to run
@@ -784,6 +791,11 @@ type Querier interface {
 	// another register, but not the KEY SHARE lock every dag_runs insert takes on
 	// its DAG, so run creation is not blocked while a version registers.
 	LockDagByDagID(ctx context.Context, arg LockDagByDagIDParams) (Dag, error)
+	// Locks the run a delete is removing, before its XCom index rows, in the order
+	// retention takes them (run, then children), so the two never deadlock, and an
+	// XCom indexed meanwhile waits on the run instead of escaping the key list
+	// (#2360).
+	LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error)
 	// A tenant's runs that settled (success or failed) before the cutoff, oldest
 	// first, whose task instances are all settled and that no live staging volume
 	// still points at. "Settled" is the predicate the pod reconciler's settled-run

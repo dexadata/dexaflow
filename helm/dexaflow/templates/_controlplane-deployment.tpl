@@ -888,6 +888,10 @@ spec:
             - name: DEXAFLOW_REDIS_POOL_SIZE
               value: {{ . | quote }}
             {{- end }}
+            {{- with .ctx.Values.redis.xcomFormat }}
+            - name: DEXAFLOW_REDIS_XCOM_FORMAT
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .ctx.Values.redis.caConfigMap }}
             # #312 — Verified TLS to managed Redis (Memorystore
             # SERVER_AUTHENTICATION, ElastiCache in-transit, Azure Cache).
