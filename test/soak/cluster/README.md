@@ -14,6 +14,7 @@ may never skip a run without saying so.
 | `reports.sql` | whole-run reports: every due slot reconciled, punctuality per DAG and hour, dispatch per execution path |
 | `gke-val.sh` | a capped, labelled, self-deleting GKE cluster for release validation |
 | `cloudsql-drill.sh` | the Cloud SQL failover and point-in-time restore drill against a run on Cloud SQL |
+| `noisy-tenant.sh` | Load Experiment 10 (noisy tenant) against a run installed with `--service-token` |
 | `dags/` | the three soak DAGs adapted for pod-per-task ([why](dags/README.md)) |
 
 ## Running it
@@ -132,6 +133,32 @@ bash test/soak/cluster/cloudsql-drill.sh pitr --project $P --context $CTX
 The zone loss is a taint, not a lost zone: the regional GKE control plane, the
 zonal disks and the network of that zone stay up. It shows what Dexaflow does
 when every node it runs on in a zone goes; a real zone outage adds the rest.
+
+## The load window
+
+Warm pools against pod-per-task (checklist F1), on both execution paths, and a
+noisy tenant (#2313). Two installs side by side on one pool, the same seven
+DAGs on the same schedules, so both arms see the same contention; the only
+difference is `--warm-pools` and the security posture it requires (ADR 0058
+D2). Compare `reports/dispatch-by-path.csv` of the two namespaces: queued to
+running per hour, native and `airflow_operator` apart.
+
+```bash
+bash test/soak/cluster/gke-val.sh pool-up --project $P --pool load --nodes 3 --hours 8
+for arm in cold warm; do bash test/soak/cluster/gke-val.sh bind --project $P --namespace dexaflow-load-$arm; done
+common="--duration 4h --faults none --seed none --control-pool load --task-pool load --storage-class val-balanced \
+  --bucket $P-dexaflow-val-evidence --gsa dexaflow-val-evidence@$P.iam.gserviceaccount.com"
+bash test/soak/cluster/soak-cluster.sh up --context $CTX --namespace dexaflow-load-cold $common --label warm-off --service-token
+bash test/soak/cluster/soak-cluster.sh up --context $CTX --namespace dexaflow-load-warm $common --label warm-on --warm-pools
+# after an hour, on the cold arm:
+bash test/soak/cluster/noisy-tenant.sh --context $CTX --namespace dexaflow-load-cold
+```
+
+`noisy-tenant.sh` creates the tenants `quiet` and `noisy` through the operator
+service API, deploys five every-minute `quiet_cron` copies to one and the
+5,000 task `noisy_fanout` to the other, and runs `test/load/noisy_tenant` in
+the driver pod. Both tenants share the namespace's task quota with the soak
+DAGs of `default`, as tenants of one install share its task namespace.
 
 ## Monitor segments
 

@@ -67,6 +67,8 @@ REPLICAS=1
 EXTERNAL_DB=""
 ZONE_PIN=""
 FAULT_POOL=""
+WARM_POOLS=0
+SERVICE_TOKEN=0
 COPY_TO=""
 DISCARD=0
 DRY_RUN=0
@@ -122,6 +124,13 @@ up:
                         ZONE, so a zone loss elsewhere leaves them up
   --fault-pool NAME     the node pool the node-level faults may touch; grants
                         the driver a ClusterRole on nodes (removed by down)
+  --warm-pools          warm pools on (ADR 0058), with the token exchange and
+                        secret liveness they require and source-mode versions
+                        served warm (ADR 0095); one idle worker per version,
+                        kept 10 minutes
+  --service-token       turn on the operator service API with a generated
+                        token (secret soak-dexaflow, key serviceToken), for
+                        noisy-tenant.sh to create tenants
   --dry-run             render every manifest and values file into the state
                         directory and stop before touching the cluster
 
@@ -184,6 +193,8 @@ while [ $# -gt 0 ]; do
     --external-db) EXTERNAL_DB="${2:?}"; shift 2 ;;
     --zone-pin) ZONE_PIN="${2:?}"; shift 2 ;;
     --fault-pool) FAULT_POOL="${2:?}"; shift 2 ;;
+    --warm-pools) WARM_POOLS=1; shift ;;
+    --service-token) SERVICE_TOKEN=1; shift ;;
     --copy-to) COPY_TO="${2:?}"; shift 2 ;;
     --discard-evidence) DISCARD=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
@@ -703,16 +714,22 @@ profile: cluster
 taskNamespace: $NAMESPACE
 database: {existingSecret: soak-dexaflow}
 redis: {existingSecret: soak-dexaflow, requireNoEviction: true}
-auth: {existingSecret: soak-dexaflow}
+auth:
+  existingSecret: soak-dexaflow
+$( [ "$SERVICE_TOKEN" = 1 ] && echo "  serviceTokenExistingSecret: soak-dexaflow" )
+$( [ "$WARM_POOLS" = 1 ] && printf '  agentTokenTransport: exchange\n  secretLivenessMode: enforce' )
 secretKeyExistingSecret: soak-dexaflow
 bootstrap: {existingSecret: soak-dexaflow}
 execution:
+$( [ "$WARM_POOLS" = 1 ] && printf '  warmPoolsEnabled: true\n  minIdleWorkers: 1\n  workerIdleTtl: 10m' )
   sourceMode:
     enabled: true
     image: "$RUNTIME_IMAGE"
+    warmPools: $( [ "$WARM_POOLS" = 1 ] && echo true || echo false )
 deploy:
   defaults:
     sourceMode: true
+    warmPools: $( [ "$WARM_POOLS" = 1 ] && echo true || echo false )
 executor:
   defaults:
     resources: {cpu: "$TASK_CPU", memory: "$TASK_MEMORY"}
@@ -804,7 +821,8 @@ KN create secret generic soak-dexaflow \
   --from-literal=redisUrl="redis://soak-redis:6379/0" \
   --from-literal=jwtSecret="$(openssl rand -base64 64 | tr -d '\n')" \
   --from-literal=secretKey="$(openssl rand -hex 32)" \
-  --from-literal=bootstrapPassword="$ADMIN_PASS" >/dev/null || die "secret soak-dexaflow"
+  --from-literal=bootstrapPassword="$ADMIN_PASS" \
+  --from-literal=serviceToken="$(openssl rand -hex 32)" >/dev/null || die "secret soak-dexaflow"
 unset PG_PASS DB_URL WH_URL ADMIN_URL
 
 log "applying the quota, the datastores and the driver"
@@ -998,6 +1016,7 @@ START="$(date -u +%s)"
   echo "SOAK_FAULT_POOL=$FAULT_POOL"
   echo "SOAK_ZONE_PIN=$ZONE_PIN"
   echo "SOAK_EGRESS_KEEP=$EGRESS_KEEP"
+  echo "SOAK_WARM_POOLS=$WARM_POOLS"
 } > "$STATE/run.env"
 KN exec -i "$DRIVER" -c driver -- sh -c 'cat > /evidence/run.env.tmp && mv /evidence/run.env.tmp /evidence/run.env' < "$STATE/run.env" \
   || die "handing the run to the driver"

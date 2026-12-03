@@ -10,6 +10,7 @@
 #   bash test/soak/cluster/gke-val.sh sql-failover --project P
 #   bash test/soak/cluster/gke-val.sh sql-pitr --project P --at 2026-12-04T15:00:00Z --hours 3
 #   bash test/soak/cluster/gke-val.sh sql-down --project P
+#   bash test/soak/cluster/gke-val.sh bind     --project P --namespace NS
 #   bash test/soak/cluster/gke-val.sh status   --project P
 #   bash test/soak/cluster/gke-val.sh teardown --project P
 #
@@ -39,9 +40,11 @@
 # instance admits the nodes' addresses only). `sql-failover` forces its
 # failover; `sql-pitr` clones it to a point in time as <cluster>-sql-pitr,
 # with its own deletion job, and writes that instance's host to the secret
-# cloudsql-pitr. `teardown` deletes the namespaces first (so their disks are
-# released), then the jobs, Cloud SQL, the cluster and the labelled disks, and
-# lists anything left. It refuses while the evidence in the bucket is older
+# cloudsql-pitr. `bind` lets one more namespace's driver and control plane
+# act as the evidence account (create binds the usual ones). `teardown`
+# deletes the namespaces first (so their disks are released), then the
+# jobs, Cloud SQL, the cluster and the labelled disks, and lists anything
+# left. It refuses while the evidence in the bucket is older
 # than an hour, unless --force-no-evidence.
 #
 # It never touches a resource it did not name: every name below starts with
@@ -91,7 +94,7 @@ while [ $# -gt 0 ]; do
     *) die "unknown flag: $1" ;;
   esac
 done
-case "$CMD" in create|pool-up|pool-down|sql-up|sql-failover|sql-pitr|sql-down|status|teardown) ;; *) usage; exit 2 ;; esac
+case "$CMD" in create|pool-up|pool-down|sql-up|sql-failover|sql-pitr|sql-down|bind|status|teardown) ;; *) usage; exit 2 ;; esac
 [ -n "$PROJECT" ] || die "--project is required"
 case "$CLUSTER" in *showcase*) die "refusing a cluster name that contains 'showcase'" ;; esac
 command -v gcloud >/dev/null || die "gcloud is required"
@@ -336,6 +339,17 @@ if [ "$CMD" = sql-down ]; then
   G scheduler jobs delete "$CLUSTER-sql-expire" --location "$REGION" >/dev/null 2>&1 || true
   G scheduler jobs delete "$CLUSTER-sql-pitr-expire" --location "$REGION" >/dev/null 2>&1 || true
   ok "$SQL and $SQL_PITR gone"
+  exit 0
+fi
+
+# ── bind ──────────────────────────────────────────────────────────────────────
+if [ "$CMD" = bind ]; then
+  case "$SQL_NS" in dexaflow-*) ;; *) die "--namespace must start with dexaflow-" ;; esac
+  for ksa in soak-driver dexaflow; do
+    G iam service-accounts add-iam-policy-binding "$EVIDENCE_SA" --role roles/iam.workloadIdentityUser \
+      --member "serviceAccount:$PROJECT.svc.id.goog[$SQL_NS/$ksa]" >/dev/null
+  done
+  ok "namespace $SQL_NS may act as $EVIDENCE_SA"
   exit 0
 fi
 
