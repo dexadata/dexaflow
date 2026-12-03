@@ -290,6 +290,7 @@ if [ "$CMD" = sql-up ]; then
     --tier db-custom-1-3840 --availability-type REGIONAL --storage-type SSD --storage-size 10 \
     --no-storage-auto-increase --backup-start-time 03:00 --enable-point-in-time-recovery \
     --ssl-mode ENCRYPTED_ONLY --authorized-networks "$nets" --no-deletion-protection \
+    --labels "$LABELS" \
     --root-password "$pass" >/dev/null
   ip="$(G sql instances describe "$SQL" --format='value(ipAddresses[0].ipAddress)')"
   kubectl --context "$CTX" create ns "$SQL_NS" --dry-run=client -o yaml | kubectl --context "$CTX" apply -f - >/dev/null

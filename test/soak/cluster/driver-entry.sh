@@ -87,8 +87,12 @@ control_plane_pods() {
 
 # loop_ticks POD prints the scheduler loop counter of one pod, read through
 # the API server's pod proxy (the driver image has no HTTP client), or -1.
+# The port is the number the pod declares for "metrics": the API server's pod
+# proxy fails on a port name (a stream INTERNAL_ERROR on GKE).
 loop_ticks() {
-  kubectl get --raw "/api/v1/namespaces/$SOAK_NAMESPACE/pods/$1:metrics/proxy/metrics" 2>/dev/null \
+  local port
+  port="$(kubectl -n "$SOAK_NAMESPACE" get pod "$1" -o jsonpath='{.spec.containers[0].ports[?(@.name=="metrics")].containerPort}' 2>/dev/null)"
+  kubectl get --raw "/api/v1/namespaces/$SOAK_NAMESPACE/pods/$1:${port:-9090}/proxy/metrics" 2>/dev/null \
     | awk '$1 == "dexaflow_scheduler_loop_duration_seconds_count" { print int($2); f=1 } END { if (!f) print -1 }'
 }
 
