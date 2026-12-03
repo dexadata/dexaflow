@@ -232,13 +232,15 @@ type LogSink interface {
 ```
 
 <a name="OpenLogSink"></a>
-### func [OpenLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/logstream.go#L101>)
+### func [OpenLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/logstream.go#L117>)
 
 ```go
 func OpenLogSink(ctx context.Context, client agentv1.AgentServiceClient) (LogSink, error)
 ```
 
 OpenLogSink starts the StreamLogs RPC and returns a sink that forwards lines to it. It is the agent's first RPC, so it uses WaitForReady: with the lazy connection of grpc.NewClient the channel may not be established yet, and without this the stream would fail fast on a cold connection \(the "opening log stream" EOF in \#36\) rather than waiting for the control plane to be reachable. ctx also bounds the streams the sink re\-opens.
+
+It ships the lines in batches on StreamLogBatches \(\#2328\) when the control plane confirms it serves that RPC, and line by line on StreamLogs otherwise: a control plane older than the batches answers Unimplemented at once.
 
 <a name="NoopLogSink"></a>
 ## type [NoopLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L45>)

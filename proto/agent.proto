@@ -46,6 +46,14 @@ service AgentService {
     // Bidirectional: server sends acks; client streams logs.
     rpc StreamLogs (stream LogLine) returns (stream LogAck);
 
+    // StreamLogBatches is StreamLogs with several lines per message, so the
+    // control plane's cost follows the batches a chatty task sends rather than
+    // its lines (#2328). The server answers with the response header
+    // dexaflow-log-batches before anything else; a server older than this RPC
+    // answers Unimplemented, and the agent then uses StreamLogs. Resume
+    // (dexaflow-log-resume, #912) works as on StreamLogs.
+    rpc StreamLogBatches (stream LogBatch) returns (stream LogAck);
+
     // Agent reports task state transitions (running, success, failed).
     rpc ReportState (ReportStateRequest) returns (ReportStateResponse);
 
@@ -228,6 +236,12 @@ message LogLine {
     string message = 3;
     string stream = 4;                            // 'stdout' or 'stderr'
     int64 line_number = 5;
+}
+
+// LogBatch carries consecutive log lines of one attempt, in the order the
+// agent read them.
+message LogBatch {
+    repeated LogLine lines = 1;
 }
 
 enum LogLevel {

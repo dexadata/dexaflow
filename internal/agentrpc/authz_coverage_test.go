@@ -50,18 +50,19 @@ const (
 // TestAgentRPCsRefuseCredentialsTheirPolicyRulesOut then checks the handler
 // enforces what the entry says.
 var agentRPCPolicies = map[string]rpcPolicy{
-	agentv1.AgentService_ExchangeToken_FullMethodName:   projectedToken,
-	agentv1.AgentService_Register_FullMethodName:        anyAgentToken,
-	agentv1.AgentService_GetTaskSpec_FullMethodName:     attemptOnly,
-	agentv1.AgentService_FetchXCom_FullMethodName:       attemptOnly,
-	agentv1.AgentService_FetchXComBatch_FullMethodName:  attemptOnly,
-	agentv1.AgentService_PushXCom_FullMethodName:        attemptOnly,
-	agentv1.AgentService_StreamLogs_FullMethodName:      attemptOnly,
-	agentv1.AgentService_ReportState_FullMethodName:     attemptOnly,
-	agentv1.AgentService_Heartbeat_FullMethodName:       attemptOnly,
-	agentv1.AgentService_GetVariables_FullMethodName:    attemptOnly,
-	agentv1.AgentService_GetConnections_FullMethodName:  attemptOnly,
-	agentv1.AgentService_AwaitAssignment_FullMethodName: warmOnly,
+	agentv1.AgentService_ExchangeToken_FullMethodName:    projectedToken,
+	agentv1.AgentService_Register_FullMethodName:         anyAgentToken,
+	agentv1.AgentService_GetTaskSpec_FullMethodName:      attemptOnly,
+	agentv1.AgentService_FetchXCom_FullMethodName:        attemptOnly,
+	agentv1.AgentService_FetchXComBatch_FullMethodName:   attemptOnly,
+	agentv1.AgentService_PushXCom_FullMethodName:         attemptOnly,
+	agentv1.AgentService_StreamLogs_FullMethodName:       attemptOnly,
+	agentv1.AgentService_StreamLogBatches_FullMethodName: attemptOnly,
+	agentv1.AgentService_ReportState_FullMethodName:      attemptOnly,
+	agentv1.AgentService_Heartbeat_FullMethodName:        attemptOnly,
+	agentv1.AgentService_GetVariables_FullMethodName:     attemptOnly,
+	agentv1.AgentService_GetConnections_FullMethodName:   attemptOnly,
+	agentv1.AgentService_AwaitAssignment_FullMethodName:  warmOnly,
 }
 
 // serviceMethods lists the full method names of every unary and streaming RPC
@@ -129,6 +130,20 @@ var rpcCallers = map[string]rpcCaller{
 	},
 	agentv1.AgentService_StreamLogs_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
 		stream, err := c.StreamLogs(ctx)
+		if err != nil {
+			return err
+		}
+		if cerr := stream.CloseSend(); cerr != nil {
+			return cerr
+		}
+		_, err = stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	},
+	agentv1.AgentService_StreamLogBatches_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
+		stream, err := c.StreamLogBatches(ctx)
 		if err != nil {
 			return err
 		}
