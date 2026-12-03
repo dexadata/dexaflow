@@ -90,6 +90,9 @@ WHERE c.table_schema = 'public'
 UNION ALL
 SELECT format('constraint %s.%s %s', con.conrelid::regclass, con.conname, pg_get_constraintdef(con.oid))
 FROM pg_constraint con JOIN t ON con.conrelid = to_regclass('public.' || t.name)
+-- Postgres 18 also records each NOT NULL in pg_constraint (contype 'n'); the
+-- column lines above carry it already, so every version reads the same.
+WHERE con.contype <> 'n'
 UNION ALL
 SELECT format('index %s.%s %s', i.tablename, i.indexname, i.indexdef)
 FROM pg_indexes i JOIN t ON t.name = i.tablename

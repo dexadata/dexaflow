@@ -31,7 +31,7 @@ STACK_SERVER_IMAGE_TAG="${STACK_SERVER_IMAGE_TAG:-0.4.7}"
 # The published Postgres/Redis the chart is normally pointed at. Pinned by tag
 # rather than `latest`: an experiment whose datastore version changes between
 # runs is an experiment whose runs cannot be compared.
-STACK_PG_IMAGE="${STACK_PG_IMAGE:-postgres:16-alpine}"
+STACK_PG_IMAGE="${STACK_PG_IMAGE:-postgres:18-alpine}"
 STACK_REDIS_IMAGE="${STACK_REDIS_IMAGE:-redis:7-alpine}"
 
 # ------------------------------------------------------------- datastores
