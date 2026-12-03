@@ -1648,7 +1648,10 @@ settings:
       Share of request traces kept, from `0` to `1`. An incoming `traceparent` header
       is not propagated, so every request starts its own trace and is sampled at
       this ratio; spans within a request follow its decision. `1` traces every request;
-      other values outside the range fail boot.
+      other values outside the range fail boot. The scheduler leader also starts a
+      `scheduler.tick` trace for each tick that has active runs, sampled at the same
+      ratio. With the buffered dispatcher, each task's dispatch is a `scheduler.dispatch`
+      span under it; on Lite the dispatch runs inside the tick span.
   observability.otel.skip_probe_spans:
     edition: both
     description: >-

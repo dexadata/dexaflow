@@ -88,6 +88,9 @@ func (r *RateLimiter) sharedCall(op string, fn func(ctx context.Context, key str
 	if r.shared == nil {
 		return false
 	}
+	// Blocked, Allow and Release take no context, so there is no caller's to
+	// derive from: the call is bounded by sharedTimeout and falls back to the
+	// in-process count when it runs out (#2517).
 	ctx, cancel := context.WithTimeout(context.Background(), sharedTimeout)
 	defer cancel()
 	if err := fn(ctx, r.sharedKey(key, r.now())); err != nil {

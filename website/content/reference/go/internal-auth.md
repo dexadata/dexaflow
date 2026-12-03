@@ -206,7 +206,7 @@ func APITokenScopes(scope string) ([]string, bool)
 APITokenScopes returns the scopes an API token created for scope carries, and false when scope is not one a token may be created for.
 
 <a name="AddressBlock"></a>
-## func [AddressBlock](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L201>)
+## func [AddressBlock](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L204>)
 
 ```go
 func AddressBlock(ip string, v6Bits int) string
@@ -215,7 +215,7 @@ func AddressBlock(ip string, v6Bits int) string
 AddressBlock is AddressBucket with the IPv6 prefix length v6Bits: an IPv4 address as is, an IPv6 one by its /v6Bits, anything else as is.
 
 <a name="AddressBucket"></a>
-## func [AddressBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L195>)
+## func [AddressBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L198>)
 
 ```go
 func AddressBucket(ip string) string
@@ -792,7 +792,7 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter
 NewRateLimiter builds a limiter allowing limit events per window per key.
 
 <a name="RateLimiter.Allow"></a>
-### func \(\*RateLimiter\) [Allow](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L128>)
+### func \(\*RateLimiter\) [Allow](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L131>)
 
 ```go
 func (r *RateLimiter) Allow(key string) bool
@@ -801,7 +801,7 @@ func (r *RateLimiter) Allow(key string) bool
 Allow records an event for key and reports whether it is within the limit. The check and the spend are one step under the lock, so concurrent callers of a key never get more than the limit between them: a caller that must bound concurrent work spends with Allow before the work, not after a Blocked peek, and gives the event back with Refund when it should not count.
 
 <a name="RateLimiter.Blocked"></a>
-### func \(\*RateLimiter\) [Blocked](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L105>)
+### func \(\*RateLimiter\) [Blocked](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L108>)
 
 ```go
 func (r *RateLimiter) Blocked(key string) bool
@@ -810,7 +810,7 @@ func (r *RateLimiter) Blocked(key string) bool
 Blocked reports whether key has already reached its limit in the current window, WITHOUT recording an attempt \(a peek\). The login handler uses it to reject an over\-limit caller up front while calling Allow only for actual failures — so a successful login never consumes the budget and a user who mistypes a few times is not locked out the moment they finally get it right.
 
 <a name="RateLimiter.Refund"></a>
-### func \(\*RateLimiter\) [Refund](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L154>)
+### func \(\*RateLimiter\) [Refund](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L157>)
 
 ```go
 func (r *RateLimiter) Refund(key string)
