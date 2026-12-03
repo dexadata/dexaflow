@@ -63,6 +63,13 @@ QUOTA_PODS="80"
 TASK_CPU="250m"
 TASK_MEMORY="512Mi"
 LABEL="cluster-soak"
+REPLICAS=1
+EXTERNAL_DB=""
+ZONE_PIN=""
+FAULT_POOL=""
+WARM_POOLS=0
+SERVICE_TOKEN=0
+CLI_REF=""
 COPY_TO=""
 DISCARD=0
 DRY_RUN=0
@@ -82,9 +89,17 @@ up:
   --runtime-image REF   source-mode runtime image, pinned by digest (default: the
                         rc.2 data image)
   --duration D          Nm, Nh or Nd, at most 14d (default 2h)
-  --faults PLAN         none | standard | "kind:seconds:percent,..." (default standard)
-                        kinds: pgpause (freeze every Postgres process), pgdown
-                        (Postgres scaled to 0), restart (control-plane pod deleted)
+  --faults PLAN         none | standard | resilience | "kind:seconds:when,..."
+                        (default standard); when is a percentage of the run or
+                        Nm (minutes after the start). Kinds: pgpause (freeze
+                        every Postgres process), pgdown (Postgres scaled to 0),
+                        restart (every control-plane pod deleted); and, with
+                        --fault-pool: leaderkill (the leader pod killed with no
+                        grace), zoneloss (one zone of the pool tainted
+                        NoExecute), bucketdown (control-plane egress outside
+                        the cluster black-holed), clockskew (the leader's node
+                        clock 120 s ahead), drain (a task pod's node cordoned
+                        and drained)
   --seed SIZE           none | small (10k runs) | full (1M runs) (default full)
   --task-pool NAME      run task pods only on nodes labelled soak.dexaflow.io/pool=NAME
   --control-pool NAME   run the control plane, Postgres, Redis and the driver on
@@ -101,6 +116,24 @@ up:
   --task-cpu Q          CPU of a task pod (default 250m)
   --task-memory Q       memory of a task pod (default 512Mi)
   --label NAME          label in every monitor sample (default cluster-soak)
+  --replicas N          control-plane replicas, 1 or 2 (default 1); 2 is the HA
+                        shape of the production profile and needs --log-bucket
+  --external-db SECRET  use the Postgres whose host, user and password are in
+                        SECRET of the namespace (gke-val.sh sql-up writes one)
+                        instead of a Postgres in the namespace
+  --zone-pin ZONE       keep Redis, the in-namespace Postgres and the driver in
+                        ZONE, so a zone loss elsewhere leaves them up
+  --fault-pool NAME     the node pool the node-level faults may touch; grants
+                        the driver a ClusterRole on nodes (removed by down)
+  --warm-pools          warm pools on (ADR 0058), with the token exchange and
+                        secret liveness they require and source-mode versions
+                        served warm (ADR 0095); one idle worker per version,
+                        kept 10 minutes
+  --cli-ref REF         build the CLI that registers the DAGs from this git
+                        ref (the release being upgraded from), not this tree
+  --service-token       turn on the operator service API with a generated
+                        token (secret soak-dexaflow, key serviceToken), for
+                        noisy-tenant.sh to create tenants
   --dry-run             render every manifest and values file into the state
                         directory and stop before touching the cluster
 
@@ -112,6 +145,14 @@ down:
 
 Fault plan "standard" scales with the run: pgpause 45s at 10%, 45% and 80%;
 restart at 25%, 60% and 90%; pgdown 60s at 35%.
+
+Fault plan "resilience" (a run of 6h or more, 2 replicas, --fault-pool and
+--zone-pin): the leader killed every 10 minutes from minute 20 to minute 130
+(12 kills), the object store unreachable for 5 minutes at minute 150, one zone
+lost for 10 minutes at minute 175, the leader's node clock 2 minutes ahead for
+10 minutes at minute 210, and a task pod's node drained for 5 minutes at
+minute 245. The Cloud SQL failover and point-in-time drill (cloudsql-drill.sh)
+goes after minute 270.
 USAGE
 }
 
@@ -151,6 +192,13 @@ while [ $# -gt 0 ]; do
     --task-cpu) TASK_CPU="${2:?}"; shift 2 ;;
     --task-memory) TASK_MEMORY="${2:?}"; shift 2 ;;
     --label) LABEL="${2:?}"; shift 2 ;;
+    --replicas) REPLICAS="${2:?}"; shift 2 ;;
+    --external-db) EXTERNAL_DB="${2:?}"; shift 2 ;;
+    --zone-pin) ZONE_PIN="${2:?}"; shift 2 ;;
+    --fault-pool) FAULT_POOL="${2:?}"; shift 2 ;;
+    --warm-pools) WARM_POOLS=1; shift ;;
+    --service-token) SERVICE_TOKEN=1; shift ;;
+    --cli-ref) CLI_REF="${2:?}"; shift 2 ;;
     --copy-to) COPY_TO="${2:?}"; shift 2 ;;
     --discard-evidence) DISCARD=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
@@ -170,22 +218,50 @@ duration_seconds() {
   esac
 }
 
-# fault_plan prints one "kind:seconds:percent" per line, or fails on a bad plan.
+# fault_plan prints one "kind:seconds:when" per line, or fails on a bad plan.
+# when is a percentage of the run (1..99) or Nm, minutes after the start.
 fault_plan() {
-  local plan
+  local plan m
   case "$1" in
     none) return 0 ;;
     standard) plan="pgpause:45:10,restart:0:25,pgdown:60:35,pgpause:45:45,restart:0:60,pgpause:45:80,restart:0:90" ;;
+    resilience)
+      plan=""
+      for m in 20 30 40 50 60 70 80 90 100 110 120 130; do plan="${plan}leaderkill:0:${m}m,"; done
+      plan="${plan}bucketdown:300:150m,zoneloss:600:175m,clockskew:600:210m,drain:300:245m"
+      ;;
     *) plan="$1" ;;
   esac
-  local spec kind secs pct
+  local spec kind secs when
   for spec in ${plan//,/ }; do
-    IFS=: read -r kind secs pct <<<"$spec"
-    case "$kind" in pgpause|pgdown|restart) ;; *) echo "bad fault kind: $kind" >&2; return 1 ;; esac
-    case "$secs$pct" in ''|*[!0-9]*) echo "bad fault spec: $spec" >&2; return 1 ;; esac
-    [ "$pct" -ge 1 ] && [ "$pct" -le 99 ] || { echo "fault percent must be 1..99: $spec" >&2; return 1; }
-    echo "$kind:$secs:$pct"
+    IFS=: read -r kind secs when <<<"$spec"
+    case "$kind" in
+      pgpause|pgdown|restart|leaderkill|zoneloss|bucketdown|clockskew|drain) ;;
+      *) echo "bad fault kind: $kind" >&2; return 1 ;;
+    esac
+    case "$secs" in ''|*[!0-9]*) echo "bad fault spec: $spec" >&2; return 1 ;; esac
+    case "$when" in
+      *m)
+        case "${when%m}" in ''|*[!0-9]*) echo "bad fault time: $spec" >&2; return 1 ;; esac
+        [ "${when%m}" -ge 1 ] || { echo "a fault at minute 0: $spec" >&2; return 1; } ;;
+      ''|*[!0-9]*) echo "bad fault spec: $spec" >&2; return 1 ;;
+      *) [ "$when" -ge 1 ] && [ "$when" -le 99 ] || { echo "fault percent must be 1..99: $spec" >&2; return 1; } ;;
+    esac
+    echo "$kind:$secs:$when"
   done
+}
+
+# plan_needs PLAN prints what the plan's kinds require: "pool" for a node-level
+# fault, "pg" for a fault on the in-namespace Postgres, "minutes" with the
+# latest Nm offset.
+plan_needs() {
+  local spec kind secs when last=0
+  while IFS=: read -r kind secs when; do
+    case "$kind" in zoneloss|clockskew|drain) echo pool ;; pgpause|pgdown) echo pg ;; esac
+    case "$kind" in zoneloss) echo zone ;; leaderkill) echo leader ;; esac
+    case "$when" in *m) [ "${when%m}" -gt "$last" ] && last="${when%m}" ;; esac
+  done <<<"$1"
+  echo "minutes $last"
 }
 
 # refuse_context fails on a context that must never host a soak.
@@ -208,6 +284,14 @@ self_test() {
   got="$(fault_plan standard | wc -l | tr -d ' ')"; [ "$got" = 7 ] || { echo "FAIL standard plan has $got faults"; rc=1; }
   fault_plan "pgpause:45:0" >/dev/null 2>&1 && { echo "FAIL a fault at 0% was accepted"; rc=1; }
   fault_plan "reboot:45:10" >/dev/null 2>&1 && { echo "FAIL an unknown fault kind was accepted"; rc=1; }
+  got="$(fault_plan resilience | grep -c '^leaderkill:0:')"; [ "$got" = 12 ] || { echo "FAIL resilience plan has $got leader kills"; rc=1; }
+  got="$(fault_plan resilience | wc -l | tr -d ' ')"; [ "$got" = 16 ] || { echo "FAIL resilience plan has $got faults"; rc=1; }
+  fault_plan "leaderkill:0:0m" >/dev/null 2>&1 && { echo "FAIL a fault at minute 0 was accepted"; rc=1; }
+  fault_plan "leaderkill:0:xm" >/dev/null 2>&1 && { echo "FAIL a bad minute was accepted"; rc=1; }
+  got="$(plan_needs "$(fault_plan resilience)" | sort -u | tr '\n' ' ')"
+  [ "$got" = "leader minutes 245 pool zone " ] || { echo "FAIL resilience needs: $got"; rc=1; }
+  got="$(plan_needs "$(fault_plan standard)" | sort -u | tr '\n' ' ')"
+  [ "$got" = "minutes 0 pg " ] || { echo "FAIL standard needs: $got"; rc=1; }
   refuse_context "gke_cp-leoflow-dev_us-central1-a_dexaflow-showcase" >/dev/null && { echo "FAIL the showcase context was accepted"; rc=1; }
   refuse_context "" >/dev/null && { echo "FAIL an empty context was accepted"; rc=1; }
   refuse_context "gke_cp-leoflow-dev_us-central1_dexaflow-val" >/dev/null || { echo "FAIL the validation context was refused"; rc=1; }
@@ -323,6 +407,7 @@ if [ "$CMD" = down ]; then
   fi
   log "uninstalling $RELEASE and deleting namespace $NAMESPACE (its PVCs go with it)"
   helm --kube-context "$CONTEXT" -n "$NAMESPACE" uninstall "$RELEASE" --wait --timeout 5m || warn "helm uninstall did not finish cleanly"
+  K delete clusterrolebinding,clusterrole "soak-driver-$NAMESPACE" --ignore-not-found >/dev/null || warn "the fault ClusterRole is still there"
   K delete ns "$NAMESPACE" --wait=true --timeout=10m || die "namespace $NAMESPACE did not go away"
   left="$(K get pv -o jsonpath="{range .items[?(@.spec.claimRef.namespace=='$NAMESPACE')]}{.metadata.name}{'\n'}{end}" 2>/dev/null)"
   [ -z "$left" ] || warn "persistent volumes still bound to $NAMESPACE: $left"
@@ -339,13 +424,25 @@ fault_plan "$FAULTS" >/dev/null || die "bad --faults"
 case "$SEED" in none|small|full) ;; *) die "--seed must be none, small or full" ;; esac
 case "$RUNTIME_IMAGE" in *@sha256:????????????????????????????????????????????????????????????????) ;; *) die "--runtime-image must be pinned by a full digest" ;; esac
 if [ -n "$BUCKET$LOG_BUCKET" ] && [ -z "$GSA" ]; then die "--bucket and --log-bucket need --gsa"; fi
+case "$REPLICAS" in 1|2) ;; *) die "--replicas must be 1 or 2" ;; esac
+[ "$REPLICAS" = 1 ] || [ -n "$LOG_BUCKET" ] || die "--replicas 2 needs --log-bucket (every replica writes task logs)"
+NEEDS="$(plan_needs "$(fault_plan "$FAULTS")")"
+if grep -qx pool <<<"$NEEDS" && [ -z "$FAULT_POOL" ]; then die "a node-level fault needs --fault-pool"; fi
+if grep -qx zone <<<"$NEEDS" && [ -z "$ZONE_PIN" ]; then die "zoneloss needs --zone-pin, so the datastores and the driver stay up"; fi
+if grep -qx leader <<<"$NEEDS" && [ "$REPLICAS" -lt 2 ]; then die "leaderkill and zoneloss need --replicas 2"; fi
+if grep -qx pg <<<"$NEEDS" && [ -n "$EXTERNAL_DB" ]; then die "pgpause and pgdown act on the in-namespace Postgres; not with --external-db"; fi
+last_min="$(sed -n 's/^minutes //p' <<<"$NEEDS")"
+[ "$(( last_min * 60 + 600 ))" -le "$DURATION_S" ] || die "the plan's last fault, at minute $last_min, needs a run of at least $(( last_min + 10 ))m"
 
 RENDER="$STATE/render"; rm -rf "$RENDER"; mkdir -p "$RENDER"
 
-# node_selector_yaml INDENT POOL prints a nodeSelector block, or nothing.
+# node_selector_yaml INDENT POOL [ZONE] prints a nodeSelector block, or nothing.
 node_selector_yaml() {
-  [ -n "$2" ] || return 0
-  printf '%*snodeSelector:\n%*s  soak.dexaflow.io/pool: %s\n' "$1" '' "$1" '' "$2"
+  [ -n "$2$3" ] || return 0
+  printf '%*snodeSelector:\n' "$1" ''
+  [ -n "$2" ] && printf '%*s  soak.dexaflow.io/pool: %s\n' "$1" '' "$2"
+  [ -n "${3:-}" ] && printf '%*s  topology.kubernetes.io/zone: %s\n' "$1" '' "$3"
+  return 0
 }
 SC_LINE=""; [ -n "$STORAGE_CLASS" ] && SC_LINE="storageClassName: $STORAGE_CLASS"
 KSA_ANNOTATION=""; [ -n "$GSA" ] && KSA_ANNOTATION="iam.gke.io/gcp-service-account: $GSA"
@@ -378,7 +475,7 @@ spec:
       defaultRequest: {cpu: "100m", memory: "128Mi"}
 EOF
 
-cat > "$RENDER/10-datastores.yaml" <<EOF
+cat > "$RENDER/10-postgres.yaml" <<EOF
 apiVersion: v1
 kind: Service
 metadata: {name: soak-postgres, labels: {soak.dexaflow.io/target: "true"}}
@@ -400,7 +497,7 @@ spec:
       # once (pgpause), the way docker pause does on the Lite soak. From inside
       # the Postgres container the postmaster is PID 1 and cannot be stopped.
       shareProcessNamespace: true
-$(node_selector_yaml 6 "$CONTROL_POOL")
+$(node_selector_yaml 6 "$CONTROL_POOL" "$ZONE_PIN")
       containers:
         - name: postgres
           image: $PG_IMAGE
@@ -438,7 +535,9 @@ $(node_selector_yaml 6 "$CONTROL_POOL")
         accessModes: [ReadWriteOnce]
         $SC_LINE
         resources: {requests: {storage: $PG_SIZE}}
----
+EOF
+
+cat > "$RENDER/10-datastores.yaml" <<EOF
 apiVersion: v1
 kind: Service
 metadata: {name: soak-redis}
@@ -455,7 +554,7 @@ spec:
   template:
     metadata: {labels: {app.kubernetes.io/name: soak-redis}}
     spec:
-$(node_selector_yaml 6 "$CONTROL_POOL")
+$(node_selector_yaml 6 "$CONTROL_POOL" "$ZONE_PIN")
       containers:
         - name: redis
           image: $REDIS_IMAGE
@@ -486,6 +585,21 @@ rules:
   - apiGroups: [apps]
     resources: [statefulsets, statefulsets/scale, deployments]
     verbs: [get, list, patch, update]
+  # The resilience faults: the leader is found through the pod proxy, the
+  # clock pod is created and deleted, pods are evicted on a drained node, and
+  # the bucketdown policy comes and goes.
+  - apiGroups: [""]
+    resources: [pods/proxy, pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, patch]
+  - apiGroups: [""]
+    resources: [pods/eviction]
+    verbs: [create]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, create, patch, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -519,7 +633,7 @@ spec:
     metadata: {labels: {app.kubernetes.io/name: soak-driver, soak.dexaflow.io/target: "true"}}
     spec:
       serviceAccountName: soak-driver
-$(node_selector_yaml 6 "$CONTROL_POOL")
+$(node_selector_yaml 6 "$CONTROL_POOL" "$ZONE_PIN")
       containers:
         - name: driver
           image: $PG_IMAGE
@@ -531,6 +645,9 @@ $(node_selector_yaml 6 "$CONTROL_POOL")
               valueFrom: {secretKeyRef: {name: soak-dexaflow, key: databaseUrl}}
             - name: SOAK_WAREHOUSE_URL
               valueFrom: {secretKeyRef: {name: soak-datastores, key: warehouseUrl}}
+            - name: SOAK_ADMIN_URL
+              valueFrom: {secretKeyRef: {name: soak-datastores, key: adminUrl, optional: true}}
+            - {name: SOAK_PG_IMAGE, value: "$PG_IMAGE"}
           ports: [{containerPort: 18701}]
           resources:
             requests: {cpu: 250m, memory: 512Mi}
@@ -572,6 +689,28 @@ cat >> "$RENDER/20-driver.yaml" <<EOF
           secret: {secretName: soak-monitor-token, optional: true}
 EOF
 
+# Node-level faults need nodes, which no Role can grant. The ClusterRole is
+# named after the namespace and removed by `down`; the driver itself refuses
+# a node outside --fault-pool.
+FAULT_RBAC="soak-driver-$NAMESPACE"
+if [ -n "$FAULT_POOL" ]; then
+  cat > "$RENDER/25-fault-rbac.yaml" <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: $FAULT_RBAC, labels: {soak.dexaflow.io/owner: soak-cluster}}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: $FAULT_RBAC, labels: {soak.dexaflow.io/owner: soak-cluster}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: $FAULT_RBAC}
+subjects: [{kind: ServiceAccount, name: soak-driver, namespace: $NAMESPACE}]
+EOF
+fi
+
 # ── Helm values ───────────────────────────────────────────────────────────────
 {
   cat <<EOF
@@ -579,16 +718,22 @@ profile: cluster
 taskNamespace: $NAMESPACE
 database: {existingSecret: soak-dexaflow}
 redis: {existingSecret: soak-dexaflow, requireNoEviction: true}
-auth: {existingSecret: soak-dexaflow}
+auth:
+  existingSecret: soak-dexaflow
+$( [ "$SERVICE_TOKEN" = 1 ] && echo "  serviceTokenExistingSecret: soak-dexaflow" )
+$( [ "$WARM_POOLS" = 1 ] && printf '  agentTokenTransport: exchange\n  secretLivenessMode: enforce' )
 secretKeyExistingSecret: soak-dexaflow
 bootstrap: {existingSecret: soak-dexaflow}
 execution:
+$( [ "$WARM_POOLS" = 1 ] && printf '  warmPoolsEnabled: true\n  minIdleWorkers: 1\n  workerIdleTtl: 10m' )
   sourceMode:
     enabled: true
     image: "$RUNTIME_IMAGE"
+    warmPools: $( [ "$WARM_POOLS" = 1 ] && echo true || echo false )
 deploy:
   defaults:
     sourceMode: true
+    warmPools: $( [ "$WARM_POOLS" = 1 ] && echo true || echo false )
 executor:
   defaults:
     resources: {cpu: "$TASK_CPU", memory: "$TASK_MEMORY"}
@@ -606,6 +751,19 @@ taskNetworkPolicy:
 EOF
   if [ -n "$CONTROL_POOL" ]; then
     printf 'nodeSelector:\n  soak.dexaflow.io/pool: %s\n' "$CONTROL_POOL"
+  fi
+  if [ "$REPLICAS" -gt 1 ]; then
+    # The HA shape of examples/values-ha.yaml, with the replicas spread over
+    # zones as well as nodes, so a zone loss leaves one up.
+    cat <<EOF
+replicaCount: $REPLICAS
+topologySpreadConstraints:
+  - {maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway}
+  - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway}
+podDisruptionBudget: {minAvailable: 1, unhealthyPodEvictionPolicy: AlwaysAllow}
+terminationGracePeriodSeconds: 60
+deployment: {preStopSleepSeconds: 5}
+EOF
   fi
   if [ -n "$STORAGE_CLASS" ] && [ -z "$LOG_BUCKET" ]; then
     printf 'logs:\n  persistence:\n    storageClass: %s\n' "$STORAGE_CLASS"
@@ -629,41 +787,63 @@ K version >/dev/null 2>&1 || die "cannot reach context $CONTEXT"
 if K get ns "$NAMESPACE" >/dev/null 2>&1; then
   owner="$(K get ns "$NAMESPACE" -o jsonpath='{.metadata.labels.soak\.dexaflow\.io/owner}')"
   [ "$owner" = soak-cluster ] || die "namespace $NAMESPACE exists and was not created by this script"
-  die "namespace $NAMESPACE already holds a soak; run 'down' first (after 'collect')"
+  # gke-val.sh sql-up creates the drill namespace, with the label, to hold the
+  # database secret; anything more in it is an earlier run.
+  KN get deploy soak-driver >/dev/null 2>&1 && die "namespace $NAMESPACE already holds a soak; run 'down' first (after 'collect')"
+  log "using namespace $NAMESPACE (created for this run by gke-val.sh)"
+else
+  log "creating namespace $NAMESPACE on $CONTEXT"
+  K create ns "$NAMESPACE" >/dev/null || die "creating the namespace"
+  K label ns "$NAMESPACE" soak.dexaflow.io/owner=soak-cluster >/dev/null
 fi
-log "creating namespace $NAMESPACE on $CONTEXT"
-K create ns "$NAMESPACE" >/dev/null || die "creating the namespace"
-K label ns "$NAMESPACE" soak.dexaflow.io/owner=soak-cluster >/dev/null
+if [ -n "$EXTERNAL_DB" ]; then
+  KN get secret "$EXTERNAL_DB" >/dev/null 2>&1 || die "no secret $EXTERNAL_DB in $NAMESPACE (gke-val.sh sql-up writes it)"
+fi
 
 # ── Secrets: generated here, stored only in the cluster and, for the admin
 #    password, in a 0600 file of the state directory. Never printed. ──────────
 log "generating secrets"
-PG_PASS="$(openssl rand -hex 24)"
 ADMIN_PASS="$(openssl rand -hex 18)"
 ( umask 077; printf '%s' "$ADMIN_PASS" > "$STATE/admin-password" )
-DB_URL="postgres://dexaflow:${PG_PASS}@soak-postgres:5432/dexaflow?sslmode=disable"
-WH_URL="postgres://dexaflow:${PG_PASS}@soak-postgres:5432/soak_warehouse?sslmode=disable"
+if [ -n "$EXTERNAL_DB" ]; then
+  # Read into the shell only, never printed or written to disk.
+  sec() { KN get secret "$EXTERNAL_DB" -o jsonpath="{.data.$1}" | base64 -d; }
+  PG_HOST="$(sec host)"; PG_USER="$(sec user)"; PG_PASS="$(sec password)"
+  [ -n "$PG_HOST" ] && [ -n "$PG_USER" ] && [ -n "$PG_PASS" ] || die "secret $EXTERNAL_DB needs host, user and password"
+  PG_SSL="require"
+else
+  PG_HOST="soak-postgres"; PG_USER="dexaflow"; PG_PASS="$(openssl rand -hex 24)"; PG_SSL="disable"
+fi
+DB_URL="postgres://${PG_USER}:${PG_PASS}@${PG_HOST}:5432/dexaflow?sslmode=$PG_SSL"
+WH_URL="postgres://${PG_USER}:${PG_PASS}@${PG_HOST}:5432/soak_warehouse?sslmode=$PG_SSL"
+ADMIN_URL="postgres://${PG_USER}:${PG_PASS}@${PG_HOST}:5432/postgres?sslmode=$PG_SSL"
 KN create secret generic soak-datastores \
-  --from-literal=pgPassword="$PG_PASS" --from-literal=warehouseUrl="$WH_URL" >/dev/null || die "secret soak-datastores"
+  --from-literal=pgPassword="$PG_PASS" --from-literal=warehouseUrl="$WH_URL" \
+  --from-literal=adminUrl="$ADMIN_URL" >/dev/null || die "secret soak-datastores"
 KN create secret generic soak-dexaflow \
   --from-literal=databaseUrl="$DB_URL" \
   --from-literal=redisUrl="redis://soak-redis:6379/0" \
   --from-literal=jwtSecret="$(openssl rand -base64 64 | tr -d '\n')" \
   --from-literal=secretKey="$(openssl rand -hex 32)" \
-  --from-literal=bootstrapPassword="$ADMIN_PASS" >/dev/null || die "secret soak-dexaflow"
-unset PG_PASS DB_URL WH_URL
+  --from-literal=bootstrapPassword="$ADMIN_PASS" \
+  --from-literal=serviceToken="$(openssl rand -hex 32)" >/dev/null || die "secret soak-dexaflow"
+unset PG_PASS DB_URL WH_URL ADMIN_URL
 
 log "applying the quota, the datastores and the driver"
 KN apply -f "$RENDER/00-guardrails.yaml" >/dev/null || die "guardrails"
 KN create configmap soak-driver-script --from-file=driver-entry.sh="$HERE/driver-entry.sh" \
   --from-file=reports.sql="$HERE/reports.sql" >/dev/null || die "driver script configmap"
+[ -n "$EXTERNAL_DB" ] || { KN apply -f "$RENDER/10-postgres.yaml" >/dev/null || die "postgres"; }
 KN apply -f "$RENDER/10-datastores.yaml" >/dev/null || die "datastores"
 KN apply -f "$RENDER/20-driver.yaml" >/dev/null || die "driver"
-KN rollout status statefulset/soak-postgres --timeout=10m || die "Postgres did not become ready"
+if [ -n "$FAULT_POOL" ]; then K apply -f "$RENDER/25-fault-rbac.yaml" >/dev/null || die "fault RBAC"; fi
+if [ -z "$EXTERNAL_DB" ]; then
+  KN rollout status statefulset/soak-postgres --timeout=10m || die "Postgres did not become ready"
+  KN exec soak-postgres-0 -c postgres -- psql -U dexaflow -d dexaflow -qc 'CREATE DATABASE soak_warehouse' >/dev/null \
+    || die "creating soak_warehouse"
+fi
 KN rollout status deployment/soak-redis --timeout=5m || die "Redis did not become ready"
-KN exec soak-postgres-0 -c postgres -- psql -U dexaflow -d dexaflow -qc 'CREATE DATABASE soak_warehouse' >/dev/null \
-  || die "creating soak_warehouse"
-ok "Postgres and Redis ready"
+ok "datastores ready"
 
 # ── Binaries for the driver, built for the node architecture ─────────────────
 ARCH="$(K get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}')"
@@ -688,6 +868,19 @@ cp "$BIN/kubectl-$KVER" "$BIN/kubectl"
 
 KN rollout status deployment/soak-driver --timeout=10m || die "the driver pod did not start"
 DRIVER="$(driver_pod)"; [ -n "$DRIVER" ] || die "no running driver pod"
+# dbq SQL runs one statement on the metadatabase from the driver pod, which
+# reaches it whether it is in the namespace or external.
+dbq() { KN exec "$DRIVER" -c driver -- bash -c 'psql "$SOAK_DATABASE_URL" -v ON_ERROR_STOP=1 -qc "$1"' _ "$1"; }
+if [ -n "$EXTERNAL_DB" ]; then
+  for db in dexaflow soak_warehouse; do
+    # shellcheck disable=SC2016
+    KN exec "$DRIVER" -c driver -- bash -c '
+      psql "$SOAK_ADMIN_URL" -qtAc "SELECT 1 FROM pg_database WHERE datname = '"'"'$1'"'"'" | grep -q 1 \
+        || psql "$SOAK_ADMIN_URL" -v ON_ERROR_STOP=1 -qc "CREATE DATABASE $1"' _ "$db" >/dev/null \
+      || die "creating database $db on the external Postgres"
+  done
+  ok "databases dexaflow and soak_warehouse on the external Postgres"
+fi
 log "copying binaries and queries into the evidence volume"
 tar -C "$BIN" -cf - soak-monitor soak-fixture query-plans kubectl \
   | KN exec -i "$DRIVER" -c driver -- sh -c 'mkdir -p /evidence/bin && tar -C /evidence/bin -xf -' || die "copying binaries"
@@ -727,11 +920,10 @@ if [ -n "$SEED_FLAGS" ]; then
     [ -n "$st" ] && break
   done
   [ "${st:-}" = 0 ] || { KN exec "$DRIVER" -c driver -- tail -20 /evidence/query-plans.log; die "seeding did not finish (exit ${st:-timeout})"; }
-  KN exec soak-postgres-0 -c postgres -- psql -U dexaflow -d dexaflow -qc \
-    "UPDATE dags SET is_paused = true WHERE tenant_id = (SELECT id FROM tenants WHERE name = 'load-query-plans')" >/dev/null \
+  dbq "UPDATE dags SET is_paused = true WHERE tenant_id = (SELECT id FROM tenants WHERE name = 'load-query-plans')" >/dev/null \
     || die "pausing the seeded DAGs"
-  KN exec soak-postgres-0 -c postgres -- psql -U dexaflow -d dexaflow -qc "VACUUM ANALYZE" >/dev/null || warn "VACUUM ANALYZE failed"
-  KN scale "deploy/$DEPLOY" --replicas=1 >/dev/null
+  dbq "VACUUM ANALYZE" >/dev/null || warn "VACUUM ANALYZE failed"
+  KN scale "deploy/$DEPLOY" --replicas="$REPLICAS" >/dev/null
   KN rollout status "deploy/$DEPLOY" --timeout=10m || die "the control plane did not come back after seeding"
   ok "history seeded and paused; query plans at this scale in /evidence/query-plans.md"
 fi
@@ -746,7 +938,17 @@ for _ in $(seq 1 30); do curl -fsS "$API/readyz" >/dev/null 2>&1 && break; sleep
 curl -fsS "$API/readyz" >/dev/null 2>&1 || die "port-forward to $DEPLOY did not answer"
 
 CLI="$STATE/bin-host/dexaflow"; mkdir -p "$(dirname "$CLI")"
-( cd "$ROOT" && go build -o "$CLI" ./cmd/dexaflow ) || die "building the CLI"
+if [ -n "$CLI_REF" ]; then
+  # The DAGs of an upgrade test are registered as that release's users did,
+  # with its own CLI.
+  src="$STATE/cli-src"; rm -rf "$src"
+  git -C "$ROOT" fetch -q origin "refs/tags/$CLI_REF:refs/tags/$CLI_REF" 2>/dev/null || true
+  git -C "$ROOT" worktree add -q --detach "$src" "$CLI_REF" || die "checking out $CLI_REF"
+  ( cd "$src" && go build -o "$CLI" ./cmd/dexaflow ) || die "building the CLI of $CLI_REF"
+  git -C "$ROOT" worktree remove --force "$src" >/dev/null 2>&1
+else
+  ( cd "$ROOT" && go build -o "$CLI" ./cmd/dexaflow ) || die "building the CLI"
+fi
 export HOME_SOAK="$STATE/cli-home"; mkdir -p "$HOME_SOAK"
 dx() { HOME="$HOME_SOAK" "$CLI" "$@"; }
 dx auth login --server "$API" --username admin@dexaflow.local --password-stdin < "$STATE/admin-password" >/dev/null \
@@ -757,10 +959,15 @@ KN create secret generic soak-monitor-token --from-literal=token="$TOKEN" >/dev/
 unset TOKEN
 
 WH_PASS="$(KN get secret soak-datastores -o jsonpath='{.data.pgPassword}' | base64 -d)"
+WH_HOST="soak-postgres.$NAMESPACE.svc.cluster.local"; WH_USER=dexaflow
+if [ -n "$EXTERNAL_DB" ]; then
+  WH_HOST="$(KN get secret "$EXTERNAL_DB" -o jsonpath='{.data.host}' | base64 -d)"
+  WH_USER="$(KN get secret "$EXTERNAL_DB" -o jsonpath='{.data.user}' | base64 -d)"
+fi
 dx connections set soak_http --server "$API" --conn-type http --host "soak-fixture.$NAMESPACE.svc.cluster.local" \
   --port 18701 --schema http >/dev/null || die "connection soak_http"
 printf '%s' "$WH_PASS" | dx connections set soak_pg --server "$API" --conn-type postgres \
-  --host "soak-postgres.$NAMESPACE.svc.cluster.local" --port 5432 --login dexaflow --password-stdin \
+  --host "$WH_HOST" --port 5432 --login "$WH_USER" --password-stdin \
   --schema soak_warehouse >/dev/null || die "connection soak_pg"
 unset WH_PASS
 ok "soak_http and soak_pg registered"
@@ -803,6 +1010,13 @@ done
 KN exec -i "$DRIVER" -c driver -- sh -c 'cat > /evidence/deploy-routes.txt' < "$STATE/deploy-routes.txt" || true
 
 # ── Hand the run to the driver ────────────────────────────────────────────────
+# The addresses the control plane keeps during a bucketdown fault besides the
+# private ranges: the API server's endpoints and an external database.
+EGRESS_KEEP="$(K -n default get endpoints kubernetes -o jsonpath='{range .subsets[*].addresses[*]}{.ip}/32,{end}' 2>/dev/null)"
+if [ -n "$EXTERNAL_DB" ]; then
+  EGRESS_KEEP="${EGRESS_KEEP}$(KN get secret "$EXTERNAL_DB" -o jsonpath='{.data.host}' | base64 -d)/32,"
+fi
+EGRESS_KEEP="${EGRESS_KEEP%,}"
 START="$(date -u +%s)"
 {
   echo "SOAK_START=$START"
@@ -812,6 +1026,11 @@ START="$(date -u +%s)"
   echo "SOAK_FAULTS='$(tr '\n' ' ' < "$RENDER/faults.plan")'"
   echo "SOAK_CHART_VERSION=$CHART_VERSION"
   echo "SOAK_RUNTIME_IMAGE=$RUNTIME_IMAGE"
+  echo "SOAK_REPLICAS=$REPLICAS"
+  echo "SOAK_FAULT_POOL=$FAULT_POOL"
+  echo "SOAK_ZONE_PIN=$ZONE_PIN"
+  echo "SOAK_EGRESS_KEEP=$EGRESS_KEEP"
+  echo "SOAK_WARM_POOLS=$WARM_POOLS"
 } > "$STATE/run.env"
 KN exec -i "$DRIVER" -c driver -- sh -c 'cat > /evidence/run.env.tmp && mv /evidence/run.env.tmp /evidence/run.env' < "$STATE/run.env" \
   || die "handing the run to the driver"

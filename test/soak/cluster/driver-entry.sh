@@ -10,6 +10,12 @@
 #   driver-entry.sh run       the run: fixture, monitor segments, faults,
 #                             autovacuum samples, reports, verdict
 #   driver-entry.sh reports   refresh the whole-run reports now
+#   driver-entry.sh leader    print the control-plane pod that leads now
+#   driver-entry.sh probe S F connect to the database every second for S
+#                             seconds, logging each change of state to F
+#   driver-entry.sh declare | recovered ...
+#                             record a fault injected from outside the pod
+#                             (cloudsql-drill.sh)
 #
 # Every instant is absolute (run.env carries the start and the end, each fault
 # is a percentage of that span), and every finished step leaves a marker in
@@ -74,8 +80,135 @@ control_plane_selector() {
     -o go-template='{{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}},{{end}}' | sed 's/,$//'
 }
 
-inject() { # kind seconds
-  local kind="$1" secs="$2" t0 t1
+control_plane_pods() {
+  kubectl -n "$SOAK_NAMESPACE" get pods -l "$(control_plane_selector)" --field-selector=status.phase=Running \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
+}
+
+# loop_ticks POD prints the scheduler loop counter of one pod, read through
+# the API server's pod proxy (the driver image has no HTTP client), or -1.
+# The port is the number the pod declares for "metrics": the API server's pod
+# proxy fails on a port name (a stream INTERNAL_ERROR on GKE).
+loop_ticks() {
+  local port
+  port="$(kubectl -n "$SOAK_NAMESPACE" get pod "$1" -o jsonpath='{.spec.containers[0].ports[?(@.name=="metrics")].containerPort}' 2>/dev/null)"
+  kubectl get --raw "/api/v1/namespaces/$SOAK_NAMESPACE/pods/$1:${port:-9090}/proxy/metrics" 2>/dev/null \
+    | awk '$1 == "dexaflow_scheduler_loop_duration_seconds_count" { print int($2); f=1 } END { if (!f) print -1 }'
+}
+
+# leader_pod prints the control-plane pod whose scheduler loop is turning: the
+# leader ticks, a standby waiting on the advisory lock does not (ADR 0009).
+leader_pod() {
+  local p a b pods
+  local -A first=()
+  pods="$(control_plane_pods)"
+  for p in $pods; do first[$p]="$(loop_ticks "$p")"; done
+  sleep 6
+  for p in $pods; do
+    a="${first[$p]}"; b="$(loop_ticks "$p")"
+    if [ "$a" -ge 0 ] && [ "$b" -gt "$a" ]; then echo "$p"; return 0; fi
+  done
+  return 1
+}
+
+node_of() { kubectl -n "$SOAK_NAMESPACE" get pod "$1" -o jsonpath='{.spec.nodeName}' 2>/dev/null; }
+zone_of() { kubectl get node "$1" -o jsonpath='{.metadata.labels.topology\.kubernetes\.io/zone}' 2>/dev/null; }
+
+# fault_node_ok NODE fails unless NODE belongs to the pool this run may fault:
+# the node-level faults never touch a node of another pool (the week-long soak
+# shares the cluster).
+fault_node_ok() {
+  [ -n "${SOAK_FAULT_POOL:-}" ] && [ -n "$1" ] || return 1
+  [ "$(kubectl get node "$1" -o jsonpath='{.metadata.labels.soak\.dexaflow\.io/pool}')" = "$SOAK_FAULT_POOL" ]
+}
+
+# wait_leader SECONDS waits until some pod leads again and prints how long that
+# took, or -1 when none did in time.
+wait_leader() {
+  local t0; t0="$(date +%s)"
+  while [ $(( $(date +%s) - t0 )) -lt "$1" ]; do
+    leader_pod >/dev/null && { echo $(( $(date +%s) - t0 )); return 0; }
+  done
+  echo -1
+  return 1
+}
+
+# The egress the control plane keeps while the object store is "down": private
+# ranges (pods, services, DNS, Redis), the link-local metadata server, and the
+# API server and external database addresses up recorded. Everything else, the
+# object store among it, is black-holed: connections hang rather than being
+# refused, which is how an unreachable bucket looks from a pod. The chart's
+# control-plane policy is off in this run, so this policy is the only one that
+# selects those pods and its allow list is the whole of their egress.
+bucketdown_policy() {
+  local cidr
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: soak-fault-bucketdown}\nspec:\n  podSelector:\n    matchLabels:\n'
+  kubectl -n "$SOAK_NAMESPACE" get deploy "$SOAK_DEPLOY" \
+    -o go-template='{{range $k, $v := .spec.selector.matchLabels}}      {{$k}}: "{{$v}}"{{"\n"}}{{end}}'
+  printf '  policyTypes: [Egress]\n  egress:\n    - to:\n'
+  for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 ${SOAK_EGRESS_KEEP//,/ }; do
+    printf '        - ipBlock: {cidr: %s}\n' "$cidr"
+  done
+}
+
+# clock_pod NODE SKEW TAG runs a privileged pod pinned to NODE that moves the
+# node clock by SKEW seconds (CLOCK_REALTIME belongs to the host, not to the
+# container). A positive SKEW first stops the node's time sync; a negative one
+# restarts it afterwards. Prints the pod's one line of output.
+clock_pod() {
+  local node="$1" skew="$2" name="soak-fault-clock-$3" sync="chronyd chrony systemd-timesyncd ntpd"
+  kubectl -n "$SOAK_NAMESPACE" apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Pod
+metadata: {name: $name, labels: {app.kubernetes.io/name: soak-fault-clock}}
+spec:
+  nodeName: $node
+  hostPID: true
+  restartPolicy: Never
+  tolerations: [{operator: Exists}]
+  containers:
+    - name: clock
+      image: ${SOAK_PG_IMAGE:-postgres:16-bookworm}
+      securityContext: {privileged: true}
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+      command: ["bash", "-c"]
+      args:
+        - |
+          if [ $skew -gt 0 ]; then
+            for s in $sync; do nsenter -t 1 -a -- systemctl stop "\$s" 2>/dev/null; done
+          fi
+          before="\$(date -u +%FT%TZ)"
+          date -u -s "@\$(( \$(date +%s) + ($skew) ))" >/dev/null
+          echo "clock \$before -> \$(date -u +%FT%TZ)"
+          if [ $skew -lt 0 ]; then
+            for s in $sync; do nsenter -t 1 -a -- systemctl start "\$s" 2>/dev/null; done
+          fi
+          true
+EOF
+  kubectl -n "$SOAK_NAMESPACE" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$name" --timeout=180s >/dev/null 2>&1
+  kubectl -n "$SOAK_NAMESPACE" logs "$name" 2>&1 | tail -1
+  kubectl -n "$SOAK_NAMESPACE" delete pod "$name" --wait=false >/dev/null 2>&1
+}
+
+# evict_ns_pods_on NODE evicts this namespace's pods on NODE through the
+# Eviction API, so PodDisruptionBudgets hold as they do in `kubectl drain`.
+evict_ns_pods_on() {
+  local p
+  for p in $(kubectl -n "$SOAK_NAMESPACE" get pods --field-selector "spec.nodeName=$1,status.phase=Running" -o jsonpath='{.items[*].metadata.name}'); do
+    case "$p" in soak-driver-*|soak-redis-*|soak-postgres-*) continue ;; esac
+    if printf '{"apiVersion":"policy/v1","kind":"Eviction","metadata":{"name":"%s","namespace":"%s"}}' "$p" "$SOAK_NAMESPACE" \
+      | kubectl create --raw "/api/v1/namespaces/$SOAK_NAMESPACE/pods/$p/eviction" -f - >/dev/null 2>&1; then
+      note "  evicted $p"
+    else
+      note "  eviction of $p refused (a PodDisruptionBudget, or already gone)"
+    fi
+  done
+}
+
+inject() { # kind seconds index
+  local kind="$1" secs="$2" idx="${3:-0}" t0 t1 leader="" node="" zone took detail=""
   t0="$(date +%s)"
   case "$kind" in
     pgpause)
@@ -101,31 +234,105 @@ inject() { # kind seconds
       sleep 5
       kubectl -n "$SOAK_NAMESPACE" rollout status deploy "$SOAK_DEPLOY" --timeout=10m >/dev/null
       ;;
+    leaderkill)
+      # The leader only, with no grace: a crash, not a rollout. The standby
+      # takes the advisory lock; the time until some pod ticks again is the
+      # failover time.
+      leader="$(leader_pod)" || { note "leaderkill: no leader found; skipped"; return 0; }
+      t0="$(date +%s)"
+      declare_window leaderkill "$t0" "$((t0 + 90))" "leader pod $leader killed with no grace"
+      kubectl -n "$SOAK_NAMESPACE" delete pod "$leader" --grace-period=0 --force >/dev/null 2>&1
+      took="$(wait_leader 300)"
+      detail="killed $leader; a leader ticked again after ${took}s: $(leader_pod)"
+      kubectl -n "$SOAK_NAMESPACE" rollout status deploy "$SOAK_DEPLOY" --timeout=10m >/dev/null
+      ;;
+    zoneloss)
+      # Every node of the faulted pool in one zone gets a NoExecute taint: its
+      # pods go at once and nothing schedules there until the taint lifts. The
+      # zone is the one the datastores and the driver are not pinned to.
+      zone="$(kubectl get nodes -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL" \
+        -o jsonpath='{range .items[*]}{.metadata.labels.topology\.kubernetes\.io/zone}{"\n"}{end}' \
+        | sort -u | grep -vx "${SOAK_ZONE_PIN:-none}" | head -1)"
+      [ -n "$zone" ] || { note "zoneloss: pool ${SOAK_FAULT_POOL:-?} has no zone besides the pinned one; skipped"; return 0; }
+      leader="$(leader_pod)"; [ -n "$leader" ] && node="$(node_of "$leader")"
+      declare_window zoneloss "$t0" "$((t0 + secs + 180))" "zone $zone of pool $SOAK_FAULT_POOL tainted NoExecute for ${secs}s"
+      kubectl taint nodes -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL,topology.kubernetes.io/zone=$zone" \
+        soak.dexaflow.io/zone-down=true:NoExecute --overwrite >/dev/null
+      took="$(wait_leader 300)"
+      detail="zone $zone down; leader before: $leader on $node in $( [ -n "$node" ] && zone_of "$node"); a leader ticked ${took}s after the taint: $(leader_pod)"
+      sleep "$secs"
+      kubectl taint nodes -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL,topology.kubernetes.io/zone=$zone" \
+        soak.dexaflow.io/zone-down:NoExecute- >/dev/null 2>&1
+      kubectl -n "$SOAK_NAMESPACE" rollout status deploy "$SOAK_DEPLOY" --timeout=10m >/dev/null
+      ;;
+    bucketdown)
+      declare_window bucketdown "$t0" "$((t0 + secs + 60))" "control-plane egress outside the cluster black-holed for ${secs}s (object store unreachable)"
+      bucketdown_policy | kubectl -n "$SOAK_NAMESPACE" apply -f - >/dev/null
+      sleep "$secs"
+      kubectl -n "$SOAK_NAMESPACE" delete networkpolicy soak-fault-bucketdown >/dev/null 2>&1
+      ;;
+    clockskew)
+      # The leader's node runs 120 s ahead for secs, then is put back and its
+      # time sync restarted.
+      leader="$(leader_pod)" || { note "clockskew: no leader found; skipped"; return 0; }
+      node="$(node_of "$leader")"
+      fault_node_ok "$node" || { note "clockskew: leader node $node is not in pool ${SOAK_FAULT_POOL:-?}; skipped"; return 0; }
+      declare_window clockskew "$t0" "$((t0 + secs + 120))" "node $node (leader $leader) clock +120s for ${secs}s"
+      detail="$(clock_pod "$node" 120 "fwd-$idx")"
+      sleep "$secs"
+      detail="node $node, leader $leader; $detail; back: $(clock_pod "$node" -120 "back-$idx")"
+      ;;
+    drain)
+      # E6: the node of a running task pod is cordoned and this namespace's
+      # pods on it are evicted; it is uncordoned after secs.
+      for leader in $(kubectl -n "$SOAK_NAMESPACE" get pods -l leoflow.io/run-id --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}'); do
+        node="$(node_of "$leader")"
+        fault_node_ok "$node" && break
+        node=""
+      done
+      [ -n "$node" ] || { note "drain: no running task pod on pool ${SOAK_FAULT_POOL:-?}; skipped"; return 0; }
+      declare_window drain "$t0" "$((t0 + secs + 120))" "node $node cordoned and this namespace's pods evicted (task pod $leader) for ${secs}s"
+      kubectl cordon "$node" >/dev/null
+      evict_ns_pods_on "$node"
+      detail="node $node, task pod $leader"
+      sleep "$secs"
+      kubectl uncordon "$node" >/dev/null
+      ;;
   esac
   t1="$(date +%s)"
-  note "fault $kind: declared ${secs}s, took $((t1 - t0))s until recovered"
-  printf '{"kind":"%s","start":"%s","recovered":"%s","seconds":%d}\n' "$kind" "$(iso "$t0")" "$(iso "$t1")" "$((t1 - t0))" >> "$EV/faults-recovery.jsonl"
+  note "fault $kind: declared ${secs}s, took $((t1 - t0))s until recovered${detail:+; $detail}"
+  printf '{"kind":"%s","start":"%s","recovered":"%s","seconds":%d,"detail":"%s"}\n' \
+    "$kind" "$(iso "$t0")" "$(iso "$t1")" "$((t1 - t0))" "${detail//\"/\'}" >> "$EV/faults-recovery.jsonl"
+}
+
+# fault_at WHEN prints the epoch of a fault: WHEN is a percentage of the run,
+# or Nm for N minutes after its start.
+fault_at() {
+  case "$1" in
+    *m) echo $(( SOAK_START + ${1%m} * 60 )) ;;
+    *)  echo $(( SOAK_START + (SOAK_END - SOAK_START) * $1 / 100 )) ;;
+  esac
 }
 
 fault_loop() {
-  local i=0 spec kind secs pct at now
+  local i=0 spec kind secs when at now
   for spec in $SOAK_FAULTS; do
     i=$((i + 1))
-    IFS=: read -r kind secs pct <<<"$spec"
-    at=$(( SOAK_START + (SOAK_END - SOAK_START) * pct / 100 ))
+    IFS=: read -r kind secs when <<<"$spec"
+    at="$(fault_at "$when")"
     [ -f "$STATE/fault-$i.done" ] && continue
     now="$(date +%s)"
     if [ "$now" -gt $((at + 600)) ]; then
       # The driver was down when this was due. Injecting it late would put it
       # somewhere the plan did not, so it is skipped and recorded.
-      note "fault $i ($kind at ${pct}%) was due at $(iso "$at") while the driver was down; skipped"
+      note "fault $i ($kind at $when) was due at $(iso "$at") while the driver was down; skipped"
       echo "skipped" > "$STATE/fault-$i.done"
       continue
     fi
     [ "$now" -lt "$at" ] && sleep $((at - now))
     [ -f "$STATE/done" ] && return 0
-    note "fault $i: $kind ${secs}s at ${pct}%"
-    inject "$kind" "$secs"
+    note "fault $i: $kind ${secs}s at $when"
+    inject "$kind" "$secs" "$i"
     echo "done" > "$STATE/fault-$i.done"
   done
 }
@@ -142,6 +349,7 @@ vacuum_loop() {
       UNION ALL
       SELECT now(), '_database', NULL, NULL, NULL, NULL, NULL, pg_database_size(current_database())" \
       >> "$EV/autovacuum.tsv" 2>> "$EV/autovacuum.err"
+    progress
     sleep 1800
   done
 }
@@ -238,5 +446,25 @@ run() {
 case "${1:-run}" in
   run) run ;;
   reports) reports && verdict ;;
-  *) echo "usage: driver-entry.sh run|reports" >&2; exit 2 ;;
+  # For cloudsql-drill.sh, which runs on a workstation and declares its
+  # windows in the same evidence as the driver's own faults.
+  leader) load_env; leader_pod ;;
+  probe)
+    # probe SECONDS FILE: a connection to the metadatabase every second, each
+    # bounded at 2 s; FILE gets one line per change of state, then "done".
+    last=""; stop=$(( $(date +%s) + $2 ))
+    while [ "$(date +%s)" -lt "$stop" ]; do
+      if PGCONNECT_TIMEOUT=2 psql "$SOAK_DATABASE_URL" -qtAc 'SELECT 1' >/dev/null 2>&1; then st=up; else st=down; fi
+      [ "$st" != "$last" ] && echo "$(date +%s) $st" >> "$3"
+      last="$st"; sleep 1
+    done
+    echo "done" >> "$3"
+    ;;
+  declare) load_env; declare_window "$2" "$3" "$4" "$5" ;;
+  recovered)
+    printf '{"kind":"%s","start":"%s","recovered":"%s","seconds":%d,"detail":"%s"}\n' \
+      "$2" "$(iso "$3")" "$(iso "$4")" "$(($4 - $3))" "${5//\"/\'}" >> "$EV/faults-recovery.jsonl"
+    note "fault $2 (from the workstation): took $(($4 - $3))s until recovered; $5"
+    ;;
+  *) echo "usage: driver-entry.sh run|reports|leader|declare KIND START END NOTE|recovered KIND START END DETAIL" >&2; exit 2 ;;
 esac

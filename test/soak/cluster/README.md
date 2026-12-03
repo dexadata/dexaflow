@@ -13,6 +13,9 @@ may never skip a run without saying so.
 | `driver-entry.sh` | the in-cluster half: fixture, monitor segments, faults, autovacuum samples, reports, verdict |
 | `reports.sql` | whole-run reports: every due slot reconciled, punctuality per DAG and hour, dispatch per execution path |
 | `gke-val.sh` | a capped, labelled, self-deleting GKE cluster for release validation |
+| `cloudsql-drill.sh` | the Cloud SQL failover and point-in-time restore drill against a run on Cloud SQL |
+| `upgrade.sh` | a Helm rolling upgrade with runs in flight (E10) on a run installed with the previous release |
+| `noisy-tenant.sh` | Load Experiment 10 (noisy tenant) against a run installed with `--service-token` |
 | `dags/` | the three soak DAGs adapted for pod-per-task ([why](dags/README.md)) |
 
 ## Running it
@@ -62,6 +65,8 @@ not create. `down` refuses until `collect` has run in the past hour.
 
 ## Faults
 
+`--faults resilience` is the plan of the resilience window below. Each fault
+time is a percentage of the run or `Nm`, minutes after its start.
 `--faults standard` scales with the run: `pgpause` (every Postgres process
 stopped, the cluster version of `docker pause`) for 45 s at 10%, 45% and 80%;
 `restart` (the control-plane pod deleted) at 25%, 60% and 90%; `pgdown`
@@ -93,6 +98,92 @@ The verdict is `FAIL` when any monitor segment found a violation or when the
 whole-run reconciliation finds a missed slot: a due instant with no run and no
 earlier run still active to explain it. Lateness is reported, not failed on,
 beyond the monitor's own per-sample budget.
+
+## The resilience window
+
+The production profile under faults that take leadership away (#2309, #2310):
+two control-plane replicas spread over two zones, Cloud SQL as the
+metadatabase, task logs in a bucket, on a pool of its own so the week-long
+soak never sees a node-level fault.
+
+```bash
+P=<project>; CTX=gke_${P}_us-central1_dexaflow-val
+bash test/soak/cluster/gke-val.sh pool-up --project $P --pool resil --zones both --nodes 2 --hours 10
+bash test/soak/cluster/gke-val.sh sql-up  --project $P --hours 8          # writes dexaflow-drill/cloudsql
+bash test/soak/cluster/soak-cluster.sh up --context $CTX --namespace dexaflow-drill \
+  --duration 6h --faults resilience --seed small --replicas 2 --external-db cloudsql \
+  --control-pool resil --task-pool resil --fault-pool resil --zone-pin us-central1-b \
+  --storage-class val-balanced --bucket $P-dexaflow-val-evidence --log-bucket $P-dexaflow-val-evidence \
+  --gsa dexaflow-val-evidence@$P.iam.gserviceaccount.com --label resilience
+# at minute 270, inside the run:
+bash test/soak/cluster/cloudsql-drill.sh failover --project $P --context $CTX
+# after the run ends:
+bash test/soak/cluster/cloudsql-drill.sh pitr --project $P --context $CTX
+```
+
+| Fault | What the driver does | Judged by |
+|---|---|---|
+| `leaderkill` | finds the leader (the pod whose scheduler loop counter moves, read through the pod proxy) and deletes it with no grace, every 10 minutes for 2 hours | seconds until a leader ticks again; no missed slot |
+| `bucketdown` | a NetworkPolicy leaves the control plane only private ranges, the API server and the database for 5 minutes, so the object store hangs | tasks still end as they should; no restart |
+| `zoneloss` | taints every node of the pool in the zone not pinned with `NoExecute` for 10 minutes | a replica in the other zone leads; tasks are re-placed as infra |
+| `clockskew` | a privileged pod stops time sync on the leader's node and moves its clock 120 s ahead for 10 minutes, then back | leadership and leases hold or move cleanly; no task fails as a user failure |
+| `drain` | cordons the node of a running task pod and evicts this namespace's pods on it through the Eviction API | the task is re-placed as infra and no user retry is consumed (E6) |
+| `sqlfailover` | `cloudsql-drill.sh failover`: Cloud SQL failover while a probe connects every second | seconds the database refused connections, seconds until a leader ticks |
+| `pitr` | `cloudsql-drill.sh pitr`: a bad change, then a clone to 10 minutes before it, the release repointed | recovery time; schema, API, restored rows, no slot with two runs |
+
+The zone loss is a taint, not a lost zone: the regional GKE control plane, the
+zonal disks and the network of that zone stay up. It shows what Dexaflow does
+when every node it runs on in a zone goes; a real zone outage adds the rest.
+
+## The load window
+
+Warm pools against pod-per-task (checklist F1), on both execution paths, and a
+noisy tenant (#2313). Two installs side by side on one pool, the same seven
+DAGs on the same schedules, so both arms see the same contention; the only
+difference is `--warm-pools` and the security posture it requires (ADR 0058
+D2). Compare `reports/dispatch-by-path.csv` of the two namespaces: queued to
+running per hour, native and `airflow_operator` apart.
+
+```bash
+bash test/soak/cluster/gke-val.sh pool-up --project $P --pool load --nodes 3 --hours 8
+for arm in cold warm; do bash test/soak/cluster/gke-val.sh bind --project $P --namespace dexaflow-load-$arm; done
+common="--duration 4h --faults none --seed none --control-pool load --task-pool load --storage-class val-balanced \
+  --bucket $P-dexaflow-val-evidence --gsa dexaflow-val-evidence@$P.iam.gserviceaccount.com"
+bash test/soak/cluster/soak-cluster.sh up --context $CTX --namespace dexaflow-load-cold $common --label warm-off --service-token
+bash test/soak/cluster/soak-cluster.sh up --context $CTX --namespace dexaflow-load-warm $common --label warm-on --warm-pools
+# after an hour, on the cold arm:
+bash test/soak/cluster/noisy-tenant.sh --context $CTX --namespace dexaflow-load-cold
+```
+
+`noisy-tenant.sh` creates the tenants `quiet` and `noisy` through the operator
+service API, deploys five every-minute `quiet_cron` copies to one and the
+5,000 task `noisy_fanout` to the other, and runs `test/load/noisy_tenant` in
+the driver pod. Both tenants share the namespace's task quota with the soak
+DAGs of `default`, as tenants of one install share its task namespace.
+
+## The upgrade window
+
+E10 on a real cluster: the previous release, two replicas, the soak DAGs
+registered with that release's CLI, then `helm upgrade` to the candidate while
+a 15 minute and a 40 minute run are in flight.
+
+```bash
+bash test/soak/cluster/gke-val.sh bind --project $P --namespace dexaflow-upgrade   # once; create binds it already
+bash test/soak/cluster/soak-cluster.sh up --context $CTX --namespace dexaflow-upgrade \
+  --chart-version 0.5.12 --runtime-image ghcr.io/dexadata/dexaflow-runtime:py3.11-data-v0.5.12@sha256:<digest> \
+  --cli-ref v0.5.12 --replicas 2 --duration 3h --faults none --seed none --label upgrade \
+  --control-pool load --task-pool load --storage-class val-balanced \
+  --bucket $P-dexaflow-val-evidence --log-bucket $P-dexaflow-val-evidence --gsa dexaflow-val-evidence@$P.iam.gserviceaccount.com
+bash test/soak/cluster/upgrade.sh --context $CTX --namespace dexaflow-upgrade --to-chart 0.6.0-rc.2 \
+  --to-runtime ghcr.io/dexadata/dexaflow-runtime:py3.11-data-v0.6.0-rc.2@sha256:<digest>
+```
+
+It checks that the Service never had zero ready endpoints (one sample a
+second), that every run in flight ended and none of its tasks failed
+(soak_flaky aside), that no scheduled slot has two runs, that every pod runs
+the candidate with the schema at its version, and that runs created after the
+upgrade succeed. The monitor and the slot reports keep judging the rest of the
+run, with the upgrade declared as a window.
 
 ## Monitor segments
 
