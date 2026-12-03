@@ -311,6 +311,16 @@ The rule and its reasoning are in
 Also supported:
 
 - **Trigger rules**: `all_success`, `all_failed`, `all_done`, `one_success`, `one_failed`, `none_failed`, `none_failed_min_one_success`, `none_skipped`, `always`, with Airflow 3 semantics ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **`max_active_tis_per_dag`** (from 0.6.1,
+  [#2428](https://github.com/dexadata/dexaflow/issues/2428)), on a task or in
+  `default_args`: how many instances of the task may be queued or running at
+  once across every run of the DAG, the usual way to run a non reentrant load
+  one at a time without a pool. An instance over the cap stays `scheduled`
+  until one finishes, and does not hold its pool for anyone else.
+  `max_active_tis_per_dagrun` is accepted too; each task has one instance per
+  run until dynamic task mapping is supported, so it does not bind yet. Both
+  take a positive integer, or `None` for no cap. Refused at compile from
+  0.5.10 to 0.6.0.
 - **XCom**: TaskFlow data-flow (`transform(extract())`) is resolved automatically into typed inputs (`xcom_input`) — for `@task` **and** operator args.
 - **Schedule**: cron strings and presets (`@daily`, `0 * * * *`), read in the
   time zone of the DAG's `start_date`, as in Airflow: `schedule="0 6 * * *"`
@@ -466,11 +476,6 @@ issue.
   they were not set. Their default values (`False`, `False`, `1`) still
   compile. `depends_on_past` and `wait_for_downstream` are planned in
   [#2350](https://github.com/dexadata/dexaflow/issues/2350).
-- **`max_active_tis_per_dag` and `max_active_tis_per_dagrun`**: refused at
-  compile from 0.5.10, on a task or in `default_args`, for the same reason:
-  the cap was dropped and the task ran without it. Unset (`None`) still
-  compiles. Planned in
-  [#2428](https://github.com/dexadata/dexaflow/issues/2428).
 - **`dagrun_timeout` and `max_consecutive_failed_dag_runs`** on the DAG:
   refused at compile from 0.5.10. A run never timed out and the DAG never
   paused after failed runs, so the DAG behaved as if they were unset. Their

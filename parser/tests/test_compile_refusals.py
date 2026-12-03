@@ -165,34 +165,49 @@ def test_default_values_of_unhonored_arguments_still_compile(monkeypatch, tmp_pa
     assert spec["tasks"][0]["task_id"] == "b"
 
 
-@pytest.mark.parametrize("kwarg,needle", [
-    ("max_active_tis_per_dag=1", "max_active_tis_per_dag"),
-    ("max_active_tis_per_dagrun=2", "max_active_tis_per_dagrun"),
-])
-def test_task_concurrency_caps_are_refused_until_carried(monkeypatch, tmp_path, kwarg, needle):
-    message = _refusal(monkeypatch, tmp_path, f"""
+def test_task_concurrency_caps_are_carried(monkeypatch, tmp_path):
+    # #2428: max_active_tis_per_dag and max_active_tis_per_dagrun reach dag.json,
+    # on a task and from default_args, where they were refused before.
+    spec = _compile(monkeypatch, tmp_path, """
         from airflow.sdk import DAG, task
         from airflow.providers.standard.operators.bash import BashOperator
-        @task({kwarg})
+        @task(max_active_tis_per_dag=1, max_active_tis_per_dagrun=2)
         def a(): ...
-        with DAG("g"):
+        with DAG("g", default_args={"max_active_tis_per_dag": 3}):
             a()
             BashOperator(task_id="b", bash_command="true")
+            BashOperator(task_id="c", bash_command="true", max_active_tis_per_dag=None)
     """)
-    assert needle in message
-    assert "'a'" in message
-    assert "#2428" in message
+    tasks = {t["task_id"]: t for t in spec["tasks"]}
+    assert tasks["a"]["max_active_tis_per_dag"] == 1
+    assert tasks["a"]["max_active_tis_per_dagrun"] == 2
+    assert tasks["b"]["max_active_tis_per_dag"] == 3
+    assert "max_active_tis_per_dagrun" not in tasks["b"]
+    # An explicit None on the task wins over default_args, as in Airflow.
+    assert "max_active_tis_per_dag" not in tasks["c"]
 
 
-def test_task_concurrency_cap_is_refused_from_default_args(monkeypatch, tmp_path):
-    message = _refusal(monkeypatch, tmp_path, """
+def test_task_concurrency_caps_are_omitted_when_unset(monkeypatch, tmp_path):
+    spec = _compile(monkeypatch, tmp_path, """
         from airflow.sdk import DAG
         from airflow.providers.standard.operators.bash import BashOperator
-        with DAG("g", default_args={"max_active_tis_per_dag": 1}):
+        with DAG("g"):
             BashOperator(task_id="b", bash_command="true")
     """)
+    assert "max_active_tis_per_dag" not in spec["tasks"][0]
+    assert "max_active_tis_per_dagrun" not in spec["tasks"][0]
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "True", "'2'"])
+def test_task_concurrency_cap_must_be_a_positive_integer(monkeypatch, tmp_path, value):
+    message = _refusal(monkeypatch, tmp_path, f"""
+        from airflow.sdk import DAG
+        from airflow.providers.standard.operators.bash import BashOperator
+        with DAG("g"):
+            BashOperator(task_id="b", bash_command="true", max_active_tis_per_dag={value})
+    """)
     assert "max_active_tis_per_dag" in message
-    assert "default_args" in message
+    assert "'b'" in message
 
 
 @pytest.mark.parametrize("kwarg,needle", [
