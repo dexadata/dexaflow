@@ -311,13 +311,20 @@ inject() { # kind seconds index
       ;;
     drain)
       # E6: the node of a running task pod is cordoned and this namespace's
-      # pods on it are evicted; it is uncordoned after secs.
-      for leader in $(kubectl -n "$SOAK_NAMESPACE" get pods -l leoflow.io/run-id --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}'); do
-        node="$(node_of "$leader")"
-        fault_node_ok "$node" && break
-        node=""
+      # pods on it are evicted; it is uncordoned after secs. Task pods come
+      # and go with the schedule, so it looks for one for up to 10 minutes.
+      node=""
+      for _ in $(seq 1 60); do
+        for leader in $(kubectl -n "$SOAK_NAMESPACE" get pods -l leoflow.io/run-id --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}'); do
+          node="$(node_of "$leader")"
+          fault_node_ok "$node" && break
+          node=""
+        done
+        [ -n "$node" ] && break
+        sleep 10
       done
-      [ -n "$node" ] || { note "drain: no running task pod on pool ${SOAK_FAULT_POOL:-?}; skipped"; return 0; }
+      [ -n "$node" ] || { note "drain: no running task pod on pool ${SOAK_FAULT_POOL:-?} in 10 minutes; skipped"; return 0; }
+      t0="$(date +%s)"
       declare_window drain "$t0" "$((t0 + secs + 120))" "node $node cordoned and this namespace's pods evicted (task pod $leader) for ${secs}s"
       kubectl cordon "$node" >/dev/null
       evict_ns_pods_on "$node"
