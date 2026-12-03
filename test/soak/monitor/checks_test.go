@@ -911,7 +911,7 @@ func TestOneStepDownIsExpectedInsideADeclaredPostgresPause(t *testing.T) {
 // window, and none outside it.
 func TestLeaderFaultWindowsExcuseEveryStepDown(t *testing.T) {
 	start := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	for _, kind := range []string{"leaderkill", "zoneloss", "clockskew", "drain", "sqlfailover", "pitr"} {
+	for _, kind := range []string{"leaderkill", "zoneloss", "clockskew", "drain", "sqlfailover", "pitr", "upgrade"} {
 		c := newChecker(defaultOptions())
 		s := sample{At: start, APIReachable: true, StepDowns: 1, InFaultWindow: true, FaultKind: kind, FaultStart: start}
 		if vs := c.Check(s); countCheck(vs, "leader_churn") != 0 {

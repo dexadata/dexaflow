@@ -69,6 +69,7 @@ ZONE_PIN=""
 FAULT_POOL=""
 WARM_POOLS=0
 SERVICE_TOKEN=0
+CLI_REF=""
 COPY_TO=""
 DISCARD=0
 DRY_RUN=0
@@ -128,6 +129,8 @@ up:
                         secret liveness they require and source-mode versions
                         served warm (ADR 0095); one idle worker per version,
                         kept 10 minutes
+  --cli-ref REF         build the CLI that registers the DAGs from this git
+                        ref (the release being upgraded from), not this tree
   --service-token       turn on the operator service API with a generated
                         token (secret soak-dexaflow, key serviceToken), for
                         noisy-tenant.sh to create tenants
@@ -195,6 +198,7 @@ while [ $# -gt 0 ]; do
     --fault-pool) FAULT_POOL="${2:?}"; shift 2 ;;
     --warm-pools) WARM_POOLS=1; shift ;;
     --service-token) SERVICE_TOKEN=1; shift ;;
+    --cli-ref) CLI_REF="${2:?}"; shift 2 ;;
     --copy-to) COPY_TO="${2:?}"; shift 2 ;;
     --discard-evidence) DISCARD=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
@@ -934,7 +938,17 @@ for _ in $(seq 1 30); do curl -fsS "$API/readyz" >/dev/null 2>&1 && break; sleep
 curl -fsS "$API/readyz" >/dev/null 2>&1 || die "port-forward to $DEPLOY did not answer"
 
 CLI="$STATE/bin-host/dexaflow"; mkdir -p "$(dirname "$CLI")"
-( cd "$ROOT" && go build -o "$CLI" ./cmd/dexaflow ) || die "building the CLI"
+if [ -n "$CLI_REF" ]; then
+  # The DAGs of an upgrade test are registered as that release's users did,
+  # with its own CLI.
+  src="$STATE/cli-src"; rm -rf "$src"
+  git -C "$ROOT" fetch -q origin "refs/tags/$CLI_REF:refs/tags/$CLI_REF" 2>/dev/null || true
+  git -C "$ROOT" worktree add -q --detach "$src" "$CLI_REF" || die "checking out $CLI_REF"
+  ( cd "$src" && go build -o "$CLI" ./cmd/dexaflow ) || die "building the CLI of $CLI_REF"
+  git -C "$ROOT" worktree remove --force "$src" >/dev/null 2>&1
+else
+  ( cd "$ROOT" && go build -o "$CLI" ./cmd/dexaflow ) || die "building the CLI"
+fi
 export HOME_SOAK="$STATE/cli-home"; mkdir -p "$HOME_SOAK"
 dx() { HOME="$HOME_SOAK" "$CLI" "$@"; }
 dx auth login --server "$API" --username admin@dexaflow.local --password-stdin < "$STATE/admin-password" >/dev/null \

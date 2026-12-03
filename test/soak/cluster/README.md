@@ -14,6 +14,7 @@ may never skip a run without saying so.
 | `reports.sql` | whole-run reports: every due slot reconciled, punctuality per DAG and hour, dispatch per execution path |
 | `gke-val.sh` | a capped, labelled, self-deleting GKE cluster for release validation |
 | `cloudsql-drill.sh` | the Cloud SQL failover and point-in-time restore drill against a run on Cloud SQL |
+| `upgrade.sh` | a Helm rolling upgrade with runs in flight (E10) on a run installed with the previous release |
 | `noisy-tenant.sh` | Load Experiment 10 (noisy tenant) against a run installed with `--service-token` |
 | `dags/` | the three soak DAGs adapted for pod-per-task ([why](dags/README.md)) |
 
@@ -159,6 +160,30 @@ service API, deploys five every-minute `quiet_cron` copies to one and the
 5,000 task `noisy_fanout` to the other, and runs `test/load/noisy_tenant` in
 the driver pod. Both tenants share the namespace's task quota with the soak
 DAGs of `default`, as tenants of one install share its task namespace.
+
+## The upgrade window
+
+E10 on a real cluster: the previous release, two replicas, the soak DAGs
+registered with that release's CLI, then `helm upgrade` to the candidate while
+a 15 minute and a 40 minute run are in flight.
+
+```bash
+bash test/soak/cluster/gke-val.sh bind --project $P --namespace dexaflow-upgrade   # once; create binds it already
+bash test/soak/cluster/soak-cluster.sh up --context $CTX --namespace dexaflow-upgrade \
+  --chart-version 0.5.12 --runtime-image ghcr.io/dexadata/dexaflow-runtime:py3.11-data-v0.5.12@sha256:<digest> \
+  --cli-ref v0.5.12 --replicas 2 --duration 3h --faults none --seed none --label upgrade \
+  --control-pool load --task-pool load --storage-class val-balanced \
+  --bucket $P-dexaflow-val-evidence --log-bucket $P-dexaflow-val-evidence --gsa dexaflow-val-evidence@$P.iam.gserviceaccount.com
+bash test/soak/cluster/upgrade.sh --context $CTX --namespace dexaflow-upgrade --to-chart 0.6.0-rc.2 \
+  --to-runtime ghcr.io/dexadata/dexaflow-runtime:py3.11-data-v0.6.0-rc.2@sha256:<digest>
+```
+
+It checks that the Service never had zero ready endpoints (one sample a
+second), that every run in flight ended and none of its tasks failed
+(soak_flaky aside), that no scheduled slot has two runs, that every pod runs
+the candidate with the schema at its version, and that runs created after the
+upgrade succeed. The monitor and the slot reports keep judging the rest of the
+run, with the upgrade declared as a window.
 
 ## Monitor segments
 
