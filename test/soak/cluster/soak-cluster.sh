@@ -95,7 +95,9 @@ up:
                         every Postgres process), pgdown (Postgres scaled to 0),
                         restart (every control-plane pod deleted); and, with
                         --fault-pool: leaderkill (the leader pod killed with no
-                        grace), zoneloss (one zone of the pool tainted
+                        grace), standbytakeover (the same with the pool
+                        cordoned, so the standby takes over), zoneloss (one
+                        zone of the pool tainted
                         NoExecute), bucketdown (control-plane egress outside
                         the cluster black-holed), clockskew (the leader's node
                         clock 120 s ahead), drain (a task pod's node cordoned
@@ -148,7 +150,8 @@ restart at 25%, 60% and 90%; pgdown 60s at 35%.
 
 Fault plan "resilience" (a run of 6h or more, 2 replicas, --fault-pool and
 --zone-pin): the leader killed every 10 minutes from minute 20 to minute 130
-(12 kills), the object store unreachable for 5 minutes at minute 150, one zone
+(12 kills; at minutes 90, 110 and 130 with the pool cordoned, so the standby
+must take over instead of a replacement pod), the object store unreachable for 5 minutes at minute 150, one zone
 lost for 10 minutes at minute 175, the leader's node clock 2 minutes ahead for
 10 minutes at minute 210, and a task pod's node drained for 5 minutes at
 minute 245. The Cloud SQL failover and point-in-time drill (cloudsql-drill.sh)
@@ -227,7 +230,9 @@ fault_plan() {
     standard) plan="pgpause:45:10,restart:0:25,pgdown:60:35,pgpause:45:45,restart:0:60,pgpause:45:80,restart:0:90" ;;
     resilience)
       plan=""
-      for m in 20 30 40 50 60 70 80 90 100 110 120 130; do plan="${plan}leaderkill:0:${m}m,"; done
+      for m in 20 30 40 50 60 70 80 90 100 110 120 130; do
+        case "$m" in 90|110|130) plan="${plan}standbytakeover:0:${m}m," ;; *) plan="${plan}leaderkill:0:${m}m," ;; esac
+      done
       plan="${plan}bucketdown:300:150m,zoneloss:600:175m,clockskew:600:210m,drain:300:245m"
       ;;
     *) plan="$1" ;;
@@ -236,7 +241,7 @@ fault_plan() {
   for spec in ${plan//,/ }; do
     IFS=: read -r kind secs when <<<"$spec"
     case "$kind" in
-      pgpause|pgdown|restart|leaderkill|zoneloss|bucketdown|clockskew|drain) ;;
+      pgpause|pgdown|restart|leaderkill|standbytakeover|zoneloss|bucketdown|clockskew|drain) ;;
       *) echo "bad fault kind: $kind" >&2; return 1 ;;
     esac
     case "$secs" in ''|*[!0-9]*) echo "bad fault spec: $spec" >&2; return 1 ;; esac
@@ -258,7 +263,8 @@ plan_needs() {
   local spec kind secs when last=0
   while IFS=: read -r kind secs when; do
     case "$kind" in zoneloss|clockskew|drain) echo pool ;; pgpause|pgdown) echo pg ;; esac
-    case "$kind" in zoneloss) echo zone ;; leaderkill) echo leader ;; esac
+    case "$kind" in zoneloss) echo zone ;; leaderkill|standbytakeover) echo leader ;; esac
+    case "$kind" in standbytakeover) echo pool ;; esac
     case "$when" in *m) [ "${when%m}" -gt "$last" ] && last="${when%m}" ;; esac
   done <<<"$1"
   echo "minutes $last"
@@ -284,7 +290,8 @@ self_test() {
   got="$(fault_plan standard | wc -l | tr -d ' ')"; [ "$got" = 7 ] || { echo "FAIL standard plan has $got faults"; rc=1; }
   fault_plan "pgpause:45:0" >/dev/null 2>&1 && { echo "FAIL a fault at 0% was accepted"; rc=1; }
   fault_plan "reboot:45:10" >/dev/null 2>&1 && { echo "FAIL an unknown fault kind was accepted"; rc=1; }
-  got="$(fault_plan resilience | grep -c '^leaderkill:0:')"; [ "$got" = 12 ] || { echo "FAIL resilience plan has $got leader kills"; rc=1; }
+  got="$(fault_plan resilience | grep -cE '^(leaderkill|standbytakeover):0:')"; [ "$got" = 12 ] || { echo "FAIL resilience plan has $got leader kills"; rc=1; }
+  got="$(fault_plan resilience | grep -c '^standbytakeover:0:')"; [ "$got" = 3 ] || { echo "FAIL resilience plan has $got standby takeovers"; rc=1; }
   got="$(fault_plan resilience | wc -l | tr -d ' ')"; [ "$got" = 16 ] || { echo "FAIL resilience plan has $got faults"; rc=1; }
   fault_plan "leaderkill:0:0m" >/dev/null 2>&1 && { echo "FAIL a fault at minute 0 was accepted"; rc=1; }
   fault_plan "leaderkill:0:xm" >/dev/null 2>&1 && { echo "FAIL a bad minute was accepted"; rc=1; }
