@@ -145,7 +145,10 @@ bucketdown_policy() {
   printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: soak-fault-bucketdown}\nspec:\n  podSelector:\n    matchLabels:\n'
   kubectl -n "$SOAK_NAMESPACE" get deploy "$SOAK_DEPLOY" \
     -o go-template='{{range $k, $v := .spec.selector.matchLabels}}      {{$k}}: "{{$v}}"{{"\n"}}{{end}}'
-  printf '  policyTypes: [Egress]\n  egress:\n    - to:\n'
+  # Pods in the cluster (Redis, Postgres, kube-dns) are kept with a
+  # namespaceSelector: under GKE Dataplane V2 an ipBlock does not match pod
+  # traffic, so the ranges below alone also cut Redis and DNS.
+  printf '  policyTypes: [Egress]\n  egress:\n    - to:\n        - namespaceSelector: {}\n'
   for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 ${SOAK_EGRESS_KEEP//,/ }; do
     printf '        - ipBlock: {cidr: %s}\n' "$cidr"
   done
