@@ -282,16 +282,15 @@ def test_setup_and_teardown_decorators_are_refused(monkeypatch, tmp_path, decora
     "from airflow.sdk import task_group",
     "from airflow.decorators import task_group",
 ])
-def test_task_group_is_refused_with_flatten_advice(monkeypatch, tmp_path, import_line):
-    message = _refusal(monkeypatch, tmp_path, f"""
+def test_task_group_imports_compile(monkeypatch, tmp_path, import_line):
+    # Task groups compile since #2338; every import spelling resolves.
+    _compile(monkeypatch, tmp_path, f"""
         {import_line}
         from airflow.sdk import DAG
+        from airflow.providers.standard.operators.empty import EmptyOperator
         with DAG("g"):
-            pass
+            EmptyOperator(task_id="a")
     """)
-    assert "flatten" in message
-    assert "#2338" in message
-    assert "cannot import name" not in message
 
 
 # ──────────── default_args: trigger_rule applied, dropped keys refused (#2448) ────────────
