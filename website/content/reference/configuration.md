@@ -413,6 +413,7 @@ roadmap item.
 | `staging.enabled` | `false` | Opt-in per-run RWX volume — ADR 0022. |
 | `min_idle_workers` | `0` | No warm workers are kept for the DAG beyond the operator's `execution.min_idle_workers` floor, and the DAG is not prewarmed. |
 | `defaults.*` | *unset* | DAG-level task defaults; layered under task overrides — ADR 0023. |
+| `compat.deferrable` | `"refuse"` | What `dexaflow compile` does with a task that sets `deferrable=True`. `refuse`: the compile fails, naming the task. `synchronous`: the task compiles with `deferrable=False`, and a sensor also with `mode="reschedule"`, so it waits in its pod (a sensor frees the pod between pokes) instead of in a triggerer; `compile` prints one line per task it changed ([#2444](https://github.com/dexadata/dexaflow/issues/2444)). The result matches Airflow's; only where the wait happens differs. |
 | `tasks.<id>` | *unset* | Per-task overrides; must reference a `task_id` present in the compiled DAG. |
 
 ## Server environment (`DEXAFLOW_*`)

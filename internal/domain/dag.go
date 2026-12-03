@@ -179,6 +179,9 @@ type TaskSpec struct {
 	Type        TaskType    `json:"type"`
 	DependsOn   []string    `json:"depends_on,omitempty"`
 	TriggerRule TriggerRule `json:"trigger_rule,omitempty"`
+	// DeferrableDowngraded marks an airflow_operator that set deferrable=True
+	// and that compat.deferrable: synchronous compiled to run in its pod (#2444).
+	DeferrableDowngraded bool `json:"deferrable_downgraded,omitempty"`
 	// Pool is the named task pool this task draws a slot from (Airflow's `pool`),
 	// the cross-DAG concurrency budget admission enforces (ADR 0053 Stage 3). Empty
 	// (the default) means the implicit default_pool, so every task is always in a

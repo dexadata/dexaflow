@@ -390,7 +390,10 @@ that sets `deferrable=True` **fails rather than defers**; the parameter is not
 honored. Use instead:
 
 - `mode="reschedule"` on a sensor — the direct replacement;
-- `deferrable=False` — a synchronous poke; or
+- `deferrable=False`, a synchronous poke;
+- `compat: {deferrable: synchronous}` in `dexaflow.yaml`, which compiles every
+  `deferrable=True` of the DAG as `deferrable=False`, and a sensor also with
+  `mode="reschedule"`, without editing the DAG file; or
 - compute or poll the condition inside a `@task`.
 
 Full rationale: [ADR 0016](/project/adrs/0016-deferrable-tasks/).
