@@ -6,12 +6,15 @@ task. It supports Python (including TaskFlow ``@task``), Bash, and HTTP tasks.
 """
 from __future__ import annotations
 
+import functools
 import inspect
 import json
 import os
 import runpy
 import sys
+import types
 import warnings
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -821,7 +824,7 @@ def _map_task(task, source: str, dag=None) -> dict[str, Any]:
         _apply_task_params(task, dag, entry)
     elif task_type == "airflow_operator":
         entry["operator_class"] = type(task).__leoflow_operator_class__
-        xcom_input, operator_args = _split_operator_args(task)
+        xcom_input, operator_args = _split_operator_args(task, Path(source).stem)
         if xcom_input:
             entry["xcom_input"] = xcom_input
         if operator_args:
@@ -966,7 +969,7 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
         "trigger_rule='one_failed'.")
 
 
-def _split_operator_args(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
+def _split_operator_args(task, module: str) -> tuple[dict[str, list[str]], dict[str, Any]]:
     """Split a captured operator's constructor kwargs into XCom inputs and JSON
     literals (ADR 0040 A1.1).
 
@@ -976,8 +979,12 @@ def _split_operator_args(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
       outputs is fan-in, mirroring the @task path (:func:`_bind_call_arguments`).
     - A JSON-serialisable literal becomes an **operator_arg**, carried verbatim
       in dag.json and delivered via LEOFLOW_OPERATOR_ARGS.
+    - A ``timedelta``, at any depth, is carried as a tagged number of seconds and
+      a function (``PythonSensor(python_callable=f)``) as a reference to the
+      task's attribute in ``module``; the runtime rebuilds both (#2339). See
+      :func:`_encode_operator_value`.
 
-    An arg that is neither — a callable, a datetime, an arbitrary object — is a
+    An arg that is none of these (a datetime, an arbitrary object) is a
     **loud compile error**, not a silent drop: the generic executor cannot carry
     it across dag.json, and dropping it would run the operator wrong. Move that
     logic into a @task, or pass a JSON-serialisable value / an upstream output.
@@ -1015,8 +1022,12 @@ def _split_operator_args(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
                 for item in value):
             xcom[name] = [item.operator.task_id for item in value]
             continue
-        if _is_json_literal(value):
-            operator_args[name] = value
+        if _is_function(value):
+            operator_args[name] = {_TYPE_TAG: "task_attr", "module": module, "attr": name}
+            continue
+        encoded = _encode_operator_value(task, name, value)
+        if _is_json_literal(encoded):
+            operator_args[name] = encoded
             continue
         raise ValueError(
             f"operator argument {name!r} on task {task.task_id} is a "
@@ -1024,6 +1035,37 @@ def _split_operator_args(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
             f"pass a JSON-serialisable value or an upstream task's output, or "
             f"move the logic into a @task")
     return xcom, operator_args
+
+
+# _TYPE_TAG marks an operator_args value the runtime rebuilds before it builds the
+# operator (#2339): {"__dexaflow_type__": "timedelta", "seconds": 90.0}, or
+# {"__dexaflow_type__": "task_attr", "module": "dag", "attr": "python_callable"},
+# a function the runtime reads off the task in that module.
+_TYPE_TAG = "__dexaflow_type__"
+
+
+def _is_function(value) -> bool:
+    """Reports whether value is a function the runtime can read off the task. A
+    class or another callable object (a Notifier) is not one."""
+    return isinstance(value, (types.FunctionType, types.MethodType, functools.partial))
+
+
+def _encode_operator_value(task, name: str, value):
+    """Return value with every ``timedelta`` in it, at any depth, replaced by its
+    tagged number of seconds. Other values are returned as they are; the caller
+    checks they are JSON. A dict that already carries the tag is refused, as the
+    runtime would rebuild it into something else."""
+    if isinstance(value, timedelta):
+        return {_TYPE_TAG: "timedelta", "seconds": value.total_seconds()}
+    if isinstance(value, dict):
+        if _TYPE_TAG in value:
+            raise ValueError(
+                f"operator argument {name!r} on task {task.task_id} has a dict with the "
+                f"key {_TYPE_TAG!r}, which Dexaflow reserves; rename the key")
+        return {k: _encode_operator_value(task, name, v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_encode_operator_value(task, name, v) for v in value]
+    return value
 
 
 def _operator_type(task) -> str:
