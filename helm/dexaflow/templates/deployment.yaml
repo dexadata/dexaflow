@@ -328,7 +328,7 @@ Refuse at render, as for the source-mode image below.
 {{- fail (printf "execution.sourceMode.image must be pinned by a full digest when execution.sourceMode.enabled: name@sha256: followed by 64 lowercase hex characters (got %q). The server refuses to start with a tag alone or a short digest, so every source-mode task runs the exact image you vetted (ADR 0067). Resolve the digest with `docker buildx imagetools inspect <image>` or `crane digest <image>`." $sourceImage) -}}
 {{- end -}}
 {{- range $sourceMode.previousImages | default list -}}
-{{- if not (regexMatch "^[^@]+@sha256:[a-f0-9]{64}$" (toString .)) -}}
+{{- if not (regexMatch "^[^@\\s,]+@sha256:[a-f0-9]{64}$" (toString .)) -}}
 {{- fail (printf "execution.sourceMode.previousImages must each be pinned by a full digest: name@sha256: followed by 64 lowercase hex characters (got %q). The server refuses to start otherwise (ADR 0067)." (toString .)) -}}
 {{- end -}}
 {{- end -}}

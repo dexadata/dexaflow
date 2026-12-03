@@ -231,7 +231,11 @@ execution:
    `previousImages`.
 
 Each previous image must be pinned by a full digest, as `image` is; the server
-refuses to start otherwise, and the chart refuses to render it.
+refuses to start otherwise, and the chart refuses to render it. A new deploy
+that names a previous image is refused, so new versions move to the new one,
+and making an older version current again still works. If you narrow
+`executor.defaults.execution_allowlist.images`, keep the old digest allowed
+until its runs are done, or dispatch refuses them.
 
 ## What a source-mode DAG can and cannot do
 

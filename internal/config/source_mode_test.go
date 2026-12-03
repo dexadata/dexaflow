@@ -110,6 +110,8 @@ func TestValidateSourceMode(t *testing.T) {
 			PreviousImages: []string{"ghcr.io/dexadata/runtime:0.5.2@sha256:" + strings.Repeat("1", 64)}}, ""},
 		"previous by tag": {SourceModeSection{Enabled: true, Image: testRuntimeImage,
 			PreviousImages: []string{"ghcr.io/dexadata/runtime:0.5.2"}}, "previous_images must be pinned by digest"},
+		"previous with a space": {SourceModeSection{Enabled: true, Image: testRuntimeImage,
+			PreviousImages: []string{" ghcr.io/dexadata/runtime@sha256:" + strings.Repeat("1", 64)}}, "previous_images must be pinned by digest"},
 		"previous by tag, off": {SourceModeSection{PreviousImages: []string{"rt:old"}}, ""},
 	}
 	for name, tc := range cases {

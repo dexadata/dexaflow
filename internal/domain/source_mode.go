@@ -13,7 +13,7 @@ import (
 const MaxSourceModeBytes = 128 << 10
 
 // digestPinned matches an image reference that ends in a full sha256 digest.
-var digestPinned = regexp.MustCompile(`^[^@]+@sha256:[a-f0-9]{64}$`)
+var digestPinned = regexp.MustCompile(`^[^@\s,]+@sha256:[a-f0-9]{64}$`)
 
 // IsDigestPinned reports whether image is pinned by a full sha256 digest:
 // a name, then "@sha256:" and exactly 64 lowercase hex characters at the end.
