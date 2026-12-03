@@ -145,6 +145,13 @@ difference is `--warm-pools` and the security posture it requires (ADR 0058
 D2). Compare `reports/dispatch-by-path.csv` of the two namespaces: queued to
 running per hour, native and `airflow_operator` apart.
 
+`--task-pool` keeps task pods on the pool through a MutatingAdmissionPolicy
+scoped to the namespace, not through `node_selector` in the projects: a task
+with a node selector always gets a dedicated pod, so a warm arm whose DAGs
+carried one would keep no warm pool at all. Check that the warm arm places
+work on warm workers (`task_instances.warm_worker_id` set) within its first
+minutes before reading its numbers.
+
 ```bash
 bash test/soak/cluster/gke-val.sh pool-up --project $P --pool load --nodes 3 --hours 8
 for arm in cold warm; do bash test/soak/cluster/gke-val.sh bind --project $P --namespace dexaflow-load-$arm; done
