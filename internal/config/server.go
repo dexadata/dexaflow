@@ -91,6 +91,11 @@ type ServerSection struct {
 	MetricsAddr string      `mapstructure:"metrics_addr"`
 	GRPCAddr    string      `mapstructure:"grpc_addr"`
 	CORS        CORSSection `mapstructure:"cors"`
+	// PublicURL is the address a browser reaches the UI at, such as
+	// https://dexaflow.example.com, used to build links that leave the server:
+	// the log page URL a task's failure callback reads as ti.log_url (#2565).
+	// Empty (the default) builds none.
+	PublicURL string `mapstructure:"public_url"`
 	// TrustedProxies lists the proxy IPs/CIDRs whose X-Forwarded-For is honored
 	// when resolving the client IP. Empty (the default) trusts no proxy, so a
 	// spoofed XFF cannot forge the client IP (audit H1); set it to the ingress
@@ -579,6 +584,7 @@ func (c *ServerConfig) Validate() error {
 		c.validateCIOIDC,
 		c.validateMigrateOnBoot,
 		c.validateBootstrap,
+		c.validatePublicURL,
 		c.Redis.Validate,
 	} {
 		if err := check(); err != nil {

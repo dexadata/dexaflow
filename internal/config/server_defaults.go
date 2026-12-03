@@ -25,6 +25,8 @@ var serverDefaults = map[string]any{
 	// works without a config file, this is what the chart renders (#725). Empty
 	// (the default) trusts no proxy.
 	"server.trusted_proxies": []string{},
+	// Empty: no external links are built (#2565).
+	"server.public_url": "",
 	// Off by default: pools stay writable through the tenant-facing API under
 	// write:pool. Registered so AutomaticEnv binds the Helm-rendered env var.
 	"server.pools_read_only":  false,

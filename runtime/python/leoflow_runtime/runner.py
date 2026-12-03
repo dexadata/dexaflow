@@ -8,8 +8,10 @@ import inspect
 import json
 import os
 import shlex
+import socket
 import sys
-from datetime import datetime
+import traceback
+from datetime import datetime, timezone
 
 from leoflow_runtime import branch
 from leoflow_runtime.xcom import input_names as xcom_input_names
@@ -392,6 +394,14 @@ RESCHEDULE_EXIT_CODE = 75
 
 
 UPSTREAM_TASK_IDS_ENV = "LEOFLOW_UPSTREAM_TASK_IDS"
+
+# The file a failing on_failure_callback is recorded in, one line per callback,
+# for the agent to add to the task's failure reason (#2565).
+CALLBACK_ERROR_PATH_ENV = "LEOFLOW_CALLBACK_ERROR_PATH"
+
+# When this process started: the runtime runs once per attempt, so it stands
+# for the attempt's start_date on the task instance (#2565).
+_ATTEMPT_STARTED_AT = datetime.now(timezone.utc)
 UPSTREAM_XCOM_OMITTED_ENV = "LEOFLOW_UPSTREAM_XCOM_OMITTED"
 
 # The path of a file holding the whole upstream map, set when the map is too
@@ -593,6 +603,16 @@ class _StandaloneTaskInstance(_ContextObject):
         # attempt is treated as the last, as the on_failure_callback gate does.
         self.max_tries = _env_int("LEOFLOW_MAX_TRIES", self.try_number)
         self.task = task if task is not None else _StandaloneTask(self.task_id, self.dag_id)
+        # What a failure callback commonly formats into its alert (#2565). The
+        # log page URL comes from the control plane's public URL; without one it
+        # is empty, never an error, so the alert still goes out.
+        self.log_url = os.environ.get("LEOFLOW_LOG_URL", "")
+        self.hostname = socket.gethostname()
+        self.operator = type(task).__name__ if task is not None else ""
+        self.state = "running"
+        self.start_date = _ATTEMPT_STARTED_AT
+        self.end_date = None
+        self.duration = None
         self._xcom_by_task = _load_xcom_by_task()
         self._upstream_ids = _load_id_list(UPSTREAM_TASK_IDS_ENV)
         # With the map in a file, every value was delivered (#2455).
@@ -817,6 +837,42 @@ def _on_failure_from_task_object(obj):
     return getattr(obj, "on_failure_callback", None)
 
 
+def _mark_failed(context) -> None:
+    """Set the end of the attempt on the context's task instance before a failure
+    callback reads it, as Airflow's task instance carries it by then (#2565)."""
+    ti = context.get("ti") if isinstance(context, dict) else None
+    if not isinstance(ti, _StandaloneTaskInstance):
+        return
+    ti.state = "failed"
+    ti.end_date = datetime.now(timezone.utc)
+    ti.duration = (ti.end_date - ti.start_date).total_seconds()
+
+
+def _record_callback_error(callback, exc: BaseException) -> None:
+    """Make a failing on_failure_callback visible (#2565): the traceback goes to
+    the task log at error level, and one line goes to the file the agent names,
+    which adds it to the task's failure reason, so an alert that was never sent
+    shows on the task instead of failing silently."""
+    name = getattr(callback, "__qualname__", None) or repr(callback)
+    print(
+        f"ERROR: on_failure_callback {name} raised {type(exc).__name__}: {exc}; "
+        "the alert it sends was not sent",
+        file=sys.stderr,
+        flush=True,
+    )
+    traceback.print_exception(exc, file=sys.stderr)
+    sys.stderr.flush()
+    path = os.environ.get(CALLBACK_ERROR_PATH_ENV)
+    if not path:
+        return
+    line = f"on_failure_callback {name} raised {type(exc).__name__}: {exc}"
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line.replace("\n", " ")[:500] + "\n")
+    except OSError as werr:
+        _lifecycle(f"could not record the callback error for the agent: {werr}")
+
+
 def _run_on_failure_callback(on_failure_callback, context, try_number, max_tries) -> None:
     """Run a task's Airflow ``on_failure_callback`` on its FINAL failed attempt
     (#424 inc 4b).
@@ -838,11 +894,12 @@ def _run_on_failure_callback(on_failure_callback, context, try_number, max_tries
     if not callbacks:
         return
     _lifecycle("running on_failure_callback")
+    _mark_failed(context)
     for callback in callbacks:
         try:
             callback(context)
         except Exception as exc:  # noqa: BLE001 — best-effort; never fail the task on its callback
-            _lifecycle(f"on_failure_callback raised {type(exc).__name__}: {exc} (ignored)")
+            _record_callback_error(callback, exc)
 
 
 def _maybe_fire_on_failure_callback(context, on_failure_callback, module_name: str = "") -> None:

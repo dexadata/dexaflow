@@ -251,6 +251,11 @@ spec:
             - name: DEXAFLOW_SERVER_TRUSTED_PROXIES
               value: {{ join "," .ctx.Values.config.trustedProxies | quote }}
             {{- end }}
+            {{- with .ctx.Values.config.publicUrl }}
+            # The UI's public address, which task log links start with (#2565).
+            - name: DEXAFLOW_SERVER_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .ctx.Values.config.alerts }}
             {{- if .blockPrivateDestinations }}
             # Refuse on-failure alert requests to loopback, private, link-local and
