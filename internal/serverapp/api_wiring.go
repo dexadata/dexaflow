@@ -140,6 +140,9 @@ type apiExtras struct {
 	// sharedLimits is the Redis counter the sign-in rate limits share across
 	// API replicas (#2357), nil without Redis (Lite).
 	sharedLimits auth.SharedCounter
+	// reads routes the list pages and the dashboard to database.read_url
+	// (#2331); nil reads them from the primary.
+	reads *storage.ReadRouted
 }
 
 // withConfiguredIssuer returns e with the trusted issuer auth.trusted_issuer
@@ -249,6 +252,7 @@ func oidcSettings(o config.OIDCSection) api.OIDCSettings {
 }
 
 func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, authn *auth.JWTAuthenticator, pg *storage.Postgres, repo *storage.Repository, xcomReader *storage.XComReader, logSink logs.Sink, logTailer logs.Tailer, checks map[string]api.HealthChecker, executorInfo api.ExecutorInfo, schedulerHealth api.Heartbeater, oidcFlow *oidc.Flow, extras apiExtras) (*http.Server, error) {
+	lists := listStores(repo, extras.reads)
 	if cfg.Auth.DevNoAuth {
 		tel.Logger.Warn("AUTHENTICATION DISABLED (auth.dev_no_auth): every request is treated as admin. Dev only: NEVER use in production")
 	}
@@ -276,6 +280,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			MaxUploadBodyBytes:  cfg.Server.MaxUploadBodyBytes,
 			Pools:               cfg.PoolsEnabled(),
 			PoolsReadOnly:       cfg.Server.PoolsReadOnly,
+			ReadReplica:         extras.reads != nil,
 		},
 		Auth: api.AuthDeps{
 			// withAPITokens puts the API tokens (ADR 0074) in front of it unless
@@ -354,20 +359,20 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			}, tel.Logger),
 		},
 		Stores: api.StoreDeps{
-			Dags:           repo,
-			DagRuns:        repo,
-			Tasks:          repo,
+			Dags:           lists.Dags,
+			DagRuns:        lists.DagRuns,
+			Tasks:          lists.Tasks,
 			Versions:       repo,
 			Xcoms:          xcomReader,
 			Logs:           storage.NewLogReader(pg, logSink, logTailer),
 			EphemeralLogs:  cfg.Logs.Backend == "disk" && !cfg.Logs.PersistenceEnabled,
 			Specs:          repo,
 			DagSources:     repo,
-			LatestRuns:     repo,
-			TaskSummary:    repo,
+			LatestRuns:     lists.LatestRuns,
+			TaskSummary:    lists.TaskSummary,
 			DagVersions:    repo,
-			DashboardStats: repo,
-			AuditLog:       repo,
+			DashboardStats: lists.DashboardStats,
+			AuditLog:       lists.AuditLog,
 			Variables:      repo,
 			Users:          repo,
 			UserAudit:      repo,
@@ -436,4 +441,23 @@ func sharedRateLimits(redisHealth api.HealthChecker) auth.SharedCounter {
 		return nil
 	}
 	return storage.NewRedisRateCounter(rd.Client)
+}
+
+// apiLists are the stores of the API's list pages and dashboard: the
+// repository, or with database.read_url its replica-routed form (#2331).
+type apiLists struct {
+	Dags           api.DagRepository
+	DagRuns        api.DagRunRepository
+	Tasks          api.TaskInstanceRepository
+	LatestRuns     api.DagLatestRunsReader
+	TaskSummary    api.TaskSummaryReader
+	DashboardStats api.DashboardStatsReader
+	AuditLog       api.AuditLogReader
+}
+
+func listStores(repo *storage.Repository, reads *storage.ReadRouted) apiLists {
+	if reads == nil {
+		return apiLists{repo, repo, repo, repo, repo, repo, repo}
+	}
+	return apiLists{reads, reads, reads, reads, reads, reads, reads}
 }

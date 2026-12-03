@@ -1,0 +1,13 @@
+kind: Added
+body: |-
+  **A read replica for the list pages and the dashboard.** With
+  `database.read_url` (Helm `database.readUrl`) the API reads the DAG and run
+  lists, the task instance lists of the grid and the dashboard, the audit log
+  and the dashboard counts from a replica of the primary (#2331). Every write,
+  the reads of a request that writes or of a browser that wrote in the last 5
+  seconds, and every read of one resource stay on the primary. A replica that
+  cannot be reached, at boot or later, does not stop the API: its reads go to
+  the primary, and `dexaflow_db_replica_fallbacks_total` counts them. Unset,
+  nothing changes. See [A read replica for the list
+  pages](https://dexaflow.dexadata.ai/operate/control-plane-ha/#a-read-replica-for-the-list-pages).
+time: 2026-12-01T19:30:00.000000000+00:00

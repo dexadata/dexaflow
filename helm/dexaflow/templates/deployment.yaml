@@ -426,6 +426,9 @@ that does not depend on this chart's file.
 {{- end -}}
 {{- end -}}
 
+{{- if and .Values.database.readUrl .Values.database.existingSecret }}
+{{- fail "database.readUrl is ignored when database.existingSecret is set: the server reads the replica URL from that Secret. Put it in the Secret's databaseReadUrl key and leave database.readUrl empty. See #2331." -}}
+{{- end }}
 {{- /*
 Render one "all" Deployment (default, byte-identical to the pre-0049 monolith) or,
 when split.enabled, separate api and scheduler Deployments (ADR 0049). The

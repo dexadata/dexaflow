@@ -925,6 +925,15 @@
             "null"
           ]
         },
+        "readUrl": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
         "caConfigMap": {
           "type": [
             "string",
