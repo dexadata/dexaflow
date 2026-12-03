@@ -731,6 +731,7 @@ func TestValidateUIBranding(t *testing.T) {
 		{"favicon root-relative", func(u *UISection) { u.FaviconURL = "/brand/f.png" }, ""},
 		{"favicon data", func(u *UISection) { u.FaviconURL = "data:image/png;base64,AAAA" }, "ui.favicon_url"},
 		{"favicon protocol-relative", func(u *UISection) { u.FaviconURL = "//evil.example/f.png" }, "ui.favicon_url"},
+		{"favicon backslash host", func(u *UISection) { u.FaviconURL = `/\evil.example/f.png` }, "ui.favicon_url"},
 		{"stylesheet javascript", func(u *UISection) { u.StylesheetURLs = []string{"https://ok.example/a.css", "javascript:x"} }, "ui.stylesheet_urls"},
 	}
 	for _, tc := range cases {
