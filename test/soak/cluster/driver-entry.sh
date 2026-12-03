@@ -234,16 +234,28 @@ inject() { # kind seconds index
       sleep 5
       kubectl -n "$SOAK_NAMESPACE" rollout status deploy "$SOAK_DEPLOY" --timeout=10m >/dev/null
       ;;
-    leaderkill)
-      # The leader only, with no grace: a crash, not a rollout. The standby
-      # takes the advisory lock; the time until some pod ticks again is the
-      # failover time.
-      leader="$(leader_pod)" || { note "leaderkill: no leader found; skipped"; return 0; }
+    leaderkill|standbytakeover)
+      # The leader only, with no grace: a crash, not a rollout. A few random
+      # seconds first, so the kill does not keep one phase against the
+      # standby's 5 s lock retry. With leaderkill the replacement pod often
+      # starts and takes the lock before the standby retries; standbytakeover
+      # cordons every node of the fault pool for 60 s around the kill, so no
+      # replacement can start and the standby must take over.
+      leader="$(leader_pod)" || { note "$kind: no leader found; skipped"; return 0; }
+      sleep $(( RANDOM % 5 ))
+      if [ "$kind" = standbytakeover ]; then
+        [ -n "${SOAK_FAULT_POOL:-}" ] || { note "standbytakeover needs a fault pool; skipped"; return 0; }
+        kubectl cordon -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL" >/dev/null
+      fi
       t0="$(date +%s)"
-      declare_window leaderkill "$t0" "$((t0 + 90))" "leader pod $leader killed with no grace"
+      declare_window "$kind" "$t0" "$((t0 + 90))" "leader pod $leader killed with no grace$( [ "$kind" = standbytakeover ] && echo ", pool $SOAK_FAULT_POOL cordoned 60 s")"
       kubectl -n "$SOAK_NAMESPACE" delete pod "$leader" --grace-period=0 --force >/dev/null 2>&1
       took="$(wait_leader 300)"
-      detail="killed $leader; a leader ticked again after ${took}s: $(leader_pod)"
+      detail="killed $leader; a leader ticked again after ${took}s (an upper bound: the probe samples 6 s apart): $(leader_pod)"
+      if [ "$kind" = standbytakeover ]; then
+        sleep $(( t0 + 60 - $(date +%s) > 0 ? t0 + 60 - $(date +%s) : 0 ))
+        kubectl uncordon -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL" >/dev/null
+      fi
       kubectl -n "$SOAK_NAMESPACE" rollout status deploy "$SOAK_DEPLOY" --timeout=10m >/dev/null
       ;;
     zoneloss)
@@ -255,6 +267,18 @@ inject() { # kind seconds index
         | sort -u | grep -vx "${SOAK_ZONE_PIN:-none}" | head -1)"
       [ -n "$zone" ] || { note "zoneloss: pool ${SOAK_FAULT_POOL:-?} has no zone besides the pinned one; skipped"; return 0; }
       leader="$(leader_pod)"; [ -n "$leader" ] && node="$(node_of "$leader")"
+      # The zone lost should hold the leader. When it leads from the pinned
+      # zone, the pinned zone's nodes of the pool are cordoned while the leader
+      # is killed, so the lock moves to the other zone first.
+      if [ -n "$node" ] && [ "$(zone_of "$node")" = "${SOAK_ZONE_PIN:-none}" ]; then
+        kubectl cordon -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL,topology.kubernetes.io/zone=$SOAK_ZONE_PIN" >/dev/null
+        kubectl -n "$SOAK_NAMESPACE" delete pod "$leader" --grace-period=0 --force >/dev/null 2>&1
+        wait_leader 300 >/dev/null
+        kubectl uncordon -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL,topology.kubernetes.io/zone=$SOAK_ZONE_PIN" >/dev/null
+        note "zoneloss: moved the lead out of the pinned zone first (killed $leader)"
+        kubectl -n "$SOAK_NAMESPACE" rollout status deploy "$SOAK_DEPLOY" --timeout=10m >/dev/null
+        t0="$(date +%s)"; leader="$(leader_pod)"; node="$( [ -n "$leader" ] && node_of "$leader")"
+      fi
       declare_window zoneloss "$t0" "$((t0 + secs + 180))" "zone $zone of pool $SOAK_FAULT_POOL tainted NoExecute for ${secs}s"
       kubectl taint nodes -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL,topology.kubernetes.io/zone=$zone" \
         soak.dexaflow.io/zone-down=true:NoExecute --overwrite >/dev/null
