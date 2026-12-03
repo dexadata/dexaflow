@@ -436,8 +436,11 @@ issue.
 
 **Dependencies between DAGs and scheduling**
 
-- **Cross-DAG operators** (`ExternalTaskSensor`, `ExternalTaskMarker`,
-  `TriggerDagRunOperator`) and `LatestOnlyOperator`: refused at compile,
+- **`ExternalTaskSensor`** compiles to a wait the scheduler evaluates with no
+  pod; see
+  [Waiting on another DAG](/author-dags/operators-sensors/#waiting-on-another-dag-externaltasksensor).
+- **Cross-DAG operators** (`ExternalTaskMarker`, `TriggerDagRunOperator`) and
+  `LatestOnlyOperator`: refused at compile,
   subclasses included, because they need the Airflow metadata database, which
   a task pod does not have. See
   [Operators that need the Airflow metadata database](/author-dags/operators-sensors/#operators-that-need-the-airflow-metadata-database).

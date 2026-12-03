@@ -31,8 +31,6 @@ def _refusal(monkeypatch, tmp_path: Path, body: str) -> str:
 # ───────────── operators that need the Airflow metadata database ─────────────
 
 _METADATA_DB_OPERATORS = [
-    ("airflow.providers.standard.sensors.external_task", "ExternalTaskSensor",
-     "external_dag_id='up'", "#2340"),
     ("airflow.providers.standard.sensors.external_task", "ExternalTaskMarker",
      "external_dag_id='down', external_task_id='t'", "#2340"),
     ("airflow.providers.standard.operators.trigger_dagrun", "TriggerDagRunOperator",

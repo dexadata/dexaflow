@@ -179,6 +179,9 @@ type TaskSpec struct {
 	Type        TaskType    `json:"type"`
 	DependsOn   []string    `json:"depends_on,omitempty"`
 	TriggerRule TriggerRule `json:"trigger_rule,omitempty"`
+	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
+	// set only on that type.
+	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
 	// Pool is the named task pool this task draws a slot from (Airflow's `pool`),
 	// the cross-DAG concurrency budget admission enforces (ADR 0053 Stage 3). Empty
 	// (the default) means the implicit default_pool, so every task is always in a
@@ -368,6 +371,9 @@ func (d *DAGSpec) Validate() error {
 		return err
 	}
 	if err := d.validateGraph(); err != nil {
+		return err
+	}
+	if err := d.validateExternalWaits(); err != nil {
 		return err
 	}
 	if err := d.validateExecutionMetadata(); err != nil {

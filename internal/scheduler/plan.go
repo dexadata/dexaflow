@@ -89,7 +89,7 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 		case domain.TaskStateNone:
 			upstreamStates = g.upstreamStates(run, s, effective, upstreamStates[:0])
 			if to, ok := decideNone(t, skips.has(s), upstreamStates); ok {
-				out = append(out, PlannedTransition{TaskID: t.TaskID, To: to})
+				out = append(out, PlannedTransition{TaskID: t.TaskID, To: withoutDispatch(t, to)})
 			}
 		case domain.TaskStateScheduled:
 			// A previous dispatch may have failed; hold off re-dispatch until the
@@ -567,4 +567,13 @@ func FinalizeRun(run RunState) (domain.DagRunState, bool) {
 		return domain.DagRunStateFailed, true
 	}
 	return domain.DagRunStateSuccess, true
+}
+
+// withoutDispatch turns the scheduled of a task the scheduler evaluates itself
+// into deferred: an external wait is never dispatched (ADR 0103).
+func withoutDispatch(t domain.TaskSpec, to domain.TaskState) domain.TaskState {
+	if to == domain.TaskStateScheduled && t.Type == domain.TaskTypeExternalWait {
+		return domain.TaskStateDeferred
+	}
+	return to
 }

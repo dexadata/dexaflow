@@ -76,9 +76,10 @@ func TestRFC3339Ptr(t *testing.T) {
 
 func TestOperatorName(t *testing.T) {
 	cases := map[domain.TaskType]string{
-		domain.TaskTypePython:     "PythonOperator",
-		domain.TaskTypeBash:       "BashOperator",
-		domain.TaskType("custom"): "custom", // unknown -> passthrough
+		domain.TaskTypePython:       "PythonOperator",
+		domain.TaskTypeBash:         "BashOperator",
+		domain.TaskTypeExternalWait: "ExternalTaskSensor",
+		domain.TaskType("custom"):   "custom", // unknown -> passthrough
 	}
 	for in, want := range cases {
 		if got := operatorName(in); got != want {

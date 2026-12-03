@@ -770,6 +770,8 @@ jobs:
           cache: true
       - name: Airflow on_failure_callback (#424)
         run: bash test/e2e/lite-callback.sh
+      - name: ExternalTaskSensor without a pod (#2342)
+        run: bash test/e2e/lite-external-wait.sh
 
   # Admission webhook gate (ADR 0100, #2177): with
   # execution.admission.webhook.url set, a refused attempt fails at once with
