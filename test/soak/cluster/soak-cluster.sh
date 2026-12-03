@@ -101,7 +101,9 @@ up:
                         clock 120 s ahead), drain (a task pod's node cordoned
                         and drained)
   --seed SIZE           none | small (10k runs) | full (1M runs) (default full)
-  --task-pool NAME      run task pods only on nodes labelled soak.dexaflow.io/pool=NAME
+  --task-pool NAME      run task pods only on nodes labelled soak.dexaflow.io/pool=NAME,
+                        through a MutatingAdmissionPolicy scoped to the namespace
+                        (removed by down), so the DAGs keep no node_selector
   --control-pool NAME   run the control plane, Postgres, Redis and the driver on
                         nodes labelled soak.dexaflow.io/pool=NAME
   --storage-class SC    StorageClass for every PVC (default: the cluster default)
@@ -297,34 +299,77 @@ self_test() {
   refuse_context "gke_cp-leoflow-dev_us-central1_dexaflow-val" >/dev/null || { echo "FAIL the validation context was refused"; rc=1; }
   # The overlay must leave no project that source mode refuses.
   local tmp; tmp="$(mktemp -d)"
-  materialize_workspace "$tmp" ""
+  materialize_workspace "$tmp"
   if grep -REn '^dependencies:' "$tmp"/*/dexaflow.yaml; then
     echo "FAIL the cluster workspace still has a project source mode refuses"; rc=1
   fi
   got="$(find "$tmp" -name dexaflow.yaml | wc -l | tr -d ' ')"; [ "$got" = 7 ] || { echo "FAIL workspace has $got projects, want 7"; rc=1; }
-  materialize_workspace "$tmp" "soak-tasks"
-  got="$(grep -l 'soak.dexaflow.io/pool: soak-tasks' "$tmp"/*/dexaflow.yaml | wc -l | tr -d ' ')"
-  [ "$got" = 7 ] || { echo "FAIL node_selector reached $got of 7 projects"; rc=1; }
+  # Task placement is the cluster's job (task_pool_policy), never the
+  # projects': a node_selector in dexaflow.yaml sends every task to a
+  # dedicated pod, so a warm arm would keep no pool (#2065).
+  if grep -REn 'node_selector' "$tmp"/*/dexaflow.yaml; then
+    echo "FAIL the workspace sets node_selector, which turns warm pools off"; rc=1
+  fi
+  task_pool_policy dexaflow-x soak-tasks > "$tmp/policy.yaml"
+  grep -q '"soak.dexaflow.io/pool": "soak-tasks"' "$tmp/policy.yaml" || { echo "FAIL the task pool policy does not set the pool"; rc=1; }
+  grep -q 'kubernetes.io/metadata.name: dexaflow-x' "$tmp/policy.yaml" || { echo "FAIL the task pool policy is not scoped to its namespace"; rc=1; }
   rm -rf "$tmp"
   [ "$rc" = 0 ] && echo "ok soak-cluster self-test"
   return "$rc"
 }
 
-# materialize_workspace DIR POOL copies the seven DAG projects into DIR with the
-# cluster overlay: three replaced by their pod-per-task versions and, with POOL
-# set, a node selector that keeps every task pod on the task pool.
+# materialize_workspace DIR copies the seven DAG projects into DIR with the
+# cluster overlay: three replaced by their pod-per-task versions.
 materialize_workspace() {
-  local dir="$1" pool="$2" d y
+  local dir="$1" d
   rm -rf "$dir"; mkdir -p "$dir"
   cp -R "$ROOT/test/soak/dags/." "$dir/"
   for d in soak_ingest soak_fanout soak_flaky; do
     rm -rf "${dir:?}/$d"; cp -R "$HERE/dags/$d" "$dir/$d"
   done
-  for y in "$dir"/*/dexaflow.yaml; do
-    if [ -n "$pool" ]; then
-      printf 'defaults:\n  node_selector:\n    soak.dexaflow.io/pool: %s\n' "$pool" >> "$y"
-    fi
-  done
+}
+
+# task_pool_policy NAMESPACE POOL prints a MutatingAdmissionPolicy and its
+# binding that put every pod the server creates in NAMESPACE (task, warm
+# worker and staging pods, which all carry leoflow.io/tenant-id or
+# leoflow.io/warm-worker) on nodes labelled soak.dexaflow.io/pool=POOL. The
+# cluster adds the selector, so the DAGs keep none and warm placement treats
+# their tasks as eligible on both arms of the load window.
+task_pool_policy() {
+  local ns="$1" pool="$2" name="soak-task-pool-$1"
+  cat <<EOF
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: $name, labels: {soak.dexaflow.io/owner: soak-cluster}}
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  matchConditions:
+    - name: dexaflow-task-pod
+      expression: >-
+        has(object.metadata.labels) &&
+        ('leoflow.io/tenant-id' in object.metadata.labels || 'leoflow.io/warm-worker' in object.metadata.labels)
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{spec: Object.spec{nodeSelector: {"soak.dexaflow.io/pool": "$pool"}}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: $name, labels: {soak.dexaflow.io/owner: soak-cluster}}
+spec:
+  policyName: $name
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: $ns}
+EOF
 }
 
 if [ "$CMD" = self-test ]; then
@@ -408,6 +453,7 @@ if [ "$CMD" = down ]; then
   log "uninstalling $RELEASE and deleting namespace $NAMESPACE (its PVCs go with it)"
   helm --kube-context "$CONTEXT" -n "$NAMESPACE" uninstall "$RELEASE" --wait --timeout 5m || warn "helm uninstall did not finish cleanly"
   K delete clusterrolebinding,clusterrole "soak-driver-$NAMESPACE" --ignore-not-found >/dev/null || warn "the fault ClusterRole is still there"
+  K delete mutatingadmissionpolicybinding,mutatingadmissionpolicy "soak-task-pool-$NAMESPACE" --ignore-not-found >/dev/null 2>&1 || warn "the task pool policy is still there"
   K delete ns "$NAMESPACE" --wait=true --timeout=10m || die "namespace $NAMESPACE did not go away"
   left="$(K get pv -o jsonpath="{range .items[?(@.spec.claimRef.namespace=='$NAMESPACE')]}{.metadata.name}{'\n'}{end}" 2>/dev/null)"
   [ -z "$left" ] || warn "persistent volumes still bound to $NAMESPACE: $left"
@@ -774,7 +820,8 @@ EOF
   fi
 } > "$RENDER/values.yaml"
 
-materialize_workspace "$RENDER/workspace" "$TASK_POOL"
+materialize_workspace "$RENDER/workspace"
+[ -z "$TASK_POOL" ] || task_pool_policy "$NAMESPACE" "$TASK_POOL" > "$RENDER/26-task-pool-policy.yaml"
 fault_plan "$FAULTS" > "$RENDER/faults.plan"
 ok "rendered manifests, values and workspace in $RENDER"
 if [ "$DRY_RUN" = 1 ]; then
@@ -837,6 +884,19 @@ KN create configmap soak-driver-script --from-file=driver-entry.sh="$HERE/driver
 KN apply -f "$RENDER/10-datastores.yaml" >/dev/null || die "datastores"
 KN apply -f "$RENDER/20-driver.yaml" >/dev/null || die "driver"
 if [ -n "$FAULT_POOL" ]; then K apply -f "$RENDER/25-fault-rbac.yaml" >/dev/null || die "fault RBAC"; fi
+if [ -n "$TASK_POOL" ]; then
+  K apply -f "$RENDER/26-task-pool-policy.yaml" >/dev/null || die "task pool policy (needs admissionregistration.k8s.io/v1 MutatingAdmissionPolicy)"
+  # Prove it before any task runs: a server-side dry run of a labelled pod
+  # must come back with the selector (the binding can take a few seconds).
+  for _ in $(seq 1 12); do
+    got="$(KN run soak-policy-probe --image=busybox --restart=Never --labels=leoflow.io/tenant-id=probe \
+      --dry-run=server -o jsonpath='{.spec.nodeSelector.soak\.dexaflow\.io/pool}' 2>/dev/null)"
+    [ "$got" = "$TASK_POOL" ] && break
+    sleep 5
+  done
+  [ "$got" = "$TASK_POOL" ] || die "the task pool policy does not place pods on $TASK_POOL (got '$got')"
+  ok "task pods go to pool $TASK_POOL (admission policy)"
+fi
 if [ -z "$EXTERNAL_DB" ]; then
   KN rollout status statefulset/soak-postgres --timeout=10m || die "Postgres did not become ready"
   KN exec soak-postgres-0 -c postgres -- psql -U dexaflow -d dexaflow -qc 'CREATE DATABASE soak_warehouse' >/dev/null \
