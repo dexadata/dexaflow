@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'A task log whose final write to the object store fails is kept and retried in the background for up to 30 minutes, instead of being dropped. Before, every attempt that ended while the bucket was unreachable lost the lines not yet stored, often its whole log, while the task was recorded as a success.'
+time: 2026-12-03T17:40:00.000000000Z
