@@ -22,7 +22,8 @@
 #   * the API answers for the tenant with the restored rows (the tenant id
 #     cache is rebuilt, not stale);
 #   * soak_chain's history and soak_http are back;
-#   * after 15 minutes, no scheduled slot has two runs (no run replayed).
+#   * after 15 minutes, no scheduled slot has two runs (no run replayed; the
+#     seeded history is left out).
 # The recovery time is from the bad change to a ticking leader on the clone.
 # Everything lands in /evidence/drill/ of the driver pod, and in the bucket
 # with the rest of the run.
@@ -75,7 +76,8 @@ now() { date -u +%s; }
 DEPLOY="$(KN get deploy -l "app.kubernetes.io/instance=$RELEASE" -o jsonpath='{.items[0].metadata.name}')"
 [ -n "$DEPLOY" ] || die "no control-plane Deployment for release $RELEASE"
 dx mkdir -p /evidence/drill
-record() { dx sh -c 'cat >> /evidence/drill/'"$1"; }
+# -i: without it kubectl exec gives the pod no stdin and the record stays empty.
+record() { KN exec -i "$DRIVER" -c driver -- sh -c 'cat >> /evidence/drill/'"$1"; }
 
 # wait_leader SECONDS prints the seconds until a leader ticks, or -1.
 wait_leader() {
@@ -184,7 +186,9 @@ if [ "$code" = 200 ] && grep -q soak_chain /tmp/drill-dags.$$; then ok "the API 
 rm -f /tmp/drill-dags.$$
 log "watching 15 minutes of scheduling on the clone"
 sleep 900
-dups="$(sql "SELECT count(*) FROM (SELECT dag_id, logical_date FROM dag_runs WHERE trigger = 'scheduled' GROUP BY 1, 2 HAVING count(*) > 1) x")"
+# The seeded qp_dag_* history has several runs per slot by construction.
+dups="$(sql "SELECT count(*) FROM (SELECT r.dag_id, r.logical_date FROM dag_runs r JOIN dags d ON d.id = r.dag_id
+  WHERE r.trigger = 'scheduled' AND left(d.dag_id, 7) <> 'qp_dag_' GROUP BY 1, 2 HAVING count(*) > 1) x")"
 newruns="$(sql "SELECT count(*) FROM dag_runs WHERE trigger = 'scheduled' AND queued_at > to_timestamp($t_ready)")"
 [ "$dups" = 0 ] && ok "no scheduled slot has two runs" || bad "$dups scheduled slots have more than one run"
 [ "$newruns" -gt 0 ] && ok "$newruns scheduled runs created on the clone" || bad "no scheduled run created on the clone in 15 minutes"

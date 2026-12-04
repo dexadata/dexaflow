@@ -127,7 +127,7 @@ bash test/soak/cluster/cloudsql-drill.sh pitr --project $P --context $CTX
 | `standbytakeover` | the same kill with every node of the pool cordoned for 60 s, so no replacement pod can start and the standby must take the lock (minutes 90, 110 and 130). A plain kill is usually won by the replacement pod, which starts within the standby's 5 s retry | seconds from the kill to the standby's "became scheduler leader" in its log |
 | `bucketdown` | a NetworkPolicy leaves the control plane only the pods of the cluster (through a namespaceSelector, since an ipBlock does not match pods under Dataplane V2), private ranges, the API server and the database for 5 minutes, so the object store hangs | tasks still end as they should; no restart |
 | `zoneloss` | taints every node of the pool in the zone not pinned with `NoExecute` for 10 minutes; when the leader runs in the pinned zone, it is first killed with that zone cordoned, so the zone lost holds the leader | a replica in the other zone leads; tasks are re-placed as infra |
-| `clockskew` | a privileged pod stops time sync on the leader's node and moves its clock 120 s ahead for 10 minutes, then back | leadership and leases hold or move cleanly; no task fails as a user failure |
+| `clockskew` | a privileged pod stops time sync on the leader's node and moves its clock 120 s ahead for 10 minutes, then back; when the leader shares a node with the in-namespace Postgres, it is killed first with that node cordoned, so the two clocks differ | leadership and leases hold or move cleanly; no task fails as a user failure |
 | `drain` | cordons the node of a running task pod and evicts this namespace's pods on it through the Eviction API | the task is re-placed as infra and no user retry is consumed (E6) |
 | `sqlfailover` | `cloudsql-drill.sh failover`: Cloud SQL failover while a probe connects every second | seconds the database refused connections, seconds until a leader ticks |
 | `pitr` | `cloudsql-drill.sh pitr`: a bad change, then a clone to 10 minutes before it, the release repointed | recovery time; schema, API, restored rows, no slot with two runs |
@@ -183,14 +183,18 @@ bash test/soak/cluster/soak-cluster.sh up --context $CTX --namespace dexaflow-up
   --control-pool load --task-pool load --storage-class val-balanced \
   --bucket $P-dexaflow-val-evidence --log-bucket $P-dexaflow-val-evidence --gsa dexaflow-val-evidence@$P.iam.gserviceaccount.com
 bash test/soak/cluster/upgrade.sh --context $CTX --namespace dexaflow-upgrade --to-chart 0.6.0-rc.2 \
-  --to-runtime ghcr.io/dexadata/dexaflow-runtime:py3.11-data-v0.6.0-rc.2@sha256:<digest>
+  --to-runtime ghcr.io/dexadata/dexaflow-runtime:py3.11-data-v0.6.0-rc.2@sha256:<digest> \
+  --previous-runtime ghcr.io/dexadata/dexaflow-runtime:py3.11-data-v0.5.12@sha256:<digest>   # 0.6.0-rc.3 and later
 ```
 
 It checks that the Service never had zero ready endpoints (one sample a
 second), that every run in flight ended and none of its tasks failed
 (soak_flaky aside), that no scheduled slot has two runs, that every pod runs
 the candidate with the schema at its version, and that runs created after the
-upgrade succeed. The monitor and the slot reports keep judging the rest of the
+upgrade succeed with no failed task. It waits for the runs in flight, at most
+`--settle` minutes (60). `--previous-runtime` lists the old runtime in
+`execution.sourceMode.previousImages`, which keeps the DAGs registered on it
+running. The monitor and the slot reports keep judging the rest of the
 run, with the upgrade declared as a window.
 
 ## Monitor segments
