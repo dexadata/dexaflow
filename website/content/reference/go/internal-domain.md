@@ -35,7 +35,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [func ParseCronIn\(expr, tz string\) \(cron.Schedule, error\)](<#ParseCronIn>)
 - [func Safef\(class error, format string, a ...any\) error](<#Safef>)
 - [func ScheduleLocation\(tz string\) \(\*time.Location, error\)](<#ScheduleLocation>)
-- [func SourceModeApplies\(modeImage, image string, hasSource bool\) bool](<#SourceModeApplies>)
+- [func SourceModeApplies\(modeImage, image string, hasSource bool, previous ...string\) bool](<#SourceModeApplies>)
 - [func SupportedPythonVersions\(\) \(\[\]string, error\)](<#SupportedPythonVersions>)
 - [func TenantSchemaURL\(name string\) string](<#TenantSchemaURL>)
 - [func ValidateRunID\(v string\) error](<#ValidateRunID>)
@@ -446,7 +446,7 @@ func CheckScheduleInterval(spec DAGSpec, minSeconds int) error
 CheckScheduleInterval refuses a schedule whose shortest gap between two runs is below minSeconds. A schedule that never fires on a cron passes. 0 is unlimited. Registration applies it with the tenant's min\_schedule\_interval\_seconds; pkg/dagspec exports it \(\#1877\).
 
 <a name="CheckSourceMode"></a>
-## func [CheckSourceMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/source_mode.go#L35>)
+## func [CheckSourceMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/source_mode.go#L50>)
 
 ```go
 func CheckSourceMode(modeImage string, spec *DAGSpec) error
@@ -455,7 +455,7 @@ func CheckSourceMode(modeImage string, spec *DAGSpec) error
 CheckSourceMode refuses a version on the runtime image whose source is empty or over MaxSourceModeBytes while source mode is on. Any other version, and every version with the mode off, passes unchanged.
 
 <a name="CheckSourceModeSize"></a>
-## func [CheckSourceModeSize](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/source_mode.go#L49>)
+## func [CheckSourceModeSize](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/source_mode.go#L64>)
 
 ```go
 func CheckSourceModeSize(dagID, source string) error
@@ -585,13 +585,13 @@ func ScheduleLocation(tz string) (*time.Location, error)
 ScheduleLocation returns the location a DAG's cron schedule is evaluated in, from its schedule\_timezone \(\#2453\): empty or "UTC" is UTC, an IANA name such as "America/Sao\_Paulo" is that zone, daylight saving time included, and "\+HH:MM" or "\-HH:MM" is a fixed offset. "Local" is refused: the server's own zone is not a property of the DAG.
 
 <a name="SourceModeApplies"></a>
-## func [SourceModeApplies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/source_mode.go#L28>)
+## func [SourceModeApplies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/source_mode.go#L32>)
 
 ```go
-func SourceModeApplies(modeImage, image string, hasSource bool) bool
+func SourceModeApplies(modeImage, image string, hasSource bool, previous ...string) bool
 ```
 
-SourceModeApplies reports whether a version runs in source mode \(ADR 0067 §3\): the mode is on \(modeImage, the operator's runtime image, is set\), the version's image is that runtime image, and it carries a source.
+SourceModeApplies reports whether a version runs in source mode \(ADR 0067 §3\): the mode is on \(modeImage, the operator's runtime image, is set\), the version carries a source, and its image is that runtime image or one of previous, the runtime images the operator still runs in source mode after moving to a new one \(execution.source\_mode.previous\_images\). Without previous, an upgrade that moves the runtime image would strand every version registered on the old one: its tasks would start without dag.py.
 
 <a name="SupportedPythonVersions"></a>
 ## func [SupportedPythonVersions](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/python.go#L124>)
@@ -2901,7 +2901,7 @@ type VariablePatch struct {
 ```
 
 <a name="WarmPolicy"></a>
-## type [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L32-L51>)
+## type [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L32-L54>)
 
 WarmPolicy is what decides whether a task attempt may run on a warm worker: whether warm pools are on, and the operator settings a warm pod is created with before any task is known. Dispatch places an attempt with it, and the register response reports each task's mode with it, so the report says what dispatch does.
 
@@ -2921,6 +2921,9 @@ type WarmPolicy struct {
     // SourceModeImage is the runtime image when source mode is on, "" when it
     // is off (ADR 0067 §3).
     SourceModeImage string
+    // SourceModePrevious lists the runtime images versions registered before
+    // SourceModeImage changed still run on in source mode.
+    SourceModePrevious []string
     // SourceModeWarm is execution.source_mode.warm_pools: a source-mode
     // version may run on warm workers, which receive its dag.py with each
     // assignment (ADR 0095).
@@ -2929,7 +2932,7 @@ type WarmPolicy struct {
 ```
 
 <a name="WarmPolicy.DedicatedReason"></a>
-### func \(WarmPolicy\) [DedicatedReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L79>)
+### func \(WarmPolicy\) [DedicatedReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L82>)
 
 ```go
 func (p WarmPolicy) DedicatedReason(v WarmVersion, t TaskSpec) string
@@ -2938,7 +2941,7 @@ func (p WarmPolicy) DedicatedReason(v WarmVersion, t TaskSpec) string
 DedicatedReason says why an attempt of task t of version v takes a dedicated pod, or "" when it may be placed on a warm worker. Warm placement degrades, it never strands: a task the warm pod could not run as its own pod would takes the dedicated path.
 
 <a name="WarmPolicy.HasWarmTask"></a>
-### func \(WarmPolicy\) [HasWarmTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L91>)
+### func \(WarmPolicy\) [HasWarmTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L94>)
 
 ```go
 func (p WarmPolicy) HasWarmTask(tasks []TaskSpec) bool
@@ -2947,7 +2950,7 @@ func (p WarmPolicy) HasWarmTask(tasks []TaskSpec) bool
 HasWarmTask reports whether at least one of tasks may be placed on a warm worker of a version VersionReason accepts: the per\-task half of DedicatedReason. A version with no such task keeps no warm pool, since its idle workers would serve none of its tasks \(\#2065\); a version with no task has none.
 
 <a name="WarmPolicy.VersionReason"></a>
-### func \(WarmPolicy\) [VersionReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L63>)
+### func \(WarmPolicy\) [VersionReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L66>)
 
 ```go
 func (p WarmPolicy) VersionReason(v WarmVersion) string
@@ -2988,7 +2991,7 @@ EffectiveMinIdle resolves the warm\-worker target for one dag\_version under mod
 - The resolved value is clamped to \[0, max\_pool\_size\] so an author can never provision more warmth than the operator's per\-version cap allows, and a nonsensical negative never underflows.
 
 <a name="WarmVersion"></a>
-## type [WarmVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L55-L59>)
+## type [WarmVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L58-L62>)
 
 WarmVersion is what of a DAG version the warm decision reads: the image its tasks run, whether it carries its dag.py, and its staging block.
 

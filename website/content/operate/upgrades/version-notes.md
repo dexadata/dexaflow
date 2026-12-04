@@ -1458,6 +1458,17 @@ Two changes to task pods that never start
   transport: under `envvar`, the default, the `start_expired` bound already
   re-places a Pending pod after 8 minutes.
 
+## Upgrading to 0.6.0: keep the old source mode runtime image listed
+
+If source mode is on and the upgrade moves `execution.sourceMode.image` to the
+0.6.0 runtime, list the 0.5.x digest in `execution.sourceMode.previousImages`
+for the upgrade. Without it, every DAG deployed on the old digest loses its
+source mode at once: its Python tasks, including those of runs in flight, start
+without `dag.py` and fail with `No module named 'dag'` until the DAG is
+deployed again. Then deploy your source-mode DAGs again and remove the old
+digest. See [Moving the runtime image](/operate/source-mode/#moving-the-runtime-image).
+Keeping `image` at the 0.5.x digest through the upgrade also works.
+
 ## Upgrading to 0.6.0: leader writes fenced by a lease term
 
 0.6.0 applies one migration, 060.

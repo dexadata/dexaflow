@@ -1245,10 +1245,11 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 	}
 	if deps.Stores.Versions != nil {
 		admission := specAdmission{
-			unit:            unitGate{deps.Execution.ResourceUnit, deps.Execution.UnitMisfits, deps.Observability.Logger},
-			digest:          digestGate{deps.Execution.RequireDigest, deps.Execution.UnpinnedImages, deps.Observability.Logger},
-			sourceModeImage: deps.Execution.SourceModeImage,
-			policy:          deps.Execution.ExecutionPolicy,
+			unit:               unitGate{deps.Execution.ResourceUnit, deps.Execution.UnitMisfits, deps.Observability.Logger},
+			digest:             digestGate{deps.Execution.RequireDigest, deps.Execution.UnpinnedImages, deps.Observability.Logger},
+			sourceModeImage:    deps.Execution.SourceModeImage,
+			sourceModePrevious: deps.Execution.SourceModePrevious,
+			policy:             deps.Execution.ExecutionPolicy,
 		}
 		execution := executionReporter{policy: deps.Execution.WarmPolicy, pools: deps.Execution.WarmPools, absent: deps.Execution.WarmWorkersAbsent}
 		r.POST("/api/v2/dags/:dag_id/versions", RequireDeployPermission(deps.Issuers.DeployViaIssuer), registerVersionHandler(deps.Stores.Versions, admission, execution))

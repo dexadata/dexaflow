@@ -1646,6 +1646,12 @@
                 "null"
               ]
             },
+            "previousImages": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "warmPools": {
               "type": [
                 "boolean",
