@@ -122,6 +122,16 @@ fault_node_ok() {
   [ "$(kubectl get node "$1" -o jsonpath='{.metadata.labels.soak\.dexaflow\.io/pool}')" = "$SOAK_FAULT_POOL" ]
 }
 
+# move_lead_off SELECTOR LEADER kills LEADER with the nodes matching SELECTOR
+# cordoned, so the replacement starts elsewhere, then waits for the rollout.
+move_lead_off() {
+  kubectl cordon -l "$1" >/dev/null
+  kubectl -n "$SOAK_NAMESPACE" delete pod "$2" --grace-period=0 --force >/dev/null 2>&1
+  wait_leader 300 >/dev/null
+  kubectl uncordon -l "$1" >/dev/null
+  kubectl -n "$SOAK_NAMESPACE" rollout status deploy "$SOAK_DEPLOY" --timeout=10m >/dev/null
+}
+
 # wait_leader SECONDS waits until some pod leads again and prints how long that
 # took, or -1 when none did in time.
 wait_leader() {
@@ -211,7 +221,7 @@ evict_ns_pods_on() {
 }
 
 inject() { # kind seconds index
-  local kind="$1" secs="$2" idx="${3:-0}" t0 t1 leader="" node="" zone took detail=""
+  local kind="$1" secs="$2" idx="${3:-0}" t0 t1 leader="" node="" pgnode="" zone took detail=""
   t0="$(date +%s)"
   case "$kind" in
     pgpause)
@@ -274,12 +284,8 @@ inject() { # kind seconds index
       # zone, the pinned zone's nodes of the pool are cordoned while the leader
       # is killed, so the lock moves to the other zone first.
       if [ -n "$node" ] && [ "$(zone_of "$node")" = "${SOAK_ZONE_PIN:-none}" ]; then
-        kubectl cordon -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL,topology.kubernetes.io/zone=$SOAK_ZONE_PIN" >/dev/null
-        kubectl -n "$SOAK_NAMESPACE" delete pod "$leader" --grace-period=0 --force >/dev/null 2>&1
-        wait_leader 300 >/dev/null
-        kubectl uncordon -l "soak.dexaflow.io/pool=$SOAK_FAULT_POOL,topology.kubernetes.io/zone=$SOAK_ZONE_PIN" >/dev/null
+        move_lead_off "soak.dexaflow.io/pool=$SOAK_FAULT_POOL,topology.kubernetes.io/zone=$SOAK_ZONE_PIN" "$leader"
         note "zoneloss: moved the lead out of the pinned zone first (killed $leader)"
-        kubectl -n "$SOAK_NAMESPACE" rollout status deploy "$SOAK_DEPLOY" --timeout=10m >/dev/null
         t0="$(date +%s)"; leader="$(leader_pod)"; node="$( [ -n "$leader" ] && node_of "$leader")"
       fi
       declare_window zoneloss "$t0" "$((t0 + secs + 180))" "zone $zone of pool $SOAK_FAULT_POOL tainted NoExecute for ${secs}s"
@@ -300,14 +306,29 @@ inject() { # kind seconds index
       ;;
     clockskew)
       # The leader's node runs 120 s ahead for secs, then is put back and its
-      # time sync restarted.
+      # time sync restarted. The fault is a leader whose clock differs from the
+      # database's, so the leader must not share a node with the in-namespace
+      # Postgres (there, both clocks move together and nothing is tested). Up to
+      # 3 kills move the lead off; then the fault is skipped, not faked.
       leader="$(leader_pod)" || { note "clockskew: no leader found; skipped"; return 0; }
       node="$(node_of "$leader")"
+      pgnode="$(node_of soak-postgres-0)"
+      for _ in 1 2 3; do
+        [ -n "$pgnode" ] && [ "$node" = "$pgnode" ] || break
+        fault_node_ok "$node" || break
+        declare_window leadmove "$(date +%s)" "$(( $(date +%s) + 120 ))" "leader pod $leader killed to move the lead off the Postgres node $pgnode"
+        move_lead_off "kubernetes.io/hostname=$pgnode" "$leader"
+        note "clockskew: moved the lead off the Postgres node (killed $leader)"
+        leader="$(leader_pod)" || { note "clockskew: no leader after the move; skipped"; return 0; }
+        node="$(node_of "$leader")"
+      done
+      [ -z "$pgnode" ] || [ "$node" != "$pgnode" ] || { note "clockskew: the leader stays on the Postgres node $pgnode; skipped"; return 0; }
+      t0="$(date +%s)"
       fault_node_ok "$node" || { note "clockskew: leader node $node is not in pool ${SOAK_FAULT_POOL:-?}; skipped"; return 0; }
       declare_window clockskew "$t0" "$((t0 + secs + 120))" "node $node (leader $leader) clock +120s for ${secs}s"
       detail="$(clock_pod "$node" 120 "fwd-$idx")"
       sleep "$secs"
-      detail="node $node, leader $leader; $detail; back: $(clock_pod "$node" -120 "back-$idx")"
+      detail="node $node, leader $leader, Postgres on ${pgnode:-no node of the cluster}; $detail; back: $(clock_pod "$node" -120 "back-$idx")"
       ;;
     drain)
       # E6: the node of a running task pod is cordoned and this namespace's

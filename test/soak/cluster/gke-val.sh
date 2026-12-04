@@ -32,8 +32,8 @@
 #     alerts at 50%, 90% and 100% of the spend before credits (alerts only:
 #     a budget never stops spend, and credits would hide it).
 #
-# `pool-up` adds a fixed-size pool for a test window (at most 4 nodes in all,
-# in the first zone, or --zones both for the zone-loss test) with its own
+# `pool-up` adds a fixed-size pool for a test window (at most 4 nodes in all
+# and 72 hours, in the first zone, or --zones both for the zone-loss test) with its own
 # deletion job, after checking the region's CPU quota; `sql-up` the smallest
 # regional Cloud SQL for the failover and PITR drill, no storage
 # auto-increase, with its own deletion job (create the pool first: the
@@ -68,6 +68,7 @@ SQL_NS="dexaflow-drill"
 LABELS="purpose=dexaflow-val"
 NAMESPACES="dexaflow-soak dexaflow-load dexaflow-resilience dexaflow-upgrade dexaflow-drill"
 MAX_POOL_NODES=4
+MAX_POOL_HOURS=72   # a 48 h soak plus its setup and collection
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -247,7 +248,7 @@ if [ "$CMD" = pool-up ]; then
     *) die "--zones must be one or both" ;;
   esac
   [ "$NODES" -ge 1 ] && [ $(( NODES * nzones )) -le "$MAX_POOL_NODES" ] || die "--nodes per zone times zones must be 1..$MAX_POOL_NODES"
-  [ "$HOURS" -ge 1 ] && [ "$HOURS" -le 48 ] || die "--hours must be 1..48"
+  [ "$HOURS" -ge 1 ] && [ "$HOURS" -le "$MAX_POOL_HOURS" ] || die "--hours must be 1..$MAX_POOL_HOURS"
   # A pool the quota cannot hold fails half-made; check first.
   want=$(( NODES * nzones * $(G compute machine-types describe "$MACHINE" --zone "${SOAK_ZONES%%,*}" --format='value(guestCpus)') ))
   read -r qlimit qusage <<<"$(G compute regions describe "$REGION" --format=json \
@@ -322,10 +323,23 @@ if [ "$CMD" = sql-pitr ]; then
   at="$(iso_in_hours "$HOURS")"
   t0="$(date -u +%s)"
   log "cloning $SQL to $SQL_PITR at the point $AT"
-  G sql instances clone "$SQL" "$SQL_PITR" --point-in-time "$AT" >/dev/null || die "clone of $SQL failed"
-  G beta sql instances patch "$SQL_PITR" --update-labels "$LABELS" >/dev/null || warn "labels not set on $SQL_PITR"
+  # The deletion job first: a clone that outlives this script still goes away.
   reaper_job "$CLUSTER-sql-pitr-expire" "$at" \
     "https://sqladmin.googleapis.com/v1/projects/$PROJECT/instances/$SQL_PITR"
+  # gcloud stops waiting before a slow clone ends, so start it and wait for the
+  # operation itself.
+  G sql instances clone "$SQL" "$SQL_PITR" --point-in-time "$AT" --async >/dev/null || die "clone of $SQL failed"
+  op=""
+  for _ in $(seq 1 12); do
+    op="$(G sql operations list --instance "$SQL_PITR" --filter='operationType=CLONE' --limit 1 --format='value(name)' 2>/dev/null || true)"
+    [ -n "$op" ] && break
+    sleep 5
+  done
+  [ -n "$op" ] || die "no clone operation found on $SQL_PITR"
+  G sql operations wait "$op" --timeout=3600 >/dev/null || die "clone operation $op failed or passed an hour"
+  state="$(G sql instances describe "$SQL_PITR" --format='value(state)')"
+  [ "$state" = RUNNABLE ] || die "$SQL_PITR is $state after its clone operation"
+  G beta sql instances patch "$SQL_PITR" --update-labels "$LABELS" >/dev/null || warn "labels not set on $SQL_PITR"
   ip="$(G sql instances describe "$SQL_PITR" --format='value(ipAddresses[0].ipAddress)')"
   # The clone keeps the users and passwords of the source; only the host moves.
   kubectl --context "$CTX" -n "$SQL_NS" get secret cloudsql -o json \
