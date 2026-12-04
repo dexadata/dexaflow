@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The agent-lost reaper measures a heartbeat''s age on the database''s clock, which records it. A leader whose node clock ran more than about 90 s ahead saw every live task as silent and failed healthy tasks as `agent_lost` until their infra budget ran out. It now logs one warning per episode and counts `agent_lost_clock_skew` in `dexaflow_scheduler_decisions_total`.'
+time: 2026-12-03T16:30:00.000000000Z
