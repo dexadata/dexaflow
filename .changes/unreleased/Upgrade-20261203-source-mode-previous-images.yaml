@@ -1,3 +1,0 @@
-kind: Upgrade
-body: 'Source mode keeps running versions deployed on a previous runtime image listed in `execution.sourceMode.previousImages` (`DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES`). Before, moving `execution.sourceMode.image` on an upgrade made every DAG deployed on the old digest start its Python tasks without `dag.py`, runs in flight included. If you use source mode and the upgrade to 0.6.0 moves the runtime image, list the old digest there, deploy your source-mode DAGs again, then remove it.'
-time: 2026-12-03T16:00:00.000000000Z
