@@ -223,6 +223,13 @@ docker run --rm --entrypoint sh "$BASE_IMAGE" \
 
 k3d cluster create "$CLUSTER" --wait
 kubectl create namespace leoflow
+# A task pod must resolve the runner's name before any scenario starts one: a
+# pod that cannot resolve it waits in its agent's gRPC resolver backoff, which
+# took most of scenario A's 180s budget (#2470).
+if [ "$HOST_ADDR" = host.k3d.internal ]; then
+  k3d_wait_host_entry 60 || fatal "CoreDNS never got a host.k3d.internal entry"
+  k3d_wait_host_resolves host.k3d.internal 180 || fatal "a pod cannot resolve host.k3d.internal"
+fi
 
 log "Starting scheduler + api role processes"
 start_scheduler
