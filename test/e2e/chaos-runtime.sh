@@ -345,7 +345,7 @@ scenario_scheduler_crash() {
       local wp
       for wp in $(work_pods); do
         log "A: agent startup timeline of $wp (scheduler restarted at $(date -u -d "@$SCHED_STARTED_AT" +%H:%M:%S))"
-        kubectl logs -n leoflow "$wp" 2>/dev/null | grep -E 'agent startup|^[IWE][0-9]{4} ' | head -60 | sed 's/^/      /' || true
+        kubectl logs -n leoflow "$wp" 2>/dev/null | grep -v '"chaos: ' | head -120 | sed 's/^/      /' || true
       done
       break
     fi
