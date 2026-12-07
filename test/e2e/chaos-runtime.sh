@@ -339,6 +339,14 @@ scenario_scheduler_crash() {
     echo "$states" | grep -qE 'failed|upstream_failed' && { bad "A: a task failed after restart: $states"; return; }
     if [ -n "$states" ] && ! echo "$states" | grep -qvE 'success|skipped'; then
       ok "A: in-flight run RESUMED to success $(( $(date +%s) - SCHED_STARTED_AT ))s after the scheduler restart"
+      # A green run takes 135 to 163s of the 180s budget (#2470). Print when the
+      # agent reached each startup phase and how its channel came up, so a green
+      # run shows the same timeline a failure would.
+      local wp
+      for wp in $(work_pods); do
+        log "A: agent startup timeline of $wp (scheduler restarted at $(date -u -d "@$SCHED_STARTED_AT" +%H:%M:%S))"
+        kubectl logs -n leoflow "$wp" 2>/dev/null | grep -E 'agent startup|^[IWE][0-9]{4} ' | head -60 | sed 's/^/      /' || true
+      done
       break
     fi
     sleep 4
