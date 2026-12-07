@@ -200,6 +200,11 @@ ENV PYTHONPATH=/home/leoflow
 # handler on, Python first writes every thread's traceback to stderr, which the
 # agent ships to the task log.
 ENV PYTHONFAULTHANDLER=1
+# The agent (PID 1, same image) logs grpc-go's channel, resolver and subchannel
+# events to its pod log, so a slow first connection to the control plane names
+# the step that held it (#2470: on 2026-12-07 the agent reached its first
+# startup line 117s after the scheduler restarted).
+ENV GRPC_GO_LOG_SEVERITY_LEVEL=info GRPC_GO_LOG_VERBOSITY_LEVEL=2
 DOCKER
 
 log "Building base image + cluster"

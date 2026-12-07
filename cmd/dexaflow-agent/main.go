@@ -179,6 +179,7 @@ func run() int {
 		}
 	}
 
+	slog.Info("agent startup", "phase", "control plane channel created", "addr", addr)
 	// OpenLogSink waits for the channel to be ready, with no deadline of its
 	// own, so a control plane that is down when the pod starts holds the agent
 	// here. The startup phases are logged (to the pod log, which is not shipped)
