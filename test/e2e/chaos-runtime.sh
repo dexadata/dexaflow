@@ -347,7 +347,10 @@ scenario_scheduler_crash() {
     # task side: the process table of the pod (state and kernel wait channel of
     # each process), then SIGABRT to every process but the agent, which with
     # PYTHONFAULTHANDLER makes Python print each thread's traceback to stderr
-    # before it dies; the agent ships that to the task log, read from the API.
+    # before it dies; the agent ships that to the task log, read from the API
+    # with each line's timestamp. The agent's own pod log names when each of its
+    # startup phases ended: on 2026-12-07 the task process started 105s after
+    # the scheduler restart, and its 90s sleep then outran the 180s budget.
     # Then a SIGQUIT makes the agent (PID 1) print every goroutine's stack.
     local p
     for p in $(kubectl get pods -n leoflow --no-headers 2>/dev/null | awk '/chaosdag-work-.*Running/{print $1}'); do
@@ -366,6 +369,7 @@ scenario_scheduler_crash() {
     done
     sleep 5
     curl -fsS --max-time 10 -H "Authorization: Bearer $TOKEN" \
+      -H "Accept: application/x-ndjson" \
       "$API/api/v2/dags/$DAG_ID/dagRuns/$run/taskInstances/work/logs/1" \
       >"$WORKDIR/A-work-task.log" 2>&1 || true
     for p in $(kubectl get pods -n leoflow --no-headers 2>/dev/null | awk '/chaosdag-work-.*Running/{print $1}'); do

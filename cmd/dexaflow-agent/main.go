@@ -179,10 +179,16 @@ func run() int {
 		}
 	}
 
+	// OpenLogSink waits for the channel to be ready, with no deadline of its
+	// own, so a control plane that is down when the pod starts holds the agent
+	// here. The startup phases are logged (to the pod log, which is not shipped)
+	// so a slow start shows where its time went (#2470).
 	sink, err := agent.OpenLogSink(ctx, client)
 	if err != nil {
 		slog.Warn("log streaming unavailable; logs will not be shipped this run", "error", err)
 		sink = agent.NoopLogSink{}
+	} else {
+		slog.Info("agent startup", "phase", "log stream open")
 	}
 
 	hostname, herr := os.Hostname()
