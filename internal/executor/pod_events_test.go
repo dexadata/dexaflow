@@ -192,6 +192,11 @@ func TestPodEventSettlesAnOOMKilledPodWithinSeconds(t *testing.T) {
 	if reads := podReads(h.cs); reads != readsBefore {
 		t.Fatalf("the event path read the apiserver %d more times, want 0", reads-readsBefore)
 	}
+	// The settler records its decision after the outcome is reported, so
+	// wait for it rather than reading it the moment the outcome appears.
+	if !waitFor(t, func() bool { return h.dec.count("pod_event_settled") >= 1 }) {
+		t.Fatal("pod_event_settled was never recorded")
+	}
 	if n := h.dec.count("pod_event_settled"); n != 1 {
 		t.Fatalf("pod_event_settled recorded %d times, want 1", n)
 	}
