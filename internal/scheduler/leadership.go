@@ -130,7 +130,7 @@ func runAsLeader(ctx context.Context, leader Lease, sched *Scheduler, logger *sl
 	}
 	cancel()
 	<-done
-	releaseLeader(leader, logger) //nolint:contextcheck // release uses a fresh bounded context
+	releaseLeader(ctx, leader, logger)
 }
 
 // watchLeadership cancels the run when leadership is lost: a definitive "not
@@ -188,10 +188,13 @@ func watchLeadership(ctx context.Context, chk leadershipChecker, interval time.D
 	}
 }
 
-func releaseLeader(leader Lease, logger *slog.Logger) {
-	rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+// releaseLeader gives leadership up. ctx is usually canceled by then (the
+// process is shutting down), so the release keeps only its values, under a
+// bound of its own (#2517).
+func releaseLeader(ctx context.Context, leader Lease, logger *slog.Logger) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := leader.Release(rctx); err != nil { //nolint:contextcheck // fresh context to release after shutdown
+	if err := leader.Release(rctx); err != nil {
 		logger.Error("releasing leadership", "error", err)
 	}
 }
