@@ -68,6 +68,24 @@ type LeoflowConfig struct {
 	// clamps it to execution.max_pool_size, and with warm pools off it does
 	// nothing. Zero declares none.
 	MinIdleWorkers int `json:"min_idle_workers,omitempty" yaml:"min_idle_workers,omitempty"`
+	// Compat holds the project's opt-ins that relax an Airflow compatibility
+	// refusal (#2444). Nil keeps every refusal.
+	Compat *CompatConfig `json:"compat,omitempty" yaml:"compat,omitempty"`
+}
+
+// Values of CompatConfig.Deferrable.
+const (
+	// CompatDeferrableRefuse refuses deferrable=True at compile, the default.
+	CompatDeferrableRefuse = "refuse"
+	// CompatDeferrableSynchronous compiles deferrable=True as the synchronous
+	// form: deferrable=False in the pod, and mode="reschedule" for a sensor.
+	CompatDeferrableSynchronous = "synchronous"
+)
+
+// CompatConfig is dexaflow.yaml's compat block (#2444). The parser reads it
+// from the project config the CLI hands it; Go only validates and carries it.
+type CompatConfig struct {
+	Deferrable string `json:"deferrable,omitempty" yaml:"deferrable,omitempty"`
 }
 
 // AlertsConfig groups alert rules by the lifecycle event that fires them. Only

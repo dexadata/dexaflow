@@ -52,12 +52,6 @@ const podLabelTenantID = "leoflow.io/tenant-id"
 // the rest wait for the next sweep (30s later).
 const maxSettledRunsPerSweep = 50
 
-// RunRef names a run in its tenant, as the pod labels carry them.
-type RunRef struct {
-	Tenant string
-	Run    string
-}
-
 // SettledRunChecker reports which of the given runs are settled in their
 // tenant. Runs it leaves out are not collected.
 type SettledRunChecker interface {
@@ -152,7 +146,7 @@ func (r *Reconciler) collectSettledRuns(ctx context.Context, t *runTracker) {
 func (r *Reconciler) collectRun(ctx context.Context, ref RunRef, pods []*corev1.Pod) {
 	if !r.deleteCollectionForbidden.Load() {
 		err := r.clientset.CoreV1().Pods(r.namespace).DeleteCollection(ctx, metav1.DeleteOptions{}, metav1.ListOptions{
-			LabelSelector:   fmt.Sprintf("%s=%s,%s=%s", podLabelRunID, sanitizeLabel(ref.Run), podLabelTenantID, sanitizeLabel(ref.Tenant)),
+			LabelSelector:   fmt.Sprintf("%s=%s,%s=%s", podLabelRunID, SanitizeLabel(ref.Run), podLabelTenantID, SanitizeLabel(ref.Tenant)),
 			FieldSelector:   finishedPhases,
 			ResourceVersion: "0",
 		})

@@ -137,7 +137,12 @@ type DAGSpec struct {
 	// param-free DAG is unchanged. Part of the immutable spec (CanonicalHash), so
 	// changing a default or schema produces a new DAG version.
 	Params map[string]ParamSpec `json:"params,omitempty"`
-	Tasks  []TaskSpec           `json:"tasks"`
+	// TaskGroups are the DAG's Airflow task groups (#2338), parents before
+	// their children. A group only names and nests tasks for the UI: its
+	// edges were expanded into the tasks' DependsOn at compile time, so the
+	// scheduler never reads it. Absent means the DAG has no groups.
+	TaskGroups []TaskGroupSpec `json:"task_groups,omitempty"`
+	Tasks      []TaskSpec      `json:"tasks"`
 	// Source is the original dag.py text, captured at compile time so the UI's
 	// Code tab can show the Python a human wrote (not the compiled spec). It is
 	// part of the artifact: changing it produces a new version.
@@ -173,12 +178,30 @@ type DefaultArgs struct {
 	ExecutionTimeoutSeconds int `json:"execution_timeout_seconds,omitempty"`
 }
 
+// TaskGroupSpec is one Airflow task group (#2338). GroupID is the full
+// dotted id (an inner group's id carries its parents' prefix), Parent the
+// enclosing group's GroupID or empty at the top level; the UI fields are
+// carried as the author wrote them.
+type TaskGroupSpec struct {
+	GroupID   string `json:"group_id"`
+	Parent    string `json:"parent,omitempty"`
+	Tooltip   string `json:"tooltip,omitempty"`
+	UIColor   string `json:"ui_color,omitempty"`
+	UIFgColor string `json:"ui_fgcolor,omitempty"`
+}
+
 // TaskSpec describes a single unit of work within a DAG.
 type TaskSpec struct {
 	TaskID      string      `json:"task_id"`
 	Type        TaskType    `json:"type"`
 	DependsOn   []string    `json:"depends_on,omitempty"`
 	TriggerRule TriggerRule `json:"trigger_rule,omitempty"`
+	// DeferrableDowngraded marks an airflow_operator that set deferrable=True
+	// and that compat.deferrable: synchronous compiled to run in its pod (#2444).
+	DeferrableDowngraded bool `json:"deferrable_downgraded,omitempty"`
+	// TaskGroup is the GroupID of the innermost task group the task was
+	// declared in (#2338), empty outside any group. Display only.
+	TaskGroup string `json:"task_group,omitempty"`
 	// Pool is the named task pool this task draws a slot from (Airflow's `pool`),
 	// the cross-DAG concurrency budget admission enforces (ADR 0053 Stage 3). Empty
 	// (the default) means the implicit default_pool, so every task is always in a
@@ -189,9 +212,19 @@ type TaskSpec struct {
 	// or running (Airflow's pool_slots, ADR 0066). Zero means 1, so a DAG that
 	// never sets it weighs exactly what it did before. dexaflow.yaml sets it as
 	// `size`. Ignored where Pool is (Lite).
-	PoolSlots         int  `json:"pool_slots,omitempty"`
-	Retries           *int `json:"retries,omitempty"`
-	RetryDelaySeconds *int `json:"retry_delay_seconds,omitempty"`
+	PoolSlots int `json:"pool_slots,omitempty"`
+	// MaxActiveTisPerDag caps how many instances of this task may be queued or
+	// running at once across every run of the DAG (Airflow's
+	// max_active_tis_per_dag, #2428): a non reentrant load runs once at a time
+	// without a pool. Zero means unlimited.
+	MaxActiveTisPerDag int `json:"max_active_tis_per_dag,omitempty"`
+	// MaxActiveTisPerDagrun is Airflow's max_active_tis_per_dagrun: the cap on
+	// this task's instances active at once within one run. Each task has one
+	// instance per run until dynamic task mapping lands (#376), so it is carried
+	// and never binds yet. Zero means unlimited.
+	MaxActiveTisPerDagrun int  `json:"max_active_tis_per_dagrun,omitempty"`
+	Retries               *int `json:"retries,omitempty"`
+	RetryDelaySeconds     *int `json:"retry_delay_seconds,omitempty"`
 	// RetryExponentialBackoff is Airflow's retry_exponential_backoff, the
 	// multiplier of the retry delay per earlier try (#2454). The parser writes
 	// True as 2 and leaves out 0; 0 and 1 keep the delay constant.
@@ -370,13 +403,41 @@ func (d *DAGSpec) Validate() error {
 	if err := d.validateGraph(); err != nil {
 		return err
 	}
+	if err := d.validateTaskGroups(); err != nil {
+		return err
+	}
 	if err := d.validateExecutionMetadata(); err != nil {
 		return err
 	}
 	if err := d.validateTaskPlacement(); err != nil {
 		return err
 	}
+	if err := d.validateBranches(); err != nil {
+		return err
+	}
 	return d.validateResourceQuantities()
+}
+
+// validateBranches refuses the branch shapes the schema cannot express
+// (ADR 0064 D3): branch on a task that is not python, whose result the runtime
+// never reads, and ignore_downstream_trigger_rules on a kind other than
+// short_circuit, where it means nothing.
+func (d *DAGSpec) validateBranches() error {
+	for _, t := range d.Tasks {
+		if t.Branch == nil {
+			continue
+		}
+		if t.Type != TaskTypePython {
+			return fmt.Errorf("task %q declares branch on a %s task: branching reads a python task's result, "+
+				"so only type python can carry it (@task.branch, BranchPythonOperator, @task.short_circuit, ShortCircuitOperator)",
+				t.TaskID, t.Type)
+		}
+		if t.Branch.Kind != BranchKindShortCircuit && t.Branch.IgnoreDownstreamTriggerRules != nil {
+			return fmt.Errorf("task %q sets branch.ignore_downstream_trigger_rules with kind %q: "+
+				"the option belongs to short_circuit (ShortCircuitOperator) only", t.TaskID, t.Branch.Kind)
+		}
+	}
+	return nil
 }
 
 // validateExecutionMetadata rejects a task whose execution.labels or

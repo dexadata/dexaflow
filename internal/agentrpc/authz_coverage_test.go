@@ -20,49 +20,13 @@ import (
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
 
-// Every agent RPC authenticates and authorizes inside its own handler
-// (identify, then requireAttemptToken or requireWarmWorkerToken). Nothing in
-// front of the handlers refuses a call on their behalf, so an RPC added
-// without those calls would serve tenant secrets, task specs or XCom to any
-// caller that reaches the port. These tests close that gap from the outside:
-// the policy table below must name every method of the generated service
-// descriptor, and each method is called through a real gRPC client to prove
-// it refuses the credentials its policy rules out.
-
-// rpcPolicy is the credential an agent RPC accepts.
-type rpcPolicy int
-
-const (
-	// attemptOnly accepts a task (attempt) token and refuses a warm worker's
-	// control channel token (ADR 0058 D2).
-	attemptOnly rpcPolicy = iota
-	// warmOnly accepts only a warm worker's control channel token.
-	warmOnly
-	// anyAgentToken accepts either agent token.
-	anyAgentToken
-	// projectedToken accepts a Kubernetes projected ServiceAccount token, which
-	// the handler reviews before minting an agent token.
-	projectedToken
-)
-
-// agentRPCPolicies is the credential each AgentService method accepts. A new
-// RPC fails TestAgentRPCPolicyCoversEveryMethod until it is listed here, and
-// TestAgentRPCsRefuseCredentialsTheirPolicyRulesOut then checks the handler
-// enforces what the entry says.
-var agentRPCPolicies = map[string]rpcPolicy{
-	agentv1.AgentService_ExchangeToken_FullMethodName:   projectedToken,
-	agentv1.AgentService_Register_FullMethodName:        anyAgentToken,
-	agentv1.AgentService_GetTaskSpec_FullMethodName:     attemptOnly,
-	agentv1.AgentService_FetchXCom_FullMethodName:       attemptOnly,
-	agentv1.AgentService_FetchXComBatch_FullMethodName:  attemptOnly,
-	agentv1.AgentService_PushXCom_FullMethodName:        attemptOnly,
-	agentv1.AgentService_StreamLogs_FullMethodName:      attemptOnly,
-	agentv1.AgentService_ReportState_FullMethodName:     attemptOnly,
-	agentv1.AgentService_Heartbeat_FullMethodName:       attemptOnly,
-	agentv1.AgentService_GetVariables_FullMethodName:    attemptOnly,
-	agentv1.AgentService_GetConnections_FullMethodName:  attemptOnly,
-	agentv1.AgentService_AwaitAssignment_FullMethodName: warmOnly,
-}
+// Every agent RPC is authorized twice: by the interceptors, from its entry in
+// agentRPCPolicies, which refuse a method without one (#2515), and inside its
+// own handler (identify, then requireAttemptToken or requireWarmWorkerToken).
+// These tests check both from the outside: the policy table must name every
+// method of the generated service descriptor, and each method is called
+// through a real gRPC client, with and without the interceptors, to prove it
+// refuses the credentials its policy rules out.
 
 // serviceMethods lists the full method names of every unary and streaming RPC
 // in the generated AgentService descriptor.
@@ -141,6 +105,20 @@ var rpcCallers = map[string]rpcCaller{
 		}
 		return err
 	},
+	agentv1.AgentService_StreamLogBatches_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
+		stream, err := c.StreamLogBatches(ctx)
+		if err != nil {
+			return err
+		}
+		if cerr := stream.CloseSend(); cerr != nil {
+			return cerr
+		}
+		_, err = stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	},
 	agentv1.AgentService_ReportState_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
 		_, err := c.ReportState(ctx, &agentv1.ReportStateRequest{})
 		return err
@@ -173,7 +151,7 @@ var rpcCallers = map[string]rpcCaller{
 // startPolicyServer serves a fully wired agent Server (token exchange, warm
 // pools, logs) over an in-memory listener, so no handler refuses for being
 // unconfigured before it gets to the credential check.
-func startPolicyServer(t *testing.T) (agentv1.AgentServiceClient, *auth.JWTAuthenticator) {
+func startPolicyServer(t *testing.T, interceptors bool) (agentv1.AgentServiceClient, *auth.JWTAuthenticator) {
 	t.Helper()
 	srv, a := newServer(&fakeStore{})
 	srv.SetTokenExchange(&fakeReviewer{err: errors.New("token review refused")}, &fakeResolver{id: testIdentity()}, a, time.Hour, true)
@@ -181,7 +159,11 @@ func startPolicyServer(t *testing.T) (agentv1.AgentServiceClient, *auth.JWTAuthe
 	srv.SetLogSink(&refSink{})
 
 	lis := bufconn.Listen(1 << 20)
-	g := grpc.NewServer()
+	var opts []grpc.ServerOption
+	if interceptors {
+		opts = append(opts, grpc.UnaryInterceptor(srv.AuthUnaryInterceptor()), grpc.StreamInterceptor(srv.AuthStreamInterceptor()))
+	}
+	g := grpc.NewServer(opts...)
 	agentv1.RegisterAgentServiceServer(g, srv)
 	go func() { _ = g.Serve(lis) }()
 	t.Cleanup(g.Stop)
@@ -207,7 +189,13 @@ func outgoingToken(t *testing.T, a *auth.JWTAuthenticator, id auth.AgentIdentity
 }
 
 func TestAgentRPCsRefuseCredentialsTheirPolicyRulesOut(t *testing.T) {
-	client, a := startPolicyServer(t)
+	for name, interceptors := range map[string]bool{"handlers": false, "interceptors": true} {
+		t.Run(name, func(t *testing.T) { checkPolicyRefusals(t, interceptors) })
+	}
+}
+
+func checkPolicyRefusals(t *testing.T, interceptors bool) {
+	client, a := startPolicyServer(t, interceptors)
 	creds := map[string]func() context.Context{
 		"no token": context.Background,
 		"forged token": func() context.Context {

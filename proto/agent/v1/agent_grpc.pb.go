@@ -23,18 +23,19 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentService_ExchangeToken_FullMethodName   = "/leoflow.agent.v1.AgentService/ExchangeToken"
-	AgentService_Register_FullMethodName        = "/leoflow.agent.v1.AgentService/Register"
-	AgentService_GetTaskSpec_FullMethodName     = "/leoflow.agent.v1.AgentService/GetTaskSpec"
-	AgentService_FetchXCom_FullMethodName       = "/leoflow.agent.v1.AgentService/FetchXCom"
-	AgentService_FetchXComBatch_FullMethodName  = "/leoflow.agent.v1.AgentService/FetchXComBatch"
-	AgentService_PushXCom_FullMethodName        = "/leoflow.agent.v1.AgentService/PushXCom"
-	AgentService_StreamLogs_FullMethodName      = "/leoflow.agent.v1.AgentService/StreamLogs"
-	AgentService_ReportState_FullMethodName     = "/leoflow.agent.v1.AgentService/ReportState"
-	AgentService_Heartbeat_FullMethodName       = "/leoflow.agent.v1.AgentService/Heartbeat"
-	AgentService_GetVariables_FullMethodName    = "/leoflow.agent.v1.AgentService/GetVariables"
-	AgentService_GetConnections_FullMethodName  = "/leoflow.agent.v1.AgentService/GetConnections"
-	AgentService_AwaitAssignment_FullMethodName = "/leoflow.agent.v1.AgentService/AwaitAssignment"
+	AgentService_ExchangeToken_FullMethodName    = "/leoflow.agent.v1.AgentService/ExchangeToken"
+	AgentService_Register_FullMethodName         = "/leoflow.agent.v1.AgentService/Register"
+	AgentService_GetTaskSpec_FullMethodName      = "/leoflow.agent.v1.AgentService/GetTaskSpec"
+	AgentService_FetchXCom_FullMethodName        = "/leoflow.agent.v1.AgentService/FetchXCom"
+	AgentService_FetchXComBatch_FullMethodName   = "/leoflow.agent.v1.AgentService/FetchXComBatch"
+	AgentService_PushXCom_FullMethodName         = "/leoflow.agent.v1.AgentService/PushXCom"
+	AgentService_StreamLogs_FullMethodName       = "/leoflow.agent.v1.AgentService/StreamLogs"
+	AgentService_StreamLogBatches_FullMethodName = "/leoflow.agent.v1.AgentService/StreamLogBatches"
+	AgentService_ReportState_FullMethodName      = "/leoflow.agent.v1.AgentService/ReportState"
+	AgentService_Heartbeat_FullMethodName        = "/leoflow.agent.v1.AgentService/Heartbeat"
+	AgentService_GetVariables_FullMethodName     = "/leoflow.agent.v1.AgentService/GetVariables"
+	AgentService_GetConnections_FullMethodName   = "/leoflow.agent.v1.AgentService/GetConnections"
+	AgentService_AwaitAssignment_FullMethodName  = "/leoflow.agent.v1.AgentService/AwaitAssignment"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -69,6 +70,13 @@ type AgentServiceClient interface {
 	// Agent streams log lines back to the Control Plane.
 	// Bidirectional: server sends acks; client streams logs.
 	StreamLogs(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LogLine, LogAck], error)
+	// StreamLogBatches is StreamLogs with several lines per message, so the
+	// control plane's cost follows the batches a chatty task sends rather than
+	// its lines (#2328). The server answers with the response header
+	// dexaflow-log-batches before anything else; a server older than this RPC
+	// answers Unimplemented, and the agent then uses StreamLogs. Resume
+	// (dexaflow-log-resume, #912) works as on StreamLogs.
+	StreamLogBatches(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LogBatch, LogAck], error)
 	// Agent reports task state transitions (running, success, failed).
 	ReportState(ctx context.Context, in *ReportStateRequest, opts ...grpc.CallOption) (*ReportStateResponse, error)
 	// Agent sends periodic heartbeats during long-running tasks.
@@ -169,6 +177,19 @@ func (c *agentServiceClient) StreamLogs(ctx context.Context, opts ...grpc.CallOp
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentService_StreamLogsClient = grpc.BidiStreamingClient[LogLine, LogAck]
 
+func (c *agentServiceClient) StreamLogBatches(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LogBatch, LogAck], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &AgentService_ServiceDesc.Streams[1], AgentService_StreamLogBatches_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[LogBatch, LogAck]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AgentService_StreamLogBatchesClient = grpc.BidiStreamingClient[LogBatch, LogAck]
+
 func (c *agentServiceClient) ReportState(ctx context.Context, in *ReportStateRequest, opts ...grpc.CallOption) (*ReportStateResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ReportStateResponse)
@@ -211,7 +232,7 @@ func (c *agentServiceClient) GetConnections(ctx context.Context, in *GetConnecti
 
 func (c *agentServiceClient) AwaitAssignment(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[WorkerMessage, WorkAssignment], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &AgentService_ServiceDesc.Streams[1], AgentService_AwaitAssignment_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &AgentService_ServiceDesc.Streams[2], AgentService_AwaitAssignment_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -254,6 +275,13 @@ type AgentServiceServer interface {
 	// Agent streams log lines back to the Control Plane.
 	// Bidirectional: server sends acks; client streams logs.
 	StreamLogs(grpc.BidiStreamingServer[LogLine, LogAck]) error
+	// StreamLogBatches is StreamLogs with several lines per message, so the
+	// control plane's cost follows the batches a chatty task sends rather than
+	// its lines (#2328). The server answers with the response header
+	// dexaflow-log-batches before anything else; a server older than this RPC
+	// answers Unimplemented, and the agent then uses StreamLogs. Resume
+	// (dexaflow-log-resume, #912) works as on StreamLogs.
+	StreamLogBatches(grpc.BidiStreamingServer[LogBatch, LogAck]) error
 	// Agent reports task state transitions (running, success, failed).
 	ReportState(context.Context, *ReportStateRequest) (*ReportStateResponse, error)
 	// Agent sends periodic heartbeats during long-running tasks.
@@ -301,6 +329,9 @@ func (UnimplementedAgentServiceServer) PushXCom(context.Context, *PushXComReques
 }
 func (UnimplementedAgentServiceServer) StreamLogs(grpc.BidiStreamingServer[LogLine, LogAck]) error {
 	return status.Error(codes.Unimplemented, "method StreamLogs not implemented")
+}
+func (UnimplementedAgentServiceServer) StreamLogBatches(grpc.BidiStreamingServer[LogBatch, LogAck]) error {
+	return status.Error(codes.Unimplemented, "method StreamLogBatches not implemented")
 }
 func (UnimplementedAgentServiceServer) ReportState(context.Context, *ReportStateRequest) (*ReportStateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportState not implemented")
@@ -453,6 +484,13 @@ func _AgentService_StreamLogs_Handler(srv interface{}, stream grpc.ServerStream)
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentService_StreamLogsServer = grpc.BidiStreamingServer[LogLine, LogAck]
 
+func _AgentService_StreamLogBatches_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(AgentServiceServer).StreamLogBatches(&grpc.GenericServerStream[LogBatch, LogAck]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AgentService_StreamLogBatchesServer = grpc.BidiStreamingServer[LogBatch, LogAck]
+
 func _AgentService_ReportState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ReportStateRequest)
 	if err := dec(in); err != nil {
@@ -584,6 +622,12 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "StreamLogs",
 			Handler:       _AgentService_StreamLogs_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "StreamLogBatches",
+			Handler:       _AgentService_StreamLogBatches_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
 		},

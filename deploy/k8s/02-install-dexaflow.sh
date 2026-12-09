@@ -31,7 +31,7 @@ RELEASE="${RELEASE:-dexaflow}"            # helm release name == chart fullname 
 # NOTE: server images are tagged WITHOUT a leading 'v' (e.g. 0.0.1-prealpha.28);
 # migrate accepts both. Keep the no-'v' form so a single tag works for both.
 IMAGE_TAG="${IMAGE_TAG:-0.0.1-prealpha.28}"  # pin server + migrate image (values.yaml requires explicit pin)
-PG_IMAGE="${PG_IMAGE:-postgres:16-alpine}"    # official Postgres image (test datastore)
+PG_IMAGE="${PG_IMAGE:-postgres:18-alpine}"    # official Postgres image (test datastore)
 REDIS_IMAGE="${REDIS_IMAGE:-redis:7-alpine}"  # official Redis image (test datastore)
 LOGS_PVC_SIZE="${LOGS_PVC_SIZE:-5Gi}"    # small + cheap for the test (default chart is 50Gi)
 

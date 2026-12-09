@@ -36,6 +36,7 @@ const (
 type attemptSpec struct {
 	XComInputMapping map[string][]string
 	DependsOn        []string
+	XComAncestors    []string
 	XComSchema       map[string]any
 	// Branch and DagTaskIDs check a success report's branch decision (ADR
 	// 0064 D1). Both are empty for every task but a branch one.
@@ -45,8 +46,12 @@ type attemptSpec struct {
 
 func attemptSpecOf(spec TaskSpec) attemptSpec {
 	return attemptSpec{
-		XComInputMapping: spec.XComInputMapping, DependsOn: spec.DependsOn, XComSchema: spec.XComSchema,
-		Branch: spec.Branch, DagTaskIDs: spec.DagTaskIDs,
+		XComInputMapping: spec.XComInputMapping,
+		DependsOn:        spec.DependsOn,
+		XComAncestors:    spec.XComAncestors,
+		XComSchema:       spec.XComSchema,
+		Branch:           spec.Branch,
+		DagTaskIDs:       spec.DagTaskIDs,
 	}
 }
 

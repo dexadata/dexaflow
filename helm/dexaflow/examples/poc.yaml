@@ -16,7 +16,7 @@
 # Bitnami recipe used so existing installs upgrade in place).
 #
 # Tested against:
-#   postgres:16-alpine  (Service: pg-postgresql)
+#   postgres:18-alpine  (Service: pg-postgresql)
 #   redis:7-alpine      (Service: redis-master)
 database:
   url: postgres://dexaflow:dexaflow-poc@pg-postgresql:5432/dexaflow?sslmode=disable

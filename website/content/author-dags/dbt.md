@@ -318,7 +318,10 @@ dexaflow dags dbt-manifest shop -o prod-state/manifest.json
 dexaflow dags dbt-manifest shop --version v42 --group marts -o prod-state/manifest.json
 ```
 
-A version pushed before 0.6.1 has no stored manifest; push it again to store one.
+That is the state dbt's **Slim CI** compares against: with it in `prod-state/`, a
+CI job that drives dbt itself runs
+`dbt build --select state:modified+ --defer --state prod-state`. A version pushed
+before 0.6.1 has no stored manifest; push it again to store one.
 
 A version keeps the manifest it was pushed with: pushing the same version again
 with the same manifest is accepted, and with a different one is refused (`409`).

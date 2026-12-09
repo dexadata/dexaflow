@@ -33,7 +33,12 @@ cleanup() {
 trap cleanup EXIT
 
 command -v migrate >/dev/null || die "the golang-migrate CLI is required (go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1)"
-command -v pg_dump >/dev/null && command -v psql >/dev/null || die "pg_dump and psql are required"
+# PG_DUMP is the dump command, split on spaces (the workflow runs the server's
+# own pg_dump with docker exec). A pg_dump newer than the server writes
+# settings the server does not know (pg_dump 17+ emits transaction_timeout,
+# which Postgres 16 refuses on restore), so the dump has to match the server.
+read -r -a PG_DUMP_CMD <<<"${PG_DUMP:-pg_dump}"
+command -v "${PG_DUMP_CMD[0]}" >/dev/null && command -v psql >/dev/null || die "pg_dump and psql are required"
 
 echo "==> building binaries"
 go build -o "$HOME_DIR/dexaflow" ./cmd/dexaflow || die "building dexaflow"
@@ -101,7 +106,11 @@ stop_server
 
 echo "==> taking a logical backup"
 BACKUP_SQL="$HOME_DIR/backup.sql"
-pg_dump --clean --if-exists -d "$DB_URL" > "$BACKUP_SQL" || die "pg_dump failed"
+server_major="$(psql -tA "$DB_URL" -c "SHOW server_version_num" | cut -c1-2)"
+dump_major="$("${PG_DUMP_CMD[@]}" --version | grep -oE '[0-9]+' | head -1)"
+[ "$dump_major" = "$server_major" ] \
+  || die "pg_dump $dump_major does not match the Postgres $server_major server; set PG_DUMP to a pg_dump $server_major"
+"${PG_DUMP_CMD[@]}" --clean --if-exists -d "$DB_URL" > "$BACKUP_SQL" || die "pg_dump failed"
 [ -s "$BACKUP_SQL" ] || die "pg_dump produced an empty backup"
 pass "backup captured ($(wc -c < "$BACKUP_SQL") bytes)"
 

@@ -1,0 +1,10 @@
+kind: Added
+body: |-
+  **Task groups compile.** `TaskGroup` and `@task_group` were refused at
+  compile (#2338). A task in a group now gets the group id as a prefix
+  (`sales.load`), a group on either side of `>>` or `chain()` stands for its
+  first or last tasks, and a group's `default_args` apply to its tasks.
+  Groups built by a helper function, nested groups and tasks declared inside
+  that function compile and run. `dag.json` carries each task's group and the
+  DAG's `task_groups`; a group changes nothing in how its tasks run.
+time: 2026-11-30T21:00:00.000000000+00:00

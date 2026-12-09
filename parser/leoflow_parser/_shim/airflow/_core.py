@@ -13,12 +13,14 @@ from __future__ import annotations
 
 _CURRENT: list = []  # stack of DAGs currently being defined
 COLLECTED: dict = {}  # dag_id -> DAG, populated as each DAG context is entered
+_GROUPS: list = []  # stack of task groups currently being defined (#2338)
 
 
 def reset() -> None:
     """Clear collected state between DAG files (the loader calls this)."""
     _CURRENT.clear()
     COLLECTED.clear()
+    _GROUPS.clear()
 
 
 # SETUP_TEARDOWN_REFUSAL is the message for Airflow's setup and teardown tasks
@@ -255,15 +257,28 @@ class BaseOperator(_DependencyMixin):
     def __init__(self, task_id, **kwargs):
         self.upstream_task_ids: set[str] = set()
         self.downstream_task_ids: set[str] = set()
+        # A task group (#2338): task_group= wins, otherwise the innermost group
+        # being defined. Its default_args fill what the task leaves out, ahead
+        # of the DAG's, so they count as the task's own for the compiler.
+        group = kwargs.get("task_group") or (_GROUPS[-1] if _GROUPS else None)
+        if group is not None:
+            kwargs = {**{k: v for k, v in group.default_args.items() if k not in kwargs},
+                      **kwargs}
+            task_id = group.child_id(task_id)
         # The kwargs the task passed itself, so the compiler can tell them from
         # the DAG's default_args (Airflow fills only what the task leaves out).
         self.__leoflow_own__ = frozenset(kwargs)
         self.trigger_rule = kwargs.get("trigger_rule", "all_success")
         for key, value in kwargs.items():
             setattr(self, key, value)
+        self.task_group = group
+        if group is not None:
+            group.children.append(self)
         # Attach to a DAG: an explicit dag= kwarg wins (operators built outside a
-        # `with DAG()` block), otherwise the active context DAG. Mirrors Airflow.
-        target = kwargs.get("dag") or (_CURRENT[-1] if _CURRENT else None)
+        # `with DAG()` block), otherwise the group's DAG, otherwise the active
+        # context DAG. Mirrors Airflow.
+        target = kwargs.get("dag") or (group.dag if group is not None else None) \
+            or (_CURRENT[-1] if _CURRENT else None)
         if target is not None:
             # Airflow auto-suffixes a duplicate task_id within a DAG (__1, __2, …).
             self.task_id = target.unique_task_id(task_id)
@@ -283,6 +298,11 @@ class BaseOperator(_DependencyMixin):
 
     def _link(self, others, downstream: bool):
         for other in _as_list(others):
+            if isinstance(other, TaskGroup):
+                # x >> group wires x to the group's roots; x << group to its leaves.
+                for member in (other.roots() if downstream else other.leaves()):
+                    self._link(member, downstream)
+                continue
             if isinstance(other, Label):
                 if downstream:
                     other._add_upstream(self)
@@ -317,6 +337,121 @@ _REFUSED_DAG_KWARGS = {
 }
 
 
+class TaskGroup(_DependencyMixin):
+    """Airflow's TaskGroup (#2338): an authoring and UI construct. Its tasks
+    stay plain tasks with prefixed ids (``extract.load``), one pod each; the
+    group gives them default_args and lets ``>>`` and ``<<`` address its roots
+    and leaves. The compiler records each task's group and the groups of the
+    DAG so the UI can draw them."""
+
+    def __init__(self, group_id, prefix_group_id=True, parent_group=None, dag=None,
+                 default_args=None, tooltip="", ui_color="CornflowerBlue", ui_fgcolor="#000",
+                 add_suffix_on_collision=False, **_kwargs):
+        if not group_id or not isinstance(group_id, str):
+            raise ValueError(f"a task group needs a group_id, got {group_id!r}")
+        self.parent = parent_group or (_GROUPS[-1] if _GROUPS else None)
+        self.dag = dag or (self.parent.dag if self.parent else None) or \
+            (_CURRENT[-1] if _CURRENT else None)
+        if self.dag is None:
+            raise ValueError(
+                f"task group {group_id!r} is defined outside a DAG: build it inside "
+                "a `with DAG(...)` block or a @dag function, or pass dag=")
+        self.prefix_group_id = prefix_group_id
+        self.tooltip = tooltip or ""
+        self.ui_color = ui_color
+        self.ui_fgcolor = ui_fgcolor
+        self.children: list = []
+        parent_defaults = self.parent.default_args if self.parent else {}
+        self.default_args = {**parent_defaults, **dict(default_args or {})}
+        label = group_id
+        if add_suffix_on_collision:
+            label = self.dag.unique_group_label(self.parent, group_id)
+        self._label = label
+        self.group_id = self.parent.child_id(label) if self.parent else label
+        self.dag.add_group(self)
+        if self.parent is not None:
+            self.parent.children.append(self)
+
+    def child_id(self, label: str) -> str:
+        """The id of a task or group named label in this group, as in Airflow:
+        prefixed with the group's id unless prefix_group_id is False."""
+        return f"{self.group_id}.{label}" if self.prefix_group_id else label
+
+    def tasks(self) -> list:
+        """Every task of the group, nested groups included, in definition order."""
+        out = []
+        for child in self.children:
+            out.extend(child.tasks() if isinstance(child, TaskGroup) else [child])
+        return out
+
+    def roots(self) -> list:
+        """The group's tasks with no upstream inside the group."""
+        tasks = self.tasks()
+        ids = {t.task_id for t in tasks}
+        return [t for t in tasks if not (t.upstream_task_ids & ids)]
+
+    def leaves(self) -> list:
+        """The group's tasks with no downstream inside the group."""
+        tasks = self.tasks()
+        ids = {t.task_id for t in tasks}
+        return [t for t in tasks if not (t.downstream_task_ids & ids)]
+
+    def _link(self, others, downstream: bool):
+        # group >> x wires the group's leaves to x; group << x its roots.
+        for member in (self.leaves() if downstream else self.roots()):
+            member._link(others, downstream)
+        return others
+
+    def __enter__(self):
+        _GROUPS.append(self)
+        return self
+
+    def __exit__(self, *exc):
+        _GROUPS.pop()
+        return False
+
+    def expand(self, *_args, **_kwargs):
+        raise NotImplementedError(MAPPING_REFUSAL)
+
+    partial = expand
+    expand_kwargs = expand
+
+
+def task_group(python_callable=None, **tg_kwargs):
+    """Airflow's @task_group: calling the decorated function builds a TaskGroup
+    named after it (group_id= overrides; a repeated call gets the __1 suffix)
+    and runs the function inside it. Like Airflow, a call returns what the
+    function returned when that is a task or an output, so `start >> g()`
+    binds to it, and the group otherwise."""
+
+    def wrap(fn):
+        def factory(*args, **kwargs):
+            kw = {"group_id": fn.__name__, "tooltip": (fn.__doc__ or "").strip(),
+                  "add_suffix_on_collision": True, **tg_kwargs}
+            with TaskGroup(**kw) as group:
+                result = fn(*args, **kwargs)
+            if isinstance(result, (_DependencyMixin, list, tuple)) and result:
+                return result
+            return group
+
+        def override(**kwargs):
+            return task_group(**{**tg_kwargs, **kwargs})(fn)
+
+        def _no_mapping(*_a, **_k):
+            raise NotImplementedError(MAPPING_REFUSAL)
+
+        factory.__name__ = fn.__name__
+        factory.__doc__ = fn.__doc__
+        factory.__wrapped__ = fn
+        factory.override = override
+        factory.expand = _no_mapping
+        factory.partial = _no_mapping
+        factory.expand_kwargs = _no_mapping
+        return factory
+
+    return wrap(python_callable) if callable(python_callable) else wrap
+
+
 class DAG:
     """Context-manager DAG that collects the operators defined within it."""
 
@@ -325,6 +460,7 @@ class DAG:
         self.schedule = schedule
         self.tags = list(tags or [])
         self.task_dict: dict = {}
+        self.task_groups: list = []  # TaskGroups in definition order (#2338)
         # Airflow applies default_args to every operator in the DAG; the compiler
         # reads it as the fallback for a task's retries/retry_delay/execution_timeout
         # (#434). Kept as a plain dict; empty when not given.
@@ -367,6 +503,29 @@ class DAG:
 
     def add_task(self, op):
         self.task_dict[op.task_id] = op
+
+    def add_group(self, group):
+        """Record a task group of the DAG (#2338). A repeated group id is an
+        error, as in Airflow, unless the group asked for a suffix."""
+        if any(g.group_id == group.group_id for g in self.task_groups):
+            raise ValueError(
+                f"task group id {group.group_id!r} is used twice in DAG {self.dag_id!r}; "
+                "give the groups different ids")
+        self.task_groups.append(group)
+
+    def unique_group_label(self, parent, label: str) -> str:
+        """label, or label__1, label__2, ... when parent already has a group
+        of that name: what @task_group does on a repeated call."""
+        def taken(candidate):
+            gid = parent.child_id(candidate) if parent else candidate
+            return any(g.group_id == gid for g in self.task_groups)
+
+        if not taken(label):
+            return label
+        i = 1
+        while taken(f"{label}__{i}"):
+            i += 1
+        return f"{label}__{i}"
 
     def unique_task_id(self, task_id: str) -> str:
         if task_id not in self.task_dict:
