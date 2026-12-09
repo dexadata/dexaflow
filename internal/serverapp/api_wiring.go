@@ -12,6 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	dexaflow "github.com/dexadata/dexaflow"
+	"github.com/dexadata/dexaflow/internal/aggcache"
 	"github.com/dexadata/dexaflow/internal/api"
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
@@ -140,6 +141,9 @@ type apiExtras struct {
 	// sharedLimits is the Redis counter the sign-in rate limits share across
 	// API replicas (#2357), nil without Redis (Lite).
 	sharedLimits auth.SharedCounter
+	// aggregates is the store the dashboard's aggregates are shared through
+	// (#2359): Redis across API replicas, process memory without Redis.
+	aggregates aggcache.Store
 }
 
 // withConfiguredIssuer returns e with the trusted issuer auth.trusted_issuer
@@ -339,16 +343,17 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			ExamplesFS:                 dexaflow.ExampleDAGs(),
 		},
 		Execution: api.ExecutionDeps{
-			ResourceUnit:      resourceUnit(cfg),
-			UnitMisfits:       unitMisfits(tel.Metrics),
-			SourceModeImage:   cfg.Execution.SourceMode.RuntimeImage(),
-			ExecutionPolicy:   executionPolicy(cfg.Executor.Defaults),
-			DeployDefaults:    cfg.AdvertisedDeployDefaults(),
-			RequireDigest:     cfg.Deploy.RequireDigest,
-			UnpinnedImages:    unpinnedImages(tel.Metrics),
-			WarmPolicy:        warmPolicy(cfg),
-			WarmPools:         cfg.Execution.WarmPoolDefaults(),
-			WarmWorkersAbsent: warmWorkersAbsent(cfg, executorInfo.PodDispatchEnabled),
+			ResourceUnit:       resourceUnit(cfg),
+			UnitMisfits:        unitMisfits(tel.Metrics),
+			SourceModeImage:    cfg.Execution.SourceMode.RuntimeImage(),
+			SourceModePrevious: cfg.Execution.SourceMode.PreviousRuntimeImages(),
+			ExecutionPolicy:    executionPolicy(cfg.Executor.Defaults),
+			DeployDefaults:     cfg.AdvertisedDeployDefaults(),
+			RequireDigest:      cfg.Deploy.RequireDigest,
+			UnpinnedImages:     unpinnedImages(tel.Metrics),
+			WarmPolicy:         warmPolicy(cfg),
+			WarmPools:          cfg.Execution.WarmPoolDefaults(),
+			WarmWorkersAbsent:  warmWorkersAbsent(cfg, executorInfo.PodDispatchEnabled),
 			TaskPods: taskPodSettings(cfg, executorInfo.PodDispatchEnabled, func() (kubernetes.Interface, error) {
 				return buildK8sClient(cfg.Executor.KubeClient)
 			}, tel.Logger),
@@ -366,7 +371,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			LatestRuns:     repo,
 			TaskSummary:    repo,
 			DagVersions:    repo,
-			DashboardStats: repo,
+			DashboardStats: dashboardStats(cfg, repo, extras.aggregates, tel),
 			AuditLog:       repo,
 			Variables:      repo,
 			Users:          repo,
@@ -426,6 +431,35 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, servesAPI bool, apiSrv,
 		go serve(srv, errCh)
 	}
 	return awaitShutdown(ctx, errCh, logger, servers...)
+}
+
+// aggregateStore picks the store the dashboard's aggregates are shared
+// through: Redis when the server has it, through a client of its own that
+// fails fast, so every API replica shares one value per key; else process
+// memory (Lite, a single process). The returned func closes what it opened.
+func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcache.Store, closeStore func()) {
+	if !cfg.Redis.Configured() || cfg.UI.DashboardCacheTTL <= 0 {
+		return aggcache.NewMemoryStore(), func() {}
+	}
+	client, err := storage.NewCacheRedisClient(cfg.Redis)
+	if err != nil {
+		logger.Warn("dashboard cache: no Redis client; caching in process", "error", err)
+		return aggcache.NewMemoryStore(), func() {}
+	}
+	return aggcache.NewRedisStore(client), func() { _ = client.Close() } //nolint:errcheck // shutdown
+}
+
+// dashboardStats serves the home dashboard's aggregates through the cache
+// ui.dashboard_cache_ttl sets; 0 reads the repository on every request.
+func dashboardStats(cfg *config.ServerConfig, repo *storage.Repository, store aggcache.Store, tel *observability.Telemetry) api.DashboardStatsReader {
+	if cfg.UI.DashboardCacheTTL <= 0 || store == nil {
+		return repo
+	}
+	var rec aggcache.Recorder
+	if tel.Metrics != nil {
+		rec = tel.Metrics
+	}
+	return aggcache.NewDashboard(repo, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
 }
 
 // sharedRateLimits returns the Redis counter the sign-in rate limits share

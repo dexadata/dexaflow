@@ -25,8 +25,9 @@ type TailReplayMeter interface {
 // longest is the least likely to gain a follower before its next probe. A ring
 // is dropped whole, never trimmed, so what a gate holds stays a contiguous run
 // ending at its newest line. What a dropped ring held is still in the stored
-// log; a follower who subscribes before that stream's next probe reads it from
-// there instead of from the replay, the same as a line larger than the ring.
+// log, but not in the live view: a follower that subscribed before the drop and
+// waits for the replay sees those lines only when it reloads the log, the same
+// as a line larger than the ring.
 //
 // A budget of 0 bounds nothing; the gates still report what they hold.
 type tailBudget struct {

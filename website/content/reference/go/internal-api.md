@@ -55,7 +55,6 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type DagVersionLister](<#DagVersionLister>)
 - [type DagVersionRepository](<#DagVersionRepository>)
 - [type DashboardStatsReader](<#DashboardStatsReader>)
-- [type DbtManifestStore](<#DbtManifestStore>)
 - [type Dependencies](<#Dependencies>)
   - [func \(d Dependencies\) Validate\(\) error](<#Dependencies.Validate>)
 - [type ExecutionDeps](<#ExecutionDeps>)
@@ -113,18 +112,6 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 const DefaultUIAutoRefreshIntervalSeconds = 5
 ```
 
-<a name="MaxDbtManifestBodyBytes"></a>MaxDbtManifestBodyBytes caps the request body of an upload: the compressed manifest, or the plain one when the client does not compress. It applies whatever server.max\_upload\_body\_bytes says, because the handler holds the body in memory until it is stored.
-
-```go
-const MaxDbtManifestBodyBytes = 64 << 20
-```
-
-<a name="MaxDbtManifestBytes"></a>MaxDbtManifestBytes caps an uploaded manifest.json, uncompressed. The manifests of large dbt projects are tens of MiB.
-
-```go
-const MaxDbtManifestBytes = 256 << 20
-```
-
 <a name="PoolsReadOnlyDetail"></a>PoolsReadOnlyDetail is the stable problem detail of the 403 every pool write gets when server.pools\_read\_only is on. Clients may match on it to tell the lock apart from a missing permission.
 
 ```go
@@ -170,7 +157,7 @@ It exists because the two audiences need different text. A storage failure carri
 cause may be nil, which makes this identical to AbortProblem.
 
 <a name="BodyLimit"></a>
-## func [BodyLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/api/body_limit.go#L34>)
+## func [BodyLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/api/body_limit.go#L33>)
 
 ```go
 func BodyLimit(requestMax, uploadMax int64) gin.HandlerFunc
@@ -657,7 +644,7 @@ type DagVersionLister interface {
 ```
 
 <a name="DagVersionRepository"></a>
-## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L17-L28>)
+## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L19-L30>)
 
 DagVersionRepository registers compiled DAG versions and chooses which one is current.
 
@@ -688,19 +675,6 @@ type DashboardStatsReader interface {
 }
 ```
 
-<a name="DbtManifestStore"></a>
-## type [DbtManifestStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dbt_manifests.go#L23-L27>)
-
-DbtManifestStore keeps the dbt manifest.json each dbt project of a DAG version was compiled from \(ADR 0112, \#570\).
-
-```go
-type DbtManifestStore interface {
-    PutDbtManifest(ctx context.Context, tenant, dagID, version, group string, info domain.DbtManifestInfo, gz []byte) error
-    ListDbtManifests(ctx context.Context, tenant, dagID, version string) ([]domain.DbtManifestInfo, error)
-    DbtManifestBody(ctx context.Context, tenant, dagID, version, group string) ([]byte, error)
-}
-```
-
 <a name="Dependencies"></a>
 ## type [Dependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L23-L31>)
 
@@ -719,7 +693,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L350>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L351>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -728,7 +702,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L249-L299>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L249-L303>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -746,6 +720,10 @@ type ExecutionDeps struct {
     // (ADR 0067 §3), "" when it is off. Registering a version on that image
     // answers 400 when its source is empty or over domain.MaxSourceModeBytes.
     SourceModeImage string
+    // SourceModePrevious is execution.source_mode.previous_images while source
+    // mode is on: registering a new version that names one with a source
+    // answers 400, so new deploys move to SourceModeImage.
+    SourceModePrevious []string
     // RequireDigest is deploy.require_digest (#1703): what registering a
     // version, or making one current again, does with an image not pinned by
     // a full sha256 digest. Off (and the zero value) accepts it; warn accepts
@@ -1195,7 +1173,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L303-L339>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L307-L340>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1233,9 +1211,6 @@ type StoreDeps struct {
     Favorites      FavoriteStore
     ImportErrors   ImportErrorStore
     Audit          AuditWriter
-    // DbtManifests keeps the dbt manifests stored with DAG versions (ADR
-    // 0112, #570). Nil leaves the dbt manifest routes unregistered.
-    DbtManifests DbtManifestStore
 }
 ```
 
@@ -1411,7 +1386,7 @@ type UIServer interface {
 ```
 
 <a name="UnitMisfitRecorder"></a>
-## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L65-L67>)
+## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L67-L69>)
 
 UnitMisfitRecorder counts a task that does not fit the resource unit but is let through under executor.unit.enforce=warn, by stage. observability.Metrics satisfies it.
 
@@ -1422,7 +1397,7 @@ type UnitMisfitRecorder interface {
 ```
 
 <a name="UnpinnedImageRecorder"></a>
-## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L114-L116>)
+## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L116-L118>)
 
 UnpinnedImageRecorder counts an image not pinned by digest that deploy.require\_digest warned about \(outcome "warned"\) or refused \("refused"\), by stage. observability.Metrics satisfies it.
 

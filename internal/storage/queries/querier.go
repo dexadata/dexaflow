@@ -172,9 +172,11 @@ type Querier interface {
 	// for every run it shows; a GetDagRun per run made that one round trip per
 	// column. See GetDagRunWithVersion for the LEFT JOIN.
 	DagRunVersionLabels(ctx context.Context, arg DagRunVersionLabelsParams) ([]DagRunVersionLabelsRow, error)
-	// The sha256 a project of a version already records, to tell a repeated push
-	// of the same manifest from one that would change a version.
-	DbtManifestSha(ctx context.Context, arg DbtManifestShaParams) (string, error)
+	// The database's clock, which writes last_heartbeat_at, started_at and
+	// queued_at. A reaper that compares those columns measures elapsed time on
+	// this clock, so a scheduler node whose own clock drifts cannot age every
+	// heartbeat past the threshold at once.
+	DatabaseNow(ctx context.Context) (pgtype.Timestamptz, error)
 	// Ends a sign-in once its outcome was answered: redeemed or denied. The
 	// poll answers that outcome only when this deleted the row, so a sign-in is
 	// answered once even if two polls read it.
@@ -229,7 +231,14 @@ type Querier interface {
 	// carries no try number, so rows left behind would serve the cleared attempt's
 	// values to the next attempt's downstream.
 	DeleteXComIndexForTasks(ctx context.Context, arg DeleteXComIndexForTasksParams) ([]string, error)
-	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) (int64, error)
+	// Removes the XCom index rows of one run a delete is removing and returns their
+	// backend keys, so the stored values go with the run instead of waiting out
+	// their TTL (#2360). The run's own delete would cascade the rows but lose the
+	// keys.
+	DeleteXComIndexOfRun(ctx context.Context, arg DeleteXComIndexOfRunParams) ([]string, error)
+	// Returns the backend keys of the rows it removes, so the stored values can be
+	// deleted too (#2360).
+	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) ([]string, error)
 	// Records that the person canceled a pending, unexpired sign-in.
 	DenyCLIDevice(ctx context.Context, id pgtype.UUID) (int64, error)
 	// The consecutive dispatch-failure count of a task still waiting to run
@@ -377,7 +386,6 @@ type Querier interface {
 	// spec (zero when it declares none), the cap per DAG run the scheduler applies
 	// (#2427); it has no dags column since only these reads show it.
 	GetDagWithVersion(ctx context.Context, arg GetDagWithVersionParams) (GetDagWithVersionRow, error)
-	GetDbtManifestBody(ctx context.Context, arg GetDbtManifestBodyParams) ([]byte, error)
 	GetDefaultTenant(ctx context.Context) (GetDefaultTenantRow, error)
 	GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, error)
 	GetRoleByName(ctx context.Context, arg GetRoleByNameParams) (pgtype.UUID, error)
@@ -468,10 +476,6 @@ type Querier interface {
 	// without an epoch cannot be pinned that way and needs queued or running.
 	IsTaskInstanceLive(ctx context.Context, arg IsTaskInstanceLiveParams) (bool, error)
 	LatestRunsForDags(ctx context.Context, arg LatestRunsForDagsParams) ([]LatestRunsForDagsRow, error)
-	// Records that one dbt project of a version of a DAG of the tenant was
-	// compiled from the manifest with this sha256. Zero rows: no such DAG or
-	// version, or the project already has a manifest (see DbtManifestSha).
-	LinkDbtManifest(ctx context.Context, arg LinkDbtManifestParams) (int64, error)
 	// The tenant's unrevoked tokens, newest first; owner_id NULL lists every
 	// owner's. Never selects token_hash.
 	ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([]ListAPITokensRow, error)
@@ -584,10 +588,6 @@ type Querier interface {
 	// version" only when they differ, so leaving it null either hides the control or
 	// shows it unconditionally — neither of which tells the operator the truth.
 	ListDagsWithVersion(ctx context.Context, arg ListDagsWithVersionParams) ([]ListDagsWithVersionRow, error)
-	// The dbt manifests of a version of a DAG of the tenant, without their
-	// bodies: the version named, or the current one when version is empty. The
-	// version column says which one that was.
-	ListDbtManifests(ctx context.Context, arg ListDbtManifestsParams) ([]ListDbtManifestsRow, error)
 	// Every connection's ciphertext, across every tenant, for the key-rotation
 	// pass. The id is returned because the rewrite targets a row, not a
 	// (tenant, conn_id) pair, and nothing here decrypts: the caller holds the keys.
@@ -796,6 +796,11 @@ type Querier interface {
 	// another register, but not the KEY SHARE lock every dag_runs insert takes on
 	// its DAG, so run creation is not blocked while a version registers.
 	LockDagByDagID(ctx context.Context, arg LockDagByDagIDParams) (Dag, error)
+	// Locks the run a delete is removing, before its XCom index rows, in the order
+	// retention takes them (run, then children), so the two never deadlock, and an
+	// XCom indexed meanwhile waits on the run instead of escaping the key list
+	// (#2360).
+	LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error)
 	// A tenant's runs that settled (success or failed) before the cutoff, oldest
 	// first, whose task instances are all settled and that no live staging volume
 	// still points at. "Settled" is the predicate the pod reconciler's settled-run
@@ -949,9 +954,6 @@ type Querier interface {
 	// PoolResponse occupancy fields; the gate itself counts queued+running as the
 	// occupied slots.
 	PoolSlotUsage(ctx context.Context, tenantID pgtype.UUID) ([]PoolSlotUsageRow, error)
-	// Stores a manifest file of the tenant once per content (#570). A file the
-	// tenant already has is kept as it is.
-	PutDbtManifestBlob(ctx context.Context, arg PutDbtManifestBlobParams) error
 	// A pod CREATE was refused by cluster backpressure — a ResourceQuota 403 or an
 	// API Priority & Fairness 429 (ADR 0053). Back off the next attempt to $3 WITHOUT
 	// touching dispatch_attempts: backpressure is a temporary "no room," retriable

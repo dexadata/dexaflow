@@ -91,6 +91,21 @@ func TestRedisClusterXComAcrossSlots(t *testing.T) {
 	if fmt.Sprint(listed) != fmt.Sprint(want) {
 		t.Errorf("List saw %d keys, want %d", len(listed), len(want))
 	}
+
+	// DeleteMany spans the slots too: one DEL per key, batched per node
+	// (#2360).
+	if err := backend.DeleteMany(ctx, append(append([]string{}, keys...), missing)); err != nil {
+		t.Fatalf("DeleteMany across %d slots: %v", len(slots), err)
+	}
+	_, found, err = backend.FetchMany(ctx, keys)
+	if err != nil {
+		t.Fatalf("FetchMany after DeleteMany: %v", err)
+	}
+	for i, f := range found {
+		if f {
+			t.Errorf("key %d survived DeleteMany", i)
+		}
+	}
 }
 
 // The live log tail's subscriber count must see a subscriber whatever node

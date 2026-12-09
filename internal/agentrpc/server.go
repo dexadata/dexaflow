@@ -303,8 +303,9 @@ func (s *Server) SetLogSink(sink LogSink) { s.logs = sink }
 // StreamLogs publishes each line for the UI's live tail.
 func (s *Server) SetLogPublisher(p LogPublisher) { s.tail = p }
 
-// SetTailPublishOnDemand selects logs.tail.publish: false (the default,
-// "always") publishes every line as it arrives; true ("on_demand") publishes
+// SetTailPublishOnDemand selects logs.tail.publish: false ("always", and what
+// a Server never told otherwise does) publishes every line as it arrives; true
+// ("on_demand", the server's configured default) publishes
 // only while a probe finds a follower, replaying the lines held since the last
 // probe that found none (see tailGate).
 func (s *Server) SetTailPublishOnDemand(on bool) { s.tailOnDemand = on }
@@ -858,10 +859,21 @@ func toXComUpstreamsMap(in map[string][]string) map[string]*agentv1.XComUpstream
 	return out
 }
 
-// identify extracts and verifies the agent token from the request metadata. A
-// refusal is metered and logged with its reason (#1125); the agent is told only
-// that its token was missing or invalid.
+// identify returns the caller's identity: the one AuthUnaryInterceptor or
+// AuthStreamInterceptor already authenticated, or, on a server wired without
+// them, the agent token from the request metadata verified here. A refusal is
+// metered and logged with its reason (#1125); the agent is told only that its
+// token was missing or invalid.
 func (s *Server) identify(ctx context.Context) (*auth.AgentIdentity, error) {
+	if id, ok := identityFrom(ctx); ok {
+		return id, nil
+	}
+	return s.authenticate(ctx)
+}
+
+// authenticate verifies the bearer token on ctx and returns its identity. A
+// missing or invalid token is metered and refused as Unauthenticated.
+func (s *Server) authenticate(ctx context.Context) (*auth.AgentIdentity, error) {
 	token, ok := bearerFromContext(ctx)
 	if !ok {
 		s.rejectToken(ctx, &auth.AgentTokenRejection{Reason: tokenMissing})
