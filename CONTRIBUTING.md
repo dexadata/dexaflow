@@ -173,6 +173,19 @@ git worktree add /tmp/base origin/main
 scripts/api-compat.sh /tmp/base    # needs buf, oasdiff and apidiff on PATH
 ```
 
+The **Benchmarks** workflow runs on pull requests that touch the scheduler,
+storage, API, UI, executor or domain packages. It runs the Go benchmarks of
+[`test/load/BASELINE.md`](test/load/BASELINE.md) six times on the base branch
+and six times on the pull request, alternating on the same runner, and puts
+the `benchstat` comparison in the job summary. It is a report and does not
+fail on a slowdown; a performance PR still quotes its rows before and after.
+Run the same comparison locally:
+
+```bash
+git worktree add /tmp/base origin/main
+scripts/bench-compare.sh /tmp/base    # needs benchstat on PATH
+```
+
 #### 5. Pull Request Process
 
 1. Fork the repository and create your branch.

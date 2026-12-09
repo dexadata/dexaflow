@@ -245,10 +245,15 @@ docker_manifests:
 # itself: a transient GitHub-OIDC blip once failed a `cosign sign` mid-release
 # and drafted an otherwise-good build, so every signature retries with backoff.
 # The migrate/runtime workflow steps route through the same wrapper.
+#
+# `artifacts: all` signs the per-architecture images (vX-amd64, vX-arm64) as
+# well as the lists. A GA promotes each per-architecture rc image only after
+# its own signature verifies, and a list signature does not cover the images
+# it points at, so signing only the lists drafted v0.6.0-rc.1.
 docker_signs:
   - id: server
     cmd: ./scripts/cosign-retry.sh
-    artifacts: manifests
+    artifacts: all
     args:
       - sign
       - "${artifact}@${digest}"

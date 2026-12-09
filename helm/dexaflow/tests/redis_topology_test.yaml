@@ -33,6 +33,20 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: DEXAFLOW_REDIS_POOL_SIZE}
           any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_REDIS_XCOM_FORMAT}
+          any: true
+
+  - it: renders the XCom format when one is chosen
+    set:
+      redis.url: redis://h/0
+      redis.xcomFormat: binary
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_REDIS_XCOM_FORMAT, value: binary}
 
   - it: Sentinel without a URL renders the master, the sentinels and their password
     set:

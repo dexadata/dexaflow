@@ -391,9 +391,9 @@ agent TLS, above).
 
 | Requirement | Why |
 |---|---|
-| A **Kubernetes cluster** (1.27+ recommended) | runs the control plane and task pods |
+| A **Kubernetes cluster** (1.27 or later and still supported by its provider; see [compatibility](/reference/compatibility/)) | runs the control plane and task pods |
 | `kubectl` + **Helm 3.8+** | apply the chart; Helm 3.8+ is required to `helm install` an OCI chart |
-| An **external Postgres** (PostgreSQL **13+**) | Cluster datastore: the chart refuses to install without `database.url` (the embedded datastore is Lite-only) |
+| An **external Postgres** (PostgreSQL **16**; 15 is supported, see [compatibility](/reference/compatibility/)) | Cluster datastore: the chart refuses to install without `database.url` (the embedded datastore is Lite-only) |
 | An **external Redis** (Redis **6.0+**) | XCom + advisory locks — the chart refuses to install without `redis.url` |
 | A **default StorageClass** | the control-plane logs PVC (`logs.persistence.enabled: true`, on by default) binds to it |
 

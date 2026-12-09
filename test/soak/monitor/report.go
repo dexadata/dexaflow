@@ -24,7 +24,10 @@ type verdict struct {
 	Samples    int            `json:"samples"`
 	Violations int            `json:"violations"`
 	ByCheck    map[string]int `json:"violations_by_check"`
-	StopReason string         `json:"stop_reason"`
+	// ExpectedStepDowns counts the step-downs declared pgpause windows required
+	// and leader_churn did not report (one per window at most).
+	ExpectedStepDowns float64 `json:"expected_step_downs"`
+	StopReason        string  `json:"stop_reason"`
 	// Aborted says why the run stopped without a product verdict, for example
 	// "datastore unreachable at 29.2h" (#1257). Empty for a run that ran.
 	Aborted      string         `json:"aborted,omitempty"`
@@ -45,6 +48,7 @@ type reporter struct {
 	n           int
 	totalViol   int
 	byCheck     map[string]int
+	expectedSD  float64
 	first       *sample
 	last        *sample
 	// trend keeps a compact history for the summary's shape table: one entry per
@@ -95,6 +99,7 @@ func (r *reporter) Close() {
 // refreshes summary.md and verdict.json.
 func (r *reporter) WriteSample(s sample, vs []violation) {
 	r.n++
+	r.expectedSD += s.ExpectedStepDowns
 	if r.first == nil {
 		cp := s
 		r.first = &cp
@@ -128,16 +133,17 @@ func (r *reporter) Finish(stopReason string, byCheck map[string]int) verdict {
 
 func (r *reporter) writeSummary(stopReason string, complete bool) verdict {
 	v := verdict{
-		Verdict:    "PASS",
-		Label:      r.o.label,
-		StartedAt:  r.started,
-		UpdatedAt:  time.Now(),
-		ElapsedS:   time.Since(r.started).Seconds(),
-		Samples:    r.n,
-		Violations: r.totalViol,
-		ByCheck:    r.byCheck,
-		StopReason: stopReason,
-		Complete:   complete,
+		Verdict:           "PASS",
+		Label:             r.o.label,
+		StartedAt:         r.started,
+		UpdatedAt:         time.Now(),
+		ElapsedS:          time.Since(r.started).Seconds(),
+		Samples:           r.n,
+		Violations:        r.totalViol,
+		ByCheck:           r.byCheck,
+		StopReason:        stopReason,
+		ExpectedStepDowns: r.expectedSD,
+		Complete:          complete,
 		Thresholds: map[string]any{
 			"queued_wedge_s":    r.o.queuedWedge.Seconds(),
 			"scheduled_wedge_s": r.o.scheduledWedge.Seconds(),
@@ -193,6 +199,9 @@ func (r *reporter) renderMarkdown(v verdict) string {
 	fmt.Fprintf(&b, "| stop reason | `%s` |\n", v.StopReason)
 	if v.StoppedEarly {
 		fmt.Fprintf(&b, "| stopped early | **yes**, a budget was reached before the wall-clock ceiling |\n")
+	}
+	if v.ExpectedStepDowns > 0 {
+		fmt.Fprintf(&b, "| expected step-downs | %.0f, one per declared pgpause window, not counted as `leader_churn` |\n", v.ExpectedStepDowns)
 	}
 	fmt.Fprintf(&b, "| complete | %v |\n\n", v.Complete)
 

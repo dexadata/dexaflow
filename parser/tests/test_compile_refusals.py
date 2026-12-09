@@ -282,16 +282,15 @@ def test_setup_and_teardown_decorators_are_refused(monkeypatch, tmp_path, decora
     "from airflow.sdk import task_group",
     "from airflow.decorators import task_group",
 ])
-def test_task_group_is_refused_with_flatten_advice(monkeypatch, tmp_path, import_line):
-    message = _refusal(monkeypatch, tmp_path, f"""
+def test_task_group_imports_compile(monkeypatch, tmp_path, import_line):
+    # Task groups compile since #2338; every import spelling resolves.
+    _compile(monkeypatch, tmp_path, f"""
         {import_line}
         from airflow.sdk import DAG
+        from airflow.providers.standard.operators.empty import EmptyOperator
         with DAG("g"):
-            pass
+            EmptyOperator(task_id="a")
     """)
-    assert "flatten" in message
-    assert "#2338" in message
-    assert "cannot import name" not in message
 
 
 # ──────────── default_args: trigger_rule applied, dropped keys refused (#2448) ────────────
@@ -594,7 +593,6 @@ def test_custom_operator_message_says_what_to_do(monkeypatch, tmp_path):
     ("external_python", "dependencies:"),
     ("pyspark", "Spark"),
     ("short_circuit", "#787"),
-    ("sensor", "#2339"),
 ])
 def test_refused_task_decorator_names_itself(monkeypatch, tmp_path, decorator, hint):
     message = _refusal(monkeypatch, tmp_path, f"""
@@ -740,7 +738,9 @@ def test_runtime_only_helpers_at_module_level_are_refused(monkeypatch, tmp_path,
 @pytest.mark.parametrize("line,hint", [
     ("from airflow.sdk import Asset", "#2352"),
     ("from airflow.sdk import asset", "#2352"),
-    ("from airflow.timetables.trigger import CronTriggerTimetable", "#2351"),
+    ("from airflow.timetables.trigger import CronTriggerTimetable", "airflow.sdk"),
+    ("from airflow.sdk import MultipleCronTriggerTimetable", "#2351"),
+    ("from airflow.timetables.events import EventsTimetable", "CronTriggerTimetable"),
     ("from cosmos import DbtDag", "dbt_group()"),
     ("import pandas_not_installed_anywhere", "dependencies:"),
 ])
