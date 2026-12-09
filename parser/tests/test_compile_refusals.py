@@ -594,7 +594,6 @@ def test_custom_operator_message_says_what_to_do(monkeypatch, tmp_path):
     ("external_python", "dependencies:"),
     ("pyspark", "Spark"),
     ("short_circuit", "#787"),
-    ("sensor", "#2339"),
 ])
 def test_refused_task_decorator_names_itself(monkeypatch, tmp_path, decorator, hint):
     message = _refusal(monkeypatch, tmp_path, f"""
@@ -740,7 +739,9 @@ def test_runtime_only_helpers_at_module_level_are_refused(monkeypatch, tmp_path,
 @pytest.mark.parametrize("line,hint", [
     ("from airflow.sdk import Asset", "#2352"),
     ("from airflow.sdk import asset", "#2352"),
-    ("from airflow.timetables.trigger import CronTriggerTimetable", "#2351"),
+    ("from airflow.timetables.trigger import CronTriggerTimetable", "airflow.sdk"),
+    ("from airflow.sdk import MultipleCronTriggerTimetable", "#2351"),
+    ("from airflow.timetables.events import EventsTimetable", "CronTriggerTimetable"),
     ("from cosmos import DbtDag", "dbt_group()"),
     ("import pandas_not_installed_anywhere", "dependencies:"),
 ])

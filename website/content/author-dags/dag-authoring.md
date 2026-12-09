@@ -456,10 +456,17 @@ issue.
 - **`end_date`**, on the DAG, on a task or in `default_args`: refused at
   compile from 0.5.11; it was dropped and the DAG kept running. Pause the DAG
   when it should stop.
-- **Timetables** (`CronTriggerTimetable`, `EventsTimetable`, custom ones):
-  refused. Use a cron string or a preset such as `@daily`.
-  `CronTriggerTimetable` is planned in
-  [#2351](https://github.com/dexadata/dexaflow/issues/2351).
+- **Timetables**: `CronTriggerTimetable` compiles from 0.6.1
+  ([#2351](https://github.com/dexadata/dexaflow/issues/2351)), imported from
+  `airflow.sdk` (`airflow.timetables` belongs to Airflow's scheduler and is not
+  in the task image). It is a cron string read in its own zone:
+  `schedule=CronTriggerTimetable("0 3 * * *", timezone="Europe/Lisbon")` runs
+  at 03:00 Lisbon time, whatever zone the `start_date` carries. Its
+  `interval` and `run_immediately` arguments are refused, since Dexaflow runs
+  have no data interval and start at the next cron time. Every other timetable
+  (`EventsTimetable`, `MultipleCronTriggerTimetable`, `DeltaTriggerTimetable`,
+  the data interval timetables, custom ones) is refused; use a cron string, a
+  preset such as `@daily`, or `CronTriggerTimetable`.
 - **`depends_on_past=True`, `wait_for_downstream=True` and a `priority_weight`
   other than 1**: refused at compile, on a task or in the DAG's `default_args`,
   because the scheduler does not honor them and the run would proceed as if
@@ -499,16 +506,14 @@ issue.
   `compat: {deferrable: synchronous}` in its `dexaflow.yaml`: each such task
   then runs synchronously in its pod, a sensor in reschedule mode
   ([configuration](/reference/configuration/#defaults)).
-- **Time sensors** (`TimeDeltaSensor`, `DateTimeSensor`, `TimeSensor`,
-  `WaitSensor`): an operator argument that is a `timedelta` or a `datetime`
-  (other than `retry_delay` and `execution_timeout`) is refused, because the
-  value cannot be carried in `dag.json`, so `TimeDeltaSensor` does not
-  compile; the others run as ordinary sensors when their arguments are plain
-  values, one pod per poke. Planned as scheduler waits
-  with no pod in [#2345](https://github.com/dexadata/dexaflow/issues/2345).
-- **`PythonSensor(python_callable=...)` and `@task.sensor`**: refused. Poll the
-  condition inside a `@task`, or use a provider sensor in `mode="reschedule"`.
-  Planned in [#2339](https://github.com/dexadata/dexaflow/issues/2339).
+- **Time sensors** (`DateTimeSensor`, `TimeSensor`): an operator argument that
+  is a `datetime` or a `time` is refused, because the value cannot be carried
+  in `dag.json`; pass `target_time` as a string or a template instead. A
+  `timedelta` argument compiles from 0.6.1, so `TimeDeltaSensor` and
+  `WaitSensor` run as ordinary sensors, one pod per poke (see
+  [Sensors that run your function](/author-dags/operators-sensors/#sensors-that-run-your-function)).
+  Scheduler waits with no pod are planned in
+  [#2345](https://github.com/dexadata/dexaflow/issues/2345).
 - **`on_failure_callback` on `@task.bash`**: refused. The command replaces the
   Python process, so nothing is left to run the callback; use a `@task` that
   runs the command with `subprocess`, or a downstream task with

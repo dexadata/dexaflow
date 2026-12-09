@@ -217,12 +217,30 @@ suppressed inside a declared window plus the recovery budget, and only inside it
 The assertion is on the recovery, not on the absence of disturbance.
 
 **c. The deliberate red: `--faults selftest-red`.** This is the proof the
-machinery fires. It injects a *real* fault (a 300 s `docker pause` of Postgres)
-and declares a *45 s* window for it. Nothing is faked and no assertion is
+machinery fires. It injects a *real* fault (a 150 s `docker pause` of Postgres)
+and declares it as a *45 s* `overrun` window. Nothing is faked and no assertion is
 weakened: the harness simply claims the incident was short, and the monitor
 observes an outage nobody told it about, exactly as it would for an incident an
-operator believed was over. `scheduler_unhealthy` fires at declared end plus the
-recovery budget, and the run exits 1.
+operator believed was over. The leader loses its lock about 15 s into the pause
+and steps down; an `overrun` window does not excuse that (only a declared
+`pgpause` does, see below), so `leader_churn` fires and the run exits 1.
+
+The outage is 150 s and not longer on purpose. With Postgres paused every sample
+waits out its query timeout, so samples land about 22 s apart, and 12
+consecutive samples without the database ABORT the run as a harness failure
+(#1257). A 300 s overrun hit that abort first and exited 2, which proved nothing
+about the assertions.
+
+**d. The one step-down a pgpause requires.** `leader_churn` is a correctness
+check and fires inside fault windows too, with one exception. The leader
+revalidates its lock every 5 s and steps down after three failed checks (#1599),
+so a declared `pgpause` longer than about 15 s must cost exactly one step-down: a
+leader that kept leading without its database would be the bug. The monitor
+counts that one step-down per `pgpause` window as `expected_step_downs` in the
+sample, `verdict.json` and `summary.md`, and does not report it. A second
+step-down in the same window, a step-down in a `sigstop`, `restart` or `overrun`
+window, and any step-down outside a window are still `leader_churn`. The 0.6.0
+24 h soak is why: it went red 22 s into its pgpause on the fencing doing its job.
 
 This shape was chosen over the alternatives on purpose:
 

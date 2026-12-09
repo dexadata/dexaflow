@@ -4,6 +4,7 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -80,9 +81,14 @@ func seedRun(t *testing.T, pool *pgxpool.Pool, ctx context.Context, tenant, dag,
 			VALUES ($1, $2, $3, $4::task_state, 'python') RETURNING id::text`, tenant, id, fmt.Sprintf("t%d", i), st)
 		mustExec(t, pool, ctx, `INSERT INTO task_instance_history (task_instance_id, try_number, state) VALUES ($1, 1, 'failed')`, ti)
 		mustExec(t, pool, ctx, `INSERT INTO xcom_index (tenant_id, dag_run_id, task_id, key, redis_key, size_bytes, expires_at)
-			VALUES ($1, $2, $3, 'return_value', 'k', 1, now() + interval '1 day')`, tenant, id, fmt.Sprintf("t%d", i))
+			VALUES ($1, $2, $3, 'return_value', $4, 1, now() + interval '1 day')`, tenant, id, fmt.Sprintf("t%d", i), xcomKey(id, i))
 	}
 	return id
+}
+
+// xcomKey is the stored value key seedRun indexes for task instance i of run id.
+func xcomKey(run string, i int) string {
+	return fmt.Sprintf("xcom:%s:t%d:return_value", run, i)
 }
 
 // seedNewerRun gives the DAG a recent run with a later logical date, so the
@@ -148,6 +154,8 @@ func countFor(t *testing.T, pool *pgxpool.Pool, ctx context.Context, sql string,
 // them than the limit has them removed alone in one batch.
 func TestRetentionDeletesOnlyExpiredSettledRunsIntegration(t *testing.T) {
 	store, pool, ctx := openRetention(t)
+	values := &recordingXComDeleter{}
+	store.WithXComValues(values, nil)
 	f := seedRetention(t, pool, ctx)
 	cutoff := time.Now().Add(-30 * 24 * time.Hour)
 
@@ -196,6 +204,22 @@ func TestRetentionDeletesOnlyExpiredSettledRunsIntegration(t *testing.T) {
 		}
 		if n := countFor(t, pool, ctx, `SELECT count(*) FROM xcom_index WHERE dag_run_id = $1`, id); n != 0 {
 			t.Errorf("%d xcom rows of a deleted run remain", n)
+		}
+	}
+	// The stored values of the purged runs go too (#2360), and only theirs.
+	wantKeys := map[string]bool{}
+	for i := range 2 {
+		wantKeys[xcomKey(f.runs["old_success"], i)] = true
+	}
+	for i := range 4 {
+		wantKeys[xcomKey(f.runs["old_failed"], i)] = true
+	}
+	if len(values.keys) != len(wantKeys) {
+		t.Errorf("deleted xcom values %v, want %d", values.keys, len(wantKeys))
+	}
+	for _, k := range values.keys {
+		if !wantKeys[k] {
+			t.Errorf("deleted xcom value %q of a run retention keeps", k)
 		}
 	}
 	if n := countFor(t, pool, ctx, `SELECT count(*) FROM task_instance_history h JOIN task_instances ti ON ti.id = h.task_instance_id WHERE ti.dag_run_id = $1`, f.runs["old_active_ti"]); n != 2 {
@@ -363,5 +387,26 @@ func TestRetentionKeepsNewestRunOfEachDagIntegration(t *testing.T) {
 	}
 	if after.DagRuns != baseline.DagRuns {
 		t.Errorf("dry run counts %d eligible runs after the purge, want the baseline %d: the newest run is not eligible", after.DagRuns, baseline.DagRuns)
+	}
+}
+
+// A store that fails to delete the XCom values does not undo the purge: the
+// rows are gone and the values expire with their TTL (#2360).
+func TestRetentionPurgesRunsWhenXComValuesCannotBeDeletedIntegration(t *testing.T) {
+	store, pool, ctx := openRetention(t)
+	store.WithXComValues(&recordingXComDeleter{err: errors.New("redis unavailable")}, nil)
+	f := seedRetention(t, pool, ctx)
+	cutoff := time.Now().Add(-30 * 24 * time.Hour)
+	for range 10 {
+		c, err := store.DeleteFinishedRuns(ctx, f.tenant, cutoff, 10, 1000)
+		if err != nil {
+			t.Fatalf("DeleteFinishedRuns: %v", err)
+		}
+		if c.Total() == 0 {
+			break
+		}
+	}
+	if runExists(t, pool, ctx, f.runs["old_success"]) {
+		t.Error("old_success survived retention although only its XCom values failed to delete")
 	}
 }

@@ -11,8 +11,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// RedisBackend is the production XCom Backend: it stores each entry as a JSON
-// envelope under its key with a TTL, so Redis expires values natively (ADR 0006).
+// RedisBackend is the production XCom Backend: it stores each entry under its
+// key with a TTL, so Redis expires values natively (ADR 0006), as a JSON
+// envelope or, with WithBinaryEnvelope, a compact binary one (envelope.go,
+// #2360). It reads both.
 // The client is a single node, a Sentinel-managed master or a Redis Cluster
 // (#2358).
 type RedisBackend struct {
@@ -20,22 +22,44 @@ type RedisBackend struct {
 	// cluster is the client of a Redis Cluster, whose keys spread over hash
 	// slots on several nodes; nil otherwise.
 	cluster *redis.ClusterClient
+	// binary writes the binary envelope; false writes the JSON one.
+	binary bool
+}
+
+// RedisOption configures a RedisBackend.
+type RedisOption func(*RedisBackend)
+
+// WithBinaryEnvelope makes Push write the binary envelope, which holds the
+// value as is, instead of the JSON envelope, which holds it base64 encoded
+// (#2360). A release older than the one that reads it cannot read a value
+// written this way, so it stays off until no replica, and no release a
+// rollback would return to, is older.
+func WithBinaryEnvelope(on bool) RedisOption {
+	return func(b *RedisBackend) { b.binary = on }
 }
 
 // NewRedisBackend builds a RedisBackend over the given go-redis client.
-func NewRedisBackend(client redis.UniversalClient) *RedisBackend {
+func NewRedisBackend(client redis.UniversalClient, opts ...RedisOption) *RedisBackend {
 	b := &RedisBackend{client: client}
 	if c, ok := client.(*redis.ClusterClient); ok {
 		b.cluster = c
+	}
+	for _, o := range opts {
+		o(b)
 	}
 	return b
 }
 
 // Push stores the entry under key with the given TTL.
 func (b *RedisBackend) Push(ctx context.Context, key string, entry Entry, ttl time.Duration) error {
-	data, err := json.Marshal(entry)
-	if err != nil {
-		return fmt.Errorf("encoding xcom entry: %w", err)
+	var data []byte
+	if b.binary {
+		data = encodeEntry(entry)
+	} else {
+		var err error
+		if data, err = json.Marshal(entry); err != nil {
+			return fmt.Errorf("encoding xcom entry: %w", err)
+		}
 	}
 	if err := b.client.Set(ctx, key, data, ttl).Err(); err != nil {
 		return fmt.Errorf("writing xcom to redis: %w", err)
@@ -52,9 +76,9 @@ func (b *RedisBackend) Fetch(ctx context.Context, key string) (Entry, error) {
 	if err != nil {
 		return Entry{}, fmt.Errorf("reading xcom from redis: %w", err)
 	}
-	var entry Entry
-	if uerr := json.Unmarshal(raw, &entry); uerr != nil {
-		return Entry{}, fmt.Errorf("decoding xcom entry: %w", uerr)
+	entry, derr := decodeEntry(raw)
+	if derr != nil {
+		return Entry{}, fmt.Errorf("decoding xcom entry: %w", derr)
 	}
 	return entry, nil
 }
@@ -76,9 +100,11 @@ func (b *RedisBackend) FetchMany(ctx context.Context, keys []string) (entries []
 		if !ok {
 			continue
 		}
-		if uerr := json.Unmarshal([]byte(raw), &entries[i]); uerr != nil {
-			return nil, nil, fmt.Errorf("decoding xcom entry: %w", uerr)
+		entry, derr := decodeEntry([]byte(raw))
+		if derr != nil {
+			return nil, nil, fmt.Errorf("decoding xcom entry: %w", derr)
 		}
+		entries[i] = entry
 		found[i] = true
 	}
 	return entries, found, nil
@@ -119,6 +145,34 @@ func (b *RedisBackend) getMany(ctx context.Context, keys []string) ([]any, error
 func (b *RedisBackend) Delete(ctx context.Context, key string) error {
 	if err := b.client.Del(ctx, key).Err(); err != nil {
 		return fmt.Errorf("deleting xcom from redis: %w", err)
+	}
+	return nil
+}
+
+// deleteChunk bounds the keys of one DeleteMany pipeline.
+const deleteChunk = 500
+
+// DeleteMany removes the entries at keys in chunks: one UNLINK per chunk on a
+// single node, and on a Cluster a pipeline of one DEL per key, which the
+// client sends as one batch per node, since a command across hash slots is
+// refused (CROSSSLOT). An absent key is not an error.
+func (b *RedisBackend) DeleteMany(ctx context.Context, keys []string) error {
+	for start := 0; start < len(keys); start += deleteChunk {
+		chunk := keys[start:min(start+deleteChunk, len(keys))]
+		if b.cluster == nil {
+			if err := b.client.Unlink(ctx, chunk...).Err(); err != nil {
+				return fmt.Errorf("deleting xcom from redis: %w", err)
+			}
+			continue
+		}
+		if _, err := b.cluster.Pipelined(ctx, func(p redis.Pipeliner) error {
+			for _, k := range chunk {
+				p.Del(ctx, k)
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("deleting xcom from redis: %w", err)
+		}
 	}
 	return nil
 }

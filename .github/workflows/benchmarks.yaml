@@ -1,0 +1,80 @@
+# Compares the baseline Go benchmarks of a pull request with its base branch,
+# on the same runner, and posts benchstat's table as the job summary (#1578).
+# A report, not a gate: nothing here fails on a slowdown until the noise of a
+# hosted runner is known (ADR 0062). See scripts/bench-compare.sh.
+#
+# Only pull requests that touch a measured package run it; a push or a merge
+# queue run would compare a commit with itself.
+name: Benchmarks
+on:
+  pull_request:
+    branches: [main, "release-*"]
+    paths:
+      - "internal/scheduler/**"
+      - "internal/storage/**"
+      - "internal/api/**"
+      - "internal/ui/**"
+      - "internal/executor/**"
+      - "internal/domain/**"
+      - "go.mod"
+      - "go.sum"
+      - "scripts/bench-compare.sh"
+      - ".github/workflows/benchmarks.yaml"
+
+permissions:
+  contents: read
+
+env:
+  # proxy.golang.org sometimes resets a large module download ("stream error:
+  # INTERNAL_ERROR"), which failed whole jobs before any test ran. With "|" Go
+  # falls back to the module's own source on any proxy error (with "," only on
+  # 404/410); go.sum and sum.golang.org still verify every module.
+  GOPROXY: https://proxy.golang.org|direct
+  GO_VERSION: "1.26.11"
+
+# A newer push supersedes this run: its numbers would describe a commit the
+# pull request no longer has.
+concurrency:
+  group: ${{ format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Benchmarks vs base
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      # Pinned like every tool CI installs (#1553). x/perf has no tags, so
+      # benchstat is pinned to a pseudo-version.
+      - name: Install benchstat
+        run: |
+          set -euo pipefail
+          go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261009192801-be2c69fb417e
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      # base_ref goes through the environment rather than into the command
+      # text: git refnames permit characters the shell would act on (#970).
+      - name: Check out the base branch beside the pull request
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
+      - name: Run the benchmarks on base and head
+        run: bash scripts/bench-compare.sh "$RUNNER_TEMP/base" "$RUNNER_TEMP/bench-out"
+      - name: Upload the raw results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmarks
+          path: |
+            ${{ runner.temp }}/bench-out/*.txt
+          retention-days: 14
+          if-no-files-found: ignore
