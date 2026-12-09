@@ -363,7 +363,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "dexaflow_scheduler_tenant_plan_seconds_total",
 			Help: "Seconds the leader's ticks spent advancing the active runs of each tenant, planning, state writes and dispatch included " +
 				"(tenant is the tenant id). Recorded only with scheduler.max_runs_per_tenant_per_tick set; one tenant's share of the rate " +
-				"shows how much of every tick its runs take.",
+				"shows how much of every tick its runs take. One series per tenant with active runs, kept until the scheduler restarts.",
 		}, []string{"tenant"}),
 		SchedulerTenantTaskInstancesPlanned: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_scheduler_tenant_task_instances_planned_total",
