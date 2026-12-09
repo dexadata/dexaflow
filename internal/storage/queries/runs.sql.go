@@ -684,6 +684,21 @@ func (q *Queries) DagRunVersionLabels(ctx context.Context, arg DagRunVersionLabe
 	return items, nil
 }
 
+const databaseNow = `-- name: DatabaseNow :one
+SELECT now()::timestamptz AS now
+`
+
+// The database's clock, which writes last_heartbeat_at, started_at and
+// queued_at. A reaper that compares those columns measures elapsed time on
+// this clock, so a scheduler node whose own clock drifts cannot age every
+// heartbeat past the threshold at once.
+func (q *Queries) DatabaseNow(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, databaseNow)
+	var now pgtype.Timestamptz
+	err := row.Scan(&now)
+	return now, err
+}
+
 const deferExternalWaits = `-- name: DeferExternalWaits :many
 UPDATE task_instances
 SET state = 'deferred'::task_state,

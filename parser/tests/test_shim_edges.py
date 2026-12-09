@@ -179,16 +179,17 @@ def test_operator_arg_bound_to_upstream_becomes_xcom_input(monkeypatch, tmp_path
 
 
 def test_operator_non_serialisable_arg_is_loud_reject(monkeypatch, tmp_path):
-    """A non-JSON, non-XCom operator arg (e.g. a callable) is a loud compile
+    """A non-JSON, non-XCom operator arg (e.g. a datetime) is a loud compile
     error, not a silent drop (ADR 0040 A1.1)."""
     import pytest
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="is a datetime, which Dexaflow cannot carry"):
         _compile(monkeypatch, tmp_path, """
+            from datetime import datetime
             from airflow.sdk import DAG
             from airflow.providers.snowflake.operators.snowflake import SQLExecuteQueryOperator
             with DAG("g"):
                 SQLExecuteQueryOperator(task_id="q", conn_id="sf", sql="SELECT 1",
-                                        on_success_callback=lambda ctx: None)
+                                        since=datetime(2026, 1, 1))
         """)
 
 

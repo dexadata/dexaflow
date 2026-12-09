@@ -137,7 +137,12 @@ type DAGSpec struct {
 	// param-free DAG is unchanged. Part of the immutable spec (CanonicalHash), so
 	// changing a default or schema produces a new DAG version.
 	Params map[string]ParamSpec `json:"params,omitempty"`
-	Tasks  []TaskSpec           `json:"tasks"`
+	// TaskGroups are the DAG's Airflow task groups (#2338), parents before
+	// their children. A group only names and nests tasks for the UI: its
+	// edges were expanded into the tasks' DependsOn at compile time, so the
+	// scheduler never reads it. Absent means the DAG has no groups.
+	TaskGroups []TaskGroupSpec `json:"task_groups,omitempty"`
+	Tasks      []TaskSpec      `json:"tasks"`
 	// Source is the original dag.py text, captured at compile time so the UI's
 	// Code tab can show the Python a human wrote (not the compiled spec). It is
 	// part of the artifact: changing it produces a new version.
@@ -173,6 +178,18 @@ type DefaultArgs struct {
 	ExecutionTimeoutSeconds int `json:"execution_timeout_seconds,omitempty"`
 }
 
+// TaskGroupSpec is one Airflow task group (#2338). GroupID is the full
+// dotted id (an inner group's id carries its parents' prefix), Parent the
+// enclosing group's GroupID or empty at the top level; the UI fields are
+// carried as the author wrote them.
+type TaskGroupSpec struct {
+	GroupID   string `json:"group_id"`
+	Parent    string `json:"parent,omitempty"`
+	Tooltip   string `json:"tooltip,omitempty"`
+	UIColor   string `json:"ui_color,omitempty"`
+	UIFgColor string `json:"ui_fgcolor,omitempty"`
+}
+
 // TaskSpec describes a single unit of work within a DAG.
 type TaskSpec struct {
 	TaskID      string      `json:"task_id"`
@@ -182,6 +199,9 @@ type TaskSpec struct {
 	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
 	// set only on that type.
 	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+	// TaskGroup is the GroupID of the innermost task group the task was
+	// declared in (#2338), empty outside any group. Display only.
+	TaskGroup string `json:"task_group,omitempty"`
 	// Pool is the named task pool this task draws a slot from (Airflow's `pool`),
 	// the cross-DAG concurrency budget admission enforces (ADR 0053 Stage 3). Empty
 	// (the default) means the implicit default_pool, so every task is always in a
@@ -374,6 +394,9 @@ func (d *DAGSpec) Validate() error {
 		return err
 	}
 	if err := d.validateExternalWaits(); err != nil {
+		return err
+	}
+	if err := d.validateTaskGroups(); err != nil {
 		return err
 	}
 	if err := d.validateExecutionMetadata(); err != nil {

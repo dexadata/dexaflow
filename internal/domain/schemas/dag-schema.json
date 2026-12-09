@@ -176,12 +176,46 @@
         "$ref": "#/$defs/task"
       }
     },
+    "task_groups": {
+      "type": "array",
+      "description": "The DAG's task groups (Airflow's TaskGroup and @task_group, #2338), for the UI. Each task names its group in task_group.",
+      "items": {
+        "$ref": "#/$defs/task_group"
+      }
+    },
     "source": {
       "type": "string",
       "description": "Original dag.py source, captured at compile time for the UI Code view."
     }
   },
   "$defs": {
+    "task_group": {
+      "type": "object",
+      "required": [
+        "group_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "group_id": {
+          "type": "string",
+          "maxLength": 250,
+          "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]*([.][a-zA-Z0-9_][a-zA-Z0-9_-]*)*$"
+        },
+        "parent": {
+          "type": "string",
+          "description": "The id of the enclosing group; absent for a top-level group."
+        },
+        "tooltip": {
+          "type": "string"
+        },
+        "ui_color": {
+          "type": "string"
+        },
+        "ui_fgcolor": {
+          "type": "string"
+        }
+      }
+    },
     "task": {
       "type": "object",
       "required": [
@@ -192,7 +226,13 @@
       "properties": {
         "task_id": {
           "type": "string",
-          "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$"
+          "maxLength": 250,
+          "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]*([.][a-zA-Z0-9_][a-zA-Z0-9_-]*)*$",
+          "description": "Unique within the DAG. A task of a task group carries the group's id as a dot-separated prefix (extract.load), as in Airflow."
+        },
+        "task_group": {
+          "type": "string",
+          "description": "The id of the innermost task group the task belongs to (#2338). A UI construct only: the task runs like any other."
         },
         "type": {
           "type": "string",
@@ -298,7 +338,7 @@
         },
         "entrypoint": {
           "type": "string",
-          "description": "For type=python: 'module.path:callable'. For type=bash: shell command. For type=airflow_operator with on_failure_callback: 'module:task_id', the DAG module the runtime imports on the final failed attempt to read the callback."
+          "description": "For type=python: 'module.path:callable', with a '#nested' suffix when the callable is declared inside a function and the runtime finds it through its task (#2338). For type=bash: shell command. For type=airflow_operator with on_failure_callback: 'module:task_id', the DAG module the runtime imports on the final failed attempt to read the callback."
         },
         "env": {
           "type": "object",

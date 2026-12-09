@@ -2270,3 +2270,10 @@ SET state = sqlc.arg(state)::task_state,
     max_tries = CASE WHEN sqlc.arg(final)::boolean THEN LEAST(max_tries, try_number) ELSE max_tries END
 WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
   AND attempt_epoch = sqlc.arg(attempt_epoch) AND state = 'deferred';
+
+-- name: DatabaseNow :one
+-- The database's clock, which writes last_heartbeat_at, started_at and
+-- queued_at. A reaper that compares those columns measures elapsed time on
+-- this clock, so a scheduler node whose own clock drifts cannot age every
+-- heartbeat past the threshold at once.
+SELECT now()::timestamptz AS now;
