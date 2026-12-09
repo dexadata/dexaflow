@@ -1673,7 +1673,10 @@ settings:
       Share of request traces kept, from `0` to `1`. An incoming `traceparent` header
       is not propagated, so every request starts its own trace and is sampled at
       this ratio; spans within a request follow its decision. `1` traces every request;
-      other values outside the range fail boot.
+      other values outside the range fail boot. The scheduler leader also starts a
+      `scheduler.tick` trace for each tick that has active runs, sampled at the same
+      ratio. With the buffered dispatcher, each task's dispatch is a `scheduler.dispatch`
+      span under it; on Lite the dispatch runs inside the tick span.
   observability.otel.skip_probe_spans:
     edition: both
     description: >-
@@ -1906,13 +1909,15 @@ environment:
   - name: UPSTREAM_XCOM
     group: task
     description: >-
-      JSON map of upstream task id to return value, read by the runtime's
-      `ti.xcom_pull`. Set for provider operators and Python tasks.
+      JSON map of ancestor task id to return value (the upstreams and the
+      tasks they depend on), read by the runtime's `ti.xcom_pull`. Set for
+      provider operators and Python tasks.
   - name: UPSTREAM_TASK_IDS
     group: task
     description: >-
-      JSON array of the task's declared upstreams; with it, `ti.xcom_pull`
-      raises for a task that is not one of them.
+      JSON array of the task's ancestors (its upstreams and the tasks they
+      depend on); with it, `ti.xcom_pull` raises for a task that is not one of
+      them.
   - name: UPSTREAM_XCOM_OMITTED
     group: task
     description: >-
