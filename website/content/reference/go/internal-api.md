@@ -55,6 +55,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type DagVersionLister](<#DagVersionLister>)
 - [type DagVersionRepository](<#DagVersionRepository>)
 - [type DashboardStatsReader](<#DashboardStatsReader>)
+- [type DbtManifestStore](<#DbtManifestStore>)
 - [type Dependencies](<#Dependencies>)
   - [func \(d Dependencies\) Validate\(\) error](<#Dependencies.Validate>)
 - [type ExecutionDeps](<#ExecutionDeps>)
@@ -117,6 +118,18 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 const DefaultUIAutoRefreshIntervalSeconds = 5
 ```
 
+<a name="MaxDbtManifestBodyBytes"></a>MaxDbtManifestBodyBytes caps the request body of an upload: the compressed manifest, or the plain one when the client does not compress. It applies whatever server.max\_upload\_body\_bytes says, because the handler holds the body in memory until it is stored.
+
+```go
+const MaxDbtManifestBodyBytes = 64 << 20
+```
+
+<a name="MaxDbtManifestBytes"></a>MaxDbtManifestBytes caps an uploaded manifest.json, uncompressed. The manifests of large dbt projects are tens of MiB.
+
+```go
+const MaxDbtManifestBytes = 256 << 20
+```
+
 <a name="PoolsReadOnlyDetail"></a>PoolsReadOnlyDetail is the stable problem detail of the 403 every pool write gets when server.pools\_read\_only is on. Clients may match on it to tell the lock apart from a missing permission.
 
 ```go
@@ -162,7 +175,7 @@ It exists because the two audiences need different text. A storage failure carri
 cause may be nil, which makes this identical to AbortProblem.
 
 <a name="BodyLimit"></a>
-## func [BodyLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/api/body_limit.go#L33>)
+## func [BodyLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/api/body_limit.go#L34>)
 
 ```go
 func BodyLimit(requestMax, uploadMax int64) gin.HandlerFunc
@@ -680,6 +693,19 @@ type DashboardStatsReader interface {
 }
 ```
 
+<a name="DbtManifestStore"></a>
+## type [DbtManifestStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dbt_manifests.go#L23-L27>)
+
+DbtManifestStore keeps the dbt manifest.json each dbt project of a DAG version was compiled from \(ADR 0112, \#570\).
+
+```go
+type DbtManifestStore interface {
+    PutDbtManifest(ctx context.Context, tenant, dagID, version, group string, info domain.DbtManifestInfo, gz []byte) error
+    ListDbtManifests(ctx context.Context, tenant, dagID, version string) ([]domain.DbtManifestInfo, error)
+    DbtManifestBody(ctx context.Context, tenant, dagID, version, group string) ([]byte, error)
+}
+```
+
 <a name="Dependencies"></a>
 ## type [Dependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L23-L31>)
 
@@ -698,7 +724,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L355>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L358>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -1178,7 +1204,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L311-L344>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L311-L347>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1216,6 +1242,9 @@ type StoreDeps struct {
     Favorites      FavoriteStore
     ImportErrors   ImportErrorStore
     Audit          AuditWriter
+    // DbtManifests keeps the dbt manifests stored with DAG versions (ADR
+    // 0112, #570). Nil leaves the dbt manifest routes unregistered.
+    DbtManifests DbtManifestStore
 }
 ```
 
