@@ -1380,25 +1380,31 @@ settings:
       When the control plane publishes received task-log lines for live followers.
       `always` publishes every line as it arrives. `on_demand` publishes only while
       someone follows the attempt: each log stream checks for followers at most
-      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`), or once per 512 lines or 512
-      KiB of output when the task logs faster than that, and replays to a new follower
-      every line received since the last check that found none (a single line over
-      1 MiB is not replayed). A new follower can see its first live lines up to
-      about a second late. Enable `on_demand` once every API replica runs a version
-      that skips replayed lines, or followers on older replicas may see a few lines
-      twice.
+      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`; Lite counts its own
+      subscribers), or once per 512 lines or 512 KiB of output when the task logs
+      faster than that, and replays to a new follower every line received since
+      the last check that found none (a single line over 1 MiB is not replayed).
+      A new follower of a quiet task sees the replay when the task next logs, at
+      most a second after that. Unset, the default from 0.6.1 (#2356), means
+      `on_demand` on a server with Redis and `always` without one (Lite), where
+      publishing costs next to nothing; the default until 0.6.0 was `always`.
+      Every version since 0.5.1 skips replayed lines, so `on_demand` is safe
+      during a rolling upgrade from any of them.
   logs.tail.replay_budget_bytes:
     edition: both
     description: >-
       With `logs.tail.publish: on_demand`, the most bytes the log streams of one
-      control-plane process hold together for a follower who may subscribe. Each
-      stream holds at most 1 MiB, so a thousand streams that went quiet after a
-      burst can hold about 500 MiB; over the budget the held lines of the stream
-      silent the longest are dropped first, and a follower of that stream reads
-      them from the stored log instead of the replay.
-      `dexaflow_log_tail_replay_bytes` reports what is held and
-      `dexaflow_log_tail_replay_evictions_total` the drops. `0` means no budget; a
-      negative value fails boot. Helm: set it through `extraEnv`.
+      control-plane process (each API replica) hold together for a follower who
+      may subscribe. Each stream holds at most 1 MiB, so a thousand streams that
+      went quiet after a burst can hold about 500 MiB; over the budget the held
+      lines of the stream silent the longest are dropped first. A follower that
+      subscribes after the drop reads them from the stored log; one that had
+      already subscribed and waits for the replay sees them only when it reloads
+      the log. `dexaflow_log_tail_replay_bytes` reports what is held and
+      `dexaflow_log_tail_replay_evictions_total` the drops, whether or not
+      anyone was following. The default is 64 MiB from 0.6.1 (#2356); `0` means
+      no budget, the default until 0.6.0; a negative value fails boot. Helm: set
+      it through `extraEnv`.
   logs.sink.bucket:
     edition: Cluster
     description: >-

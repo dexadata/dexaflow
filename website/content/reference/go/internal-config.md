@@ -62,6 +62,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
 - [type JWTSection](<#JWTSection>)
 - [type KubeClientSection](<#KubeClientSection>)
 - [type LogTailSection](<#LogTailSection>)
+  - [func \(t LogTailSection\) OnDemand\(redis bool\) bool](<#LogTailSection.OnDemand>)
 - [type LogsSection](<#LogsSection>)
 - [type MetricsSection](<#MetricsSection>)
 - [type OIDCSection](<#OIDCSection>)
@@ -207,11 +208,12 @@ const (
 ```go
 const (
     // LogTailPublishAlways publishes every received log line for the live
-    // tail as it arrives (the default).
+    // tail as it arrives (the default until 0.6.0).
     LogTailPublishAlways = "always"
     // LogTailPublishOnDemand publishes only while a follower is subscribed,
     // probing at most once a second per log stream and replaying the lines
-    // held since the last probe that found nobody.
+    // held since the last probe that found nobody. The default from 0.6.1
+    // on a server with Redis (#2356).
     LogTailPublishOnDemand = "on_demand"
 )
 ```
@@ -434,7 +436,7 @@ type AgentSection struct {
 ```
 
 <a name="AlertsSection"></a>
-## type [AlertsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L102-L115>)
+## type [AlertsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L116-L129>)
 
 AlertsSection guards the destinations of native on\-failure alerts \(\#424\). An alert's URL and headers come from a tenant's connection, so on a shared engine a tenant could otherwise point one at the control plane's own network: loopback, a private service, or the cloud metadata endpoint.
 
@@ -1326,26 +1328,39 @@ type KubeClientSection struct {
 ```
 
 <a name="LogTailSection"></a>
-## type [LogTailSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L41-L54>)
+## type [LogTailSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L42-L59>)
 
 LogTailSection configures the live\-tail fan\-out.
 
 ```go
 type LogTailSection struct {
-    // Publish is "always" (default: every line is published, as before) or
-    // "on_demand" (lines are published only while someone follows the attempt;
-    // a new follower may see its first live lines up to about a second late).
+    // Publish is "on_demand" (lines are published only while someone follows
+    // the attempt; a new follower may see its first live lines up to about a
+    // second late) or "always" (every line is published). Empty, the default
+    // from 0.6.1, is on_demand on a server with Redis and always without one
+    // (Lite), see OnDemand; the default until 0.6.0 was always.
     // Bind via DEXAFLOW_LOGS_TAIL_PUBLISH (legacy LEOFLOW_LOGS_TAIL_PUBLISH).
     Publish string `mapstructure:"publish"`
     // ReplayBudgetBytes bounds what the on_demand gates of all log streams hold
     // for replay together (#1621). Each stream holds at most 1 MiB, so without
     // it a thousand silent streams can hold about 500 MiB; over the budget the
-    // longest silent stream's held lines are dropped first, and a follower of
-    // that stream reads them from the stored log. 0 (the default) bounds
-    // nothing, as before. Read only with Publish "on_demand".
+    // longest silent stream's held lines are dropped first: a follower that
+    // subscribes later reads them from the stored log, and one already waiting
+    // for them sees them only when it reloads the log. The default is 64 MiB from
+    // 0.6.1 (#2356); 0 bounds nothing, the default until 0.6.0. Read only with
+    // Publish "on_demand".
     ReplayBudgetBytes int64 `mapstructure:"replay_budget_bytes"`
 }
 ```
+
+<a name="LogTailSection.OnDemand"></a>
+### func \(LogTailSection\) [OnDemand](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L66>)
+
+```go
+func (t LogTailSection) OnDemand(redis bool) bool
+```
+
+OnDemand reports whether the live tail publishes on demand: when Publish says so, or, unset, when the server has Redis \(\#2356\). Without Redis the in\-process tailer publishes for next to nothing, and its subscribers' buffers are smaller than a replay burst, so Lite keeps publishing every line.
 
 <a name="LogsSection"></a>
 ## type [LogsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L8-L27>)
@@ -1518,7 +1533,7 @@ type OTelSection struct {
 ```
 
 <a name="ObjectLogSection"></a>
-## type [ObjectLogSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L65-L96>)
+## type [ObjectLogSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L79-L110>)
 
 ObjectLogSection configures the object\-store log backend for both the "s3" and "gcs" providers. Auth is keyless\-first \(ADR 0035\): leave the credential fields empty to use the ambient chain, IRSA / instance profile for S3, GKE Workload Identity \(ADC\) for GCS. Static keys and credential files are a discouraged escape hatch for dev and clusters without an identity broker.
 
