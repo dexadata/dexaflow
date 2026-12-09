@@ -64,6 +64,10 @@ func (f *flakyStore) PoolBudgets(context.Context) (map[string]int, error) {
 	return map[string]int{}, nil
 }
 
+func (f *flakyStore) CreateMissedRuns(context.Context, string, string, []time.Time, string) ([]RunState, error) {
+	return nil, nil
+}
+
 func (f *flakyStore) CreateScheduledRun(_ context.Context, _, dagID string, _ time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
