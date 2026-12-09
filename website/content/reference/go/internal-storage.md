@@ -504,7 +504,7 @@ func WatchRedisMemory(ctx context.Context, r *Redis, m RedisMemoryMetrics, logge
 WatchRedisMemory reads INFO every interval, publishes the eviction policy, used memory and evicted keys to m, and logs a warning when the policy turns unsafe after the first read \(the boot check, CheckRedisEviction, already reported the policy it found\). The returned function stops it.
 
 <a name="EncryptedColumn"></a>
-## type [EncryptedColumn](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L17-L31>)
+## type [EncryptedColumn](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L18-L32>)
 
 EncryptedColumn names one column that holds ciphertext sealed with the secret key \(ADR 0019\), with the columns that identify its row.
 
@@ -527,7 +527,7 @@ type EncryptedColumn struct {
 ```
 
 <a name="EncryptedColumns"></a>
-### func [EncryptedColumns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L52>)
+### func [EncryptedColumns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L53>)
 
 ```go
 func EncryptedColumns() []EncryptedColumn
@@ -536,7 +536,7 @@ func EncryptedColumns() []EncryptedColumn
 EncryptedColumns returns a copy of the encrypted\-column registry.
 
 <a name="EncryptedColumn.String"></a>
-### func \(EncryptedColumn\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L34>)
+### func \(EncryptedColumn\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L35>)
 
 ```go
 func (c EncryptedColumn) String() string
@@ -749,7 +749,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 TaskSpec returns the agent\-facing execution spec for a task instance.
 
 <a name="KeyMigrationHooks"></a>
-## type [KeyMigrationHooks](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L174-L181>)
+## type [KeyMigrationHooks](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L175-L182>)
 
 KeyMigrationHooks are named step boundaries inside the migration transaction. Production leaves them nil; the crash\-injection tests stop the process at each one \(ADR 0065 section 9\).
 
@@ -765,7 +765,7 @@ type KeyMigrationHooks struct {
 ```
 
 <a name="KeyMigrationResult"></a>
-## type [KeyMigrationResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L154-L165>)
+## type [KeyMigrationResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L155-L166>)
 
 KeyMigrationResult counts what one migration transaction did.
 
@@ -785,7 +785,7 @@ type KeyMigrationResult struct {
 ```
 
 <a name="MigrateSecretValues"></a>
-### func [MigrateSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L225>)
+### func [MigrateSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L226>)
 
 ```go
 func MigrateSecretValues(ctx context.Context, db TxBeginner, enc secrets.Cipher, predecessors []secrets.Cipher, hooks KeyMigrationHooks) (KeyMigrationResult, error)
@@ -796,7 +796,7 @@ MigrateSecretValues moves every encrypted value that a predecessor opens onto en
 Under SHARE ROW EXCLUSIVE locks on every registered table, it reads every value, opens each with enc and then the predecessors, rewrites the ones a predecessor opened, then re\-reads every value and requires each to open under enc ALONE with the plaintext read at the start. Any of: a value no key opens, an UPDATE that matched no row, a value that fails the check, rolls the transaction back and returns an error with the counts so far. Nothing is ever committed from a partial pass.
 
 <a name="KeyMigrationResult.Clean"></a>
-### func \(KeyMigrationResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L169>)
+### func \(KeyMigrationResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L170>)
 
 ```go
 func (r KeyMigrationResult) Clean() bool
@@ -2490,7 +2490,7 @@ func (s *RetentionStore) WithXComValues(d XComValueDeleter, logger *slog.Logger)
 WithXComValues makes the purge of a run delete its stored XCom values too, after the batch commits \(\#2360\). A value the store fails to delete is logged and left to its TTL: the purge of the rows stands either way.
 
 <a name="RowQuerier"></a>
-## type [RowQuerier](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L69-L71>)
+## type [RowQuerier](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L70-L72>)
 
 RowQuerier runs a query. \*pgx.Conn, pgx.Tx and \*pgxpool.Pool satisfy it.
 
@@ -3152,7 +3152,7 @@ func (w SchemaWait) Ready() bool
 Ready reports whether the schema is one this binary can serve.
 
 <a name="SecretValue"></a>
-## type [SecretValue](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L57-L66>)
+## type [SecretValue](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L58-L67>)
 
 SecretValue is one non\-empty encrypted column of one row.
 
@@ -3170,7 +3170,7 @@ type SecretValue struct {
 ```
 
 <a name="ReadSecretValues"></a>
-### func [ReadSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L77>)
+### func [ReadSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L78>)
 
 ```go
 func ReadSecretValues(ctx context.Context, q RowQuerier) ([]SecretValue, error)
@@ -3179,7 +3179,7 @@ func ReadSecretValues(ctx context.Context, q RowQuerier) ([]SecretValue, error)
 ReadSecretValues returns every non\-empty value of every registered encrypted column, across every tenant. A NULL or empty column is not a secret and is skipped. A registered table that does not exist yet \(a datastore whose schema predates it\) holds no values.
 
 <a name="SecretValuesNotUnder"></a>
-### func [SecretValuesNotUnder](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L139>)
+### func [SecretValuesNotUnder](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L140>)
 
 ```go
 func SecretValuesNotUnder(ctx context.Context, q RowQuerier, c secrets.Cipher) ([]SecretValue, error)
@@ -3217,7 +3217,7 @@ func (s *TaskWaitStore) OldestWaiting(ctx context.Context) ([]WaitingAge, error)
 OldestWaiting returns one age per tenant and waiting state that has at least one task waiting.
 
 <a name="TxBeginner"></a>
-## type [TxBeginner](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L210-L212>)
+## type [TxBeginner](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L211-L213>)
 
 TxBeginner opens a transaction. \*pgx.Conn and \*pgxpool.Pool satisfy it.
 
@@ -3228,7 +3228,7 @@ type TxBeginner interface {
 ```
 
 <a name="UnreadableSecretsError"></a>
-## type [UnreadableSecretsError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L192-L195>)
+## type [UnreadableSecretsError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L193-L196>)
 
 UnreadableSecretsError lists values that no given key opens. Their ciphertext is the only copy of a credential, so the pass that found them changes nothing.
 
@@ -3240,7 +3240,7 @@ type UnreadableSecretsError struct {
 ```
 
 <a name="UnreadableSecretsError.Error"></a>
-### func \(\*UnreadableSecretsError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L197>)
+### func \(\*UnreadableSecretsError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L198>)
 
 ```go
 func (e *UnreadableSecretsError) Error() string
