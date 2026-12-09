@@ -213,25 +213,26 @@ type Connection struct {
 }
 
 type Dag struct {
-	ID               pgtype.UUID        `json:"id"`
-	TenantID         pgtype.UUID        `json:"tenant_id"`
-	DagID            string             `json:"dag_id"`
-	Description      *string            `json:"description"`
-	IsPaused         bool               `json:"is_paused"`
-	IsActive         bool               `json:"is_active"`
-	Owner            *string            `json:"owner"`
-	Tags             []string           `json:"tags"`
-	Schedule         *string            `json:"schedule"`
-	ScheduleTimezone *string            `json:"schedule_timezone"`
-	StartDate        pgtype.Timestamptz `json:"start_date"`
-	EndDate          pgtype.Timestamptz `json:"end_date"`
-	MaxActiveRuns    int32              `json:"max_active_runs"`
-	Catchup          bool               `json:"catchup"`
-	CurrentVersionID pgtype.UUID        `json:"current_version_id"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	NextRunAt        pgtype.Timestamptz `json:"next_run_at"`
-	ScheduleEpoch    int64              `json:"schedule_epoch"`
+	ID                   pgtype.UUID        `json:"id"`
+	TenantID             pgtype.UUID        `json:"tenant_id"`
+	DagID                string             `json:"dag_id"`
+	Description          *string            `json:"description"`
+	IsPaused             bool               `json:"is_paused"`
+	IsActive             bool               `json:"is_active"`
+	Owner                *string            `json:"owner"`
+	Tags                 []string           `json:"tags"`
+	Schedule             *string            `json:"schedule"`
+	ScheduleTimezone     *string            `json:"schedule_timezone"`
+	StartDate            pgtype.Timestamptz `json:"start_date"`
+	EndDate              pgtype.Timestamptz `json:"end_date"`
+	MaxActiveRuns        int32              `json:"max_active_runs"`
+	Catchup              bool               `json:"catchup"`
+	CurrentVersionID     pgtype.UUID        `json:"current_version_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	NextRunAt            pgtype.Timestamptz `json:"next_run_at"`
+	ScheduleEpoch        int64              `json:"schedule_epoch"`
+	ScheduleTrackedSince pgtype.Timestamptz `json:"schedule_tracked_since"`
 }
 
 type DagFavorite struct {

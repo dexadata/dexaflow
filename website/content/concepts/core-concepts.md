@@ -108,6 +108,33 @@ it is unpaused. To force a single run of a paused DAG during an incident,
 trigger it and unpause the DAG; pause it again once the run has started, and
 the run keeps going (see **Running runs** above).
 
+## Late runs and missed schedule slots
+
+A scheduled run may start late: the scheduler was restarted, a new leader took
+over, the DAG was at `max_active_runs`, or the tenant reached its daily run
+limit. With `catchup=True` the scheduler then creates every slot it is behind
+on, oldest first, so nothing is lost, only delayed.
+
+With `catchup=False` (the default) it creates only the latest due slot, as
+Airflow does, and the older slots are skipped. Dexaflow never skips one
+silently: each skipped slot shows as a **failed** run in the grid and the run
+list, with the usual `scheduled__<logical date>` run id, no task instances, and
+a run note that says it was missed and which slot ran instead. The DAG's
+on-failure alerts fire once for the gap, on its latest missed run. Clear a
+missed run to run its slot now. One gap records at most 100 runs; the note
+says how many slots were skipped in all. Each one also counts in
+`dexaflow_scheduler_decisions_total{decision_type="missed_slot"}`, and the
+scheduler logs a warning.
+
+A slot nobody expected to run is not missed, and leaves no run:
+
+- a slot while the DAG was paused, or before its `start_date`;
+- a slot before the DAG's first run (a DAG with catchup off starts at its
+  latest slot);
+- a slot before the DAG's schedule, time zone, `start_date` or `catchup` last
+  changed;
+- a slot before a run of the DAG was deleted by hand.
+
 ## Why "DAG = image"
 
 Airflow's pod-per-task model is right; its Python control plane is the bottleneck.

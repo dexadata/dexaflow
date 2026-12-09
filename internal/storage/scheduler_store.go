@@ -892,6 +892,7 @@ func (s *SchedulerStore) ScheduledDAGs(ctx context.Context, now time.Time) ([]sc
 			MaxActiveRuns: int(r.MaxActiveRuns),
 			NextRunAt:     timePtr(r.NextRunAt),
 			ScheduleEpoch: r.ScheduleEpoch,
+			TrackedSince:  timePtr(r.ScheduleTrackedSince),
 		})
 	}
 	return out, nil

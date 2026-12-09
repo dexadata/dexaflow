@@ -144,6 +144,10 @@ func (s *simStore) ScheduledDAGs(ctx context.Context, _ time.Time) ([]ScheduledD
 	return []ScheduledDAG{{TenantID: "t2", DagID: "hourly", Schedule: "0 * * * *", LastLogical: &last}}, nil
 }
 
+func (s *simStore) CreateMissedRuns(context.Context, string, string, []time.Time, string) ([]RunState, error) {
+	return nil, nil
+}
+
 func (s *simStore) CreateScheduledRun(ctx context.Context, tenantID, dagID string, logical time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err

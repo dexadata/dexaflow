@@ -39,6 +39,11 @@ type fakeStore struct {
 	// latestOnly holds the decision each SettleLatestOnly wrote, by task.
 	latestOnly map[string]domain.BranchDecision
 	createErr  bool
+	// missed records each CreateMissedRuns call; missedErr makes it fail.
+	missed    []missedCall
+	missedErr error
+	// missedAlerts are the alert rules the runs CreateMissedRuns returns carry.
+	missedAlerts *domain.AlertsConfig
 	// scheduledErr makes ScheduledDAGs fail, as a broken run-creation query.
 	scheduledErr error
 	// limitedTenants answers CreateScheduledRun with a tenant-limit refusal for
@@ -160,6 +165,27 @@ func (f *fakeStore) CreateScheduledRun(_ context.Context, tenantID, dagID string
 	f.createdLogical = append(f.createdLogical, logical)
 	return nil
 }
+
+type missedCall struct {
+	tenantID, dagID string
+	slots           []time.Time
+	note            string
+}
+
+func (f *fakeStore) CreateMissedRuns(_ context.Context, tenantID, dagID string, slots []time.Time, note string) ([]RunState, error) {
+	if f.missedErr != nil {
+		return nil, f.missedErr
+	}
+	f.missed = append(f.missed, missedCall{tenantID, dagID, slots, note})
+	out := make([]RunState, 0, len(slots))
+	for _, slot := range slots {
+		id := "scheduled__" + slot.UTC().Format(time.RFC3339)
+		out = append(out, RunState{RunID: "uuid-" + id, DisplayRunID: id, DagID: dagID, TenantID: tenantID,
+			LogicalDate: slot.UTC().Format(time.RFC3339), State: domain.DagRunStateFailed, Alerts: f.missedAlerts})
+	}
+	return out, nil
+}
+
 func (f *fakeStore) MaterializeTasks(_ context.Context, runID string, _ []domain.TaskSpec) error {
 	f.materialize = append(f.materialize, runID)
 	return nil
