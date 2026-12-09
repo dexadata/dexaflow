@@ -388,6 +388,18 @@ On Lite the agent writes no record and reports nothing, so the attempt stays
 same infra rail. A warm-pool attempt keeps reporting `failed`: its pod serves
 other attempts, so no reconciler reads a record for it.
 
+### Outputs wait longer than inputs
+
+Once the task's code has run, the agent stores its outputs (the return value,
+custom XComs, extra links) with the same retries, for up to **10 minutes**
+([#2638](https://github.com/dexadata/dexaflow/issues/2638)). Giving up fails
+the task, with a reason that says its outputs could not be delivered, and a
+retry runs its code again, side effects included, so waiting is the cheaper side: a Redis outage of a few
+minutes delays the task's success instead of failing a task without retries.
+The heartbeats keep running while it waits, so the attempt's credential stays
+renewed and the agent-lost reaper leaves it alone. An outage longer than 10
+minutes still fails the task, on its own retries.
+
 ## A pod create that fails
 
 A dispatch can fail before any reaper is involved: the pod `CREATE` itself
@@ -398,7 +410,7 @@ the same on the tick and in the buffered dispatch workers
 | The create failed with | Verdict | What happens |
 |---|---|---|
 | The client rate limiter refused it, or the dispatch buffer is full | Deferred | Nothing was sent. The task stays `scheduled` and the next tick offers it again. Nothing is counted. |
-| A ResourceQuota 403 (`exceeded quota`) or an API Priority and Fairness 429 | Backpressure | Held and re-offered for as long as the cluster stays full, never failed for it ([ADR 0053](/project/adrs/0053-admission-and-placement/)). |
+| A ResourceQuota 403 (`exceeded quota`) or an API Priority and Fairness 429 | Backpressure | Held and re-offered for as long as the cluster stays full, never failed for it ([ADR 0053](/project/adrs/0053-admission-and-placement/)). For 30 s after it, each tenant dispatches only up to its share of the task pods ([Pool slots and the namespace quota](/operate/multitenancy/#pool-slots-and-the-namespace-quota)). |
 | A 503, a 504, a 500 (a server timeout, a fail-closed admission webhook that is down, a 502 from a load balancer), a connection refused or reset, the client deadline | Unavailable | Re-offered without counting an attempt. Each hold lasts as long as the task has already been waiting on the outage, from 5 s up to 1 min, so the task is dispatched within a minute of the API coming back. After **15 minutes** of unavailability the task fails as `dispatch_failed: Kubernetes API unavailable for <duration>: <cause>` ([ADR 0093](/project/adrs/0093-unavailable-api-dispatch-window/)). |
 | A request the apiserver understood and refused: 400, a 403 that is not quota (RBAC, a webhook that denied the pod), 404 (the namespace is gone), 409, 422 (an invalid spec) | Rejected | Retried 6 times, 5, 10, 20, 40 and 80 s apart, then failed as `dispatch_failed after 6 attempts: <cause>` ([ADR 0031](/project/adrs/0031-scheduler-architecture/) Amendment A). |
 | A task larger than its size or the executor's limit | Refused | Failed at once with the reason. |

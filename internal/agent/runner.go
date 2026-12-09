@@ -145,7 +145,7 @@ type Runner struct {
 	// startPhase and outputPhase are the transient-retry budgets of the
 	// attempt: every call before the task runs (spec, variables, connections,
 	// upstream XComs) shares the first, and every output push shares the
-	// second. runOneAttempt resets both.
+	// second, which is longer (outputRetryBudget). runOneAttempt resets both.
 	startPhase  retryPhase
 	outputPhase retryPhase
 	// warmAttempt marks an attempt a warm worker serves (attemptRunner). Its
@@ -154,6 +154,11 @@ type Runner struct {
 	// FAILED there, the only settle it has, instead of recorded as
 	// unexecutable (startFailed).
 	warmAttempt bool
+	// clockOffset is how far this node's clock runs ahead of the control
+	// plane's, measured at Register from the server time it answers with. A
+	// re-dispatched reschedule sensor's first reschedule time is moved by it
+	// onto this node's clock (#2649). Zero when unknown.
+	clockOffset time.Duration
 	// attemptEpoch is the execution of the try this attempt is, from its task
 	// spec, stamped on the outcome record (ADR 0052 amendment). It is reset for
 	// every attempt a warm worker runs; 0 until the spec is read.
@@ -212,7 +217,7 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) runOneAttempt(ctx context.Context) error {
 	r.attemptEpoch = 0
 	r.branchTask = false
-	r.startPhase, r.outputPhase = retryPhase{}, retryPhase{}
+	r.startPhase, r.outputPhase = retryPhase{}, retryPhase{budget: outputRetryBudget}
 	var spec *agentv1.TaskSpec
 	err := r.withTransientRetry(ctx, &r.startPhase, "GetTaskSpec", func(ctx context.Context) error {
 		var cerr error
@@ -256,13 +261,28 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 }
 
 func (r *Runner) register(ctx context.Context) error {
-	if _, err := r.Client.Register(ctx, &agentv1.RegisterRequest{
+	sent := time.Now()
+	resp, err := r.Client.Register(ctx, &agentv1.RegisterRequest{
 		AgentVersion: r.Version,
 		Hostname:     r.Hostname,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("registering agent: %w", err)
 	}
+	r.clockOffset = clockOffset(sent, time.Now(), resp.GetServerTime())
 	return nil
+}
+
+// clockOffset is how far this node's clock runs ahead of the server's, from a
+// call sent and answered at the given local times whose answer carries the
+// server time: the server's reading is taken as made halfway through the call.
+// Zero when the server sent no time.
+func clockOffset(sent, received time.Time, server *timestamppb.Timestamp) time.Duration {
+	if server == nil || !server.IsValid() || (server.GetSeconds() == 0 && server.GetNanos() == 0) {
+		return 0
+	}
+	mid := sent.Add(received.Sub(sent) / 2)
+	return mid.Sub(server.AsTime())
 }
 
 func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.Duration) error {

@@ -189,7 +189,8 @@ func (f *failingPushClient) PushXCom(ctx context.Context, in *agentv1.PushXComRe
 }
 
 // The output pushes share one budget: the return value and every custom XCom
-// key used to get 2 minutes each.
+// key used to get 2 minutes each. It is outputRetryBudget, longer than the
+// start phase's, and it is spent before the task fails (#2638).
 func TestTransientRetryBudgetIsSharedAcrossOutputPushes(t *testing.T) {
 	clk := newFakeClock()
 	base := &fakeClient{spec: &agentv1.TaskSpec{Operator: "python", Entrypoint: "dag:t"}}
@@ -206,8 +207,12 @@ func TestTransientRetryBudgetIsSharedAcrossOutputPushes(t *testing.T) {
 	if err := r.runOneAttempt(context.Background()); err == nil {
 		t.Fatal("runOneAttempt succeeded with a push that never landed")
 	}
-	if elapsed := clk.now().Sub(start); elapsed > transientRetryBudget {
-		t.Errorf("output pushes took %v, want at most %v shared", elapsed, transientRetryBudget)
+	elapsed := clk.now().Sub(start)
+	if elapsed > outputRetryBudget {
+		t.Errorf("output pushes took %v, want at most %v shared", elapsed, outputRetryBudget)
+	}
+	if elapsed < outputRetryBudget/2 {
+		t.Errorf("output pushes gave up after %v, well before the %v budget", elapsed, outputRetryBudget)
 	}
 	if c.calls["return_value"] != 9 {
 		t.Errorf("return_value pushes = %d, want 9 (eight failures, then it lands)", c.calls["return_value"])
@@ -217,5 +222,38 @@ func TestTransientRetryBudgetIsSharedAcrossOutputPushes(t *testing.T) {
 	}
 	if got := lastState(t, base); got != agentv1.TaskState_TASK_STATE_FAILED {
 		t.Errorf("final state = %v, want FAILED once the budget is spent", got)
+	}
+}
+
+// outagePushClient fails every push with Unavailable until the clock passes
+// until, as a control plane whose Redis is down would.
+type outagePushClient struct {
+	*fakeClient
+	clk   *fakeClock
+	until time.Time
+}
+
+func (o *outagePushClient) PushXCom(ctx context.Context, in *agentv1.PushXComRequest, opts ...grpc.CallOption) (*agentv1.PushXComResponse, error) {
+	if o.clk.now().Before(o.until) {
+		return nil, status.Error(codes.Unavailable, "injected: writing xcom to redis")
+	}
+	return o.fakeClient.PushXCom(ctx, in, opts...)
+}
+
+// A Redis outage of five minutes while the task stores its return value
+// delays its success instead of failing it (#2638): the outputs wait for the
+// store longer than the start phase would.
+func TestReturnValueRidesOutAFiveMinuteRedisOutage(t *testing.T) {
+	clk := newFakeClock()
+	base := &fakeClient{spec: &agentv1.TaskSpec{Operator: "python", Entrypoint: "dag:t"}}
+	r := clockedRunner(base, &fakeCmd{exitCode: 0}, clk)
+	r.Client = &outagePushClient{fakeClient: base, clk: clk, until: clk.now().Add(5 * time.Minute)}
+	r.ReturnPath = writeReturnValue(t)
+
+	if err := r.runOneAttempt(context.Background()); err != nil {
+		t.Fatalf("runOneAttempt: %v, want the push to land once Redis is back", err)
+	}
+	if got := lastState(t, base); got != agentv1.TaskState_TASK_STATE_SUCCESS {
+		t.Errorf("final state = %v, want SUCCESS", got)
 	}
 }

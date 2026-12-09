@@ -61,6 +61,7 @@ type fakeStore struct {
 	listedAt             []time.Time
 	dispatchFailures     []transition
 	dispatchBackpressure []transition
+	backpressureNextAt   []time.Time
 	dispatchExhausted    []string
 	// dispatchUnavailable records each unavailable-API re-offer, and
 	// unavailableSince is the outage window the store keeps per task: stamped
@@ -260,8 +261,9 @@ func (f *fakeStore) RecordDispatchFailure(_ context.Context, runID, taskID strin
 	return nil
 }
 
-func (f *fakeStore) RecordDispatchBackpressure(_ context.Context, runID, taskID string, _ time.Time) error {
+func (f *fakeStore) RecordDispatchBackpressure(_ context.Context, runID, taskID string, nextAt time.Time) error {
 	f.dispatchBackpressure = append(f.dispatchBackpressure, transition{runID, taskID, ""})
+	f.backpressureNextAt = append(f.backpressureNextAt, nextAt)
 	return nil
 }
 

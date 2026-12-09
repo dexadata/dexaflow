@@ -47,6 +47,10 @@ func TestStepBackpressureRetriesForeverOffBudget(t *testing.T) {
 	if len(store.transitions) != 0 {
 		t.Errorf("a backed-off dispatch must not transition the task, got %v", store.transitions)
 	}
+	// It also starts sharing the task pods between tenants (#2646).
+	if !s.Backpressure().recent(s.clock(), backpressureShareWindow) {
+		t.Error("cluster backpressure must mark the scheduler's backpressure signal")
+	}
 }
 
 // A permanent dispatch error at the same already-exhausted counter DOES fail the

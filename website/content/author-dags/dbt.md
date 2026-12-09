@@ -444,6 +444,32 @@ duckdb are the only adapters exercised against a live warehouse in CI**;
 Snowflake, BigQuery and Databricks are contract-tested and hand-verified, because
 live-query coverage needs real accounts and CI secrets.
 
+### dbt versions
+
+The data image (`dexaflow-runtime:py3.11-data`) ships **dbt-core 1.12**
+(1.12.8) with the adapters above, and a DAG that installs its own dbt can
+take any 1.x from 1.9: the end-to-end dbt jobs in CI run 1.9, and the 1.12
+line is supported upstream until July 2027.
+
+dbt v2 is a different program: a Rust binary whose adapters are ADBC drivers,
+not Python packages. If you bring it, use **`dbt-oss`**, its Apache 2.0
+distribution. A weekly CI job runs what Dexaflow relies on against `dbt-oss`
+2.x with DuckDB ([#2616](https://github.com/dexadata/dexaflow/issues/2616)):
+the manifest the compile reads, each command it renders, the `profiles.yml`
+the runtime writes, `dbt retry` for a [resumed fused
+group](#retrying-a-fused-group-resumes-it), and [Slim CI](#slim-ci). Before
+you switch, know that:
+
+- v2 downloads its database driver from dbt Labs' CDN the first time it
+  connects. A task pod whose egress is limited needs that host allowed, or an
+  image with the driver already in it.
+- v2 removes every feature 1.x deprecated, so a project may need porting.
+- Only DuckDB is tested on v2; Postgres support in v2 is not confirmed
+  upstream.
+
+The [compatibility page](/reference/compatibility/) lists the versions per
+release line.
+
 ---
 
 ## If your DAG is only models

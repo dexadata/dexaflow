@@ -44,6 +44,15 @@ type AsyncDispatchFailures struct {
 	store  AsyncDispatchStore
 	logger *slog.Logger
 	now    func() time.Time
+	// backpressure is marked on cluster backpressure, so the scheduler holds
+	// each tenant to its share of the task pods (#2646). Nil marks nothing.
+	backpressure *BackpressureSignal
+}
+
+// SetBackpressureSignal makes cluster backpressure met by a buffered dispatch
+// mark sig, normally the scheduler's (Scheduler.Backpressure).
+func (a *AsyncDispatchFailures) SetBackpressureSignal(sig *BackpressureSignal) {
+	a.backpressure = sig
 }
 
 // NewAsyncDispatchFailures builds the handler over store.
@@ -91,6 +100,12 @@ func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID
 		}
 		return nil
 	}
+	// Cluster backpressure holds each tenant to its share of the task pods
+	// (#2646); a buffer wait past its bound never reached the cluster.
+	clusterBackpressure := disp == execution.Backpressure && !errors.Is(cause, dispatch.ErrBufferWaitExceeded)
+	if clusterBackpressure {
+		a.backpressure.Mark(a.now())
+	}
 	// Neither cluster backpressure nor a dispatch that never left the control
 	// plane (Deferred: the client rate limiter refused it) is a failed attempt.
 	counted := disp != execution.Backpressure && disp != execution.Deferred
@@ -104,8 +119,7 @@ func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID
 	// it ends an outage window (ADR 0093). A Deferred refusal and a buffer wait
 	// past its bound (reported as Backpressure) never reached the API and keep
 	// it, or a saturated buffer during an outage would reset it forever.
-	clearUnavailable := disp == execution.Rejected ||
-		(disp == execution.Backpressure && !errors.Is(cause, dispatch.ErrBufferWaitExceeded))
+	clearUnavailable := disp == execution.Rejected || clusterBackpressure
 	nextAt := a.now().Add(dispatchBackoff(attempts + 1))
 	a.logger.Warn("buffered dispatch failed; re-offering the task after a backoff",
 		"run", runID, "task", taskID, "disposition", disp.String(), "counted", counted,

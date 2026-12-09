@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+  **A short Redis outage no longer fails a task that is storing its XCom.**
+  The agent retried the output pushes for 2 minutes, so a Redis outage of a
+  few minutes failed every task without retries that finished in it, after its
+  code had already run (#2638). The outputs now wait up to 10 minutes for the
+  control plane and its Redis; the heartbeats keep the attempt alive meanwhile.
+time: 2026-12-09T23:00:00.000000000+00:00

@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  A reschedule-mode sensor on a node whose clock is off from the control plane's no longer counts that offset as run time: the agent measures the node's offset when it registers and hands the sensor its first reschedule time on the node's clock, so a node clock minutes ahead no longer fails the sensor's `timeout` early ([#2649](https://github.com/dexadata/dexaflow/issues/2649)).
+time: 2026-12-09T21:00:00.000000+00:00

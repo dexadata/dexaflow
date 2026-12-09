@@ -28,6 +28,26 @@ Nothing takes a lock in Redis. Scheduling, leader election and dispatch state
 live in Postgres only, so a Redis outage never runs a task twice or loses a
 run: it fails the XCom calls made during the outage.
 
+### What a Redis outage does
+
+Every control-plane replica shares the same Redis, so an outage reaches them
+all at once. It does not take them out of the Service: `/readyz` answers 200
+with `{"status": "degraded", "degraded": ["redis"]}` and logs
+`readiness check degraded` with the cause, while Postgres stays the
+dependency that decides readiness ([#2637](https://github.com/dexadata/dexaflow/issues/2637)).
+During the outage:
+
+- The scheduler keeps creating runs and dispatching tasks, and agents keep
+  registering and reporting their state.
+- A task that pushes or pulls XCom gets the error and, like any failed task,
+  fails its try; one with retries runs again.
+- Followers of a live log stop receiving lines; the full log stays in the log
+  sink.
+- Dashboards read the database, and the sign-in rate limits count per replica
+  (see the table above).
+
+`/api/v2/monitor/health` keeps reporting the metadatabase only, as before.
+
 ## Required settings
 
 | Setting | Value | Why |

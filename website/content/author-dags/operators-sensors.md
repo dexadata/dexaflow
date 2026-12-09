@@ -534,6 +534,9 @@ API) with a sensor that checks it, such as `S3KeySensor` or `SqlSensor` with
 scheduler persists the next-poke time, frees the pod between pokes, and
 re-dispatches the sensor preserving its `try_number` — the idiomatic way to wait
 in Dexaflow (see [DAG authoring](/author-dags/dag-authoring/)).
+Its `timeout` counts from the first poke across every re-dispatch, measured
+on the clock of the node each poke runs on: a node clock that is off from the
+control plane's does not add to it.
 
 {{% alert title="`deferrable=True` is not supported — a conscious non-goal" color="warning" %}}
 Airflow's deferrable operators offload a wait to a shared **async triggerer** that
