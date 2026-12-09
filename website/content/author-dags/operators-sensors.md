@@ -101,7 +101,7 @@ variables and small files** — there is no shared Airflow object. The agent's
 | `DEXAFLOW_XCOMFILE_<PARAM>` | agent | `leoflow_runtime.xcom.read_raw` | the path of a file with that value, when it is over 96 KiB (#2455) |
 | `DEXAFLOW_UPSTREAM_XCOM` | agent | `_load_xcom_by_task` | map of `{task_id: value}` for `ti.xcom_pull` |
 | `DEXAFLOW_UPSTREAM_XCOM_FILE` | agent | `_load_xcom_by_task` | the path of a file with the whole map, when it is over 96 KiB (#2455) |
-| `DEXAFLOW_UPSTREAM_TASK_IDS` / `_XCOM_OMITTED` | agent | `_StandaloneTaskInstance` | the declared upstreams, and those left out of the map in the environment (#2452) |
+| `DEXAFLOW_UPSTREAM_TASK_IDS` / `_XCOM_OMITTED` | agent | `_StandaloneTaskInstance` | the ancestors, and those left out of the map in the environment (#2452, #2566) |
 | `DEXAFLOW_TASK_ID` / `_DAG_ID` / `_RUN_ID` / `_TRY_NUMBER` | agent | context + ti shim | run identity |
 | `DEXAFLOW_TS` / `DEXAFLOW_DS` | agent | `_operator_context` | logical date as ISO timestamp / `YYYY-MM-DD` |
 | `DEXAFLOW_DATA_INTERVAL_START` / `_END` | agent | `_operator_context` | the run's data interval |
@@ -149,6 +149,46 @@ standalone; a timeout raises `AirflowSensorTimeout`, which surfaces as an ordina
 task failure. The operator's connection comes from `AIRFLOW_CONN_<ID>` — the same
 env-secrets mechanism the connectors work already delivers — so no Airflow
 metadata DB is involved.
+
+### Sensors that run your function
+
+From 0.6.1, `PythonSensor` and `@task.sensor` compile. The function is the poke:
+it returns a bool, or a `PokeReturnValue` whose `xcom_value` becomes the task's
+return value. Both run as the standard provider's `PythonSensor` in the task pod,
+so `poke_interval`, `timeout` and `mode="reschedule"` behave as on Airflow.
+
+```python
+from datetime import timedelta
+
+from airflow.providers.standard.sensors.python import PythonSensor
+from airflow.sdk import DAG, PokeReturnValue, task
+
+
+def table_ready(table):
+    return table_has_rows(table)
+
+
+@task.sensor(poke_interval=60, timeout=3600, mode="reschedule")
+def landed(path: str) -> PokeReturnValue:
+    return PokeReturnValue(is_done=file_exists(path), xcom_value=path)
+
+
+with DAG("orders"):
+    wait = PythonSensor(task_id="wait", python_callable=table_ready,
+                        op_kwargs={"table": "orders"},
+                        poke_interval=timedelta(minutes=2), mode="reschedule")
+    wait >> landed("gs://bucket/orders/_SUCCESS")
+```
+
+The function itself is not stored in `dag.json`: the runtime imports `dag.py` in
+the task pod and reads it off the task, as it does for `on_failure_callback`.
+The arguments of a `@task.sensor` call must be plain values; to use an upstream
+task's output, pull it inside the function with `ti.xcom_pull(task_ids=...)`.
+
+A `timedelta` argument of any operator or sensor (`poke_interval`, `timeout`,
+`TimeDeltaSensor(delta=...)`, a `timedelta` inside a list or dict) is carried as
+a number of seconds and rebuilt before the operator is built. A `datetime` is
+still refused at compile.
 
 ### Connections & variables
 
@@ -241,14 +281,18 @@ There is no live TaskInstance in a standalone pod, so the runtime supplies
 `{task_id: value}` map the agent delivered in `DEXAFLOW_UPSTREAM_XCOM`, and whose
 `xcom_push(key, value)` captures custom keys for shipping back.
 
-`ti.xcom_pull` serves the return value of the task's own upstream tasks. A
-declared upstream that returned nothing pulls as `None` (or the `default=` you
-pass), as on Airflow, and so does a pull from the task itself. Anything else
+`ti.xcom_pull` serves the return value of any ancestor of the task in the same
+run: its upstream tasks and, since 0.6.1, the tasks they depend on in turn
+([#2566](https://github.com/dexadata/dexaflow/issues/2566)), so in
+`run >> check >> report`, `report` can pull what `run` returned. An ancestor
+that returned nothing pulls as `None` (or the `default=` you pass), as on
+Airflow, and so does a pull from the task itself. Anything else
 raises `XComNotDeliveredError` naming the task and the fix, where it used to
 return `None` and let the task run on with the wrong data
 ([#2452](https://github.com/dexadata/dexaflow/issues/2452)):
 
-- a task that is not an upstream of this one: add the edge (`a >> b`);
+- a task that is not an ancestor of this one (a sibling branch, which may
+  still be running): add the edge (`a >> b`);
 - a custom `key=` of an upstream: return the value from the upstream instead;
 - `dag_id=` of another DAG: share the value through storage both DAGs read.
 

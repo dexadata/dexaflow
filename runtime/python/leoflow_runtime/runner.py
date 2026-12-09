@@ -9,7 +9,7 @@ import json
 import os
 import shlex
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from leoflow_runtime import branch
 from leoflow_runtime.xcom import input_names as xcom_input_names
@@ -147,9 +147,10 @@ def run(entrypoint: str) -> None:
     if not sep or not module_name or not fn_name:
         raise ValueError(f"entrypoint must be 'module:callable', got {entrypoint!r}")
 
+    fn_name, nested = _split_nested(fn_name)
     _lifecycle(f"loading {entrypoint}")
     module = importlib.import_module(module_name)
-    fn = getattr(module, fn_name)
+    fn = _task_from_dags(module_name) if nested else getattr(module, fn_name)
     # Read the task's on_failure_callback off the loaded @task decorator (it keeps
     # it in .kwargs) BEFORE unwrapping to the raw function — resolving from the
     # object we already hold works even for an unbound `with DAG():` (#424 inc 4b).
@@ -161,6 +162,8 @@ def run(entrypoint: str) -> None:
     # and capture its real return value.
     if hasattr(fn, "function"):
         fn = fn.function
+    elif nested:
+        fn = fn.python_callable
     context = _operator_context()
     try:
         call_args = _render_call_args(_load_call_args(), context, fn_name)
@@ -215,11 +218,39 @@ def run(entrypoint: str) -> None:
     _write_xcom_pushes(context["ti"].pushed)
 
 
+_NESTED = "#nested"
+
+
+def _split_nested(fn_name: str) -> tuple[str, bool]:
+    """Split the compiler's ``#nested`` mark off a callable name. The compiler
+    writes it for a callable declared inside a function, such as a @task made
+    by a task group helper (#2338): it is no module attribute, and a module
+    attribute of the same name may be another function."""
+    if fn_name.endswith(_NESTED):
+        return fn_name[: -len(_NESTED)], True
+    return fn_name, False
+
+
+def _task_from_dags(module_name: str):
+    """Return the task LEOFLOW_TASK_ID of the DAGs module_name declares (the
+    DAG LEOFLOW_DAG_ID first), as Airflow built it when the module ran."""
+    task_id = os.environ.get("LEOFLOW_TASK_ID", "")
+    dag_id = os.environ.get("LEOFLOW_DAG_ID", "")
+    dags = _import_dags(module_name)
+    for dag in sorted(dags, key=lambda d: getattr(d, "dag_id", None) != dag_id):
+        task = dag.task_dict.get(task_id)
+        if task is not None:
+            return task
+    raise LookupError(f"no task {task_id!r} in the DAGs of {module_name}: "
+                      "its callable is declared inside a function and is found through its task")
+
+
 def _is_task_bash(obj) -> bool:
-    """Report whether ``obj`` is a function decorated with ``@task.bash``. The
-    Task SDK's decorator keeps the operator class it builds, which names itself
-    ``@task.bash``; a plain ``@task`` builds another one."""
-    operator_class = getattr(obj, "operator_class", None)
+    """Report whether ``obj`` is a function decorated with ``@task.bash``, or
+    the task such a function built. The Task SDK's decorator keeps the operator
+    class it builds, which names itself ``@task.bash``; a plain ``@task``
+    builds another one."""
+    operator_class = getattr(obj, "operator_class", type(obj))
     return getattr(operator_class, "custom_operator_name", None) == "@task.bash"
 
 
@@ -403,8 +434,9 @@ UPSTREAM_XCOM_FILE_ENV = "LEOFLOW_UPSTREAM_XCOM_FILE"
 
 class XComNotDeliveredError(LookupError):
     """XComNotDeliveredError is raised by ``ti.xcom_pull`` for a value Dexaflow
-    does not deliver to the task: a custom key, a task that is not a declared
-    upstream, another DAG, or an upstream value too large for the environment.
+    does not deliver to the task: a custom key, a task that is not an ancestor
+    of it in the DAG, another DAG, or an upstream value too large for the
+    environment.
     Airflow would return the value; returning None instead let the task run on
     with the wrong data (#2452)."""
 
@@ -620,16 +652,17 @@ class _StandaloneTaskInstance(_ContextObject):
     def xcom_pull(self, task_ids=None, dag_id=None, key="return_value", *args, **kwargs):
         """Resolve an upstream task's ``return_value``, the Airflow-idiomatic way
         chained operators and PythonOperator callables pass data
-        (``ti.xcom_pull('compile')['name']``). The agent delivers each declared
-        upstream's return_value in UPSTREAM_XCOM_ENV and the declared upstreams in
-        UPSTREAM_TASK_IDS_ENV. ``task_ids`` may be a single id (one value) or a list
-        (a list, like Airflow); a declared upstream with no value resolves to
-        ``default`` (Airflow's kwarg, None unless the caller passes one), and so does
+        (``ti.xcom_pull('compile')['name']``). The agent delivers the return_value
+        of each ancestor (the direct upstreams and the tasks they depend on, #2566)
+        in UPSTREAM_XCOM_ENV and their ids in UPSTREAM_TASK_IDS_ENV. ``task_ids`` may
+        be a single id (one value) or a list (a list, like Airflow); an ancestor with
+        no value resolves to ``default`` (Airflow's kwarg, None unless the caller
+        passes one), and so does
         a pull from the task itself, whose earlier pushes are not delivered.
 
         What Dexaflow cannot deliver raises :class:`XComNotDeliveredError` instead of
-        returning None (#2452): a custom ``key`` of an upstream, a task that is not a
-        declared upstream, another DAG's task, and an upstream value too large for
+        returning None (#2452): a custom ``key`` of an upstream, a task that is not an
+        ancestor, another DAG's task, and an upstream value too large for
         the environment.
         """
         default = kwargs.get("default")
@@ -655,8 +688,9 @@ class _StandaloneTaskInstance(_ContextObject):
         if task_id not in self._upstream_ids:
             raise XComNotDeliveredError(
                 f"ti.xcom_pull(task_ids={task_id!r}) on task {self.task_id!r}: "
-                f"{task_id!r} is not an upstream of this task, so its value is not "
-                "delivered. Make it upstream (for example "
+                f"{task_id!r} is not an ancestor of this task (a task it depends on, "
+                "directly or through others), so its value is not delivered: it may "
+                "still be running. Make it upstream (for example "
                 f"{task_id} >> {self.task_id}) and pull it again.")
         if key not in (None, "return_value"):
             raise XComNotDeliveredError(
@@ -966,6 +1000,64 @@ def _import_dags(module_name: str) -> list:
     return dags
 
 
+# _TYPE_TAG marks an operator argument the compiler could not carry as JSON
+# (#2339); _decode_operator_args rebuilds it before the operator is built.
+_TYPE_TAG = "__dexaflow_type__"
+
+
+def _decode_operator_args(args: dict) -> dict:
+    """Rebuild the tagged values of the captured operator's args (#2339): a
+    ``timedelta`` at any depth from its seconds, and a function (a PythonSensor's
+    python_callable) read off this task in the DAG module that declares it. A tag
+    the runtime does not know, or a function it cannot read, raises: building the
+    operator without it would run the task wrong."""
+    tasks: dict[str, object] = {}
+
+    def task_in(module_name: str):
+        if module_name not in tasks:
+            tasks[module_name] = _task_from_dag_module(module_name)
+        return tasks[module_name]
+
+    def decode(value):
+        if isinstance(value, list):
+            return [decode(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        kind = value.get(_TYPE_TAG)
+        if kind is None:
+            return {key: decode(item) for key, item in value.items()}
+        if kind == "timedelta":
+            return timedelta(seconds=value["seconds"])
+        if kind == "task_attr":
+            task = task_in(value["module"])
+            attr = getattr(task, value["attr"], None)
+            if not callable(attr):
+                raise RuntimeError(
+                    f"task {task.task_id} in {value['module']} has no callable "
+                    f"{value['attr']!r} to pass to its operator")
+            return attr
+        raise RuntimeError(
+            f"unknown operator argument type {kind!r}: the task image's runtime is older "
+            "than the compiler that built dag.json; rebuild the image")
+
+    return {name: decode(value) for name, value in args.items()}
+
+
+def _task_from_dag_module(module_name: str):
+    """Import the DAG module and return this task (LEOFLOW_DAG_ID, LEOFLOW_TASK_ID)
+    as dag.py declares it. Raises when the module has no such task."""
+    dag_id = os.environ.get("LEOFLOW_DAG_ID", "")
+    task_id = os.environ.get("LEOFLOW_TASK_ID", "")
+    _lifecycle(f"loading task {task_id} from {module_name} for its operator arguments")
+    dags = _import_dags(module_name)
+    # dag_id first, as one file can declare several DAGs; then any DAG with the task.
+    for dag in sorted(dags, key=lambda d: getattr(d, "dag_id", None) != dag_id):
+        task = dag.task_dict.get(task_id)
+        if task is not None:
+            return task
+    raise RuntimeError(f"no task {task_id} in the DAGs of {module_name}")
+
+
 def run_operator(operator_class: str, args: dict) -> None:
     """Instantiate and execute a captured Airflow operator/sensor (ADR 0040 Phase
     A): ``import_string(class)(task_id, **args) → render_template_fields → execute``.
@@ -978,7 +1070,7 @@ def run_operator(operator_class: str, args: dict) -> None:
         raise ValueError(f"operator class must be dotted, got {operator_class!r}")
     op_cls = getattr(importlib.import_module(module_name), class_name)
     task_id = os.environ.get("LEOFLOW_TASK_ID", class_name)
-    op = op_cls(task_id=task_id, **_merge_operator_xcom(dict(args)))
+    op = op_cls(task_id=task_id, **_merge_operator_xcom(_decode_operator_args(dict(args))))
 
     context = _operator_context(task=op)
     # Task-level params= sit on op.params; Airflow renders {{ params.x }} against

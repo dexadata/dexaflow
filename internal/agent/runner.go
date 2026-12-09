@@ -184,6 +184,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	if err := r.register(ctx); err != nil {
 		return r.startFailed(err)
 	}
+	slog.Info("agent startup", "phase", "registered")
 	return r.runOneAttempt(ctx)
 }
 
@@ -205,6 +206,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 	if err != nil {
 		return r.startFailed(fmt.Errorf("fetching task spec: %w", err))
 	}
+	slog.Info("agent startup", "phase", "task spec fetched")
 	r.attemptEpoch = spec.GetAttemptEpoch()
 	r.branchTask = spec.GetBranch() != nil
 	argv, err := BuildCommand(spec.GetOperator(), spec.GetEntrypoint(), spec.GetOperatorClass())
@@ -233,6 +235,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 		}
 		return r.failWithReason(ctx, 1, err.Error(), classifyEnvFailure(err))
 	}
+	slog.Info("agent startup", "phase", "environment built")
 	return r.execute(ctx, argv, env, time.Duration(spec.GetExecutionTimeoutSeconds())*time.Second)
 }
 

@@ -10,6 +10,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/executor"
 )
@@ -795,6 +800,16 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listing active runs: %w", err)
 	}
+	// A tick with active runs is a root span; the buffered dispatcher carries
+	// it to its workers, so each task's dispatch shows under the tick that
+	// decided it (#2517). An idle tick, every loop interval on a quiet
+	// install, opens none.
+	if len(runs) > 0 {
+		var span trace.Span
+		ctx, span = otel.Tracer("leoflow").Start(ctx, "scheduler.tick",
+			trace.WithAttributes(attribute.Int("dexaflow.active_runs", len(runs))))
+		defer span.End()
+	}
 	s.stopSuspended(ctx, runs)
 	activeByDAG := make(map[dagRef]int, len(runs))
 	// Cross-DAG named-pool budget (ADR 0053 Stage 3, Pro only). Loaded once per
@@ -804,7 +819,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	// runs and the pool gate is a no-op.
 	poolBudgets, poolOccupied, err := s.loadPoolBudget(ctx, runs)
 	if err != nil {
-		return err
+		return spanError(ctx, err)
 	}
 	tracking := s.reservationsOn()
 	var reservations map[string]PoolReservation
@@ -851,7 +866,17 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	if tracking {
 		s.recordPoolWaits(s.clock(), runs, waits, poolBudgets)
 	}
-	return createErr
+	return spanError(ctx, createErr)
+}
+
+// spanError marks the span on ctx failed with err, if any, and returns err.
+func spanError(ctx context.Context, err error) error {
+	if err != nil {
+		span := trace.SpanFromContext(ctx)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	}
+	return err
 }
 
 // waitsForUnpause reports whether the tick must leave the run untouched: a
