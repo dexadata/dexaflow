@@ -16,6 +16,7 @@ it keeps XCom in Postgres and tails logs in process
 |---|---|---|---|
 | **XCom values** | the agent, through the control plane, when a task returns a value or pushes one | 7 days from the push (a TTL on every key, [ADR 0006](/project/adrs/0006-xcom-redis/)); the Postgres index row of each value is kept with its run | Yes. A downstream task of a run in flight that pulls a lost value fails. Finished runs keep their state, but their XCom values are gone from the UI and the API. |
 | **Live log tail** | the control plane, one publish per log line | none: Redis pub/sub keeps nothing | No data: a follower watching a log reconnects and the full log stays in the log sink. |
+| **Dashboard aggregates** | the first API replica a dashboard poll reaches after the value expired | `ui.dashboard_cache_ttl`, 2 seconds by default ([#2359](https://github.com/dexadata/dexaflow/issues/2359)) | No data: the next poll reads the database. If Redis is unreachable, each replica reads the database, one query per key at a time. |
 | **Sign-in rate limits** | every API replica, one increment per counted attempt | the current one-minute window | The counts restart at zero: an address gets a fresh minute of attempts. If Redis is unreachable, each replica counts on its own until it is back. |
 
 The rate limits of the sign-in routes (failed password logins, token

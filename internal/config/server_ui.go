@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // UISection configures the embedded Airflow UI.
@@ -52,6 +53,11 @@ type UISection struct {
 	// before any use. Off by default (ADR 0062 gate): every UI route keeps
 	// no-store.
 	ETagRevalidation bool `mapstructure:"etag_revalidation"`
+	// DashboardCacheTTL is how long the home dashboard's aggregates are shared
+	// across requests and API replicas (#2359): in Redis when the server has
+	// one, in process memory otherwise. Keep it below the UI's refresh
+	// interval; 0 reads the database on every request.
+	DashboardCacheTTL time.Duration `mapstructure:"dashboard_cache_ttl"`
 }
 
 // HomeLinkSection is the operator's way back from the UI: a label and the

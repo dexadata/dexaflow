@@ -1270,7 +1270,7 @@ type HelmSection struct {
 ```
 
 <a name="HomeLinkSection"></a>
-## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L59-L64>)
+## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L65-L70>)
 
 HomeLinkSection is the operator's way back from the UI: a label and the absolute http\(s\) URL it opens, in the same tab. Both are set or neither.
 
@@ -2319,7 +2319,7 @@ func (s TrustedIssuerSection) Enabled() bool
 Enabled reports whether a trusted issuer is configured.
 
 <a name="UISection"></a>
-## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L12-L55>)
+## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L13-L61>)
 
 UISection configures the embedded Airflow UI.
 
@@ -2367,6 +2367,11 @@ type UISection struct {
     // before any use. Off by default (ADR 0062 gate): every UI route keeps
     // no-store.
     ETagRevalidation bool `mapstructure:"etag_revalidation"`
+    // DashboardCacheTTL is how long the home dashboard's aggregates are shared
+    // across requests and API replicas (#2359): in Redis when the server has
+    // one, in process memory otherwise. Keep it below the UI's refresh
+    // interval; 0 reads the database on every request.
+    DashboardCacheTTL time.Duration `mapstructure:"dashboard_cache_ttl"`
 }
 ```
 

@@ -18,6 +18,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [func HoldsKeyMigrationLock\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#HoldsKeyMigrationLock>)
 - [func IsStaleLeaderTerm\(err error\) bool](<#IsStaleLeaderTerm>)
 - [func KeyMigrationLockHeld\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#KeyMigrationLockHeld>)
+- [func NewCacheRedisClient\(cfg config.RedisSection\) \(redis.UniversalClient, error\)](<#NewCacheRedisClient>)
 - [func NewLeaderPool\(ctx context.Context, cfg config.DatabaseSection\) \(\*pgxpool.Pool, error\)](<#NewLeaderPool>)
 - [func TryKeyMigrationLockExclusive\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockExclusive>)
 - [func TryKeyMigrationLockShared\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockShared>)
@@ -448,6 +449,15 @@ func KeyMigrationLockHeld(ctx context.Context, q RowQueryer) (bool, error)
 ```
 
 KeyMigrationLockHeld reports whether any session holds the key\-migration lock, in either mode, without taking it. A Lite server holds it shared for its whole life, so a command that only needs to know whether a server is running against this datastore \(\`dexaflow lite reset\-password\`, \#413\) asks here instead of trying the lock, which for a moment could make a server that is starting refuse to boot.
+
+<a name="NewCacheRedisClient"></a>
+## func [NewCacheRedisClient](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L136>)
+
+```go
+func NewCacheRedisClient(cfg config.RedisSection) (redis.UniversalClient, error)
+```
+
+NewCacheRedisClient builds a client of its own for a cache that must fail fast \(\#2359\): it honors each call's context deadline and does not retry, so a hung Redis costs a call its deadline and no more. The XCom and rate limit client keeps the configured timeouts and retries. It connects lazily.
 
 <a name="NewLeaderPool"></a>
 ## func [NewLeaderPool](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L372>)
@@ -1110,7 +1120,7 @@ type Redis struct {
 ```
 
 <a name="NewRedis"></a>
-### func [NewRedis](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L133>)
+### func [NewRedis](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L147>)
 
 ```go
 func NewRedis(ctx context.Context, cfg config.RedisSection) (*Redis, error)
@@ -1119,7 +1129,7 @@ func NewRedis(ctx context.Context, cfg config.RedisSection) (*Redis, error)
 NewRedis connects to Redis and verifies connectivity.
 
 <a name="Redis.Close"></a>
-### func \(\*Redis\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L151>)
+### func \(\*Redis\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L165>)
 
 ```go
 func (r *Redis) Close() error
@@ -1137,7 +1147,7 @@ func (r *Redis) MemoryInfo(ctx context.Context) (RedisMemoryInfo, error)
 MemoryInfo reads the eviction policy, the used memory and the evicted keys from INFO, which managed services allow where CONFIG GET is blocked. The sections are read one call each because Redis before 7 takes one section per INFO. On a Cluster the policy is a setting of each node, so every master is read: the first unsafe policy found is reported, and memory and evictions are summed.
 
 <a name="Redis.Ping"></a>
-### func \(\*Redis\) [Ping](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L146>)
+### func \(\*Redis\) [Ping](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L160>)
 
 ```go
 func (r *Redis) Ping(ctx context.Context) error
