@@ -28,6 +28,19 @@ func (d *recordingXComDeleter) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+// batchXComDeleter is a recordingXComDeleter that also deletes in batches,
+// as the Redis and Postgres XCom backends do.
+type batchXComDeleter struct {
+	recordingXComDeleter
+	batches int
+}
+
+func (d *batchXComDeleter) DeleteMany(_ context.Context, keys []string) error {
+	d.batches++
+	d.keys = append(d.keys, keys...)
+	return nil
+}
+
 // seedXCom indexes one XCom value for a task of the run.
 func seedXCom(t *testing.T, pg *storage.Postgres, ctx context.Context, runUUID, taskID, key string) string {
 	t.Helper()
@@ -135,5 +148,81 @@ func TestClearIsAllOrNothingWhenXComCannotBeDeleted(t *testing.T) {
 	}
 	if got := indexedXComKeys(t, pg, ctx, runUUID, "t"); len(got) != 1 {
 		t.Errorf("xcom index after a failed clear = %v, want the row kept", got)
+	}
+}
+
+// TestDeleteDagRunDeletesItsXCom: deleting a run removes its XCom index rows
+// and its stored values with it, instead of leaving the values in Redis until
+// their TTL (#2360). Another run's XCom stays.
+func TestDeleteDagRunDeletesItsXCom(t *testing.T) {
+	repo, sched, pg, ctx := openInfra(t)
+	deleter := &recordingXComDeleter{}
+	repo.Configure(storage.WithXComBackend(deleter))
+	dagID := fmt.Sprintf("delete_run_xcom_%d", time.Now().UnixNano())
+	tasks := []domain.TaskSpec{{TaskID: "t", Type: domain.TaskTypePython}}
+	runUUID := seedClearRun(t, repo, sched, ctx,
+		domain.DAGSpec{DagID: dagID, DagVersion: "v1", Image: "img:v1", Tasks: tasks}, tasks)
+	k1 := seedXCom(t, pg, ctx, runUUID, "t", "return_value")
+	k2 := seedXCom(t, pg, ctx, runUUID, "t", "extra")
+
+	if err := repo.DeleteDagRun(ctx, "default", dagID, "r1"); err != nil {
+		t.Fatalf("DeleteDagRun: %v", err)
+	}
+	deleted := map[string]bool{}
+	for _, k := range deleter.keys {
+		deleted[k] = true
+	}
+	if len(deleter.keys) != 2 || !deleted[k1] || !deleted[k2] {
+		t.Errorf("stored values deleted = %v, want exactly [%s %s]", deleter.keys, k1, k2)
+	}
+	if got := indexedXComKeys(t, pg, ctx, runUUID, "t"); len(got) != 0 {
+		t.Errorf("deleted run still indexes XCom %v", got)
+	}
+	if err := repo.DeleteDagRun(ctx, "default", dagID, "r1"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("second DeleteDagRun = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteDagRunIsAllOrNothingWhenXComCannotBeDeleted: as with a clear, the
+// values are deleted before the run's delete commits, so a store failure keeps
+// the run and its index rows, and the caller can delete again.
+func TestDeleteDagRunIsAllOrNothingWhenXComCannotBeDeleted(t *testing.T) {
+	repo, sched, pg, ctx := openInfra(t)
+	repo.Configure(storage.WithXComBackend(&recordingXComDeleter{err: errors.New("redis unavailable")}))
+	dagID := fmt.Sprintf("delete_run_xcom_fail_%d", time.Now().UnixNano())
+	tasks := []domain.TaskSpec{{TaskID: "t", Type: domain.TaskTypePython}}
+	runUUID := seedClearRun(t, repo, sched, ctx,
+		domain.DAGSpec{DagID: dagID, DagVersion: "v1", Image: "img:v1", Tasks: tasks}, tasks)
+	seedXCom(t, pg, ctx, runUUID, "t", "return_value")
+
+	if err := repo.DeleteDagRun(ctx, "default", dagID, "r1"); err == nil {
+		t.Fatal("DeleteDagRun succeeded although the XCom values could not be deleted")
+	}
+	if got := indexedXComKeys(t, pg, ctx, runUUID, "t"); len(got) != 1 {
+		t.Errorf("xcom index after a failed delete = %v, want the row kept", got)
+	}
+	var n int
+	if err := pg.Pool.QueryRow(ctx, "SELECT count(*) FROM dag_runs WHERE id=$1::uuid", runUUID).Scan(&n); err != nil || n != 1 {
+		t.Errorf("run after a failed delete: count %d, err %v; want it kept", n, err)
+	}
+}
+
+// A store that deletes in batches gets the run's keys in one call (#2360).
+func TestDeleteDagRunDeletesXComInOneBatch(t *testing.T) {
+	repo, sched, pg, ctx := openInfra(t)
+	deleter := &batchXComDeleter{}
+	repo.Configure(storage.WithXComBackend(deleter))
+	dagID := fmt.Sprintf("delete_run_xcom_batch_%d", time.Now().UnixNano())
+	tasks := []domain.TaskSpec{{TaskID: "t", Type: domain.TaskTypePython}}
+	runUUID := seedClearRun(t, repo, sched, ctx,
+		domain.DAGSpec{DagID: dagID, DagVersion: "v1", Image: "img:v1", Tasks: tasks}, tasks)
+	seedXCom(t, pg, ctx, runUUID, "t", "a")
+	seedXCom(t, pg, ctx, runUUID, "t", "b")
+	seedXCom(t, pg, ctx, runUUID, "t", "c")
+	if err := repo.DeleteDagRun(ctx, "default", dagID, "r1"); err != nil {
+		t.Fatalf("DeleteDagRun: %v", err)
+	}
+	if deleter.batches != 1 || len(deleter.keys) != 3 {
+		t.Errorf("deleted %v in %d batches, want 3 keys in 1", deleter.keys, deleter.batches)
 	}
 }

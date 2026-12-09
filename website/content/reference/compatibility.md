@@ -16,7 +16,7 @@ Every cell carries one of three marks:
 
 ## 0.6.x
 
-Read against the CI jobs below on 2026-11-30, for `v0.6.0-rc.1`. The
+Read against the CI jobs below on 2026-12-08, for `v0.6.0-rc.3`. The
 PostgreSQL rows are those of 0.6.1, which moved CI to PostgreSQL 18
 ([#2572](https://github.com/dexadata/dexaflow/issues/2572)); 0.6.0 was tested
 on 16.

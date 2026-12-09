@@ -1306,7 +1306,7 @@ main() {
   # operator's shell or CI env can never silently bypass confirm_tag (M1). Only
   # --yes, parsed below, may set it.
   ASSUME_YES=0
-  local arg version="" dry=0 resume=0 force_queue=0 allow_red=""
+  local arg version="" dry=0 resume=0 force_queue=0 allow_red="" rehearse=0
   REBUILD_IMAGES=0
   for arg in "$@"; do
     case "$arg" in
@@ -1315,6 +1315,7 @@ main() {
       --allow-red) die "--allow-red needs a reason: --allow-red=\"<why the red check does not matter for this release>\"" ;;
       --self-test) self_test; exit $? ;;
       --dry-run)   dry=1 ;;
+      --rehearse)  rehearse=1 ;;
       --yes)       ASSUME_YES=1 ;;
       --resume)    resume=1 ;;
       --force-queue) force_queue=1 ;;
@@ -1323,7 +1324,16 @@ main() {
       *)           version="$arg" ;;
     esac
   done
-  [ -n "$version" ] || die "usage: cut-release.sh <version> [--dry-run] [--yes] [--resume] [--force-queue] [--allow-red=<reason>] [--rebuild-images]"
+  [ -n "$version" ] || die "usage: cut-release.sh <version> [--dry-run | --rehearse] [--yes] [--resume] [--force-queue] [--allow-red=<reason>] [--rebuild-images]"
+  # --rehearse runs the real cut up to its first effect outside this clone:
+  # every preflight check refuses as it would for real (a dry run only warns),
+  # then the prepare commit is built on a local throwaway branch, every gate
+  # runs, and the branch is deleted. Nothing is pushed, opened or tagged. A
+  # cut that passes it fails afterwards only on something remote (CI, the
+  # queue, the network), never on a gate (#2617, #2618).
+  if [ "$rehearse" = 1 ] && { [ "$dry" = 1 ] || [ "$resume" = 1 ]; }; then
+    die "--rehearse cannot be combined with --dry-run or --resume"
+  fi
 
   version="${version#v}"
   valid_version "$version" || die "invalid version '$version' (want X.Y.Z or X.Y.Z-rc.N)"
@@ -1559,6 +1569,10 @@ main() {
   if git show-ref --verify --quiet "refs/heads/$branch" || git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
     die "branch $branch already exists (a prior cut?) — clean it and re-run: git branch -D $branch 2>/dev/null; git push origin :$branch 2>/dev/null; and close/reopen its PR if any"
   fi
+  if [ "$rehearse" = 1 ]; then
+    branch="rehearse/$tag"
+    git branch -D "$branch" -q 2>/dev/null || true
+  fi
   log "prepare on $branch"
   git checkout -b "$branch" -q "origin/$base" || die "could not create $branch off origin/$base"
   bump_chart "$cv"
@@ -1585,6 +1599,11 @@ main() {
     die "nothing to commit (already prepared?)"
   fi
   commit_prepare "$tag" || die "the prepare commit was refused, most likely by the pre-commit hook (its output is above); run scripts/pre-commit in $ROOT to see it again"
+  if [ "$rehearse" = 1 ]; then
+    git checkout -q --detach "origin/$base" && git branch -D "$branch" -q
+    log "REHEARSAL PASS: $tag preflight, prepare commit and every gate pass on origin/$base ($(git rev-parse --short=8 "origin/$base")); nothing was pushed"
+    exit 0
+  fi
   git push -u origin "$branch" -q || die "pushing $branch failed"
 
   local title body

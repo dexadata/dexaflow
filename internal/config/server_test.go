@@ -731,6 +731,7 @@ func TestValidateUIBranding(t *testing.T) {
 		{"favicon root-relative", func(u *UISection) { u.FaviconURL = "/brand/f.png" }, ""},
 		{"favicon data", func(u *UISection) { u.FaviconURL = "data:image/png;base64,AAAA" }, "ui.favicon_url"},
 		{"favicon protocol-relative", func(u *UISection) { u.FaviconURL = "//evil.example/f.png" }, "ui.favicon_url"},
+		{"favicon backslash host", func(u *UISection) { u.FaviconURL = `/\evil.example/f.png` }, "ui.favicon_url"},
 		{"stylesheet javascript", func(u *UISection) { u.StylesheetURLs = []string{"https://ok.example/a.css", "javascript:x"} }, "ui.stylesheet_urls"},
 	}
 	for _, tc := range cases {
@@ -974,7 +975,8 @@ func TestValidateServiceToken(t *testing.T) {
 }
 
 // TestLoadServerLogsTailPublish pins the live-tail publish gate: it defaults to
-// "always" (every line published, as before), binds from the DEXAFLOW_* and the
+// on_demand on a server with Redis and always without one from 0.6.1, with a
+// 64 MiB replay budget (#2356), binds from the DEXAFLOW_* and the
 // legacy LEOFLOW_* variable and from a legacy leoflow.yaml, and rejects an
 // unknown value.
 func TestLoadServerLogsTailPublish(t *testing.T) {
@@ -982,31 +984,37 @@ func TestLoadServerLogsTailPublish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadServer: %v", err)
 	}
-	if c.Logs.Tail.Publish != "always" {
-		t.Errorf("Logs.Tail.Publish = %q, want \"always\" by default", c.Logs.Tail.Publish)
+	if c.Logs.Tail.Publish != "" || c.Logs.Tail.ReplayBudgetBytes != 64<<20 {
+		t.Errorf("Logs.Tail = %+v, want unset with a 64 MiB replay budget by default", c.Logs.Tail)
+	}
+	if !c.Logs.Tail.OnDemand(true) || c.Logs.Tail.OnDemand(false) {
+		t.Error("unset logs.tail.publish must mean on_demand with Redis and always without")
+	}
+	if !(LogTailSection{Publish: "on_demand"}).OnDemand(false) || (LogTailSection{Publish: "always"}).OnDemand(true) {
+		t.Error("an explicit logs.tail.publish must win over the Redis default")
 	}
 	for _, env := range []string{"DEXAFLOW_LOGS_TAIL_PUBLISH", "LEOFLOW_LOGS_TAIL_PUBLISH"} {
 		t.Run(env, func(t *testing.T) {
-			t.Setenv(env, "on_demand")
+			t.Setenv(env, "always")
 			fromEnv, lerr := LoadServer("", nil)
 			if lerr != nil {
 				t.Fatalf("LoadServer: %v", lerr)
 			}
-			if fromEnv.Logs.Tail.Publish != "on_demand" {
-				t.Errorf("Logs.Tail.Publish = %q, want \"on_demand\" from %s", fromEnv.Logs.Tail.Publish, env)
+			if fromEnv.Logs.Tail.Publish != "always" {
+				t.Errorf("Logs.Tail.Publish = %q, want \"always\" from %s", fromEnv.Logs.Tail.Publish, env)
 			}
 		})
 	}
 	file := filepath.Join(t.TempDir(), "leoflow.yaml")
-	if werr := os.WriteFile(file, []byte("logs:\n  tail:\n    publish: on_demand\n"), 0o600); werr != nil {
+	if werr := os.WriteFile(file, []byte("logs:\n  tail:\n    publish: always\n"), 0o600); werr != nil {
 		t.Fatal(werr)
 	}
 	c, err = LoadServer(file, nil)
 	if err != nil {
 		t.Fatalf("LoadServer(leoflow.yaml): %v", err)
 	}
-	if c.Logs.Tail.Publish != "on_demand" {
-		t.Errorf("Logs.Tail.Publish = %q, want \"on_demand\" from leoflow.yaml", c.Logs.Tail.Publish)
+	if c.Logs.Tail.Publish != "always" {
+		t.Errorf("Logs.Tail.Publish = %q, want \"always\" from leoflow.yaml", c.Logs.Tail.Publish)
 	}
 	bad := &ServerConfig{}
 	bad.Auth.Provider = AuthProviderJWT
@@ -1092,12 +1100,12 @@ func TestValidateSessionCookieName(t *testing.T) {
 }
 
 // TestLoadServerTailReplayBudget pins #1621: logs.tail.replay_budget_bytes
-// defaults to 0 (no budget), binds from both prefixes, and refuses a negative
+// defaults to 64 MiB from 0.6.1 (#2356), binds from both prefixes, and refuses a negative
 // value at boot.
 func TestLoadServerTailReplayBudget(t *testing.T) {
 	c, err := LoadServer("", nil)
-	if err != nil || c.Logs.Tail.ReplayBudgetBytes != 0 {
-		t.Fatalf("default replay budget = %d (%v), want 0", c.Logs.Tail.ReplayBudgetBytes, err)
+	if err != nil || c.Logs.Tail.ReplayBudgetBytes != 64<<20 {
+		t.Fatalf("default replay budget = %d (%v), want 64 MiB", c.Logs.Tail.ReplayBudgetBytes, err)
 	}
 	t.Setenv("LEOFLOW_LOGS_TAIL_REPLAY_BUDGET_BYTES", "1048576")
 	if c, err = LoadServer("", nil); err != nil || c.Logs.Tail.ReplayBudgetBytes != 1<<20 {

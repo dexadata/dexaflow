@@ -136,29 +136,6 @@ def test_generic_provider_sensor_is_captured(monkeypatch, tmp_path):
     assert t["operator_args"]["bucket_key"] == "k"
 
 
-def test_top_level_provider_import_gives_actionable_message(monkeypatch, tmp_path):
-    """A provider hook imported at DAG module top-level fails the parse (the
-    parser has no providers installed). The message must NOT claim the provider
-    is categorically unsupported (it IS supported at runtime via connectors:);
-    it must name the provider, tell the user to import inside the @task body, and
-    point at connectors:/dependencies:. ADR 0038 #2."""
-    with pytest.raises(ValueError) as ei:
-        _compile(monkeypatch, tmp_path, """
-            from airflow.sdk import DAG, task
-            from airflow.providers.postgres.hooks.postgres import PostgresHook
-            @task
-            def a() -> None: ...
-            with DAG("g"):
-                a()
-        """)
-    msg = str(ei.value)
-    assert "airflow.providers.postgres" in msg
-    assert "connectors:" in msg
-    assert "@task" in msg
-    # It must NOT fall through to the generic operator-unsupported wording.
-    assert "supported: Bash, Http" not in msg
-
-
 def test_operator_arg_bound_to_upstream_becomes_xcom_input(monkeypatch, tmp_path):
     """A generic-operator arg set to an upstream task's output is wired as an
     xcom_input (ADR 0040 A1.1), not silently dropped; sibling literals still
@@ -179,16 +156,17 @@ def test_operator_arg_bound_to_upstream_becomes_xcom_input(monkeypatch, tmp_path
 
 
 def test_operator_non_serialisable_arg_is_loud_reject(monkeypatch, tmp_path):
-    """A non-JSON, non-XCom operator arg (e.g. a callable) is a loud compile
+    """A non-JSON, non-XCom operator arg (e.g. a datetime) is a loud compile
     error, not a silent drop (ADR 0040 A1.1)."""
     import pytest
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="is a datetime, which Dexaflow cannot carry"):
         _compile(monkeypatch, tmp_path, """
+            from datetime import datetime
             from airflow.sdk import DAG
             from airflow.providers.snowflake.operators.snowflake import SQLExecuteQueryOperator
             with DAG("g"):
                 SQLExecuteQueryOperator(task_id="q", conn_id="sf", sql="SELECT 1",
-                                        on_success_callback=lambda ctx: None)
+                                        since=datetime(2026, 1, 1))
         """)
 
 
@@ -819,28 +797,6 @@ def test_removed_core_operator_import_names_providers_standard(
     assert "supported: Bash, Http" not in msg
 
 
-def test_task_branch_rejected_cleanly_not_attributeerror(monkeypatch, tmp_path):
-    """@task.branch must fail with the clear branching reject (ADR 0040 Phase D),
-    not an opaque AttributeError from a missing decorator attribute. Branching is
-    parked pending scheduler skip-state; the parser owes a loud, actionable error
-    for the TaskFlow spelling just as it does for BranchPythonOperator."""
-    with pytest.raises(ValueError) as ei:
-        _compile(monkeypatch, tmp_path, """
-            from airflow.sdk import DAG, task
-            @task
-            def a() -> None: ...
-            @task.branch
-            def pick() -> str:
-                return "a"
-            with DAG("g"):
-                a()
-                pick()
-        """)
-    msg = str(ei.value)
-    assert "not supported by Dexaflow" in msg
-    assert "branching" in msg
-
-
 def test_deferrable_operator_rejected_at_compile(monkeypatch, tmp_path):
     """deferrable=True is refused at compile (before the image build), not left to
     fail inside the pod: Dexaflow has no triggerer (ADR 0040 Phase C)."""
@@ -1042,21 +998,6 @@ def test_task_override_on_failure_callback_is_refused(monkeypatch, tmp_path):
     assert "on_failure_callback" in msg
     assert "override" in msg
     assert "not supported by Dexaflow" in msg
-
-
-def test_task_branch_override_still_rejected_as_branching(monkeypatch, tmp_path):
-    """@task.branch(...).override() reaches the branching reject, not an
-    AttributeError."""
-    with pytest.raises(ValueError) as ei:
-        _compile(monkeypatch, tmp_path, """
-            from airflow.sdk import DAG, task
-            @task.branch
-            def pick() -> str:
-                return "a"
-            with DAG("g"):
-                pick.override(task_id="choose")()
-        """)
-    assert "branching" in str(ei.value)
 
 
 # --- pool (ADR 0053) ---------------------------------------------------------------

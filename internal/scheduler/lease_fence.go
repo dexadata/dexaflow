@@ -120,6 +120,9 @@ func (s *Scheduler) FencedLeading() bool {
 	if !s.IsLeading() {
 		return false
 	}
+	// A plain predicate the leader-only loops are handed (serverapp's
+	// leaderGates), so there is no caller's context: the term read gets a
+	// bound of its own (#2517).
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	return s.TermCurrent(ctx)

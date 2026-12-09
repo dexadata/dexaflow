@@ -34,7 +34,7 @@ func TestRedisTopologyDefaults(t *testing.T) {
 		t.Fatalf("LoadServer() error = %v", err)
 	}
 	r := c.Redis
-	if r.Configured() || r.DialTimeout != 0 || r.ReadTimeout != 0 || r.WriteTimeout != 0 || r.PoolSize != 0 {
+	if r.Configured() || r.DialTimeout != 0 || r.ReadTimeout != 0 || r.WriteTimeout != 0 || r.PoolSize != 0 || r.XComFormat != "json" {
 		t.Errorf("redis defaults = %+v", r)
 	}
 	if !(RedisSection{Cluster: RedisClusterSection{Addrs: []string{"a:1"}}}).Configured() {
@@ -51,6 +51,7 @@ func TestRedisTopologyValidate(t *testing.T) {
 		"cluster with a database":  {URL: "redis://:p@x/2", Cluster: RedisClusterSection{Addrs: []string{"c:1"}}},
 		"negative read timeout":    {URL: "redis://x", ReadTimeout: -time.Second},
 		"negative pool size":       {URL: "redis://x", PoolSize: -1},
+		"unknown xcom format":      {URL: "redis://x", XComFormat: "msgpack"},
 	}
 	for name, r := range bad {
 		if err := r.Validate(); err == nil {
@@ -62,6 +63,7 @@ func TestRedisTopologyValidate(t *testing.T) {
 		"cluster with database 0": {URL: "rediss://:p@x/0", Cluster: RedisClusterSection{Addrs: []string{"c:1"}}},
 		"sentinel":                {Sentinel: RedisSentinelSection{Master: "m", Addrs: []string{"s:1"}}},
 		"cluster":                 {Cluster: RedisClusterSection{Addrs: []string{"c:1"}}},
+		"binary xcom":             {URL: "redis://x", XComFormat: "binary"},
 	} {
 		if err := r.Validate(); err != nil {
 			t.Errorf("%s: Validate() = %v", name, err)

@@ -6,6 +6,96 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
+### Breaking
+
+- A cron schedule is now read in the time zone of the DAG's `start_date`, as Airflow does ([#2453](https://github.com/dexadata/dexaflow/issues/2453)). `schedule="0 6 * * *"` with `start_date=pendulum.datetime(2026, 1, 1, tz="America/Sao_Paulo")` runs at 06:00 in Sao Paulo (09:00 UTC), where it ran at 06:00 UTC before; daylight saving time is followed on the wall clock, as in Airflow. `dexaflow compile` writes the zone to `dag.json` as `schedule_timezone`, so a DAG moves at its next compile and deploy. DAGs whose `start_date` is UTC, naive or unset do not change. To keep the old time, use a UTC `start_date` or move the hour in the cron. See [Upgrading to 0.6.0: cron schedules run in the DAG's time zone](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-cron-schedules-run-in-the-dags-time-zone).
+
+### Upgrade
+
+- Source mode keeps running versions deployed on a previous runtime image listed in `execution.sourceMode.previousImages` (`DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES`). Before, moving `execution.sourceMode.image` on an upgrade made every DAG deployed on the old digest start its Python tasks without `dag.py`, runs in flight included. If you use source mode and the upgrade to 0.6.0 moves the runtime image, list the old digest there, deploy your source-mode DAGs again, then remove it.
+
+- **The chart refuses unknown or mistyped values** (#2320): it now ships a `values.schema.json`, so `helm install`, `helm upgrade` and `helm template` fail on a key the chart does not have, or a value of the wrong shape, where they used to ignore it and install without the setting the operator believed was on. A values file that carries a typo or a stale key now stops the upgrade before anything changes and names the key: remove or fix it. See [Upgrading to 0.6.0: the chart refuses unknown values](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-the-chart-refuses-unknown-values).
+- **The task-pod network policy is on by default** (#539): `taskNetworkPolicy.enabled` now defaults to `true`, so a release that left it unset gets a NetworkPolicy that denies ingress to task pods and blocks their egress to the cloud metadata range `169.254.0.0/16`. Tasks that get keyless credentials from GKE Workload Identity or EKS Pod Identity need `taskNetworkPolicy.allowMetadataEgress` set before the upgrade; `taskNetworkPolicy.enabled: false` keeps the old behavior. See [Upgrading to 0.6.0: the task-pod network policy is on](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-the-task-pod-network-policy-is-on).
+- **Server defaults use the dexaflow names** (#2155): `executor.task_namespace` defaults to `dexaflow`, `database.url` to `postgres://dexaflow:dexaflow@localhost:5432/dexaflow`, `logs.dir` to `/var/log/dexaflow`, `executor.task_secret_mount_path` to `/etc/dexaflow/secrets`, `executor.agent_path` to `dexaflow-agent`, and the task `User-Agent` to `dexaflow/<server version>`. An install outside the chart that relied on the old task namespace or database URL must pin them before upgrading (`DEXAFLOW_EXECUTOR_TASK_NAMESPACE=leoflow`, `DEXAFLOW_DATABASE_URL`). The old logs directory and agent binary are still used, with a warning, when they are the only ones present, and the task Secret is also mounted at `/etc/leoflow/secrets` while the mount path is the default. See [Upgrading to 0.6.0: server defaults use the dexaflow names](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-server-defaults-use-the-dexaflow-names).
+
+### Added
+
+- **Service level objectives.** A new Operate page states the objectives of
+  the production profile (schedule punctuality, task start, platform-caused
+  failures, API availability, leadership, outcome durability) with their
+  queries. With `metrics.prometheusRule.enabled`, the chart now also renders
+  a `dexaflow-slo` group: the error ratio of each objective over 5m, 30m, 1h
+  and 6h, and two alerts on its 30 day error budget,
+  `DexaflowErrorBudgetFastBurn` (critical) and `DexaflowErrorBudgetSlowBurn`
+  (warning). The objectives are values under
+  `metrics.prometheusRule.slo.objectives`; `slo.enabled: false` leaves the
+  group out. `test/load/slo_check` judges the objectives from `/metrics`
+  scrapes of a soak, and the release checklist holds a GA candidate to them
+  (#2314).
+- **Redis through Sentinel or as a Redis Cluster, with explicit client
+  timeouts.** The server reached Redis at one URL with the client library's
+  defaults, so a self-managed Sentinel or a Redis Cluster could not be used
+  (#2358). `redis.sentinel.master` and `redis.sentinel.addrs` reach a
+  Sentinel-managed master and follow its failover; `redis.cluster.addrs` reaches
+  a Cluster, where XCom reads of several keys go as one pipelined batch per
+  node, so keys keep their format. `redis.dial_timeout`, `redis.read_timeout`,
+  `redis.write_timeout` and `redis.pool_size` bound the client, and keep its
+  defaults when unset. The chart has the same values under `redis`. A URL alone
+  behaves as before.
+- Scheduler leadership takes a new lease term on every acquisition, and a leader steps down as soon as another replica holds a newer one (`term_superseded`). With `scheduler.lease_fencing` on (Helm `config.scheduler.leaseFencing`, on under the `cluster` profile), the scheduler writes through a dedicated pool whose sessions carry the term, a new leader ends the sessions of older terms, and the database refuses writes to runs and task instances from an older term, so a deposed leader cannot change them after a failover. With it on, a dispatch worker also drops a pod create once a newer term holds the lease, and the reapers, the reconciler and the warm pool and staging collection act only on the current term. Task pods name their term in the `leoflow.io/leader-term` annotation. Migration 060 adds the `scheduler_lease` table and the fence triggers. ADR 0106. ([#2329](https://github.com/dexadata/dexaflow/issues/2329))
+- **Chart values for SSO sign-out** (#1165, ADR 0110): `auth.oidc.logout` (`idp` by default, or `local`) and `auth.oidc.postLogoutRedirectUrl` render `DEXAFLOW_AUTH_OIDC_LOGOUT` and `DEXAFLOW_AUTH_OIDC_POST_LOGOUT_REDIRECT_URL` while `auth.oidc.enabled` is on. Any other `logout` value is refused at render.
+
+### Changed
+
+- **The CLI image (`ghcr.io/dexadata/dexaflow-cli`) ships uv 0.13.9** (#2478), used by the daemonless dependency layer of `dexaflow deploy`. Its Python stays on 3.13, the newest line the bundled parser supports.
+- **The chart renders DEXAFLOW_* variables** (#2156): every control-plane variable the chart sets, on every Deployment and the migration Job, now uses its `DEXAFLOW_*` name instead of `LEOFLOW_*`, so a fresh install shows the new name in `kubectl describe`. An `extraEnv` entry under a `LEOFLOW_*` name is rendered under its `DEXAFLOW_*` name and still wins over the chart's own entry; with both names listed, the `DEXAFLOW_*` one is rendered. Tooling that reads a `LEOFLOW_*` name from the pod spec must read the new one. See [Upgrading to 0.6.0: the chart renders DEXAFLOW_* variables](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-the-chart-renders-dexaflow_-variables).
+- Trigger rules follow Airflow 3, and `none_failed`, `none_failed_min_one_success`, `none_skipped` and `always` are accepted ([#2346](https://github.com/dexadata/dexaflow/issues/2346), ADR 0064). `one_success` and `one_failed` now start a task as soon as one upstream qualifies instead of waiting for every upstream; an `upstream_failed` upstream counts as a failure, so an `all_failed` or `one_failed` task runs after one instead of being marked `upstream_failed`; a `one_success` task whose upstreams all finished without a success is `upstream_failed` (was `skipped`); and `all_failed` skips as soon as one upstream succeeds or is skipped. See [Upgrading to 0.6.0: trigger rules follow Airflow 3](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-trigger-rules-follow-airflow-3).
+- **The log view shows why an attempt failed** (#945): when the control plane recorded a failure reason, the attempt's logs in the UI start with an error-level `Failure reason: ...` line, above the lines the task wrote. Before, the reason reached the UI only for an attempt with no logs at all, so a task that wrote logs and then failed showed its logs without the cause.
+- **SSO sign-out ends the identity provider session** (#1165, ADR 0110): under `auth.provider: oidc`, sign-out now sends the browser to the issuer's `end_session_endpoint` with the login's ID token as `id_token_hint`, so the sign-in button no longer signs the user straight back in. The ID token is kept in an HttpOnly cookie scoped to the sign-out route. `auth.oidc.post_logout_redirect_url` sets where the IdP returns the browser, and `auth.oidc.logout: local` keeps the local-only sign-out. An issuer that publishes no `end_session_endpoint` (Google, Cognito) keeps the local sign-out, with a warning at boot. See [Upgrading to 0.6.0: SSO sign-out ends the identity provider session](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-sso-sign-out-ends-the-identity-provider-session).
+- **Failed task pods settle within seconds.** The leader now settles a task
+  pod that failed as soon as its pod watch sees it, instead of at the next 30
+  second reconcile sweep: an `OOMKilled` container, an eviction or a pod the
+  cluster stopped is usually recorded, and retried or re-placed, within
+  seconds. The sweep keeps running and settles any event that was missed, the
+  change adds no request to the Kubernetes API, each such settle counts as
+  `pod_event_settled` in `dexaflow_scheduler_decisions_total`, and
+  `executor.pod_event_settle: false` turns it off (#2330).
+- **A GA publishes the container images its last rc validated** (#878, ADR 0109): when nothing an image is built from changed since the rc, the GA images carry the rc's layers byte for byte instead of a rebuild, so what the rc checks ran on is what ships. Their binaries report the GA version, and `--version` adds the rc they were built as.
+- **Chart defaults use the dexaflow paths** (#1580): `config.logsDir` defaults to `/var/log/dexaflow`, `taskSecret.mountPath` to `/etc/dexaflow/secrets` and the example ingress host to `dexaflow.local`, and the files the chart mounts into the control plane live under `/etc/dexaflow/`. The database CA bundle is also mounted at `/etc/leoflow/db-ca` and the task Secret at `/etc/leoflow/secrets`, so a DSN or connection pinned to the old path keeps working. `taskServiceAccount.name` keeps `leoflow-task`. See [Upgrading to 0.6.0: chart defaults use the dexaflow paths](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-chart-defaults-use-the-dexaflow-paths).
+
+### Fixed
+
+- The agent-lost reaper measures a heartbeat's age on the database's clock, which records it. A leader whose node clock ran more than about 90 s ahead saw every live task as silent and failed healthy tasks as `agent_lost` until their infra budget ran out. It now logs one warning per episode and counts `agent_lost_clock_skew` in `dexaflow_scheduler_decisions_total`.
+- A task log whose final write to the object store fails is kept and retried in the background for up to 30 minutes, instead of being dropped. Before, every attempt that ended while the bucket was unreachable lost the lines not yet stored, often its whole log, while the task was recorded as a success.
+
+- The per-architecture images (`dexaflow-server`, `dexaflow-mcp` and `dexaflow-cli` under `vX-amd64` and `vX-arm64`) are signed with cosign like the multi-architecture lists, so they verify on their own and a GA can promote them.
+
+- **Task pods that never start are bounded.** A pod the scheduler could not
+  place (a `node_selector` no node matches, a missing toleration, a request
+  larger than any node) left its task `queued` forever, holding its pool slot,
+  and a failing image pull failed the task on first sight, spending a retry on
+  a registry 429 (#1609). The reconciler now leaves a failing pull to the
+  kubelet's back-off for 5 minutes, then fails the attempt as
+  `image_pull_failed` on the infra rail, which re-places it without spending a
+  retry. The new `executor.pending_timeout_seconds` (Helm
+  `executor.pendingTimeoutSeconds`, default `0`, off; `900` under the chart's
+  `cluster` profile) fails a task whose pod stayed unschedulable that long,
+  with `unschedulable:` and the scheduler's message; it matters under the
+  `exchange` agent credential transport, since under `envvar` the
+  `start_expired` bound re-places a Pending pod after 8 minutes. Both bounds
+  settle an attempt only before it started and delete the pod when they
+  settle its task. Behavior change: a release on the `cluster` profile gets
+  the 15 minute bound on upgrade; raise `executor.pendingTimeoutSeconds` above
+  the slowest node your cluster autoscaler adds, or set it to `0`.
+- An attempt that a verdict ended (a run or task instance marked `failed` or `success` through the API, a stopped tenant) now stops even when its agent cannot reach the control plane ([#2430](https://github.com/dexadata/dexaflow/issues/2430)). Before, only the agent's next heartbeat stopped it, so a partitioned agent ran its task to the end or its `execution_timeout`, overlapping the next attempt and holding a pool's external resource twice. On Kubernetes the scheduler leader now stops the pod of an attempt that stayed ended for 90 seconds, in place so its outcome record survives, metered as `abandoned_pod_teardown`. As a backstop for a pod the leader cannot reach, the agent stops its task once its heartbeats have gone unanswered for as long as the attempt's credential lives (10 minutes), as Airflow's supervisor does after `max_failed_heartbeats`.
+- `dexaflow lite --postgres managed` starts on Ubuntu 26.04 ([#2540](https://github.com/dexadata/dexaflow/issues/2540)). Ubuntu 26.04 ships only the `libxml2.so.16` soname, so the managed PostgreSQL, which linked `libxml2.so.2` from the host, stopped with "system libraries are missing" and no package could fix it. On glibc 2.36 and later (Debian 12, Ubuntu 24.04 and 26.04) Lite now downloads a self-contained PostgreSQL 16.16 build that carries its own libxml2, Kerberos, OpenSSL and ICU, so a bare host or container needs no package. Older glibc (Ubuntu 22.04, RHEL 9), musl and macOS keep the PostgreSQL 16.13 build. Both are PostgreSQL 16, so an existing data directory carries over when the build changes.
+
+### Security
+
+- The data runtime image (`dexaflow-runtime:py3.11-data-<tag>`) ships OpenTelemetry 1.45.3 (`opentelemetry-api` and its family), which fixes GHSA-mf5v-w3w3-f6cg: a crafted `traceparent` header made parsing take quadratic time.
+
 ## [0.5.12] - 2026-11-24
 
 ### Added

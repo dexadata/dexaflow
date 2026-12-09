@@ -9,10 +9,12 @@ from airflow._core import (
     BaseOperator,
     Label,
     Param,
+    TaskGroup,
     Variable,
     XComArg,
     chain,
     cross_downstream,
+    task_group,
 )
 from airflow._names import (
     BaseHook,
@@ -30,20 +32,24 @@ from airflow._names import (
     get_parsing_context,
     literal,
 )
+from airflow.sdk.timetables import CronTriggerTimetable
 
 # EmptyOperator is not exported: Airflow's airflow.sdk has no such name, so a DAG
 # importing it from here would compile and then fail to import in the task pod.
 # It lives in airflow.providers.standard.operators.empty, as in Airflow.
 __all__ = [
+    "CronTriggerTimetable",
     "DAG",
     "BaseOperator",
     "Label",
     "Param",
+    "TaskGroup",
     "Variable",
     "XComArg",
     "chain",
     "cross_downstream",
     "task",
+    "task_group",
     "dag",
     "PythonOperator",
     "BaseHook",
@@ -68,10 +74,18 @@ class PythonOperator(BaseOperator):
 
 
 class _TaskBranchOperator(PythonOperator):
-    """The @task.branch shape. Branching needs scheduler skip-state (ADR 0040
-    Phase D) that Dexaflow does not have yet; the 'Branch' in the class name routes
-    it to the compiler's clean #225 reject instead of an opaque AttributeError at
-    import time."""
+    """The @task.branch shape: a python task whose result names the downstream
+    task ids to follow (ADR 0064). The marker is read on this exact class only,
+    so a subclass is not taken for a supported branch operator."""
+
+    __leoflow_branch__ = "branch"
+
+
+class _TaskShortCircuitOperator(PythonOperator):
+    """The @task.short_circuit shape: a python task whose falsy result skips
+    its downstream (ADR 0064)."""
+
+    __leoflow_branch__ = "short_circuit"
 
 
 class _TaskBashOperator(PythonOperator):
@@ -80,6 +94,35 @@ class _TaskBashOperator(PythonOperator):
     to a python task; the marker tells the compiler which one it is."""
 
     __leoflow_task_bash__ = True
+
+
+class _TaskSensorOperator(PythonOperator):
+    """The @task.sensor shape (#2339): the decorated function is the poke, run by
+    the standard provider's PythonSensor in the task pod. The compiler sees a
+    captured PythonSensor whose python_callable the runtime reads off the task, so
+    poke_interval, timeout and mode behave as on Airflow. The call's arguments
+    become op_args and op_kwargs, which must be JSON values."""
+
+    __leoflow_operator_class__ = "airflow.providers.standard.sensors.python.PythonSensor"
+
+    def __init__(self, task_id, **kwargs):
+        self._sensor_kwargs = {k: v for k, v in kwargs.items() if k != "dag"}
+        super().__init__(task_id, **kwargs)
+
+    @property
+    def __leoflow_args__(self):
+        for value in list(self.op_args) + list(self.op_kwargs.values()):
+            if any(True for _ in _iter_xcomargs(value)):
+                raise ValueError(
+                    f"@task.sensor {self.task_id!r} is called with an upstream task's "
+                    "output, which Dexaflow cannot pass to a sensor yet (#2339): pull it "
+                    "inside the function with ti.xcom_pull(task_ids=...)")
+        args = dict(self._sensor_kwargs, python_callable=self.python_callable)
+        if self.op_args:
+            args["op_args"] = list(self.op_args)
+        if self.op_kwargs:
+            args["op_kwargs"] = dict(self.op_kwargs)
+        return args
 
 
 def _iter_xcomargs(value):
@@ -161,13 +204,29 @@ def task(fn=None, **dec_kwargs):
 
 
 def _task_branch(fn=None, **dec_kwargs):
-    """@task.branch: TaskFlow branching. Captured as a Branch-named operator so
-    the compiler refuses it with the clear ADR 0040 Phase D message, rather than
-    the wrapped ``task`` raising an opaque AttributeError for the missing
-    attribute at import."""
+    """@task.branch: the function returns the task ids to follow."""
 
     def wrap(func):
         return _task_factory(func, _TaskBranchOperator, dec_kwargs, mappable=False)
+
+    return wrap(fn) if callable(fn) else wrap
+
+
+def _task_short_circuit(fn=None, **dec_kwargs):
+    """@task.short_circuit: a falsy result skips the downstream tasks."""
+
+    def wrap(func):
+        return _task_factory(func, _TaskShortCircuitOperator, dec_kwargs, mappable=False)
+
+    return wrap(fn) if callable(fn) else wrap
+
+
+def _task_sensor(fn=None, **dec_kwargs):
+    """@task.sensor: the function is the sensor's poke and returns a bool or a
+    PokeReturnValue. It runs as the standard PythonSensor (#2339)."""
+
+    def wrap(func):
+        return _task_factory(func, _TaskSensorOperator, dec_kwargs, mappable=False)
 
     return wrap(fn) if callable(fn) else wrap
 
@@ -202,12 +261,6 @@ _REFUSED_DECORATORS = {
     "external_python": ("runs another interpreter", _DEPENDENCIES_ADVICE),
     "pyspark": ("needs a Spark session from a Spark connection",
                 "create the session inside a @task"),
-    "short_circuit": ("skips downstream tasks, which needs skip support Dexaflow "
-                      "does not have yet (#787)",
-                      "fail fast in a @task, or split the DAG"),
-    "sensor": ("needs the sensor poke loop around a function (#2339)",
-               "use a provider sensor in reschedule mode, or a @task that polls "
-               "with a bounded loop"),
     "run_if": ("skips the task on a condition, which needs skip support Dexaflow "
                "does not have yet (#2347)",
                "check the condition at the start of the @task and return early"),
@@ -227,10 +280,12 @@ def _refused_decorator(name):
     return refuse
 
 
-# @task.branch and @task.bash are attributes of the @task decorator in the
-# TaskFlow API; so are the decorators refused above.
+# @task.branch, @task.short_circuit, @task.bash and @task.sensor are attributes of
+# the @task decorator in the TaskFlow API; so are the decorators refused above.
 task.branch = _task_branch
+task.short_circuit = _task_short_circuit
 task.bash = _task_bash
+task.sensor = _task_sensor
 for _name in _REFUSED_DECORATORS:
     setattr(task, _name, _refused_decorator(_name))
 

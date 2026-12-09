@@ -76,6 +76,10 @@ type options struct {
 
 	faultsFile string
 	label      string
+
+	// maxDuration is the ceiling --duration may not exceed. 72h by default,
+	// raised on purpose for a cluster soak that has to cover a week.
+	maxDuration time.Duration
 }
 
 // stopReasonFor says why the loop must stop after sample s, or "" to go on.
@@ -120,6 +124,7 @@ func run() (int, error) {
 	flag.StringVar(&o.dataDir, "data-dir", "", "comma-separated list of directories the soak writes into (DuckDB scratch, Lite's task logs, the evidence dir); summed every sample, empty disables the check")
 	flag.StringVar(&o.faultsFile, "faults", "", "JSONL file of declared fault windows written by the harness (empty = no faults expected)")
 	flag.StringVar(&o.label, "label", "soak", "label recorded in every sample, e.g. warm-on / warm-off")
+	flag.DurationVar(&o.maxDuration, "max-duration", 72*time.Hour, "the ceiling --duration may not exceed; raise it deliberately for a multi-day cluster soak (at most 336h)")
 	flag.Parse()
 
 	if err := o.validate(); err != nil {
@@ -173,9 +178,7 @@ func run() (int, error) {
 			// outage. It becomes a violation only through the health check.
 			s.SampleError = serr.Error()
 		}
-		windows := ck.loadFaultWindows()
-		s.InFaultWindow = ck.inFaultWindow(s.At, windows)
-		vs := ck.Check(s)
+		vs := ck.CheckInWindows(&s, ck.loadFaultWindows())
 		s.Violations = len(vs)
 		rep.WriteSample(s, vs)
 
@@ -231,8 +234,11 @@ func (o *options) validate() error {
 	if o.duration <= 0 {
 		return errors.New("--duration must be positive: an unattended run needs a wall-clock ceiling")
 	}
-	if o.duration > 72*time.Hour {
-		return fmt.Errorf("--duration %s exceeds the 72h ceiling; run several bounded soaks instead", o.duration)
+	if o.maxDuration <= 0 || o.maxDuration > 336*time.Hour {
+		return fmt.Errorf("--max-duration %s must be positive and at most 336h", o.maxDuration)
+	}
+	if o.duration > o.maxDuration {
+		return fmt.Errorf("--duration %s exceeds the %s ceiling (--max-duration); run several bounded soaks instead", o.duration, o.maxDuration)
 	}
 	if o.metricsURL == "" {
 		derived, err := deriveLiteMetricsURL(o.apiURL)

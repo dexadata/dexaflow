@@ -13,8 +13,9 @@ import (
 // LogSubscriberProbe is implemented by a LogPublisher that can tell whether
 // anyone is tailing an attempt (logs.RedisTailer counts with PUBSUB NUMSUB,
 // logs.MemoryTailer its own subscribers). With logs.tail.publish set to
-// on_demand, StreamLogs then publishes only while someone listens; under the
-// default (always), or with a publisher without it, every line is published.
+// on_demand (the server's default), StreamLogs then publishes only while
+// someone listens; with always, or with a publisher without it, every line is
+// published.
 type LogSubscriberProbe interface {
 	HasSubscribers(ctx context.Context, ref logs.Ref) (bool, error)
 }

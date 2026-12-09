@@ -2,19 +2,6 @@ package executor
 
 import "context"
 
-// Attempt names exactly one execution of a task instance: its run, its task,
-// the try it is on and the attempt epoch the dispatcher claimed for it (ADR 0051
-// amendment). The try alone is not enough: an infra re-place, a reschedule poke
-// or a repeated dispatch starts a new execution on the same try, and only the
-// epoch tells two pods of one try apart. A pod stamped before the epoch existed
-// carries no epoch label and is epoch 0.
-type Attempt struct {
-	RunID        string
-	TaskID       string
-	TryNumber    int
-	AttemptEpoch int
-}
-
 // PodManager is the slice of the Kubernetes executor the reapers use to (1)
 // tear down a reaped task's pod and (2) check whether a queued TI's pod is
 // actually live before declaring its dispatch lost (#474, #461).

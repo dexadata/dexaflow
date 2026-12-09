@@ -6,8 +6,10 @@ package agentrpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -54,6 +56,10 @@ type TaskSpec struct {
 	// DependsOn lists the task's upstream task_ids. The agent fetches each one's
 	// return_value so a captured operator's ti.xcom_pull(<id>) resolves it (ADR 0040).
 	DependsOn []string
+	// XComAncestors lists the task's other ancestors, every task it depends on
+	// through another one, in the DAG's task order (#2566). The agent delivers
+	// their return values too, and FetchXCom lets the task read them.
+	XComAncestors []string
 	// DataIntervalStart/End are the DagRun's data interval in RFC3339; the agent
 	// stamps the runtime's data_interval_start/end context from them (ADR 0040).
 	DataIntervalStart string
@@ -182,12 +188,17 @@ type LogPublisher interface {
 // Server implements agentv1.AgentServiceServer over a Store and Authenticator.
 type Server struct {
 	agentv1.UnimplementedAgentServiceServer
-	auth                 Authenticator
-	store                Store
-	xcom                 XComService
-	logs                 LogSink
-	tail                 LogPublisher
-	tailOnDemand         bool
+	auth         Authenticator
+	store        Store
+	xcom         XComService
+	logs         LogSink
+	tail         LogPublisher
+	tailOnDemand bool
+	// publicURL is server.public_url, the UI's address as a browser reaches it,
+	// without a trailing slash; GetTaskSpec builds each try's log_url from it
+	// (#2565). Empty sends no log_url. Set once after the listener starts, so
+	// it is read atomically.
+	publicURL            atomic.Pointer[string]
 	tailBudget           *tailBudget
 	secrets              SecretsStore
 	secretAudit          SecretScopeAuditor
@@ -295,6 +306,25 @@ func (s *Server) SetTokenRenewal(renewer AgentTokenRenewer, renewalTTL, maxAttem
 // leaving it out would make the forced stop the normal shutdown path.
 func (s *Server) SetShutdown(ctx context.Context) { s.shutdown = ctx.Done() }
 
+// SetPublicURL sets the UI's public address (server.public_url) the task log
+// links of GetTaskSpec start with (#2565). Empty leaves them unset.
+func (s *Server) SetPublicURL(u string) {
+	u = strings.TrimRight(u, "/")
+	s.publicURL.Store(&u)
+}
+
+// logURL is the UI page of one try's log, in the shape of Airflow 3's
+// TaskInstance.log_url: <public url>/dags/<dag>/runs/<run>/tasks/<task>?try_number=N.
+// Empty without a public URL.
+func (s *Server) logURL(id *auth.AgentIdentity) string {
+	base := s.publicURL.Load()
+	if base == nil || *base == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/dags/%s/runs/%s/tasks/%s?try_number=%d", *base,
+		url.PathEscape(id.DagID), url.PathEscape(id.RunID), url.PathEscape(id.TaskID), id.TryNumber)
+}
+
 // SetLogSink attaches the log sink that StreamLogs writes to. Without it,
 // StreamLogs reports Unimplemented.
 func (s *Server) SetLogSink(sink LogSink) { s.logs = sink }
@@ -303,8 +333,9 @@ func (s *Server) SetLogSink(sink LogSink) { s.logs = sink }
 // StreamLogs publishes each line for the UI's live tail.
 func (s *Server) SetLogPublisher(p LogPublisher) { s.tail = p }
 
-// SetTailPublishOnDemand selects logs.tail.publish: false (the default,
-// "always") publishes every line as it arrives; true ("on_demand") publishes
+// SetTailPublishOnDemand selects logs.tail.publish: false ("always", and what
+// a Server never told otherwise does) publishes every line as it arrives; true
+// ("on_demand", the server's configured default) publishes
 // only while a probe finds a follower, replaying the lines held since the last
 // probe that found none (see tailGate).
 func (s *Server) SetTailPublishOnDemand(on bool) { s.tailOnDemand = on }
@@ -364,6 +395,8 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		OperatorArgsJson:        spec.OperatorArgsJSON,
 		LogicalDate:             spec.LogicalDate,
 		DependsOn:               spec.DependsOn,
+		LogUrl:                  s.logURL(id),
+		XcomAncestors:           spec.XComAncestors,
 		DataIntervalStart:       spec.DataIntervalStart,
 		DataIntervalEnd:         spec.DataIntervalEnd,
 		ParamsJson:              spec.ParamsJSON,
@@ -571,12 +604,12 @@ func (s *Server) FetchXCom(ctx context.Context, req *agentv1.FetchXComRequest) (
 		return nil, internalStatus("loading task spec", err, attemptAttrs(id)...)
 	}
 	// A task may fetch XCom from an upstream it declared as an xcom input OR from any
-	// of its direct dependencies (depends_on) — the latter powers a captured
-	// operator's ti.xcom_pull(<upstream>) chaining (ADR 0040), like Airflow. Anything
-	// else is denied to keep tasks from reading unrelated tasks' XCom.
-	if !declaresUpstream(spec.XComInputMapping, req.GetUpstreamTaskId()) &&
-		!slices.Contains(spec.DependsOn, req.GetUpstreamTaskId()) {
-		return nil, status.Errorf(codes.PermissionDenied, "task %q may not read xcom from %q (not a declared input or dependency)", id.TaskID, req.GetUpstreamTaskId())
+	// of its ancestors (depends_on, then xcom_ancestors, #2566): the latter powers
+	// ti.xcom_pull(<task>) chaining (ADR 0040), like Airflow. Anything else is
+	// denied to keep tasks from reading unrelated tasks' XCom, and a task that is
+	// not an ancestor may still be running, so its value is not well defined.
+	if !mayReadXCom(spec.XComInputMapping, spec.DependsOn, spec.XComAncestors, req.GetUpstreamTaskId()) {
+		return nil, status.Errorf(codes.PermissionDenied, "task %q may not read xcom from %q (not a declared input or an ancestor)", id.TaskID, req.GetUpstreamTaskId())
 	}
 	entry, err := s.xcom.Fetch(ctx, xcomKey(*id, req.GetUpstreamTaskId(), req.GetKey()))
 	if errors.Is(err, xcom.ErrNotFound) {
@@ -831,6 +864,14 @@ func xcomKey(id auth.AgentIdentity, taskID, name string) xcom.Key {
 	return xcom.Key{TenantID: id.TenantID, DagID: id.DagID, RunID: id.RunID, TaskID: taskID, Name: name}
 }
 
+// mayReadXCom reports whether a task may read upstream's XCom: a
+// declared xcom input, a direct dependency or another ancestor (#2566).
+func mayReadXCom(inputs map[string][]string, dependsOn, ancestors []string, upstream string) bool {
+	return declaresUpstream(inputs, upstream) ||
+		slices.Contains(dependsOn, upstream) ||
+		slices.Contains(ancestors, upstream)
+}
+
 // declaresUpstream reports whether the task declared upstreamTaskID as an input
 // to any parameter. A fan-in parameter (`combine([a(), b(), c()])`) declares
 // each upstream in the list, so a FetchXCom from any of them is authorized.
@@ -858,10 +899,21 @@ func toXComUpstreamsMap(in map[string][]string) map[string]*agentv1.XComUpstream
 	return out
 }
 
-// identify extracts and verifies the agent token from the request metadata. A
-// refusal is metered and logged with its reason (#1125); the agent is told only
-// that its token was missing or invalid.
+// identify returns the caller's identity: the one AuthUnaryInterceptor or
+// AuthStreamInterceptor already authenticated, or, on a server wired without
+// them, the agent token from the request metadata verified here. A refusal is
+// metered and logged with its reason (#1125); the agent is told only that its
+// token was missing or invalid.
 func (s *Server) identify(ctx context.Context) (*auth.AgentIdentity, error) {
+	if id, ok := identityFrom(ctx); ok {
+		return id, nil
+	}
+	return s.authenticate(ctx)
+}
+
+// authenticate verifies the bearer token on ctx and returns its identity. A
+// missing or invalid token is metered and refused as Unauthenticated.
+func (s *Server) authenticate(ctx context.Context) (*auth.AgentIdentity, error) {
 	token, ok := bearerFromContext(ctx)
 	if !ok {
 		s.rejectToken(ctx, &auth.AgentTokenRejection{Reason: tokenMissing})
