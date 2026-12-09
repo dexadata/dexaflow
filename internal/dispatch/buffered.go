@@ -15,11 +15,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 )
 
 // ErrAtCapacity is returned by BufferedDispatcher.Dispatch when the buffered
-// queue cannot accept another request. It travels with executor.Deferred: the
+// queue cannot accept another request. It travels with execution.Deferred: the
 // scheduler leaves the TI scheduled so a later tick re-tries, without counting
 // it as a failed dispatch. It is the backpressure signal that bounds tick
 // latency under load (ADR 0031: tick rate decoupled from executor latency).
@@ -31,14 +31,14 @@ var ErrAtCapacity = errors.New("dispatch buffer at capacity; will retry next tic
 var ErrDrainTimeout = errors.New("drain timed out")
 
 // ErrBufferWaitExceeded is the cause a worker hands to a RetrySink, with
-// executor.Backpressure, for a request that waited in the buffer longer than
+// execution.Backpressure, for a request that waited in the buffer longer than
 // BufferConfig.MaxWait. The task is re-offered instead of dispatched (#1607).
 var ErrBufferWaitExceeded = errors.New("dispatch request waited in the buffer past its bound; re-offering")
 
 // Inner is the underlying synchronous dispatcher BufferedDispatcher wraps —
 // matches scheduler.Dispatcher exactly so production wires through one type.
 type Inner interface {
-	Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error)
+	Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 }
 
 // FailureSink lets a worker report that an asynchronously-dispatched task
@@ -58,7 +58,7 @@ type FailureSink interface {
 // backoff instead of failing it. A plain FailureSink keeps failing the task.
 type RetrySink interface {
 	FailureSink
-	HandleDispatchFailure(ctx context.Context, runID, taskID string, disp executor.Disposition, cause error) error
+	HandleDispatchFailure(ctx context.Context, runID, taskID string, disp execution.Disposition, cause error) error
 }
 
 // MetricsRecorder records dispatch-pool observability signals.
@@ -87,7 +87,7 @@ type BufferConfig struct {
 	// soon as the buffer accepts it, so time spent in the buffer counts toward
 	// the dispatch-lost threshold; a request older than MaxWait when a worker
 	// takes it is not dispatched. When the sink is a RetrySink it is handed back
-	// as executor.Backpressure, which re-offers the task with no dispatch
+	// as execution.Backpressure, which re-offers the task with no dispatch
 	// attempt charged and a fresh queued_at on its next queued episode (#1607).
 	// Zero selects half the default dispatch-lost threshold; a negative value
 	// disables the bound.
@@ -161,7 +161,7 @@ func NewBuffered(inner Inner, sink FailureSink, logger *slog.Logger, metrics Met
 	}
 	switch {
 	case cfg.MaxWait == 0:
-		b.maxWait = executor.DefaultReaperConfig().DispatchLostThreshold / 2
+		b.maxWait = execution.DefaultDispatchLostThreshold / 2
 	case cfg.MaxWait > 0:
 		b.maxWait = cfg.MaxWait
 	}
@@ -184,7 +184,7 @@ func NewBuffered(inner Inner, sink FailureSink, logger *slog.Logger, metrics Met
 // ErrAtCapacity). Deferred tells the scheduler nothing was attempted, so the TI
 // stays scheduled for a later tick without touching its dispatch-attempt budget
 // (review item S2: a full buffer is backpressure, not a dispatch failure).
-func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error) {
+func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error) {
 	if b.queue == nil {
 		return b.inner.Dispatch(ctx, runID, dagID, dagVersionID, task)
 	}
@@ -197,7 +197,7 @@ func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVers
 		if b.metrics != nil {
 			b.metrics.RecordDispatchAtCapacity()
 		}
-		return executor.Deferred, ErrAtCapacity
+		return execution.Deferred, ErrAtCapacity
 	}
 	// A request accepted here is dispatched by a worker on its own context, but
 	// the scheduler records it as queued with the caller's context. When that
@@ -205,19 +205,19 @@ func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVers
 	// was lost mid-tick) the queued write fails, the task stays scheduled and the
 	// next tick offers it again: two pods for one try. Defer instead.
 	if ctx.Err() != nil {
-		return executor.Deferred, ErrAtCapacity
+		return execution.Deferred, ErrAtCapacity
 	}
 	select {
 	case b.queue <- dispatchRequest{ctx: context.WithoutCancel(ctx), runID: runID, dagID: dagID, dagVersionID: dagVersionID, task: task, enqueuedAt: time.Now()}:
 		if b.metrics != nil {
 			b.metrics.RecordDispatchQueueDepth(len(b.queue))
 		}
-		return executor.Dispatched, nil
+		return execution.Dispatched, nil
 	default:
 		if b.metrics != nil {
 			b.metrics.RecordDispatchAtCapacity()
 		}
-		return executor.Deferred, ErrAtCapacity
+		return execution.Deferred, ErrAtCapacity
 	}
 }
 
@@ -360,7 +360,7 @@ func (b *BufferedDispatcher) reofferExpired(req dispatchRequest) bool {
 		"waited", waited, "max_wait", b.maxWait)
 	ctx, cancel := context.WithTimeout(req.ctx, sinkTimeout)
 	defer cancel()
-	if err := rs.HandleDispatchFailure(ctx, req.runID, req.task.TaskID, executor.Backpressure, ErrBufferWaitExceeded); err != nil {
+	if err := rs.HandleDispatchFailure(ctx, req.runID, req.task.TaskID, execution.Backpressure, ErrBufferWaitExceeded); err != nil {
 		b.logger.Error("re-offering an expired buffered dispatch",
 			"run", req.runID, "task", req.task.TaskID, "error", err)
 	}
@@ -408,13 +408,13 @@ func startDispatchSpan(ctx context.Context, runID, dagID, taskID string) (contex
 // Backpressure and a deferral (the client rate limit under a wide fan-out) are
 // expected and charge no attempt, so only the other outcomes mark the span
 // failed.
-func failDispatchSpan(span trace.Span, disp executor.Disposition, err error) {
+func failDispatchSpan(span trace.Span, disp execution.Disposition, err error) {
 	if err == nil {
 		return
 	}
 	span.RecordError(err)
 	span.SetAttributes(attribute.String("dexaflow.disposition", disp.String()))
-	if disp != executor.Backpressure && disp != executor.Deferred {
+	if disp != execution.Backpressure && disp != execution.Deferred {
 		span.SetStatus(codes.Error, "dispatch failed")
 	}
 }
