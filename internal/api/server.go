@@ -216,7 +216,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	registerUsers(r, deps.Stores.Users, deps.Stores.UserAudit)
 	registerAPITokens(r, deps.Stores.APITokens, deps.Auth.AuthAudit)
 	registerAPITokensPage(r, deps, binding)
-	r.GET("/api/v2/plugins", pluginsHandler(deps.Stores.APITokens != nil))
+	registerUIPlugins(r, deps.UI.Plugins, deps.Stores.APITokens != nil)
 	registerUIConnections(r, deps.Stores.Connections, deps.Stores.ConnectionTest, resourceAuditor(deps.Stores.Audit))
 	registerUIPools(r, deps.Stores.Pools, deps.Server.Pools, deps.Server.PoolsReadOnly, resourceAuditor(deps.Stores.Audit))
 	registerUIFavorites(r, deps.Stores.Favorites)

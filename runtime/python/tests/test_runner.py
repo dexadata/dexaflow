@@ -295,7 +295,7 @@ def test_operator_context_dag_and_task_identity(monkeypatch):
 
 
 @pytest.mark.parametrize("key,name", [
-    ("dag", "get_task"), ("task", "execute"), ("dag_run", "clear_number"), ("ti", "hostname")])
+    ("dag", "get_task"), ("task", "execute"), ("dag_run", "clear_number"), ("ti", "queue")])
 def test_operator_context_missing_attribute_names_it(key, name):
     # A provider that reaches for an attribute the runtime lacks gets an error that
     # names it and says Dexaflow does not provide it, not a bare AttributeError.
@@ -804,6 +804,51 @@ def test_on_failure_callback_swallows_error_and_still_runs_the_rest():
     runner._run_on_failure_callback(
         [boom, lambda ctx: calls.append("ran")], {}, try_number=1, max_tries=1)
     assert calls == ["ran"]
+
+
+def test_failing_callback_is_logged_and_recorded(tmp_path, monkeypatch, capsys):
+    # A callback that raises leaves its traceback in the task log at error level
+    # and a line in the file the agent adds to the failure reason, so an alert
+    # that was never sent does not fail silently (#2565).
+    path = tmp_path / "callback_error.txt"
+    monkeypatch.setenv("LEOFLOW_CALLBACK_ERROR_PATH", str(path))
+
+    def alert(ctx):
+        raise KeyError("slack_webhook")
+
+    runner._run_on_failure_callback([alert], {}, try_number=1, max_tries=1)
+    err = capsys.readouterr().err
+    assert "ERROR: on_failure_callback" in err
+    assert "the alert it sends was not sent" in err
+    assert "Traceback" in err
+    recorded = path.read_text()
+    assert "alert raised KeyError: 'slack_webhook'" in recorded
+
+
+def test_callback_reads_log_url_and_the_end_of_the_attempt(monkeypatch):
+    # The task instance a callback gets carries the log page URL the agent
+    # delivers, and the end of the failed attempt (#2565).
+    monkeypatch.setenv("LEOFLOW_LOG_URL", "https://dexaflow.example/dags/d/runs/r/tasks/t?try_number=1")
+    seen = {}
+
+    def alert(ctx):
+        ti = ctx["ti"]
+        seen.update(url=ti.log_url, state=ti.state, end=ti.end_date, duration=ti.duration,
+                    host=ti.hostname, start=ti.start_date)
+
+    runner._run_on_failure_callback(alert, runner._operator_context(), try_number=1, max_tries=1)
+    assert seen["url"] == "https://dexaflow.example/dags/d/runs/r/tasks/t?try_number=1"
+    assert seen["state"] == "failed"
+    assert seen["end"] is not None and seen["end"] >= seen["start"]
+    assert seen["duration"] >= 0
+    assert seen["host"]
+
+
+def test_log_url_is_empty_without_a_public_url(monkeypatch):
+    # Without the control plane's public URL there is no link to give; an empty
+    # string, never an error, so the alert still goes out (#2565).
+    monkeypatch.delenv("LEOFLOW_LOG_URL", raising=False)
+    assert runner._operator_context()["ti"].log_url == ""
 
 
 def test_on_failure_callback_noop_when_absent():

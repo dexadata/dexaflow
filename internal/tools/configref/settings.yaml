@@ -67,6 +67,17 @@ settings:
     description: >-
       Proxy IPs/CIDRs whose `X-Forwarded-For` is honored for the client IP (`server.trusted_proxies`,
       a list). See note below.
+  server.public_url:
+    edition: both
+    default_note: builds no links
+    description: >-
+      The address a browser reaches the UI at, such as
+      `https://dexaflow.example.com` (a path prefix is kept), without a query or
+      fragment. Each task attempt gets its log page URL from it, which a failure
+      callback reads as `ti.log_url` to link its alert to the log
+      ([#2565](https://github.com/dexadata/dexaflow/issues/2565)); empty gives
+      an empty `ti.log_url`. An invalid URL fails boot. Helm:
+      `config.publicUrl`.
   server.gzip_responses:
     edition: both
     description: >-
@@ -1779,6 +1790,16 @@ settings:
       database answers. `0` reads the database on every poll; a negative value
       fails boot. Helm: set it through `extraEnv`. Hits and misses are counted
       in `dexaflow_aggregate_cache_lookups_total`.
+  ui.plugins_dir:
+    edition: both
+    description: >-
+      Directory of UI plugins: one subdirectory per plugin, each with a `plugin.yaml`
+      that declares `react_apps` and `external_views`, and the files they load. The
+      server lists them at `/api/v2/plugins`, where the UI discovers them, and serves
+      their files at `/ui/plugins/<plugin>/` to signed-in users. Read once at boot.
+      Boot fails when the directory cannot be read; a plugin that does not validate is
+      skipped and listed at `/api/v2/plugins/importErrors`. Empty serves only the
+      built-in plugin. Helm: `ui.plugins.volume`. See [UI plugins](/operate/ui-plugins/).
   ui.etag_revalidation:
     edition: both
     description: >-

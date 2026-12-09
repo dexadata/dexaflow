@@ -223,6 +223,8 @@ func run() int {
 		// A reschedule-mode sensor's next-poke time, same per-task temp dir (#380).
 		ReschedulePath: filepath.Join(filepath.Dir(returnPath), "reschedule.txt"),
 		BranchPath:     filepath.Join(filepath.Dir(returnPath), "branch.json"),
+		// A failing on_failure_callback, same per-task temp dir (#2565).
+		CallbackErrorPath: filepath.Join(filepath.Dir(returnPath), "callback_error.txt"),
 		// XCom inputs too large for the environment, same per-task temp dir (#2455).
 		XComDir: filepath.Join(filepath.Dir(returnPath), "xcom"),
 		// The durable outcome record's destination (the container termination

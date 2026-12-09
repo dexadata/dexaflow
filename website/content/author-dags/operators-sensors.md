@@ -239,8 +239,19 @@ operator itself; on a `@task` or bash task, and for `dag` everywhere, the
 runtime holds no Airflow object, so `task` and `dag` carry their ids
 (`{{ task.task_id }}`, `{{ dag.dag_id }}`) and nothing else.
 
+`ti` carries, besides its ids, `try_number`, `max_tries` and the XCom
+methods: `log_url` (the UI page of this try's log, built from the control
+plane's [`server.public_url`](/reference/configuration/); an empty string when
+it is not set), `hostname` (the pod), `operator` (the operator's class name on
+an operator run), `start_date` (when the attempt started), and `state`,
+`end_date` and `duration`, which an `on_failure_callback` reads as `failed`,
+the end of the attempt and its length in seconds. Before 0.6.1 none of these
+was there, so a callback that formatted `ti.log_url` into its alert raised
+and the alert was not sent
+([#2565](https://github.com/dexadata/dexaflow/issues/2565)).
+
 The context objects carry only what the agent delivers. An attribute they
-lack, such as `dag_run.clear_number` or `ti.hostname`, raises an
+lack, such as `dag_run.clear_number` or `ti.queue`, raises an
 `AttributeError` that names it and says Dexaflow does not provide it, instead
 of a bare error deep inside a provider. These Task SDK keys are not provided,
 because the task pod has no data for them: `prev_data_interval_start_success`,
@@ -388,7 +399,11 @@ Capabilities that need scheduler/control-plane work are rejected loudly rather
 than half-running:
 
 - **Dynamic task mapping** — [#376](https://github.com/dexadata/dexaflow/issues/376).
-- **Branching**: planned in [#787](https://github.com/dexadata/dexaflow/issues/787) ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Branch operators other than `@task.branch`, `BranchPythonOperator`,
+  `@task.short_circuit` and `ShortCircuitOperator`**, which are supported from
+  0.6.1 ([DAG authoring](/author-dags/dag-authoring/)): planned in
+  [#2349](https://github.com/dexadata/dexaflow/issues/2349)
+  ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
 
 ### Operators that need the Airflow metadata database
 
@@ -434,7 +449,10 @@ that sets `deferrable=True` **fails rather than defers**; the parameter is not
 honored. Use instead:
 
 - `mode="reschedule"` on a sensor — the direct replacement;
-- `deferrable=False` — a synchronous poke; or
+- `deferrable=False`, a synchronous poke;
+- `compat: {deferrable: synchronous}` in `dexaflow.yaml`, which compiles every
+  `deferrable=True` of the DAG as `deferrable=False`, and a sensor also with
+  `mode="reschedule"`, without editing the DAG file; or
 - compute or poll the condition inside a `@task`.
 
 Full rationale: [ADR 0016](/project/adrs/0016-deferrable-tasks/).

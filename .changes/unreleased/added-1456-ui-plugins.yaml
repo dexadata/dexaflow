@@ -1,0 +1,11 @@
+kind: Added
+body: |-
+  **UI plugins.** A directory set in `ui.plugins_dir` declares plugins for the
+  bundled Airflow UI, one `plugin.yaml` per plugin: `react_apps` (JavaScript
+  modules the UI renders as a page or as a tab on a DAG, run, task or task
+  instance) and `external_views` (links and framed pages). The server lists them
+  at `GET /api/v2/plugins`, where the UI discovers them, serves their files to
+  signed-in users at `/ui/plugins/<plugin>/`, and lists a plugin that does not
+  validate at `GET /api/v2/plugins/importErrors`. The Helm chart mounts any
+  volume as the directory with `ui.plugins.volume` (#1456).
+time: 2026-12-01T22:00:00.000000000+00:00

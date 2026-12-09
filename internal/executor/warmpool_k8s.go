@@ -170,7 +170,7 @@ func (k *KubernetesWarmPods) EnsureWarmAnchor(ctx context.Context, dagVersionID 
 			Namespace: k.namespace,
 			Labels: map[string]string{
 				warmAnchorLabelKey:     warmAnchorLabelVal,
-				warmDagVersionLabelKey: sanitizeLabel(dagVersionID),
+				warmDagVersionLabelKey: SanitizeLabel(dagVersionID),
 			},
 		},
 	}

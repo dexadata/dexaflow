@@ -1537,3 +1537,29 @@ the replay sees them only when it reloads the log.
 | Lite | Nothing changes: it keeps `always`. |
 | You want to keep publishing every line | Set `logs.tail.publish: always`. |
 | You want the held lines unbounded, as before | Set `logs.tail.replay_budget_bytes: 0` (Helm: `extraEnv` `DEXAFLOW_LOGS_TAIL_REPLAY_BUDGET_BYTES=0`). |
+
+## Upgrading to 0.6.1: branching is accepted
+
+`dexaflow compile` and DAG registration accept `@task.branch`,
+`BranchPythonOperator`, `@task.short_circuit` and `ShortCircuitOperator`
+([#2347](https://github.com/dexadata/dexaflow/issues/2347),
+[ADR 0064](/project/adrs/0064-branching-and-skip/)). A `dag.json` task carries
+them as a `branch` property; DAGs that do not use them compile to the same
+`dag.json` and keep their DAG version.
+
+0.6.0 already applies a stored branch decision and its agent already reports
+one, so nothing needs to happen before the upgrade, with two limits that keep
+a branch DAG from running every branch:
+
+- **Upgrade from 0.6.0.** A single rolling upgrade from 0.5.x straight to
+  0.6.1 is not supported: a 0.5.x replica still serving during the rollout
+  would store a branch task's success without its decision. Upgrade to 0.6.0
+  first and let that rollout finish.
+- **Roll back to 0.6.0 at most.** 0.6.0 runs registered branch DAGs correctly,
+  so rolling 0.6.1 back to it is safe. Rolling back below 0.6.0 after a branch
+  DAG was registered is not supported: 0.5.x ignores the `branch` property and
+  runs every branch.
+
+A branch task needs the agent of 0.6.0 or later in the DAG's image. On an
+image built by an older CLI, the task fails with `branch_decision_missing`;
+rebuild the image with `dexaflow deploy`.

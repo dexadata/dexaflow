@@ -592,7 +592,6 @@ def test_custom_operator_message_says_what_to_do(monkeypatch, tmp_path):
     ("virtualenv", "dependencies:"),
     ("external_python", "dependencies:"),
     ("pyspark", "Spark"),
-    ("short_circuit", "#787"),
 ])
 def test_refused_task_decorator_names_itself(monkeypatch, tmp_path, decorator, hint):
     message = _refusal(monkeypatch, tmp_path, f"""
@@ -620,8 +619,6 @@ def test_conditional_task_decorators_are_refused(monkeypatch, tmp_path, decorato
 
 
 @pytest.mark.parametrize("cls,hint", [
-    ("ShortCircuitOperator", "short-circuit"),
-    ("BranchPythonOperator", "branching"),
     ("PythonVirtualenvOperator", "virtualenv"),
     ("ExternalPythonOperator", "external interpreter"),
 ])

@@ -240,6 +240,9 @@ ui:
     label: ""
     # -- Absolute `http://` or `https://` URL the home link opens. Empty (the default) shows no link and renders no variable. The server refuses to boot on a URL with another scheme or with a label missing.
     url: ""
+  plugins:
+    # -- A Kubernetes volume source holding UI plugins (#1456), for example `configMap: {name: ui-plugins, items: [{key: plugin.yaml, path: run-notes/plugin.yaml}, {key: run-notes.js, path: run-notes/run-notes.js}]}`, a `persistentVolumeClaim` or an `image` volume. Each top-level directory is one plugin with a `plugin.yaml`. Mounted read-only at `/etc/dexaflow/ui-plugins` in the pods that serve the API (not the scheduler of a split install), and rendered as `DEXAFLOW_UI_PLUGINS_DIR`. Empty (the default) mounts nothing and serves no plugins besides the built-in one. See the UI plugins page of the docs.
+    volume: {}
 
 config:
   # -- Directory inside the pod where task logs are written. Mounted from `logs.persistence` (a PVC by default) so logs survive pod restarts. Set `logs.persistence.enabled: false` to fall back to an ephemeral emptyDir (dev only).
@@ -273,6 +276,8 @@ config:
     allowedOrigins: []
   # -- Proxy IPs/CIDRs whose `X-Forwarded-For` the server honors when resolving the client IP (`server.trusted_proxies`). Empty (default) trusts NO proxy, so a spoofed XFF cannot forge the client IP. Behind an ingress this MUST be set to the ingress/pod CIDR, otherwise every request is attributed to the ingress IP and the per-IP login rate-limit locks out the whole deployment on a few bad logins (#725). Rendered as a comma-joined `DEXAFLOW_SERVER_TRUSTED_PROXIES` env var, which viper splits into a list.
   trustedProxies: []
+  # -- The address a browser reaches the UI at (`server.public_url`), such as `https://dexaflow.example.com`. Each task attempt gets its log page URL from it, which a failure callback reads as `ti.log_url` to link its alert to the log (#2565). Empty (default) renders nothing, and `ti.log_url` is empty.
+  publicUrl: ""
   alerts:
     # -- Refuse on-failure alert requests to loopback, private, link-local (including the `169.254.169.254` metadata address), shared, unspecified, multicast and broadcast addresses (`scheduler.alerts.block_private_destinations`). An alert's URL and headers come from a tenant's connection, so turn this on when tenants that do not trust each other share the engine. The check runs on the address actually dialed, after DNS resolution and on every redirect; with it on, alert requests ignore `HTTP_PROXY`/`HTTPS_PROXY`. Off by default, so an existing in-cluster alert endpoint keeps working.
     blockPrivateDestinations: false
