@@ -25,6 +25,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [func NoStoreOnVolatileRoutes\(\) gin.HandlerFunc](<#NoStoreOnVolatileRoutes>)
 - [func ObservabilityHandler\(registry \*prometheus.Registry, checks map\[string\]HealthChecker, opts ...ObservabilityOption\) http.Handler](<#ObservabilityHandler>)
 - [func Observe\(metrics Metrics, tracer trace.Tracer\) gin.HandlerFunc](<#Observe>)
+- [func PrimaryReadsAfterWrites\(\) gin.HandlerFunc](<#PrimaryReadsAfterWrites>)
 - [func RejectEncodedPathSeparators\(\) gin.HandlerFunc](<#RejectEncodedPathSeparators>)
 - [func RequestID\(\) gin.HandlerFunc](<#RequestID>)
 - [func RequireDeployPermission\(viaIssuer bool\) gin.HandlerFunc](<#RequireDeployPermission>)
@@ -257,6 +258,15 @@ func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc
 
 Observe wraps each request in an OTel span and records HTTP metrics \(ADR 0010\). A nil tracer falls back to the global \(no\-op\) tracer; nil metrics are skipped, so the middleware is safe in tests.
 
+<a name="PrimaryReadsAfterWrites"></a>
+## func [PrimaryReadsAfterWrites](<https://github.com/dexadata/dexaflow/blob/main/internal/api/primary_reads.go#L26>)
+
+```go
+func PrimaryReadsAfterWrites() gin.HandlerFunc
+```
+
+PrimaryReadsAfterWrites sends to the primary the reads of a request that writes \(anything but GET, HEAD and OPTIONS\), which must see its own write \(the task instance a mark\-state PATCH returns, the runs a clear picks\), and the reads of a browser for a few seconds after it wrote, so a list refetched right after a pause toggle or a trigger shows the change. Installed only when database.read\_url is set.
+
 <a name="RejectEncodedPathSeparators"></a>
 ## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L498>)
 
@@ -404,7 +414,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L94-L159>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L163>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -693,7 +703,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L351>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L355>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -702,7 +712,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L249-L303>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L253-L307>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -827,7 +837,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L164-L208>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L168-L212>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1096,7 +1106,7 @@ type SchemaChecker interface {
 ```
 
 <a name="ServerDeps"></a>
-## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L90>)
+## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L94>)
 
 ServerDeps are the server\-wide HTTP settings \(server.\* in the config\) and the edition gates.
 
@@ -1113,6 +1123,10 @@ type ServerDeps struct {
     // 1 KB or more for clients that accept it; streams are never compressed.
     // False (the default) sends every body as identity.
     GzipResponses bool
+    // ReadReplica is set when database.read_url routes the list pages to a
+    // read replica (#2331): requests that write, and a browser's requests for
+    // a few seconds after one, then read the primary (PrimaryReadsAfterWrites).
+    ReadReplica bool
     // MaxPageLimit (server.max_page_limit) caps the limit of every list
     // endpoint and the dag_runs_limit of /ui/dags. Non-positive (the default)
     // leaves them uncapped.
@@ -1173,7 +1187,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L307-L340>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L311-L344>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1331,7 +1345,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L211-L245>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L215-L249>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
