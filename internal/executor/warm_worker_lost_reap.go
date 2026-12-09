@@ -58,25 +58,6 @@ func liveWarmPodNames(ctx context.Context, lister WarmPodLister, logger *slog.Lo
 	return live
 }
 
-// WarmBoundTI is one `running` task instance durably bound to a warm worker
-// (ADR 0058 N1d-a2): WarmWorkerID is the warm pod that acked and is serving this
-// attempt. The failover reaper matches WarmWorkerID against the live warm-pod set
-// to find attempts a dead warm pod held.
-type WarmBoundTI struct {
-	TaskInstanceID string
-	DagRunID       string
-	TaskID         string
-	TryNumber      int
-	// AttemptEpoch pins the failover mark to the bound execution (ADR 0051
-	// amendment).
-	AttemptEpoch int
-	WarmWorkerID string
-	// TenantID and DagID locate the attempt's log stream for the killed marker
-	// (#861).
-	TenantID string
-	DagID    string
-}
-
 // WarmWorkerLostReapStore is the slice of the store the warm-worker-lost reaper
 // needs: list the warm-bound running TIs, and reuse the pod-lost mark to route a
 // lost attempt to infra (bumps infra_attempts, NOT try_number). The full

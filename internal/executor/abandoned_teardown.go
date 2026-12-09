@@ -30,14 +30,6 @@ import (
 // Abandonment is monotonic, an attempt never becomes live again, so the stop
 // needs no second read.
 
-// AttemptState is what the database holds for one task instance: the attempt
-// it is on and whether that attempt may still run (state queued or running).
-type AttemptState struct {
-	TryNumber    int
-	AttemptEpoch int
-	Live         bool
-}
-
 // AttemptLiveness reads the attempt each task instance is on. The scheduler
 // store implements it.
 type AttemptLiveness interface {

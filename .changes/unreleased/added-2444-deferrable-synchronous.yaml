@@ -1,0 +1,11 @@
+kind: Added
+body: |-
+  **Compile a DAG that sets `deferrable=True` without editing it.**
+  `compat: {deferrable: synchronous}` in `dexaflow.yaml` compiles each task
+  that sets `deferrable=True` with `deferrable=False`, and a sensor also with
+  `mode="reschedule"`, so the wait runs in the task's pod (a sensor frees the
+  pod between pokes) instead of in a triggerer, which Dexaflow does not have.
+  `dexaflow compile` prints one line per task it changed, and the compiled
+  task records it. The default, `refuse`, keeps the compile error, which now
+  names this setting (#2444).
+time: 2026-11-30T23:00:00.000000000+00:00

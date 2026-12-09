@@ -31,7 +31,7 @@ func (o *overrideReporter) SucceedTaskIfActive(ctx context.Context, id string, t
 	return false, nil
 }
 
-func (o *overrideReporter) SucceedTaskOverInfraMark(_ context.Context, _ string, tryNumber, epoch int) (InfraOverride, bool, error) {
+func (o *overrideReporter) SucceedTaskOverInfraMark(_ context.Context, _ string, tryNumber, epoch int) (ov InfraOverride, ok bool, err error) {
 	o.overrides = append(o.overrides, Attempt{TryNumber: tryNumber, AttemptEpoch: epoch})
 	if !o.overridable {
 		return InfraOverride{}, false, nil

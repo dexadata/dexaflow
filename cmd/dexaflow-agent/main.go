@@ -179,10 +179,17 @@ func run() int {
 		}
 	}
 
+	slog.Info("agent startup", "phase", "control plane channel created", "addr", addr)
+	// OpenLogSink waits for the channel to be ready, with no deadline of its
+	// own, so a control plane that is down when the pod starts holds the agent
+	// here. The startup phases are logged (to the pod log, which is not shipped)
+	// so a slow start shows where its time went (#2470).
 	sink, err := agent.OpenLogSink(ctx, client)
 	if err != nil {
 		slog.Warn("log streaming unavailable; logs will not be shipped this run", "error", err)
 		sink = agent.NoopLogSink{}
+	} else {
+		slog.Info("agent startup", "phase", "log stream open")
 	}
 
 	hostname, herr := os.Hostname()
@@ -216,6 +223,8 @@ func run() int {
 		// A reschedule-mode sensor's next-poke time, same per-task temp dir (#380).
 		ReschedulePath: filepath.Join(filepath.Dir(returnPath), "reschedule.txt"),
 		BranchPath:     filepath.Join(filepath.Dir(returnPath), "branch.json"),
+		// A failing on_failure_callback, same per-task temp dir (#2565).
+		CallbackErrorPath: filepath.Join(filepath.Dir(returnPath), "callback_error.txt"),
 		// XCom inputs too large for the environment, same per-task temp dir (#2455).
 		XComDir: filepath.Join(filepath.Dir(returnPath), "xcom"),
 		// The durable outcome record's destination (the container termination

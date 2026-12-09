@@ -1,0 +1,3 @@
+kind: Added
+body: '**`ti.log_url` and a visible failing callback** (#2565): an `on_failure_callback` can link its alert to the failed try''s log with `context["ti"].log_url`, built from the new `server.public_url` setting (`DEXAFLOW_SERVER_PUBLIC_URL`, Helm `config.publicUrl`); it is an empty string while the setting is unset, where it used to raise and stop the alert. The task instance also carries `hostname`, `operator`, `start_date`, `end_date`, `duration` and `state`. A callback that raises now logs its traceback at error level, and the task''s failure reason names it ("its alert was not sent") instead of a single ignored log line.'
+time: 2026-12-01T00:40:00.000000+00:00

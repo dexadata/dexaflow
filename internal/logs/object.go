@@ -55,6 +55,9 @@ type ObjectSink struct {
 	prefix string
 	logger *slog.Logger
 	layout string
+	// pending holds the tails whose final flush failed, retried in the
+	// background (object_pending.go).
+	pending pendingFlushes
 }
 
 // Object layouts. ObjectLayoutSingle (the default) keeps each attempt in one
@@ -194,9 +197,14 @@ func (o *ObjectSink) Open(ref Ref) (LogWriter, error) {
 	if err := validateRef(ref); err != nil {
 		return nil, err
 	}
+	id := o.key(ref)
+	if f := o.takePending(id); f != nil {
+		// The attempt's last stream could not store its tail; continue from
+		// it, so this writer stores it and nothing overwrites it later.
+		return o.seededWriter(ref, id, f), nil
+	}
 	if o.layout != ObjectLayoutSegmented {
-		single := o.key(ref)
-		return newObjectWriter(o.ctx, o.store, func(int) string { return single }, false, 0, o.logger), nil
+		return o.newWriter(id, func(int) string { return id }, false, 0), nil
 	}
 	first, err := o.countSegments(ref)
 	if err != nil {
@@ -205,7 +213,31 @@ func (o *ObjectSink) Open(ref Ref) (LogWriter, error) {
 		return nil, fmt.Errorf("probing stored log segments: %w", err)
 	}
 	keyFn := func(n int) string { return o.segmentKey(ref, n) }
-	return newObjectWriter(o.ctx, o.store, keyFn, true, first, o.logger), nil
+	return o.newWriter(id, keyFn, true, first), nil
+}
+
+// newWriter builds a writer of attempt id that hands a failed final flush to
+// the sink's retry (deferFlush).
+func (o *ObjectSink) newWriter(id string, keyFn func(int) string, segmented bool, first int) *objectWriter {
+	w := newObjectWriter(o.ctx, o.store, keyFn, segmented, first, o.logger)
+	w.id, w.deferFlush = id, o.deferFlush
+	return w
+}
+
+// seededWriter builds a writer that continues from f, the kept tail of the
+// attempt's last stream: it holds f's bytes as unstored, in f's object or
+// segment, so its first flush stores them.
+func (o *ObjectSink) seededWriter(ref Ref, id string, f *pendingFlush) *objectWriter {
+	var w *objectWriter
+	if f.segment < 0 {
+		w = o.newWriter(id, func(int) string { return f.key }, false, 0)
+	} else {
+		w = o.newWriter(id, func(n int) string { return o.segmentKey(ref, n) }, true, f.segment)
+	}
+	w.mu.Lock()
+	w.buf, w.flushed = f.body, 0
+	w.mu.Unlock()
+	return w
 }
 
 // Resume opens a writer for a stream that continues an attempt whose earlier
@@ -237,6 +269,10 @@ func (o *ObjectSink) Resume(ref Ref) (LogWriter, error) {
 		return o.Open(ref)
 	}
 	key := o.key(ref)
+	if f := o.takePending(key); f != nil {
+		// The kept tail is the whole attempt so far, newer than the stored object.
+		return o.seededWriter(ref, key, f), nil
+	}
 	rc, err := o.getRetrying(o.ctx, key, objectProbeAttempts)
 	if errors.Is(err, ErrObjectNotFound) {
 		return o.Open(ref)
@@ -256,7 +292,7 @@ func (o *ObjectSink) Resume(ref Ref) (LogWriter, error) {
 	if len(seed) > maxBufferedAttemptBytes {
 		return nil, fmt.Errorf("stored log object exceeds the %d-byte object-sink buffer cap; not resuming", maxBufferedAttemptBytes)
 	}
-	w := newObjectWriter(o.ctx, o.store, func(int) string { return key }, false, 0, o.logger)
+	w := o.newWriter(key, func(int) string { return key }, false, 0)
 	w.mu.Lock()
 	w.buf, w.flushed, w.stored = seed, len(seed), true
 	w.mu.Unlock()
@@ -619,6 +655,10 @@ type objectWriter struct {
 	keyFn     func(segment int) string
 	segmented bool
 	logger    *slog.Logger
+	// id names the attempt to the sink, and deferFlush hands it a tail whose
+	// final flush failed (ObjectSink.deferFlush); nil keeps the old behavior.
+	id         string
+	deferFlush func(id, key string, segment int, body []byte) bool
 
 	flushMu sync.Mutex // held for the duration of a Put; taken before mu
 
@@ -792,7 +832,23 @@ func (w *objectWriter) Close() error {
 	if idle {
 		return nil
 	}
-	return w.flush(w.ctx)
+	err := w.flush(w.ctx)
+	if err == nil || w.deferFlush == nil {
+		return err
+	}
+	w.mu.Lock()
+	body, segment := w.buf, w.segment
+	key := w.keyFn(segment)
+	w.mu.Unlock()
+	if !w.segmented {
+		segment = -1
+	}
+	if !w.deferFlush(w.id, key, segment, body) {
+		return err
+	}
+	w.logger.Warn("the final log flush failed; retrying it in the background",
+		"key", logSafe(key), "bytes", len(body), "error", logSafe(err.Error()))
+	return nil
 }
 
 // checkSegmentedLayout verifies that the store answers a key that cannot exist

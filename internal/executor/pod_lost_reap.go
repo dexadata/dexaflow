@@ -10,44 +10,8 @@ import (
 	"github.com/dexadata/dexaflow/internal/logs"
 )
 
-// PodLostCandidate is one task instance in `running` whose backing pod may have
-// vanished — deleted, evicted, OOM-killed, or lost with its node — before any
-// other reaper could catch it. RunningSince is when the TI entered `running`;
-// the reaper only checks pod liveness once the TI has been running past a grace
-// period, so a just-dispatched TI whose pod is still materializing is never
-// reaped on a transient "no pod yet".
-type PodLostCandidate struct {
-	TaskInstanceID string
-	DagRunID       string
-	DagID          string
-	TaskID         string
-	// TryNumber pins the best-effort pod delete to exactly this attempt, so a
-	// retry's newer pod is never touched (same invariant as the #474 teardown).
-	TryNumber int
-	// AttemptEpoch is the epoch the row's current execution was dispatched
-	// with (ADR 0051 amendment). The mark and the pod teardown are pinned to it
-	// as well as to TryNumber, so a row re-placed or re-dispatched between the
-	// list and the write is a different attempt and is left alone.
-	AttemptEpoch int
-	RunningSince time.Time
-	// Heartbeated reports whether the attempt has heartbeated at least once.
-	// Pod-lost ignores it; Lite uses it to judge an agent that died before its
-	// first heartbeat, which agent-lost never lists (#916).
-	Heartbeated bool
-	// TenantID locates the attempt's log stream for the killed marker: pod_lost
-	// on Kubernetes, and the agent_lost one Lite writes when it fails a
-	// never-heartbeated attempt.
-	TenantID string
-}
-
-// attempt is the execution this candidate names, for the presence reads and
-// the pod teardown.
-func (c PodLostCandidate) attempt() Attempt {
-	return Attempt{RunID: c.DagRunID, TaskID: c.TaskID, TryNumber: c.TryNumber, AttemptEpoch: c.AttemptEpoch}
-}
-
-// logRef is the log stream of the execution this candidate names.
-func (c PodLostCandidate) logRef() logs.Ref {
+// podLostLogRef is the log stream of the execution c names.
+func podLostLogRef(c PodLostCandidate) logs.Ref {
 	return logs.Ref{
 		TenantID: c.TenantID, DagID: c.DagID, RunID: c.DagRunID, TaskID: c.TaskID,
 		TryNumber: c.TryNumber, AttemptEpoch: c.AttemptEpoch,
@@ -180,7 +144,7 @@ func (r *podLostReaper) run(ctx context.Context) error {
 		// Cache fast-path (PR-10), safe direction only: a cached Pending/Running
 		// pod defers the reap without an apiserver read. A cache MISS is NOT
 		// trusted — fall through to the live read below, preserving the #461 fix.
-		if r.cache != nil && r.cache.CachedPodActive(c.attempt()) {
+		if r.cache != nil && r.cache.CachedPodActive(c.Attempt()) {
 			r.record("pod_lost_cache_active")
 			continue
 		}
@@ -194,7 +158,7 @@ func (r *podLostReaper) run(ctx context.Context) error {
 		//   * pod present but done -> the attempt's outcome is on that pod object;
 		//                            settling it is the reconciler's job. DEFER.
 		//   * no pod at all       -> the pod is genuinely gone; fail as pod_lost.
-		presence, perr := r.pods.TaskPodPresence(ctx, c.attempt())
+		presence, perr := r.pods.TaskPodPresence(ctx, c.Attempt())
 		if perr != nil {
 			r.logger.Warn("pod-lost: pod liveness unknown; deferring",
 				"ti", c.TaskInstanceID, "run", c.DagRunID, "task", c.TaskID, "error", perr)
@@ -252,7 +216,7 @@ func (r *podLostReaper) reapOne(ctx context.Context, c PodLostCandidate) {
 	now := time.Now().UTC()
 	msg := fmt.Sprintf("killed: pod_lost (no pod for this attempt after %s running, past the %s grace)",
 		now.Sub(c.RunningSince).Truncate(time.Second), r.grace)
-	if merr := appendKilledMarker(r.sink, c.logRef(), now, msg); merr != nil {
+	if merr := appendKilledMarker(r.sink, podLostLogRef(c), now, msg); merr != nil {
 		r.record("pod_lost_log_marker_error")
 	}
 	// Best-effort teardown pinned to (run, task, try). The presence read said
@@ -263,7 +227,7 @@ func (r *podLostReaper) reapOne(ctx context.Context, c PodLostCandidate) {
 		r.record("pod_lost_teardown_gate_skip")
 		return
 	}
-	td, derr := r.pods.DeleteTaskPod(ctx, c.attempt())
+	td, derr := r.pods.DeleteTaskPod(ctx, c.Attempt())
 	recordPreserved(r.record, "pod_lost_terminal_pod_preserved", td)
 	if derr != nil {
 		r.logger.Error("deleting pod-lost task pod",

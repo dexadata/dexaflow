@@ -14,7 +14,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 	"github.com/google/uuid"
 )
@@ -132,7 +132,7 @@ type PlatformDefaults struct {
 	// their own task, which is the same self-service escalation as picking an
 	// arbitrary service_account. It is populated from the cluster's configured
 	// defaults (runAsNonRoot on), which an operator can override.
-	PodSecurity executor.PodSecurity
+	PodSecurity execution.PodSecurity
 	// ExecutionPolicy is the operator's allowlist of task execution fields
 	// (executor.defaults.execution_allowlist, issue #629). Registration refuses a
 	// DAG that breaks it; dispatch refuses a task of a DAG registered before the
@@ -144,7 +144,7 @@ type PlatformDefaults struct {
 // Dispatcher builds executor requests for queued pod-path tasks and runs them.
 type Dispatcher struct {
 	leaderTerm     func() int64
-	exec           executor.Executor
+	exec           execution.Executor
 	resolver       Resolver
 	issuer         TokenIssuer
 	controlAddr    string
@@ -189,6 +189,10 @@ type Dispatcher struct {
 	// (ADR 0067 §3), "" when it is off. A version on that image that carries a
 	// source dispatches in source mode, on a cold pod unless sourceModeWarm.
 	sourceModeImage string
+	// sourceModePrevious lists runtime images that versions registered before
+	// sourceModeImage changed still run on in source mode
+	// (execution.source_mode.previous_images).
+	sourceModePrevious []string
 	// sourceModeWarm is execution.source_mode.warm_pools: a source-mode
 	// attempt may go to a warm worker, which receives the dag.py with the
 	// assignment (ADR 0095).
@@ -265,7 +269,7 @@ func (d *Dispatcher) SetDefaultTaskServiceAccount(name string) { d.defaultTaskSe
 // NewDispatcher builds a Dispatcher that launches tasks via exec, resolves their
 // context with resolver, mints tokens with issuer (valid for tokenTTL), and
 // tells the agent to reach the control plane at controlAddr.
-func NewDispatcher(exec executor.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration) *Dispatcher {
+func NewDispatcher(exec execution.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration) *Dispatcher {
 	return &Dispatcher{exec: exec, resolver: resolver, issuer: issuer, controlAddr: controlAddr, tokenTTL: tokenTTL}
 }
 
@@ -275,10 +279,13 @@ func NewDispatcher(exec executor.Executor, resolver Resolver, issuer TokenIssuer
 // it unset (nil) — the default — to keep dedicated pod-per-task, today's behavior.
 func (d *Dispatcher) SetWarmPlacer(p WarmPlacer) { d.placer = p }
 
-// SetSourceModeImage turns Pro source mode on for versions on image (ADR 0067
-// §3); "" leaves it off, today's behavior. Lite does not set it: the subprocess
-// executor always runs from the source.
-func (d *Dispatcher) SetSourceModeImage(image string) { d.sourceModeImage = image }
+// SetSourceModeImage turns Pro source mode on for versions on image, or on one
+// of previous (ADR 0067 §3); "" leaves it off, today's behavior. Lite does not
+// set it: the subprocess executor always runs from the source.
+func (d *Dispatcher) SetSourceModeImage(image string, previous ...string) {
+	d.sourceModeImage = image
+	d.sourceModePrevious = previous
+}
 
 // SetSourceModeWarm lets source-mode attempts run on warm workers, which
 // receive the version's dag.py with each assignment (ADR 0095). Off, the
@@ -320,18 +327,18 @@ func (d *Dispatcher) SetAgentTokenTransport(transport, audience string, expirati
 
 // Dispatch resolves the task, mints its agent token, and executes it. The
 // executor classifies its own dispatch outcome and returns it as an
-// executor.Disposition (ADR 0051 Phase 4). A dispatcher-INTERNAL failure that
+// execution.Disposition (ADR 0051 Phase 4). A dispatcher-INTERNAL failure that
 // happens BEFORE Execute (task resolve, token mint) is permanent and so returns
-// executor.Rejected — those bare errors classified as permanent before this
+// execution.Rejected: those bare errors classified as permanent before this
 // change, so Rejected preserves the behavior exactly.
-func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error) {
+func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error) {
 	r, err := d.resolver.ResolveTask(ctx, runID, task.TaskID)
 	if err != nil {
-		return executor.Rejected, fmt.Errorf("resolving task %s: %w", task.TaskID, err)
+		return execution.Rejected, fmt.Errorf("resolving task %s: %w", task.TaskID, err)
 	}
 	sourceMode, refused := d.refuseBeforeToken(runID, dagID, task, r)
 	if refused != nil {
-		return executor.Refused, refused
+		return execution.Refused, refused
 	}
 	// Admission hooks (ADR 0100) see the attempt once the built-in refusals
 	// passed and before any credential exists. authored is the task's own
@@ -359,7 +366,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 		HasAttemptEpoch: true,
 	}, d.tokenTTL)
 	if err != nil {
-		return executor.Rejected, fmt.Errorf("issuing agent token for %s: %w", task.TaskID, err)
+		return execution.Rejected, fmt.Errorf("issuing agent token for %s: %w", task.TaskID, err)
 	}
 
 	// Warm placement (ADR 0058 N1b1-place). With warm pools on, offer the attempt
@@ -396,11 +403,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 			setAssignmentSource(wa, r.Source)
 		}
 		if d.placer.Assign(dagVersionID, wa) {
-			return executor.Dispatched, nil
+			return execution.Dispatched, nil
 		}
 	}
 
-	req := executor.Request{
+	req := execution.Request{
 		TaskInstanceID:       r.TaskInstanceID,
 		TenantID:             r.TenantID,
 		DagID:                dagID,
@@ -447,7 +454,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 	if r.Staging != nil && r.Staging.Enabled {
 		// All of the run's tasks share one PVC, named deterministically so a
 		// clear+re-run re-attaches it (ADR 0022). The executor provisions it.
-		req.StagingClaim = executor.StagingClaimName(dagID, runID)
+		req.StagingClaim = execution.StagingClaimName(dagID, runID)
 		// L0: the DAG opted into staging but may not have pinned size/class; fill
 		// from the per-cluster default without overriding an explicit value.
 		req.StagingSize = firstNonEmpty(r.Staging.Size, d.defaults.StagingSize)
@@ -511,7 +518,7 @@ func (d *Dispatcher) refuseBeforeToken(runID, dagID string, task domain.TaskSpec
 	// registered on the runtime image before it was turned on was never
 	// checked. Refuse it here with register's message rather than let the
 	// apiserver reject an oversize annotation on every try (ADR 0067 §3).
-	sourceMode := domain.SourceModeApplies(d.sourceModeImage, r.Image, r.Source != "")
+	sourceMode := domain.SourceModeApplies(d.sourceModeImage, r.Image, r.Source != "", d.sourceModePrevious...)
 	if sourceMode {
 		if refused := domain.CheckSourceModeSize(dagID, r.Source); refused != nil {
 			return false, refused
@@ -542,12 +549,13 @@ func (d *Dispatcher) checkUnit(runID, dagID string, task domain.TaskSpec) error 
 // same policy, built from the same configuration (#1707).
 func (d *Dispatcher) WarmPolicy() domain.WarmPolicy {
 	return domain.WarmPolicy{
-		Enabled:         d.placer != nil,
-		ServiceAccount:  d.defaultTaskServiceAccount,
-		Unit:            d.defaults.Unit,
-		Limits:          d.defaults.Limits,
-		SourceModeImage: d.sourceModeImage,
-		SourceModeWarm:  d.sourceModeWarm,
+		Enabled:            d.placer != nil,
+		ServiceAccount:     d.defaultTaskServiceAccount,
+		Unit:               d.defaults.Unit,
+		Limits:             d.defaults.Limits,
+		SourceModeImage:    d.sourceModeImage,
+		SourceModePrevious: d.sourceModePrevious,
+		SourceModeWarm:     d.sourceModeWarm,
 	}
 }
 
