@@ -344,7 +344,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L652>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L660>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -832,13 +832,21 @@ func Load(configFile string, flags *pflag.FlagSet) (*Config, error)
 Load assembles configuration from defaults, the given file \(when non\-empty\), LEOFLOW\_\* environment variables, and the provided flag set, in increasing order of precedence. A nil flag set or empty file path is ignored.
 
 <a name="DatabaseSection"></a>
-## type [DatabaseSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L221-L273>)
+## type [DatabaseSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L221-L281>)
 
 DatabaseSection configures the Postgres connection pool.
 
 ```go
 type DatabaseSection struct {
-    URL          string `mapstructure:"url"`
+    URL string `mapstructure:"url"`
+    // ReadURL, when set, is a read replica of URL (#2331). The API serves the
+    // list pages and the dashboard from it (DAGs, runs, task instances, the
+    // grid's summaries, the audit log and the dashboard counts), and every
+    // write and every read of one resource from URL. A replica lags, so a
+    // change can show on those pages a little later. When the replica cannot
+    // be reached, the read goes to URL. It gets a pool of its own of
+    // MaxOpenConns connections. Empty (the default) reads everything from URL.
+    ReadURL      string `mapstructure:"read_url"`
     MaxOpenConns int    `mapstructure:"max_open_conns"`
     MaxIdleConns int    `mapstructure:"max_idle_conns"`
     // SchedulerMaxConns, when positive, gives the scheduler loop, its reapers
@@ -1391,7 +1399,7 @@ type LogsSection struct {
 ```
 
 <a name="MetricsSection"></a>
-## type [MetricsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L394-L399>)
+## type [MetricsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L402-L407>)
 
 MetricsSection configures the Prometheus scrape.
 
@@ -1513,7 +1521,7 @@ type OIDCSection struct {
 ```
 
 <a name="OTelSection"></a>
-## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L402-L413>)
+## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L410-L421>)
 
 OTelSection configures OpenTelemetry export.
 
@@ -1575,7 +1583,7 @@ type ObjectLogSection struct {
 ```
 
 <a name="ObservabilitySection"></a>
-## type [ObservabilitySection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L382-L391>)
+## type [ObservabilitySection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L390-L399>)
 
 ObservabilitySection configures logging, metrics, and tracing.
 
@@ -1660,7 +1668,7 @@ type PoolsSection struct {
 ```
 
 <a name="RedisClusterSection"></a>
-## type [RedisClusterSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L328-L332>)
+## type [RedisClusterSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L336-L340>)
 
 RedisClusterSection lists the seed nodes of a Redis Cluster.
 
@@ -1673,7 +1681,7 @@ type RedisClusterSection struct {
 ```
 
 <a name="RedisSection"></a>
-## type [RedisSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L276-L314>)
+## type [RedisSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L284-L322>)
 
 RedisSection configures the Redis connection.
 
@@ -1720,7 +1728,7 @@ type RedisSection struct {
 ```
 
 <a name="RedisSection.Configured"></a>
-### func \(RedisSection\) [Configured](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L336>)
+### func \(RedisSection\) [Configured](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L344>)
 
 ```go
 func (r RedisSection) Configured() bool
@@ -1729,7 +1737,7 @@ func (r RedisSection) Configured() bool
 Configured reports whether a Redis is configured at all, by URL, Sentinel or Cluster. None means the embedded datastore \(Lite, ADR 0026\).
 
 <a name="RedisSection.Validate"></a>
-### func \(RedisSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L341>)
+### func \(RedisSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L349>)
 
 ```go
 func (r RedisSection) Validate() error
@@ -1738,7 +1746,7 @@ func (r RedisSection) Validate() error
 Validate refuses a Redis configuration the client cannot use.
 
 <a name="RedisSentinelSection"></a>
-## type [RedisSentinelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L317-L325>)
+## type [RedisSentinelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L325-L333>)
 
 RedisSentinelSection names a Sentinel\-managed Redis master.
 
@@ -1961,7 +1969,7 @@ type ServerConfig struct {
 ```
 
 <a name="LoadServer"></a>
-### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L417>)
+### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L425>)
 
 ```go
 func LoadServer(configFile string, flags *pflag.FlagSet) (*ServerConfig, error)
@@ -2011,7 +2019,7 @@ ResolveLegacyPaths keeps an install upgraded in place on the paths the leoflow d
 It returns one warning per path it kept, naming the setting to pin. Neither executor.task\_namespace nor database.url has such a fallback: a namespace or a database cannot be probed safely from here, so the upgrade notes ask an install that relies on the old defaults to pin them.
 
 <a name="ServerConfig.Validate"></a>
-### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L575>)
+### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L583>)
 
 ```go
 func (c *ServerConfig) Validate() error
