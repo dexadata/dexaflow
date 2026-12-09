@@ -516,7 +516,7 @@ func NewServer(authn Authenticator, store Store, xcomSvc XComService) *Server
 NewServer builds an AgentService server backed by the given authenticator, store, and XCom service.
 
 <a name="Server.AuthStreamInterceptor"></a>
-### func \(\*Server\) [AuthStreamInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L99>)
+### func \(\*Server\) [AuthStreamInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L100>)
 
 ```go
 func (s *Server) AuthStreamInterceptor() grpc.StreamServerInterceptor
@@ -525,7 +525,7 @@ func (s *Server) AuthStreamInterceptor() grpc.StreamServerInterceptor
 AuthStreamInterceptor is AuthUnaryInterceptor for the streaming RPCs. It authenticates once, when the stream opens.
 
 <a name="Server.AuthUnaryInterceptor"></a>
-### func \(\*Server\) [AuthUnaryInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L87>)
+### func \(\*Server\) [AuthUnaryInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L88>)
 
 ```go
 func (s *Server) AuthUnaryInterceptor() grpc.UnaryServerInterceptor
