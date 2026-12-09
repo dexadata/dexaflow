@@ -129,6 +129,20 @@ func redisUniversalOptions(cfg config.RedisSection) (*redis.UniversalOptions, er
 	return u, nil
 }
 
+// NewCacheRedisClient builds a client of its own for a cache that must fail
+// fast (#2359): it honors each call's context deadline and does not retry, so
+// a hung Redis costs a call its deadline and no more. The XCom and rate limit
+// client keeps the configured timeouts and retries. It connects lazily.
+func NewCacheRedisClient(cfg config.RedisSection) (redis.UniversalClient, error) {
+	opts, err := redisUniversalOptions(cfg)
+	if err != nil {
+		return nil, err
+	}
+	opts.ContextTimeoutEnabled = true
+	opts.MaxRetries = -1
+	return redis.NewUniversalClient(opts), nil
+}
+
 // NewRedis connects to Redis and verifies connectivity.
 func NewRedis(ctx context.Context, cfg config.RedisSection) (*Redis, error) {
 	opts, err := redisUniversalOptions(cfg)

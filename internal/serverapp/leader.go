@@ -76,7 +76,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 	if aerr != nil {
 		return nil, false, nil, aerr
 	}
-	grpcSrv, agentSrv, gerr := startAgentGRPC(ctx, cfg.Server.GRPCAddr, authn, agentExec, repo, xcomSvc, logSink, logTailer, cfg.Logs.Tail.Publish == config.LogTailPublishOnDemand, cfg.Logs.Tail.ReplayBudgetBytes, allowInsecureSecrets, cfg.Auth.SecretScoping, cfg.Auth.SecretLivenessMode, cfg.Auth.MaxAttemptCredentialLifetime, xchg, cfg.Server.GRPCTLSCert, cfg.Server.GRPCTLSKey, warmReg, inflight, metrics, logger)
+	grpcSrv, agentSrv, gerr := startAgentGRPC(ctx, cfg.Server.GRPCAddr, authn, agentExec, repo, xcomSvc, logSink, logTailer, cfg.Logs.Tail.OnDemand(cfg.Redis.Configured()), cfg.Logs.Tail.ReplayBudgetBytes, allowInsecureSecrets, cfg.Auth.SecretScoping, cfg.Auth.SecretLivenessMode, cfg.Auth.MaxAttemptCredentialLifetime, xchg, cfg.Server.GRPCTLSCert, cfg.Server.GRPCTLSKey, warmReg, inflight, metrics, logger)
 	if gerr != nil {
 		releaseAgentPG()
 		return nil, false, nil, gerr
@@ -142,7 +142,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 		drain = func() { drainDispatch(dispatchCloser, logger) }
 		// On the scheduler pool, with the loop and the other janitors: off the
 		// API pool and its statement_timeout (#1339).
-		startRetention(ctx, cfg.Retention, cfg.Usage.Events.Enabled, storage.NewRetentionStore(schedPG), sched.IsLeading, metrics, logger)
+		startRetention(ctx, cfg.Retention, cfg.Usage.Events.Enabled, storage.NewRetentionStore(schedPG).WithXComValues(repo.XComValues(), logger), sched.IsLeading, metrics, logger)
 		var usageLag usageLagGauge
 		var usageCount usageCounters
 		if metrics != nil {

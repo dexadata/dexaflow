@@ -276,6 +276,8 @@ release has the same `secretKey` and can decrypt the restored connections.
 
 ```sh
 # Dump the production database and restore it into an empty scratch database.
+# Use the pg_dump of the server's major version: a newer one writes settings an
+# older server refuses on restore (pg_dump 17+ emits transaction_timeout).
 pg_dump --clean --if-exists -d "$DATABASE_URL" > /tmp/drill-backup.sql
 psql "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 < /tmp/drill-backup.sql
 

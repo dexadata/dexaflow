@@ -150,6 +150,46 @@ task failure. The operator's connection comes from `AIRFLOW_CONN_<ID>` — the s
 env-secrets mechanism the connectors work already delivers — so no Airflow
 metadata DB is involved.
 
+### Sensors that run your function
+
+From 0.6.1, `PythonSensor` and `@task.sensor` compile. The function is the poke:
+it returns a bool, or a `PokeReturnValue` whose `xcom_value` becomes the task's
+return value. Both run as the standard provider's `PythonSensor` in the task pod,
+so `poke_interval`, `timeout` and `mode="reschedule"` behave as on Airflow.
+
+```python
+from datetime import timedelta
+
+from airflow.providers.standard.sensors.python import PythonSensor
+from airflow.sdk import DAG, PokeReturnValue, task
+
+
+def table_ready(table):
+    return table_has_rows(table)
+
+
+@task.sensor(poke_interval=60, timeout=3600, mode="reschedule")
+def landed(path: str) -> PokeReturnValue:
+    return PokeReturnValue(is_done=file_exists(path), xcom_value=path)
+
+
+with DAG("orders"):
+    wait = PythonSensor(task_id="wait", python_callable=table_ready,
+                        op_kwargs={"table": "orders"},
+                        poke_interval=timedelta(minutes=2), mode="reschedule")
+    wait >> landed("gs://bucket/orders/_SUCCESS")
+```
+
+The function itself is not stored in `dag.json`: the runtime imports `dag.py` in
+the task pod and reads it off the task, as it does for `on_failure_callback`.
+The arguments of a `@task.sensor` call must be plain values; to use an upstream
+task's output, pull it inside the function with `ti.xcom_pull(task_ids=...)`.
+
+A `timedelta` argument of any operator or sensor (`poke_interval`, `timeout`,
+`TimeDeltaSensor(delta=...)`, a `timedelta` inside a list or dict) is carried as
+a number of seconds and rebuilt before the operator is built. A `datetime` is
+still refused at compile.
+
 ### Connections & variables
 
 Connections and Variables are delivered as `AIRFLOW_CONN_<ID>` and

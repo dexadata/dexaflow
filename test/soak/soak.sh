@@ -79,6 +79,14 @@ Fault kinds:
 USAGE
 }
 
+# final_code <verdict set> <verdict code> <shell status>: the harness's exit
+# status. A verdict, once reached, wins, whatever it is (2 included: an aborted
+# run is not a pass); before one, the shell status decides, and a signal makes
+# that 2 (on_signal).
+final_code() {
+  if [ "$1" = 1 ]; then echo "$2"; else echo "$3"; fi
+}
+
 # self_test interrupts a real run of this script before it has a verdict and
 # checks that it exits 2 and tears down once. An interrupted soak used to exit
 # with whatever status the interrupted command left (0 when the signal reached
@@ -103,9 +111,22 @@ STUB
   # Ctrl-C signals the whole foreground process group, the build included. The
   # watchdog's `kill -TERM $$` reaches the harness alone, which acts on it once
   # the build it is waiting for returns 0.
+  _selftest_final_code || rc=1
   _selftest_interrupt "$tmp" ctrl-c INT group 30 || rc=1
   _selftest_interrupt "$tmp" watchdog TERM harness 2 || rc=1
   rm -rf "$tmp"
+  return "$rc"
+}
+
+# _selftest_final_code checks the exit status rule: an ABORTED run (the
+# monitor's 2) must exit 2, not the 0 the shell happens to hold.
+_selftest_final_code() {
+  local rc=0 got
+  got="$(final_code 1 2 0)"; [ "$got" = 2 ] || { echo "FAIL final_code: an aborted run (monitor 2) must exit 2, got $got"; rc=1; }
+  got="$(final_code 1 1 0)"; [ "$got" = 1 ] || { echo "FAIL final_code: a failing run must exit 1, got $got"; rc=1; }
+  got="$(final_code 1 0 2)"; [ "$got" = 0 ] || { echo "FAIL final_code: a pass reached before a signal stays 0, got $got"; rc=1; }
+  got="$(final_code 0 2 2)"; [ "$got" = 2 ] || { echo "FAIL final_code: no verdict and a signal must exit 2, got $got"; rc=1; }
+  [ "$rc" = 0 ] && echo "ok final_code: an aborted run exits 2 and a verdict wins over the shell status"
   return "$rc"
 }
 
@@ -199,7 +220,13 @@ DB_URL="postgres://leoflow:leoflow@127.0.0.1:${PG_PORT}/leoflow_dev?sslmode=disa
 API="http://127.0.0.1:${API_PORT}"
 
 LITE_PID=""; FIXTURE_PID=""; MONITOR_PID=""; FAULT_PID=""; WATCHDOG_PID=""
+# VERDICT_CODE is what the run decided, once it decided anything; VERDICT_SET
+# says whether it has. A sentinel value cannot do both: 2 is also the monitor's
+# own code for an ABORTED run (the database or the control plane left), and
+# reading it as "no verdict yet" made an aborted soak exit with the shell's 0,
+# the same kind of false pass as #1921.
 VERDICT_CODE=2
+VERDICT_SET=0
 # Teardown only tears down what THIS invocation started. Without that, a second
 # harness that dies in preflight (a port already taken, docker not running)
 # still runs the trap, and `docker compose down` would stop the Postgres of the
@@ -252,8 +279,9 @@ cleanup() {
   echo
   log "evidence: $OUT_DIR"
   [ -f "$OUT_DIR/summary.md" ] && sed -n '1,6p' "$OUT_DIR/summary.md"
-  exit "$([ "$VERDICT_CODE" != 2 ] && echo "$VERDICT_CODE" || echo "$code")"
+  exit "$(final_code "$VERDICT_SET" "$VERDICT_CODE" "$code")"
 }
+
 # A signal only exits, with 2, and the EXIT trap tears down once. Trapping INT
 # and TERM with cleanup itself ran the teardown twice (its own `exit` fired the
 # EXIT trap again) and exited with whatever status the interrupted command left,
@@ -626,7 +654,10 @@ fault_plan_for() {
     # halfway, a hard restart near the end. Offsets are percentages of the run.
     standard) echo "pgpause:45:25 sigstop:45:55 restart:0:80" ;;
     # 300 s of real outage behind a 45 s declared window.
-    selftest-red) echo "overrun:300:30" ;;
+    # 150 s, not longer: with Postgres paused each sample waits out its query
+    # timeout (about 22 s apart), and 12 unreachable samples ABORT the run as a
+    # harness failure (#1257) before any product verdict. 300 s did exactly that.
+    selftest-red) echo "overrun:150:30" ;;
     *) echo "$1" | tr ',' ' ' | tr ':' ':' ;;
   esac
 }
@@ -672,6 +703,7 @@ FAULT_PID=$!
 log "soaking. tail -f $OUT_DIR/monitor.log, or read $OUT_DIR/summary.md at any time."
 wait "$MONITOR_PID"
 VERDICT_CODE=$?
+VERDICT_SET=1
 log "monitor exited with $VERDICT_CODE"
 
 # The credential-ceiling run is INVERTED, and the inversion is the whole point.
