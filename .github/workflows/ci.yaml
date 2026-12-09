@@ -214,7 +214,7 @@ jobs:
       badge: ${{ steps.gate.outputs.badge }}
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -411,14 +411,25 @@ jobs:
   # Integration tests (//go:build integration) against real Postgres + Redis.
   # Exercises the DB/lock-binding code excluded from the unit-coverage floor.
   # ─────────────────────────────────────────────────────────────────────
+  #
+  # Postgres 18 is the version every job tests (#2572). 16 stays supported
+  # until its end of life (November 2028), so the merge queue also runs this
+  # job on 16: once per merged change instead of on every push to a pull
+  # request, which keeps the 16 leg off the runners a pull request waits on.
+  # The 18 leg keeps the plain name the ruleset requires.
   integration:
-    name: Integration tests
+    name: ${{ matrix.postgres == 'mirror.gcr.io/library/postgres:18' && 'Integration tests' || 'Integration tests (Postgres 16)' }}
     if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [mirror.gcr.io/library/postgres:18, mirror.gcr.io/library/postgres:16]
+        exclude: ${{ fromJSON(github.event_name == 'merge_group' && '[]' || '[{"postgres":"mirror.gcr.io/library/postgres:16"}]') }}
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: ${{ matrix.postgres }}
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -542,7 +553,7 @@ jobs:
         # connects to leoflow_dev, and letting the image create it is one less
         # moving part than a psql step (the runner's client) whose only job was
         # to CREATE DATABASE. Same shape the other Lite e2e jobs use.
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -579,7 +590,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -672,7 +683,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -710,7 +721,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -748,7 +759,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -788,7 +799,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -822,7 +833,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -885,7 +896,7 @@ jobs:
       LEOFLOW_E2E_DATABASE_URL: postgres://leoflow:leoflow@localhost:5432/leoflow_sso?sslmode=disable
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1082,7 +1093,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1186,7 +1197,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1269,7 +1280,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1415,7 +1426,7 @@ jobs:
         warm_pools: ["off", "on"]
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow

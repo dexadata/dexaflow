@@ -105,6 +105,20 @@ var rpcCallers = map[string]rpcCaller{
 		}
 		return err
 	},
+	agentv1.AgentService_StreamLogBatches_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
+		stream, err := c.StreamLogBatches(ctx)
+		if err != nil {
+			return err
+		}
+		if cerr := stream.CloseSend(); cerr != nil {
+			return cerr
+		}
+		_, err = stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	},
 	agentv1.AgentService_ReportState_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
 		_, err := c.ReportState(ctx, &agentv1.ReportStateRequest{})
 		return err

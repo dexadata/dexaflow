@@ -81,7 +81,7 @@ else
   log "Creating Cloud SQL '$PG_INSTANCE' ($PG_TIER, ENTERPRISE, private IP) — ~8-10 min"
   # --edition=ENTERPRISE: the default ENTERPRISE_PLUS rejects shared-core tiers like db-f1-micro.
   gcloud sql instances create "$PG_INSTANCE" \
-    --database-version=POSTGRES_16 --edition=ENTERPRISE --tier="$PG_TIER" \
+    --database-version=POSTGRES_18 --edition=ENTERPRISE --tier="$PG_TIER" \
     --region="$REGION" --network="projects/$PROJECT/global/networks/$NETWORK" \
     --no-assign-ip --root-password="$PGPW" --project="$PROJECT"
 fi

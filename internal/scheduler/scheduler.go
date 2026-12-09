@@ -170,6 +170,13 @@ type RunState struct {
 	// Airflow 3. The Step loop populates it (runActiveTasks); it defaults to
 	// zero, leaving the gate unlimited when MaxActiveTasks is unset.
 	ActiveTaskCount int
+	// DagTaskActive counts, per task id, the instances of the DAG's tasks
+	// that are queued or running across every active run of the DAG, plus what
+	// earlier runs admitted this tick. A task with max_active_tis_per_dag
+	// (#2428) is held while its count is at the cap. The Step loop sets it only
+	// for tasks that declare a cap and shares it across the DAG's runs; nil
+	// means no task of the DAG is capped.
+	DagTaskActive map[string]int
 	// PoolsEnabled turns on the named-pool slot gate (ADR 0053 Stage 3). The
 	// Step loop sets it from the scheduler's pools flag (scheduler.pools.enabled).
 	// Left false, the pool gate is a no-op and planning is byte-identical to the
@@ -821,6 +828,9 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	if err != nil {
 		return spanError(ctx, err)
 	}
+	// max_active_tis_per_dag (#2428): per DAG, the active instances of each
+	// capped task, threaded through the tick like the pool occupancy.
+	taskActive := activeCappedTasks(runs)
 	tracking := s.reservationsOn()
 	var reservations map[string]PoolReservation
 	var waits map[string][]PoolWait
@@ -855,10 +865,13 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		run.PoolBudgets = poolBudgets
 		run.PoolActive = poolOccupied
 		run.PoolReservations = reservations
+		ref := dagRef{run.TenantID, run.DagID}
+		run.DagTaskActive = taskActive[ref]
 		res := s.advanceSafely(ctx, run)
 		for k, n := range res.byPool {
 			poolOccupied[k] += n
 		}
+		foldTaskAdmissions(taskActive, ref, res.byTask)
 		if tracking && len(res.waits) > 0 {
 			waits[run.RunID] = res.waits
 		}
@@ -1009,6 +1022,51 @@ func runActiveTasks(run RunState) int {
 	return active
 }
 
+// activeCappedTasks counts, per DAG, the queued or running instances of each
+// task that declares max_active_tis_per_dag (#2428), across every active run
+// in the snapshot. A DAG without a capped task gets no entry, so the gate
+// costs nothing where it is not used. It reads the runs Step already loaded.
+func activeCappedTasks(runs []RunState) map[dagRef]map[string]int {
+	var out map[dagRef]map[string]int
+	for i := range runs {
+		for _, t := range runs[i].Tasks {
+			if t.MaxActiveTisPerDag <= 0 {
+				continue
+			}
+			ref := dagRef{runs[i].TenantID, runs[i].DagID}
+			if out == nil {
+				out = map[dagRef]map[string]int{}
+			}
+			m := out[ref]
+			if m == nil {
+				m = map[string]int{}
+				out[ref] = m
+			}
+			if st := runs[i].States[t.TaskID]; st == domain.TaskStateQueued || st == domain.TaskStateRunning {
+				m[t.TaskID]++
+			}
+		}
+	}
+	return out
+}
+
+// foldTaskAdmissions adds a run's admissions of capped tasks to its DAG's
+// counts, so the DAG's later runs in the tick see them.
+func foldTaskAdmissions(active map[dagRef]map[string]int, ref dagRef, admitted map[string]int) {
+	if len(admitted) == 0 {
+		return
+	}
+	m := active[ref]
+	if m == nil {
+		// Unreachable while only capped tasks are charged: a capped task gives
+		// its DAG an entry. Kept so a fold never writes to a nil map.
+		return
+	}
+	for id, n := range admitted {
+		m[id] += n
+	}
+}
+
 // dagRef identifies a DAG across tenants. A dag_id is unique only within its
 // tenant, so the per-DAG caps (max_active_runs) and the
 // once-per-schedule warnings key on the (tenant, dag_id) pair: two tenants that
@@ -1063,7 +1121,10 @@ func activePoolCounts(runs []RunState, budgets map[string]int, confine bool) map
 type advanced struct {
 	admitted int
 	byPool   map[string]int
-	waits    []PoolWait
+	// byTask counts the admissions of tasks with max_active_tis_per_dag, by
+	// task id (#2428); nil when the run admitted none.
+	byTask map[string]int
+	waits  []PoolWait
 }
 
 func (s *Scheduler) advance(ctx context.Context, run RunState) (res advanced, err error) {
@@ -1137,6 +1198,7 @@ func (s *Scheduler) applyPlan(ctx context.Context, run RunState, plan []PlannedT
 	for _, t := range plan {
 		if t.To == domain.TaskStateQueued {
 			res.admit(poolOf, t.TaskID)
+			res.admitCapped(run, t.TaskID)
 		}
 		if err := s.applyPlanned(ctx, run, t, batch); err != nil {
 			return nil, err

@@ -46,7 +46,7 @@ docker run --rm -d --name dexaflow-warehouse \
   -e POSTGRES_PASSWORD=etl \
   -e POSTGRES_DB=warehouse \
   -p 55432:5432 \
-  postgres:16
+  postgres:18
 ```
 
 ### 2. Create the Connection in the UI

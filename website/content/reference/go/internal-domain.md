@@ -46,7 +46,6 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d BranchDecision\) Follows\(taskID string\) bool](<#BranchDecision.Follows>)
 - [type BranchKind](<#BranchKind>)
 - [type BranchSpec](<#BranchSpec>)
-  - [func BranchSpecOf\(t TaskSpec\) \(spec BranchSpec, ok bool\)](<#BranchSpecOf>)
   - [func \(b BranchSpec\) IgnoresDownstreamTriggerRules\(\) bool](<#BranchSpec.IgnoresDownstreamTriggerRules>)
 - [type BuildConfig](<#BuildConfig>)
   - [func \(b \*BuildConfig\) LocalOnly\(\) string](<#BuildConfig.LocalOnly>)
@@ -533,7 +532,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L350>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L355>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -751,15 +750,6 @@ type BranchSpec struct {
     IgnoreDownstreamTriggerRules *bool `json:"ignore_downstream_trigger_rules,omitempty"`
 }
 ```
-
-<a name="BranchSpecOf"></a>
-### func [BranchSpecOf](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/branch.go#L60>)
-
-```go
-func BranchSpecOf(t TaskSpec) (spec BranchSpec, ok bool)
-```
-
-BranchSpecOf returns the branch spec the planner applies to t: its declared one, or for a latest\_only task the implicit kind branch, since LatestOnlyOperator is a BaseBranchOperator that follows all of its direct children or none of them \(\#2348\). ok is false for a task that is not a branch.
 
 <a name="BranchSpec.IgnoresDownstreamTriggerRules"></a>
 ### func \(BranchSpec\) [IgnoresDownstreamTriggerRules](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/branch.go#L36>)
@@ -1122,7 +1112,7 @@ type DAG struct {
 ```
 
 <a name="DAGSpec"></a>
-## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L84-L155>)
+## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L79-L150>)
 
 DAGSpec is the canonical serialized representation of a DAG consumed by the control plane. It mirrors docs/api/dag\-schema.json.
 
@@ -1222,7 +1212,7 @@ RunParams returns the params a task of this DAG runs with, as the JSON object th
 When neither the DAG nor the task declares params, conf is returned unchanged. A conf that is not a JSON object \(or null\) is an error.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L365>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L370>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1507,7 +1497,7 @@ type DbtConfig struct {
 ```
 
 <a name="DefaultArgs"></a>
-## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L180-L184>)
+## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L175-L179>)
 
 DefaultArgs holds retry and timeout defaults applied to every task in a DAG.
 
@@ -1712,7 +1702,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L302-L339>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L307-L344>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -1758,7 +1748,7 @@ type Execution struct {
 ```
 
 <a name="ExecutionMode"></a>
-## type [ExecutionMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L45>)
+## type [ExecutionMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L40>)
 
 ExecutionMode is a reserved field. Since the inline http\_api task type was removed every task runs inside a worker pod, so "pod" is its only value and nothing reads it. It stays in the schema because dag.json is closed \(additionalProperties: false\) and artifacts that carry it must keep validating \(\#521\).
 
@@ -2058,7 +2048,7 @@ type PageCursor struct {
 ```
 
 <a name="ParamSpec"></a>
-## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L162-L168>)
+## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L157-L163>)
 
 ParamSpec is one author\-declared DAG\-run parameter: a default value and the JSON Schema its trigger\-time conf value is validated against. Both are carried as raw JSON so an arbitrary default and an arbitrary schema round\-trip verbatim. Schema is \{\} \(or absent\) when the author declared a bare default with no constraints, in which case any conf value for that key is accepted.
 
@@ -2184,7 +2174,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L289-L297>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L294-L302>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2287,7 +2277,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L275-L285>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L280-L290>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -2354,7 +2344,7 @@ func (e *SafeError) Unwrap() error
 Unwrap returns the sentinel class so errors.Is keeps working.
 
 <a name="StagingConfig"></a>
-## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L173-L177>)
+## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L168-L172>)
 
 StagingConfig is the opt\-in per\-DAG\-run shared staging volume \(ADR 0022\). Size is a Kubernetes quantity \(e.g. "5Gi"\); StorageClass empty uses the cluster default RWX class.
 
@@ -2448,7 +2438,7 @@ type TaskConfig struct {
 ```
 
 <a name="TaskGroupSpec"></a>
-## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L190-L196>)
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L185-L191>)
 
 TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
 
@@ -2526,7 +2516,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L272>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L194-L277>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -2552,9 +2542,19 @@ type TaskSpec struct {
     // or running (Airflow's pool_slots, ADR 0066). Zero means 1, so a DAG that
     // never sets it weighs exactly what it did before. dexaflow.yaml sets it as
     // `size`. Ignored where Pool is (Lite).
-    PoolSlots         int  `json:"pool_slots,omitempty"`
-    Retries           *int `json:"retries,omitempty"`
-    RetryDelaySeconds *int `json:"retry_delay_seconds,omitempty"`
+    PoolSlots int `json:"pool_slots,omitempty"`
+    // MaxActiveTisPerDag caps how many instances of this task may be queued or
+    // running at once across every run of the DAG (Airflow's
+    // max_active_tis_per_dag, #2428): a non reentrant load runs once at a time
+    // without a pool. Zero means unlimited.
+    MaxActiveTisPerDag int `json:"max_active_tis_per_dag,omitempty"`
+    // MaxActiveTisPerDagrun is Airflow's max_active_tis_per_dagrun: the cap on
+    // this task's instances active at once within one run. Each task has one
+    // instance per run until dynamic task mapping lands (#376), so it is carried
+    // and never binds yet. Zero means unlimited.
+    MaxActiveTisPerDagrun int  `json:"max_active_tis_per_dagrun,omitempty"`
+    Retries               *int `json:"retries,omitempty"`
+    RetryDelaySeconds     *int `json:"retry_delay_seconds,omitempty"`
     // RetryExponentialBackoff is Airflow's retry_exponential_backoff, the
     // multiplier of the retry delay per earlier try (#2454). The parser writes
     // True as 2 and leaves out 0; 0 and 1 keep the delay constant.
@@ -2608,7 +2608,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L356>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L361>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -2691,11 +2691,6 @@ const (
     // OperatorClass with OperatorArgs and calls execute(). The provider is
     // installed in the image via connectors:/dependencies:.
     TaskTypeAirflowOperator TaskType = "airflow_operator"
-    // TaskTypeLatestOnly is Airflow's LatestOnlyOperator, evaluated by the
-    // scheduler with no pod and no user code (#2348): it succeeds at once and,
-    // when the run is not the latest scheduled one, skips its direct downstream
-    // through the branch filter (ADR 0064). See LatestOnlyBranch.
-    TaskTypeLatestOnly TaskType = "latest_only"
     // TaskTypeDbtGroup is a transient placeholder for a dbt project embedded in a
     // DAG (ADR 0043). The compiler expands it into one task per dbt node and the
     // type never appears in a finished dag.json.
@@ -2791,7 +2786,7 @@ func (s TenantSuspension) Validate() error
 Validate refuses a suspension the engine cannot apply: a mode other than hold, drain or stop, or a reason longer than MaxSuspensionReasonLength.
 
 <a name="TriggerRule"></a>
-## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L54>)
+## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L49>)
 
 TriggerRule decides whether a task runs based on its upstreams' states.
 
