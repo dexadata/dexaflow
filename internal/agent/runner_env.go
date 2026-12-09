@@ -78,7 +78,7 @@ func (r *Runner) buildEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string
 	// in Python's block buffer when the process is killed (SIGKILL/OOM/evict)
 	// and never reach the agent's pipe.
 	env = append(env, "PYTHONUNBUFFERED=1", "PYTHONIOENCODING=UTF-8")
-	env = append(env, runContextEnv(spec)...)
+	env = append(env, runContextEnv(spec, r.clockOffset)...)
 	byTaskEnv, err := xcomByTaskEnv(ctx, fetcher, spec, r.XComDir)
 	if err != nil {
 		return nil, err
@@ -362,7 +362,9 @@ func writeXComFile(dir, name string, value []byte) (string, error) {
 // these on the TaskSpec. ts/ds are derived from the single logical_date (ts is the
 // RFC3339 value, ds its UTC date). A field the server leaves empty is left unset
 // rather than fabricated.
-func runContextEnv(spec *agentv1.TaskSpec) []string {
+// runContextEnv is the run's context for the task process. clockOffset is how
+// far this node's clock runs ahead of the control plane's (see Runner.clockOffset).
+func runContextEnv(spec *agentv1.TaskSpec, clockOffset time.Duration) []string {
 	var env []string
 	if v := spec.GetTaskId(); v != "" {
 		env = append(env, "LEOFLOW_TASK_ID="+v)
@@ -405,9 +407,31 @@ func runContextEnv(spec *agentv1.TaskSpec) []string {
 		// Delivered to a re-dispatched reschedule-mode sensor so its
 		// get_first_reschedule_date returns the real first time and `timeout` is
 		// honored cumulatively across pokes (#380). Empty on the first attempt.
-		env = append(env, "LEOFLOW_FIRST_RESCHEDULE_AT="+v)
+		// The sensor subtracts it from this node's now(), so it is moved onto
+		// this node's clock first: a node clock minutes off would otherwise add
+		// the skew to the sensor's run duration (#2649).
+		env = append(env, "LEOFLOW_FIRST_RESCHEDULE_AT="+onNodeClock(v, clockOffset))
 	}
 	return env
+}
+
+// minClockCorrection is the smallest node clock offset onNodeClock applies:
+// below it the offset is within the error of measuring it over one RPC, and
+// the control plane's time is passed through unchanged.
+const minClockCorrection = time.Second
+
+// onNodeClock moves the control plane's RFC3339 time v onto this node's clock,
+// offset being how far the node runs ahead. v is returned unchanged when the
+// offset is under minClockCorrection or v does not parse.
+func onNodeClock(v string, offset time.Duration) string {
+	if offset > -minClockCorrection && offset < minClockCorrection {
+		return v
+	}
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return v
+	}
+	return t.Add(offset).UTC().Format(time.RFC3339)
 }
 
 // dagRunEnv renders the run fields the runtime's dag_run carries beyond its

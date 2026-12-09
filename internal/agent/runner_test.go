@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // fakeClient is a test double for the generated AgentServiceClient.
@@ -53,6 +54,8 @@ type fakeClient struct {
 	deferred   map[string]bool
 	batchCalls int
 	fetchCalls int
+	// serverTime is the server time Register answers with; nil sends none.
+	serverTime *timestamppb.Timestamp
 }
 
 func (f *fakeClient) GetVariables(context.Context, *agentv1.GetVariablesRequest, ...grpc.CallOption) (*agentv1.GetVariablesResponse, error) {
@@ -75,7 +78,7 @@ func (f *fakeClient) ExchangeToken(context.Context, *agentv1.ExchangeTokenReques
 
 func (f *fakeClient) Register(context.Context, *agentv1.RegisterRequest, ...grpc.CallOption) (*agentv1.RegisterResponse, error) {
 	f.registered = true
-	return &agentv1.RegisterResponse{SessionId: "s1"}, nil
+	return &agentv1.RegisterResponse{SessionId: "s1", ServerTime: f.serverTime}, nil
 }
 
 func (f *fakeClient) GetTaskSpec(context.Context, *agentv1.GetTaskSpecRequest, ...grpc.CallOption) (*agentv1.TaskSpec, error) {
