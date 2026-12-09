@@ -532,7 +532,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L345>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L355>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -1212,7 +1212,7 @@ RunParams returns the params a task of this DAG runs with, as the JSON object th
 When neither the DAG nor the task declares params, conf is returned unchanged. A conf that is not a JSON object \(or null\) is an error.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L360>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L370>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1702,7 +1702,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L297-L334>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L307-L344>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2174,7 +2174,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L284-L292>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L294-L302>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2277,7 +2277,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L270-L280>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L280-L290>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -2516,7 +2516,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L194-L267>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L194-L277>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -2542,9 +2542,19 @@ type TaskSpec struct {
     // or running (Airflow's pool_slots, ADR 0066). Zero means 1, so a DAG that
     // never sets it weighs exactly what it did before. dexaflow.yaml sets it as
     // `size`. Ignored where Pool is (Lite).
-    PoolSlots         int  `json:"pool_slots,omitempty"`
-    Retries           *int `json:"retries,omitempty"`
-    RetryDelaySeconds *int `json:"retry_delay_seconds,omitempty"`
+    PoolSlots int `json:"pool_slots,omitempty"`
+    // MaxActiveTisPerDag caps how many instances of this task may be queued or
+    // running at once across every run of the DAG (Airflow's
+    // max_active_tis_per_dag, #2428): a non reentrant load runs once at a time
+    // without a pool. Zero means unlimited.
+    MaxActiveTisPerDag int `json:"max_active_tis_per_dag,omitempty"`
+    // MaxActiveTisPerDagrun is Airflow's max_active_tis_per_dagrun: the cap on
+    // this task's instances active at once within one run. Each task has one
+    // instance per run until dynamic task mapping lands (#376), so it is carried
+    // and never binds yet. Zero means unlimited.
+    MaxActiveTisPerDagrun int  `json:"max_active_tis_per_dagrun,omitempty"`
+    Retries               *int `json:"retries,omitempty"`
+    RetryDelaySeconds     *int `json:"retry_delay_seconds,omitempty"`
     // RetryExponentialBackoff is Airflow's retry_exponential_backoff, the
     // multiplier of the retry delay per earlier try (#2454). The parser writes
     // True as 2 and leaves out 0; 0 and 1 keep the delay constant.
@@ -2598,7 +2608,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L351>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L361>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
