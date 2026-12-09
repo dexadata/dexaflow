@@ -71,6 +71,20 @@ func reservedTaskSlots(runs []RunState, r PoolReservation) (slots int, scheduled
 	return 0, false
 }
 
+// dropReleasedReservations drops the reservations whose task the pool no
+// longer holds. A run the tenant cap left out this tick (#2327) was not
+// advanced, so its reservation stands until its turn comes.
+func (s *Scheduler) dropReleasedReservations(held map[taskRef]PoolWait, planned map[string]bool) {
+	for pool, r := range s.poolReservations {
+		if planned != nil && !planned[r.RunID] {
+			continue
+		}
+		if _, ok := held[taskRef{r.RunID, r.TaskID}]; !ok {
+			delete(s.poolReservations, pool)
+		}
+	}
+}
+
 // recordPoolWaits updates the waits after a tick and makes the reservations
 // that start on the next one. waits are this tick's tasks held only by their
 // pool, keyed by run. A task keeps the time it was first held for as long as
@@ -83,7 +97,7 @@ func reservedTaskSlots(runs []RunState, r PoolReservation) (slots int, scheduled
 // its oldest waiter held this tick and past the threshold that can fit the
 // whole pool; a waiter larger than the pool is logged once and never reserved
 // for.
-func (s *Scheduler) recordPoolWaits(now time.Time, runs []RunState, waits map[string][]PoolWait, budgets map[string]int) {
+func (s *Scheduler) recordPoolWaits(now time.Time, runs []RunState, waits map[string][]PoolWait, budgets map[string]int, planned map[string]bool) {
 	held := make(map[taskRef]PoolWait)
 	for runID, ws := range waits {
 		for _, w := range ws {
@@ -100,11 +114,7 @@ func (s *Scheduler) recordPoolWaits(now time.Time, runs []RunState, waits map[st
 	}
 	keepStillScheduled(since, s.poolWaitSince, runs)
 	s.poolWaitSince = since
-	for pool, r := range s.poolReservations {
-		if _, ok := held[taskRef{r.RunID, r.TaskID}]; !ok {
-			delete(s.poolReservations, pool)
-		}
-	}
+	s.dropReleasedReservations(held, planned)
 	for _, ref := range starvedOldestFirst(since, now, s.starvationThreshold) {
 		w, ok := held[ref]
 		if !ok {

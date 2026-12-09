@@ -447,7 +447,18 @@ type Scheduler struct {
 	// Tick goroutine only.
 	dispatchTenantLimit int
 	tenantDispatches    map[string]int
-	alerter             Alerter
+	// planTenantLimit caps the runs of one tenant a tick plans
+	// (scheduler.max_runs_per_tenant_per_tick, #2327); 0 means no cap.
+	// tenantTurns holds, per tenant over the cap, the plan tick each of its
+	// runs was last advanced in, or first seen in, so the next tick plans the
+	// ones that waited longest. planTick counts the ticks that planned under a
+	// cap. holds counts the dispatches holdDispatch held, so a run held by a
+	// dispatch limit is not counted as advanced. Tick goroutine only.
+	planTenantLimit int
+	tenantTurns     map[string]map[string]uint64
+	planTick        uint64
+	holds           int
+	alerter         Alerter
 	// alertSem bounds concurrent on-failure alert dispatches (#424): a mass
 	// failure must not spawn an unbounded burst of alert goroutines/POSTs. A
 	// buffered channel used as a counting semaphore; a saturated slot drops the
@@ -552,6 +563,24 @@ func (s *Scheduler) SetDispatchTenantLimit(n int) {
 		n = 0
 	}
 	s.dispatchTenantLimit = n
+}
+
+// SetPlanTenantLimit caps how many runs of one tenant one tick plans
+// (scheduler.max_runs_per_tenant_per_tick, #2327). 0 or less means no cap.
+// Call before the scheduler starts ticking.
+func (s *Scheduler) SetPlanTenantLimit(n int) {
+	if n < 0 {
+		n = 0
+	}
+	s.planTenantLimit = n
+}
+
+// TenantTickRecorder is an optional Recorder extension: the time one tick
+// spent advancing one tenant's runs and the task instances of those runs
+// (#2327). It is called once per tenant per tick, and only with a tenant cap
+// set, so an install that does not use the cap gets no per tenant series.
+type TenantTickRecorder interface {
+	RecordSchedulerTenantTick(tenant string, d time.Duration, taskInstances int)
 }
 
 // defaultStepTimeout bounds how long one scheduling tick may run before it is
@@ -863,11 +892,14 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	start := rotateAfter(runs, s.deferredRun)
 	s.deferredRun = ""
 	s.openDispatchWindow()
+	planned := s.tenantPlan(runs, startable, reservedRuns(reservations))
+	ticks := s.newTenantTicks()
 	for k := range runs {
 		run := runs[(start+k)%len(runs)]
-		if run.State == domain.DagRunStateQueued && !startable[run.RunID] {
+		if !inTick(run, startable, planned) {
 			continue
 		}
+		begun := ticks.begin()
 		// max_active_tasks is per run (Airflow 3, #2427): a run's headroom is
 		// its own cap minus its own active task instances, so what a sibling
 		// run admits this tick never reaches it.
@@ -877,9 +909,12 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		run.PoolBudgets = poolBudgets
 		run.PoolActive = poolOccupied
 		run.PoolReservations = reservations
+		holds := s.holds
 		ref := dagRef{run.TenantID, run.DagID}
 		run.DagTaskActive = taskActive[ref]
 		res := s.advanceSafely(ctx, run)
+		ticks.add(run, begun)
+		s.markServedIf(ctx, planned, run, holds)
 		for k, n := range res.byPool {
 			poolOccupied[k] += n
 		}
@@ -888,8 +923,9 @@ func (s *Scheduler) Step(ctx context.Context) error {
 			waits[run.RunID] = res.waits
 		}
 	}
+	ticks.flush()
 	if tracking {
-		s.recordPoolWaits(s.clock(), runs, waits, poolBudgets)
+		s.recordPoolWaits(s.clock(), runs, waits, poolBudgets, planned)
 	}
 	// External waits (ADR 0103) are evaluated after the runs advanced: a wait
 	// deferred this tick has reschedule_at now and is not in this snapshot as
@@ -991,9 +1027,11 @@ func (s *Scheduler) holdDispatch(run RunState) bool {
 	// A tenant suspended in drain or stop mode gets no dispatch (#2181). The
 	// task stays scheduled and is offered again once the tenant is resumed.
 	if run.Suspension.HoldsDispatch() {
+		s.holds++
 		return true
 	}
 	if s.deferredRun != "" {
+		s.holds++
 		return true
 	}
 	if !s.dispatchDeadline.IsZero() && !s.clock().Before(s.dispatchDeadline) {
@@ -1001,9 +1039,11 @@ func (s *Scheduler) holdDispatch(run RunState) bool {
 		s.logger.Debug("dispatch budget for this tick spent; the remaining tasks wait for the next tick",
 			"run", run.RunID, "budget", s.dispatchTickBudget)
 		s.record("dispatch_budget_spent")
+		s.holds++
 		return true
 	}
 	if s.dispatchTenantLimit > 0 && s.tenantDispatches[run.TenantID] >= s.dispatchTenantLimit {
+		s.holds++
 		return true
 	}
 	return false

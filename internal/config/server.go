@@ -573,6 +573,9 @@ func (c *ServerConfig) validateNonNegative() error {
 	if c.Executor.PendingTimeoutSeconds < 0 {
 		return fmt.Errorf("executor.pending_timeout_seconds must not be negative (got %d); 0 leaves an unschedulable task pod waiting", c.Executor.PendingTimeoutSeconds)
 	}
+	if c.Scheduler.MaxRunsPerTenantPerTick < 0 {
+		return fmt.Errorf("scheduler.max_runs_per_tenant_per_tick must not be negative (got %d); 0 means no cap", c.Scheduler.MaxRunsPerTenantPerTick)
+	}
 	if c.Scheduler.Dispatch.MaxPerTenantPerTick < 0 {
 		return fmt.Errorf("scheduler.dispatch.max_per_tenant_per_tick must not be negative (got %d); 0 means no cap", c.Scheduler.Dispatch.MaxPerTenantPerTick)
 	}

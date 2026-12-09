@@ -131,6 +131,11 @@ type Metrics struct {
 	LogTailReplayBytes     prometheus.Gauge
 	LogTailReplayEvictions prometheus.Counter
 
+	// SchedulerTenantPlanSeconds and SchedulerTenantTaskInstancesPlanned are the
+	// leader tick's time spent planning, and the task instance rows it read,
+	// per tenant (#2327).
+	SchedulerTenantPlanSeconds          *prometheus.CounterVec
+	SchedulerTenantTaskInstancesPlanned *prometheus.CounterVec
 	// AggregateCacheLookups counts the dashboard aggregate reads by kind and by
 	// how they were served (#2359).
 	AggregateCacheLookups *prometheus.CounterVec
@@ -362,6 +367,17 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 				"A follower of a dropped stream reads the dropped lines from the stored log.",
 		}),
 
+		SchedulerTenantPlanSeconds: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_scheduler_tenant_plan_seconds_total",
+			Help: "Seconds the leader's ticks spent advancing the active runs of each tenant, planning, state writes and dispatch included " +
+				"(tenant is the tenant id). Recorded only with scheduler.max_runs_per_tenant_per_tick set; one tenant's share of the rate " +
+				"shows how much of every tick its runs take. One series per tenant with active runs, kept until the scheduler restarts.",
+		}, []string{"tenant"}),
+		SchedulerTenantTaskInstancesPlanned: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_scheduler_tenant_task_instances_planned_total",
+			Help: "Task instances of each tenant's runs the leader's ticks planned over (tenant is the tenant id). " +
+				"Recorded only with scheduler.max_runs_per_tenant_per_tick set.",
+		}, []string{"tenant"}),
 		AggregateCacheLookups: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_aggregate_cache_lookups_total",
 			Help: "Dashboard aggregate reads by kind and result: hit (from the shared cache), shared (another request's query on this replica), " +
@@ -550,6 +566,16 @@ func (m *Metrics) RecordLogTailReplayEviction() {
 		return
 	}
 	m.LogTailReplayEvictions.Inc()
+}
+
+// RecordSchedulerTenantTick adds one tick's time and planned task instances
+// for one tenant to its counters (#2327). No-op on a nil receiver.
+func (m *Metrics) RecordSchedulerTenantTick(tenant string, d time.Duration, taskInstances int) {
+	if m == nil {
+		return
+	}
+	m.SchedulerTenantPlanSeconds.WithLabelValues(tenant).Add(d.Seconds())
+	m.SchedulerTenantTaskInstancesPlanned.WithLabelValues(tenant).Add(float64(taskInstances))
 }
 
 // RecordAggregateCache counts one dashboard aggregate read (#2359). No-op on

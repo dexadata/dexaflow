@@ -197,6 +197,7 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 	// wide fan-out cannot stall every other run and cron creation (#1596).
 	sched.SetDispatchTickBudget(cfg.Scheduler.Dispatch.TickBudget)
 	sched.SetDispatchTenantLimit(cfg.Scheduler.Dispatch.MaxPerTenantPerTick)
+	sched.SetPlanTenantLimit(cfg.Scheduler.MaxRunsPerTenantPerTick)
 	// Named pools (ADR 0053): enable the cross-DAG slot gate only when
 	// scheduler.pools.enabled says so, which unset means the cluster edition.
 	// Left off, the tick never queries pool budgets and planning is
