@@ -239,8 +239,19 @@ operator itself; on a `@task` or bash task, and for `dag` everywhere, the
 runtime holds no Airflow object, so `task` and `dag` carry their ids
 (`{{ task.task_id }}`, `{{ dag.dag_id }}`) and nothing else.
 
+`ti` carries, besides its ids, `try_number`, `max_tries` and the XCom
+methods: `log_url` (the UI page of this try's log, built from the control
+plane's [`server.public_url`](/reference/configuration/); an empty string when
+it is not set), `hostname` (the pod), `operator` (the operator's class name on
+an operator run), `start_date` (when the attempt started), and `state`,
+`end_date` and `duration`, which an `on_failure_callback` reads as `failed`,
+the end of the attempt and its length in seconds. Before 0.6.1 none of these
+was there, so a callback that formatted `ti.log_url` into its alert raised
+and the alert was not sent
+([#2565](https://github.com/dexadata/dexaflow/issues/2565)).
+
 The context objects carry only what the agent delivers. An attribute they
-lack, such as `dag_run.clear_number` or `ti.hostname`, raises an
+lack, such as `dag_run.clear_number` or `ti.queue`, raises an
 `AttributeError` that names it and says Dexaflow does not provide it, instead
 of a bare error deep inside a provider. These Task SDK keys are not provided,
 because the task pod has no data for them: `prev_data_interval_start_success`,

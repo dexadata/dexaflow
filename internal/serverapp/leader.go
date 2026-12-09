@@ -81,6 +81,8 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 		releaseAgentPG()
 		return nil, false, nil, gerr
 	}
+	// The UI's public address prefixes each try's log_url (#2565).
+	agentSrv.SetPublicURL(cfg.Server.PublicURL)
 	// Meter task tokens that predate the attempt_epoch claim (ADR 0051 amendment)
 	// and refused agent bearers by reason (#1125).
 	if metrics != nil {
