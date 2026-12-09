@@ -880,3 +880,51 @@ def test_ti_xcom_pull_reads_the_upstream_map_file(monkeypatch, tmp_path):
     ti = _ti_with_upstreams(monkeypatch, ["extract", "huge"], {"extract": 1}, omitted=["huge"])
     assert ti.xcom_pull("huge") == huge
     assert ti.xcom_pull("extract") == 1
+
+
+# ───────────────── tagged operator arguments (#2339) ─────────────────
+
+
+def test_decode_operator_args_rebuilds_timedeltas_at_any_depth():
+    from datetime import timedelta
+
+    tag = {"__dexaflow_type__": "timedelta", "seconds": 90.5}
+    decoded = runner._decode_operator_args(
+        {"delta": tag, "windows": [tag, {"inner": tag}], "mode": "reschedule"})
+    assert decoded == {
+        "delta": timedelta(seconds=90.5),
+        "windows": [timedelta(seconds=90.5), {"inner": timedelta(seconds=90.5)}],
+        "mode": "reschedule",
+    }
+
+
+def test_decode_operator_args_reads_a_function_off_the_task(tmp_path, monkeypatch):
+    name = f"sensor_dag_{next(_counter)}"
+    (tmp_path / f"{name}.py").write_text(
+        "def ready():\n    return True\n\n\n"
+        "class _Task:\n    task_id = 'wait'\n    python_callable = staticmethod(ready)\n\n\n"
+        "class _Dag:\n    dag_id = 'd'\n    task_dict = {'wait': _Task()}\n\n\n"
+        "DAG = _Dag()\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv("LEOFLOW_DAG_ID", "d")
+    monkeypatch.setenv("LEOFLOW_TASK_ID", "wait")
+
+    decoded = runner._decode_operator_args({"python_callable": {
+        "__dexaflow_type__": "task_attr", "module": name, "attr": "python_callable"}})
+
+    assert decoded["python_callable"] is sys.modules[name].ready
+
+
+def test_decode_operator_args_refuses_a_missing_task(tmp_path, monkeypatch):
+    name = f"empty_dag_{next(_counter)}"
+    (tmp_path / f"{name}.py").write_text("X = 1\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv("LEOFLOW_TASK_ID", "wait")
+    with pytest.raises(RuntimeError, match="no task wait"):
+        runner._decode_operator_args({"python_callable": {
+            "__dexaflow_type__": "task_attr", "module": name, "attr": "python_callable"}})
+
+
+def test_decode_operator_args_refuses_an_unknown_tag():
+    with pytest.raises(RuntimeError, match="unknown operator argument type 'datetime'"):
+        runner._decode_operator_args({"when": {"__dexaflow_type__": "datetime"}})

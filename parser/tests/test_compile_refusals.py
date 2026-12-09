@@ -594,7 +594,6 @@ def test_custom_operator_message_says_what_to_do(monkeypatch, tmp_path):
     ("external_python", "dependencies:"),
     ("pyspark", "Spark"),
     ("short_circuit", "#787"),
-    ("sensor", "#2339"),
 ])
 def test_refused_task_decorator_names_itself(monkeypatch, tmp_path, decorator, hint):
     message = _refusal(monkeypatch, tmp_path, f"""
