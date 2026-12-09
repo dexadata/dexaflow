@@ -46,6 +46,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d BranchDecision\) Follows\(taskID string\) bool](<#BranchDecision.Follows>)
 - [type BranchKind](<#BranchKind>)
 - [type BranchSpec](<#BranchSpec>)
+  - [func BranchSpecOf\(t TaskSpec\) \(spec BranchSpec, ok bool\)](<#BranchSpecOf>)
   - [func \(b BranchSpec\) IgnoresDownstreamTriggerRules\(\) bool](<#BranchSpec.IgnoresDownstreamTriggerRules>)
 - [type BuildConfig](<#BuildConfig>)
   - [func \(b \*BuildConfig\) LocalOnly\(\) string](<#BuildConfig.LocalOnly>)
@@ -115,11 +116,6 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(p \*ExecutionPolicy\) CheckSpec\(spec \*DAGSpec\) error](<#ExecutionPolicy.CheckSpec>)
   - [func \(p \*ExecutionPolicy\) CheckTask\(t TaskSpec\) error](<#ExecutionPolicy.CheckTask>)
 - [type ExecutionPolicyConfig](<#ExecutionPolicyConfig>)
-- [type ExternalWaitSpec](<#ExternalWaitSpec>)
-  - [func \(w \*ExternalWaitSpec\) Allowed\(\) \[\]string](<#ExternalWaitSpec.Allowed>)
-  - [func \(w \*ExternalWaitSpec\) PokeInterval\(\) time.Duration](<#ExternalWaitSpec.PokeInterval>)
-  - [func \(w \*ExternalWaitSpec\) TargetLogicalDate\(own time.Time\) time.Time](<#ExternalWaitSpec.TargetLogicalDate>)
-  - [func \(w \*ExternalWaitSpec\) Timeout\(\) time.Duration](<#ExternalWaitSpec.Timeout>)
 - [type HistoricalMetrics](<#HistoricalMetrics>)
 - [type ImportError](<#ImportError>)
 - [type LeoflowConfig](<#LeoflowConfig>)
@@ -216,23 +212,6 @@ const (
     // ExecutionPolicyNoFields allows none of them. It exists because an empty
     // environment variable cannot express an empty list.
     ExecutionPolicyNoFields = "none"
-)
-```
-
-<a name="DefaultExternalWaitPokeInterval"></a>Defaults of ExternalTaskSensor that dag.json leaves out \(BaseSensorOperator's poke\_interval and timeout\).
-
-```go
-const (
-    DefaultExternalWaitPokeInterval = 60 * time.Second
-    DefaultExternalWaitTimeout      = 7 * 24 * time.Hour
-    // MinExternalWaitPokeInterval floors poke_interval: a wait also wakes
-    // on the tick its target settles, so a shorter interval only adds reads.
-    MinExternalWaitPokeInterval = 30 * time.Second
-    // MaxExternalWaitSeconds bounds timeout, poke_interval and
-    // execution_delta (ten years), far from a time.Duration overflow.
-    MaxExternalWaitSeconds = 10 * 365 * 24 * 60 * 60
-    // MaxExternalWaitTaskIDs bounds external_task_ids.
-    MaxExternalWaitTaskIDs = 100
 )
 ```
 
@@ -555,7 +534,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L358>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L360>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -773,6 +752,15 @@ type BranchSpec struct {
     IgnoreDownstreamTriggerRules *bool `json:"ignore_downstream_trigger_rules,omitempty"`
 }
 ```
+
+<a name="BranchSpecOf"></a>
+### func [BranchSpecOf](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/branch.go#L60>)
+
+```go
+func BranchSpecOf(t TaskSpec) (spec BranchSpec, ok bool)
+```
+
+BranchSpecOf returns the branch spec the planner applies to t: its declared one, or for a latest\_only task the implicit kind branch, since LatestOnlyOperator is a BaseBranchOperator that follows all of its direct children or none of them \(\#2348\). ok is false for a task that is not a branch.
 
 <a name="BranchSpec.IgnoresDownstreamTriggerRules"></a>
 ### func \(BranchSpec\) [IgnoresDownstreamTriggerRules](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/branch.go#L36>)
@@ -1135,7 +1123,7 @@ type DAG struct {
 ```
 
 <a name="DAGSpec"></a>
-## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L79-L150>)
+## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L84-L155>)
 
 DAGSpec is the canonical serialized representation of a DAG consumed by the control plane. It mirrors docs/api/dag\-schema.json.
 
@@ -1235,7 +1223,7 @@ RunParams returns the params a task of this DAG runs with, as the JSON object th
 When neither the DAG nor the task declares params, conf is returned unchanged. A conf that is not a JSON object \(or null\) is an error.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L373>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L375>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1538,7 +1526,7 @@ type DbtManifestInfo struct {
 ```
 
 <a name="DefaultArgs"></a>
-## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L175-L179>)
+## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L180-L184>)
 
 DefaultArgs holds retry and timeout defaults applied to every task in a DAG.
 
@@ -1743,7 +1731,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L310-L347>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L312-L349>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -1789,7 +1777,7 @@ type Execution struct {
 ```
 
 <a name="ExecutionMode"></a>
-## type [ExecutionMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L40>)
+## type [ExecutionMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L45>)
 
 ExecutionMode is a reserved field. Since the inline http\_api task type was removed every task runs inside a worker pod, so "pod" is its only value and nothing reads it. It stays in the schema because dag.json is closed \(additionalProperties: false\) and artifacts that carry it must keep validating \(\#521\).
 
@@ -1903,61 +1891,6 @@ type ExecutionPolicyConfig struct {
     Images []string
 }
 ```
-
-<a name="ExternalWaitSpec"></a>
-## type [ExternalWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L38-L48>)
-
-ExternalWaitSpec is what an external\_wait task waits for \(ADR 0103 item 1\). ExternalTaskIDs empty means the whole run of ExternalDagID; the states are then run states, otherwise task states. Zero durations take the defaults.
-
-```go
-type ExternalWaitSpec struct {
-    ExternalDagID         string   `json:"external_dag_id"`
-    ExternalTaskIDs       []string `json:"external_task_ids,omitempty"`
-    AllowedStates         []string `json:"allowed_states,omitempty"`
-    FailedStates          []string `json:"failed_states,omitempty"`
-    SkippedStates         []string `json:"skipped_states,omitempty"`
-    ExecutionDeltaSeconds int64    `json:"execution_delta_seconds,omitempty"`
-    CheckExistence        bool     `json:"check_existence,omitempty"`
-    PokeIntervalSeconds   int64    `json:"poke_interval_seconds,omitempty"`
-    TimeoutSeconds        int64    `json:"timeout_seconds,omitempty"`
-}
-```
-
-<a name="ExternalWaitSpec.Allowed"></a>
-### func \(\*ExternalWaitSpec\) [Allowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L51>)
-
-```go
-func (w *ExternalWaitSpec) Allowed() []string
-```
-
-Allowed returns the allowed states, success when none is set.
-
-<a name="ExternalWaitSpec.PokeInterval"></a>
-### func \(\*ExternalWaitSpec\) [PokeInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L61>)
-
-```go
-func (w *ExternalWaitSpec) PokeInterval() time.Duration
-```
-
-PokeInterval is how long a wait whose target is not met sleeps before the next look, when no event wakes it first. It is never under MinExternalWaitPokeInterval.
-
-<a name="ExternalWaitSpec.TargetLogicalDate"></a>
-### func \(\*ExternalWaitSpec\) [TargetLogicalDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L78>)
-
-```go
-func (w *ExternalWaitSpec) TargetLogicalDate(own time.Time) time.Time
-```
-
-TargetLogicalDate is the logical date of the run the wait looks at: the waiting run's own, minus execution\_delta.
-
-<a name="ExternalWaitSpec.Timeout"></a>
-### func \(\*ExternalWaitSpec\) [Timeout](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L69>)
-
-```go
-func (w *ExternalWaitSpec) Timeout() time.Duration
-```
-
-Timeout is how long the task may wait in total, from its first deferral.
 
 <a name="HistoricalMetrics"></a>
 ## type [HistoricalMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dashboard.go#L14-L17>)
@@ -2144,7 +2077,7 @@ type PageCursor struct {
 ```
 
 <a name="ParamSpec"></a>
-## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L157-L163>)
+## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L162-L168>)
 
 ParamSpec is one author\-declared DAG\-run parameter: a default value and the JSON Schema its trigger\-time conf value is validated against. Both are carried as raw JSON so an arbitrary default and an arbitrary schema round\-trip verbatim. Schema is \{\} \(or absent\) when the author declared a bare default with no constraints, in which case any conf value for that key is accepted.
 
@@ -2270,7 +2203,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L297-L305>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L299-L307>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2373,7 +2306,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L283-L293>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L285-L295>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -2440,7 +2373,7 @@ func (e *SafeError) Unwrap() error
 Unwrap returns the sentinel class so errors.Is keeps working.
 
 <a name="StagingConfig"></a>
-## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L168-L172>)
+## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L173-L177>)
 
 StagingConfig is the opt\-in per\-DAG\-run shared staging volume \(ADR 0022\). Size is a Kubernetes quantity \(e.g. "5Gi"\); StorageClass empty uses the cluster default RWX class.
 
@@ -2534,7 +2467,7 @@ type TaskConfig struct {
 ```
 
 <a name="TaskGroupSpec"></a>
-## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L185-L191>)
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L190-L196>)
 
 TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
 
@@ -2612,7 +2545,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L194-L280>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L282>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -2625,9 +2558,6 @@ type TaskSpec struct {
     // DeferrableDowngraded marks an airflow_operator that set deferrable=True
     // and that compat.deferrable: synchronous compiled to run in its pod (#2444).
     DeferrableDowngraded bool `json:"deferrable_downgraded,omitempty"`
-    // ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
-    // set only on that type.
-    ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
     // TaskGroup is the GroupID of the innermost task group the task was
     // declared in (#2338), empty outside any group. Display only.
     TaskGroup string `json:"task_group,omitempty"`
@@ -2707,7 +2637,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L364>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L366>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -2759,12 +2689,6 @@ const (
 )
 ```
 
-<a name="TaskStateDeferred"></a>TaskStateDeferred is the reserved state \(migration 006\) an external\_wait task sits in while it waits \(ADR 0103 item 2\). It holds no pool slot and is not terminal.
-
-```go
-const TaskStateDeferred TaskState = "deferred"
-```
-
 <a name="TaskState.IsTerminal"></a>
 ### func \(TaskState\) [IsTerminal](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L41>)
 
@@ -2796,17 +2720,16 @@ const (
     // OperatorClass with OperatorArgs and calls execute(). The provider is
     // installed in the image via connectors:/dependencies:.
     TaskTypeAirflowOperator TaskType = "airflow_operator"
+    // TaskTypeLatestOnly is Airflow's LatestOnlyOperator, evaluated by the
+    // scheduler with no pod and no user code (#2348): it succeeds at once and,
+    // when the run is not the latest scheduled one, skips its direct downstream
+    // through the branch filter (ADR 0064). See LatestOnlyBranch.
+    TaskTypeLatestOnly TaskType = "latest_only"
     // TaskTypeDbtGroup is a transient placeholder for a dbt project embedded in a
     // DAG (ADR 0043). The compiler expands it into one task per dbt node and the
     // type never appears in a finished dag.json.
     TaskTypeDbtGroup TaskType = "dbt_group"
 )
-```
-
-<a name="TaskTypeExternalWait"></a>TaskTypeExternalWait is Airflow's ExternalTaskSensor compiled to a wait the scheduler evaluates against its own tables \(ADR 0103, \#2342\). It starts no pod and runs no user code: the task sits in deferred until the target in the same tenant settles.
-
-```go
-const TaskTypeExternalWait TaskType = "external_wait"
 ```
 
 <a name="TenantLimits"></a>
@@ -2897,7 +2820,7 @@ func (s TenantSuspension) Validate() error
 Validate refuses a suspension the engine cannot apply: a mode other than hold, drain or stop, or a reason longer than MaxSuspensionReasonLength.
 
 <a name="TriggerRule"></a>
-## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L49>)
+## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L54>)
 
 TriggerRule decides whether a task runs based on its upstreams' states.
 

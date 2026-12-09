@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -101,5 +102,42 @@ func TestBranchDecisionFollows(t *testing.T) {
 	d := BranchDecision{FollowTaskIDs: []string{"b"}}
 	if !d.Follows("b") || d.Follows("c") {
 		t.Errorf("Follows on %+v is wrong", d)
+	}
+}
+
+// A latest_only task (#2348) needs no entrypoint and carries the kind branch
+// implicitly; it cannot declare one of its own.
+func TestLatestOnlyIsAcceptedAtRegistration(t *testing.T) {
+	spec := &DAGSpec{
+		SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1",
+		Tasks: []TaskSpec{
+			{TaskID: "gate", Type: TaskTypeLatestOnly},
+			{TaskID: "b", Type: TaskTypeBash, Entrypoint: "true", DependsOn: []string{"gate"}},
+		},
+	}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want nil", err)
+	}
+	if err := branchSpec(TaskTypeLatestOnly, BranchSpec{Kind: BranchKindBranch}).Validate(); err == nil ||
+		!strings.Contains(err.Error(), "python") {
+		t.Errorf("Validate() of a latest_only with its own branch = %v, want a refusal", err)
+	}
+}
+
+func TestBranchSpecOf(t *testing.T) {
+	short := BranchSpec{Kind: BranchKindShortCircuit}
+	for name, tc := range map[string]struct {
+		task TaskSpec
+		want BranchSpec
+		ok   bool
+	}{
+		"declared":    {TaskSpec{Type: TaskTypePython, Branch: &short}, short, true},
+		"latest_only": {TaskSpec{Type: TaskTypeLatestOnly}, BranchSpec{Kind: BranchKindBranch}, true},
+		"plain":       {TaskSpec{Type: TaskTypePython}, BranchSpec{}, false},
+	} {
+		got, ok := BranchSpecOf(tc.task)
+		if ok != tc.ok || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: BranchSpecOf = %+v, %v; want %+v, %v", name, got, ok, tc.want, tc.ok)
+		}
 	}
 }

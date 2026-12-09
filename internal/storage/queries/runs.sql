@@ -695,6 +695,22 @@ WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = ANY(sqlc.arg(task_ids)::te
   AND state = sqlc.arg(from_state)::task_state
 RETURNING task_id;
 
+-- name: SettleLatestOnlyTaskInstance :execrows
+-- A latest_only task (LatestOnlyOperator) is answered by the scheduler, never
+-- dispatched (#2348): it moves from none to success with its branch decision
+-- in one write, so it never settles success without one, as
+-- SucceedBranchTaskInstanceIfActive guarantees for a branch task that ran.
+-- Guarded like the batched transitions (#1605): a row a user marked or a clear
+-- moved since the tick's snapshot is left alone, and so is a run that a user
+-- marked finished. scheduled is accepted because a replica of an older release
+-- schedules the task during a rolling upgrade.
+UPDATE task_instances ti
+SET state = 'success', started_at = now(), ended_at = now(), duration_seconds = 0,
+    error_message = NULL, branch_decision = sqlc.arg(branch_decision)::jsonb
+WHERE ti.dag_run_id = sqlc.arg(dag_run_id) AND ti.task_id = sqlc.arg(task_id)
+  AND ti.state IN ('none', 'scheduled')
+  AND EXISTS (SELECT 1 FROM dag_runs r WHERE r.id = ti.dag_run_id AND r.state = 'running');
+
 -- name: ResetTaskInstanceToNone :exec
 -- Resets a TI for retry: snapshot the current per-attempt state into
 -- task_instance_history (so the UI's /tries endpoint can render one tab per

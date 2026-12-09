@@ -21,6 +21,12 @@ func (s *Scheduler) applyPlanned(ctx context.Context, run RunState, t PlannedTra
 		return s.launchQueued(ctx, run, t)
 	case domain.TaskStateDeferred:
 		return s.deferExternalWait(ctx, run, t.TaskID)
+	case domain.TaskStateSuccess:
+		if t.Decision != nil {
+			return s.settleLatestOnly(ctx, run, t)
+		}
+		batch.add(run.States[t.TaskID], t.To, t.TaskID)
+		return nil
 	case domain.TaskStateNone:
 		// A → none transition is a retry release (bump try_number), a reschedule
 		// re-dispatch (preserve try_number), or an infra re-placement (preserve

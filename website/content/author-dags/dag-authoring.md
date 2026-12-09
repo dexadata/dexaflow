@@ -246,6 +246,7 @@ with DAG("tables", schedule="@daily"):
 A DAG file is plain Python, so tasks built in a `for` loop compile, edges
 included:
 
+<!-- docs-example: skip (a fragment: the imports are elided) -->
 ```python
 TABLES = ["orders", "customers", "items"]
 
@@ -284,6 +285,7 @@ other ready tasks of the run wait in `scheduled` until one of its tasks
 finishes. Two runs of the DAG each get the full cap, so the DAG as a whole can
 have up to `max_active_runs` times `max_active_tasks` tasks active:
 
+<!-- docs-example: skip (a fragment: the task bodies are elided) -->
 ```python
 with DAG("fan_out", schedule="@daily", max_active_runs=2, max_active_tasks=4):
     ...  # at most 4 tasks of each run at once, 8 for the DAG
@@ -544,15 +546,16 @@ issue.
 - **`ExternalTaskSensor`** compiles to a wait the scheduler evaluates with no
   pod; see
   [Waiting on another DAG](/author-dags/operators-sensors/#waiting-on-another-dag-externaltasksensor).
-- **Cross-DAG operators** (`ExternalTaskMarker`, `TriggerDagRunOperator`) and
-  `LatestOnlyOperator`: refused at compile,
-  subclasses included, because they need the Airflow metadata database, which
-  a task pod does not have. See
+- **Cross-DAG operators** (`ExternalTaskMarker`, `TriggerDagRunOperator`):
+  refused at compile, subclasses included, because they need the Airflow
+  metadata database, which a task pod does not have. See
   [Operators that need the Airflow metadata database](/author-dags/operators-sensors/#operators-that-need-the-airflow-metadata-database).
   Planned as waits the scheduler evaluates itself, with no pod
   ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-  [#2340](https://github.com/dexadata/dexaflow/issues/2340),
-  [#2348](https://github.com/dexadata/dexaflow/issues/2348)).
+  [#2340](https://github.com/dexadata/dexaflow/issues/2340)).
+- **`LatestOnlyOperator`**: supported from 0.6.1, answered by the scheduler
+  with no pod; a subclass is refused. See
+  [LatestOnlyOperator, answered by the scheduler](/author-dags/operators-sensors/#latestonlyoperator-answered-by-the-scheduler).
 - **Assets** (`schedule=[Asset(...)]`, `@asset`, `inlets=`, `outlets=`): not
   implemented; the import, or the argument, is refused at compile with a
   pointer to [#2352](https://github.com/dexadata/dexaflow/issues/2352), where a
@@ -689,6 +692,7 @@ issue.
 bare value is a default; a `Param` adds a JSON Schema built from its keyword
 arguments, and a `Param` without a default is required:
 
+<!-- docs-example: skip (a fragment: the tasks are elided) -->
 ```python
 from airflow.sdk import DAG, Param
 

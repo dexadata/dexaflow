@@ -1650,8 +1650,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install PyYAML
-        run: python3 -m pip install --user pyyaml
+      # jsonschema is for the self-test of check-docs-examples.py.
+      - name: Install PyYAML and jsonschema
+        run: python3 -m pip install --user pyyaml jsonschema
 
       # ── dependabot-dirs ──
       # Dependabot directory check. Dependabot does not report a directory
@@ -1712,6 +1713,15 @@ jobs:
       # and its self-test feeds it broken ones.
       - name: Run every scripts/*.sh self-test
         run: bash scripts/check-script-selftests.sh
+
+      # ── compat-versions ──
+      # website/data/compatibility.yaml is the one place the docs take their
+      # versions from (#2580), and its "Tested in CI" rows are a claim about
+      # these workflows. Nothing checked the claim, so a page could cite
+      # Postgres 13 while CI ran 16 (#2579). This fails when a row and the
+      # images or pins the workflows use disagree, naming both.
+      - name: Check the compatibility table against the workflows
+        run: python3 scripts/check-compat-versions.py
 
       # ── lite-prepull-tag ──
       # The Lite cold-start release gate pre-pulls the Postgres image by tag, and
@@ -1839,6 +1849,15 @@ jobs:
 
       - name: Test
         run: pytest -v --cov=leoflow_parser --cov-fail-under=70
+
+      # The DAG and dexaflow.yaml examples in the docs, compiled with this
+      # parser and validated against the schemas (#2579): a parser or schema
+      # change that breaks an example fails here, not for the reader who
+      # copies it. Once, on the version the docs target.
+      - name: Compile the docs examples
+        if: matrix.python-version == '3.11'
+        working-directory: .
+        run: python scripts/check-docs-examples.py
 
   # ─────────────────────────────────────────────────────────────────────
   # OpenMetadata REST contract

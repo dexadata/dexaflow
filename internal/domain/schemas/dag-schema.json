@@ -240,8 +240,10 @@
             "python",
             "bash",
             "airflow_operator",
-            "external_wait"
-          ]
+            "external_wait",
+            "latest_only"
+          ],
+          "description": "latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one."
         },
         "external_wait": {
           "type": "object",
