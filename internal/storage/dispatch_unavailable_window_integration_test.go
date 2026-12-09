@@ -42,9 +42,12 @@ func (d *answeredDispatcher) Dispatch(context.Context, string, string, string, d
 
 // ageWindow moves the start of the task's outage window 20 minutes into the
 // past, as 20 minutes of answered creates would. A window that is not open
-// is left alone.
+// is left alone. The scheduler's last cluster backpressure moves back with
+// it, so the per-tenant share it opened (#2646) has closed, as it would have
+// 20 minutes later.
 func (f *outageFixture) ageWindow(t *testing.T) {
 	t.Helper()
+	f.sched.Backpressure().Mark(time.Now().Add(-20 * time.Minute))
 	if _, err := f.pg.Pool.Exec(f.ctx,
 		`UPDATE task_instances SET dispatch_unavailable_since = dispatch_unavailable_since - interval '20 minutes'
 		  WHERE dag_run_id = $1::uuid AND task_id = 'a'`, f.runUUID); err != nil {

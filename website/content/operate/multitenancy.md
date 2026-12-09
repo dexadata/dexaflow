@@ -179,6 +179,31 @@ and creates the run on a later tick once the UTC day turns.
 Lowering a limit never removes anything: a tenant above a new `max_dags` keeps
 its DAGs and can update them, but cannot add more.
 
+### Pool slots and the namespace quota
+
+Pool slots are counted by the scheduler; a ResourceQuota on the task
+namespace is counted by Kubernetes. Keep the sum of the tenants' pool slots
+under what the namespace quota holds, so the pool slots stay the limit that
+binds and each tenant gets the slots it was given.
+
+When the slots add up to more than the quota, the cluster refuses pod creates
+(`exceeded quota`) and the scheduler re-offers the refused tasks
+([A pod create that fails](/operate/scheduler-resilience/#a-pod-create-that-fails)).
+So that one tenant with many slots cannot keep the namespace full, for 30
+seconds after the last refusal the task pods are shared between the tenants
+that have tasks to dispatch. The most task pods seen active (queued or
+running) since the first refusal are taken as what the namespace holds; a
+tenant with nothing to dispatch keeps the pods it has, and the rest is split
+evenly between the others. A tenant at or over its share dispatches nothing
+more until its pods drop under it, and the places its finished pods free go
+to the tenants under their share, whose refused tasks are re-offered at the
+shortest delay instead of backing off. Each tick that holds a tenant is
+counted in
+`dexaflow_scheduler_decisions_total{decision_type="backpressure_share"}`; a
+steady count means the pool slots add up to more than the quota. An API
+Priority and Fairness 429 opens the same window, since it is the same answer
+from the cluster: no more pods for now.
+
 ## Suspending a tenant
 
 `PUT /api/v2/service/tenants/{tenant}/suspension` stops a tenant's new runs

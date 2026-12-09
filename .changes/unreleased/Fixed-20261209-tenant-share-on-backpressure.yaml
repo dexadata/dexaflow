@@ -1,0 +1,11 @@
+kind: Fixed
+body: |-
+  **A tenant whose pool slots exceed the namespace quota no longer starves the
+  others.** When the task namespace's ResourceQuota refused pods, every
+  refused task was re-offered with no regard to its tenant, so one tenant with
+  many pool slots kept the namespace full and the others' tasks waited
+  (#2646). For 30 seconds after a refusal, the task pods are now shared evenly
+  between the tenants with active runs, and a tenant at its share waits for
+  its own pods to finish. The docs now say to keep the sum of the tenants'
+  pool slots under the namespace quota.
+time: 2026-12-09T21:30:00.000000000+00:00
