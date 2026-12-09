@@ -466,6 +466,10 @@ you switch, know that:
 - v2 removes every feature 1.x deprecated, so a project may need porting.
 - Only DuckDB is tested on v2; Postgres support in v2 is not confirmed
   upstream.
+- The `diagnose_run` [MCP](/mcp/) tool finds the failing model or test by
+  the 1.x log lines (`Runtime Error in model`, `Failure in test`). v2 does
+  not print them, so on v2 it shows the failed task's log without naming the
+  model.
 
 The [compatibility page](/reference/compatibility/) lists the versions per
 release line.
