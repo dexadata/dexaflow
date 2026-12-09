@@ -128,6 +128,10 @@ type Metrics struct {
 	LogTailReplayBytes     prometheus.Gauge
 	LogTailReplayEvictions prometheus.Counter
 
+	// AggregateCacheLookups counts the dashboard aggregate reads by kind and by
+	// how they were served (#2359).
+	AggregateCacheLookups *prometheus.CounterVec
+
 	// ResilienceBackstopDisabled is 1 for each resilience backstop a boot
 	// setting removed and 0 for each one in place, set once at boot (#941).
 	ResilienceBackstopDisabled *prometheus.GaugeVec
@@ -350,6 +354,12 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 				"A follower of a dropped stream reads the dropped lines from the stored log.",
 		}),
 
+		AggregateCacheLookups: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_aggregate_cache_lookups_total",
+			Help: "Dashboard aggregate reads by kind and result: hit (from the shared cache), shared (another request's query on this replica), " +
+				"miss (a database query of its own) or error (the cache failed and the database answered). See ui.dashboard_cache_ttl.",
+		}, []string{"kind", "result"}),
+
 		ResilienceBackstopDisabled: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_resilience_backstop_disabled",
 			Help: "1 when this process booted with the resilience backstop of config_key disabled, 0 when it is in place. " +
@@ -532,6 +542,15 @@ func (m *Metrics) RecordLogTailReplayEviction() {
 		return
 	}
 	m.LogTailReplayEvictions.Inc()
+}
+
+// RecordAggregateCache counts one dashboard aggregate read (#2359). No-op on
+// a nil receiver.
+func (m *Metrics) RecordAggregateCache(kind, result string) {
+	if m == nil {
+		return
+	}
+	m.AggregateCacheLookups.WithLabelValues(kind, result).Inc()
 }
 
 // RecordResilienceBackstop sets the boot posture of the backstop of key:

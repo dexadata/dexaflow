@@ -131,3 +131,27 @@ func TestStopReasonForADatastoreLossMarksTheRunAborted(t *testing.T) {
 		t.Errorf("verdict = %q", v.Verdict)
 	}
 }
+
+// TestVerdictCarriesExpectedStepDowns makes the excused step-down visible: a
+// reader of verdict.json and summary.md sees that a pgpause cost one step-down
+// rather than learning it only from samples.jsonl.
+func TestVerdictCarriesExpectedStepDowns(t *testing.T) {
+	o := defaultOptions()
+	o.outDir = t.TempDir()
+	o.label = "soak"
+	r, err := newReporter(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	s := healthySample()
+	s.ExpectedStepDowns = 1
+	r.WriteSample(s, nil)
+	v := r.Finish("duration_reached", map[string]int{})
+	if v.Verdict != "PASS" || v.ExpectedStepDowns != 1 {
+		t.Fatalf("verdict = %s with %v expected step-downs, want PASS with 1", v.Verdict, v.ExpectedStepDowns)
+	}
+	if md := r.renderMarkdown(v); !strings.Contains(md, "expected step-downs | 1") {
+		t.Fatalf("summary does not show the expected step-down:\n%s", md)
+	}
+}

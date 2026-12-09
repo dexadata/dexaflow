@@ -519,6 +519,9 @@ func (c *ServerConfig) validatePlatformIntegration() error {
 	if err := validateHomeLink(c.UI.HomeLink); err != nil {
 		return err
 	}
+	if c.UI.DashboardCacheTTL < 0 {
+		return fmt.Errorf("ui.dashboard_cache_ttl must not be negative (got %s); 0 turns the cache off", c.UI.DashboardCacheTTL)
+	}
 	return validateBranding(c.UI)
 }
 

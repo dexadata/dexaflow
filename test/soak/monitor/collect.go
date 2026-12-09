@@ -108,6 +108,11 @@ type sample struct {
 	// scheduled run was DUE (logical_date) and when the scheduler created it.
 	WorstLatenessS map[string]float64 `json:"worst_lateness_seconds"`
 	WindowMin      float64            `json:"cadence_window_min"`
+	// SlotFindings are the due instants, judged this sample, that have no
+	// scheduled run (see slots.go). OverrunSkips are the ones max_active_runs=1
+	// explains, each recorded once over the run.
+	SlotFindings []slotFinding `json:"-"`
+	OverrunSkips []slotFinding `json:"overrun_skips,omitempty"`
 
 	// Correctness invariants evaluated in SQL.
 	TerminalRunsWithActiveTIs int64 `json:"terminal_runs_with_active_tis"`
@@ -140,9 +145,16 @@ type sample struct {
 	RunsSuccess int64 `json:"runs_success_total"`
 	RunsFailed  int64 `json:"runs_failed_total"`
 
-	InFaultWindow bool   `json:"in_fault_window"`
-	Violations    int    `json:"violations"`
-	SampleError   string `json:"sample_error,omitempty"`
+	InFaultWindow bool `json:"in_fault_window"`
+	// FaultKind and FaultStart name the declared window the sample falls in,
+	// so a check can tell a pgpause from a sigstop. Empty outside a window.
+	FaultKind  string    `json:"fault_kind,omitempty"`
+	FaultStart time.Time `json:"fault_start,omitzero"`
+	// ExpectedStepDowns counts the step-downs on this sample that a declared
+	// pgpause required and leader_churn therefore did not report.
+	ExpectedStepDowns float64 `json:"expected_step_downs,omitempty"`
+	Violations        int     `json:"violations"`
+	SampleError       string  `json:"sample_error,omitempty"`
 }
 
 // metric is a scraped counter that may not have been scraped at all. NaN means
@@ -272,6 +284,7 @@ func (c *collector) Sample(ctx context.Context, started time.Time) (sample, erro
 	keep(c.correctness(qctx, &s))
 	keep(c.dispatchLatency(qctx, &s))
 	keep(c.cadence(qctx, &s, started))
+	keep(c.slots(qctx, &s, started))
 	keep(c.dbSize(qctx, &s))
 
 	// The probe goes last so a slow probe does not distort the gauges above, and
