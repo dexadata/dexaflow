@@ -46,6 +46,39 @@ default**:
 | The SQL schema | The new binary applies any missing migrations on first start. |
 | `~/.dexaflow/docker-compose.yaml` (the Docker Postgres definition of a binary-only install) | The next `dexaflow lite` replaces it with the one the new binary ships and prints `↻ refreshed the managed compose (binary upgrade)`, as long as nobody edited it (a checksum of what was written is kept in `docker-compose.yaml.sha256`). An edited file is kept as is: Lite writes the new one beside it as `docker-compose.yaml.new` and warns once; merge what you need, or delete `docker-compose.yaml` and the next `dexaflow lite` writes the new one. A file written before the checksum existed is treated as edited unless it already equals the new one. |
 
+## Lite: moving the datastore from PostgreSQL 16 to 18
+
+From 0.6.1 a new Lite install runs PostgreSQL 18. An install from an earlier
+release keeps PostgreSQL 16 after the binary upgrade, because 16 data does not
+start on 18, and `dexaflow lite` says so on every start. Move it when you are
+ready:
+
+```sh
+# stop `dexaflow lite` first
+dexaflow lite backup              # optional, a snapshot to fall back on
+dexaflow lite postgres upgrade
+```
+
+The command works on both backends:
+
+- **Managed Postgres**: it dumps the Lite database with the 16 tools, restores
+  it into a new 18 cluster under `~/.dexaflow/pg18up`, checks that the schema
+  version and the row count of every table match, and only then moves the 18
+  data into `~/.dexaflow/pgdata` and the 16 data to `~/.dexaflow/pgdata-pg16`.
+- **Docker Postgres**: it dumps the 16 container (the `postgres16` service, on
+  the `leoflow_pgdata` volume), starts `postgres:18` on a new `dexaflow_pgdata`
+  volume, restores, and runs the same check. Lite keeps using 16 until the
+  check passes.
+
+It refuses while a Lite server runs against the datastore. If it is
+interrupted, run it again: before the switch the 16 data is untouched, and
+after it the command finishes the switch. The 16 data is never deleted; once
+Lite runs well on 18, remove `~/.dexaflow/pgdata-pg16`, or the volume with the
+`docker volume rm` command the upgrade prints. To go back to 16 on the managed
+backend, stop Lite and move `pgdata-pg16` back to `pgdata`: Lite installs the
+16 binaries again for it. A backup taken on 16 restores into 18 with
+`dexaflow lite restore`, since the backup is a logical dump.
+
 ## Drift detection
 
 If you somehow run an **older** `dexaflow` binary against a database a **newer**

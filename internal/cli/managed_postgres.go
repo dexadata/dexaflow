@@ -203,6 +203,9 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 		return false, fmt.Errorf("resolving home dir: %w", herr)
 	}
 	root := stateDirIn(h)
+	if perr := managedUpgradePending(root); perr != nil {
+		return false, perr
+	}
 	binDir, eerr := ensureManagedPostgresBinaries(ctx, out, root)
 	if eerr != nil {
 		return false, eerr
@@ -235,31 +238,8 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 	}
 	if _, serr := os.Stat(filepath.Join(dataDir, "PG_VERSION")); os.IsNotExist(serr) {
 		devPrintln(out, "▸ initializing managed Postgres data dir …")
-		id := exec.CommandContext(ctx, filepath.Join(binDir, "initdb"), //nolint:gosec // managed binary + fixed args
-			"-D", dataDir, "-U", "leoflow", "-A", "trust", "--encoding=UTF8", "--locale=C")
-		// Force a valid, deterministic locale: a host (e.g. an SSH session from
-		// macOS forwarding LC_CTYPE=UTF-8) may export a locale initdb rejects on
-		// Linux ("invalid locale settings"). --locale=C pins the cluster; the
-		// sanitized env keeps initdb itself from choking on the inherited one.
-		id.Env = pgLocaleEnv(os.Environ())
-		id.Stdout, id.Stderr = io.Discard, cmd.ErrOrStderr()
-		if rerr := id.Run(); rerr != nil {
-			return false, fmt.Errorf("initdb failed%s: %w", managedPGHint, rerr)
-		}
-		// Pin the socket-only listener in postgresql.conf rather than via pg_ctl -o:
-		// the conf parser quotes paths natively, so a data dir with spaces works and
-		// we avoid the fragile space-split of an -o option string.
-		confPath := filepath.Join(dataDir, "postgresql.conf")
-		cf, oerr := os.OpenFile(confPath, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // path derived from our per-user data dir
-		if oerr != nil {
-			return false, fmt.Errorf("opening %s: %w", confPath, oerr)
-		}
-		if _, werr := cf.WriteString(managedPGConfLines(dataDir)); werr != nil {
-			_ = cf.Close() //nolint:errcheck // already returning an error
-			return false, fmt.Errorf("writing managed Postgres config: %w", werr)
-		}
-		if cerr := cf.Close(); cerr != nil {
-			return false, fmt.Errorf("closing %s: %w", confPath, cerr)
+		if ierr := initManagedCluster(ctx, binDir, dataDir, cmd.ErrOrStderr()); ierr != nil {
+			return false, ierr
 		}
 	}
 	devPrintln(out, "▸ starting managed Postgres (no Docker) …")
@@ -267,16 +247,78 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 	if mkErr := os.MkdirAll(filepath.Dir(logFile), 0o750); mkErr != nil {
 		return false, fmt.Errorf("creating postgres log dir: %w", mkErr)
 	}
-	// Socket-only listener (no TCP) is configured in postgresql.conf at initdb
-	// time, so pg_ctl needs no -o options carrying the data-dir path.
+	if rerr := pgCtlStart(ctx, binDir, dataDir, logFile, cmd.ErrOrStderr()); rerr != nil {
+		return false, rerr
+	}
+	if major, merr := setup.DataDirPostgresMajor(dataDir); merr == nil && major == setup.PostgresMajor16 {
+		devPrintln(out, "▸ the managed Postgres runs PostgreSQL 16 (data from before 0.6.1); `dexaflow lite postgres upgrade` moves it to 18")
+	}
+	return true, nil
+}
+
+// initManagedCluster initdb's dataDir with binDir's initdb and pins the
+// socket-only listener in its postgresql.conf.
+func initManagedCluster(ctx context.Context, binDir, dataDir string, stderr io.Writer) error {
+	id := exec.CommandContext(ctx, filepath.Join(binDir, "initdb"), //nolint:gosec // managed binary + fixed args
+		"-D", dataDir, "-U", "leoflow", "-A", "trust", "--encoding=UTF8", "--locale=C")
+	// Force a valid, deterministic locale: a host (e.g. an SSH session from
+	// macOS forwarding LC_CTYPE=UTF-8) may export a locale initdb rejects on
+	// Linux ("invalid locale settings"). --locale=C pins the cluster; the
+	// sanitized env keeps initdb itself from choking on the inherited one.
+	id.Env = pgLocaleEnv(os.Environ())
+	id.Stdout, id.Stderr = io.Discard, stderr
+	if rerr := id.Run(); rerr != nil {
+		return fmt.Errorf("initdb failed%s: %w", managedPGHint, rerr)
+	}
+	// Pin the socket-only listener in postgresql.conf rather than via pg_ctl -o:
+	// the conf parser quotes paths natively, so a data dir with spaces works and
+	// we avoid the fragile space-split of an -o option string.
+	return appendManagedPGConf(dataDir, dataDir)
+}
+
+// appendManagedPGConf appends the socket-only settings, with the socket in
+// socketDir, to dataDir's postgresql.conf. A later line wins over an earlier
+// one, so appending again moves the socket (a data dir moved into place by an
+// upgrade, #2571).
+func appendManagedPGConf(dataDir, socketDir string) error {
+	confPath := filepath.Join(dataDir, "postgresql.conf")
+	cf, oerr := os.OpenFile(confPath, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // path derived from our per-user data dir
+	if oerr != nil {
+		return fmt.Errorf("opening %s: %w", confPath, oerr)
+	}
+	if _, werr := cf.WriteString(managedPGConfLines(socketDir)); werr != nil {
+		_ = cf.Close() //nolint:errcheck // already returning an error
+		return fmt.Errorf("writing managed Postgres config: %w", werr)
+	}
+	if cerr := cf.Close(); cerr != nil {
+		return fmt.Errorf("closing %s: %w", confPath, cerr)
+	}
+	return nil
+}
+
+// pgCtlStart starts the cluster in dataDir with binDir's pg_ctl, logging to
+// logFile. The socket-only listener is configured in postgresql.conf at
+// initdb time, so pg_ctl needs no -o options carrying the data-dir path.
+func pgCtlStart(ctx context.Context, binDir, dataDir, logFile string, stderr io.Writer) error {
 	start := exec.CommandContext(ctx, filepath.Join(binDir, "pg_ctl"), //nolint:gosec // managed binary + fixed args
 		"-D", dataDir, "-l", logFile, "-w", "-t", "30", "start")
 	start.Env = pgLocaleEnv(os.Environ())
-	start.Stdout, start.Stderr = io.Discard, cmd.ErrOrStderr()
+	start.Stdout, start.Stderr = io.Discard, stderr
 	if rerr := start.Run(); rerr != nil {
-		return false, fmt.Errorf("starting managed Postgres (see %s)%s: %w", logFile, managedPGHint, rerr)
+		return fmt.Errorf("starting managed Postgres (see %s)%s: %w", logFile, managedPGHint, rerr)
 	}
-	return true, nil
+	return nil
+}
+
+// pgCtlStop stops the cluster in dataDir with binDir's pg_ctl (fast mode).
+func pgCtlStop(ctx context.Context, binDir, dataDir string) error {
+	c := exec.CommandContext(ctx, filepath.Join(binDir, "pg_ctl"), "-D", dataDir, "stop", "-m", "fast", "-w") //nolint:gosec // managed binary + fixed args
+	var stderr strings.Builder
+	c.Stdout, c.Stderr = io.Discard, &stderr
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("stopping the Postgres in %s: %w: %s", dataDir, err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 // stopManagedPostgres stops the managed cluster (best-effort), leaving its data

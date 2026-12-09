@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_target/
 title: "dexaflow target"
 linkTitle: "target"
-weight: 67
+weight: 69
 ---
 
 Manage named control planes (targets) to deploy to and query.

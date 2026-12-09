@@ -162,7 +162,7 @@ func bringUpDockerForKeys(ctx context.Context, cmd *cobra.Command, stateDir stri
 	if cerr != nil {
 		return keyDatastore{}, noop, false, cerr
 	}
-	service, serr := dockerPostgresService(ctx, project, cf)
+	service, serr := dockerPostgresService(ctx, project, cf, devDir)
 	if serr != nil {
 		return keyDatastore{}, noop, false, fmt.Errorf("refusing to migrate: %w; no file and no row was written", serr)
 	}

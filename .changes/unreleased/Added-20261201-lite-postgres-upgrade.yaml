@@ -1,0 +1,3 @@
+kind: Added
+body: '**`dexaflow lite postgres upgrade` moves a Lite datastore from PostgreSQL 16 to 18** (#2571), on the managed and the Docker backend. It refuses while a Lite server runs, dumps the Lite database with the 16 tools, restores it into a new 18 cluster or volume, and switches only after the schema version and the row count of every table match. The 16 data is kept (`~/.dexaflow/pgdata-pg16`, or the `leoflow_pgdata` volume), and an interrupted run finishes when run again. `dexaflow lite` says on every start when it still runs 16.'
+time: 2026-12-01T03:00:00.000000+00:00
