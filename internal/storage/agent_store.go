@@ -551,6 +551,25 @@ func (s *ExecutionStore) SucceedTaskIfActive(ctx context.Context, taskInstanceID
 	return n > 0, nil
 }
 
+// SkipTaskIfActive settles a task skipped from its durable outcome record
+// (#2347), guarded like SucceedTaskIfActive. It implements
+// execution.SkipOutcomeReporter.
+func (s *ExecutionStore) SkipTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error) {
+	tid, err := parseUUID(taskInstanceID)
+	if err != nil {
+		return false, err
+	}
+	n, err := s.q.SkipTaskInstanceIfActive(ctx, queries.SkipTaskInstanceIfActiveParams{
+		ID:           tid,
+		TryNumber:    toInt32(tryNumber),
+		AttemptEpoch: toInt32(attemptEpoch),
+	})
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // SucceedBranchTaskIfActive settles a branch task succeeded from its durable
 // outcome record together with the decision the record carries (ADR 0064 D6),
 // guarded like SucceedTaskIfActive. It implements

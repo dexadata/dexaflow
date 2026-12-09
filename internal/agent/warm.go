@@ -787,6 +787,7 @@ func (w *WarmRunner) attemptRunner(sink LogSink) *Runner {
 		LinksPath:      filepath.Join(w.ScratchDir, "extra_links.json"),
 		PushesPath:     filepath.Join(w.ScratchDir, "xcom_pushes.json"),
 		ReschedulePath: filepath.Join(w.ScratchDir, "reschedule.txt"),
+		SkipPath:       filepath.Join(w.ScratchDir, "skip.txt"),
 		BranchPath:     filepath.Join(w.ScratchDir, "branch.json"),
 		// A failing on_failure_callback, cleared before each attempt (#2565).
 		CallbackErrorPath: filepath.Join(w.ScratchDir, "callback_error.txt"),

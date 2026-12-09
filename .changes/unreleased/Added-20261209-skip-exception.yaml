@@ -1,0 +1,10 @@
+kind: Added
+body: |-
+  **A task can skip itself with `AirflowSkipException`.** A task, or an
+  operator's `execute`, that raises it (or a subclass, such as a sensor's
+  `soft_fail` timeout) now ends `skipped` instead of `failed`, as on Airflow,
+  and its downstream tasks follow their trigger rules (#2347). No
+  `on_failure_callback` runs and no return value is delivered. A skip whose
+  report was lost is recovered from the pod's outcome record. Rebuild the
+  DAG's image on 0.6.1 to get it; an older image keeps failing the task.
+time: 2026-12-09T23:30:00.000000000+00:00

@@ -134,6 +134,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func NewServiceAccounts\(clientset kubernetes.Interface, namespace string\) \*ServiceAccounts](<#NewServiceAccounts>)
   - [func \(s \*ServiceAccounts\) ImagePullSecrets\(ctx context.Context, name string\) \(count int, found bool, err error\)](<#ServiceAccounts.ImagePullSecrets>)
 - [type SettledRunChecker](<#SettledRunChecker>)
+- [type SkipOutcomeReporter](<#SkipOutcomeReporter>)
 - [type StagingStore](<#StagingStore>)
 - [type StaleQueuedCandidate](<#StaleQueuedCandidate>)
 - [type SubprocessExecutor](<#SubprocessExecutor>)
@@ -354,7 +355,7 @@ func ResilienceBackstopKeys() []string
 ResilienceBackstopKeys lists the config keys whose setting can remove a resilience backstop, so the boot posture gauge exports a series for each, 0 while the backstop is on.
 
 <a name="SanitizeLabel"></a>
-## func [SanitizeLabel](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L92>)
+## func [SanitizeLabel](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L94>)
 
 ```go
 func SanitizeLabel(s string) string
@@ -363,7 +364,7 @@ func SanitizeLabel(s string) string
 SanitizeLabel is execution.SanitizeLabel.
 
 <a name="StagingClaimName"></a>
-## func [StagingClaimName](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L89>)
+## func [StagingClaimName](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L91>)
 
 ```go
 func StagingClaimName(dagID, runID string) string
@@ -412,7 +413,7 @@ type AttemptLiveness interface {
 ```
 
 <a name="AttemptState"></a>
-## type [AttemptState](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L46>)
+## type [AttemptState](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L48>)
 
 AttemptState is execution.AttemptState.
 
@@ -445,7 +446,7 @@ type BranchOutcomeReporter = execution.BranchOutcomeReporter
 ```
 
 <a name="BusyWarmWorkerSource"></a>
-## type [BusyWarmWorkerSource](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L60>)
+## type [BusyWarmWorkerSource](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L62>)
 
 BusyWarmWorkerSource is execution.BusyWarmWorkerSource.
 
@@ -524,7 +525,7 @@ type Executor = execution.Executor
 ```
 
 <a name="HeartbeatFleet"></a>
-## type [HeartbeatFleet](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L50>)
+## type [HeartbeatFleet](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L52>)
 
 HeartbeatFleet is execution.HeartbeatFleet.
 
@@ -533,7 +534,7 @@ type HeartbeatFleet = execution.HeartbeatFleet
 ```
 
 <a name="HeartbeatFleetCounter"></a>
-## type [HeartbeatFleetCounter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L52>)
+## type [HeartbeatFleetCounter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L54>)
 
 HeartbeatFleetCounter is execution.HeartbeatFleetCounter.
 
@@ -1220,7 +1221,7 @@ type PodSecurity = execution.PodSecurity
 ```
 
 <a name="PodSnapshotter"></a>
-## type [PodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L548-L553>)
+## type [PodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L553-L558>)
 
 PodSnapshotter supplies the reconciler's task\-pod set from a local cache instead of a live LIST every tick \(PR\-10\). It is safe here without a live confirm: the signal the reconciler acts on is presence of a terminal pod, which is monotonic \(a pod that reached Failed/Succeeded stays terminal\), and every settle is attempt\- and state\-guarded \(ADR 0052\), so at worst cache lag delays a settle by a tick. A nil snapshotter \(Lite/subprocess, or a cold start\) keeps the live LIST.
 
@@ -1482,7 +1483,7 @@ type ReaperStore interface {
 ```
 
 <a name="Reconciler"></a>
-## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L576-L615>)
+## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L581-L620>)
 
 Reconciler detects task pods whose task instance was never settled by the agent \(a pod killed before or during its report\) and records the true outcome — from the pod's durable outcome record where present, else its phase — so retries and run finalization proceed instead of stranding the task. It also garbage\-collects finished pods once they age out.
 
@@ -1495,7 +1496,7 @@ type Reconciler struct {
 ```
 
 <a name="NewReconciler"></a>
-### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L618>)
+### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L623>)
 
 ```go
 func NewReconciler(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter) *Reconciler
@@ -1504,7 +1505,7 @@ func NewReconciler(clientset kubernetes.Interface, namespace string, reporter Ou
 NewReconciler builds a Reconciler over the given cluster and outcome reporter.
 
 <a name="Reconciler.LastSweepCompletedAt"></a>
-### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L640>)
+### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L645>)
 
 ```go
 func (r *Reconciler) LastSweepCompletedAt() time.Time
@@ -1515,7 +1516,7 @@ LastSweepCompletedAt reports when the last COMPLETED sweep started: the task\-po
 A sweep that could not list pods records nothing. A sweep whose individual settle failed on a DB error still counts: that pod is retried next sweep, and the gate's grace leaves room for the retry before any reaper may act.
 
 <a name="Reconciler.Reconcile"></a>
-### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L651>)
+### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L656>)
 
 ```go
 func (r *Reconciler) Reconcile(ctx context.Context) error
@@ -1569,7 +1570,7 @@ func (r *Reconciler) SetPendingTimeout(d time.Duration)
 SetPendingTimeout sets executor.pending\_timeout\_seconds: a task pod unschedulable for longer than d is deleted and its task failed. Zero or negative \(the default\) leaves such pods waiting, as before.
 
 <a name="Reconciler.SetPodSnapshotter"></a>
-### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L625>)
+### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L630>)
 
 ```go
 func (r *Reconciler) SetPodSnapshotter(s PodSnapshotter)
@@ -1587,7 +1588,7 @@ func (r *Reconciler) SetSettledRunCollection(c SettledRunChecker)
 SetSettledRunCollection turns on collecting a settled run's finished pods in one DeleteCollection. Nil \(the default\) keeps the age\-based GC only.
 
 <a name="Reconciler.SettleFromEvent"></a>
-### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L756>)
+### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L761>)
 
 ```go
 func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, present bool) (bool, error)
@@ -1673,7 +1674,7 @@ type ResilienceLadder struct {
 ```
 
 <a name="RunRef"></a>
-## type [RunRef](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L48>)
+## type [RunRef](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L50>)
 
 RunRef is execution.RunRef.
 
@@ -1719,6 +1720,15 @@ SettledRunChecker reports which of the given runs are settled in their tenant. R
 type SettledRunChecker interface {
     SettledRuns(ctx context.Context, refs []RunRef) (map[RunRef]bool, error)
 }
+```
+
+<a name="SkipOutcomeReporter"></a>
+## type [SkipOutcomeReporter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L46>)
+
+SkipOutcomeReporter is execution.SkipOutcomeReporter.
+
+```go
+type SkipOutcomeReporter = execution.SkipOutcomeReporter
 ```
 
 <a name="StagingStore"></a>
@@ -1836,7 +1846,7 @@ type Teardown struct {
 ```
 
 <a name="WarmBoundTI"></a>
-## type [WarmBoundTI](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L54>)
+## type [WarmBoundTI](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L56>)
 
 WarmBoundTI is execution.WarmBoundTI.
 
@@ -2206,7 +2216,7 @@ func (r *WarmPoolReconciler) SetCache(c WarmPodCache, parallelism int)
 SetCache switches the reconciler to the cached fleet view and parallel creates bounded by parallelism \(values below 1 mean 1\). The cascading anchor delete is still confirmed with a live LIST.
 
 <a name="WarmTarget"></a>
-## type [WarmTarget](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L56>)
+## type [WarmTarget](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L58>)
 
 WarmTarget is execution.WarmTarget.
 
@@ -2215,7 +2225,7 @@ type WarmTarget = execution.WarmTarget
 ```
 
 <a name="WarmTargetSource"></a>
-## type [WarmTargetSource](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L58>)
+## type [WarmTargetSource](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L60>)
 
 WarmTargetSource is execution.WarmTargetSource.
 

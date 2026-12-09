@@ -3755,7 +3755,7 @@ SET state = $3::task_state,
     branch_decision = CASE WHEN $3::task_state = 'success' THEN $6::jsonb END,
     started_at = CASE WHEN $3::task_state = 'running' AND ti.started_at IS NULL THEN now() ELSE ti.started_at END,
     ended_at = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped', 'upstream_failed') THEN now() ELSE ti.ended_at END,
-    duration_seconds = CASE WHEN $3::task_state IN ('success', 'failed') AND ti.started_at IS NOT NULL
+    duration_seconds = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped') AND ti.started_at IS NOT NULL
         THEN EXTRACT(EPOCH FROM (now() - ti.started_at)) ELSE ti.duration_seconds END
 FROM task_instances AS prev
 WHERE prev.id = ti.id
@@ -4845,6 +4845,31 @@ type SettleTaskInstancesForRunVerdictParams struct {
 // state.
 func (q *Queries) SettleTaskInstancesForRunVerdict(ctx context.Context, arg SettleTaskInstancesForRunVerdictParams) (int64, error) {
 	result, err := q.db.Exec(ctx, settleTaskInstancesForRunVerdict, arg.Verdict, arg.TenantID, arg.DagRunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const skipTaskInstanceIfActive = `-- name: SkipTaskInstanceIfActive :execrows
+UPDATE task_instances
+SET state = 'skipped', ended_at = now()
+WHERE id = $1 AND try_number = $2
+  AND attempt_epoch = $3
+  AND state IN ('scheduled', 'queued', 'running')
+`
+
+type SkipTaskInstanceIfActiveParams struct {
+	ID           pgtype.UUID `json:"id"`
+	TryNumber    int32       `json:"try_number"`
+	AttemptEpoch int32       `json:"attempt_epoch"`
+}
+
+// Settle a task instance skipped from its durable outcome record: its code
+// raised AirflowSkipException and the report was lost (#2347). Guarded like
+// SucceedTaskInstanceIfActive.
+func (q *Queries) SkipTaskInstanceIfActive(ctx context.Context, arg SkipTaskInstanceIfActiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, skipTaskInstanceIfActive, arg.ID, arg.TryNumber, arg.AttemptEpoch)
 	if err != nil {
 		return 0, err
 	}

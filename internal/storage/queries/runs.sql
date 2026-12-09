@@ -1126,6 +1126,16 @@ WHERE id = sqlc.arg(id) AND try_number = sqlc.arg(try_number)
   AND attempt_epoch = sqlc.arg(attempt_epoch)
   AND state IN ('scheduled', 'queued', 'running');
 
+-- name: SkipTaskInstanceIfActive :execrows
+-- Settle a task instance skipped from its durable outcome record: its code
+-- raised AirflowSkipException and the report was lost (#2347). Guarded like
+-- SucceedTaskInstanceIfActive.
+UPDATE task_instances
+SET state = 'skipped', ended_at = now()
+WHERE id = sqlc.arg(id) AND try_number = sqlc.arg(try_number)
+  AND attempt_epoch = sqlc.arg(attempt_epoch)
+  AND state IN ('scheduled', 'queued', 'running');
+
 -- name: SucceedBranchTaskInstanceIfActive :execrows
 -- SucceedTaskInstanceIfActive for a branch task (ADR 0064 D6): the success
 -- recovered from the durable record carries the branch decision, set in the
@@ -1234,7 +1244,7 @@ SET state = $3::task_state,
     branch_decision = CASE WHEN $3::task_state = 'success' THEN sqlc.narg(branch_decision)::jsonb END,
     started_at = CASE WHEN $3::task_state = 'running' AND ti.started_at IS NULL THEN now() ELSE ti.started_at END,
     ended_at = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped', 'upstream_failed') THEN now() ELSE ti.ended_at END,
-    duration_seconds = CASE WHEN $3::task_state IN ('success', 'failed') AND ti.started_at IS NOT NULL
+    duration_seconds = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped') AND ti.started_at IS NOT NULL
         THEN EXTRACT(EPOCH FROM (now() - ti.started_at)) ELSE ti.duration_seconds END
 FROM task_instances AS prev
 WHERE prev.id = ti.id

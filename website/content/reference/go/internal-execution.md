@@ -43,6 +43,7 @@ Package execution is the contract between the orchestration layer \(the schedule
   - [func \(c ReapCursor\) IsZero\(\) bool](<#ReapCursor.IsZero>)
 - [type Request](<#Request>)
 - [type RunRef](<#RunRef>)
+- [type SkipOutcomeReporter](<#SkipOutcomeReporter>)
 - [type StaleQueuedCandidate](<#StaleQueuedCandidate>)
   - [func \(c StaleQueuedCandidate\) Attempt\(\) Attempt](<#StaleQueuedCandidate.Attempt>)
   - [func \(c StaleQueuedCandidate\) Cursor\(\) ReapCursor](<#StaleQueuedCandidate.Cursor>)
@@ -140,7 +141,7 @@ type Attempt struct {
 ```
 
 <a name="AttemptState"></a>
-## type [AttemptState](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L61-L65>)
+## type [AttemptState](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L68-L72>)
 
 AttemptState is what the database holds for one task instance: the attempt it is on and whether that attempt may still run \(state queued or running\).
 
@@ -660,7 +661,7 @@ type Request struct {
 ```
 
 <a name="RunRef"></a>
-## type [RunRef](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L68-L71>)
+## type [RunRef](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L75-L78>)
 
 RunRef names a run in its tenant, as the pod labels carry them.
 
@@ -668,6 +669,17 @@ RunRef names a run in its tenant, as the pod labels carry them.
 type RunRef struct {
     Tenant string
     Run    string
+}
+```
+
+<a name="SkipOutcomeReporter"></a>
+## type [SkipOutcomeReporter](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L62-L64>)
+
+SkipOutcomeReporter settles a task whose code skipped itself \(\#2347\) from its recovered record, guarded like SucceedTaskIfActive. A reporter that is not one leaves such an attempt to the reapers.
+
+```go
+type SkipOutcomeReporter interface {
+    SkipTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
 }
 ```
 

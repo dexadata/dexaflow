@@ -43,6 +43,10 @@ const (
 	// Reschedule means a reschedule-mode sensor poked not-ready; RescheduleAt
 	// carries the next-poke time. Never settled as a failure by the reconciler.
 	Reschedule Outcome = "reschedule"
+	// Skipped means the task's code skipped itself (AirflowSkipException,
+	// #2347). A reader older than it decodes no record and falls back to the
+	// pod's phase.
+	Skipped Outcome = "skipped"
 )
 
 // MaxReasonLen bounds a Reason so an unexpectedly long classification can never
@@ -171,6 +175,9 @@ func (r Record) WithAttemptEpoch(epoch int64) Record {
 // Succeeded returns a success record.
 func Succeeded() Record { return Record{V: Version, Outcome: Success} }
 
+// SkippedByTask returns the record of an attempt whose code skipped itself (#2347).
+func SkippedByTask() Record { return Record{V: Version, Outcome: Skipped} }
+
 // FailedWith returns a failure record carrying the user process exit code.
 func FailedWith(exitCode int32) Record {
 	return Record{V: Version, Outcome: Failed, ExitCode: &exitCode}
@@ -283,7 +290,7 @@ func Decode(msg string) (Record, bool) {
 		return Record{}, false
 	}
 	switch r.Outcome {
-	case Success, Failed:
+	case Success, Failed, Skipped:
 		return r, true
 	case Reschedule:
 		if _, ok := r.At(); !ok {

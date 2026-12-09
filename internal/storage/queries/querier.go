@@ -1362,6 +1362,10 @@ type Querier interface {
 	// of the tenant stop suspension (#2181). Finished task instances keep their
 	// state.
 	SettleTaskInstancesForRunVerdict(ctx context.Context, arg SettleTaskInstancesForRunVerdictParams) (int64, error)
+	// Settle a task instance skipped from its durable outcome record: its code
+	// raised AirflowSkipException and the report was lost (#2347). Guarded like
+	// SucceedTaskInstanceIfActive.
+	SkipTaskInstanceIfActive(ctx context.Context, arg SkipTaskInstanceIfActiveParams) (int64, error)
 	// Transitions a run's state and stamps the run's own timestamps so the UI can
 	// show its duration: started_at on first entry into 'running', ended_at on a
 	// terminal state. Other timestamps are preserved (the scheduler may re-run).

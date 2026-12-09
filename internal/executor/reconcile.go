@@ -37,6 +37,9 @@ const (
 	// reason (ADR 0051): the cluster stopped the pod, so the task is re-placed on
 	// the infra budget and keeps its own retries (#1595).
 	settleInfra
+	// settleSkipped records the task instance as skipped: its code raised
+	// AirflowSkipException (#2347).
+	settleSkipped
 )
 
 // verdict is the reconciler's classification of a task pod: whether it is terminal
@@ -95,6 +98,8 @@ func classifyPod(pod *corev1.Pod) verdict {
 		case taskoutcome.Reschedule:
 			at, _ := rec.At() // Decode guaranteed a parseable time
 			return verdict{terminal: true, settle: settleReschedule, at: at, fromRecord: true}
+		case taskoutcome.Skipped:
+			return verdict{terminal: true, settle: settleSkipped, fromRecord: true}
 		}
 	}
 
@@ -821,6 +826,8 @@ func (r *Reconciler) recordOutcome(ctx context.Context, tiID string, tryNumber, 
 		return r.reporter.FailTask(ctx, tiID, tryNumber, epoch, v.reason)
 	case settleInfra:
 		return r.reporter.FailTaskInfra(ctx, tiID, tryNumber, epoch, v.reason)
+	case settleSkipped:
+		return r.skipFromRecord(ctx, tiID, tryNumber, epoch)
 	case settleNothing:
 		return nil
 	default:

@@ -220,7 +220,7 @@ func NewExecRunnerRecordingGroup(path string) CommandRunner
 NewExecRunnerRecordingGroup is NewExecRunner that also records each task's process group at path \(a procgroup.Record: this agent's pid, the group id and the group leader's start time\) as soon as the task starts. Lite hands the path to its agent: the task leads its own group, so an agent killed outright leaves the task running, and only this record lets the server see that orphan and stop it before the attempt is placed again \(\#916\). A task whose group cannot be recorded is stopped and the run fails, so no task runs that the server could not find. An empty path records nothing.
 
 <a name="LogSink"></a>
-## type [LogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L37-L40>)
+## type [LogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L44-L47>)
 
 LogSink receives log lines produced by the user task. Sends are best\-effort.
 
@@ -243,7 +243,7 @@ OpenLogSink starts the StreamLogs RPC and returns a sink that forwards lines to 
 It ships the lines in batches on StreamLogBatches \(\#2328\) when the control plane confirms it serves that RPC, and line by line on StreamLogs otherwise: a control plane older than the batches answers Unimplemented at once.
 
 <a name="NoopLogSink"></a>
-## type [NoopLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L45>)
+## type [NoopLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L52>)
 
 NoopLogSink discards log lines. The agent falls back to it when the control plane log stream is unavailable \(e.g. StreamLogs not yet implemented\), so a task still runs even though its logs are not shipped this run.
 
@@ -252,7 +252,7 @@ type NoopLogSink struct{}
 ```
 
 <a name="NoopLogSink.Close"></a>
-### func \(NoopLogSink\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L51>)
+### func \(NoopLogSink\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L58>)
 
 ```go
 func (NoopLogSink) Close() error
@@ -261,7 +261,7 @@ func (NoopLogSink) Close() error
 Close is a no\-op.
 
 <a name="NoopLogSink.Send"></a>
-### func \(NoopLogSink\) [Send](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L48>)
+### func \(NoopLogSink\) [Send](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L55>)
 
 ```go
 func (NoopLogSink) Send(*agentv1.LogLine) error
@@ -270,7 +270,7 @@ func (NoopLogSink) Send(*agentv1.LogLine) error
 Send discards the line.
 
 <a name="Runner"></a>
-## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L57-L165>)
+## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L176>)
 
 Runner orchestrates a single task execution inside the worker container: it registers with the control plane, fetches the task spec and XCom inputs, runs the user process while streaming logs, pushes the return value, and reports the terminal state.
 
@@ -288,6 +288,10 @@ type Runner struct {
     // ReschedulePath is the file a reschedule-mode sensor writes its next-poke time
     // to before exiting with rescheduleExitCode; empty disables reschedule (#380).
     ReschedulePath string
+    // SkipPath is the file the runtime writes a skip's reason to before exiting
+    // with skipExitCode; empty disables skipping, and AirflowSkipException then
+    // fails the task (#2347).
+    SkipPath string
     // BranchPath is the file the runtime of a branch or short-circuit task
     // writes its decision to (ADR 0064 D1); empty disables branching, and a
     // branch task then reports its success without a decision.
@@ -357,7 +361,7 @@ type Runner struct {
 ```
 
 <a name="Runner.Run"></a>
-### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L188>)
+### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L199>)
 
 ```go
 func (r *Runner) Run(ctx context.Context) error

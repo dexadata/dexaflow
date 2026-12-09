@@ -16,6 +16,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		{"failed", FailedWith(1)},
 		{"failed-zero-exit", FailedWith(0)},
 		{"reschedule", RescheduledAt(at)},
+		{"skipped", SkippedByTask()},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

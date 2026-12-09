@@ -34,6 +34,19 @@ func successVerdict(pod *corev1.Pod, rec taskoutcome.Record) verdict {
 	}}
 }
 
+// skipFromRecord settles a task that skipped itself from its recovered record
+// (#2347).
+func (r *Reconciler) skipFromRecord(ctx context.Context, tiID string, tryNumber, epoch int) error {
+	s, ok := r.reporter.(SkipOutcomeReporter)
+	if !ok {
+		slog.WarnContext(ctx, "cannot settle a skipped task; leaving it to the reapers",
+			"task_instance", tiID, "try_number", tryNumber)
+		return nil
+	}
+	_, err := s.SkipTaskIfActive(ctx, tiID, tryNumber, epoch)
+	return err
+}
+
 // succeedBranch settles a branch task's recovered success with its decision.
 func (r *Reconciler) succeedBranch(ctx context.Context, tiID string, tryNumber, epoch int, decision domain.BranchDecision) error {
 	b, ok := r.reporter.(BranchOutcomeReporter)

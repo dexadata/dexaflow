@@ -222,6 +222,7 @@ func run() int {
 		PushesPath: filepath.Join(filepath.Dir(returnPath), "xcom_pushes.json"),
 		// A reschedule-mode sensor's next-poke time, same per-task temp dir (#380).
 		ReschedulePath: filepath.Join(filepath.Dir(returnPath), "reschedule.txt"),
+		SkipPath:       filepath.Join(filepath.Dir(returnPath), "skip.txt"),
 		BranchPath:     filepath.Join(filepath.Dir(returnPath), "branch.json"),
 		// A failing on_failure_callback, same per-task temp dir (#2565).
 		CallbackErrorPath: filepath.Join(filepath.Dir(returnPath), "callback_error.txt"),
