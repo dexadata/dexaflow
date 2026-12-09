@@ -38,3 +38,12 @@ actions:
   # Client.GetDagVersionSpec in dag_version_spec.go.
   - target: $.paths['/api/v2/dags/{dag_id}/dagVersions/{version_number}/spec']
     remove: true
+  # The dbt manifest routes (#570, ADR 0112) get no generated methods either;
+  # use Client.GetDbtManifest and Client.ListDbtManifests in dbt_manifests.go.
+  # The CLI uploads with its own request (internal/cli/dbt_manifest_files.go).
+  - target: $.paths['/api/v2/dags/{dag_id}/versions/{version}/dbtManifest']
+    remove: true
+  - target: $.paths['/api/v2/dags/{dag_id}/dbtManifests']
+    remove: true
+  - target: $.paths['/api/v2/dags/{dag_id}/dbtManifest']
+    remove: true

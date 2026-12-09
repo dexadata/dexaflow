@@ -212,6 +212,12 @@ RUN_ID="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: 
 [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ] || fail "no dag_run_id returned"
 log "run = $RUN_ID"
 
+log "Asserting the deployed dbt manifest is stored and exported (#570)"
+"$ROOT/bin/leoflow" dags dbt-manifest "$DAG_ID" --server "$API" --token "$TOKEN" -o "$WORKDIR/exported-manifest.json" \
+  || fail "exporting the dbt manifest failed"
+cmp -s "$WORKDIR/exported-manifest.json" "$PROJ/target/manifest.json" \
+  || fail "the exported manifest differs from the one the DAG was compiled from"
+
 log "Waiting for all task instances to succeed (pod-per-node)"
 deadline=$(( $(date +%s) + 300 ))
 while :; do

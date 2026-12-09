@@ -149,6 +149,7 @@ client.gen.go is generated from docs/api/openapi.yaml. Do not edit it by hand; r
   - [func \(c \*Client\) GetDagSpec\(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.GetDagSpec>)
   - [func \(c \*Client\) GetDagVersion\(ctx context.Context, dagId DagID, versionNumber int, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.GetDagVersion>)
   - [func \(c \*Client\) GetDagVersionSpec\(ctx context.Context, dagID string, versionNumber int, reqEditors ...RequestEditorFn\) \(json.RawMessage, error\)](<#Client.GetDagVersionSpec>)
+  - [func \(c \*Client\) GetDbtManifest\(ctx context.Context, dagID, version, group string, reqEditors ...RequestEditorFn\) \(\[\]byte, error\)](<#Client.GetDbtManifest>)
   - [func \(c \*Client\) GetDeployDefaults\(ctx context.Context, reqEditors ...RequestEditorFn\) \(\*DeployDefaults, error\)](<#Client.GetDeployDefaults>)
   - [func \(c \*Client\) GetHealthz\(ctx context.Context, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.GetHealthz>)
   - [func \(c \*Client\) GetMonitorExecutor\(ctx context.Context, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.GetMonitorExecutor>)
@@ -166,6 +167,7 @@ client.gen.go is generated from docs/api/openapi.yaml. Do not edit it by hand; r
   - [func \(c \*Client\) ListDagRuns\(ctx context.Context, dagId DagID, params \*ListDagRunsParams, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.ListDagRuns>)
   - [func \(c \*Client\) ListDagVersions\(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.ListDagVersions>)
   - [func \(c \*Client\) ListDags\(ctx context.Context, params \*ListDagsParams, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.ListDags>)
+  - [func \(c \*Client\) ListDbtManifests\(ctx context.Context, dagID, version string, reqEditors ...RequestEditorFn\) \(\[\]DbtManifestInfo, error\)](<#Client.ListDbtManifests>)
   - [func \(c \*Client\) ListTaskInstances\(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.ListTaskInstances>)
   - [func \(c \*Client\) ListUsers\(ctx context.Context, params \*ListUsersParams, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.ListUsers>)
   - [func \(c \*Client\) ListVariables\(ctx context.Context, params \*ListVariablesParams, reqEditors ...RequestEditorFn\) \(\*http.Response, error\)](<#Client.ListVariables>)
@@ -339,6 +341,7 @@ client.gen.go is generated from docs/api/openapi.yaml. Do not edit it by hand; r
   - [func \(a \*DagSpec\) UnmarshalJSON\(b \[\]byte\) error](<#DagSpec.UnmarshalJSON>)
 - [type DagVersion](<#DagVersion>)
 - [type DagVersionCollection](<#DagVersionCollection>)
+- [type DbtManifestInfo](<#DbtManifestInfo>)
 - [type DeleteConnectionResponse](<#DeleteConnectionResponse>)
   - [func ParseDeleteConnectionResponse\(rsp \*http.Response\) \(\*DeleteConnectionResponse, error\)](<#ParseDeleteConnectionResponse>)
   - [func \(r DeleteConnectionResponse\) ContentType\(\) string](<#DeleteConnectionResponse.ContentType>)
@@ -2226,6 +2229,15 @@ func (c *Client) GetDagVersionSpec(ctx context.Context, dagID string, versionNum
 
 GetDagVersionSpec reads GET /api/v2/dags/\{dag\_id\}/dagVersions/\{version\_number\}/spec, the dag.json registered with that version of the DAG, through the client's Doer, server URL and request editors, then reqEditors \(\#1708\). The spec is returned as served, byte for byte, so it can be registered again unchanged. An answer other than 200 is a \*StatusError: a 404 is an unknown version or a server from before the route. The route gets no generated method \(see overlay.yaml\): a new method on ClientInterface would break every implementation of it.
 
+<a name="Client.GetDbtManifest"></a>
+### func \(\*Client\) [GetDbtManifest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/dbt_manifests.go#L58>)
+
+```go
+func (c *Client) GetDbtManifest(ctx context.Context, dagID, version, group string, reqEditors ...RequestEditorFn) ([]byte, error)
+```
+
+GetDbtManifest reads GET /api/v2/dags/\{dag\_id\}/dbtManifest: the gzip\-compressed manifest.json of group \("" when the version has one\) stored with version \(the current version when empty\), as served. An answer other than 200 is a \*StatusError: a 404 is a version with no such manifest, or a server from before 0.6.1. The route gets no generated method \(see overlay.yaml\).
+
 <a name="Client.GetDeployDefaults"></a>
 ### func \(\*Client\) [GetDeployDefaults](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L196>)
 
@@ -2418,6 +2430,15 @@ func (c *Client) ListDags(ctx context.Context, params *ListDagsParams, reqEditor
 ListDags List DAGs
 
 Corresponds with GET /api/v2/dags \(the \`ListDags\` operationId\).
+
+<a name="Client.ListDbtManifests"></a>
+### func \(\*Client\) [ListDbtManifests](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/dbt_manifests.go#L34>)
+
+```go
+func (c *Client) ListDbtManifests(ctx context.Context, dagID, version string, reqEditors ...RequestEditorFn) ([]DbtManifestInfo, error)
+```
+
+ListDbtManifests reads GET /api/v2/dags/\{dag\_id\}/dbtManifests: the dbt manifests stored with version, the current version when version is empty. An answer other than 200 is a \*StatusError. The route gets no generated method \(see overlay.yaml\).
 
 <a name="Client.ListTaskInstances"></a>
 ### func \(\*Client\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2148>)
@@ -5587,6 +5608,24 @@ DagVersionCollection defines model for DagVersionCollection.
 type DagVersionCollection struct {
     DagVersions  *[]DagVersion `json:"dag_versions,omitempty"`
     TotalEntries *int          `json:"total_entries,omitempty"`
+}
+```
+
+<a name="DbtManifestInfo"></a>
+## type [DbtManifestInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/dbt_manifests.go#L19-L28>)
+
+DbtManifestInfo describes a dbt manifest stored with a DAG version \(\#570, ADR 0112\).
+
+```go
+type DbtManifestInfo struct {
+    // Version is the DAG version the manifest belongs to.
+    Version string `json:"version"`
+    // Group is the dbt_group name, empty for a dbt-only DAG.
+    Group string `json:"group"`
+    // SHA256 is the sha256 of the uncompressed manifest, in hex.
+    SHA256 string `json:"sha256"`
+    // SizeBytes is the size of the uncompressed manifest.
+    SizeBytes int64 `json:"size_bytes"`
 }
 ```
 

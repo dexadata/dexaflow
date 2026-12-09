@@ -114,8 +114,10 @@ settings:
     edition: both
     description: >-
       Largest request body, in bytes, of the routes that take a DAG's code or spec
-      (`POST /api/v2/dags/{dag_id}/versions`, its `dry_run`, and `PUT` or `POST
-      /api/v2/ide/file`); a larger one is refused with `413`. `0` leaves those routes
+      (`POST /api/v2/dags/{dag_id}/versions`, its `dry_run`, `PUT` or `POST
+      /api/v2/ide/file`, and `PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest`,
+      which also has a fixed cap of 64 MiB of its own); a larger one is refused with
+      `413`. `0` leaves those routes
       unlimited even when `server.max_request_body_bytes` is set, so a limit sized
       for JSON calls never refuses a deploy; a negative value fails boot. Helm: set
       it through `extraEnv`.

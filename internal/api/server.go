@@ -214,6 +214,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	}
 
 	registerResources(r, deps)
+	registerDbtManifests(r, deps)
 	registerUI(r, deps.Auth.TokenTTLSecs, deps.UI.InstanceName, deps.UI.AutoRefreshIntervalSeconds, deps.UI.Theme, deps.sessionCookie())
 	registerUIViews(r, deps)
 	registerUIStructure(r, deps.Stores.Specs)

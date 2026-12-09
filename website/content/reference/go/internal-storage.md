@@ -140,6 +140,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) DagRunVersionLabels\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(map\[string\]string, error\)](<#Repository.DagRunVersionLabels>)
   - [func \(r \*Repository\) DagStats\(ctx context.Context, tenant string\) \(domain.DagStats, error\)](<#Repository.DagStats>)
   - [func \(r \*Repository\) DagsArePausedAtCreation\(\) bool](<#Repository.DagsArePausedAtCreation>)
+  - [func \(r \*Repository\) DbtManifestBody\(ctx context.Context, tenant, dagID, version, group string\) \(\[\]byte, error\)](<#Repository.DbtManifestBody>)
   - [func \(r \*Repository\) DecideCLIDeviceAuthorization\(ctx context.Context, id string, approve bool, user auth.User\) error](<#Repository.DecideCLIDeviceAuthorization>)
   - [func \(r \*Repository\) DeleteConnection\(ctx context.Context, tenant, connID string\) error](<#Repository.DeleteConnection>)
   - [func \(r \*Repository\) DeleteDag\(ctx context.Context, tenant, dagID string\) error](<#Repository.DeleteDag>)
@@ -180,6 +181,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) ListDags\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#Repository.ListDags>)
   - [func \(r \*Repository\) ListDagsFiltered\(ctx context.Context, tenant, runState string, paused \*bool, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#Repository.ListDagsFiltered>)
   - [func \(r \*Repository\) ListDagsWithFilter\(ctx context.Context, tenant string, filter domain.DagFilter\) \(\[\]domain.DAG, int, error\)](<#Repository.ListDagsWithFilter>)
+  - [func \(r \*Repository\) ListDbtManifests\(ctx context.Context, tenant, dagID, version string\) \(\[\]domain.DbtManifestInfo, error\)](<#Repository.ListDbtManifests>)
   - [func \(r \*Repository\) ListImportErrors\(ctx context.Context, tenant string\) \(\[\]domain.ImportError, error\)](<#Repository.ListImportErrors>)
   - [func \(r \*Repository\) ListImportErrorsFiltered\(ctx context.Context, tenant, filename, bundleName string, limit, offset int\) \(errs \[\]domain.ImportError, total int, err error\)](<#Repository.ListImportErrorsFiltered>)
   - [func \(r \*Repository\) ListPools\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.Pool, int, error\)](<#Repository.ListPools>)
@@ -192,6 +194,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) LocalPasswordUserExists\(ctx context.Context, tenant, email string\) \(bool, error\)](<#Repository.LocalPasswordUserExists>)
   - [func \(r \*Repository\) PollCLIDeviceAuthorization\(ctx context.Context, deviceCodeHash string\) \(auth.DevicePoll, error\)](<#Repository.PollCLIDeviceAuthorization>)
   - [func \(r \*Repository\) PoolSlotUsage\(ctx context.Context, tenant string\) \(map\[string\]domain.PoolUsage, error\)](<#Repository.PoolSlotUsage>)
+  - [func \(r \*Repository\) PutDbtManifest\(ctx context.Context, tenant, dagID, version, group string, info domain.DbtManifestInfo, gz \[\]byte\) error](<#Repository.PutDbtManifest>)
   - [func \(r \*Repository\) ReconcileUserRoles\(ctx context.Context, userID string, roleNames \[\]string\) error](<#Repository.ReconcileUserRoles>)
   - [func \(r \*Repository\) RecordAuthEvent\(ctx context.Context, tenant, actorUserID, action, email, outcome string, extra map\[string\]string\) error](<#Repository.RecordAuthEvent>)
   - [func \(r \*Repository\) RecordResourceAudit\(ctx context.Context, tenant, actorUserID, action, resourceType, resourceID string, metadata map\[string\]string\) error](<#Repository.RecordResourceAudit>)
@@ -1708,6 +1711,15 @@ func (r *Repository) DagsArePausedAtCreation() bool
 
 DagsArePausedAtCreation reports the setting WithDagsArePausedAtCreation gave.
 
+<a name="Repository.DbtManifestBody"></a>
+### func \(\*Repository\) [DbtManifestBody](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L84>)
+
+```go
+func (r *Repository) DbtManifestBody(ctx context.Context, tenant, dagID, version, group string) ([]byte, error)
+```
+
+DbtManifestBody returns the gzip\-compressed manifest of one dbt project of a version of the tenant's DAG; domain.ErrNotFound when none is stored.
+
 <a name="Repository.DecideCLIDeviceAuthorization"></a>
 ### func \(\*Repository\) [DecideCLIDeviceAuthorization](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/cli_device.go#L105>)
 
@@ -2068,6 +2080,15 @@ func (r *Repository) ListDagsWithFilter(ctx context.Context, tenant string, filt
 
 ListDagsWithFilter returns a page of active DAGs matching the given filter criteria and the total count of matching DAGs.
 
+<a name="Repository.ListDbtManifests"></a>
+### func \(\*Repository\) [ListDbtManifests](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L66>)
+
+```go
+func (r *Repository) ListDbtManifests(ctx context.Context, tenant, dagID, version string) ([]domain.DbtManifestInfo, error)
+```
+
+ListDbtManifests returns the dbt manifests stored with a version of the tenant's DAG, the current one when version is empty, without their bodies. An empty list when the version has none \(pushed before \#570, or no dbt\).
+
 <a name="Repository.ListImportErrors"></a>
 ### func \(\*Repository\) [ListImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L527>)
 
@@ -2179,6 +2200,15 @@ func (r *Repository) PoolSlotUsage(ctx context.Context, tenant string) (map[stri
 ```
 
 PoolSlotUsage returns per\-pool occupancy for the tenant, keyed by pool name \(a task instance with no pool is counted under the implicit default\_pool\). Each state sums its task instances' pool\_slots, so the slots match what the admission gate charges \(ADR 0066, \#1499\). It feeds the Airflow PoolResponse occupancy fields.
+
+<a name="Repository.PutDbtManifest"></a>
+### func \(\*Repository\) [PutDbtManifest](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dbt_manifests.go#L21>)
+
+```go
+func (r *Repository) PutDbtManifest(ctx context.Context, tenant, dagID, version, group string, info domain.DbtManifestInfo, gz []byte) error
+```
+
+PutDbtManifest records the gzip\-compressed manifest of one dbt project \(group, empty for a dbt\-only DAG\) of a version of the tenant's DAG \(\#570\). info describes the uncompressed file. The file is stored once per tenant and content, so pushing an unchanged manifest with a new version adds no copy. A version is immutable: pushing the same manifest again is accepted, a different one is domain.ErrConflict. domain.ErrNotFound when the tenant has no such DAG or version.
 
 <a name="Repository.ReconcileUserRoles"></a>
 ### func \(\*Repository\) [ReconcileUserRoles](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L235>)

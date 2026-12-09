@@ -1,0 +1,20 @@
+{{- /*
+  One release line's compatibility table, from website/data/compatibility.yaml,
+  the single source of supported versions (#2580). Call it with the percent
+  form so the evidence cells render as Markdown:
+
+    {{% compatibility "0.6.x" %}}
+*/ -}}
+{{- $want := .Get 0 -}}
+{{- $line := "" -}}
+{{- range site.Data.compatibility.lines -}}
+  {{- if eq .line $want -}}{{- $line = . -}}{{- end -}}
+{{- end -}}
+{{- if not $line -}}
+  {{- errorf "compatibility: no release line %q in website/data/compatibility.yaml (%s)" $want .Position -}}
+{{- end }}
+| Platform | Version | Status | Evidence |
+|---|---|---|---|
+{{ range $line.rows -}}
+| {{ .platform }} | {{ .version }} | {{ .status }} | {{ .evidence }} |
+{{ end -}}

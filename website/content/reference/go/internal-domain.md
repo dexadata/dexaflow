@@ -87,6 +87,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type DagVersion](<#DagVersion>)
 - [type DagVersionSelector](<#DagVersionSelector>)
 - [type DbtConfig](<#DbtConfig>)
+- [type DbtManifestInfo](<#DbtManifestInfo>)
 - [type DefaultArgs](<#DefaultArgs>)
 - [type DefaultLimits](<#DefaultLimits>)
   - [func ParseDefaultLimits\(cpu, memory string\) \(\*DefaultLimits, error\)](<#ParseDefaultLimits>)
@@ -1515,6 +1516,24 @@ type DbtConfig struct {
     // Schema overrides the dbt target schema in the generated profile (where models
     // materialize); empty uses the connection's or dbt's default.
     Schema string `json:"schema,omitempty" yaml:"schema,omitempty"`
+}
+```
+
+<a name="DbtManifestInfo"></a>
+## type [DbtManifestInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dbt_manifest.go#L6-L15>)
+
+DbtManifestInfo describes a dbt manifest.json stored with a DAG version \(ADR 0112, \#570\): the manifest a dbt project of that version was compiled from.
+
+```go
+type DbtManifestInfo struct {
+    // Group is the dbt_group name, empty for a dbt-only DAG.
+    Group string `json:"group"`
+    // SHA256 is the hex sha256 of the uncompressed manifest.
+    SHA256 string `json:"sha256"`
+    // SizeBytes is the size of the uncompressed manifest.
+    SizeBytes int64 `json:"size_bytes"`
+    // Version is the DAG version the manifest belongs to.
+    Version string `json:"version"`
 }
 ```
 
