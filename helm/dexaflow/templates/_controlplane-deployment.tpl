@@ -218,6 +218,12 @@ spec:
               value: {{ .url | quote }}
             {{- end }}
             {{- end }}
+            {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
+            # UI plugins (#1456), mounted below; only the pods that serve the
+            # API list and serve them.
+            - name: DEXAFLOW_UI_PLUGINS_DIR
+              value: /etc/dexaflow/ui-plugins
+            {{- end }}
             - name: DEXAFLOW_SERVER_HTTP_ADDR
               value: ":{{ .ctx.Values.ports.http }}"
             - name: DEXAFLOW_SERVER_METRICS_ADDR
@@ -250,6 +256,11 @@ spec:
             # bad logins lock out every user. Omitted when empty (trust none).
             - name: DEXAFLOW_SERVER_TRUSTED_PROXIES
               value: {{ join "," .ctx.Values.config.trustedProxies | quote }}
+            {{- end }}
+            {{- with .ctx.Values.config.publicUrl }}
+            # The UI's public address, which task log links start with (#2565).
+            - name: DEXAFLOW_SERVER_PUBLIC_URL
+              value: {{ . | quote }}
             {{- end }}
             {{- with .ctx.Values.config.alerts }}
             {{- if .blockPrivateDestinations }}
@@ -1132,6 +1143,11 @@ spec:
           volumeMounts:
             - name: logs
               mountPath: {{ .ctx.Values.config.logsDir }}
+            {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
+            - name: ui-plugins
+              mountPath: /etc/dexaflow/ui-plugins
+              readOnly: true
+            {{- end }}
             # The root filesystem is read-only by default (#1225): the Go temp
             # dir (dbt and subprocess scratch, os.MkdirTemp) lands here instead.
             - name: tmp
@@ -1195,6 +1211,10 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
+        - name: ui-plugins
+          {{- toYaml ((.ctx.Values.ui.plugins | default dict).volume) | nindent 10 }}
+        {{- end }}
         - name: logs
           {{- if .ctx.Values.logs.persistence.enabled }}
           persistentVolumeClaim:

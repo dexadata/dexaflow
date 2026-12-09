@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# End-to-end gate for branching and short-circuit (ADR 0064 D7 item 8, #2347).
+#
+# The unit tests cover each layer on its own: the compiler emits the branch
+# property, the runtime writes the decision file, the agent reports it, the
+# control plane stores it and the planner skips the children the task did not
+# follow. This drives the whole chain through Lite's subprocess executor, which
+# runs the task in a per-DAG venv with the real Airflow SDK, as a pod would:
+#
+#   - @task.branch picks one of two children; the other is skipped and the join
+#     on none_failed_min_one_success runs, so the run succeeds.
+#   - BranchPythonOperator returns a list naming one child.
+#   - @task.short_circuit returns a falsy value: every task downstream is
+#     skipped, the join included (ignore_downstream_trigger_rules defaults true).
+#   - Clearing a skipped child alone leaves it skipped, because the planner
+#     applies the branch task's stored decision again.
+#
+# Needs a local Postgres (docker-compose.dev.yaml) and the parser on PYTHONPATH.
+# Run from the repo root:  PYTHONPATH=parser bash test/e2e/lite-branch.sh
+set -euo pipefail
+
+PORT=18096
+DB_URL="${LEOFLOW_E2E_DB_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
+BASE="http://127.0.0.1:${PORT}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+TMP="$(mktemp -d)"
+WS="$TMP/ws"
+LITE_PID=""
+pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
+fail() { printf '  \033[31mFAIL\033[0m %b\n' "$1"; [ -n "${2:-}" ] && tail -80 "$2"; cleanup; exit 1; }
+cleanup() {
+  [ -n "$LITE_PID" ] && kill "$LITE_PID" 2>/dev/null || true
+  chmod -R u+w "$TMP" 2>/dev/null || true
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
+export LEOFLOW_DATABASE_URL="$DB_URL"
+export LEOFLOW_LOGS_DIR="$TMP/logs"
+# Isolate HOME so Lite reads no ~/.dexaflow/config.yaml admin hash and falls back
+# to no-auth loopback, so the API is reachable without a token.
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+
+echo "==> building binaries"
+go build -o "$TMP/leoflow" ./cmd/dexaflow
+go build -o "$TMP/leoflow-server" ./cmd/dexaflow-server
+go build -o "$TMP/leoflow-agent" ./cmd/dexaflow-agent
+export PATH="$TMP:$PATH"
+
+echo "==> resetting the database (migrated, empty)"
+"$TMP/leoflow" db reset --yes >/dev/null
+
+echo "==> workspace: three DAGs with branch and short-circuit tasks"
+mkdir -p "$WS/pick" "$WS/pickop" "$WS/gate"
+for d in pick pickop gate; do
+  printf 'schema_version: "1.0"\ndag_id: %s\n' "$d" > "$WS/$d/dexaflow.yaml"
+done
+cat > "$WS/pick/dag.py" <<'PY'
+from airflow.sdk import DAG, task
+
+
+@task.branch
+def choose():
+    return "left"
+
+
+@task
+def left():
+    return "left ran"
+
+
+@task
+def right():
+    return "right ran"
+
+
+@task(trigger_rule="none_failed_min_one_success")
+def join():
+    return "joined"
+
+
+with DAG("pick", schedule=None):
+    choose() >> [left(), right()] >> join()
+PY
+cat > "$WS/pickop/dag.py" <<'PY'
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.providers.standard.operators.python import BranchPythonOperator
+from airflow.sdk import DAG
+
+
+def _choose():
+    return ["b"]
+
+
+with DAG("pickop", schedule=None):
+    BranchPythonOperator(task_id="choose", python_callable=_choose) >> [
+        BashOperator(task_id="a", bash_command="echo a"),
+        BashOperator(task_id="b", bash_command="echo b"),
+    ]
+PY
+cat > "$WS/gate/dag.py" <<'PY'
+from airflow.sdk import DAG, task
+
+
+@task.short_circuit
+def gate():
+    return 0
+
+
+@task
+def after():
+    return "should not run"
+
+
+@task(trigger_rule="all_done")
+def finally_():
+    return "should not run either"
+
+
+with DAG("gate", schedule=None):
+    gate() >> after() >> finally_()
+PY
+
+start_lite() { # $1=logfile
+  "$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
+  LITE_PID=$!
+  disown "$LITE_PID" 2>/dev/null || true
+  for _ in $(seq 1 "${LITE_READY_TRIES:-300}"); do
+    curl -fsS "${BASE}/readyz" >/dev/null 2>&1 && return 0
+    kill -0 "$LITE_PID" 2>/dev/null || { tail -60 "$1"; return 1; }
+    sleep 1
+  done
+  return 1
+}
+
+echo "==> booting Lite (subprocess executor, no-auth loopback)"
+start_lite "$TMP/lite.log" || fail "Lite did not become ready" "$TMP/lite.log"
+for d in pick pickop gate; do
+  for _ in $(seq 1 120); do grep -q "registered \"$d\"" "$TMP/lite.log" && break; sleep 1; done
+  grep -q "registered \"$d\"" "$TMP/lite.log" || fail "$d was not registered" "$TMP/lite.log"
+done
+pass "Lite registered pick, pickop and gate"
+
+trigger() { # $1=dag_id -> run id
+  curl -fsS -X POST "${BASE}/api/v2/dags/$1/dagRuns" -H 'content-type: application/json' -d '{}' \
+    | jq -r '.dag_run_id'
+}
+
+# wait_run DAG RUN: wait until the run is no longer queued or running.
+wait_run() {
+  local state=""
+  for _ in $(seq 1 "${RUN_TRIES:-300}"); do
+    state="$(curl -fsS "${BASE}/api/v2/dags/$1/dagRuns/$2" 2>/dev/null | jq -r '.state' || true)"
+    case "$state" in success|failed) echo "$state"; return 0 ;; esac
+    sleep 1
+  done
+  echo "${state:-unknown}"
+}
+
+# states DAG RUN: "task:state" pairs, sorted, comma separated.
+states() {
+  curl -fsS "${BASE}/api/v2/dags/$1/dagRuns/$2/taskInstances" \
+    | jq -r '[.task_instances[] | "\(.task_id):\(.state)"] | sort | join(",")'
+}
+
+expect() { # DAG RUN RUN_STATE TASK_STATES
+  local got_run got
+  got_run="$(wait_run "$1" "$2")"
+  got="$(states "$1" "$2")"
+  [ "$got_run" = "$3" ] && [ "$got" = "$4" ] \
+    || fail "$1: run $got_run with $got\n  want run $3 with $4" "$TMP/lite.log"
+  pass "$1: run $3 with $4"
+}
+
+echo "==> @task.branch follows left, skips right, join runs"
+PICK_RUN="$(trigger pick)"
+expect pick "$PICK_RUN" success "choose:success,join:success,left:success,right:skipped"
+
+echo "==> BranchPythonOperator returns [\"b\"]"
+expect pickop "$(trigger pickop)" success "a:skipped,b:success,choose:success"
+
+echo "==> @task.short_circuit returns a falsy value: everything downstream is skipped"
+expect gate "$(trigger gate)" success "after:skipped,finally_:skipped,gate:success"
+
+echo "==> clearing the skipped child alone keeps it skipped (the stored decision applies again)"
+curl -fsS -X POST "${BASE}/api/v2/dags/pick/clearTaskInstances" -H 'content-type: application/json' \
+  -d "{\"dry_run\": false, \"task_ids\": [\"right\"], \"dag_run_id\": \"${PICK_RUN}\", \"only_failed\": false, \"reset_dag_runs\": true}" \
+  >/dev/null || fail "clearTaskInstances on right failed" "$TMP/lite.log"
+sleep 3
+expect pick "$PICK_RUN" success "choose:success,join:success,left:success,right:skipped"
+
+echo
+echo "  Branching verified end to end: @task.branch, BranchPythonOperator and"
+echo "  @task.short_circuit skip the paths not taken, through Lite (#2347)."

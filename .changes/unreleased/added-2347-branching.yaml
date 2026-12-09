@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  Branching: `@task.branch`, `BranchPythonOperator`, `@task.short_circuit` and `ShortCircuitOperator` compile and run as in Airflow, skipping the downstream tasks the branch did not follow ([#2347](https://github.com/dexadata/dexaflow/issues/2347), ADR 0064). Other branch operators and subclasses stay refused at compile. Upgrade to 0.6.0 before 0.6.1; see [Upgrading to 0.6.1: branching is accepted](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-061-branching-is-accepted).
+time: 2026-11-30T19:00:00.000000+00:00

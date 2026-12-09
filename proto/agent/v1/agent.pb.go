@@ -581,6 +581,7 @@ type TaskSpec struct {
 	DagTaskIds              []string                  `protobuf:"bytes,33,rep,name=dag_task_ids,json=dagTaskIds,proto3" json:"dag_task_ids,omitempty"`                          // For a branch task: every task_id of the DAG. Stamped as LEOFLOW_BRANCH_TASK_IDS so the runtime refuses an id the DAG does not declare, as Airflow does. Empty for every other task.
 	DownstreamTaskIds       []string                  `protobuf:"bytes,34,rep,name=downstream_task_ids,json=downstreamTaskIds,proto3" json:"downstream_task_ids,omitempty"`     // For a branch task: its direct children. Stamped as LEOFLOW_BRANCH_DOWNSTREAM for the skipmixin_key XCom and the not-a-child warning. Empty for every other task.
 	XcomAncestors           []string                  `protobuf:"bytes,35,rep,name=xcom_ancestors,json=xcomAncestors,proto3" json:"xcom_ancestors,omitempty"`                   // Every task the task transitively depends on, excluding depends_on, in the DAG's task order (#2566). The agent also delivers their return values, so ti.xcom_pull reads any ancestor in the same run, as in Airflow. Empty from a control plane that predates the field; the agent then delivers depends_on only.
+	LogUrl                  string                    `protobuf:"bytes,36,opt,name=log_url,json=logUrl,proto3" json:"log_url,omitempty"`                                        // The URL of this try's log page in the UI, built from the control plane's server.public_url (#2565). Stamped as LEOFLOW_LOG_URL -> ti.log_url, which failure callbacks format into their alerts. Empty when no public URL is configured.
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -858,6 +859,13 @@ func (x *TaskSpec) GetXcomAncestors() []string {
 		return x.XcomAncestors
 	}
 	return nil
+}
+
+func (x *TaskSpec) GetLogUrl() string {
+	if x != nil {
+		return x.LogUrl
+	}
+	return ""
 }
 
 // BranchSpec is a branch task's dag.json `branch` property (ADR 0064 D3).
@@ -2318,7 +2326,7 @@ const file_agent_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12;\n" +
 	"\vserver_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\"\x14\n" +
-	"\x12GetTaskSpecRequest\"\xb6\f\n" +
+	"\x12GetTaskSpecRequest\"\xcf\f\n" +
 	"\bTaskSpec\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x15\n" +
 	"\x06dag_id\x18\x02 \x01(\tR\x05dagId\x12\x1f\n" +
@@ -2362,7 +2370,8 @@ const file_agent_proto_rawDesc = "" +
 	"\fdag_task_ids\x18! \x03(\tR\n" +
 	"dagTaskIds\x12.\n" +
 	"\x13downstream_task_ids\x18\" \x03(\tR\x11downstreamTaskIds\x12%\n" +
-	"\x0excom_ancestors\x18# \x03(\tR\rxcomAncestors\x1a>\n" +
+	"\x0excom_ancestors\x18# \x03(\tR\rxcomAncestors\x12\x17\n" +
+	"\alog_url\x18$ \x01(\tR\x06logUrl\x1a>\n" +
 	"\x10EnvironmentEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1ad\n" +

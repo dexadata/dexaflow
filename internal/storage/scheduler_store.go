@@ -17,7 +17,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/scheduler"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
@@ -348,14 +348,14 @@ func (s *SchedulerStore) SetProvisionalInfraMarks(on bool) { s.provisionalInfraM
 // ListProvisionalInfraFailures returns the provisional infra marks (failed,
 // infra, not yet confirmed) of queued or running runs, oldest first and
 // bounded, for the reconciler's confirmation pass.
-func (s *SchedulerStore) ListProvisionalInfraFailures(ctx context.Context) ([]executor.ProvisionalInfraFailure, error) {
+func (s *SchedulerStore) ListProvisionalInfraFailures(ctx context.Context) ([]execution.ProvisionalInfraFailure, error) {
 	rows, err := s.q.ListProvisionalInfraFailures(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing provisional infra failures: %w", err)
 	}
-	out := make([]executor.ProvisionalInfraFailure, 0, len(rows))
+	out := make([]execution.ProvisionalInfraFailure, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, executor.ProvisionalInfraFailure{
+		out = append(out, execution.ProvisionalInfraFailure{
 			TaskInstanceID: uuidToString(r.TaskInstanceID),
 			DagRunID:       uuidToString(r.DagRunID),
 			TaskID:         r.TaskID,
@@ -369,7 +369,7 @@ func (s *SchedulerStore) ListProvisionalInfraFailures(ctx context.Context) ([]ex
 // TaskAttempts returns the attempt each listed task instance is on, keyed by
 // id, for the reconciler's abandoned pod teardown (#2430). An id with no row
 // is left out.
-func (s *SchedulerStore) TaskAttempts(ctx context.Context, taskInstanceIDs []string) (map[string]executor.AttemptState, error) {
+func (s *SchedulerStore) TaskAttempts(ctx context.Context, taskInstanceIDs []string) (map[string]execution.AttemptState, error) {
 	ids := make([]pgtype.UUID, 0, len(taskInstanceIDs))
 	for _, id := range taskInstanceIDs {
 		u, err := parseUUID(id)
@@ -382,9 +382,9 @@ func (s *SchedulerStore) TaskAttempts(ctx context.Context, taskInstanceIDs []str
 	if err != nil {
 		return nil, fmt.Errorf("reading task attempts: %w", err)
 	}
-	out := make(map[string]executor.AttemptState, len(rows))
+	out := make(map[string]execution.AttemptState, len(rows))
 	for _, r := range rows {
-		out[uuidToString(r.ID)] = executor.AttemptState{
+		out[uuidToString(r.ID)] = execution.AttemptState{
 			TryNumber: int(r.TryNumber), AttemptEpoch: int(r.AttemptEpoch), Live: r.Live,
 		}
 	}
@@ -930,12 +930,12 @@ func applyDefaultRetries(spec *domain.DAGSpec) {
 }
 
 var _ scheduler.Store = (*SchedulerStore)(nil)
-var _ executor.WarmTargetSource = (*SchedulerStore)(nil)
-var _ executor.BusyWarmWorkerSource = (*SchedulerStore)(nil)
+var _ execution.WarmTargetSource = (*SchedulerStore)(nil)
+var _ execution.BusyWarmWorkerSource = (*SchedulerStore)(nil)
 
 // The pod reconciler fails a bounded Pending attempt only before it started
 // (#1609).
-var _ executor.PendingOutcomeReporter = (*ExecutionStore)(nil)
+var _ execution.PendingOutcomeReporter = (*ExecutionStore)(nil)
 
 // RecordStagingVolume records a per-run staging volume as active, keyed by PVC
 // name (idempotent — called per task as the PVC is ensured). ADR 0022.
@@ -969,18 +969,18 @@ func (s *SchedulerStore) MarkStagingDeleted(ctx context.Context, pvcName, reason
 // the timestamp of its most recent activity, for the scheduler's orphan reaper.
 // The query (sqlc.runs.ListOrphanCandidates) is the authority on how to compute
 // the timestamp; the reaper only decides whether each one is past its threshold.
-func (s *SchedulerStore) ListReapCandidates(ctx context.Context) ([]executor.ReapCandidate, error) {
+func (s *SchedulerStore) ListReapCandidates(ctx context.Context) ([]execution.ReapCandidate, error) {
 	rows, err := s.q.ListOrphanCandidates(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing orphan candidates: %w", err)
 	}
-	out := make([]executor.ReapCandidate, 0, len(rows))
+	out := make([]execution.ReapCandidate, 0, len(rows))
 	for _, r := range rows {
 		var last time.Time
 		if r.LastActivity.Valid {
 			last = r.LastActivity.Time.UTC()
 		}
-		out = append(out, executor.ReapCandidate{
+		out = append(out, execution.ReapCandidate{
 			RunID:        uuidToString(r.ID),
 			DagID:        r.DagIDText,
 			LastActivity: last,
@@ -1070,12 +1070,12 @@ func (s *SchedulerStore) DatabaseNow(ctx context.Context) (time.Time, error) {
 // ListAgentLostCandidates returns every `running` TI with a non-null
 // last_heartbeat_at, for the scheduler's TI heartbeat reaper (#128). The
 // reaper applies the threshold per row so the SQL stays simple.
-func (s *SchedulerStore) ListAgentLostCandidates(ctx context.Context) ([]executor.AgentLostCandidate, error) {
+func (s *SchedulerStore) ListAgentLostCandidates(ctx context.Context) ([]execution.AgentLostCandidate, error) {
 	rows, err := s.q.ListAgentLostCandidates(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing agent-lost candidates: %w", err)
 	}
-	out := make([]executor.AgentLostCandidate, 0, len(rows))
+	out := make([]execution.AgentLostCandidate, 0, len(rows))
 	for _, r := range rows {
 		var last time.Time
 		if r.LastHeartbeatAt.Valid {
@@ -1085,7 +1085,7 @@ func (s *SchedulerStore) ListAgentLostCandidates(ctx context.Context) ([]executo
 		if r.StartedAt.Valid {
 			started = r.StartedAt.Time.UTC()
 		}
-		out = append(out, executor.AgentLostCandidate{
+		out = append(out, execution.AgentLostCandidate{
 			TaskInstanceID: uuidToString(r.TaskInstanceID),
 			TenantID:       uuidToString(r.TenantID),
 			DagRunID:       uuidToString(r.DagRunID),
@@ -1102,17 +1102,17 @@ func (s *SchedulerStore) ListAgentLostCandidates(ctx context.Context) ([]executo
 
 // The reapers type-assert the optional fleet counter, so a missing method
 // would silently turn the mass-silence guard off; this keeps it compiled in.
-var _ executor.HeartbeatFleetCounter = (*SchedulerStore)(nil)
+var _ execution.HeartbeatFleetCounter = (*SchedulerStore)(nil)
 
 // CountHeartbeatFleet counts the running TIs with a heartbeat and those whose
 // last heartbeat is before staleBefore, for the agent-lost reaper's
-// mass-silence guard (#1624). It implements executor.HeartbeatFleetCounter.
-func (s *SchedulerStore) CountHeartbeatFleet(ctx context.Context, staleBefore time.Time) (executor.HeartbeatFleet, error) {
+// mass-silence guard (#1624). It implements execution.HeartbeatFleetCounter.
+func (s *SchedulerStore) CountHeartbeatFleet(ctx context.Context, staleBefore time.Time) (execution.HeartbeatFleet, error) {
 	row, err := s.q.CountHeartbeatFleet(ctx, pgtype.Timestamptz{Time: staleBefore, Valid: true})
 	if err != nil {
-		return executor.HeartbeatFleet{}, fmt.Errorf("counting the heartbeat fleet: %w", err)
+		return execution.HeartbeatFleet{}, fmt.Errorf("counting the heartbeat fleet: %w", err)
 	}
-	return executor.HeartbeatFleet{Total: int(row.Total), Stale: int(row.Stale)}, nil
+	return execution.HeartbeatFleet{Total: int(row.Total), Stale: int(row.Stale)}, nil
 }
 
 // MarkTaskDispatchFailed transitions a TI to `failed` after its asynchronous
@@ -1177,24 +1177,24 @@ func (s *SchedulerStore) MarkTaskCredentialCeiling(ctx context.Context, taskInst
 // ListStaleQueuedCandidates returns one page of the TIs `queued` for at least
 // threshold, with their queued_at, after the cursor, for the dispatch-lost
 // reaper (#202, R-07). The reaper re-checks the threshold per row.
-func (s *SchedulerStore) ListStaleQueuedCandidates(ctx context.Context, threshold time.Duration, after executor.ReapCursor) ([]executor.StaleQueuedCandidate, error) {
+func (s *SchedulerStore) ListStaleQueuedCandidates(ctx context.Context, threshold time.Duration, after execution.ReapCursor) ([]execution.StaleQueuedCandidate, error) {
 	at, id, err := reapCursorArgs(after)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := s.q.ListStaleQueuedTaskInstances(ctx, queries.ListStaleQueuedTaskInstancesParams{
-		ThresholdSeconds: threshold.Seconds(), AfterAt: at, AfterID: id, PageSize: executor.ReapPageSize,
+		ThresholdSeconds: threshold.Seconds(), AfterAt: at, AfterID: id, PageSize: execution.ReapPageSize,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listing stale-queued candidates: %w", err)
 	}
-	out := make([]executor.StaleQueuedCandidate, 0, len(rows))
+	out := make([]execution.StaleQueuedCandidate, 0, len(rows))
 	for _, r := range rows {
 		var qed time.Time
 		if r.QueuedAt.Valid {
 			qed = r.QueuedAt.Time.UTC()
 		}
-		out = append(out, executor.StaleQueuedCandidate{
+		out = append(out, execution.StaleQueuedCandidate{
 			TaskInstanceID: uuidToString(r.TaskInstanceID),
 			DagRunID:       uuidToString(r.DagRunID),
 			TenantID:       uuidToString(r.TenantID),
@@ -1213,14 +1213,14 @@ func (s *SchedulerStore) ListStaleQueuedCandidates(ctx context.Context, threshol
 // worker (warm_worker_id IS NOT NULL), for the warm-worker-lost reaper (ADR 0058
 // N1d-a2). With warm pools off no TI is ever bound, so this is always empty and
 // the reaper is inert.
-func (s *SchedulerStore) ListWarmBoundRunningTIs(ctx context.Context) ([]executor.WarmBoundTI, error) {
+func (s *SchedulerStore) ListWarmBoundRunningTIs(ctx context.Context) ([]execution.WarmBoundTI, error) {
 	rows, err := s.q.ListWarmBoundRunningTIs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing warm-bound running TIs: %w", err)
 	}
-	out := make([]executor.WarmBoundTI, 0, len(rows))
+	out := make([]execution.WarmBoundTI, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, executor.WarmBoundTI{
+		out = append(out, execution.WarmBoundTI{
 			TaskInstanceID: uuidToString(r.TaskInstanceID),
 			TenantID:       uuidToString(r.TenantID),
 			DagID:          r.DagIDText,
@@ -1241,8 +1241,8 @@ func (s *SchedulerStore) ListWarmBoundRunningTIs(ctx context.Context) ([]executo
 // each live warm pod as busy or idle, so scale-down/drain deletes only IDLE
 // workers and never kills an in-flight attempt (review findings M1/M2). With warm
 // pools off no TI is ever bound, so the set is always empty and every worker
-// classifies as idle — byte-for-byte today. Implements
-// executor.BusyWarmWorkerSource without the executor importing storage.
+// classifies as idle, byte-for-byte today. Implements
+// execution.BusyWarmWorkerSource without the executor importing storage.
 func (s *SchedulerStore) ListBusyWarmWorkerPods(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.q.ListBusyWarmWorkerPods(ctx)
 	if err != nil {
@@ -1301,24 +1301,24 @@ func (s *SchedulerStore) MarkTaskStartExpired(ctx context.Context, taskInstanceI
 // for at least grace, with the timestamp each entered running, for the pod-lost
 // reaper (#527), one page after the cursor (R-07). The reaper still applies
 // the pod-liveness check per row.
-func (s *SchedulerStore) ListRunningTasks(ctx context.Context, grace time.Duration, after executor.ReapCursor) ([]executor.PodLostCandidate, error) {
+func (s *SchedulerStore) ListRunningTasks(ctx context.Context, grace time.Duration, after execution.ReapCursor) ([]execution.PodLostCandidate, error) {
 	at, id, err := reapCursorArgs(after)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := s.q.ListRunningTasks(ctx, queries.ListRunningTasksParams{
-		GraceSeconds: grace.Seconds(), AfterAt: at, AfterID: id, PageSize: executor.ReapPageSize,
+		GraceSeconds: grace.Seconds(), AfterAt: at, AfterID: id, PageSize: execution.ReapPageSize,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listing running tasks: %w", err)
 	}
-	out := make([]executor.PodLostCandidate, 0, len(rows))
+	out := make([]execution.PodLostCandidate, 0, len(rows))
 	for _, r := range rows {
 		var since time.Time
 		if r.StartedAt.Valid {
 			since = r.StartedAt.Time.UTC()
 		}
-		out = append(out, executor.PodLostCandidate{
+		out = append(out, execution.PodLostCandidate{
 			TaskInstanceID: uuidToString(r.TaskInstanceID),
 			DagRunID:       uuidToString(r.DagRunID),
 			DagID:          r.DagIDText,
@@ -1404,7 +1404,7 @@ func rfc3339OrEmpty(ts pgtype.Timestamptz) string {
 // reapCursorArgs renders a reaper's keyset cursor as query arguments. The zero
 // cursor is the start of the list: '-infinity' and the nil uuid, which every
 // row compares after.
-func reapCursorArgs(c executor.ReapCursor) (pgtype.Timestamptz, pgtype.UUID, error) {
+func reapCursorArgs(c execution.ReapCursor) (pgtype.Timestamptz, pgtype.UUID, error) {
 	if c.IsZero() {
 		return pgtype.Timestamptz{InfinityModifier: pgtype.NegativeInfinity, Valid: true}, pgtype.UUID{Valid: true}, nil
 	}

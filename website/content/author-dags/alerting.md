@@ -187,8 +187,20 @@ How it differs from the `alerts:` block:
 exhausted (`try_number >= max_tries`), matching Airflow. With `retries: 2` a
 `fail → fail → success` run fires it **zero** times; a `fail × 3` run fires it
 **once**, on the last attempt. It's best-effort and anti-loop: a callback that
-raises is logged and swallowed — it never changes the task's own `failed` outcome
-and can't re-trigger itself.
+raises never changes the task's own `failed` outcome and can't re-trigger
+itself. It does not fail silently either: its traceback goes to the task log at
+error level, and the task's failure reason names it, for example
+`task exited non-zero; on_failure_callback alert raised KeyError: 'slack_webhook' (its alert was not sent)`
+([#2565](https://github.com/dexadata/dexaflow/issues/2565)).
+
+**Linking the alert to the log.** `context["ti"].log_url` is the UI page of
+the failed try's log, as in Airflow, when the control plane knows its own
+address: set [`server.public_url`](/reference/configuration/) (Helm
+`config.publicUrl`) to the URL your browser opens the UI at. Without it
+`log_url` is an empty string. The task instance also carries `hostname`,
+`start_date`, `end_date`, `duration` and `state` (`failed` in the callback);
+the [run context](/author-dags/operators-sensors/#the-full-run-context) lists
+the rest.
 
 **Where it works — and where the compiler stops you.** It runs on any
 Python-executed task: a provider **operator** or a **`@task`**. It **cannot** run

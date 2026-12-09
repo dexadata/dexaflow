@@ -788,6 +788,8 @@ func (w *WarmRunner) attemptRunner(sink LogSink) *Runner {
 		PushesPath:     filepath.Join(w.ScratchDir, "xcom_pushes.json"),
 		ReschedulePath: filepath.Join(w.ScratchDir, "reschedule.txt"),
 		BranchPath:     filepath.Join(w.ScratchDir, "branch.json"),
+		// A failing on_failure_callback, cleared before each attempt (#2565).
+		CallbackErrorPath: filepath.Join(w.ScratchDir, "callback_error.txt"),
 		// Large XCom inputs, wiped with the scratch like the rest (#2455).
 		XComDir: filepath.Join(w.ScratchDir, "xcom"),
 		// Per-attempt TMPDIR under the scratch resetScratch wipes, so the child's
