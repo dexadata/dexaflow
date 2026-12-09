@@ -63,6 +63,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ExecutorInfo](<#ExecutorInfo>)
 - [type FavoriteStore](<#FavoriteStore>)
 - [type HealthChecker](<#HealthChecker>)
+  - [func Degrading\(hc HealthChecker\) HealthChecker](<#Degrading>)
 - [type Heartbeater](<#Heartbeater>)
 - [type ImportErrorStore](<#ImportErrorStore>)
 - [type IssuerDeps](<#IssuerDeps>)
@@ -842,6 +843,17 @@ type HealthChecker interface {
 }
 ```
 
+<a name="Degrading"></a>
+### func [Degrading](<https://github.com/dexadata/dexaflow/blob/main/internal/api/health.go#L45>)
+
+```go
+func Degrading(hc HealthChecker) HealthChecker
+```
+
+Degrading wraps a dependency whose failure leaves the replica ready, in a degraded state, instead of taking it out of the Service \(\#2637\).
+
+Redis is one: every replica shares the same Redis, so when it is down every replica fails the same check at once and the Service is left with no endpoints. That stopped work that never touches Redis, an agent registering or reporting its state, the API reading runs, for the whole outage. With Redis degrading, /readyz answers 200 with "degraded" and names it, the failure is logged as before, and only the calls that need Redis \(XCom, the live log tail\) fail until it is back.
+
 <a name="Heartbeater"></a>
 ## type [Heartbeater](<https://github.com/dexadata/dexaflow/blob/main/internal/api/monitor.go#L19-L21>)
 
@@ -921,7 +933,7 @@ type IssuerDeps struct {
 ```
 
 <a name="LivenessCheck"></a>
-## type [LivenessCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/api/health.go#L69>)
+## type [LivenessCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/api/health.go#L89>)
 
 LivenessCheck is an opt\-in liveness condition: a non\-nil error fails /healthz with 503 and the error's text, so the kubelet restarts the pod. Only a fault a restart cures belongs here, never a dependency \(see livenessHandler\).
 
