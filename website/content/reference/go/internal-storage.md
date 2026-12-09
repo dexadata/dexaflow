@@ -507,7 +507,7 @@ func WatchRedisMemory(ctx context.Context, r *Redis, m RedisMemoryMetrics, logge
 WatchRedisMemory reads INFO every interval, publishes the eviction policy, used memory and evicted keys to m, and logs a warning when the policy turns unsafe after the first read \(the boot check, CheckRedisEviction, already reported the policy it found\). The returned function stops it.
 
 <a name="EncryptedColumn"></a>
-## type [EncryptedColumn](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L17-L31>)
+## type [EncryptedColumn](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L18-L32>)
 
 EncryptedColumn names one column that holds ciphertext sealed with the secret key \(ADR 0019\), with the columns that identify its row.
 
@@ -530,7 +530,7 @@ type EncryptedColumn struct {
 ```
 
 <a name="EncryptedColumns"></a>
-### func [EncryptedColumns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L52>)
+### func [EncryptedColumns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L53>)
 
 ```go
 func EncryptedColumns() []EncryptedColumn
@@ -539,7 +539,7 @@ func EncryptedColumns() []EncryptedColumn
 EncryptedColumns returns a copy of the encrypted\-column registry.
 
 <a name="EncryptedColumn.String"></a>
-### func \(EncryptedColumn\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L34>)
+### func \(EncryptedColumn\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L35>)
 
 ```go
 func (c EncryptedColumn) String() string
@@ -568,7 +568,7 @@ func NewExecutionStore(pg *Postgres) *ExecutionStore
 NewExecutionStore builds an ExecutionStore over the given Postgres connection.
 
 <a name="ExecutionStore.BindWarmAttempt"></a>
-### func \(\*ExecutionStore\) [BindWarmAttempt](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L361>)
+### func \(\*ExecutionStore\) [BindWarmAttempt](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L403>)
 
 ```go
 func (s *ExecutionStore) BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod string) error
@@ -579,7 +579,7 @@ BindWarmAttempt records the durable warm\-attempt binding \(ADR 0058 N1d\-a1\): 
 N1d\-a2 deferral: warm\_worker\_id is intentionally NOT cleared when the attempt settles. The consuming reaper filters on state, so a lingering value on a terminal TI is harmless; a settle\-time clear is left to that increment.
 
 <a name="ExecutionStore.FailPendingTask"></a>
-### func \(\*ExecutionStore\) [FailPendingTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L435>)
+### func \(\*ExecutionStore\) [FailPendingTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L477>)
 
 ```go
 func (s *ExecutionStore) FailPendingTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string, infra bool) (executor.PendingSettle, error)
@@ -588,7 +588,7 @@ func (s *ExecutionStore) FailPendingTask(ctx context.Context, taskInstanceID str
 FailPendingTask fails an attempt that has not started yet, from a bound on its Pending pod \(\#1609\), guarded like FailTask but on the states before running, and as infra when infra is set. It reports whether it settled the attempt, found it started \(running since the reconciler's snapshot\), or found it gone \(superseded or settled already\). It implements executor.PendingOutcomeReporter.
 
 <a name="ExecutionStore.FailTask"></a>
-### func \(\*ExecutionStore\) [FailTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L415>)
+### func \(\*ExecutionStore\) [FailTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L457>)
 
 ```go
 func (s *ExecutionStore) FailTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
@@ -597,7 +597,7 @@ func (s *ExecutionStore) FailTask(ctx context.Context, taskInstanceID string, tr
 FailTask marks a task instance failed by its ID, guarded by the attempt \(try\_number and attempt\_epoch, from the pod's labels\) and the active states so it never clobbers a different attempt or a terminal row. It implements part of executor.OutcomeReporter for the pod reconciler \(ADR 0052\).
 
 <a name="ExecutionStore.FailTaskInfra"></a>
-### func \(\*ExecutionStore\) [FailTaskInfra](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L470>)
+### func \(\*ExecutionStore\) [FailTaskInfra](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L512>)
 
 ```go
 func (s *ExecutionStore) FailTaskInfra(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
@@ -606,7 +606,7 @@ func (s *ExecutionStore) FailTaskInfra(ctx context.Context, taskInstanceID strin
 FailTaskInfra marks a task instance failed for an infrastructure reason by its ID \(last\_failure\_kind 'infra', confirmed\), guarded like FailTask, so the planner re\-places it on the infra budget instead of spending a task retry. It implements part of executor.OutcomeReporter for a pod the cluster stopped \(ADR 0051, \#1595\).
 
 <a name="ExecutionStore.IsTaskInstanceLive"></a>
-### func \(\*ExecutionStore\) [IsTaskInstanceLive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L397>)
+### func \(\*ExecutionStore\) [IsTaskInstanceLive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L439>)
 
 ```go
 func (s *ExecutionStore) IsTaskInstanceLive(ctx context.Context, id auth.AgentIdentity) (bool, error)
@@ -626,7 +626,7 @@ func (s *ExecutionStore) OnPool(pg *Postgres) *ExecutionStore
 OnPool returns a copy of s that runs its queries on pg's pool and keeps everything else, the spec cache and the observers included, so moving the agent handlers to their own pool \(database.agent\_max\_conns, \#1624\) loses no metric.
 
 <a name="ExecutionStore.RecordHeartbeat"></a>
-### func \(\*ExecutionStore\) [RecordHeartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L322>)
+### func \(\*ExecutionStore\) [RecordHeartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L364>)
 
 ```go
 func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdentity) error
@@ -635,7 +635,7 @@ func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdent
 RecordHeartbeat stamps last\_heartbeat\_at on the agent's TI so the scheduler's heartbeat reaper \(\#128\) can tell a live task from one whose agent has gone silent. The SQL guard skips terminal rows — a late heartbeat after a terminal report is a no\-op, not a regression.
 
 <a name="ExecutionStore.ReportBranchSuccess"></a>
-### func \(\*ExecutionStore\) [ReportBranchSuccess](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L283>)
+### func \(\*ExecutionStore\) [ReportBranchSuccess](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L325>)
 
 ```go
 func (s *ExecutionStore) ReportBranchSuccess(ctx context.Context, id auth.AgentIdentity, decision domain.BranchDecision) error
@@ -644,7 +644,7 @@ func (s *ExecutionStore) ReportBranchSuccess(ctx context.Context, id auth.AgentI
 ReportBranchSuccess records a branch task's success with its decision \(ADR 0064 D1\), in the same attempt\-guarded write as ReportState, so the decision lands exactly when the success does. The caller has checked the decision against the task's spec. It implements agentrpc.BranchReporter.
 
 <a name="ExecutionStore.ReportState"></a>
-### func \(\*ExecutionStore\) [ReportState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L237>)
+### func \(\*ExecutionStore\) [ReportState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L279>)
 
 ```go
 func (s *ExecutionStore) ReportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string) error
@@ -653,7 +653,7 @@ func (s *ExecutionStore) ReportState(ctx context.Context, id auth.AgentIdentity,
 ReportState records a state transition reported by the agent, persisting the exit code and error message and stamping started/ended/duration timestamps.
 
 <a name="ExecutionStore.RequeueForRedispatch"></a>
-### func \(\*ExecutionStore\) [RequeueForRedispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L596>)
+### func \(\*ExecutionStore\) [RequeueForRedispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L638>)
 
 ```go
 func (s *ExecutionStore) RequeueForRedispatch(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int) error
@@ -662,7 +662,7 @@ func (s *ExecutionStore) RequeueForRedispatch(ctx context.Context, runID, taskID
 RequeueForRedispatch re\-places a reclaimed warm assignment \(ADR 0058 N1d\-c, H2\): an attempt that a warm worker was handed but demonstrably will not run \(its stream ended holding an unacked lease, or it acked started=false\) sits \`queued\` having never run. This moves it back to \`scheduled\` so the planner re\-admits and re\-dispatches it, rather than leaving it stuck until the 3\-minute dispatch\-lost reaper. Guarded to state='queued' and bounded to the exact attempt \(runID, taskID, tryNumber\): zero rows is the guard working \(the TI is running or settled, or the attempt moved on\), a benign no\-op, not an error. It bumps neither try\_number nor infra\_attempts — the attempt never ran, this is a re\-offer of the same attempt.
 
 <a name="ExecutionStore.Reschedule"></a>
-### func \(\*ExecutionStore\) [Reschedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L296>)
+### func \(\*ExecutionStore\) [Reschedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L338>)
 
 ```go
 func (s *ExecutionStore) Reschedule(ctx context.Context, id auth.AgentIdentity, at time.Time) error
@@ -671,7 +671,7 @@ func (s *ExecutionStore) Reschedule(ctx context.Context, id auth.AgentIdentity, 
 Reschedule parks an active task instance in up\_for\_reschedule with its next\-poke time, so the scheduler re\-dispatches it once reschedule\_at passes \(\#380\). Used by the agent's reschedule path. It is guarded on the attempt \(try\_number and attempt epoch, ADR 0051 amendment\) and the active states, so a poke from a superseded attempt or onto a settled row does not apply and returns agentrpc.ErrStaleReport.
 
 <a name="ExecutionStore.RescheduleTask"></a>
-### func \(\*ExecutionStore\) [RescheduleTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L573>)
+### func \(\*ExecutionStore\) [RescheduleTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L615>)
 
 ```go
 func (s *ExecutionStore) RescheduleTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, at time.Time) error
@@ -680,7 +680,7 @@ func (s *ExecutionStore) RescheduleTask(ctx context.Context, taskInstanceID stri
 RescheduleTask parks a task instance in up\_for\_reschedule with the recovered next\-poke time, guarded by the attempt and the active states, consuming no retry budget \(ADR 0052\). Used by the reconciler when a reschedule report was lost.
 
 <a name="ExecutionStore.ResolveTask"></a>
-### func \(\*ExecutionStore\) [ResolveTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L670>)
+### func \(\*ExecutionStore\) [ResolveTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L712>)
 
 ```go
 func (s *ExecutionStore) ResolveTask(ctx context.Context, runID, taskID string) (dispatch.Resolved, error)
@@ -698,7 +698,7 @@ func (s *ExecutionStore) SetQueueWaitObserver(fn func(tenant string, seconds flo
 SetQueueWaitObserver installs fn to receive, once per attempt, the seconds from queued\_at to the agent's first running report, with the tenant name. Call it before the store serves reports.
 
 <a name="ExecutionStore.SettledRuns"></a>
-### func \(\*ExecutionStore\) [SettledRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L756>)
+### func \(\*ExecutionStore\) [SettledRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L798>)
 
 ```go
 func (s *ExecutionStore) SettledRuns(ctx context.Context, refs []executor.RunRef) (map[executor.RunRef]bool, error)
@@ -707,7 +707,7 @@ func (s *ExecutionStore) SettledRuns(ctx context.Context, refs []executor.RunRef
 SettledRuns reports which of the given \(tenant, run\) pairs are settled: run in success or failed and no task instance outside success, failed, skipped and upstream\_failed. It serves the reconciler's settled\-run pod collection. A pair that is not two UUIDs, names no such run, or names a run of another tenant is left out, so its pods are never collected early.
 
 <a name="ExecutionStore.SucceedBranchTaskIfActive"></a>
-### func \(\*ExecutionStore\) [SucceedBranchTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L516>)
+### func \(\*ExecutionStore\) [SucceedBranchTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L558>)
 
 ```go
 func (s *ExecutionStore) SucceedBranchTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, decision domain.BranchDecision) (bool, error)
@@ -716,7 +716,7 @@ func (s *ExecutionStore) SucceedBranchTaskIfActive(ctx context.Context, taskInst
 SucceedBranchTaskIfActive settles a branch task succeeded from its durable outcome record together with the decision the record carries \(ADR 0064 D6\), guarded like SucceedTaskIfActive. It implements executor.BranchOutcomeReporter.
 
 <a name="ExecutionStore.SucceedTask"></a>
-### func \(\*ExecutionStore\) [SucceedTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L487>)
+### func \(\*ExecutionStore\) [SucceedTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L529>)
 
 ```go
 func (s *ExecutionStore) SucceedTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) error
@@ -725,7 +725,7 @@ func (s *ExecutionStore) SucceedTask(ctx context.Context, taskInstanceID string,
 SucceedTask marks a task instance succeeded by its ID — recovering a success whose report was lost \(ADR 0052\) — guarded by the attempt and the active states. A settle on an already\-terminal or superseded row is a no\-op.
 
 <a name="ExecutionStore.SucceedTaskIfActive"></a>
-### func \(\*ExecutionStore\) [SucceedTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L496>)
+### func \(\*ExecutionStore\) [SucceedTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L538>)
 
 ```go
 func (s *ExecutionStore) SucceedTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
@@ -734,7 +734,7 @@ func (s *ExecutionStore) SucceedTaskIfActive(ctx context.Context, taskInstanceID
 SucceedTaskIfActive is SucceedTask reporting whether it changed the row. A false with no error means the attempt was not active: already terminal, superseded, or marked by a reaper meanwhile. It implements part of executor.InfraOverrideReporter.
 
 <a name="ExecutionStore.SucceedTaskOverInfraMark"></a>
-### func \(\*ExecutionStore\) [SucceedTaskOverInfraMark](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L544>)
+### func \(\*ExecutionStore\) [SucceedTaskOverInfraMark](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L586>)
 
 ```go
 func (s *ExecutionStore) SucceedTaskOverInfraMark(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (executor.InfraOverride, bool, error)
@@ -752,7 +752,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 TaskSpec returns the agent\-facing execution spec for a task instance.
 
 <a name="KeyMigrationHooks"></a>
-## type [KeyMigrationHooks](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L174-L181>)
+## type [KeyMigrationHooks](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L175-L182>)
 
 KeyMigrationHooks are named step boundaries inside the migration transaction. Production leaves them nil; the crash\-injection tests stop the process at each one \(ADR 0065 section 9\).
 
@@ -768,7 +768,7 @@ type KeyMigrationHooks struct {
 ```
 
 <a name="KeyMigrationResult"></a>
-## type [KeyMigrationResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L154-L165>)
+## type [KeyMigrationResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L155-L166>)
 
 KeyMigrationResult counts what one migration transaction did.
 
@@ -788,7 +788,7 @@ type KeyMigrationResult struct {
 ```
 
 <a name="MigrateSecretValues"></a>
-### func [MigrateSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L225>)
+### func [MigrateSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L226>)
 
 ```go
 func MigrateSecretValues(ctx context.Context, db TxBeginner, enc secrets.Cipher, predecessors []secrets.Cipher, hooks KeyMigrationHooks) (KeyMigrationResult, error)
@@ -799,7 +799,7 @@ MigrateSecretValues moves every encrypted value that a predecessor opens onto en
 Under SHARE ROW EXCLUSIVE locks on every registered table, it reads every value, opens each with enc and then the predecessors, rewrites the ones a predecessor opened, then re\-reads every value and requires each to open under enc ALONE with the plaintext read at the start. Any of: a value no key opens, an UPDATE that matched no row, a value that fails the check, rolls the transaction back and returns an error with the counts so far. Nothing is ever committed from a partial pass.
 
 <a name="KeyMigrationResult.Clean"></a>
-### func \(KeyMigrationResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L169>)
+### func \(KeyMigrationResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L170>)
 
 ```go
 func (r KeyMigrationResult) Clean() bool
@@ -2520,7 +2520,7 @@ func (s *RetentionStore) WithXComValues(d XComValueDeleter, logger *slog.Logger)
 WithXComValues makes the purge of a run delete its stored XCom values too, after the batch commits \(\#2360\). A value the store fails to delete is logged and left to its TTL: the purge of the rows stands either way.
 
 <a name="RowQuerier"></a>
-## type [RowQuerier](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L69-L71>)
+## type [RowQuerier](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L70-L72>)
 
 RowQuerier runs a query. \*pgx.Conn, pgx.Tx and \*pgxpool.Pool satisfy it.
 
@@ -3182,7 +3182,7 @@ func (w SchemaWait) Ready() bool
 Ready reports whether the schema is one this binary can serve.
 
 <a name="SecretValue"></a>
-## type [SecretValue](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L57-L66>)
+## type [SecretValue](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L58-L67>)
 
 SecretValue is one non\-empty encrypted column of one row.
 
@@ -3200,7 +3200,7 @@ type SecretValue struct {
 ```
 
 <a name="ReadSecretValues"></a>
-### func [ReadSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L77>)
+### func [ReadSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L78>)
 
 ```go
 func ReadSecretValues(ctx context.Context, q RowQuerier) ([]SecretValue, error)
@@ -3209,7 +3209,7 @@ func ReadSecretValues(ctx context.Context, q RowQuerier) ([]SecretValue, error)
 ReadSecretValues returns every non\-empty value of every registered encrypted column, across every tenant. A NULL or empty column is not a secret and is skipped. A registered table that does not exist yet \(a datastore whose schema predates it\) holds no values.
 
 <a name="SecretValuesNotUnder"></a>
-### func [SecretValuesNotUnder](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L139>)
+### func [SecretValuesNotUnder](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L140>)
 
 ```go
 func SecretValuesNotUnder(ctx context.Context, q RowQuerier, c secrets.Cipher) ([]SecretValue, error)
@@ -3247,7 +3247,7 @@ func (s *TaskWaitStore) OldestWaiting(ctx context.Context) ([]WaitingAge, error)
 OldestWaiting returns one age per tenant and waiting state that has at least one task waiting.
 
 <a name="TxBeginner"></a>
-## type [TxBeginner](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L210-L212>)
+## type [TxBeginner](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L211-L213>)
 
 TxBeginner opens a transaction. \*pgx.Conn and \*pgxpool.Pool satisfy it.
 
@@ -3258,7 +3258,7 @@ type TxBeginner interface {
 ```
 
 <a name="UnreadableSecretsError"></a>
-## type [UnreadableSecretsError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L192-L195>)
+## type [UnreadableSecretsError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L193-L196>)
 
 UnreadableSecretsError lists values that no given key opens. Their ciphertext is the only copy of a credential, so the pass that found them changes nothing.
 
@@ -3270,7 +3270,7 @@ type UnreadableSecretsError struct {
 ```
 
 <a name="UnreadableSecretsError.Error"></a>
-### func \(\*UnreadableSecretsError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L197>)
+### func \(\*UnreadableSecretsError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L198>)
 
 ```go
 func (e *UnreadableSecretsError) Error() string

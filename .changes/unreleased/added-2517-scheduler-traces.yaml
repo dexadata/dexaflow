@@ -1,0 +1,10 @@
+kind: Added
+body: |-
+  **Scheduler traces link each dispatch to the tick that decided it.** With
+  OpenTelemetry export on, the scheduler leader starts a `scheduler.tick` trace
+  for each tick that has active runs. With the buffered dispatcher, each task's
+  dispatch is a `scheduler.dispatch` span under it, although the pod is created
+  after the tick has ended (#2517); on Lite the dispatch runs inside the tick
+  span. A failed dispatch records its error and disposition on the span. An idle tick starts no trace, and
+  `observability.otel.sample_ratio` applies to these traces as to requests.
+time: 2026-12-01T15:30:00.000000000+00:00

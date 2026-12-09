@@ -220,6 +220,23 @@ func pullsUpstreamXCom(spec *agentv1.TaskSpec) bool {
 	return false
 }
 
+// xcomPullable lists the tasks whose return value ti.xcom_pull may read: the
+// direct upstreams, then the other ancestors (#2566), each once. A control
+// plane older than xcom_ancestors sends none, which leaves the direct upstreams.
+func xcomPullable(spec *agentv1.TaskSpec) []string {
+	deps := spec.GetDependsOn()
+	if len(spec.GetXcomAncestors()) == 0 {
+		return deps
+	}
+	out := slices.Clone(deps)
+	for _, id := range spec.GetXcomAncestors() {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // xcomByTaskEnv fetches each upstream's return_value and renders the upstreamXComEnv
 // map the runtime's ti.xcom_pull reads, so a captured operator or a Python callable
 // can pull a chained upstream's output like in Airflow (ADR 0040, #2452). The values
@@ -230,10 +247,11 @@ func pullsUpstreamXCom(spec *agentv1.TaskSpec) bool {
 // upstreamXComFileEnv (#2455). The declared upstreams always ride in
 // upstreamTaskIDsEnv. nil when the task has no upstream or cannot pull.
 func xcomByTaskEnv(ctx context.Context, fetcher xcomFetcher, spec *agentv1.TaskSpec, dir string) ([]string, error) {
-	if !pullsUpstreamXCom(spec) || len(spec.GetDependsOn()) == 0 {
+	pullable := xcomPullable(spec)
+	if !pullsUpstreamXCom(spec) || len(pullable) == 0 {
 		return nil, nil
 	}
-	ids, err := json.Marshal(spec.GetDependsOn())
+	ids, err := json.Marshal(pullable)
 	if err != nil {
 		return nil, fmt.Errorf("encoding upstream task ids: %w", err)
 	}
@@ -242,7 +260,7 @@ func xcomByTaskEnv(ctx context.Context, fetcher xcomFetcher, spec *agentv1.TaskS
 	all := map[string]json.RawMessage{}
 	var omitted []string
 	size := 2 // the braces of the encoded map
-	for _, taskID := range spec.GetDependsOn() {
+	for _, taskID := range pullable {
 		resp, err := fetcher.FetchXCom(ctx, &agentv1.FetchXComRequest{
 			UpstreamTaskId: taskID,
 			Key:            "return_value",

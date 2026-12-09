@@ -368,11 +368,12 @@ func awaitShutdown(ctx context.Context, errCh <-chan error, logger *slog.Logger,
 		return err
 	case <-ctx.Done():
 		logger.Info("shutting down")
-		// Shutdown deliberately uses a fresh context; the inherited ctx is already canceled.
-		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// The inherited ctx is already canceled, so shutdown keeps only its
+		// values, under a bound of its own (#2517).
+		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		for _, srv := range servers {
-			if serr := srv.Shutdown(shutCtx); serr != nil { //nolint:contextcheck // fresh shutdown context by design
+			if serr := srv.Shutdown(shutCtx); serr != nil {
 				logger.Error("server shutdown", "addr", srv.Addr, "error", serr)
 			}
 		}
