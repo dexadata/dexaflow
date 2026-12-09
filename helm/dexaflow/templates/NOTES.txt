@@ -162,6 +162,13 @@ NOTE: under load the control plane can grow to {{ $connPeak }} Postgres connecti
 Size the server's max_connections (minus its reserved slots) for that, or lower
 database.maxOpenConns. See #1088.
 {{- end }}
+{{- if .Values.database.readUrl }}
+
+NOTE: the read replica at database.readUrl is a separate budget: each pod that
+serves the API opens connections to it on demand, up to
+database.maxOpenConns={{ .Values.database.maxOpenConns }}, and none at boot. Size the replica's
+max_connections for that. See #2331.
+{{- end }}
 {{- if not (or .Values.database.existingSecret .Values.database.url) }}
 
 WARNING: no database URL set. Provide .Values.database.url or .Values.database.existingSecret (key databaseUrl).

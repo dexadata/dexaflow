@@ -31,6 +31,7 @@ var serverDefaults = map[string]any{
 	// write:pool. Registered so AutomaticEnv binds the Helm-rendered env var.
 	"server.pools_read_only":  false,
 	"database.url":            DefaultDatabaseURL,
+	"database.read_url":       "", // #2331
 	"database.max_open_conns": 25,
 	"database.max_idle_conns": 5,
 	// Pool tuning, all off by default (0) so an install that sets none of them

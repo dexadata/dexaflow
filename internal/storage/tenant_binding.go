@@ -40,16 +40,25 @@ func bindTenant(ctx context.Context, conn *pgx.Conn) (bool, error) {
 		return true, nil
 	}
 	var err error
+	var bound string
 	if want == "" {
 		_, err = conn.Exec(ctx, "SELECT set_config('dexaflow.tenant_id', '', false)")
 	} else {
-		_, err = conn.Exec(ctx,
+		err = conn.QueryRow(ctx,
 			"SELECT set_config('dexaflow.tenant_id', COALESCE((SELECT id::text FROM tenants WHERE name = $1), $2), false)",
-			want, nilTenant)
+			want, nilTenant).Scan(&bound)
 	}
 	if err != nil {
 		delete(data, boundTenantData)
 		return false, fmt.Errorf("binding the connection to the request's tenant: %w", err)
+	}
+	// A name that resolved to no tenant is bound for this use only, and looked
+	// up again on the next: a read replica that has not yet replayed a tenant
+	// created a moment ago must not keep the connection bound to nothing until
+	// it is recycled (#2331).
+	if bound == nilTenant {
+		delete(data, boundTenantData)
+		return true, nil
 	}
 	data[boundTenantData] = want
 	return true, nil
