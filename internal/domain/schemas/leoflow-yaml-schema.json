@@ -284,6 +284,19 @@
       "additionalProperties": false
     },
 
+    "compat": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-ins that relax an Airflow compatibility refusal for the whole project (#2444).",
+      "properties": {
+        "deferrable": {
+          "type": "string",
+          "enum": ["refuse", "synchronous"],
+          "default": "refuse",
+          "description": "refuse (the default) refuses deferrable=True at compile. synchronous compiles it as the synchronous form: the operator runs in its pod with deferrable=False, and a sensor in mode=\"reschedule\". ExternalTaskSensor keeps its native wait (ADR 0103)."
+        }
+      }
+    },
     "tasks": {
       "type": "object",
       "description": "Per-task overrides bound by task_id (ADR 0023). Each key MUST match a task_id in the compiled DAG; an unknown id fails the compile. A set field overrides the value compiled from the DAG (task override > DAG defaults).",
