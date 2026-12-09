@@ -240,6 +240,9 @@ ui:
     label: ""
     # -- Absolute `http://` or `https://` URL the home link opens. Empty (the default) shows no link and renders no variable. The server refuses to boot on a URL with another scheme or with a label missing.
     url: ""
+  plugins:
+    # -- A Kubernetes volume source holding UI plugins (#1456), for example `configMap: {name: ui-plugins, items: [{key: plugin.yaml, path: run-notes/plugin.yaml}, {key: run-notes.js, path: run-notes/run-notes.js}]}`, a `persistentVolumeClaim` or an `image` volume. Each top-level directory is one plugin with a `plugin.yaml`. Mounted read-only at `/etc/dexaflow/ui-plugins` in the pods that serve the API (not the scheduler of a split install), and rendered as `DEXAFLOW_UI_PLUGINS_DIR`. Empty (the default) mounts nothing and serves no plugins besides the built-in one. See the UI plugins page of the docs.
+    volume: {}
 
 config:
   # -- Directory inside the pod where task logs are written. Mounted from `logs.persistence` (a PVC by default) so logs survive pod restarts. Set `logs.persistence.enabled: false` to fall back to an ephemeral emptyDir (dev only).

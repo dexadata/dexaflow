@@ -1007,6 +1007,8 @@ jobs:
           # fixture above makes it non-empty, so scaffold the "hello" starter
           # the smoke drives (logs, Mark as failed, Clear, Gantt) explicitly.
           dexaflow init "$HOME/dexaflow/hello"
+          # The sample UI plugin the smoke opens on a task instance (#1456).
+          export DEXAFLOW_UI_PLUGINS_DIR="$PWD/test/e2e/ui-plugins"
           dexaflow lite --port 18080 --postgres managed --executor subprocess \
             --server-bin "$PWD/bin/leoflow-server" --agent-bin "$PWD/bin/leoflow-agent" > /tmp/lite.log 2>&1 &
           for _ in $(seq 1 60); do curl -fsS http://localhost:18080/readyz >/dev/null 2>&1 && break; sleep 3; done

@@ -1788,6 +1788,16 @@ settings:
       database answers. `0` reads the database on every poll; a negative value
       fails boot. Helm: set it through `extraEnv`. Hits and misses are counted
       in `dexaflow_aggregate_cache_lookups_total`.
+  ui.plugins_dir:
+    edition: both
+    description: >-
+      Directory of UI plugins: one subdirectory per plugin, each with a `plugin.yaml`
+      that declares `react_apps` and `external_views`, and the files they load. The
+      server lists them at `/api/v2/plugins`, where the UI discovers them, and serves
+      their files at `/ui/plugins/<plugin>/` to signed-in users. Read once at boot.
+      Boot fails when the directory cannot be read; a plugin that does not validate is
+      skipped and listed at `/api/v2/plugins/importErrors`. Empty serves only the
+      built-in plugin. Helm: `ui.plugins.volume`. See [UI plugins](/operate/ui-plugins/).
   ui.etag_revalidation:
     edition: both
     description: >-

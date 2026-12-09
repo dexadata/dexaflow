@@ -620,6 +620,21 @@
             }
           },
           "additionalProperties": false
+        },
+        "plugins": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "volume": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

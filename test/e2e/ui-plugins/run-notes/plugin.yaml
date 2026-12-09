@@ -1,0 +1,14 @@
+# The sample UI plugin (#1456) that ui-smoke.js drives, and the one the UI
+# plugins page of the docs walks through. ui.plugins_dir points at the parent
+# directory; this directory's name is the plugin's name.
+react_apps:
+  - name: Run notes
+    bundle: run-notes.js
+    destination: task_instance
+    url_route: run-notes
+external_views:
+  - name: Dexaflow docs
+    href: https://dexaflow.dexadata.ai/
+    destination: nav
+    category: docs
+    url_route: dexaflow-docs
