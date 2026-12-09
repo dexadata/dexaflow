@@ -200,6 +200,11 @@ ENV PYTHONPATH=/home/leoflow
 # handler on, Python first writes every thread's traceback to stderr, which the
 # agent ships to the task log.
 ENV PYTHONFAULTHANDLER=1
+# The agent (PID 1, same image) logs grpc-go's channel, resolver and subchannel
+# events to its pod log, so a slow first connection to the control plane names
+# the step that held it (#2470: on 2026-12-07 the agent reached its first
+# startup line 117s after the scheduler restarted).
+ENV GRPC_GO_LOG_SEVERITY_LEVEL=info GRPC_GO_LOG_VERBOSITY_LEVEL=2
 DOCKER
 
 log "Building base image + cluster"
@@ -341,6 +346,14 @@ scenario_scheduler_crash() {
     echo "$states" | grep -qE 'failed|upstream_failed' && { bad "A: a task failed after restart: $states"; return; }
     if [ -n "$states" ] && ! echo "$states" | grep -qvE 'success|skipped'; then
       ok "A: in-flight run RESUMED to success $(( $(date +%s) - SCHED_STARTED_AT ))s after the scheduler restart"
+      # A green run takes 135 to 163s of the 180s budget (#2470). Print when the
+      # agent reached each startup phase and how its channel came up, so a green
+      # run shows the same timeline a failure would.
+      local wp
+      for wp in $(work_pods); do
+        log "A: agent startup timeline of $wp (scheduler restarted at $(date -u -d "@$SCHED_STARTED_AT" +%H:%M:%S))"
+        kubectl logs -n leoflow "$wp" 2>/dev/null | grep -v '"chaos: ' | head -120 | sed 's/^/      /' || true
+      done
       break
     fi
     sleep 4
@@ -354,7 +367,10 @@ scenario_scheduler_crash() {
     # task side: the process table of the pod (state and kernel wait channel of
     # each process), then SIGABRT to every process but the agent, which with
     # PYTHONFAULTHANDLER makes Python print each thread's traceback to stderr
-    # before it dies; the agent ships that to the task log, read from the API.
+    # before it dies; the agent ships that to the task log, read from the API
+    # with each line's timestamp. The agent's own pod log names when each of its
+    # startup phases ended: on 2026-12-07 the task process started 105s after
+    # the scheduler restart, and its 90s sleep then outran the 180s budget.
     # Then a SIGQUIT makes the agent (PID 1) print every goroutine's stack.
     local p
     for p in $(kubectl get pods -n leoflow --no-headers 2>/dev/null | awk '/chaosdag-work-.*Running/{print $1}'); do
@@ -373,6 +389,7 @@ scenario_scheduler_crash() {
     done
     sleep 5
     curl -fsS --max-time 10 -H "Authorization: Bearer $TOKEN" \
+      -H "Accept: application/x-ndjson" \
       "$API/api/v2/dags/$DAG_ID/dagRuns/$run/taskInstances/work/logs/1" \
       >"$WORKDIR/A-work-task.log" 2>&1 || true
     for p in $(kubectl get pods -n leoflow --no-headers 2>/dev/null | awk '/chaosdag-work-.*Running/{print $1}'); do
