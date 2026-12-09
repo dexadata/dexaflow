@@ -92,7 +92,7 @@ func runUpgradeCommand(t *testing.T) string {
 
 func TestPostgresUpgradeManagedEndToEnd(t *testing.T) {
 	pgUpgradeE2E(t, "managed")
-	home := t.TempDir()
+	home := shortTempDir(t)
 	t.Setenv("HOME", home)
 	root := stateDirIn(home)
 	// A 16 cluster, as an install from before 0.6.1 has it.
@@ -188,4 +188,17 @@ func TestPostgresUpgradeDockerEndToEnd(t *testing.T) {
 	if got := runUpgradeCommand(t); !bytes.Contains([]byte(got), []byte("Nothing to upgrade")) {
 		t.Errorf("second run: %s", got)
 	}
+}
+
+// shortTempDir is a temporary directory short enough for the managed
+// cluster's Unix socket path (under about 100 bytes): t.TempDir() under the
+// macOS $TMPDIR (/var/folders/...) is too deep for it.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "pgup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
