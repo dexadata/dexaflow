@@ -1730,6 +1730,7 @@ when debugging a task; do not set them yourself.
 | `DEXAFLOW_TERMINATION_LOG_PATH` | _(empty)_ | File the agent writes its classified outcome to, the container termination message the reconciler reads when the agent could not report. |
 | `DEXAFLOW_TASK_INSTANCE_ID` | _(empty)_ | Id of the task instance the pod runs. Visible to task code. |
 | `DEXAFLOW_STAGING_DIR` | _(empty)_ | Mount path of the run's staging volume when the DAG enables `staging` ([ADR 0022](/project/adrs/0022-ephemeral-per-run-staging-volume/)). Visible to task code. |
+| `DEXAFLOW_DBT_RESUME_DIR` | _(empty)_ | Lite only, set by the subprocess executor: the directory a fused dbt group keeps the results of its attempt in, so a retry resumes it with `dbt retry` ([Retrying a fused group](/author-dags/dbt/#retrying-a-fused-group-resumes-it)). In a cluster the run's staging volume holds them instead. Visible to task code. |
 | `DEXAFLOW_TASK_PGID_FILE` | _(empty)_ | Lite only: file the agent records its task's process group in, so the server can stop a task its agent left behind. |
 | `DEXAFLOW_WARM_WORKER` | _(empty)_ | `1` runs the agent as a warm worker that serves attempt after attempt ([ADR 0058](/project/adrs/0058-warm-worker-pools/)). |
 | `DEXAFLOW_DAG_VERSION_ID` | _(empty)_ | DAG version a warm worker serves. Required with `DEXAFLOW_WARM_WORKER`. |

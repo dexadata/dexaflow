@@ -2012,6 +2012,14 @@ environment:
     description: >-
       Mount path of the run's staging volume when the DAG enables `staging`
       ([ADR 0022](/project/adrs/0022-ephemeral-per-run-staging-volume/)). Visible to task code.
+  - name: DBT_RESUME_DIR
+    group: task
+    description: >-
+      Lite only, set by the subprocess executor: the directory a fused dbt
+      group keeps the results of its attempt in, so a retry resumes it with
+      `dbt retry` ([Retrying a fused group](/author-dags/dbt/#retrying-a-fused-group-resumes-it)).
+      In a cluster the run's staging volume holds them instead. Visible to task
+      code.
   - name: TASK_PGID_FILE
     group: task
     description: >-
