@@ -454,7 +454,7 @@ type BusyWarmWorkerSource = execution.BusyWarmWorkerSource
 ```
 
 <a name="DatabaseClock"></a>
-## type [DatabaseClock](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/heartbeat_reap.go#L191-L193>)
+## type [DatabaseClock](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/heartbeat_reap.go#L155-L157>)
 
 DatabaseClock is implemented by a store that can read the database's own clock, the one that writes last\_heartbeat\_at.
 
