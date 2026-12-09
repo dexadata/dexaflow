@@ -27,7 +27,7 @@ Package scheduler implements the Dexaflow scheduling state machine and loop.
 - [type Alerter](<#Alerter>)
 - [type AsyncDispatchFailures](<#AsyncDispatchFailures>)
   - [func NewAsyncDispatchFailures\(store AsyncDispatchStore, logger \*slog.Logger\) \*AsyncDispatchFailures](<#NewAsyncDispatchFailures>)
-  - [func \(a \*AsyncDispatchFailures\) HandleDispatchFailure\(ctx context.Context, runID, taskID string, disp executor.Disposition, cause error\) error](<#AsyncDispatchFailures.HandleDispatchFailure>)
+  - [func \(a \*AsyncDispatchFailures\) HandleDispatchFailure\(ctx context.Context, runID, taskID string, disp execution.Disposition, cause error\) error](<#AsyncDispatchFailures.HandleDispatchFailure>)
   - [func \(a \*AsyncDispatchFailures\) MarkTaskDispatchFailed\(ctx context.Context, runID, taskID, reason string\) error](<#AsyncDispatchFailures.MarkTaskDispatchFailed>)
 - [type AsyncDispatchStore](<#AsyncDispatchStore>)
 - [type Dispatcher](<#Dispatcher>)
@@ -143,7 +143,7 @@ func DagRunTransitions() [][2]domain.DagRunState
 DagRunTransitions lists every legal dag run state transition as \(from, to\) pairs, sorted.
 
 <a name="FinalizeRun"></a>
-## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L542>)
+## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L556>)
 
 ```go
 func FinalizeRun(run RunState) (domain.DagRunState, bool)
@@ -170,7 +170,7 @@ func PlannerTransitions() [][2]domain.TaskState
 PlannerTransitions lists the task state transitions the planner can ask for, as \(from, to\) pairs, sorted.
 
 <a name="PoolKey"></a>
-## func [PoolKey](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L182>)
+## func [PoolKey](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L187>)
 
 ```go
 func PoolKey(tenant, pool string) string
@@ -179,7 +179,7 @@ func PoolKey(tenant, pool string) string
 PoolKey composes the cross\-DAG admission\-budget key for a \(tenant, pool\) pair. Pools are tenant\-scoped, so a pool name is only meaningful within its tenant; the key namespaces the pool budget and occupancy maps by tenant. The NUL separator cannot occur in a tenant UUID or an Airflow pool name, so the join is unambiguous. The scheduler store builds its budget map with the same key.
 
 <a name="RetryDelay"></a>
-## func [RetryDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L377>)
+## func [RetryDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L391>)
 
 ```go
 func RetryDelay(run RunState, taskID string) time.Duration
@@ -236,7 +236,7 @@ NewAsyncDispatchFailures builds the handler over store.
 ### func \(\*AsyncDispatchFailures\) [HandleDispatchFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/async_dispatch.go#L66>)
 
 ```go
-func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID, taskID string, disp executor.Disposition, cause error) error
+func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID, taskID string, disp execution.Disposition, cause error) error
 ```
 
 HandleDispatchFailure re\-offers or fails a task whose buffered dispatch failed with the given disposition. A task that is no longer scheduled or queued \(the agent reported, an operator acted\) is left alone.
@@ -282,7 +282,7 @@ Dispatcher launches a task instance for execution. The scheduler dispatches a ta
 
 ```go
 type Dispatcher interface {
-    Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error)
+    Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 }
 ```
 
@@ -337,7 +337,7 @@ func PlanRun(run RunState) []PlannedTransition
 PlanRun computes the task transitions for one dag run. It first handles retries — a failed task with retry budget moves to up\_for\_retry, and an up\_for\_retry task resets \(none, try\_number\+1\) — then plans the rest off the resulting effective states: none \-\> scheduled \(or skipped / upstream\_failed per the trigger rule\) and scheduled \-\> queued. A failed task that can still recover — app\-retriable, or infra\-failed with re\-place budget left \(even while parked in its re\-place backoff\) — is treated as still active, so downstream tasks wait rather than seeing a failure; a downstream is condemned to upstream\_failed only once its upstream is terminally failed. The result is deterministic: identical inputs yield identical output.
 
 <a name="PoolReservation"></a>
-## type [PoolReservation](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L143-L146>)
+## type [PoolReservation](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L148-L151>)
 
 PoolReservation names the task a pool is reserved for \(ADR 0066 §4\).
 
@@ -400,7 +400,7 @@ type Recorder interface {
 ```
 
 <a name="RunState"></a>
-## type [RunState](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L41-L190>)
+## type [RunState](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L46-L202>)
 
 RunState is the scheduler's snapshot of a dag run: its topology and the current state of each task.
 
@@ -526,6 +526,13 @@ type RunState struct {
     // Airflow 3. The Step loop populates it (runActiveTasks); it defaults to
     // zero, leaving the gate unlimited when MaxActiveTasks is unset.
     ActiveTaskCount int
+    // DagTaskActive counts, per task id, the instances of the DAG's tasks
+    // that are queued or running across every active run of the DAG, plus what
+    // earlier runs admitted this tick. A task with max_active_tis_per_dag
+    // (#2428) is held while its count is at the cap. The Step loop sets it only
+    // for tasks that declare a cap and shares it across the DAG's runs; nil
+    // means no task of the DAG is capped.
+    DagTaskActive map[string]int
     // PoolsEnabled turns on the named-pool slot gate (ADR 0053 Stage 3). The
     // Step loop sets it from the scheduler's pools flag (scheduler.pools.enabled).
     // Left false, the pool gate is a no-op and planning is byte-identical to the
@@ -558,7 +565,7 @@ type RunState struct {
 ```
 
 <a name="ScheduledDAG"></a>
-## type [ScheduledDAG](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L196-L229>)
+## type [ScheduledDAG](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L208-L235>)
 
 ScheduledDAG is a cron\-scheduled DAG and the logical date of its latest run. Catchup and StartDate drive the per\-tick catchup decision \(\#129\): when a leader has been down across multiple slots, catchup=true backfills every missed slot while catchup=false jumps straight to the most recent one.
 
@@ -590,12 +597,6 @@ type ScheduledDAG struct {
     // changed in between.
     NextRunAt     *time.Time
     ScheduleEpoch int64
-    // TrackedSince is when the scheduler started answering for every slot of
-    // the DAG's schedule (#2631): when the DAG was created, last unpaused, had
-    // its schedule changed, or had a run deleted. A slot of a DAG with catchup
-    // off that is after it, after the latest run and before the slot being
-    // created was skipped, and is recorded as a failed run. Nil records none.
-    TrackedSince *time.Time
 }
 ```
 
@@ -865,7 +866,7 @@ func (s *Scheduler) Wake()
 Wake asks the loop to tick now instead of at the next interval, typically because a task just settled and its downstreams may be ready. It never blocks: wakes coalesce into at most one pending tick. With eager promotion off the loop does not listen and Wake does nothing. A woken follower runs its usual empty tick, so leader\-only semantics are unchanged.
 
 <a name="Store"></a>
-## type [Store](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L233-L337>)
+## type [Store](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L239-L337>)
 
 Store is the scheduler's view of persistent state. The concrete implementation is sqlc\-backed; tests use a fake.
 
@@ -965,12 +966,6 @@ type Store interface {
     // is no longer epoch.
     SetNextRunAt(ctx context.Context, tenantID, dagID string, epoch int64, at time.Time) error
     CreateScheduledRun(ctx context.Context, tenantID, dagID string, logical time.Time) error
-    // CreateMissedRuns records the slots a DAG with catchup off skipped as
-    // failed runs with the note, so a skipped slot shows in the UI (#2631). A
-    // slot whose run exists is left alone. It returns the runs it created,
-    // oldest first, with what an on-failure alert needs (ids, logical date,
-    // alert rules).
-    CreateMissedRuns(ctx context.Context, tenantID, dagID string, slots []time.Time, note string) ([]RunState, error)
     // SetTaskNote attaches operational context to a task instance (shown in the
     // UI), e.g. why it is queued but not running.
     SetTaskNote(ctx context.Context, runID, taskID, note string) error
@@ -1011,7 +1006,7 @@ func (g *TaskGraph) Lookup(taskID string) (int, bool)
 Lookup returns the position of the task with the given id \(its first occurrence\), or false when the task is not in the list.
 
 <a name="TenantStopper"></a>
-## type [TenantStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L1166-L1168>)
+## type [TenantStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L1241-L1243>)
 
 TenantStopper is the optional store seam of the stop suspension mode \(\#2181\): it fails the queued and running task instances of a tenant suspended in stop mode and returns how many it failed. A store without it leaves stop applying only what drain does.
 

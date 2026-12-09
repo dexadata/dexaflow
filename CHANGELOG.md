@@ -6,11 +6,15 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
 ### Breaking
 
 - A cron schedule is now read in the time zone of the DAG's `start_date`, as Airflow does ([#2453](https://github.com/dexadata/dexaflow/issues/2453)). `schedule="0 6 * * *"` with `start_date=pendulum.datetime(2026, 1, 1, tz="America/Sao_Paulo")` runs at 06:00 in Sao Paulo (09:00 UTC), where it ran at 06:00 UTC before; daylight saving time is followed on the wall clock, as in Airflow. `dexaflow compile` writes the zone to `dag.json` as `schedule_timezone`, so a DAG moves at its next compile and deploy. DAGs whose `start_date` is UTC, naive or unset do not change. To keep the old time, use a UTC `start_date` or move the hour in the cron. See [Upgrading to 0.6.0: cron schedules run in the DAG's time zone](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-cron-schedules-run-in-the-dags-time-zone).
 
 ### Upgrade
+
+- Source mode keeps running versions deployed on a previous runtime image listed in `execution.sourceMode.previousImages` (`DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES`). Before, moving `execution.sourceMode.image` on an upgrade made every DAG deployed on the old digest start its Python tasks without `dag.py`, runs in flight included. If you use source mode and the upgrade to 0.6.0 moves the runtime image, list the old digest there, deploy your source-mode DAGs again, then remove it.
 
 - **The chart refuses unknown or mistyped values** (#2320): it now ships a `values.schema.json`, so `helm install`, `helm upgrade` and `helm template` fail on a key the chart does not have, or a value of the wrong shape, where they used to ignore it and install without the setting the operator believed was on. A values file that carries a typo or a stale key now stops the upgrade before anything changes and names the key: remove or fix it. See [Upgrading to 0.6.0: the chart refuses unknown values](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-the-chart-refuses-unknown-values).
 - **The task-pod network policy is on by default** (#539): `taskNetworkPolicy.enabled` now defaults to `true`, so a release that left it unset gets a NetworkPolicy that denies ingress to task pods and blocks their egress to the cloud metadata range `169.254.0.0/16`. Tasks that get keyless credentials from GKE Workload Identity or EKS Pod Identity need `taskNetworkPolicy.allowMetadataEgress` set before the upgrade; `taskNetworkPolicy.enabled: false` keeps the old behavior. See [Upgrading to 0.6.0: the task-pod network policy is on](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-060-the-task-pod-network-policy-is-on).
@@ -63,6 +67,9 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The agent-lost reaper measures a heartbeat's age on the database's clock, which records it. A leader whose node clock ran more than about 90 s ahead saw every live task as silent and failed healthy tasks as `agent_lost` until their infra budget ran out. It now logs one warning per episode and counts `agent_lost_clock_skew` in `dexaflow_scheduler_decisions_total`.
+- A task log whose final write to the object store fails is kept and retried in the background for up to 30 minutes, instead of being dropped. Before, every attempt that ended while the bucket was unreachable lost the lines not yet stored, often its whole log, while the task was recorded as a success.
+
 - The per-architecture images (`dexaflow-server`, `dexaflow-mcp` and `dexaflow-cli` under `vX-amd64` and `vX-arm64`) are signed with cosign like the multi-architecture lists, so they verify on their own and a GA can promote them.
 
 - **Task pods that never start are bounded.** A pod the scheduler could not
@@ -84,6 +91,10 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the slowest node your cluster autoscaler adds, or set it to `0`.
 - An attempt that a verdict ended (a run or task instance marked `failed` or `success` through the API, a stopped tenant) now stops even when its agent cannot reach the control plane ([#2430](https://github.com/dexadata/dexaflow/issues/2430)). Before, only the agent's next heartbeat stopped it, so a partitioned agent ran its task to the end or its `execution_timeout`, overlapping the next attempt and holding a pool's external resource twice. On Kubernetes the scheduler leader now stops the pod of an attempt that stayed ended for 90 seconds, in place so its outcome record survives, metered as `abandoned_pod_teardown`. As a backstop for a pod the leader cannot reach, the agent stops its task once its heartbeats have gone unanswered for as long as the attempt's credential lives (10 minutes), as Airflow's supervisor does after `max_failed_heartbeats`.
 - `dexaflow lite --postgres managed` starts on Ubuntu 26.04 ([#2540](https://github.com/dexadata/dexaflow/issues/2540)). Ubuntu 26.04 ships only the `libxml2.so.16` soname, so the managed PostgreSQL, which linked `libxml2.so.2` from the host, stopped with "system libraries are missing" and no package could fix it. On glibc 2.36 and later (Debian 12, Ubuntu 24.04 and 26.04) Lite now downloads a self-contained PostgreSQL 16.16 build that carries its own libxml2, Kerberos, OpenSSL and ICU, so a bare host or container needs no package. Older glibc (Ubuntu 22.04, RHEL 9), musl and macOS keep the PostgreSQL 16.13 build. Both are PostgreSQL 16, so an existing data directory carries over when the build changes.
+
+### Security
+
+- The data runtime image (`dexaflow-runtime:py3.11-data-<tag>`) ships OpenTelemetry 1.45.3 (`opentelemetry-api` and its family), which fixes GHSA-mf5v-w3w3-f6cg: a crafted `traceparent` header made parsing take quadratic time.
 
 ## [0.5.12] - 2026-11-24
 

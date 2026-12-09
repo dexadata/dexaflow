@@ -168,3 +168,40 @@ tests:
     asserts:
       - notExists:
           path: spec.template.spec.containers[0].env[?(@.name == "DEXAFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS")]
+
+  # An upgrade that moves the runtime image lists the old one, so versions
+  # registered on it keep their dag.py.
+  - it: renders the previous runtime images joined by commas
+    template: deployment.yaml
+    set:
+      execution.sourceMode.enabled: true
+      execution.sourceMode.image: ghcr.io/dexadata/dexaflow-runtime:0.6.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      execution.sourceMode.previousImages:
+        - ghcr.io/dexadata/dexaflow-runtime:0.5.12@sha256:1111111111111111111111111111111111111111111111111111111111111111
+        - ghcr.io/dexadata/dexaflow-runtime:0.5.11@sha256:2222222222222222222222222222222222222222222222222222222222222222
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES
+            value: ghcr.io/dexadata/dexaflow-runtime:0.5.12@sha256:1111111111111111111111111111111111111111111111111111111111111111,ghcr.io/dexadata/dexaflow-runtime:0.5.11@sha256:2222222222222222222222222222222222222222222222222222222222222222
+
+  - it: renders no previous images variable when the list is empty
+    template: deployment.yaml
+    set:
+      execution.sourceMode.enabled: true
+      execution.sourceMode.image: ghcr.io/dexadata/dexaflow-runtime:0.6.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES")]
+
+  - it: refuses a previous runtime image that is not pinned by digest
+    template: deployment.yaml
+    set:
+      execution.sourceMode.enabled: true
+      execution.sourceMode.image: ghcr.io/dexadata/dexaflow-runtime:0.6.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      execution.sourceMode.previousImages:
+        - ghcr.io/dexadata/dexaflow-runtime:0.5.12
+    asserts:
+      - failedTemplate:
+          errorPattern: "execution.sourceMode.previousImages must each be pinned by a full digest"

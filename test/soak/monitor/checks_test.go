@@ -906,6 +906,38 @@ func TestOneStepDownIsExpectedInsideADeclaredPostgresPause(t *testing.T) {
 	}
 }
 
+// TestLeaderFaultWindowsExcuseEveryStepDown: a fault that takes leadership away
+// on purpose (the cluster resilience plan) excuses every step-down inside its
+// window, and none outside it.
+func TestLeaderFaultWindowsExcuseEveryStepDown(t *testing.T) {
+	start := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	for _, kind := range []string{"leaderkill", "zoneloss", "clockskew", "drain", "sqlfailover", "pitr", "upgrade"} {
+		c := newChecker(defaultOptions())
+		s := sample{At: start, APIReachable: true, StepDowns: 1, InFaultWindow: true, FaultKind: kind, FaultStart: start}
+		if vs := c.Check(s); countCheck(vs, "leader_churn") != 0 {
+			t.Fatalf("a step-down in a %q window was reported: %v", kind, vs)
+		}
+		s.StepDowns = 3
+		if vs := c.Check(s); countCheck(vs, "leader_churn") != 0 {
+			t.Fatalf("two more step-downs in the same %q window were reported: %v", kind, vs)
+		}
+		s.StepDowns, s.InFaultWindow, s.FaultKind, s.FaultStart = 4, false, "", time.Time{}
+		if vs := c.Check(s); countCheck(vs, "leader_churn") != 1 {
+			t.Fatalf("a step-down after the %q window was not reported once: %v", kind, vs)
+		}
+	}
+}
+
+func countCheck(vs []violation, name string) int {
+	n := 0
+	for _, v := range vs {
+		if v.Check == name {
+			n++
+		}
+	}
+	return n
+}
+
 // TestCheckInWindowsStampsTheSample pins the wiring the run loop relies on: the
 // window kind reaches the check, and the excused step-down reaches the sample.
 func TestCheckInWindowsStampsTheSample(t *testing.T) {

@@ -1,4 +1,4 @@
--- 062_dags_schedule_tracked_since.up.sql
+-- 063_dags_schedule_tracked_since.up.sql
 -- The time since which the scheduler answers for every slot of the DAG's
 -- schedule (#2631). A DAG with catchup off runs only its latest due slot; the
 -- older slots the scheduler did not create in time are recorded as failed

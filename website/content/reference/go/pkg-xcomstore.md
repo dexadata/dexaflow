@@ -1,7 +1,7 @@
 ---
 title: "pkg/xcomstore"
 linkTitle: "pkg/xcomstore"
-weight: 18
+weight: 19
 ---
 
 ```go

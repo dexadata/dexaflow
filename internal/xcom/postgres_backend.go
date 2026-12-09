@@ -110,6 +110,17 @@ func (b *PostgresBackend) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// DeleteMany removes the entries at keys in one statement (#2360).
+func (b *PostgresBackend) DeleteMany(ctx context.Context, keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	if _, err := b.db.Exec(ctx, `DELETE FROM xcom_store WHERE xcom_key = ANY($1)`, keys); err != nil {
+		return fmt.Errorf("deleting xcom from postgres: %w", err)
+	}
+	return nil
+}
+
 // List returns the unexpired keys matching the Redis-glob pattern.
 func (b *PostgresBackend) List(ctx context.Context, pattern string) ([]string, error) {
 	rows, err := b.db.Query(ctx,

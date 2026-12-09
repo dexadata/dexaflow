@@ -210,6 +210,10 @@ CSP that allows only its own script (by hash), calls to its own origin and a
 same-origin frame. The plugin lists a view only when the API behind it is
 mounted; with none, the response is the empty collection the stub served.
 
+The same route lists the plugins an operator declares in `ui.plugins_dir`
+(#1456), after the built-in one, and `GET /api/v2/plugins/importErrors` lists
+those that did not validate. See [UI plugins](/operate/ui-plugins/).
+
 | Menu entry | View `url_route` | Page | API |
 |---|---|---|---|
 | User menu, **API tokens** | `api-tokens` | `/dexaflow/api-tokens` | `GET` and `DELETE /api/v2/apiTokens` ([ADR 0074](/project/adrs/0074-scoped-api-tokens/), #1886) |

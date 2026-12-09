@@ -24,42 +24,6 @@ type logSink interface {
 	AppendEvent(ref logs.Ref, ev logs.Event) error
 }
 
-// AgentLostCandidate is one task instance in `running` whose agent may have
-// gone silent, with the timestamp of its most recent heartbeat. The reaper
-// compares the gap from this stamp to "now" against a stall threshold; a
-// non-zero gap larger than the threshold means the agent is presumed gone
-// and the TI is failed with reason "agent_lost".
-type AgentLostCandidate struct {
-	TaskInstanceID string
-	TenantID       string
-	DagRunID       string
-	DagID          string
-	TaskID         string
-	// TryNumber is the attempt the candidate row is on, so the reaper can
-	// tear down EXACTLY that attempt's pod after failing it (#474). A retry
-	// bumps try_number in place and dispatches a new pod with a new
-	// try-number label, so pinning it here means a newer live attempt's pod
-	// can never be deleted by mistake.
-	TryNumber int
-	// AttemptEpoch is the epoch the row's current execution was dispatched
-	// with (ADR 0051 amendment). The mark and the pod teardown are pinned to it
-	// as well as to TryNumber, so a row re-placed or re-dispatched between the
-	// list and the write is a different attempt and is left alone.
-	AttemptEpoch int
-	// StartedAt is when the attempt entered running (zero when unknown). The
-	// reaper measures LastHeartbeat from it against
-	// auth.max_attempt_credential_lifetime: an attempt that went silent past the
-	// ceiling stopped getting its credential renewed, so its silence is the
-	// credential lapsing, not a lost agent (#1461).
-	StartedAt     time.Time
-	LastHeartbeat time.Time
-}
-
-// attempt is the execution this candidate names, for the pod teardown.
-func (c AgentLostCandidate) attempt() Attempt {
-	return Attempt{RunID: c.DagRunID, TaskID: c.TaskID, TryNumber: c.TryNumber, AttemptEpoch: c.AttemptEpoch}
-}
-
 // IsAgentLost reports whether the agent has been silent long enough to be
 // declared lost. A zero LastHeartbeat (never reported) is treated as alive,
 // not lost — the TI may be inline (no agent ever exists), or simply has not
@@ -180,6 +144,47 @@ type agentLostReaper struct {
 	silentSeen  time.Time
 	// clock is time.Now outside tests.
 	clock func() time.Time
+	// clockSkewed is whether the last pass found this node's clock more than
+	// a third of the threshold away from the database's, so the warning is
+	// logged once per episode, not every pass.
+	clockSkewed bool
+}
+
+// DatabaseClock is implemented by a store that can read the database's own
+// clock, the one that writes last_heartbeat_at.
+type DatabaseClock interface {
+	DatabaseNow(ctx context.Context) (time.Time, error)
+}
+
+// heartbeatNow returns the time a heartbeat's age is measured against: the
+// database's clock when the store can read it, so a skewed scheduler node
+// cannot age live heartbeats past the threshold, and local, the scheduler's
+// own clock, when it cannot or the read fails.
+func (r *agentLostReaper) heartbeatNow(ctx context.Context, local time.Time) time.Time {
+	clock, ok := r.store.(DatabaseClock)
+	if !ok {
+		return local
+	}
+	now, err := clock.DatabaseNow(ctx)
+	if err != nil || now.IsZero() {
+		r.record("agent_lost_database_clock_error")
+		return local
+	}
+	skew := local.Sub(now)
+	skewed := skew > r.threshold/3 || skew < -r.threshold/3
+	if skewed {
+		r.record("agent_lost_clock_skew")
+	}
+	if skewed != r.clockSkewed {
+		if skewed {
+			r.logger.WarnContext(ctx, "the scheduler's clock differs from the database's; measuring heartbeat ages on the database clock (check time sync on this node)",
+				"skew", skew.Round(time.Second).String(), "threshold", r.threshold.String())
+		} else {
+			r.logger.InfoContext(ctx, "the scheduler's clock agrees with the database's again", "skew", skew.Round(time.Second).String())
+		}
+		r.clockSkewed = skewed
+	}
+	return now.UTC()
 }
 
 // runningLister is the ListRunningTasks slice of PodLostReapStore.
@@ -214,9 +219,13 @@ func (r *agentLostReaper) run(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(ceilingErr, err)
 	}
-	hold := r.massSilenceHold(ctx, candidates, now)
+	// The database writes last_heartbeat_at, so a heartbeat's age is measured
+	// on its clock: a leader whose node runs ahead by more than the threshold
+	// would otherwise see every live agent as silent and reap the fleet.
+	hbNow := r.heartbeatNow(ctx, now)
+	hold := r.massSilenceHold(ctx, candidates, hbNow)
 	for _, c := range candidates {
-		if !IsAgentLost(c, r.threshold, now) {
+		if !IsAgentLost(c, r.threshold, hbNow) {
 			continue
 		}
 		if hold && !OutlivedCredentialCeiling(c, r.ceiling) {
@@ -479,7 +488,7 @@ func (r *agentLostReaper) reapOne(ctx context.Context, c AgentLostCandidate, now
 		r.record("agent_lost_teardown_gate_skip")
 		return
 	}
-	td, derr := r.pods.DeleteTaskPod(ctx, c.attempt())
+	td, derr := r.pods.DeleteTaskPod(ctx, c.Attempt())
 	recordPreserved(r.record, "agent_lost_terminal_pod_preserved", td)
 	if derr != nil {
 		r.logger.Error("deleting agent-lost task pod",

@@ -1,0 +1,9 @@
+kind: Fixed
+body: |-
+  **Deleting a run deletes its XCom values.** Deleting a run, and purging it
+  with `retention.dag_runs_days`, removed its XCom index rows but left the
+  stored values in Redis until their 7 day TTL (#2360). They now go with the
+  run. A run delete is refused, and can be retried, when Redis cannot delete
+  the values; retention purges the rows anyway and leaves those values to
+  their TTL.
+time: 2026-12-01T18:00:01.000000000+00:00

@@ -2190,3 +2190,10 @@ GROUP BY t.name, ti.state;
 SELECT ti.id, ti.try_number, ti.attempt_epoch, ti.state IN ('queued', 'running') AS live
 FROM task_instances ti
 WHERE ti.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: DatabaseNow :one
+-- The database's clock, which writes last_heartbeat_at, started_at and
+-- queued_at. A reaper that compares those columns measures elapsed time on
+-- this clock, so a scheduler node whose own clock drifts cannot age every
+-- heartbeat past the threshold at once.
+SELECT now()::timestamptz AS now;

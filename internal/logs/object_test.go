@@ -237,7 +237,12 @@ func TestObjectSinkReadMissing(t *testing.T) {
 	}
 }
 
+// A failed final flush is reported when the sink cannot keep the tail for a
+// retry (its cap is reached).
 func TestObjectSinkClosePropagatesPutError(t *testing.T) {
+	orig := objectPendingMaxBytes
+	objectPendingMaxBytes = 0
+	t.Cleanup(func() { objectPendingMaxBytes = orig })
 	store := newMemStore()
 	store.setPutErr(errors.New("network down"))
 	sink := NewObjectSink(context.Background(), store, "", nil)

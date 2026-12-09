@@ -20,8 +20,11 @@ type Metrics struct {
 	SchedulerDecisions    *prometheus.CounterVec
 	TasksUndispatchable   *prometheus.CounterVec
 	SchedulerStepDowns    *prometheus.CounterVec // #311 leader churn observability
-	SchedulerReacquire    prometheus.Histogram   // #311 step-down → re-acquire latency
-	AlertsDispatched      *prometheus.CounterVec // #424 on-failure alerts, by outcome
+	// ReplicaFallbacks counts list reads that fell back from the read
+	// replica to the primary, by reason (#2331).
+	ReplicaFallbacks   *prometheus.CounterVec
+	SchedulerReacquire prometheus.Histogram   // #311 step-down → re-acquire latency
+	AlertsDispatched   *prometheus.CounterVec // #424 on-failure alerts, by outcome
 
 	// Task lifecycle
 	TaskStateTransitions    *prometheus.CounterVec
@@ -128,6 +131,10 @@ type Metrics struct {
 	LogTailReplayBytes     prometheus.Gauge
 	LogTailReplayEvictions prometheus.Counter
 
+	// AggregateCacheLookups counts the dashboard aggregate reads by kind and by
+	// how they were served (#2359).
+	AggregateCacheLookups *prometheus.CounterVec
+
 	// ResilienceBackstopDisabled is 1 for each resilience backstop a boot
 	// setting removed and 0 for each one in place, set once at boot (#941).
 	ResilienceBackstopDisabled *prometheus.GaugeVec
@@ -170,6 +177,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		}),
 		TasksUndispatchable: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_tasks_undispatchable_total", Help: "Tasks queued with no executor to launch them, by reason.",
+		}, []string{"reason"}),
+		ReplicaFallbacks: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_db_replica_fallbacks_total",
+			Help: "List and dashboard reads that fell back from the read replica (database.read_url) to the primary, by reason " +
+				"(unreachable, recovery, not_found). A steady unreachable rate means the replica is down and the primary carries its load.",
 		}, []string{"reason"}),
 		SchedulerStepDowns: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_scheduler_step_downs_total",
@@ -349,6 +361,12 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Live-tail replay rings dropped to keep the total under logs.tail.replay_budget_bytes, the longest silent stream first. " +
 				"A follower of a dropped stream reads the dropped lines from the stored log.",
 		}),
+
+		AggregateCacheLookups: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_aggregate_cache_lookups_total",
+			Help: "Dashboard aggregate reads by kind and result: hit (from the shared cache), shared (another request's query on this replica), " +
+				"miss (a database query of its own) or error (the cache failed and the database answered). See ui.dashboard_cache_ttl.",
+		}, []string{"kind", "result"}),
 
 		ResilienceBackstopDisabled: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_resilience_backstop_disabled",
@@ -534,6 +552,15 @@ func (m *Metrics) RecordLogTailReplayEviction() {
 	m.LogTailReplayEvictions.Inc()
 }
 
+// RecordAggregateCache counts one dashboard aggregate read (#2359). No-op on
+// a nil receiver.
+func (m *Metrics) RecordAggregateCache(kind, result string) {
+	if m == nil {
+		return
+	}
+	m.AggregateCacheLookups.WithLabelValues(kind, result).Inc()
+}
+
 // RecordResilienceBackstop sets the boot posture of the backstop of key:
 // disabled or in place. No-op on a nil receiver.
 func (m *Metrics) RecordResilienceBackstop(key string, disabled bool) {
@@ -576,6 +603,12 @@ func (m *Metrics) RecordSchedulerDecision(decisionType string) {
 // and outcome ("sent" or "failed"). Satisfies failurealert.Recorder.
 func (m *Metrics) RecordAlert(dagID, channelType, result string) {
 	m.AlertsDispatched.WithLabelValues(dagID, channelType, result).Inc()
+}
+
+// RecordReplicaFallback counts a read that fell back from the read replica to
+// the primary (#2331).
+func (m *Metrics) RecordReplicaFallback(reason string) {
+	m.ReplicaFallbacks.WithLabelValues(reason).Inc()
 }
 
 // RecordSchedulerStepDown increments the leader step-down counter (#311). The

@@ -189,6 +189,11 @@ func resolveCompileTarget(dir, output string) (*domain.LeoflowConfig, error) {
 	if werr := checkOutputWritable(output); werr != nil {
 		return nil, werr
 	}
+	if output != "" {
+		if cerr := clearDbtManifests(output); cerr != nil {
+			return nil, cerr
+		}
+	}
 	return cfg, nil
 }
 
@@ -363,6 +368,9 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 	if err != nil {
 		return err
 	}
+	if kerr := keepDbtManifest(o.output, "", manifest); kerr != nil {
+		return kerr
+	}
 	conn, profile, perr := dbtConnectionProfile(dir, cfg.Dbt)
 	if perr != nil {
 		return perr
@@ -471,6 +479,9 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.L
 		manifest, merr := loadDbtManifest(cmd, dir, gc, local, cfg.DagID)
 		if merr != nil {
 			return nil, merr
+		}
+		if kerr := keepDbtManifest(output, group, manifest); kerr != nil {
+			return nil, kerr
 		}
 		conn, profile, perr := dbtConnectionProfile(dir, gc)
 		if perr != nil {

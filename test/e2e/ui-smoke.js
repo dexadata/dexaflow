@@ -416,6 +416,26 @@ async function resolveUser() {
     await apiTokensFlow(page, URL, USER, PASS);
   });
 
+  // UI plugins (#1456): the job points ui.plugins_dir at test/e2e/ui-plugins,
+  // whose run-notes plugin declares a react_app on task instances. Its tab
+  // appears on a task instance page, and the UI imports the bundle from
+  // /ui/plugins/ with the session and renders it with the page's ids.
+  await step('ui plugin: react_app tab on a task instance', async () => {
+    const runs = await apiGet('/api/v2/dags/hello/dagRuns?limit=1');
+    const run = (runs.dag_runs || [])[0];
+    if (!run) throw new Error('hello has no run to open');
+    const tis = await apiGet(`/api/v2/dags/hello/dagRuns/${encodeURIComponent(run.dag_run_id)}/taskInstances`);
+    const ti = (tis.task_instances || [])[0];
+    if (!ti) throw new Error(`run ${run.dag_run_id} has no task instance`);
+    await page.goto(`${URL}/dags/hello/runs/${encodeURIComponent(run.dag_run_id)}/tasks/${encodeURIComponent(ti.task_id)}`,
+      { waitUntil: 'networkidle' });
+    // The task instance page's tabs are links in Airflow 3's SPA, not ARIA tabs.
+    await page.getByRole('link', { name: 'Run notes' }).or(page.getByRole('tab', { name: 'Run notes' }))
+      .first().click({ timeout: 8000 });
+    await page.waitForURL(/\/plugin\/run-notes$/, { timeout: 5000 });
+    await page.getByText(`Run notes for ${ti.task_id} in hello/${run.dag_run_id}`).waitFor({ timeout: 8000 });
+  });
+
   // Run list pagination (#1932): the runs table pages with a cursor, 50 rows
   // a page. Fill hello past one page (a trigger past the DAG's active-runs cap
   // is queued, #2426), then walk next, the disabled next on the last page, and
