@@ -74,6 +74,13 @@ type Options struct {
 	// pre-hook's connection silently missing under enforce scoping or an
 	// external secrets backend.
 	DagConnections []string
+	// Selected, when not nil, is the set of dbt unique_ids a Slim CI compile
+	// renders (#570): every other node is left out, and an edge to it is
+	// dropped, since the task that reads it defers to the deployed relation.
+	Selected map[string]bool
+	// State, when set, is the directory holding the deployed manifest.json,
+	// relative to the project; each command gets --defer --state with it.
+	State string
 }
 
 // dbtVerb maps each executable dbt resource type to the dbt subcommand that runs
@@ -161,6 +168,9 @@ func Render(manifestJSON []byte, opts Options) ([]domain.TaskSpec, error) {
 	if len(nodes) == 0 {
 		return nil, fmt.Errorf("dbt manifest has no executable nodes (need at least one seed/model/snapshot/test)")
 	}
+	if err := keepSelected(nodes, opts.Selected); err != nil {
+		return nil, err
+	}
 	// Two nodes that share a name (e.g. the same model across installed packages)
 	// would collide into one task_id. Reject loudly rather than silently drop one.
 	seen := make(map[string]string, len(nodes))
@@ -193,6 +203,39 @@ func Render(manifestJSON []byte, opts Options) ([]domain.TaskSpec, error) {
 	return tasks, nil
 }
 
+// keepSelected leaves in nodes only the ones a Slim CI selection picked
+// (#570); a nil selection keeps them all.
+func keepSelected(nodes map[string]execNode, selected map[string]bool) error {
+	if selected == nil {
+		return nil
+	}
+	for id := range nodes {
+		if !selected[id] {
+			delete(nodes, id)
+		}
+	}
+	if len(nodes) == 0 {
+		return fmt.Errorf("the dbt selection picks no executable node: nothing changed against dbt.state")
+	}
+	return nil
+}
+
+// deferToState adds --defer --state to each command of a Slim CI render.
+// --state is read from the working directory, not the project, so it is
+// joined to the project directory the command names.
+func deferToState(tasks []domain.TaskSpec, opts Options) {
+	if opts.State == "" {
+		return
+	}
+	state := opts.State
+	if opts.ProjectDir != "" && opts.ProjectDir != "." && !filepath.IsAbs(state) {
+		state = filepath.Join(opts.ProjectDir, state)
+	}
+	for i := range tasks {
+		tasks[i].Entrypoint += " --defer --state " + state
+	}
+}
+
 // decorateCommands scopes each task's dbt command to a subdir project (--project-dir)
 // and, for a managed connection, prefixes the runtime profile-generation step.
 func decorateCommands(tasks []domain.TaskSpec, opts Options) {
@@ -201,6 +244,7 @@ func decorateCommands(tasks []domain.TaskSpec, opts Options) {
 			tasks[i].Entrypoint += " --project-dir " + opts.ProjectDir
 		}
 	}
+	deferToState(tasks, opts)
 	var prefix string
 	switch {
 	case opts.Connection != "":
