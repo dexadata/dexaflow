@@ -358,6 +358,33 @@ The rule and its reasoning are in
 Also supported:
 
 - **Trigger rules**: `all_success`, `all_failed`, `all_done`, `one_success`, `one_failed`, `none_failed`, `none_failed_min_one_success`, `none_skipped`, `always`, with Airflow 3 semantics ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Branching and short-circuit** (from 0.6.1,
+  [ADR 0064](/project/adrs/0064-branching-and-skip/)): `@task.branch` and
+  `BranchPythonOperator` return the task id, or list of ids, of the direct
+  children to follow, and the other direct children are `skipped`;
+  `@task.short_circuit` and `ShortCircuitOperator` skip everything downstream
+  when the callable returns a falsy value (with
+  `ignore_downstream_trigger_rules=False`, only the direct children, and the
+  trigger rules decide below them). A join after a branch takes
+  `trigger_rule="none_failed_min_one_success"`, as in Airflow:
+
+  ```python
+  @task.branch
+  def choose(rows: int):
+      return "full_load" if rows == 0 else "incremental"
+
+  @task(trigger_rule="none_failed_min_one_success")
+  def publish(): ...
+
+  choose(count_target_rows()) >> [full_load(), incremental()] >> publish()
+  ```
+
+  The decision is stored with the branch task's success, so clearing a
+  skipped child alone skips it again; clear the branch task to decide anew.
+  A branch task that returns an id that is not a task of the DAG fails, as in
+  Airflow. The DAG's image needs the agent of 0.6.0 or later, which reports
+  the decision; an older image fails the branch task with
+  `branch_decision_missing` until it is rebuilt.
 - **XCom**: TaskFlow data-flow (`transform(extract())`) is resolved automatically into typed inputs (`xcom_input`) — for `@task` **and** operator args.
 - **Schedule**: cron strings and presets (`@daily`, `0 * * * *`), read in the
   time zone of the DAG's `start_date`, as in Airflow: `schedule="0 6 * * *"`
@@ -452,11 +479,13 @@ issue.
 
 **Control flow and structure**
 
-- **Branching** (`BranchPythonOperator`, `@task.branch`) and **short-circuit**
-  (`@task.short_circuit`, `ShortCircuitOperator`): refused; the scheduler does
-  not model skipped downstream paths yet. Planned in
-  [#787](https://github.com/dexadata/dexaflow/issues/787)
-  ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Other branch operators**: subclasses of `BranchPythonOperator` or
+  `ShortCircuitOperator`, `BaseBranchOperator` subclasses, `BranchSQLOperator`,
+  `BranchDateTimeOperator`, `BranchDayOfWeekOperator`,
+  `BranchPythonVirtualenvOperator`, `BranchExternalPythonOperator` and
+  branching to a task group id: refused, with a message naming the supported
+  spellings. Planned in
+  [#2349](https://github.com/dexadata/dexaflow/issues/2349).
 - **A task skipping itself** (`raise AirflowSkipException`): the task fails
   instead of ending `skipped`. Planned with branching
   ([#2347](https://github.com/dexadata/dexaflow/issues/2347)).

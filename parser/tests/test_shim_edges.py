@@ -820,28 +820,6 @@ def test_removed_core_operator_import_names_providers_standard(
     assert "supported: Bash, Http" not in msg
 
 
-def test_task_branch_rejected_cleanly_not_attributeerror(monkeypatch, tmp_path):
-    """@task.branch must fail with the clear branching reject (ADR 0040 Phase D),
-    not an opaque AttributeError from a missing decorator attribute. Branching is
-    parked pending scheduler skip-state; the parser owes a loud, actionable error
-    for the TaskFlow spelling just as it does for BranchPythonOperator."""
-    with pytest.raises(ValueError) as ei:
-        _compile(monkeypatch, tmp_path, """
-            from airflow.sdk import DAG, task
-            @task
-            def a() -> None: ...
-            @task.branch
-            def pick() -> str:
-                return "a"
-            with DAG("g"):
-                a()
-                pick()
-        """)
-    msg = str(ei.value)
-    assert "not supported by Dexaflow" in msg
-    assert "branching" in msg
-
-
 def test_deferrable_operator_rejected_at_compile(monkeypatch, tmp_path):
     """deferrable=True is refused at compile (before the image build), not left to
     fail inside the pod: Dexaflow has no triggerer (ADR 0040 Phase C)."""
@@ -1043,21 +1021,6 @@ def test_task_override_on_failure_callback_is_refused(monkeypatch, tmp_path):
     assert "on_failure_callback" in msg
     assert "override" in msg
     assert "not supported by Dexaflow" in msg
-
-
-def test_task_branch_override_still_rejected_as_branching(monkeypatch, tmp_path):
-    """@task.branch(...).override() reaches the branching reject, not an
-    AttributeError."""
-    with pytest.raises(ValueError) as ei:
-        _compile(monkeypatch, tmp_path, """
-            from airflow.sdk import DAG, task
-            @task.branch
-            def pick() -> str:
-                return "a"
-            with DAG("g"):
-                pick.override(task_id="choose")()
-        """)
-    assert "branching" in str(ei.value)
 
 
 # --- pool (ADR 0053) ---------------------------------------------------------------

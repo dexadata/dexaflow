@@ -770,6 +770,10 @@ jobs:
           cache: true
       - name: Airflow on_failure_callback (#424)
         run: bash test/e2e/lite-callback.sh
+      # Branching (#2347, ADR 0064 D7 item 8) rides this job instead of a job
+      # of its own: same Postgres service and parser path, no extra runner.
+      - name: Branching and short-circuit (#2347)
+        run: bash test/e2e/lite-branch.sh
       - name: Task groups built by a helper (#2338)
         run: bash test/e2e/lite-task-groups.sh
 
