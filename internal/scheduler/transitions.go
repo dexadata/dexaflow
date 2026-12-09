@@ -298,6 +298,8 @@ func (s *Scheduler) backoffBackpressure(ctx context.Context, run RunState, taskI
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
+	// Each tenant is held to its share of the task pods for a while (#2646).
+	s.backpressure.Mark(now)
 	nextAt := now.Add(dispatchBackoff(run.DispatchAttempts[taskID] + 1))
 	s.logger.Warn("dispatch hit cluster backpressure; backing off and re-offering (not counted against dispatch budget)",
 		"run", run.RunID, "task", taskID, "next_dispatch_at", nextAt, "error", cause)

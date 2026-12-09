@@ -236,7 +236,7 @@ func setupSubprocessDispatch(ctx context.Context, cfg *config.ServerConfig, sche
 	dispatcher := dispatch.NewDispatcher(subExec, execStore, authn, resolveAgentControlAddr(cfg), attemptTokenTTL)
 	configureSubprocessDispatcher(dispatcher, cfg, warmPools)
 	applyAdmission(dispatcher, hooks, cfg, metrics, logger)
-	disp, closer := wrapBuffered(dispatcher, store, logger, metrics, cfg.Scheduler.Dispatch, nil) //nolint:contextcheck // buffered worker deliberately detaches from caller ctx
+	disp, closer := wrapBuffered(dispatcher, store, sched.Backpressure(), logger, metrics, cfg.Scheduler.Dispatch, nil) //nolint:contextcheck // buffered worker deliberately detaches from caller ctx
 	sched.SetDispatcher(disp)
 	var markers logs.MarkerSink
 	if ms, ok := logSink.(logs.MarkerSink); ok {
@@ -288,7 +288,7 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 		return false, nil, err
 	}
 	applyForcePolicy(dispatcher, policy, logger)
-	disp, closer := wrapBuffered(dispatcher, store, logger, metrics, cfg.Scheduler.Dispatch, termCheck) //nolint:contextcheck // buffered worker deliberately detaches from caller ctx
+	disp, closer := wrapBuffered(dispatcher, store, sched.Backpressure(), logger, metrics, cfg.Scheduler.Dispatch, termCheck) //nolint:contextcheck // buffered worker deliberately detaches from caller ctx
 	sched.SetDispatcher(disp)
 	// Shared informer read-path (PR-10): one long-lived watch replaces the
 	// reapers' per-running-TI LIST storm and the reconciler's 30s LIST. Consulted
@@ -407,7 +407,7 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 // The io.Closer is non-nil only in buffered mode; the caller defers Close() on
 // shutdown so in-flight dispatches drain (workers finish or fail via the sink)
 // instead of leaking goroutines and leaving TIs stuck `queued` (#133).
-func wrapBuffered(inner dispatch.Inner, sink dispatch.FailureSink, logger *slog.Logger, metrics *observability.Metrics, cfg config.DispatchSection, termCheck func(context.Context) bool) (scheduler.Dispatcher, io.Closer) {
+func wrapBuffered(inner dispatch.Inner, sink dispatch.FailureSink, backpressure *scheduler.BackpressureSignal, logger *slog.Logger, metrics *observability.Metrics, cfg config.DispatchSection, termCheck func(context.Context) bool) (scheduler.Dispatcher, io.Closer) {
 	if cfg.BufferSize <= 0 {
 		// Passthrough: keep the inner dispatcher exposed verbatim so the
 		// scheduler sees the same surface it always did in Lite. No pool to close.
@@ -417,7 +417,9 @@ func wrapBuffered(inner dispatch.Inner, sink dispatch.FailureSink, logger *slog.
 	// failure policy, so a worker-side dispatch failure is retried like a
 	// synchronous one instead of failing the task at once.
 	if st, ok := sink.(scheduler.AsyncDispatchStore); ok {
-		sink = scheduler.NewAsyncDispatchFailures(st, logger)
+		failures := scheduler.NewAsyncDispatchFailures(st, logger)
+		failures.SetBackpressureSignal(backpressure)
+		sink = failures
 	}
 	bd := dispatch.NewBuffered(inner, sink, logger, metrics, dispatch.BufferConfig{
 		BufferSize: cfg.BufferSize,

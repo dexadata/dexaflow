@@ -447,6 +447,13 @@ type Scheduler struct {
 	// Tick goroutine only.
 	dispatchTenantLimit int
 	tenantDispatches    map[string]int
+	// backpressure is when task pod creates last met cluster backpressure;
+	// while it is recent, tenantShare caps each tenant's active task pods and
+	// tenantActive holds them, per tenant UUID, for this tick (#2646). Zero
+	// tenantShare holds nothing. tenantActive is tick goroutine only.
+	backpressure *BackpressureSignal
+	tenantShare  int
+	tenantActive map[string]int
 	// planTenantLimit caps the runs of one tenant a tick plans
 	// (scheduler.max_runs_per_tenant_per_tick, #2327); 0 means no cap.
 	// tenantTurns holds, per tenant over the cap, the plan tick each of its
@@ -531,6 +538,8 @@ func NewScheduler(store Store, logger *slog.Logger, interval time.Duration) *Sch
 		// default settings (synchronous dispatch, client QPS 5).
 		dispatchTickBudget: DefaultDispatchTickBudget,
 		tenantDispatches:   map[string]int{},
+		backpressure:       &BackpressureSignal{},
+		tenantActive:       map[string]int{},
 		wake:               make(chan struct{}, 1),
 	}
 }
@@ -892,6 +901,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	start := rotateAfter(runs, s.deferredRun)
 	s.deferredRun = ""
 	s.openDispatchWindow()
+	s.openBackpressureShares(runs)
 	planned := s.tenantPlan(runs, startable, reservedRuns(reservations))
 	ticks := s.newTenantTicks()
 	for k := range runs {
@@ -1043,6 +1053,11 @@ func (s *Scheduler) holdDispatch(run RunState) bool {
 		return true
 	}
 	if s.dispatchTenantLimit > 0 && s.tenantDispatches[run.TenantID] >= s.dispatchTenantLimit {
+		s.holds++
+		return true
+	}
+	if s.overShare(run.TenantID) {
+		s.record("backpressure_share")
 		s.holds++
 		return true
 	}

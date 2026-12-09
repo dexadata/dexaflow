@@ -44,6 +44,15 @@ type AsyncDispatchFailures struct {
 	store  AsyncDispatchStore
 	logger *slog.Logger
 	now    func() time.Time
+	// backpressure is marked on cluster backpressure, so the scheduler holds
+	// each tenant to its share of the task pods (#2646). Nil marks nothing.
+	backpressure *BackpressureSignal
+}
+
+// SetBackpressureSignal makes cluster backpressure met by a buffered dispatch
+// mark sig, normally the scheduler's (Scheduler.Backpressure).
+func (a *AsyncDispatchFailures) SetBackpressureSignal(sig *BackpressureSignal) {
+	a.backpressure = sig
 }
 
 // NewAsyncDispatchFailures builds the handler over store.
@@ -90,6 +99,11 @@ func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID
 				"run", runID, "task", taskID, "unavailable_since", out.since, "next_dispatch_at", out.nextAt, "error", cause)
 		}
 		return nil
+	}
+	// Cluster backpressure holds each tenant to its share of the task pods
+	// (#2646); a buffer wait past its bound never reached the cluster.
+	if disp == execution.Backpressure && !errors.Is(cause, dispatch.ErrBufferWaitExceeded) {
+		a.backpressure.Mark(a.now())
 	}
 	// Neither cluster backpressure nor a dispatch that never left the control
 	// plane (Deferred: the client rate limiter refused it) is a failed attempt.
