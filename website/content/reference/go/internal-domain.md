@@ -151,6 +151,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type SuspensionMode](<#SuspensionMode>)
   - [func \(m SuspensionMode\) HoldsDispatch\(\) bool](<#SuspensionMode.HoldsDispatch>)
 - [type TaskConfig](<#TaskConfig>)
+- [type TaskGroupSpec](<#TaskGroupSpec>)
 - [type TaskInstance](<#TaskInstance>)
 - [type TaskInstanceFilter](<#TaskInstanceFilter>)
 - [type TaskSpec](<#TaskSpec>)
@@ -518,7 +519,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L322>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L342>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -1087,7 +1088,7 @@ type DAG struct {
 ```
 
 <a name="DAGSpec"></a>
-## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L79-L145>)
+## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L79-L150>)
 
 DAGSpec is the canonical serialized representation of a DAG consumed by the control plane. It mirrors docs/api/dag\-schema.json.
 
@@ -1153,7 +1154,12 @@ type DAGSpec struct {
     // param-free DAG is unchanged. Part of the immutable spec (CanonicalHash), so
     // changing a default or schema produces a new DAG version.
     Params map[string]ParamSpec `json:"params,omitempty"`
-    Tasks  []TaskSpec           `json:"tasks"`
+    // TaskGroups are the DAG's Airflow task groups (#2338), parents before
+    // their children. A group only names and nests tasks for the UI: its
+    // edges were expanded into the tasks' DependsOn at compile time, so the
+    // scheduler never reads it. Absent means the DAG has no groups.
+    TaskGroups []TaskGroupSpec `json:"task_groups,omitempty"`
+    Tasks      []TaskSpec      `json:"tasks"`
     // Source is the original dag.py text, captured at compile time so the UI's
     // Code tab can show the Python a human wrote (not the compiled spec). It is
     // part of the artifact: changing it produces a new version.
@@ -1182,7 +1188,7 @@ RunParams returns the params a task of this DAG runs with, as the JSON object th
 When neither the DAG nor the task declares params, conf is returned unchanged. A conf that is not a JSON object \(or null\) is an error.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L337>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L357>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1467,7 +1473,7 @@ type DbtConfig struct {
 ```
 
 <a name="DefaultArgs"></a>
-## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L170-L174>)
+## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L175-L179>)
 
 DefaultArgs holds retry and timeout defaults applied to every task in a DAG.
 
@@ -1672,7 +1678,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L274-L311>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L294-L331>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2015,7 +2021,7 @@ type PageCursor struct {
 ```
 
 <a name="ParamSpec"></a>
-## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L152-L158>)
+## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L157-L163>)
 
 ParamSpec is one author\-declared DAG\-run parameter: a default value and the JSON Schema its trigger\-time conf value is validated against. Both are carried as raw JSON so an arbitrary default and an arbitrary schema round\-trip verbatim. Schema is \{\} \(or absent\) when the author declared a bare default with no constraints, in which case any conf value for that key is accepted.
 
@@ -2141,7 +2147,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L261-L269>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L281-L289>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2244,7 +2250,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L247-L257>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L267-L277>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -2311,7 +2317,7 @@ func (e *SafeError) Unwrap() error
 Unwrap returns the sentinel class so errors.Is keeps working.
 
 <a name="StagingConfig"></a>
-## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L163-L167>)
+## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L168-L172>)
 
 StagingConfig is the opt\-in per\-DAG\-run shared staging volume \(ADR 0022\). Size is a Kubernetes quantity \(e.g. "5Gi"\); StorageClass empty uses the cluster default RWX class.
 
@@ -2404,6 +2410,21 @@ type TaskConfig struct {
 }
 ```
 
+<a name="TaskGroupSpec"></a>
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L185-L191>)
+
+TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
+
+```go
+type TaskGroupSpec struct {
+    GroupID   string `json:"group_id"`
+    Parent    string `json:"parent,omitempty"`
+    Tooltip   string `json:"tooltip,omitempty"`
+    UIColor   string `json:"ui_color,omitempty"`
+    UIFgColor string `json:"ui_fgcolor,omitempty"`
+}
+```
+
 <a name="TaskInstance"></a>
 ## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L206-L244>)
 
@@ -2468,7 +2489,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L177-L244>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L194-L264>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -2478,6 +2499,9 @@ type TaskSpec struct {
     Type        TaskType    `json:"type"`
     DependsOn   []string    `json:"depends_on,omitempty"`
     TriggerRule TriggerRule `json:"trigger_rule,omitempty"`
+    // TaskGroup is the GroupID of the innermost task group the task was
+    // declared in (#2338), empty outside any group. Display only.
+    TaskGroup string `json:"task_group,omitempty"`
     // Pool is the named task pool this task draws a slot from (Airflow's `pool`),
     // the cross-DAG concurrency budget admission enforces (ADR 0053 Stage 3). Empty
     // (the default) means the implicit default_pool, so every task is always in a
@@ -2544,7 +2568,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L328>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L348>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int

@@ -58,6 +58,9 @@ def compile_dag(
         "image": image,
         "tasks": [_map_task(task, source, dag) for task in _ordered_tasks(dag)],
     }
+    groups = _task_groups(dag)
+    if groups:
+        spec["task_groups"] = groups
 
     schedule = _schedule(dag)
     if schedule is not None:
@@ -243,8 +246,6 @@ def _load_dags_shim(source: str):
     try:
         runpy.run_path(source, run_name="__leoflow_dag__")
     except ModuleNotFoundError as exc:
-        if exc.name in _TASK_GROUP_MODULES:
-            return {}, _TASK_GROUP_REFUSAL
         if _is_removed_core_operator_module(exc.name):
             return {}, _removed_core_operator_hint(exc.name)
         if _is_provider_module(exc.name):
@@ -273,20 +274,9 @@ def _unsupported(detail: str) -> str:
     if "not supported by Dexaflow" in detail:
         return detail
     return (f"{detail}: not supported by Dexaflow "
-            f"(supported: Bash, Empty, Http, Python/@task; no dynamic task mapping or "
-            f"task groups)")
+            f"(supported: Bash, Empty, Http, Python/@task; no dynamic task mapping)")
 
 
-# Task groups (#2336): the import of TaskGroup or @task_group used to fail with
-# a bare "cannot import name 'TaskGroup'"; it now says what to do instead.
-_TASK_GROUP_NAMES = frozenset({"TaskGroup", "task_group"})
-_TASK_GROUP_MODULES = frozenset({"airflow.utils.task_group"})
-_TASK_GROUP_REFUSAL = (
-    "task groups (TaskGroup, @task_group) are not supported by Dexaflow: flatten "
-    "the group into plain tasks and prefix their ids by hand (for example "
-    "extract_load for extract.load). Grouping as a UI construct is planned in "
-    "https://github.com/dexadata/dexaflow/issues/2338 (#2338)."
-)
 _SETUP_TEARDOWN_NAMES = frozenset({"setup", "teardown"})
 # Airflow's airflow.sdk has no EmptyOperator, so the task image cannot import it
 # from there either (#2337); the message names the module that has it.
@@ -297,12 +287,10 @@ _EMPTY_OPERATOR_IMPORT = (
 
 
 def _import_error_hint(exc: ImportError) -> str:
-    """The message for a name the shim does not export. Task groups and the
-    setup and teardown decorators get their own advice; every other missing
+    """The message for a name the shim does not export. The setup and teardown
+    decorators get their own advice; every other missing
     name keeps the generic not-supported wording."""
     missing = _missing_import_name(str(exc))
-    if missing in _TASK_GROUP_NAMES:
-        return _TASK_GROUP_REFUSAL
     if missing == "EmptyOperator" and "airflow.sdk" in str(exc):
         return _EMPTY_OPERATOR_IMPORT
     if missing in _ASSET_NAMES:
@@ -455,6 +443,40 @@ def _load_dags_airflow(source: str):
         bag = DagBag(dag_folder=source, include_examples=False)
     error = f"{bag.import_errors}" if bag.import_errors else None
     return dict(bag.dags), error
+
+
+# Airflow's TaskGroup defaults: a group that keeps them emits neither key.
+_GROUP_UI_DEFAULTS = {"ui_color": "CornflowerBlue", "ui_fgcolor": "#000"}
+
+
+def _group_id(group) -> str | None:
+    """A group's full id, or None for Airflow's root group (no id)."""
+    return getattr(group, "group_id", None) if group is not None else None
+
+
+def _task_groups(dag) -> list[dict[str, Any]]:
+    """The DAG's task groups for dag.json (#2338), in definition order: id,
+    parent, and the UI attributes that differ from Airflow's defaults."""
+    groups = getattr(dag, "task_groups", None)
+    if groups is None:  # real Airflow: every group but the root, by id
+        groups = [g for g in (getattr(dag, "task_group_dict", None) or {}).values()]
+    out = []
+    for group in groups:
+        gid = _group_id(group)
+        if not gid:
+            continue
+        entry: dict[str, Any] = {"group_id": gid}
+        parent = _group_id(getattr(group, "parent", None) or getattr(group, "parent_group", None))
+        if parent:
+            entry["parent"] = parent
+        if getattr(group, "tooltip", ""):
+            entry["tooltip"] = str(group.tooltip)
+        for key, default in _GROUP_UI_DEFAULTS.items():
+            value = getattr(group, key, default)
+            if value and value != default:
+                entry[key] = str(value)
+        out.append(entry)
+    return out
 
 
 def _ordered_tasks(dag) -> list[Any]:
@@ -807,6 +829,9 @@ def _map_task(task, source: str, dag=None) -> dict[str, Any]:
     _reject_deferrable(task)
     _reject_unhonored_args(task, dag)
     entry: dict[str, Any] = {"task_id": task.task_id, "type": task_type}
+    group = _group_id(getattr(task, "task_group", None))
+    if group:
+        entry["task_group"] = group
 
     upstream = sorted(task.upstream_task_ids)
     if upstream:
@@ -1242,9 +1267,14 @@ def _apply_scheduling_attrs(task, dag, entry: dict[str, Any]) -> None:
 
 
 def _python_entrypoint(task, source: str) -> str:
+    """Return ``module:callable`` for a python task. A callable declared inside
+    a function (a @task made by a task group helper, #2338) is no module
+    attribute, so it gets the ``#nested`` mark and the runtime finds it
+    through its task in the DAG instead of by name."""
     callable_obj = getattr(task, "python_callable", None)
     name = getattr(callable_obj, "__name__", task.task_id)
-    return f"{Path(source).stem}:{name}"
+    nested = "<locals>" in getattr(callable_obj, "__qualname__", "")
+    return f"{Path(source).stem}:{name}{'#nested' if nested else ''}"
 
 
 def _bind_call_arguments(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
