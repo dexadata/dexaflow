@@ -100,7 +100,7 @@ func requireProcessGroupGone(t *testing.T, pgid int) {
 // #943. Before the fix this shape defeats execution_timeout entirely: the cancel
 // SIGKILLs the direct child only, the surviving grandchild keeps the stdout pipe
 // open, and Wait blocks on the copying goroutine until that grandchild exits on
-// its own — here about twenty seconds after a deadline of half a second.
+// its own — here about twenty seconds after a deadline of two seconds.
 //
 // Returning is necessary but not sufficient, so this asserts all three halves:
 // the call returns near the deadline, the process group is gone, and the work
@@ -110,7 +110,11 @@ func TestExecRunnerTimeoutKillsAGrandchildHoldingStdout(t *testing.T) {
 	pidFile := filepath.Join(dir, "pid")
 	marker := filepath.Join(dir, "marker")
 
-	const deadline = 500 * time.Millisecond
+	// The script must publish its pid (a `ps` call) and start the grandchild
+	// before the deadline fires, or the kill lands first and the test proves
+	// nothing. 500ms was not enough on a loaded CI runner; 2s still leaves the
+	// grandchild's ~20s loop far behind.
+	const deadline = 2 * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 
@@ -124,10 +128,10 @@ func TestExecRunnerTimeoutKillsAGrandchildHoldingStdout(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	// 3s is far below the ~20s the grandchild's loop runs for and far above the
-	// 500ms deadline plus any plausible scheduling jitter, so this separates
+	// 8s is far below the ~20s the grandchild's loop runs for and far above the
+	// 2s deadline plus any plausible scheduling jitter, so this separates
 	// "the deadline was honored" from "the grandchild was waited out".
-	if elapsed > 3*time.Second {
+	if elapsed > 8*time.Second {
 		t.Fatalf("Run returned after %v for a %v deadline: the grandchild holding stdout kept the wait open", elapsed, deadline)
 	}
 
@@ -373,7 +377,11 @@ func TestExecRunnerTimeoutKillsATaskThatTrapsSIGTERM(t *testing.T) {
 	// thing: only an un-trappable signal ends this.
 	script := "trap '' TERM\n" + grandchildScript(pidFile, marker)
 
-	const deadline = 500 * time.Millisecond
+	// The script must publish its pid (a `ps` call) and start the grandchild
+	// before the deadline fires, or the kill lands first and the test proves
+	// nothing. 500ms was not enough on a loaded CI runner; 2s still leaves the
+	// grandchild's ~20s loop far behind.
+	const deadline = 2 * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 
