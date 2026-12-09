@@ -61,6 +61,9 @@ type cliDeps struct {
 	// dockerUsable reports whether the docker CLI is installed and its
 	// daemon answers (hostDockerUsable).
 	dockerUsable func(ctx context.Context) bool
+	// dockerVolumeExists reports whether a Docker volume of that exact name
+	// exists (hostDockerVolumeExists).
+	dockerVolumeExists func(ctx context.Context, name string) (bool, error)
 
 	// verifyRegistryLogin checks a credential with its registry before it
 	// is stored (build.VerifyLogin).
@@ -106,6 +109,7 @@ func productionDeps() *cliDeps {
 		dockerPing:          pingDocker,
 		composeProbe:        probeCompose,
 		dockerUsable:        hostDockerUsable,
+		dockerVolumeExists:  hostDockerVolumeExists,
 		verifyRegistryLogin: build.VerifyLogin,
 		psqlRestore:         runPsqlRestore,
 		provisionForRestore: provisionManagedForRestore,

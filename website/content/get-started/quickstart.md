@@ -15,7 +15,7 @@ run it on your machine or a trusted internal network — see [Editions](/concept
 ## Prerequisites
 
 - **One of the following** for the datastores:
-    - **Docker** running (preferred — Lite spins up `postgres:16` automatically), OR
+    - **Docker** running (preferred: Lite spins up `postgres:18` automatically), OR
     - **Nothing** — Lite falls back to an embedded managed Postgres downloaded
       under `~/.dexaflow` (no Docker, no system Postgres needed). On glibc
       2.36 and later it brings its own libraries; on older glibc and on musl
@@ -74,7 +74,7 @@ dexaflow lite
 That's it. With no arguments, `dexaflow lite`:
 
 1. scaffolds a starter DAG in your workspace (if it has none yet),
-2. brings up Postgres — Docker `postgres:16` when Docker is present, else an embedded managed Postgres (no Redis required, see [Editions](/concepts/editions/#dexaflow-lite)),
+2. brings up Postgres: Docker `postgres:18` when Docker is present, else an embedded managed Postgres (no Redis required, see [Editions](/concepts/editions/#dexaflow-lite)),
 3. starts the control plane and prints where to go:
 
 ```

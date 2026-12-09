@@ -321,7 +321,7 @@ This is **not** an install path. Real users still install via
    the script).
 5. **Starts** `dexaflow lite --postgres managed` (a docker-free local
    Postgres on a Unix socket, so the loop does not collide with any
-   `postgres:16` you already have on 5432).
+   `postgres:18` you already have on 5432).
 6. **Polls** `/readyz` and reports the boot URL + PID + log path.
 
 ### Usage
