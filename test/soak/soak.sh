@@ -372,7 +372,7 @@ ok "binaries in $BIN"
 
 log "starting the soak Postgres (dedicated container, 1 CPU / 1 GiB)"
 # --wait blocks on the compose healthcheck rather than on the container merely
-# existing. That matters here: `postgres:16-alpine` runs initdb on a fresh volume
+# existing. That matters here: `postgres:18-alpine` runs initdb on a fresh volume
 # behind a BOOTSTRAP postmaster, accepts on the Unix socket, then shuts it down
 # and starts the real server. A readiness check that catches the bootstrap window
 # reports ready a second or two too early.
@@ -654,7 +654,10 @@ fault_plan_for() {
     # halfway, a hard restart near the end. Offsets are percentages of the run.
     standard) echo "pgpause:45:25 sigstop:45:55 restart:0:80" ;;
     # 300 s of real outage behind a 45 s declared window.
-    selftest-red) echo "overrun:300:30" ;;
+    # 150 s, not longer: with Postgres paused each sample waits out its query
+    # timeout (about 22 s apart), and 12 unreachable samples ABORT the run as a
+    # harness failure (#1257) before any product verdict. 300 s did exactly that.
+    selftest-red) echo "overrun:150:30" ;;
     *) echo "$1" | tr ',' ' ' | tr ':' ':' ;;
   esac
 }

@@ -198,6 +198,13 @@ type SourceModeSection struct {
 	// source-mode versions name as their image. Bind via
 	// DEXAFLOW_EXECUTION_SOURCE_MODE_IMAGE (legacy LEOFLOW_EXECUTION_SOURCE_MODE_IMAGE).
 	Image string `mapstructure:"image"`
+	// PreviousImages lists runtime images, each pinned by a full sha256
+	// digest, that versions registered before Image changed still run on in
+	// source mode, so an upgrade that moves the runtime image does not strand
+	// them (their tasks would start without dag.py). New registrations still
+	// name Image. Empty by default. Bind via
+	// DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES, comma separated.
+	PreviousImages []string `mapstructure:"previous_images"`
 	// WarmPools lets a source-mode version run on warm workers, which receive
 	// its dag.py with each assignment instead of in the pod spec (ADR 0095).
 	// Default false: source-mode versions run on dedicated pods. Turn it on
@@ -221,6 +228,15 @@ func (s SourceModeSection) RuntimeImage() string {
 	return s.Image
 }
 
+// PreviousRuntimeImages returns the previous runtime images when source mode
+// is on, and nil when it is off.
+func (s SourceModeSection) PreviousRuntimeImages() []string {
+	if !s.Enabled {
+		return nil
+	}
+	return s.PreviousImages
+}
+
 // validateSourceMode requires a runtime image pinned by a full sha256 digest
 // when source mode is on, so every source-mode task runs the exact image the
 // operator vetted.
@@ -234,6 +250,11 @@ func (c *ServerConfig) validateSourceMode() error {
 	}
 	if !domain.IsDigestPinned(m.Image) {
 		return fmt.Errorf("execution.source_mode.image must be pinned by digest (image@sha256:<64 hex>), got %q (ADR 0067)", m.Image)
+	}
+	for _, p := range m.PreviousImages {
+		if !domain.IsDigestPinned(p) {
+			return fmt.Errorf("execution.source_mode.previous_images must be pinned by digest (image@sha256:<64 hex>), got %q (ADR 0067)", p)
+		}
 	}
 	return nil
 }

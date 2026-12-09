@@ -1,11 +1,14 @@
 """CLI entry point.
 
-Three modes:
+Modes:
   python -m leoflow_runtime <module:callable>      # run a @task / Python entrypoint
   python -m leoflow_runtime --operator <class>     # run a captured Airflow operator
                                                    # (args from LEOFLOW_OPERATOR_ARGS JSON)
   python -m leoflow_runtime --bash <command>       # render {{ }} with the run context,
                                                    # then exec bash -c in place (#382)
+  python -m leoflow_runtime --dbt-resume dbt build ...
+                                                   # a fused dbt group; a retry resumes
+                                                   # with dbt retry (#569)
 """
 
 from __future__ import annotations
@@ -68,6 +71,11 @@ def main(argv: list[str] | None = None) -> int:
         db_path = args[2] if len(args) == 3 else ""
         write_dbt_default_duckdb(args[1], profiles_dir, db_path)
         return 0
+    if len(args) >= 2 and args[0] == "--dbt-resume":
+        # A fused dbt group's build: a retry resumes it with dbt retry (#569).
+        from leoflow_runtime.dbt_resume import run_resumable
+
+        return run_resumable(args[1:])
     if len(args) == 2 and args[0] == "--operator":
         raw = os.environ.get("LEOFLOW_OPERATOR_ARGS", "{}")
         try:

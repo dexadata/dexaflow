@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-26.04
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -62,5 +62,13 @@ jobs:
       - name: Install golang-migrate
         run: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
 
+      - name: Match the Postgres client to the server
+        run: scripts/pg-client-for-server.sh mirror.gcr.io/library/postgres:18 18
+
       - name: Run restore drill E2E
+        # The runner's pg_dump is newer than the Postgres 16 service, and a
+        # dump must come from the server's major version; the service's own
+        # pg_dump reaches the database on its localhost.
+        env:
+          PG_DUMP: docker exec ${{ job.services.postgres.id }} pg_dump
         run: bash test/e2e/restore-drill-e2e.sh

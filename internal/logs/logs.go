@@ -140,6 +140,9 @@ func EncodeLine(ev Event) string {
 	if ev.Time.IsZero() || !jsonEncodableTime(ev.Time) {
 		ev.Time = time.Now().UTC()
 	}
+	if fast, ok := appendEventJSON(make([]byte, 0, 64+len(ev.Message)), ev); ok {
+		return string(fast)
+	}
 	encoded, err := json.Marshal(ev)
 	if err == nil {
 		return string(encoded)

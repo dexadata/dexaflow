@@ -20,6 +20,7 @@ on:
       - "CONTRIBUTING.md"
       - "CODE_OF_CONDUCT.md"
       - "SECURITY.md"
+      - "test/fixtures/docs-links/**"
       - "lychee.toml"
       - ".lycheeignore"
       - ".github/workflows/link-check.yml"
@@ -30,9 +31,17 @@ on:
       - "CONTRIBUTING.md"
       - "CODE_OF_CONDUCT.md"
       - "SECURITY.md"
+      - "test/fixtures/docs-links/**"
       - "lychee.toml"
       - ".lycheeignore"
       - ".github/workflows/link-check.yml"
+  # External links are checked weekly and on a manual run, not on pushes or
+  # pull requests: a third-party outage (a 503 from github.com on a link in
+  # SECURITY.md) failed an unrelated pull request (#2579). Pushes and pull
+  # requests check the relative links and images offline, which is the class
+  # a change in this repository breaks.
+  schedule:
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 # Least-privilege: read-only. No write scopes — this job only reports.
@@ -61,14 +70,16 @@ jobs:
 
       # lychee resolves relative links/images against each file's own directory, so
       # a dead `docs/assets/x.png` in README (the #758 class) or a moved doc link
-      # (the #740 class) fails here. External links are checked too but softened by
-      # lychee.toml (429/403/timeouts tolerated) and .lycheeignore (flaky hosts).
+      # (the #740 class) fails here. External links are checked on the weekly and
+      # manual runs only, softened by lychee.toml (429/403/timeouts tolerated) and
+      # .lycheeignore (flaky hosts).
       - name: Check links & images
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           args: >-
             --config lychee.toml
             --no-progress
+            ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '--offline' || '' }}
             README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md
           # Fail the job (and thus the PR gate) when a link/image is broken.
           fail: true
@@ -76,3 +87,27 @@ jobs:
           # would otherwise flake links to the repo's own issues/PRs.
           token: ${{ secrets.GITHUB_TOKEN }}
           jobSummary: true
+
+      # The planted failure (#2579): a file with a dead relative link and a
+      # dead image. lychee must reject it, or the check above passes for the
+      # wrong reason (a config that stopped resolving relative paths).
+      - name: Check that a planted broken link fails
+        id: canary
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: >-
+            --config lychee.toml
+            --no-progress
+            --offline
+            test/fixtures/docs-links/broken.md
+          fail: false
+          jobSummary: false
+      - name: Require the planted broken link to fail
+        env:
+          EXIT_CODE: ${{ steps.canary.outputs.exit_code }}
+        run: |
+          if [ "$EXIT_CODE" = "0" ]; then
+            echo "::error::lychee passed test/fixtures/docs-links/broken.md, which has dead links"
+            exit 1
+          fi
+          echo "lychee rejected the planted broken links (exit $EXIT_CODE)"

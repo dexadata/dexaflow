@@ -46,6 +46,14 @@ service AgentService {
     // Bidirectional: server sends acks; client streams logs.
     rpc StreamLogs (stream LogLine) returns (stream LogAck);
 
+    // StreamLogBatches is StreamLogs with several lines per message, so the
+    // control plane's cost follows the batches a chatty task sends rather than
+    // its lines (#2328). The server answers with the response header
+    // dexaflow-log-batches before anything else; a server older than this RPC
+    // answers Unimplemented, and the agent then uses StreamLogs. Resume
+    // (dexaflow-log-resume, #912) works as on StreamLogs.
+    rpc StreamLogBatches (stream LogBatch) returns (stream LogAck);
+
     // Agent reports task state transitions (running, success, failed).
     rpc ReportState (ReportStateRequest) returns (ReportStateResponse);
 
@@ -154,6 +162,8 @@ message TaskSpec {
     BranchSpec branch = 32;                           // Set only for a branch or short-circuit task (ADR 0064). The agent stamps LEOFLOW_BRANCH_KIND and the paths below so the runtime writes the decision; unset for every other task.
     repeated string dag_task_ids = 33;                // For a branch task: every task_id of the DAG. Stamped as LEOFLOW_BRANCH_TASK_IDS so the runtime refuses an id the DAG does not declare, as Airflow does. Empty for every other task.
     repeated string downstream_task_ids = 34;         // For a branch task: its direct children. Stamped as LEOFLOW_BRANCH_DOWNSTREAM for the skipmixin_key XCom and the not-a-child warning. Empty for every other task.
+    repeated string xcom_ancestors = 35;              // Every task the task transitively depends on, excluding depends_on, in the DAG's task order (#2566). The agent also delivers their return values, so ti.xcom_pull reads any ancestor in the same run, as in Airflow. Empty from a control plane that predates the field; the agent then delivers depends_on only.
+    string log_url = 36;                              // The URL of this try's log page in the UI, built from the control plane's server.public_url (#2565). Stamped as LEOFLOW_LOG_URL -> ti.log_url, which failure callbacks format into their alerts. Empty when no public URL is configured.
 }
 
 // BranchSpec is a branch task's dag.json `branch` property (ADR 0064 D3).
@@ -228,6 +238,12 @@ message LogLine {
     string message = 3;
     string stream = 4;                            // 'stdout' or 'stderr'
     int64 line_number = 5;
+}
+
+// LogBatch carries consecutive log lines of one attempt, in the order the
+// agent read them.
+message LogBatch {
+    repeated LogLine lines = 1;
 }
 
 enum LogLevel {

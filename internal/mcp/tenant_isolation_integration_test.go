@@ -532,6 +532,13 @@ func isolationCases() map[string]func(*testing.T, *isolationFixture) {
 				f.assertNothing(t, f.callTool(t, "apply_plan", map[string]any{"plan_id": planned.PlanID}))
 			})
 		},
+		// dbt_lineage reads the spec and the dbt manifest of a version. Tenant
+		// B's DAG is refused; the shared id resolves to tenant A's version,
+		// which has no manifest, and the answer names nothing of tenant B's.
+		"dbt_lineage": func(t *testing.T, f *isolationFixture) {
+			f.assertNothing(t, f.callTool(t, "dbt_lineage", map[string]any{"dag_id": f.bOnly, "model": "orders"}))
+			f.assertNoLeak(t, f.callTool(t, "dbt_lineage", map[string]any{"dag_id": f.shared, "model": "orders"}))
+		},
 		"dag://spec/{dag_id}": func(t *testing.T, f *isolationFixture) {
 			o := f.readResource(t, "dag://spec/"+f.shared)
 			f.assertNoLeak(t, o)

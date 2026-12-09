@@ -214,7 +214,7 @@ jobs:
       badge: ${{ steps.gate.outputs.badge }}
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -411,14 +411,25 @@ jobs:
   # Integration tests (//go:build integration) against real Postgres + Redis.
   # Exercises the DB/lock-binding code excluded from the unit-coverage floor.
   # ─────────────────────────────────────────────────────────────────────
+  #
+  # Postgres 18 is the version every job tests (#2572). 16 stays supported
+  # until its end of life (November 2028), so the merge queue also runs this
+  # job on 16: once per merged change instead of on every push to a pull
+  # request, which keeps the 16 leg off the runners a pull request waits on.
+  # The 18 leg keeps the plain name the ruleset requires.
   integration:
-    name: Integration tests
+    name: ${{ matrix.postgres == 'mirror.gcr.io/library/postgres:18' && 'Integration tests' || 'Integration tests (Postgres 16)' }}
     if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [mirror.gcr.io/library/postgres:18, mirror.gcr.io/library/postgres:16]
+        exclude: ${{ fromJSON(github.event_name == 'merge_group' && '[]' || '[{"postgres":"mirror.gcr.io/library/postgres:16"}]') }}
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: ${{ matrix.postgres }}
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -542,7 +553,7 @@ jobs:
         # connects to leoflow_dev, and letting the image create it is one less
         # moving part than a psql step (the runner's client) whose only job was
         # to CREATE DATABASE. Same shape the other Lite e2e jobs use.
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -579,7 +590,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -672,7 +683,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -710,7 +721,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -748,7 +759,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -770,6 +781,14 @@ jobs:
           cache: true
       - name: Airflow on_failure_callback (#424)
         run: bash test/e2e/lite-callback.sh
+      - name: ExternalTaskSensor without a pod (#2342)
+        run: bash test/e2e/lite-external-wait.sh
+      # Branching (#2347, ADR 0064 D7 item 8) rides this job instead of a job
+      # of its own: same Postgres service and parser path, no extra runner.
+      - name: Branching and short-circuit (#2347)
+        run: bash test/e2e/lite-branch.sh
+      - name: Task groups built by a helper (#2338)
+        run: bash test/e2e/lite-task-groups.sh
 
   # Admission webhook gate (ADR 0100, #2177): with
   # execution.admission.webhook.url set, a refused attempt fails at once with
@@ -782,7 +801,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -816,7 +835,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -879,7 +898,7 @@ jobs:
       LEOFLOW_E2E_DATABASE_URL: postgres://leoflow:leoflow@localhost:5432/leoflow_sso?sslmode=disable
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1001,6 +1020,8 @@ jobs:
           # fixture above makes it non-empty, so scaffold the "hello" starter
           # the smoke drives (logs, Mark as failed, Clear, Gantt) explicitly.
           dexaflow init "$HOME/dexaflow/hello"
+          # The sample UI plugin the smoke opens on a task instance (#1456).
+          export DEXAFLOW_UI_PLUGINS_DIR="$PWD/test/e2e/ui-plugins"
           dexaflow lite --port 18080 --postgres managed --executor subprocess \
             --server-bin "$PWD/bin/leoflow-server" --agent-bin "$PWD/bin/leoflow-agent" > /tmp/lite.log 2>&1 &
           for _ in $(seq 1 60); do curl -fsS http://localhost:18080/readyz >/dev/null 2>&1 && break; sleep 3; done
@@ -1074,7 +1095,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1178,7 +1199,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1261,7 +1282,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1407,7 +1428,7 @@ jobs:
         warm_pools: ["off", "on"]
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -1629,8 +1650,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install PyYAML
-        run: python3 -m pip install --user pyyaml
+      # jsonschema is for the self-test of check-docs-examples.py.
+      - name: Install PyYAML and jsonschema
+        run: python3 -m pip install --user pyyaml jsonschema
 
       # ── dependabot-dirs ──
       # Dependabot directory check. Dependabot does not report a directory
@@ -1691,6 +1713,15 @@ jobs:
       # and its self-test feeds it broken ones.
       - name: Run every scripts/*.sh self-test
         run: bash scripts/check-script-selftests.sh
+
+      # ── compat-versions ──
+      # website/data/compatibility.yaml is the one place the docs take their
+      # versions from (#2580), and its "Tested in CI" rows are a claim about
+      # these workflows. Nothing checked the claim, so a page could cite
+      # Postgres 13 while CI ran 16 (#2579). This fails when a row and the
+      # images or pins the workflows use disagree, naming both.
+      - name: Check the compatibility table against the workflows
+        run: python3 scripts/check-compat-versions.py
 
       # ── lite-prepull-tag ──
       # The Lite cold-start release gate pre-pulls the Postgres image by tag, and
@@ -1818,6 +1849,15 @@ jobs:
 
       - name: Test
         run: pytest -v --cov=leoflow_parser --cov-fail-under=70
+
+      # The DAG and dexaflow.yaml examples in the docs, compiled with this
+      # parser and validated against the schemas (#2579): a parser or schema
+      # change that breaks an example fails here, not for the reader who
+      # copies it. Once, on the version the docs target.
+      - name: Compile the docs examples
+        if: matrix.python-version == '3.11'
+        working-directory: .
+        run: python scripts/check-docs-examples.py
 
   # ─────────────────────────────────────────────────────────────────────
   # OpenMetadata REST contract
@@ -1976,6 +2016,10 @@ jobs:
       # (#2480): the runtime must set the SDK's current context around both.
       - name: Current context contract
         run: python -m pytest runtime/python/tests/test_task_sdk_current_context.py -q
+      # PythonSensor, @task.sensor and TimeDeltaSensor with the args the compiler
+      # writes (#2339): the callable read off the task, timedeltas rebuilt.
+      - name: Sensor contract
+        run: python -m pytest runtime/python/tests/test_task_sdk_sensors.py -q
       # Every BaseOperator and DAG argument of the pinned Task SDK is mapped,
       # refused or ignored on purpose by the parser (#2449): a pin bump that adds
       # one fails here instead of compiling DAGs that silently drop it.

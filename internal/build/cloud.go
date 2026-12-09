@@ -411,7 +411,8 @@ func sourceOf(auth authn.Authenticator, source string) string {
 // keychain is r as an authn.Keychain, for the requests of package remote.
 type keychain struct{ r Registry }
 
-// Resolve implements authn.Keychain.
+// Resolve implements authn.Keychain, whose Resolve takes no context; package
+// remote calls ResolveContext when it has one (#2517).
 func (k keychain) Resolve(target authn.Resource) (authn.Authenticator, error) {
 	return k.ResolveContext(context.Background(), target)
 }

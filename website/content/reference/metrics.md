@@ -54,6 +54,7 @@ The table is generated from the collectors the server registers: run
 |---|---|---|---|
 | `dexaflow_agent_legacy_attempt_token_total` | counter | _(none)_ | Agent RPCs authenticated by a task token without the attempt_epoch claim: one minted before the upgrade, or one an old replica renewed or exchanged during a rolling upgrade. Reports from such a token are read as epoch 0. It falls to zero once the rollout has finished and every pre-upgrade attempt has finished; a later release rejects such tokens. |
 | `dexaflow_agent_token_rejections_total` | counter | `reason` | Agent RPCs refused for their bearer token, by reason: expired (the credential lapsed: the agent could not renew it for a whole TTL, or its pod started after it ran out), wrong_audience (a token for another surface), bad_signature (another signing key), wrong_issuer, not_yet_valid, malformed, invalid, or missing (no bearer at all). |
+| `dexaflow_aggregate_cache_lookups_total` | counter | `kind`, `result` | Dashboard aggregate reads by kind and result: hit (from the shared cache), shared (another request's query on this replica), miss (a database query of its own) or error (the cache failed and the database answered). See ui.dashboard_cache_ttl. |
 | `dexaflow_alerts_dispatched_total` | counter | `dag_id`, `type`, `result` | Native on-failure alerts dispatched, by channel type and outcome (sent, failed). Operators alert on rate of result="failed" to catch a broken alert path (#424). |
 | `dexaflow_auth_failures_total` | counter | `reason` | Authentication failures by reason. |
 | `dexaflow_build_info` | gauge | `version`, `commit`, `go_version`, `role` | Always 1, labeled with the version, commit and Go version of the binary and the role the process runs. count by (version) (dexaflow_build_info) > 1 means a rollout left replicas on another version. |
@@ -65,6 +66,7 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_db_pool_idle_conns` | gauge | `pool` | Idle connections in the database pool, by pool (main, health, scheduler, agent). |
 | `dexaflow_db_pool_max_conns` | gauge | `pool` | Maximum connections the database pool may open, by pool (main, health, scheduler, agent). |
 | `dexaflow_db_pool_total_conns` | gauge | `pool` | Open connections in the database pool, idle, lent out and being opened, by pool (main, health, scheduler, agent). |
+| `dexaflow_db_replica_fallbacks_total` | counter | `reason` | List and dashboard reads that fell back from the read replica (database.read_url) to the primary, by reason (unreachable, recovery, not_found). A steady unreachable rate means the replica is down and the primary carries its load. |
 | `dexaflow_dispatch_admission_duration_seconds` | histogram | _(none)_ | Time the dispatch admission hooks took for one task attempt. |
 | `dexaflow_dispatch_admission_total` | counter | `outcome` | Task attempts seen by the dispatch admission hooks (ADR 0100), by outcome (admitted, changed, held, refused, error, fail_open, breaker_open). |
 | `dexaflow_dispatch_at_capacity_total` | counter | _(none)_ | Dispatch requests rejected because the buffer was full. |

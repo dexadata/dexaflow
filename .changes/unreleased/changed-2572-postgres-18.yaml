@@ -1,0 +1,10 @@
+kind: Changed
+body: |-
+  **PostgreSQL 18 is the tested version for Cluster installs.** CI runs every
+  integration and end-to-end job on PostgreSQL 18, and the integration tests
+  also on 16 in the merge queue, so both are tested; 17 is supported between
+  them (#2572). Nothing changes for a database on 16. The chart README, the
+  compatibility page, the production profile, the GKE scripts and the examples
+  name 18, and the upgrade notes cover moving a database to 18 (MD5 passwords
+  deprecated, data checksums on by default). Lite keeps PostgreSQL 16.
+time: 2026-11-30T23:50:00.000000000+00:00

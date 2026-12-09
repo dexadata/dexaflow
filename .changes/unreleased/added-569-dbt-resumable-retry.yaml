@@ -1,0 +1,10 @@
+kind: Added
+body: |-
+  **A retried dbt group resumes where it failed.** A fused dbt group
+  (`granularity: level` or `folder`) keeps dbt's run results on the run's
+  staging volume (or, in Lite, a directory per run), and its retry runs
+  `dbt retry`, so only the nodes that failed or were skipped run again.
+  `resume_retries: false` restores the full rebuild (#569, ADR 0112). See
+  [Retrying a fused
+  group](https://dexaflow.dexadata.ai/author-dags/dbt/#retrying-a-fused-group-resumes-it).
+time: 2026-12-01T17:30:00.000000000+00:00

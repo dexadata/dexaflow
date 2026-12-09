@@ -38,7 +38,7 @@ func TestBuildPodLongIDsYieldValidLabelValues(t *testing.T) {
 // this change keep matching the reapers' selectors across an upgrade.
 func TestLabelValueKeepsShortIDsUnchanged(t *testing.T) {
 	for _, id := range []string{"extract", "manual__2026-10-02T17:00:00+00:00", strings.Repeat("a", 63)} {
-		if got, want := labelValue(id), sanitizeLabel(id); got != want {
+		if got, want := labelValue(id), SanitizeLabel(id); got != want {
 			t.Errorf("labelValue(%q) = %q, want the unchanged %q", id, got, want)
 		}
 	}

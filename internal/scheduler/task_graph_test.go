@@ -96,7 +96,7 @@ var planStates = []domain.TaskState{
 	"", domain.TaskStateNone, domain.TaskStateScheduled, domain.TaskStateQueued,
 	domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateFailed,
 	domain.TaskStateSkipped, domain.TaskStateUpstreamFailed, domain.TaskStateUpForRetry,
-	domain.TaskStateUpForReschedule,
+	domain.TaskStateUpForReschedule, domain.TaskStateDeferred,
 }
 
 var allTriggerRules = []domain.TriggerRule{
@@ -147,6 +147,9 @@ func randomRun(rng *rand.Rand, seq int) RunState {
 		}
 		if rng.IntN(10) == 0 {
 			task.DependsOn = append(task.DependsOn, "ghost") // not in the task list
+		}
+		if rng.IntN(8) == 0 {
+			task.Type = domain.TaskTypeExternalWait
 		}
 		run.Tasks = append(run.Tasks, task)
 		if rng.IntN(8) != 0 {
@@ -203,6 +206,9 @@ func referencePlanRun(run RunState) []PlannedTransition {
 		switch effective[t.TaskID] {
 		case domain.TaskStateNone:
 			if to, ok := referenceDecideStart(t, upstreams[t.TaskID], effective); ok {
+				if to == domain.TaskStateScheduled && t.Type == domain.TaskTypeExternalWait {
+					to = domain.TaskStateDeferred
+				}
 				out = append(out, PlannedTransition{TaskID: t.TaskID, To: to})
 			}
 		case domain.TaskStateScheduled:

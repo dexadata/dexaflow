@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // UISection configures the embedded Airflow UI.
@@ -52,6 +53,18 @@ type UISection struct {
 	// before any use. Off by default (ADR 0062 gate): every UI route keeps
 	// no-store.
 	ETagRevalidation bool `mapstructure:"etag_revalidation"`
+	// DashboardCacheTTL is how long the home dashboard's aggregates are shared
+	// across requests and API replicas (#2359): in Redis when the server has
+	// one, in process memory otherwise. Keep it below the UI's refresh
+	// interval; 0 reads the database on every request.
+	DashboardCacheTTL time.Duration `mapstructure:"dashboard_cache_ttl"`
+	// PluginsDir is a directory of UI plugins (#1456): one subdirectory per
+	// plugin, each with a plugin.yaml that declares react_apps and
+	// external_views, and the files they load. The server lists them at
+	// /api/v2/plugins, where the Airflow 3 UI discovers them, and serves the
+	// files at /ui/plugins/<plugin>/ to signed-in users. Read once at boot.
+	// Empty serves no plugins besides the built-in one.
+	PluginsDir string `mapstructure:"plugins_dir"`
 }
 
 // HomeLinkSection is the operator's way back from the UI: a label and the
@@ -133,8 +146,12 @@ func validateBranding(u UISection) error {
 
 // checkAssetURL accepts an absolute http(s) URL with a host or a root-relative
 // path ("/brand/logo.svg"). It refuses every other scheme and the
-// protocol-relative "//host" form, which would load from a host nobody named.
+// protocol-relative "//host" form, which would load from a host nobody named,
+// also when spelled "/\\host".
 func checkAssetURL(raw string) error {
+	if strings.ContainsRune(raw, '\\') {
+		return fmt.Errorf("%q must not contain a backslash, which a browser reads as a slash", raw)
+	}
 	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
 		return nil
 	}

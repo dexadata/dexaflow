@@ -259,6 +259,7 @@ holds, then re-run.
 | 059 (tenant row security policies) | 59 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 58; retry when the tenant tables are quiet |
 | 060 (scheduler lease term) | 60 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 59; retry when `dag_runs` and `task_instances` are quiet |
 | 061 (`branch_decision`) | 61 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 60; retry when `task_instances` is quiet |
+| 062 (dbt manifests) | 62 | nothing: one transaction, rolled back, so neither table is there yet | 61 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1458,6 +1459,17 @@ Two changes to task pods that never start
   transport: under `envvar`, the default, the `start_expired` bound already
   re-places a Pending pod after 8 minutes.
 
+## Upgrading to 0.6.0: keep the old source mode runtime image listed
+
+If source mode is on and the upgrade moves `execution.sourceMode.image` to the
+0.6.0 runtime, list the 0.5.x digest in `execution.sourceMode.previousImages`
+for the upgrade. Without it, every DAG deployed on the old digest loses its
+source mode at once: its Python tasks, including those of runs in flight, start
+without `dag.py` and fail with `No module named 'dag'` until the DAG is
+deployed again. Then deploy your source-mode DAGs again and remove the old
+digest. See [Moving the runtime image](/operate/source-mode/#moving-the-runtime-image).
+Keeping `image` at the 0.5.x digest through the upgrade also works.
+
 ## Upgrading to 0.6.0: leader writes fenced by a lease term
 
 0.6.0 applies one migration, 060.
@@ -1497,3 +1509,94 @@ the advisory lock alone without it), then:
 ```sh
 migrate -path migrations -database "$DATABASE_URL" goto 59
 ```
+
+## Upgrading to 0.6.1: the live log tail is published on demand by default
+
+A server with Redis now defaults `logs.tail.publish` to `on_demand`, as the
+chart's `cluster` profile has since 0.5.10
+([#2356](https://github.com/dexadata/dexaflow/issues/2356)): a received log line
+is published for the live tail only while someone follows the attempt, instead
+of one Redis `PUBLISH` per line whether anyone follows or not. A follower that
+subscribes between two checks still receives the lines held since the last
+check, replayed when the task next logs, at most a second after that. Lite,
+which has no Redis and publishes in process for next to nothing, keeps
+`always`.
+
+`logs.tail.replay_budget_bytes` now defaults to 64 MiB per control-plane
+process, so the lines held for a follower who may subscribe stay bounded. Over
+it, the stream silent the longest drops its held lines first: a follower that
+subscribes later reads them from the stored log, and one already waiting for
+the replay sees them only when it reloads the log.
+`dexaflow_log_tail_replay_evictions_total` counts the drops.
+
+| Your install | What the upgrade does |
+|---|---|
+| The chart under the `cluster` profile | Already publishes `on_demand`. The 64 MiB replay budget now applies. |
+| The chart under `legacy` | Nothing changes: the chart still renders `always`. |
+| A server with Redis configured outside the chart, that leaves the setting unset | Publishes `on_demand` with the 64 MiB budget. Safe during the rolling upgrade: every version since 0.5.1 skips the replayed lines it already served. |
+| Lite | Nothing changes: it keeps `always`. |
+| You want to keep publishing every line | Set `logs.tail.publish: always`. |
+| You want the held lines unbounded, as before | Set `logs.tail.replay_budget_bytes: 0` (Helm: `extraEnv` `DEXAFLOW_LOGS_TAIL_REPLAY_BUDGET_BYTES=0`). |
+
+## Upgrading to 0.6.1: branching is accepted
+
+`dexaflow compile` and DAG registration accept `@task.branch`,
+`BranchPythonOperator`, `@task.short_circuit` and `ShortCircuitOperator`
+([#2347](https://github.com/dexadata/dexaflow/issues/2347),
+[ADR 0064](/project/adrs/0064-branching-and-skip/)). A `dag.json` task carries
+them as a `branch` property; DAGs that do not use them compile to the same
+`dag.json` and keep their DAG version.
+
+0.6.0 already applies a stored branch decision and its agent already reports
+one, so nothing needs to happen before the upgrade, with two limits that keep
+a branch DAG from running every branch:
+
+- **Upgrade from 0.6.0.** A single rolling upgrade from 0.5.x straight to
+  0.6.1 is not supported: a 0.5.x replica still serving during the rollout
+  would store a branch task's success without its decision. Upgrade to 0.6.0
+  first and let that rollout finish.
+- **Roll back to 0.6.0 at most.** 0.6.0 runs registered branch DAGs correctly,
+  so rolling 0.6.1 back to it is safe. Rolling back below 0.6.0 after a branch
+  DAG was registered is not supported: 0.5.x ignores the `branch` property and
+  runs every branch.
+
+A branch task needs the agent of 0.6.0 or later in the DAG's image. On an
+image built by an older CLI, the task fails with `branch_decision_missing`;
+rebuild the image with `dexaflow deploy`.
+
+### LatestOnlyOperator is a new task type
+
+`LatestOnlyOperator` compiles to the new `latest_only` task type, which the
+scheduler answers without a pod
+([#2348](https://github.com/dexadata/dexaflow/issues/2348)). Releases before
+0.6.1 do not know the type: their registration refuses it, and a scheduler
+of an older release that finds one already registered dispatches it as a task,
+which fails. So register a DAG that uses it only once every replica runs
+0.6.1, and roll back below 0.6.1 only after such DAGs are removed or
+redeployed without the operator.
+
+## Upgrading to 0.6.1: PostgreSQL 18 is the tested version
+
+From 0.6.1, CI tests every change on PostgreSQL 18, and still runs the
+integration tests on 16 (supported upstream until November 2028), so a
+database on 16 needs no change. 17 is supported between the two. Dexaflow's
+schema and queries are the same on every supported major; nothing in the
+upgrade depends on the database version
+([#2572](https://github.com/dexadata/dexaflow/issues/2572)).
+
+To move the database itself to 18, upgrade it in place with your provider's
+major version upgrade (Cloud SQL, RDS and Azure Database for PostgreSQL each
+have one), or with `pg_upgrade` on your own server. Take a backup first, and
+stop the control plane for the upgrade window, as for any major version
+upgrade. Two changes in PostgreSQL 18 can matter to the database you run:
+
+- **MD5 passwords are deprecated.** Use SCRAM (`password_encryption =
+  scram-sha-256`, the default since 14) for the Dexaflow role; a role whose
+  password was set under MD5 keeps working but logs a warning at each login.
+- **Data checksums are on by default** for a cluster created by `initdb` on
+  18. `pg_upgrade` needs the old and new clusters to match, so pass
+  `--no-data-checksums` to the new `initdb` when the old cluster has none.
+  Managed services handle this for you.
+
+A Lite install keeps its PostgreSQL 16 datastore; moving Lite to 18 is
+[#2570](https://github.com/dexadata/dexaflow/issues/2570).

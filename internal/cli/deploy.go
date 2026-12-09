@@ -1157,6 +1157,7 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 	}
 	var answer registerAnswer
 	_ = json.Unmarshal(raw, &answer) //nolint:errcheck // an older server's body may say less; the register itself succeeded
+	uploadDbtManifests(ctx, r.warn, r.serverURL, r.token, spec.DagID, r.output, raw)
 	warnPausedIgnored(r.warn, r.paused, answer.IsPaused)
 	printNewWarnings(r.warn, answer.Warnings, r.shown)
 	extras := readServerExtras(raw)

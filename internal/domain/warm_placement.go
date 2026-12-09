@@ -44,6 +44,9 @@ type WarmPolicy struct {
 	// SourceModeImage is the runtime image when source mode is on, "" when it
 	// is off (ADR 0067 §3).
 	SourceModeImage string
+	// SourceModePrevious lists the runtime images versions registered before
+	// SourceModeImage changed still run on in source mode.
+	SourceModePrevious []string
 	// SourceModeWarm is execution.source_mode.warm_pools: a source-mode
 	// version may run on warm workers, which receive its dag.py with each
 	// assignment (ADR 0095).
@@ -66,7 +69,7 @@ func (p WarmPolicy) VersionReason(v WarmVersion) string {
 		return DedicatedWarmPoolsOff
 	case v.Staging != nil && v.Staging.Enabled:
 		return DedicatedStaging
-	case !p.SourceModeWarm && SourceModeApplies(p.SourceModeImage, v.Image, v.HasSource):
+	case !p.SourceModeWarm && SourceModeApplies(p.SourceModeImage, v.Image, v.HasSource, p.SourceModePrevious...):
 		return DedicatedSourceMode
 	}
 	return ""

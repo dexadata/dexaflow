@@ -68,8 +68,6 @@ type taskCollectionDTO struct {
 	TotalEntries int               `json:"total_entries"`
 }
 
-// operatorName maps a Dexaflow task type to an Airflow-style operator name the UI
-// displays.
 // classRef splits a task into the (module_path, class_name) pair Airflow exposes
 // on its tasks endpoint.
 //
@@ -94,9 +92,13 @@ func classRef(t domain.TaskSpec) classRefDTO {
 	}
 	switch t.Type {
 	case domain.TaskTypePython:
-		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.python"), ClassName: "PythonOperator"}
+		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.python"), ClassName: operatorName(t)}
 	case domain.TaskTypeBash:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.bash"), ClassName: "BashOperator"}
+	case domain.TaskTypeExternalWait:
+		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskSensor"}
+	case domain.TaskTypeLatestOnly:
+		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.latest_only"), ClassName: "LatestOnlyOperator"}
 	default:
 		// A leoflow-owned module rather than an Airflow one. The pair means "this
 		// class, in this module", so naming a real Airflow module that does not
@@ -106,20 +108,33 @@ func classRef(t domain.TaskSpec) classRefDTO {
 		// OpenMetadata is satisfied, it cannot be mistaken for an importable path,
 		// and it says the true thing: a leoflow task type with no Airflow class
 		// behind it.
-		return classRefDTO{ModulePath: strPtr("leoflow.tasks"), ClassName: operatorName(t.Type)}
+		return classRefDTO{ModulePath: strPtr("leoflow.tasks"), ClassName: operatorName(t)}
 	}
 }
 
 func strPtr(s string) *string { return &s }
 
-func operatorName(t domain.TaskType) string {
-	switch t {
+// operatorName maps a Dexaflow task to the Airflow-style operator name the UI
+// displays. A python task with a branch property is the Airflow operator that
+// compiled to it (ADR 0064 D5).
+func operatorName(t domain.TaskSpec) string {
+	switch t.Type {
 	case domain.TaskTypePython:
+		if t.Branch != nil && t.Branch.Kind == domain.BranchKindShortCircuit {
+			return "ShortCircuitOperator"
+		}
+		if t.Branch != nil {
+			return "BranchPythonOperator"
+		}
 		return "PythonOperator"
 	case domain.TaskTypeBash:
 		return "BashOperator"
+	case domain.TaskTypeExternalWait:
+		return "ExternalTaskSensor"
+	case domain.TaskTypeLatestOnly:
+		return "LatestOnlyOperator"
 	default:
-		return string(t)
+		return string(t.Type)
 	}
 }
 
@@ -157,7 +172,7 @@ func toTaskResponse(spec domain.DAGSpec, t domain.TaskSpec) taskResponseDTO {
 		TaskID:          t.TaskID,
 		TaskDisplayName: t.TaskID,
 		Owner:           strPtrOrNil(spec.Owner),
-		OperatorName:    operatorName(t.Type),
+		OperatorName:    operatorName(t),
 		ClassRef:        classRef(t),
 		TriggerRule:     tr,
 		Retries:         retries,
@@ -192,7 +207,7 @@ func renderedFieldsFor(spec domain.DAGSpec, taskID string) json.RawMessage {
 		// non-empty values are included so the panel stays clean.
 		fields := map[string]any{
 			"task_id":  t.TaskID,
-			"operator": operatorName(t.Type),
+			"operator": operatorName(t),
 		}
 		putIf := func(k string, v any, ok bool) {
 			if ok {

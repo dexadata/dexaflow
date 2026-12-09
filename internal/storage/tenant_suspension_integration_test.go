@@ -135,12 +135,12 @@ func TestTenantSuspensionStopFailsActiveTaskInstances(t *testing.T) {
 			WHERE tn.name = $1 AND r.run_id = 'm1'`, tenant).Scan(&runID); err != nil {
 			t.Fatal(err)
 		}
-		tasks := []domain.TaskSpec{{TaskID: "q"}, {TaskID: "r"}, {TaskID: "s"}}
+		tasks := []domain.TaskSpec{{TaskID: "q"}, {TaskID: "r"}, {TaskID: "s"}, {TaskID: "w"}}
 		if err := sched.MaterializeTasks(ctx, runID, tasks); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(ctx, `UPDATE task_instances SET state = (CASE task_id WHEN 'q' THEN 'queued'
-			WHEN 'r' THEN 'running' ELSE 'scheduled' END)::task_state WHERE dag_run_id = $1`, runID); err != nil {
+			WHEN 'r' THEN 'running' WHEN 'w' THEN 'deferred' ELSE 'scheduled' END)::task_state WHERE dag_run_id = $1`, runID); err != nil {
 			t.Fatal(err)
 		}
 		return runID
@@ -176,10 +176,10 @@ func TestTenantSuspensionStopFailsActiveTaskInstances(t *testing.T) {
 		t.Fatalf("SuspendTenant: %v", err)
 	}
 	const msg = "failed: stopped: the tenant was suspended in stop mode"
-	if got := states(stoppedRun); got["q"] != msg || got["r"] != msg || got["s"] != "scheduled" {
-		t.Errorf("stopped tenant's task instances = %v, want q and r failed by the stop, s scheduled", got)
+	if got := states(stoppedRun); got["q"] != msg || got["r"] != msg || got["w"] != msg || got["s"] != "scheduled" {
+		t.Errorf("stopped tenant's task instances = %v, want q, r and the deferred wait w failed by the stop, s scheduled", got)
 	}
-	if got := states(otherRun); got["q"] != "queued" || got["r"] != "running" {
+	if got := states(otherRun); got["q"] != "queued" || got["r"] != "running" || got["w"] != "deferred" {
 		t.Errorf("other tenant's task instances = %v, want them untouched", got)
 	}
 	runs, err := sched.ActiveRuns(ctx)

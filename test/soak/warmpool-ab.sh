@@ -510,7 +510,7 @@ log "starting a throwaway Postgres for the control plane"
 docker rm -f leoflow-soak-ab-postgres >/dev/null 2>&1
 docker run -d --name leoflow-soak-ab-postgres \
   -e POSTGRES_USER=leoflow -e POSTGRES_PASSWORD=leoflow -e POSTGRES_DB=leoflow_ab \
-  -p "127.0.0.1:${PG_PORT}:5432" --cpus 1.0 --memory 1g postgres:16-alpine >/dev/null \
+  -p "127.0.0.1:${PG_PORT}:5432" --cpus 1.0 --memory 1g postgres:18-alpine >/dev/null \
   || die "could not start the A/B Postgres"
 for _ in $(seq 1 60); do
   docker exec leoflow-soak-ab-postgres pg_isready -U leoflow -d leoflow_ab >/dev/null 2>&1 && break

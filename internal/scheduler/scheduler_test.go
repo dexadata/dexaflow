@@ -36,7 +36,9 @@ type fakeStore struct {
 	// in the same order as createdRuns.
 	createdLogical []time.Time
 	notes          map[string]string
-	createErr      bool
+	// latestOnly holds the decision each SettleLatestOnly wrote, by task.
+	latestOnly map[string]domain.BranchDecision
+	createErr  bool
 	// scheduledErr makes ScheduledDAGs fail, as a broken run-creation query.
 	scheduledErr error
 	// limitedTenants answers CreateScheduledRun with a tenant-limit refusal for
@@ -201,6 +203,21 @@ func (f *fakeStore) ApplyTransitions(_ context.Context, runID string, taskIDs []
 	}
 	return applied, nil
 }
+
+// SettleLatestOnly records the success as a transition and keeps the
+// decision, so a test reads both (#2348).
+func (f *fakeStore) SettleLatestOnly(_ context.Context, runID, taskID string, decision domain.BranchDecision) (bool, error) {
+	if f.batchSuperseded[taskID] {
+		return false, nil
+	}
+	f.transitions = append(f.transitions, transition{runID, taskID, domain.TaskStateSuccess})
+	if f.latestOnly == nil {
+		f.latestOnly = map[string]domain.BranchDecision{}
+	}
+	f.latestOnly[taskID] = decision
+	return true, nil
+}
+
 func (f *fakeStore) ResetForRetry(_ context.Context, runID, taskID string) (bool, error) {
 	if f.retryNoop {
 		return false, nil

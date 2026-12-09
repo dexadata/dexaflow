@@ -19,8 +19,8 @@ func taskPod(name, runID, taskID string, try int, phase corev1.PodPhase) *corev1
 			Name:      name,
 			Namespace: "leoflow",
 			Labels: map[string]string{
-				"leoflow.io/run-id":     sanitizeLabel(runID),
-				"leoflow.io/task-id":    sanitizeLabel(taskID),
+				"leoflow.io/run-id":     SanitizeLabel(runID),
+				"leoflow.io/task-id":    SanitizeLabel(taskID),
 				"leoflow.io/try-number": itoa(try),
 			},
 		},

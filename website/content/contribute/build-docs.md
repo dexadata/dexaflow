@@ -95,6 +95,43 @@ resolve, so that is the check to reproduce when a link report surprises you.
   Pages deploy. Which tag is "latest" and which are archived is data, in
   `website/scripts/ci/versions.json`.
 
+## Checks that keep the docs honest
+
+Three checks fail a pull request when the docs drift from what CI tests
+([#2579](https://github.com/dexadata/dexaflow/issues/2579)):
+
+- **Examples compile.** `scripts/check-docs-examples.py` (the `Python parser
+  tests` job) extracts every fenced `python` block that declares a DAG and
+  every `yaml` block with a top-level `dag_id:` from `website/content/`,
+  compiles the DAGs with the parser and validates the results and the
+  `dexaflow.yaml` blocks against the schemas. A block that is a fragment on
+  purpose opts out with a comment on the line before its fence, reason
+  required:
+
+  ```markdown
+  <!-- docs-example: skip (a fragment: the imports are elided) -->
+  ```
+
+  `website/content/project/` (ADRs and other records) and the generated Go
+  reference are not checked.
+- **Versions match CI.** `scripts/check-compat-versions.py` (the `Repository
+  gates` job) compares the "Tested in CI" rows of
+  `website/data/compatibility.yaml` with the images and pins the workflows use.
+- **Links resolve.** `website-build.yml` checks the internal links and images
+  of the built site offline on every pull request that touches `website/`, and
+  `link-check.yml` checks the README and governance files: relative links on
+  every push and pull request, external links weekly, so a third-party outage
+  does not fail a pull request. Each of the link checks runs against a planted
+  broken link too, which must fail.
+
+Run the first two locally from the repo root (the first needs the parser's
+`dev` extras):
+
+```bash
+python3 scripts/check-docs-examples.py
+python3 scripts/check-compat-versions.py
+```
+
 ## Redirects (old URLs keep working)
 
 The MkDocs site this one replaced served flat `.html` URLs

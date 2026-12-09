@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  `max_active_tis_per_dag` caps how many instances of a task are queued or running at once across the DAG's runs, on a task or in `default_args`, and `max_active_tis_per_dagrun` is accepted ([#2428](https://github.com/dexadata/dexaflow/issues/2428)). Both were refused at compile since 0.5.10.
+time: 2026-11-30T19:10:00.000000+00:00
