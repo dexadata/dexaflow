@@ -78,19 +78,9 @@ func apiTokensPageHandler(deps Dependencies, hosts *hostBinding) gin.HandlerFunc
 	}
 }
 
-// pluginsHandler answers GET /api/v2/plugins in Airflow 3's
-// PluginCollectionResponse shape. With the token API mounted it lists one
-// built-in plugin whose external view is the token screen; otherwise none.
-func pluginsHandler(tokens bool) gin.HandlerFunc {
-	plugins := []gin.H{}
-	if tokens {
-		plugins = append(plugins, dexaflowPlugin())
-	}
-	body := gin.H{"plugins": plugins, "total_entries": len(plugins)}
-	return func(c *gin.Context) {
-		c.JSON(http.StatusOK, body)
-	}
-}
+// apiTokensURLRoute is the url_route of the API tokens screen, reserved so a
+// configured UI plugin cannot take it.
+const apiTokensURLRoute = "api-tokens"
 
 // dexaflowPlugin is the built-in plugin that carries Dexaflow's own screens
 // into the Airflow UI. Every PluginResponse field is present, as the UI's
@@ -104,7 +94,7 @@ func dexaflowPlugin() gin.H {
 		"global_operator_extra_links": none, "operator_extra_links": none, "listeners": none, "timetables": none,
 		"external_views": []gin.H{{
 			"name": "API tokens", "href": apiTokensPagePath, "destination": "nav", "category": "user",
-			"url_route": "api-tokens", "icon": nil, "icon_dark_mode": nil,
+			"url_route": apiTokensURLRoute, "icon": nil, "icon_dark_mode": nil,
 		}},
 	}
 }

@@ -138,6 +138,31 @@ A module the compile cannot import is reported as missing from the Python that
 compiles the DAG, not as a Dexaflow limitation: import it inside the task body,
 which runs only in the task image, or install it where `dexaflow compile` runs.
 
+A provider hook imported at the top of the file compiles from 0.6.1
+([#2567](https://github.com/dexadata/dexaflow/issues/2567)), as long as it is
+used only inside a task's callable (a `@task` body or a `PythonOperator`
+`python_callable`), which runs in the task image with the provider installed:
+
+```python
+from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
+
+def _load():
+    BigQueryHook(gcp_conn_id="gcp").get_client()
+```
+
+Using the hook while the file is compiled (instantiating it at module level,
+reading one of its attributes, or subclassing it) is refused with the hook's
+name. Declare the provider in `dexaflow.yaml` (`connectors:` or
+`dependencies:`) so the task image has it.
+
+Files beside the DAG file are importable as modules (`from helpers import
+...`), after the standard library, as in Airflow: a file named like a standard
+library module (`email.py`, `queue.py`, `logging.py`) no longer replaces that
+module for every import, which broke `requests` and the like
+([#2564](https://github.com/dexadata/dexaflow/issues/2564)). The compile
+prints a warning naming such a file, since `import email` reaches the standard
+library and not the file. A DAG file with such a name still runs.
+
 The core `airflow.operators.*` operators, however, were **removed** from Airflow
 in 3.0 and relocated to `apache-airflow-providers-standard`. Importing one (e.g.
 `from airflow.operators.bash import BashOperator`) fails the compile with a
@@ -358,6 +383,33 @@ The rule and its reasoning are in
 Also supported:
 
 - **Trigger rules**: `all_success`, `all_failed`, `all_done`, `one_success`, `one_failed`, `none_failed`, `none_failed_min_one_success`, `none_skipped`, `always`, with Airflow 3 semantics ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Branching and short-circuit** (from 0.6.1,
+  [ADR 0064](/project/adrs/0064-branching-and-skip/)): `@task.branch` and
+  `BranchPythonOperator` return the task id, or list of ids, of the direct
+  children to follow, and the other direct children are `skipped`;
+  `@task.short_circuit` and `ShortCircuitOperator` skip everything downstream
+  when the callable returns a falsy value (with
+  `ignore_downstream_trigger_rules=False`, only the direct children, and the
+  trigger rules decide below them). A join after a branch takes
+  `trigger_rule="none_failed_min_one_success"`, as in Airflow:
+
+  ```python
+  @task.branch
+  def choose(rows: int):
+      return "full_load" if rows == 0 else "incremental"
+
+  @task(trigger_rule="none_failed_min_one_success")
+  def publish(): ...
+
+  choose(count_target_rows()) >> [full_load(), incremental()] >> publish()
+  ```
+
+  The decision is stored with the branch task's success, so clearing a
+  skipped child alone skips it again; clear the branch task to decide anew.
+  A branch task that returns an id that is not a task of the DAG fails, as in
+  Airflow. The DAG's image needs the agent of 0.6.0 or later, which reports
+  the decision; an older image fails the branch task with
+  `branch_decision_missing` until it is rebuilt.
 - **`max_active_tis_per_dag`** (from 0.6.1,
   [#2428](https://github.com/dexadata/dexaflow/issues/2428)), on a task or in
   `default_args`: how many instances of the task may be queued or running at
@@ -462,11 +514,13 @@ issue.
 
 **Control flow and structure**
 
-- **Branching** (`BranchPythonOperator`, `@task.branch`) and **short-circuit**
-  (`@task.short_circuit`, `ShortCircuitOperator`): refused; the scheduler does
-  not model skipped downstream paths yet. Planned in
-  [#787](https://github.com/dexadata/dexaflow/issues/787)
-  ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Other branch operators**: subclasses of `BranchPythonOperator` or
+  `ShortCircuitOperator`, `BaseBranchOperator` subclasses, `BranchSQLOperator`,
+  `BranchDateTimeOperator`, `BranchDayOfWeekOperator`,
+  `BranchPythonVirtualenvOperator`, `BranchExternalPythonOperator` and
+  branching to a task group id: refused, with a message naming the supported
+  spellings. Planned in
+  [#2349](https://github.com/dexadata/dexaflow/issues/2349).
 - **A task skipping itself** (`raise AirflowSkipException`): the task fails
   instead of ending `skipped`. Planned with branching
   ([#2347](https://github.com/dexadata/dexaflow/issues/2347)).
@@ -548,7 +602,10 @@ issue.
   Dexaflow has no triggerer
   ([ADR 0016](/project/adrs/0016-deferrable-tasks/)). Pass `deferrable=False`
   for a synchronous poke, or use `mode="reschedule"` on a sensor for a long
-  wait.
+  wait. To compile a DAG that sets `deferrable=True` without editing it, set
+  `compat: {deferrable: synchronous}` in its `dexaflow.yaml`: each such task
+  then runs synchronously in its pod, a sensor in reschedule mode
+  ([configuration](/reference/configuration/#defaults)).
 - **Time sensors** (`DateTimeSensor`, `TimeSensor`): an operator argument that
   is a `datetime` or a `time` is refused, because the value cannot be carried
   in `dag.json`; pass `target_time` as a string or a template instead. A

@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  A file beside the DAG named like a standard library module (`email.py`, `queue.py`, `logging.py`) no longer replaces that module, in the compile and in the task pod: the standard library comes first, as in Airflow, and the compile warns about the file ([#2564](https://github.com/dexadata/dexaflow/issues/2564)).
+time: 2026-11-30T19:20:00.000000+00:00

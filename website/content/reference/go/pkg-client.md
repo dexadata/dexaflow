@@ -1,7 +1,7 @@
 ---
 title: "pkg/client"
 linkTitle: "pkg/client"
-weight: 12
+weight: 13
 ---
 
 ```go

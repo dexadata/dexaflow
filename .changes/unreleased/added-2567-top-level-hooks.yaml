@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  A provider hook imported at the top of the DAG file compiles when it is used only inside a task's callable, as Airflow code for Composer and MWAA does; using it while the file is compiled is refused with the hook's name ([#2567](https://github.com/dexadata/dexaflow/issues/2567)).
+time: 2026-11-30T19:20:00.000000+00:00

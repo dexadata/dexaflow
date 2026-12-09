@@ -539,23 +539,6 @@ func attemptOf(pod *corev1.Pod) (try, epoch int, ok bool) {
 	return try, epoch, true
 }
 
-// OutcomeReporter records a terminal task-instance outcome the reconciler
-// recovered from a pod (its durable outcome record, or its phase). Every method is
-// guarded by the attempt (try_number and attempt_epoch, from the pod's labels) so
-// a stale reconciler acting on a previous attempt's pod never clobbers a live
-// retry or re-place (#1130), and is idempotent: a settle on an already-terminal
-// or superseded instance is a no-op, not an error.
-type OutcomeReporter interface {
-	FailTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
-	SucceedTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) error
-	RescheduleTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, at time.Time) error
-	// FailTaskInfra records the attempt as failed for an infrastructure reason
-	// (last_failure_kind 'infra', confirmed at once: the terminal pod is the
-	// confirmation), so the planner re-places it on the infra budget instead of
-	// spending a task retry (ADR 0051, #1595).
-	FailTaskInfra(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
-}
-
 // PodSnapshotter supplies the reconciler's task-pod set from a local cache instead
 // of a live LIST every tick (PR-10). It is safe here without a live confirm: the
 // signal the reconciler acts on is presence of a terminal pod, which is monotonic

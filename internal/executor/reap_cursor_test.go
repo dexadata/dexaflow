@@ -12,7 +12,7 @@ import (
 func keysetPage[T any](rows []T, key func(T) ReapCursor, after ReapCursor) []T {
 	var out []T
 	for _, r := range rows {
-		if !after.IsZero() && !key(r).after(after) {
+		if !after.IsZero() && !key(r).After(after) {
 			continue
 		}
 		out = append(out, r)
@@ -33,7 +33,7 @@ type pagingPodLostStore struct {
 
 func (s *pagingPodLostStore) ListRunningTasks(_ context.Context, _ time.Duration, after ReapCursor) ([]PodLostCandidate, error) {
 	s.asked = append(s.asked, after)
-	return keysetPage(s.rows, PodLostCandidate.cursor, after), nil
+	return keysetPage(s.rows, PodLostCandidate.Cursor, after), nil
 }
 
 func (s *pagingPodLostStore) MarkTaskPodLost(_ context.Context, id string, _, _ int) (bool, error) {
@@ -74,7 +74,7 @@ func TestPodLostReaperPagesPastLiveRows(t *testing.T) {
 	if len(store.marked) != 1 || store.marked[0] != "ti-lost" {
 		t.Fatalf("the lost attempt behind a full page of live ones must be reaped, marked %v", store.marked)
 	}
-	last := store.rows[ReapPageSize-1].cursor()
+	last := store.rows[ReapPageSize-1].Cursor()
 	want := []ReapCursor{{}, last, {}}
 	if len(store.asked) != len(want) {
 		t.Fatalf("asked %d pages, want %d", len(store.asked), len(want))
@@ -97,7 +97,7 @@ type pagingQueuedStore struct {
 func (s *pagingQueuedStore) ListStaleQueuedCandidates(_ context.Context, threshold time.Duration, after ReapCursor) ([]StaleQueuedCandidate, error) {
 	s.asked = append(s.asked, after)
 	s.thresholds = append(s.thresholds, threshold)
-	return keysetPage(s.rows, StaleQueuedCandidate.cursor, after), nil
+	return keysetPage(s.rows, StaleQueuedCandidate.Cursor, after), nil
 }
 
 func (s *pagingQueuedStore) MarkTaskDispatchLost(_ context.Context, id string, _, _ int) (bool, error) {
@@ -181,7 +181,7 @@ func TestReapCursorOrder(t *testing.T) {
 		{ReapCursor{At: at.Add(-time.Microsecond), ID: "z"}, false},
 	}
 	for _, tc := range cases {
-		if got := tc.row.after(c); got != tc.want {
+		if got := tc.row.After(c); got != tc.want {
 			t.Errorf("%+v after %+v = %v, want %v", tc.row, c, got, tc.want)
 		}
 	}
