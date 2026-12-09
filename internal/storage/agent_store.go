@@ -152,6 +152,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		OperatorArgsJSON:  operatorArgsJSON,
 		LogicalDate:       logicalDate,
 		DependsOn:         task.DependsOn,
+		XComAncestors:     xcomAncestors(task, spec),
 		DataIntervalStart: dataIntervalStart,
 		DataIntervalEnd:   dataIntervalEnd,
 		ParamsJSON:        paramsJSON,
@@ -188,6 +189,47 @@ func branchTaskIDs(task domain.TaskSpec, spec domain.DAGSpec) []string {
 		ids = append(ids, t.TaskID)
 	}
 	return ids
+}
+
+// xcomAncestors lists the tasks task depends on through another task, in the
+// DAG's task order, leaving out its direct dependencies (#2566): with them, the
+// set of tasks whose return value ti.xcom_pull may read, as in Airflow. A task
+// with no upstream, or whose upstreams have none, gets nil.
+func xcomAncestors(task domain.TaskSpec, spec domain.DAGSpec) []string {
+	if len(task.DependsOn) == 0 {
+		return nil
+	}
+	deps := make(map[string][]string, len(spec.Tasks))
+	for _, t := range spec.Tasks {
+		deps[t.TaskID] = t.DependsOn
+	}
+	seen := map[string]bool{task.TaskID: true}
+	for _, d := range task.DependsOn {
+		seen[d] = true
+	}
+	found := map[string]bool{}
+	stack := slices.Clone(task.DependsOn)
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, up := range deps[id] {
+			if !seen[up] {
+				seen[up] = true
+				found[up] = true
+				stack = append(stack, up)
+			}
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(found))
+	for _, t := range spec.Tasks {
+		if found[t.TaskID] {
+			out = append(out, t.TaskID)
+		}
+	}
+	return out
 }
 
 // branchChildren is a branch task's direct children, in the DAG's task order.

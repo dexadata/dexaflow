@@ -580,10 +580,10 @@ type TaskSpec struct {
 	Branch                  *BranchSpec               `protobuf:"bytes,32,opt,name=branch,proto3" json:"branch,omitempty"`                                                      // Set only for a branch or short-circuit task (ADR 0064). The agent stamps LEOFLOW_BRANCH_KIND and the paths below so the runtime writes the decision; unset for every other task.
 	DagTaskIds              []string                  `protobuf:"bytes,33,rep,name=dag_task_ids,json=dagTaskIds,proto3" json:"dag_task_ids,omitempty"`                          // For a branch task: every task_id of the DAG. Stamped as LEOFLOW_BRANCH_TASK_IDS so the runtime refuses an id the DAG does not declare, as Airflow does. Empty for every other task.
 	DownstreamTaskIds       []string                  `protobuf:"bytes,34,rep,name=downstream_task_ids,json=downstreamTaskIds,proto3" json:"downstream_task_ids,omitempty"`     // For a branch task: its direct children. Stamped as LEOFLOW_BRANCH_DOWNSTREAM for the skipmixin_key XCom and the not-a-child warning. Empty for every other task.
-	// 35 is xcom_ancestors (#2566).
-	LogUrl        string `protobuf:"bytes,36,opt,name=log_url,json=logUrl,proto3" json:"log_url,omitempty"` // The URL of this try's log page in the UI, built from the control plane's server.public_url (#2565). Stamped as LEOFLOW_LOG_URL -> ti.log_url, which failure callbacks format into their alerts. Empty when no public URL is configured.
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	XcomAncestors           []string                  `protobuf:"bytes,35,rep,name=xcom_ancestors,json=xcomAncestors,proto3" json:"xcom_ancestors,omitempty"`                   // Every task the task transitively depends on, excluding depends_on, in the DAG's task order (#2566). The agent also delivers their return values, so ti.xcom_pull reads any ancestor in the same run, as in Airflow. Empty from a control plane that predates the field; the agent then delivers depends_on only.
+	LogUrl                  string                    `protobuf:"bytes,36,opt,name=log_url,json=logUrl,proto3" json:"log_url,omitempty"`                                        // The URL of this try's log page in the UI, built from the control plane's server.public_url (#2565). Stamped as LEOFLOW_LOG_URL -> ti.log_url, which failure callbacks format into their alerts. Empty when no public URL is configured.
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *TaskSpec) Reset() {
@@ -850,6 +850,13 @@ func (x *TaskSpec) GetDagTaskIds() []string {
 func (x *TaskSpec) GetDownstreamTaskIds() []string {
 	if x != nil {
 		return x.DownstreamTaskIds
+	}
+	return nil
+}
+
+func (x *TaskSpec) GetXcomAncestors() []string {
+	if x != nil {
+		return x.XcomAncestors
 	}
 	return nil
 }
@@ -2273,7 +2280,7 @@ const file_agent_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12;\n" +
 	"\vserver_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\"\x14\n" +
-	"\x12GetTaskSpecRequest\"\xa8\f\n" +
+	"\x12GetTaskSpecRequest\"\xcf\f\n" +
 	"\bTaskSpec\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x15\n" +
 	"\x06dag_id\x18\x02 \x01(\tR\x05dagId\x12\x1f\n" +
@@ -2316,7 +2323,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x06branch\x18  \x01(\v2\x1c.leoflow.agent.v1.BranchSpecR\x06branch\x12 \n" +
 	"\fdag_task_ids\x18! \x03(\tR\n" +
 	"dagTaskIds\x12.\n" +
-	"\x13downstream_task_ids\x18\" \x03(\tR\x11downstreamTaskIds\x12\x17\n" +
+	"\x13downstream_task_ids\x18\" \x03(\tR\x11downstreamTaskIds\x12%\n" +
+	"\x0excom_ancestors\x18# \x03(\tR\rxcomAncestors\x12\x17\n" +
 	"\alog_url\x18$ \x01(\tR\x06logUrl\x1a>\n" +
 	"\x10EnvironmentEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

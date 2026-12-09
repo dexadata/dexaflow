@@ -154,7 +154,7 @@ message TaskSpec {
     BranchSpec branch = 32;                           // Set only for a branch or short-circuit task (ADR 0064). The agent stamps LEOFLOW_BRANCH_KIND and the paths below so the runtime writes the decision; unset for every other task.
     repeated string dag_task_ids = 33;                // For a branch task: every task_id of the DAG. Stamped as LEOFLOW_BRANCH_TASK_IDS so the runtime refuses an id the DAG does not declare, as Airflow does. Empty for every other task.
     repeated string downstream_task_ids = 34;         // For a branch task: its direct children. Stamped as LEOFLOW_BRANCH_DOWNSTREAM for the skipmixin_key XCom and the not-a-child warning. Empty for every other task.
-    // 35 is xcom_ancestors (#2566).
+    repeated string xcom_ancestors = 35;              // Every task the task transitively depends on, excluding depends_on, in the DAG's task order (#2566). The agent also delivers their return values, so ti.xcom_pull reads any ancestor in the same run, as in Airflow. Empty from a control plane that predates the field; the agent then delivers depends_on only.
     string log_url = 36;                              // The URL of this try's log page in the UI, built from the control plane's server.public_url (#2565). Stamped as LEOFLOW_LOG_URL -> ti.log_url, which failure callbacks format into their alerts. Empty when no public URL is configured.
 }
 

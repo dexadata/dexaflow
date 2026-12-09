@@ -770,6 +770,8 @@ jobs:
           cache: true
       - name: Airflow on_failure_callback (#424)
         run: bash test/e2e/lite-callback.sh
+      - name: Task groups built by a helper (#2338)
+        run: bash test/e2e/lite-task-groups.sh
 
   # Admission webhook gate (ADR 0100, #2177): with
   # execution.admission.webhook.url set, a refused attempt fails at once with
