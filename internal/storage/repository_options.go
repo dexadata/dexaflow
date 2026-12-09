@@ -93,3 +93,10 @@ func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error) {
 	}
 	return NewRepository(pg, opts...), nil
 }
+
+// XComValues returns the XCom value store the repository deletes cleared and
+// deleted runs' values from, nil when none was set, so the retention janitor
+// purges the values of the runs it removes from the same store (#2360).
+func (r *Repository) XComValues() XComValueDeleter {
+	return r.xcomValues
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -22,6 +23,10 @@ type RetentionStore struct {
 	dryRunCap int
 	// afterRunLock is a test seam run right after the expired runs are locked.
 	afterRunLock func()
+	// xcomValues deletes the stored XCom values of the purged runs (#2360);
+	// nil leaves them to their TTL.
+	xcomValues XComValueDeleter
+	logger     *slog.Logger
 }
 
 // retentionDryRunCap is how many eligible runs and audit rows the dry run
@@ -33,7 +38,18 @@ var _ retention.Store = (*RetentionStore)(nil)
 
 // NewRetentionStore builds a RetentionStore over the given Postgres connection.
 func NewRetentionStore(pg *Postgres) *RetentionStore {
-	return &RetentionStore{q: pg.Queries, pool: pg.Pool, dryRunCap: retentionDryRunCap}
+	return &RetentionStore{q: pg.Queries, pool: pg.Pool, dryRunCap: retentionDryRunCap, logger: slog.Default()}
+}
+
+// WithXComValues makes the purge of a run delete its stored XCom values too,
+// after the batch commits (#2360). A value the store fails to delete is
+// logged and left to its TTL: the purge of the rows stands either way.
+func (s *RetentionStore) WithXComValues(d XComValueDeleter, logger *slog.Logger) *RetentionStore {
+	s.xcomValues = d
+	if logger != nil {
+		s.logger = logger
+	}
+	return s
 }
 
 // TenantIDs lists every tenant.
@@ -92,12 +108,15 @@ func (s *RetentionStore) DeleteFinishedRuns(ctx context.Context, tenant string, 
 	if len(runs) == 0 {
 		return retention.Counts{}, nil
 	}
-	c, err := deleteRunRows(ctx, qtx, tid, runs, int32(rowLimit)) //nolint:gosec // bounded by config validation
+	c, keys, err := deleteRunRows(ctx, qtx, tid, runs, int32(rowLimit)) //nolint:gosec // bounded by config validation
 	if err != nil {
 		return retention.Counts{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return retention.Counts{}, fmt.Errorf("committing retention tx: %w", err)
+	}
+	if err := deleteXComValues(ctx, s.xcomValues, keys); err != nil {
+		s.logger.Warn("retention: deleting the xcom values of purged runs; they expire with their TTL", "tenant", tenant, "keys", len(keys), "error", err)
 	}
 	return c, nil
 }
@@ -140,8 +159,11 @@ func stillSettled(ctx context.Context, q *queries.Queries, tid pgtype.UUID, runs
 	return kept, nil
 }
 
-func deleteRunRows(ctx context.Context, q *queries.Queries, tid pgtype.UUID, runs []pgtype.UUID, limit int32) (retention.Counts, error) {
-	var c retention.Counts
+func deleteRunRows(ctx context.Context, q *queries.Queries, tid pgtype.UUID, runs []pgtype.UUID, limit int32) (retention.Counts, []string, error) {
+	var (
+		c        retention.Counts
+		xcomKeys []string
+	)
 	steps := []struct {
 		n   *int64
 		del func(int32) (int64, error)
@@ -150,7 +172,9 @@ func deleteRunRows(ctx context.Context, q *queries.Queries, tid pgtype.UUID, run
 			return q.DeleteTaskInstanceHistoryOfRuns(ctx, queries.DeleteTaskInstanceHistoryOfRunsParams{TenantID: tid, RunIds: runs, RowLimit: n})
 		}},
 		{&c.XComIndex, func(n int32) (int64, error) {
-			return q.DeleteXComIndexOfRuns(ctx, queries.DeleteXComIndexOfRunsParams{TenantID: tid, RunIds: runs, RowLimit: n})
+			keys, err := q.DeleteXComIndexOfRuns(ctx, queries.DeleteXComIndexOfRunsParams{TenantID: tid, RunIds: runs, RowLimit: n})
+			xcomKeys = keys
+			return int64(len(keys)), err
 		}},
 		{&c.TaskInstances, func(n int32) (int64, error) {
 			// Whole runs only (see DeleteTaskInstancesOfRuns); a run larger than
@@ -170,7 +194,7 @@ func deleteRunRows(ctx context.Context, q *queries.Queries, tid pgtype.UUID, run
 		}
 		n, err := st.del(left)
 		if err != nil {
-			return retention.Counts{}, fmt.Errorf("deleting expired run rows: %w", err)
+			return retention.Counts{}, nil, fmt.Errorf("deleting expired run rows: %w", err)
 		}
 		*st.n = n
 		// n can exceed left only for the task instances of one run larger than
@@ -180,7 +204,7 @@ func deleteRunRows(ctx context.Context, q *queries.Queries, tid pgtype.UUID, run
 			break
 		}
 	}
-	return c, nil
+	return c, xcomKeys, nil
 }
 
 // DeleteAuditLog removes up to limit of the tenant's audit rows older than

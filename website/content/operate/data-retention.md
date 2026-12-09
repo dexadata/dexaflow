@@ -15,7 +15,7 @@ window you choose, in small batches, on the scheduler leader only.
 
 | Setting | Default | Deletes |
 |---|---|---|
-| `retention.dag_runs_days` | `0`, off | Settled runs that ended more than this many days ago, with their task instances, attempt history and XCom index rows. |
+| `retention.dag_runs_days` | `0`, off | Settled runs that ended more than this many days ago, with their task instances, attempt history, XCom index rows and stored XCom values (#2360; a value Redis fails to delete expires with its TTL). |
 | `retention.audit_log_days` | `0`, off | Audit log entries older than this many days, in every tenant and for the entries that belong to no tenant. |
 | `retention.usage_events_days` | `30` | Usage events ([ADR 0096](/project/adrs/0096-task-attempt-usage-events/)) recorded more than this many days ago. Applies only while `usage.events.enabled` is on. |
 

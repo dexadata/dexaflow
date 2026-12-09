@@ -1,0 +1,3 @@
+kind: Added
+body: '**`PythonSensor`, `@task.sensor` and `timedelta` operator arguments compile** (#2339). The sensor''s function runs as the standard provider''s `PythonSensor` in the task pod, read off the task in `dag.py`, so `poke_interval`, `timeout` and `mode="reschedule"` behave as on Airflow, and a `PokeReturnValue` sets the return value. A `timedelta` argument of any operator, at any depth, is carried as seconds, so `TimeDeltaSensor` and `WaitSensor` compile. Before, each was refused with `cannot carry in dag.json`.'
+time: 2026-12-01T01:10:00.000000+00:00

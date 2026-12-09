@@ -36,8 +36,7 @@ func BenchmarkStaticHandlerBundle(b *testing.B) {
 	h := NewFromFS(fsys, "bench").StaticHandler()
 	for _, enc := range []string{"gzip", "identity"} {
 		b.Run("encoding="+enc, func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
+			serve := func() {
 				req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/assets/index.js", http.NoBody)
 				req.Header.Set("Accept-Encoding", enc)
 				rec := httptest.NewRecorder()
@@ -45,6 +44,15 @@ func BenchmarkStaticHandlerBundle(b *testing.B) {
 				if rec.Code != http.StatusOK {
 					b.Fatalf("status %d", rec.Code)
 				}
+			}
+			// The first gzip request compresses the bundle and caches it, which
+			// takes about a second: left inside the loop, it was the only
+			// iteration of a one-second run, so the case timed the compression
+			// instead of serving a cached asset.
+			serve()
+			b.ReportAllocs()
+			for b.Loop() {
+				serve()
 			}
 		})
 	}
