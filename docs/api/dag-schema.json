@@ -252,6 +252,10 @@
           "type": "object",
           "description": "For type=airflow_operator: the operator's constructor kwargs captured at compile time."
         },
+        "deferrable_downgraded": {
+          "type": "boolean",
+          "description": "For type=airflow_operator: the operator set deferrable=True and compat.deferrable: synchronous compiled it to run in its pod instead (deferrable=False, and mode=reschedule for a sensor) (#2444)."
+        },
         "on_failure_callback": {
           "type": "boolean",
           "description": "Marks that the task declares an Airflow on_failure_callback (#424); the runtime runs it in the task process on the final failure. The callable itself is not carried: a @task reads it off its entrypoint, an operator off its task in the module its entrypoint names (#484)."

@@ -986,25 +986,12 @@ func quantities(q domain.ResourceQuantity) corev1.ResourceList {
 
 func podName(req Request) string {
 	suffix := randSuffix()
-	base := fmt.Sprintf("leoflow-%s-%s-%d", sanitizeLabel(req.DagID), sanitizeLabel(req.TaskID), req.TryNumber)
+	base := fmt.Sprintf("leoflow-%s-%s-%d", SanitizeLabel(req.DagID), SanitizeLabel(req.TaskID), req.TryNumber)
 	maxBase := 63 - len(suffix) - 1
 	if len(base) > maxBase {
 		base = strings.TrimRight(base[:maxBase], "-")
 	}
 	return base + "-" + suffix
-}
-
-func sanitizeLabel(s string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-':
-			b.WriteRune(r)
-		default:
-			b.WriteRune('-')
-		}
-	}
-	return strings.Trim(b.String(), "-")
 }
 
 // maxLabelValueLen is the Kubernetes limit on a label value; a longer value is
@@ -1021,7 +1008,7 @@ const (
 // to a prefix plus a hash of the raw id. Only selection labels use it: identity
 // is never read back from these values (task pods carry it in an annotation).
 func labelValue(id string) string {
-	v := sanitizeLabel(id)
+	v := SanitizeLabel(id)
 	if len(v) <= maxLabelValueLen {
 		return v
 	}

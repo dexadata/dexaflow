@@ -1,7 +1,7 @@
 ---
 title: "internal/auth"
 linkTitle: "internal/auth"
-weight: 8
+weight: 9
 ---
 
 ```go

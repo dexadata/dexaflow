@@ -1,7 +1,7 @@
 ---
 title: "internal/agent"
 linkTitle: "internal/agent"
-weight: 5
+weight: 6
 ---
 
 ```go
@@ -268,7 +268,7 @@ func (NoopLogSink) Send(*agentv1.LogLine) error
 Send discards the line.
 
 <a name="Runner"></a>
-## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L57-L160>)
+## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L57-L165>)
 
 Runner orchestrates a single task execution inside the worker container: it registers with the control plane, fetches the task spec and XCom inputs, runs the user process while streaming logs, pushes the return value, and reports the terminal state.
 
@@ -290,6 +290,11 @@ type Runner struct {
     // writes its decision to (ADR 0064 D1); empty disables branching, and a
     // branch task then reports its success without a decision.
     BranchPath string
+    // CallbackErrorPath is the file the runtime records a failing
+    // on_failure_callback in, one line each; the agent adds them to the
+    // failure it reports, so an alert that was never sent shows on the task
+    // (#2565). Empty disables it.
+    CallbackErrorPath string
     // XComDir is the per-attempt directory an XCom input too large for the
     // environment is written to, and the runtime reads it from there (#2455).
     // Empty keeps every input in the environment, where a value over 128 KiB
@@ -350,7 +355,7 @@ type Runner struct {
 ```
 
 <a name="Runner.Run"></a>
-### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L183>)
+### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L188>)
 
 ```go
 func (r *Runner) Run(ctx context.Context) error

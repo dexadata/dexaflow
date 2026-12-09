@@ -6,8 +6,10 @@ package agentrpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -186,12 +188,17 @@ type LogPublisher interface {
 // Server implements agentv1.AgentServiceServer over a Store and Authenticator.
 type Server struct {
 	agentv1.UnimplementedAgentServiceServer
-	auth                 Authenticator
-	store                Store
-	xcom                 XComService
-	logs                 LogSink
-	tail                 LogPublisher
-	tailOnDemand         bool
+	auth         Authenticator
+	store        Store
+	xcom         XComService
+	logs         LogSink
+	tail         LogPublisher
+	tailOnDemand bool
+	// publicURL is server.public_url, the UI's address as a browser reaches it,
+	// without a trailing slash; GetTaskSpec builds each try's log_url from it
+	// (#2565). Empty sends no log_url. Set once after the listener starts, so
+	// it is read atomically.
+	publicURL            atomic.Pointer[string]
 	tailBudget           *tailBudget
 	secrets              SecretsStore
 	secretAudit          SecretScopeAuditor
@@ -299,6 +306,25 @@ func (s *Server) SetTokenRenewal(renewer AgentTokenRenewer, renewalTTL, maxAttem
 // leaving it out would make the forced stop the normal shutdown path.
 func (s *Server) SetShutdown(ctx context.Context) { s.shutdown = ctx.Done() }
 
+// SetPublicURL sets the UI's public address (server.public_url) the task log
+// links of GetTaskSpec start with (#2565). Empty leaves them unset.
+func (s *Server) SetPublicURL(u string) {
+	u = strings.TrimRight(u, "/")
+	s.publicURL.Store(&u)
+}
+
+// logURL is the UI page of one try's log, in the shape of Airflow 3's
+// TaskInstance.log_url: <public url>/dags/<dag>/runs/<run>/tasks/<task>?try_number=N.
+// Empty without a public URL.
+func (s *Server) logURL(id *auth.AgentIdentity) string {
+	base := s.publicURL.Load()
+	if base == nil || *base == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/dags/%s/runs/%s/tasks/%s?try_number=%d", *base,
+		url.PathEscape(id.DagID), url.PathEscape(id.RunID), url.PathEscape(id.TaskID), id.TryNumber)
+}
+
 // SetLogSink attaches the log sink that StreamLogs writes to. Without it,
 // StreamLogs reports Unimplemented.
 func (s *Server) SetLogSink(sink LogSink) { s.logs = sink }
@@ -369,6 +395,7 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		OperatorArgsJson:        spec.OperatorArgsJSON,
 		LogicalDate:             spec.LogicalDate,
 		DependsOn:               spec.DependsOn,
+		LogUrl:                  s.logURL(id),
 		XcomAncestors:           spec.XComAncestors,
 		DataIntervalStart:       spec.DataIntervalStart,
 		DataIntervalEnd:         spec.DataIntervalEnd,

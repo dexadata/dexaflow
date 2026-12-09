@@ -16,7 +16,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 )
 
 // logSchedulerError logs an error from the scheduler loop or one of its
@@ -377,7 +377,7 @@ type Recorder interface {
 // task as it becomes queued; the concrete implementation builds the executor
 // request and routes it to the right executor.
 type Dispatcher interface {
-	Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error)
+	Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 }
 
 // maxCatchupSlotsPerTick caps how many missed cron slots are backfilled for
