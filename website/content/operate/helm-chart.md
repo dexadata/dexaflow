@@ -44,14 +44,14 @@ the control-plane image. Installing from a source checkout
 the [chart README](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#quick-start)
 for both paths and the full values surface.
 
-{{% alert title="Reference lives with the chart" color="info" %}}
-This operator-journey page is the entry point; the exhaustive values reference is
-maintained **alongside the chart source** so it never drifts from `values.yaml`:
-
-**[→ Helm chart README](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md)**
-(including what the chart needs from its [datastores](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility); the versions are on the [compatibility page](/reference/compatibility/)).
-
-A first-class values reference on this site is a TODO for a later migration phase.
+{{% alert title="Every value" color="info" %}}
+This operator-journey page is the entry point. Every value, with its type,
+default and purpose, is on the [Helm chart values](/reference/helm-values/)
+page, generated from the comments in `values.yaml`. The
+[chart README](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md)
+carries the same table, plus what the chart needs from its
+[datastores](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility);
+the versions are on the [compatibility page](/reference/compatibility/).
 {{% /alert %}}
 
 ## What the chart gives you
