@@ -42,6 +42,8 @@ Package agentrpc implements the control\-plane side of the agent gRPC protocol: 
 - [type SecretsStore](<#SecretsStore>)
 - [type Server](<#Server>)
   - [func NewServer\(authn Authenticator, store Store, xcomSvc XComService\) \*Server](<#NewServer>)
+  - [func \(s \*Server\) AuthStreamInterceptor\(\) grpc.StreamServerInterceptor](<#Server.AuthStreamInterceptor>)
+  - [func \(s \*Server\) AuthUnaryInterceptor\(\) grpc.UnaryServerInterceptor](<#Server.AuthUnaryInterceptor>)
   - [func \(s \*Server\) AwaitAssignment\(stream agentv1.AgentService\_AwaitAssignmentServer\) error](<#Server.AwaitAssignment>)
   - [func \(s \*Server\) EnableWarmPools\(onReclaim func\(ReclaimEvent\)\)](<#Server.EnableWarmPools>)
   - [func \(s \*Server\) ExchangeToken\(ctx context.Context, \_ \*agentv1.ExchangeTokenRequest\) \(\*agentv1.ExchangeTokenResponse, error\)](<#Server.ExchangeToken>)
@@ -314,7 +316,7 @@ func (c *InflightHandlers) UnaryInterceptor() grpc.UnaryServerInterceptor
 UnaryInterceptor counts a unary handler for the duration of its call.
 
 <a name="LegacyTokenRecorder"></a>
-## type [LegacyTokenRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz.go#L47-L49>)
+## type [LegacyTokenRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz.go#L58-L60>)
 
 LegacyTokenRecorder counts agent RPCs authenticated by a task token that carries no attempt\_epoch claim \(ADR 0051 amendment\). \*observability.Metrics satisfies it.
 
@@ -512,6 +514,24 @@ func NewServer(authn Authenticator, store Store, xcomSvc XComService) *Server
 
 NewServer builds an AgentService server backed by the given authenticator, store, and XCom service.
 
+<a name="Server.AuthStreamInterceptor"></a>
+### func \(\*Server\) [AuthStreamInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L99>)
+
+```go
+func (s *Server) AuthStreamInterceptor() grpc.StreamServerInterceptor
+```
+
+AuthStreamInterceptor is AuthUnaryInterceptor for the streaming RPCs. It authenticates once, when the stream opens.
+
+<a name="Server.AuthUnaryInterceptor"></a>
+### func \(\*Server\) [AuthUnaryInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L87>)
+
+```go
+func (s *Server) AuthUnaryInterceptor() grpc.UnaryServerInterceptor
+```
+
+AuthUnaryInterceptor authenticates and authorizes every unary agent RPC by its entry in the policy table, and refuses a method with none \(PermissionDenied\) before its handler runs \(\#2515\). It sits inside the recovery interceptor.
+
 <a name="Server.AwaitAssignment"></a>
 ### func \(\*Server\) [AwaitAssignment](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/await_assignment.go#L67>)
 
@@ -638,7 +658,7 @@ func (s *Server) SetLeaderCheck(fn func() bool)
 SetLeaderCheck gates AwaitAssignment to the scheduler leader \(warm\-pool Hole B\). Each scheduler replica wires its OWN leadership predicate, so a follower refuses the stream \(FailedPrecondition\) and only the leader \(whose leader\-only placer consults the same in\-memory registry the worker registers into\) serves it. An open stream re\-checks the predicate, so a leader that steps down sends its idle workers away with the same code \(\#1602\). A nil predicate \(the default\) leaves the handler unchecked, so a single\-node or unwired deployment serves exactly as before.
 
 <a name="Server.SetLegacyTokenRecorder"></a>
-### func \(\*Server\) [SetLegacyTokenRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz.go#L58>)
+### func \(\*Server\) [SetLegacyTokenRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz.go#L69>)
 
 ```go
 func (s *Server) SetLegacyTokenRecorder(r LegacyTokenRecorder)
