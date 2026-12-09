@@ -56,6 +56,13 @@ type BranchOutcomeReporter interface {
 	SucceedBranchTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, decision domain.BranchDecision) (bool, error)
 }
 
+// SkipOutcomeReporter settles a task whose code skipped itself (#2347) from
+// its recovered record, guarded like SucceedTaskIfActive. A reporter that is
+// not one leaves such an attempt to the reapers.
+type SkipOutcomeReporter interface {
+	SkipTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
+}
+
 // AttemptState is what the database holds for one task instance: the attempt
 // it is on and whether that attempt may still run (state queued or running).
 type AttemptState struct {

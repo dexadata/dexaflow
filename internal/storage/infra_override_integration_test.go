@@ -160,3 +160,17 @@ func TestUserMarkFailedIsNeverOverridden(t *testing.T) {
 	}
 	f.wantState(t, "after the user's verdict", "failed")
 }
+
+// TestSkipTaskIfActive settles a running attempt skipped from its record
+// (#2347), and is a no-op on a superseded attempt.
+func TestSkipTaskIfActive(t *testing.T) {
+	f := seedStaleHeartbeat(t, "skip_active")
+	if settled, err := f.exec.SkipTaskIfActive(f.ctx, f.tiID, f.tryNumber(t), f.attemptEpoch(t)+1); err != nil || settled {
+		t.Fatalf("another attempt's record must not settle: settled=%v err=%v", settled, err)
+	}
+	settled, err := f.exec.SkipTaskIfActive(f.ctx, f.tiID, f.tryNumber(t), f.attemptEpoch(t))
+	if err != nil || !settled {
+		t.Fatalf("a running attempt settles: settled=%v err=%v", settled, err)
+	}
+	f.wantState(t, "after the settle", "skipped")
+}

@@ -14,6 +14,8 @@
 #     skipped, the join included (ignore_downstream_trigger_rules defaults true).
 #   - Clearing a skipped child alone leaves it skipped, because the planner
 #     applies the branch task's stored decision again.
+#   - A task raising AirflowSkipException ends skipped: an all_success child
+#     is skipped and a none_failed_min_one_success join runs.
 #   - LatestOnlyOperator (#2348), answered by the scheduler with no task
 #     process: on a daily schedule with catchup, the catch-up runs skip its
 #     downstream and the newest one runs it; a manual run always runs it.
@@ -58,8 +60,8 @@ echo "==> resetting the database (migrated, empty)"
 "$TMP/leoflow" db reset --yes >/dev/null
 
 echo "==> workspace: four DAGs with branch, short-circuit and latest-only tasks"
-mkdir -p "$WS/pick" "$WS/pickop" "$WS/gate" "$WS/latest"
-for d in pick pickop gate latest; do
+mkdir -p "$WS/pick" "$WS/pickop" "$WS/gate" "$WS/latest" "$WS/selfskip"
+for d in pick pickop gate latest selfskip; do
   printf 'schema_version: "1.0"\ndag_id: %s\n' "$d" > "$WS/$d/dexaflow.yaml"
 done
 cat > "$WS/pick/dag.py" <<'PY'
@@ -146,6 +148,37 @@ with DAG("latest", schedule="@daily", catchup=True,
     LatestOnlyOperator(task_id="latest_only") >> publish()
 PY
 
+cat > "$WS/selfskip/dag.py" <<'PY'
+from airflow.exceptions import AirflowSkipException
+from airflow.sdk import DAG, task
+
+
+@task
+def check():
+    raise AirflowSkipException("no new file today")
+
+
+@task
+def load():
+    return "should not run"
+
+
+@task
+def other():
+    return "ran"
+
+
+@task(trigger_rule="none_failed_min_one_success")
+def report():
+    return "ran"
+
+
+with DAG("selfskip", schedule=None):
+    c = check()
+    c >> load()
+    [c, other()] >> report()
+PY
+
 start_lite() { # $1=logfile
   "$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
   LITE_PID=$!
@@ -160,11 +193,11 @@ start_lite() { # $1=logfile
 
 echo "==> booting Lite (subprocess executor, no-auth loopback)"
 start_lite "$TMP/lite.log" || fail "Lite did not become ready" "$TMP/lite.log"
-for d in pick pickop gate latest; do
+for d in pick pickop gate latest selfskip; do
   for _ in $(seq 1 120); do grep -q "registered \"$d\"" "$TMP/lite.log" && break; sleep 1; done
   grep -q "registered \"$d\"" "$TMP/lite.log" || fail "$d was not registered" "$TMP/lite.log"
 done
-pass "Lite registered pick, pickop, gate and latest"
+pass "Lite registered pick, pickop, gate, latest and selfskip"
 
 trigger() { # $1=dag_id -> run id
   curl -fsS -X POST "${BASE}/api/v2/dags/$1/dagRuns" -H 'content-type: application/json' -d '{}' \
@@ -206,6 +239,9 @@ expect pickop "$(trigger pickop)" success "a:skipped,b:success,choose:success"
 
 echo "==> @task.short_circuit returns a falsy value: everything downstream is skipped"
 expect gate "$(trigger gate)" success "after:skipped,finally_:skipped,gate:success"
+
+echo "==> a task raising AirflowSkipException ends skipped; all_success below it skips, the join runs"
+expect selfskip "$(trigger selfskip)" success "check:skipped,load:skipped,other:success,report:success"
 
 echo "==> clearing the skipped child alone keeps it skipped (the stored decision applies again)"
 curl -fsS -X POST "${BASE}/api/v2/dags/pick/clearTaskInstances" -H 'content-type: application/json' \

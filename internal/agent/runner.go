@@ -33,6 +33,13 @@ type CommandRunner interface {
 // sysexits' EX_TEMPFAIL, distinct from the 0/non-zero success/failure mapping.
 const rescheduleExitCode = 75
 
+// skipExitCode is the exit code the Python runtime uses when the task raised
+// AirflowSkipException (#2347): with the reason in SkipPath, the agent reports
+// the attempt skipped. It mirrors SKIP_EXIT_CODE in the runtime; 99 is the
+// code Airflow's BashOperator skips on by default. As with reschedule, the
+// file is the signal, so a task that exits 99 on its own still fails.
+const skipExitCode = 99
+
 // LogSink receives log lines produced by the user task. Sends are best-effort.
 type LogSink interface {
 	Send(line *agentv1.LogLine) error
@@ -67,6 +74,10 @@ type Runner struct {
 	// ReschedulePath is the file a reschedule-mode sensor writes its next-poke time
 	// to before exiting with rescheduleExitCode; empty disables reschedule (#380).
 	ReschedulePath string
+	// SkipPath is the file the runtime writes a skip's reason to before exiting
+	// with skipExitCode; empty disables skipping, and AirflowSkipException then
+	// fails the task (#2347).
+	SkipPath string
 	// BranchPath is the file the runtime of a branch or short-circuit task
 	// writes its decision to (ADR 0064 D1); empty disables branching, and a
 	// branch task then reports its success without a decision.
@@ -329,14 +340,15 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	if msg, reason, stopped := r.stopCause(timeoutCtx, timeout); stopped {
 		return r.failWithReason(ctx, exitCode, msg, reason)
 	}
-	// A reschedule-mode sensor poked not-ready: it exits with rescheduleExitCode AND
-	// leaves its next-poke time in ReschedulePath. The FILE is the real signal, a
-	// user task that exits 75 (EX_TEMPFAIL) with no file is an ordinary failure, not
-	// a reschedule (#386). Report up_for_reschedule only when both line up, before
-	// the generic non-zero-exit path; otherwise fall through and fail normally.
-	if runErr == nil && exitCode == rescheduleExitCode {
-		if when, ok := r.readReschedule(); ok {
-			return r.reportReschedule(ctx, when)
+	// A reschedule-mode sensor poked not-ready, or the task skipped itself
+	// (#2347): it exits with rescheduleExitCode or skipExitCode AND leaves a file.
+	// The FILE is the real signal, a user task that exits 75 (EX_TEMPFAIL) or 99
+	// with no file is an ordinary failure (#386). Report the reschedule or the
+	// skip only when both line up, before the generic non-zero-exit path;
+	// otherwise fall through and fail normally.
+	if runErr == nil {
+		if signaled, err := r.reportSignaledExit(ctx, exitCode); signaled {
+			return err
 		}
 	}
 	if runErr != nil || exitCode != 0 {
@@ -622,6 +634,57 @@ func (r *Runner) reportReschedule(ctx context.Context, when time.Time) error {
 		State:        agentv1.TaskState_TASK_STATE_UP_FOR_RESCHEDULE,
 		OccurredAt:   timestamppb.Now(),
 		RescheduleAt: timestamppb.New(when),
+	})
+}
+
+// reportSignaledExit reports an exit the runtime signaled with a file as well
+// as an exit code: a reschedule-mode sensor's poke (rescheduleExitCode and its
+// next-poke time) or a task that raised AirflowSkipException (skipExitCode and
+// its reason, #2347). signaled is false for any other exit, which is then an
+// ordinary success or failure.
+func (r *Runner) reportSignaledExit(ctx context.Context, exitCode int) (signaled bool, err error) {
+	switch exitCode {
+	case rescheduleExitCode:
+		if when, ok := r.readReschedule(); ok {
+			return true, r.reportReschedule(ctx, when)
+		}
+	case skipExitCode:
+		if reason, ok := r.readSkip(); ok {
+			return true, r.reportSkipped(ctx, reason)
+		}
+	}
+	return false, nil
+}
+
+// readSkip reads the reason a task that skipped itself wrote to SkipPath. ok is
+// false when the path is unset or the file is absent, so exit 99 alone never
+// turns a failure into a skip.
+func (r *Runner) readSkip() (string, bool) {
+	if r.SkipPath == "" {
+		return "", false
+	}
+	data, ok, err := ReadReturnValue(r.SkipPath)
+	if err != nil || !ok {
+		return "", false
+	}
+	return strings.TrimSpace(string(data)), true
+}
+
+// reportSkipped reports the attempt skipped (#2347). The task's code chose to
+// skip, so nothing it produced is delivered, as on Airflow, and its
+// downstream tasks follow their trigger rules as after a branch skip. The
+// durable record is written first, like a success's. The reason is in the
+// task's log, where the runtime wrote it; it is not sent as an error message,
+// which the UI shows as the cause of a failure.
+func (r *Runner) reportSkipped(ctx context.Context, reason string) error {
+	slog.Info("the task skipped itself", "reason", reason)
+	r.writeOutcome(taskoutcome.SkippedByTask())
+	if r.BeforeReport != nil {
+		r.BeforeReport(agentv1.TaskState_TASK_STATE_SKIPPED)
+	}
+	return r.reportRequest(ctx, &agentv1.ReportStateRequest{
+		State:      agentv1.TaskState_TASK_STATE_SKIPPED,
+		OccurredAt: timestamppb.Now(),
 	})
 }
 

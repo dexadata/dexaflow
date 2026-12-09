@@ -193,6 +193,8 @@ def run(entrypoint: str) -> None:
         with _current_context(context):
             result = fn(**kwargs)
     except Exception as exc:  # noqa: BLE001 — surface user errors to the log
+        if _is_skip_exc(exc):
+            _signal_skip(exc, fn_name)  # writes the file + SystemExit when wired
         _lifecycle(f"user function {fn_name} raised {type(exc).__name__}: {exc}")
         # Stdout is line-buffered or `-u` unbuffered; flush stderr too so the
         # ordering in the log panel matches the wall-clock order.
@@ -424,6 +426,14 @@ UPSTREAM_XCOM_ENV = "LEOFLOW_UPSTREAM_XCOM"
 # and distinct from the 0/1 success/failure the agent already maps.
 RESCHEDULE_PATH_ENV = "LEOFLOW_RESCHEDULE_PATH"
 RESCHEDULE_EXIT_CODE = 75
+
+# A task that raises AirflowSkipException writes the exception's message to
+# SKIP_PATH_ENV and exits with SKIP_EXIT_CODE; the agent reads both and reports
+# the attempt skipped (#2347). 99 is the code Airflow's BashOperator skips on.
+SKIP_PATH_ENV = "LEOFLOW_SKIP_PATH"
+SKIP_EXIT_CODE = 99
+# The skip reason is shown on the task instance; keep it short.
+_SKIP_REASON_LIMIT = 1000
 
 
 UPSTREAM_TASK_IDS_ENV = "LEOFLOW_UPSTREAM_TASK_IDS"
@@ -1185,6 +1195,8 @@ def run_operator(operator_class: str, args: dict) -> None:
     except Exception as exc:  # noqa: BLE001 — translate reschedule/deferral; re-raise the rest
         if _is_reschedule_exc(exc):
             _signal_reschedule(exc, class_name)  # writes the file + SystemExit, or raises
+        if _is_skip_exc(exc):
+            _signal_skip(exc, class_name)  # writes the file + SystemExit when wired
         if _is_deferral_exc(exc):
             raise RuntimeError(
                 f"{class_name} asked to defer (deferrable=True), which Dexaflow does not "
@@ -1408,6 +1420,30 @@ def _signal_reschedule(exc: BaseException, class_name: str) -> None:
         fh.write(when.isoformat() if hasattr(when, "isoformat") else str(when))
     _lifecycle(f"{class_name} rescheduled until {when}")
     raise SystemExit(RESCHEDULE_EXIT_CODE)
+
+
+def _is_skip_exc(exc: BaseException) -> bool:
+    """True if exc is Airflow's AirflowSkipException or a subclass (matched by name
+    across the MRO, so the runtime needn't import Airflow). A sensor with
+    soft_fail=True raises it on timeout too."""
+    return any(base.__name__ == "AirflowSkipException" for base in type(exc).__mro__)
+
+
+def _signal_skip(exc: BaseException, name: str) -> None:
+    """The task skipped itself (#2347): if the agent wired SKIP_PATH_ENV, write the
+    exception's message there and exit with SKIP_EXIT_CODE, so the agent reports the
+    attempt skipped. No on_failure_callback runs, as on Airflow. Unwired (an older
+    agent), it returns and the exception fails the task as before."""
+    path = os.environ.get(SKIP_PATH_ENV)
+    if not path:
+        return
+    reason = str(exc)[:_SKIP_REASON_LIMIT]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(reason)
+    _lifecycle(f"{name} skipped itself" + (f": {reason}" if reason else ""))
+    sys.stdout.flush()
+    sys.stderr.flush()
+    raise SystemExit(SKIP_EXIT_CODE)
 
 
 def _is_deferral_exc(exc: BaseException) -> bool:

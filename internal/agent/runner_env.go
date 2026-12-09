@@ -147,6 +147,15 @@ func (r *Runner) outputPathEnv() ([]string, error) {
 		// rescheduleExitCode; the agent then reports up_for_reschedule (#380).
 		env = append(env, "LEOFLOW_RESCHEDULE_PATH="+r.ReschedulePath)
 	}
+	if r.SkipPath != "" {
+		// A task that raises AirflowSkipException writes its reason here and
+		// exits with skipExitCode (#2347). A warm worker reuses the path, so an
+		// earlier attempt's file is removed first.
+		if err := os.Remove(r.SkipPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("clearing the skip file: %w", err)
+		}
+		env = append(env, "LEOFLOW_SKIP_PATH="+r.SkipPath)
+	}
 	if r.TmpDir != "" {
 		// Redirect TMPDIR into the per-attempt scratch dir (wiped by resetScratch
 		// between attempts) so anything the child writes to $TMPDIR, a token cache,

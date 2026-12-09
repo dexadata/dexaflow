@@ -412,6 +412,16 @@ Also supported:
   Airflow. The DAG's image needs the agent of 0.6.0 or later, which reports
   the decision; an older image fails the branch task with
   `branch_decision_missing` until it is rebuilt.
+- **A task skipping itself** (from 0.6.1,
+  [#2347](https://github.com/dexadata/dexaflow/issues/2347)): a task, or an
+  operator's `execute`, that raises `AirflowSkipException` (or a subclass,
+  such as the one a sensor with `soft_fail=True` raises when it times out)
+  ends `skipped`, not `failed`, without running its `on_failure_callback` or
+  delivering a return value. Its downstream tasks follow their trigger rules
+  as after a branch skip: with the default `all_success` they are skipped too.
+  The exception's message is in the task's log. The DAG's image needs the
+  agent and runtime of 0.6.1 or later; with an older image the task fails, as
+  before.
 - **`max_active_tis_per_dag`** (from 0.6.1,
   [#2428](https://github.com/dexadata/dexaflow/issues/2428)), on a task or in
   `default_args`: how many instances of the task may be queued or running at
@@ -523,9 +533,6 @@ issue.
   branching to a task group id: refused, with a message naming the supported
   spellings. Planned in
   [#2349](https://github.com/dexadata/dexaflow/issues/2349).
-- **A task skipping itself** (`raise AirflowSkipException`): the task fails
-  instead of ending `skipped`. Planned with branching
-  ([#2347](https://github.com/dexadata/dexaflow/issues/2347)).
 - **Trigger rules** `one_done`, `all_skipped`, `all_done_min_one_success`
   and `all_done_setup_success`: refused.
 - **Dynamic task mapping** (`.expand` / `.partial`): refused. Static fan-in
