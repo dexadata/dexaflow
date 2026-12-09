@@ -260,6 +260,7 @@ func TestRegisterVersionWarnAcceptsAMisfitAndCountsIt(t *testing.T) {
 // a source within the cap; a version on its own image registers as before.
 func TestRegisterVersionChecksSourceMode(t *testing.T) {
 	const rt = "ghcr.io/dexadata/runtime@sha256:abc"
+	const prev = "ghcr.io/dexadata/runtime@sha256:old"
 	spec := func(image, source string) string {
 		b, err := json.Marshal(domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: image, Source: source,
 			Tasks: []domain.TaskSpec{{TaskID: "a", Type: "python", Entrypoint: "dag:a"}}})
@@ -281,7 +282,8 @@ func TestRegisterVersionChecksSourceMode(t *testing.T) {
 				RateLimiter:   auth.NewRateLimiter(100, time.Minute),
 			},
 			Execution: ExecutionDeps{
-				SourceModeImage: mode,
+				SourceModeImage:    mode,
+				SourceModePrevious: []string{prev},
 			},
 			Stores: StoreDeps{
 				Versions: &fakeVersionRepo{created: true},
@@ -299,6 +301,9 @@ func TestRegisterVersionChecksSourceMode(t *testing.T) {
 		"on, runtime image, oversize":     {rt, rt, oversize, http.StatusBadRequest, "source mode"},
 		"on, own image, no source":        {rt, "img:v1", "", http.StatusCreated, ""},
 		"off, runtime image, no source":   {"", rt, "", http.StatusCreated, ""},
+		// A new version may not name a previous runtime image: new deploys
+		// move to the current one.
+		"on, previous image with a source": {rt, prev, "print(1)\n", http.StatusBadRequest, "previous runtime image"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

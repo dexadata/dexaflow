@@ -13,7 +13,7 @@ import (
 const MaxSourceModeBytes = 128 << 10
 
 // digestPinned matches an image reference that ends in a full sha256 digest.
-var digestPinned = regexp.MustCompile(`^[^@]+@sha256:[a-f0-9]{64}$`)
+var digestPinned = regexp.MustCompile(`^[^@\s,]+@sha256:[a-f0-9]{64}$`)
 
 // IsDigestPinned reports whether image is pinned by a full sha256 digest:
 // a name, then "@sha256:" and exactly 64 lowercase hex characters at the end.
@@ -24,9 +24,24 @@ func IsDigestPinned(image string) bool {
 
 // SourceModeApplies reports whether a version runs in source mode (ADR 0067
 // §3): the mode is on (modeImage, the operator's runtime image, is set), the
-// version's image is that runtime image, and it carries a source.
-func SourceModeApplies(modeImage, image string, hasSource bool) bool {
-	return modeImage != "" && image == modeImage && hasSource
+// version carries a source, and its image is that runtime image or one of
+// previous, the runtime images the operator still runs in source mode after
+// moving to a new one (execution.source_mode.previous_images). Without
+// previous, an upgrade that moves the runtime image would strand every
+// version registered on the old one: its tasks would start without dag.py.
+func SourceModeApplies(modeImage, image string, hasSource bool, previous ...string) bool {
+	if modeImage == "" || !hasSource {
+		return false
+	}
+	if image == modeImage {
+		return true
+	}
+	for _, p := range previous {
+		if p != "" && image == p {
+			return true
+		}
+	}
+	return false
 }
 
 // CheckSourceMode refuses a version on the runtime image whose source is empty

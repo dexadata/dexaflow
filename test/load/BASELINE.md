@@ -24,6 +24,12 @@ go test -run '^$' -benchmem -count 5 \
 
 Median of 5 runs.
 
+On a pull request that touches these packages, the Benchmarks workflow runs
+the same set on the base branch and on the pull request and posts the
+`benchstat` comparison as its job summary (`scripts/bench-compare.sh`). Hosted
+runners are slower and noisier than the recording host, so read its deltas,
+not its absolute times.
+
 | Benchmark | Case | Time | Memory | Allocations |
 |---|---|---:|---:|---:|
 | `BenchmarkStepSteadyState` | 100 runs x 20 tasks | 0.455 ms | 406 KiB | 1,423 |
