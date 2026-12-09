@@ -1,11 +1,13 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -413,11 +415,15 @@ type Scheduler struct {
 	tenantDispatches    map[string]int
 	// planTenantLimit caps the runs of one tenant a tick plans
 	// (scheduler.max_runs_per_tenant_per_tick, #2327); 0 means no cap.
-	// tenantServed holds, per tenant over the cap, the runs advanced since
-	// its current rotation began, so the next tick plans the ones that were
-	// not. Tick goroutine only.
+	// tenantTurns holds, per tenant over the cap, the plan tick each of its
+	// runs was last advanced in, or first seen in, so the next tick plans the
+	// ones that waited longest. planTick counts the ticks that planned under a
+	// cap. holds counts the dispatches holdDispatch held, so a run held by a
+	// dispatch limit is not counted as advanced. Tick goroutine only.
 	planTenantLimit int
-	tenantServed    map[string]map[string]bool
+	tenantTurns     map[string]map[string]uint64
+	planTick        uint64
+	holds           int
 	alerter         Alerter
 	// alertSem bounds concurrent on-failure alert dispatches (#424): a mass
 	// failure must not spawn an unbounded burst of alert goroutines/POSTs. A
@@ -839,7 +845,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	start := rotateAfter(runs, s.deferredRun)
 	s.deferredRun = ""
 	s.openDispatchWindow()
-	planned := s.tenantPlan(runs, startable)
+	planned := s.tenantPlan(runs, startable, reservedRuns(reservations))
 	ticks := s.newTenantTicks()
 	for k := range runs {
 		run := runs[(start+k)%len(runs)]
@@ -856,11 +862,10 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		run.PoolBudgets = poolBudgets
 		run.PoolActive = poolOccupied
 		run.PoolReservations = reservations
+		holds := s.holds
 		res := s.advanceSafely(ctx, run)
 		ticks.add(run, begun)
-		if planned != nil && s.deferredRun == "" {
-			s.markServed(run)
-		}
+		s.markServedIf(ctx, planned, run, holds)
 		for k, n := range res.byPool {
 			poolOccupied[k] += n
 		}
@@ -922,25 +927,32 @@ func (t *tenantTicks) flush() {
 
 // tenantPlan picks the runs this tick plans when planTenantLimit caps each
 // tenant (#2327). A tenant with no more runs than the cap has all of them
-// planned. A tenant with more has at most that many planned, the first ones,
-// in the store's order, not yet advanced in its current rotation; once every
-// run was advanced a new rotation starts. So each of its runs is reached
-// within ceil(runs / cap) ticks, while every other tenant is planned on every
-// tick. A run whose task instances are all finished is planned anyway, past
-// the cap, so it is finalized on time and frees its max_active_runs slot.
-// Queued runs this tick does not start do not count. It returns nil, every
-// run planned, without a cap.
-func (s *Scheduler) tenantPlan(runs []RunState, startable map[string]bool) map[string]bool {
+// planned. A tenant with more has the cap's worth planned, those that waited
+// longest since they were last advanced or first seen, ties in the store's
+// order; an advanced run goes to the back. So each of its runs is reached
+// within about ceil(runs / cap) ticks however fast new runs arrive, while
+// every other tenant is planned on every tick. A run whose task instances are
+// all finished is planned anyway, past the cap, so it is finalized on time
+// and frees its max_active_runs slot, and so is a run that holds a pool
+// reservation, so the reserved slots do not sit idle. Queued runs this tick
+// does not start do not count. It returns nil, every run planned, without a
+// cap or when no tenant is over it.
+func (s *Scheduler) tenantPlan(runs []RunState, startable, reserved map[string]bool) map[string]bool {
 	if s.planTenantLimit <= 0 || len(runs) == 0 {
 		return nil
 	}
-	order, byTenant := tenantRuns(runs, startable)
-	if s.tenantServed == nil {
-		s.tenantServed = map[string]map[string]bool{}
+	if !anyTenantOver(runs, startable, s.planTenantLimit) {
+		s.tenantTurns = nil
+		return nil
 	}
-	for tenant := range s.tenantServed {
+	s.planTick++
+	order, byTenant := tenantRuns(runs, startable)
+	if s.tenantTurns == nil {
+		s.tenantTurns = map[string]map[string]uint64{}
+	}
+	for tenant := range s.tenantTurns {
 		if len(byTenant[tenant]) <= s.planTenantLimit {
-			delete(s.tenantServed, tenant)
+			delete(s.tenantTurns, tenant)
 		}
 	}
 	planned := make(map[string]bool, len(runs))
@@ -952,55 +964,88 @@ func (s *Scheduler) tenantPlan(runs []RunState, startable map[string]bool) map[s
 			}
 			continue
 		}
-		s.planCapped(tenant, tr, planned)
+		s.planCapped(tenant, tr, planned, reserved)
 		s.record("tenant_plan_cap")
 	}
 	return planned
 }
 
-// planCapped plans planTenantLimit runs of one tenant over the cap: the first
-// ones its current rotation has not advanced, starting a new rotation when
-// fewer are left, plus every run whose task instances are all finished.
-func (s *Scheduler) planCapped(tenant string, tr []*RunState, planned map[string]bool) {
-	served := s.tenantServed[tenant]
+// anyTenantOver reports whether some tenant has more runs this tick may plan
+// than the cap, without building the per-tenant groups.
+func anyTenantOver(runs []RunState, startable map[string]bool, limit int) bool {
+	if len(runs) <= limit {
+		return false
+	}
+	counts := make(map[string]int)
+	for i := range runs {
+		if !inTick(runs[i], startable, nil) {
+			continue
+		}
+		counts[runs[i].TenantID]++
+		if counts[runs[i].TenantID] > limit {
+			return true
+		}
+	}
+	return false
+}
+
+// planCapped plans planTenantLimit runs of one tenant over the cap, those
+// that waited longest, plus every run whose task instances are all finished
+// and every run that holds a pool reservation.
+func (s *Scheduler) planCapped(tenant string, tr []*RunState, planned, reserved map[string]bool) {
+	turns := s.tenantTurns[tenant]
+	if turns == nil {
+		turns = make(map[string]uint64, len(tr))
+		s.tenantTurns[tenant] = turns
+	}
 	active := make(map[string]bool, len(tr))
 	for _, run := range tr {
 		active[run.RunID] = true
+		if _, seen := turns[run.RunID]; !seen {
+			// A new run waits behind the ones already waiting.
+			turns[run.RunID] = s.planTick
+		}
 	}
-	for id := range served {
+	for id := range turns {
 		if !active[id] {
-			delete(served, id)
+			delete(turns, id)
 		}
 	}
-	if served == nil || len(served) >= len(tr) {
-		served = map[string]bool{}
-		s.tenantServed[tenant] = served
-	}
-	n := 0
-	for _, run := range tr {
-		if n < s.planTenantLimit && !served[run.RunID] {
+	queue := slices.Clone(tr)
+	slices.SortStableFunc(queue, func(a, b *RunState) int { return cmp.Compare(turns[a.RunID], turns[b.RunID]) })
+	for i, run := range queue {
+		if i < s.planTenantLimit || allFinished(*run) || reserved[run.RunID] {
 			planned[run.RunID] = true
-			n++
-		} else if allFinished(*run) {
-			planned[run.RunID] = true
-		}
-	}
-	for _, run := range tr {
-		if n >= s.planTenantLimit {
-			break
-		}
-		if !planned[run.RunID] {
-			planned[run.RunID] = true
-			n++
 		}
 	}
 }
 
-// markServed records that the tick advanced run, so its tenant's rotation
-// moves past it. Only a tenant over the cap keeps a rotation.
+// reservedRuns returns the runs that hold a pool reservation, nil for none.
+func reservedRuns(reservations map[string]PoolReservation) map[string]bool {
+	if len(reservations) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(reservations))
+	for _, r := range reservations {
+		out[r.RunID] = true
+	}
+	return out
+}
+
+// markServedIf marks run served when the tick planned under a cap and the
+// run was really advanced: nothing deferred or held a dispatch since holds was
+// read, and the tick did not run out of time. Otherwise it keeps its place.
+func (s *Scheduler) markServedIf(ctx context.Context, planned map[string]bool, run RunState, holds int) {
+	if planned != nil && s.deferredRun == "" && s.holds == holds && ctx.Err() == nil {
+		s.markServed(run)
+	}
+}
+
+// markServed records that the tick advanced run, so it goes to the back of
+// its tenant's turn. Only a tenant over the cap keeps turns.
 func (s *Scheduler) markServed(run RunState) {
-	if served, ok := s.tenantServed[run.TenantID]; ok {
-		served[run.RunID] = true
+	if turns, ok := s.tenantTurns[run.TenantID]; ok {
+		turns[run.RunID] = s.planTick + 1
 	}
 }
 
@@ -1127,9 +1172,11 @@ func (s *Scheduler) holdDispatch(run RunState) bool {
 	// A tenant suspended in drain or stop mode gets no dispatch (#2181). The
 	// task stays scheduled and is offered again once the tenant is resumed.
 	if run.Suspension.HoldsDispatch() {
+		s.holds++
 		return true
 	}
 	if s.deferredRun != "" {
+		s.holds++
 		return true
 	}
 	if !s.dispatchDeadline.IsZero() && !s.clock().Before(s.dispatchDeadline) {
@@ -1137,9 +1184,11 @@ func (s *Scheduler) holdDispatch(run RunState) bool {
 		s.logger.Debug("dispatch budget for this tick spent; the remaining tasks wait for the next tick",
 			"run", run.RunID, "budget", s.dispatchTickBudget)
 		s.record("dispatch_budget_spent")
+		s.holds++
 		return true
 	}
 	if s.dispatchTenantLimit > 0 && s.tenantDispatches[run.TenantID] >= s.dispatchTenantLimit {
+		s.holds++
 		return true
 	}
 	return false

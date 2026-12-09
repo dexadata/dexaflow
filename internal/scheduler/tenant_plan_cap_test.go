@@ -102,7 +102,7 @@ func TestTenantPlanRotationSurvivesAFinishedRun(t *testing.T) {
 	}
 	s := newScheduler(newFakeStore())
 	s.SetPlanTenantLimit(2)
-	planned := s.tenantPlan(runs, nil)
+	planned := s.tenantPlan(runs, nil, nil)
 	if got := planIDs(planned); fmt.Sprint(got) != "[a1 a2]" {
 		t.Fatalf("first tick planned %v, want [a1 a2]", got)
 	}
@@ -110,7 +110,7 @@ func TestTenantPlanRotationSurvivesAFinishedRun(t *testing.T) {
 		s.markServed(r)
 	}
 	runs = append(runs[:1], runs[2:]...) // a2 finished
-	if got := planIDs(s.tenantPlan(runs, nil)); fmt.Sprint(got) != "[a3 a4]" {
+	if got := planIDs(s.tenantPlan(runs, nil, nil)); fmt.Sprint(got) != "[a3 a4]" {
 		t.Fatalf("after a2 finished the tick planned %v, want [a3 a4]", got)
 	}
 }
@@ -127,7 +127,7 @@ func TestTenantPlanPlansAFinishedRunPastTheCap(t *testing.T) {
 	}
 	s := newScheduler(newFakeStore())
 	s.SetPlanTenantLimit(2)
-	if got := planIDs(s.tenantPlan(runs, nil)); fmt.Sprint(got) != "[a1 a2 a4]" {
+	if got := planIDs(s.tenantPlan(runs, nil, nil)); fmt.Sprint(got) != "[a1 a2 a4]" {
 		t.Fatalf("planned %v, want [a1 a2 a4]", got)
 	}
 }
@@ -150,9 +150,9 @@ func TestTenantPlanDoesNotServeARunTheBudgetCut(t *testing.T) {
 	if err := s.Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	served := s.tenantServed["big"]
-	if !served["a1"] || served["a2"] {
-		t.Fatalf("served = %v, want a1 only (a2 was cut by the budget)", served)
+	turns := s.tenantTurns["big"]
+	if turns["a1"] <= turns["a2"] {
+		t.Fatalf("turns = %v, want a1 behind a2 (a2 was cut by the budget)", turns)
 	}
 }
 
@@ -161,12 +161,12 @@ func TestTenantPlanForgetsTenantsWithinTheCap(t *testing.T) {
 	runs := []RunState{readyRun("a1", "big", 1), readyRun("a2", "big", 1), readyRun("a3", "big", 1)}
 	s := newScheduler(newFakeStore())
 	s.SetPlanTenantLimit(2)
-	s.tenantPlan(runs, nil)
-	if _, ok := s.tenantServed["big"]; !ok {
+	s.tenantPlan(runs, nil, nil)
+	if _, ok := s.tenantTurns["big"]; !ok {
 		t.Fatal("a tenant over the cap must keep a rotation")
 	}
-	s.tenantPlan(runs[:2], nil)
-	if _, ok := s.tenantServed["big"]; ok {
+	s.tenantPlan(runs[:2], nil, nil)
+	if _, ok := s.tenantTurns["big"]; ok {
 		t.Error("a tenant within the cap must lose its rotation")
 	}
 }
@@ -198,5 +198,78 @@ func TestNoTenantTicksWithoutACap(t *testing.T) {
 	}
 	if len(rec.tis) != 0 {
 		t.Errorf("recorded %v without a cap", rec.tis)
+	}
+}
+
+// New runs arriving every tick do not starve the runs already in progress:
+// a run waits behind the ones that waited longer, new or not.
+func TestTenantPlanNewRunsDoNotStarveOlderOnes(t *testing.T) {
+	var runs []RunState
+	for i := 1; i <= 4; i++ {
+		runs = append(runs, readyRun(fmt.Sprintf("a%d", i), "big", 1))
+	}
+	s := newScheduler(newFakeStore())
+	s.SetPlanTenantLimit(2)
+	seen := map[string]bool{}
+	for tick := 0; tick < 6; tick++ {
+		planned := s.tenantPlan(runs, nil, nil)
+		for _, r := range runs {
+			if planned[r.RunID] {
+				seen[r.RunID] = true
+				s.markServed(r)
+			}
+		}
+		// Two new runs every tick, as many as the cap.
+		runs = append(runs, readyRun(fmt.Sprintf("n%d-1", tick), "big", 1), readyRun(fmt.Sprintf("n%d-2", tick), "big", 1))
+	}
+	for i := 1; i <= 4; i++ {
+		if id := fmt.Sprintf("a%d", i); !seen[id] {
+			t.Errorf("%s was never planned while new runs kept arriving", id)
+		}
+	}
+}
+
+// A run that holds a pool reservation is planned past the cap, so the
+// reserved slots do not sit idle until its turn.
+func TestTenantPlanPlansAReservedRunPastTheCap(t *testing.T) {
+	var runs []RunState
+	for i := 1; i <= 4; i++ {
+		runs = append(runs, readyRun(fmt.Sprintf("a%d", i), "big", 1))
+	}
+	s := newScheduler(newFakeStore())
+	s.SetPlanTenantLimit(2)
+	reserved := reservedRuns(map[string]PoolReservation{"p": {RunID: "a4", TaskID: "x"}})
+	if got := planIDs(s.tenantPlan(runs, nil, reserved)); fmt.Sprint(got) != "[a1 a2 a4]" {
+		t.Fatalf("planned %v, want [a1 a2 a4]", got)
+	}
+}
+
+// A run whose dispatch the per-tenant dispatch limit held keeps its turn.
+func TestTenantPlanDoesNotServeARunTheDispatchLimitHeld(t *testing.T) {
+	var runs []RunState
+	for i := 1; i <= 4; i++ {
+		runs = append(runs, readyRun(fmt.Sprintf("a%d", i), "big", 1))
+	}
+	store := newFakeStore(runs...)
+	s := newScheduler(store)
+	s.SetDispatcher(&slowDispatcher{clock: &fakeClock{now: time.Now()}})
+	s.SetDispatchTenantLimit(1)
+	s.SetPlanTenantLimit(2)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	turns := s.tenantTurns["big"]
+	if turns["a1"] <= turns["a2"] {
+		t.Fatalf("turns = %v, want a2 (held by the dispatch limit) ahead of a1", turns)
+	}
+}
+
+// Without a tenant over the cap the tick plans every run and keeps no turns.
+func TestTenantPlanIsOffWhenNoTenantIsOver(t *testing.T) {
+	runs := []RunState{readyRun("a1", "big", 1), readyRun("b1", "small", 1)}
+	s := newScheduler(newFakeStore())
+	s.SetPlanTenantLimit(1)
+	if planned := s.tenantPlan(runs, nil, nil); planned != nil || s.tenantTurns != nil {
+		t.Fatalf("planned %v, turns %v; want nil", planned, s.tenantTurns)
 	}
 }
