@@ -81,6 +81,8 @@ func TestOperatorName(t *testing.T) {
 	}{
 		{domain.TaskSpec{Type: domain.TaskTypePython}, "PythonOperator"},
 		{domain.TaskSpec{Type: domain.TaskTypeBash}, "BashOperator"},
+		{domain.TaskSpec{Type: domain.TaskTypeExternalWait}, "ExternalTaskSensor"},
+		{domain.TaskSpec{Type: domain.TaskTypeLatestOnly}, "LatestOnlyOperator"},
 		{domain.TaskSpec{Type: domain.TaskType("custom")}, "custom"}, // unknown -> passthrough
 		// ADR 0064 D5: the task details panel names the branch operator, as Airflow does.
 		{domain.TaskSpec{Type: domain.TaskTypePython, Branch: &domain.BranchSpec{Kind: domain.BranchKindBranch}}, "BranchPythonOperator"},
@@ -89,6 +91,12 @@ func TestOperatorName(t *testing.T) {
 	for _, tc := range cases {
 		if got := operatorName(tc.task); got != tc.want {
 			t.Errorf("operatorName(%+v) = %q, want %q", tc.task, got, tc.want)
+		}
+		if tc.task.Type == domain.TaskTypeLatestOnly {
+			ref := classRef(tc.task)
+			if ref.ClassName != tc.want || ref.ModulePath == nil || *ref.ModulePath != "airflow.providers.standard.operators.latest_only" {
+				t.Errorf("classRef(%+v) = %v %q, want %q in the standard latest_only module", tc.task, ref.ModulePath, ref.ClassName, tc.want)
+			}
 		}
 		if tc.task.Type == domain.TaskTypePython {
 			ref := classRef(tc.task)

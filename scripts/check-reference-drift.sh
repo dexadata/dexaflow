@@ -23,7 +23,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-TREES=(website/content/reference/cli website/content/reference/go website/static/openapi.yaml)
+TREES=(website/content/reference/cli website/content/reference/go website/static/openapi.yaml website/content/reference/helm-values.md)
 
 for tree in "${TREES[@]}"; do
 	[ -e "$tree" ] || { echo "FAIL: $tree does not exist; update TREES in $0" >&2; exit 1; }
@@ -44,6 +44,7 @@ fi
 ./website/scripts/gen-cli.sh >/dev/null
 ./website/scripts/gen-openapi.sh >/dev/null
 ./website/scripts/gen-go.sh >/dev/null
+./website/scripts/gen-helm-values.sh >/dev/null
 
 drift="$(changed_trees)"
 if [ -n "$drift" ]; then
@@ -52,7 +53,7 @@ if [ -n "$drift" ]; then
 	# The first lines of the diff, so a drift that only shows up on the CI
 	# runner can be read from the log instead of guessed at.
 	git --no-pager diff --no-color -- "${TREES[@]}" | head -n 120 >&2 || true
-	echo "Run ./website/scripts/gen-cli.sh, gen-openapi.sh and gen-go.sh from the repository root and commit the result." >&2
+	echo "Run ./website/scripts/gen-cli.sh, gen-openapi.sh, gen-go.sh and gen-helm-values.sh from the repository root and commit the result." >&2
 	exit 1
 fi
-echo "check-reference-drift: the CLI, OpenAPI and Go reference pages match their generators"
+echo "check-reference-drift: the CLI, OpenAPI, Go and Helm values reference pages match their generators"

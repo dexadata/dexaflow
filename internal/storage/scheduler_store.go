@@ -248,6 +248,9 @@ func projectRunState(row queries.ListActiveDagRunsRow, cached domain.DAGSpec, gr
 		RunID:                uuidToString(run.ID),
 		DisplayRunID:         run.RunID,
 		LogicalDate:          rfc3339OrEmpty(run.LogicalDate),
+		Trigger:              string(run.Trigger),
+		Schedule:             strOrEmpty(spec.Schedule),
+		ScheduleTimezone:     spec.ScheduleTZ,
 		DagID:                spec.DagID,
 		DagVersionID:         uuidToString(run.DagVersionID),
 		TenantID:             uuidToString(run.TenantID),
@@ -537,6 +540,29 @@ func (s *SchedulerStore) ApplyTransitions(ctx context.Context, runID string, tas
 		State:     queries.TaskState(to),
 		FromState: queries.TaskState(from),
 	})
+}
+
+// SettleLatestOnly moves a latest_only task from none or scheduled to success
+// with its branch decision in one guarded write (#2348). It reports false when
+// the row moved on or its run is no longer running. It implements part of scheduler.Store.
+func (s *SchedulerStore) SettleLatestOnly(ctx context.Context, runID, taskID string, decision domain.BranchDecision) (bool, error) {
+	rid, err := parseUUID(runID)
+	if err != nil {
+		return false, err
+	}
+	raw, err := json.Marshal(decision)
+	if err != nil {
+		return false, fmt.Errorf("encoding branch decision: %w", err)
+	}
+	n, err := s.q.SettleLatestOnlyTaskInstance(ctx, queries.SettleLatestOnlyTaskInstanceParams{
+		DagRunID:       rid,
+		TaskID:         taskID,
+		BranchDecision: raw,
+	})
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // SetTaskNote attaches operational context to a task instance, shown in the UI.

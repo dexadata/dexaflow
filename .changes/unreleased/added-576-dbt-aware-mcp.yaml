@@ -1,0 +1,9 @@
+kind: Added
+body: |-
+  **The MCP server reads dbt.** For a failed dbt task, `diagnose_run` names the
+  dbt nodes its log reports as failed and the models they held back, from the
+  manifest stored with the run's DAG version, and reads the spec of that version
+  rather than the current one. The new `dbt_lineage` tool returns what a dbt model
+  reads and feeds and the task that runs it (#576). See
+  [dbt](https://dexaflow.dexadata.ai/mcp/#dbt).
+time: 2026-12-01T17:45:00.000000000+00:00

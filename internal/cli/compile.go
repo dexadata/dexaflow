@@ -371,6 +371,10 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 	if kerr := keepDbtManifest(o.output, "", manifest); kerr != nil {
 		return kerr
 	}
+	selected, serr := dbtSelection(cmd, dir, cfg.Dbt, o.local, cfg.DagID)
+	if serr != nil {
+		return serr
+	}
 	conn, profile, perr := dbtConnectionProfile(dir, cfg.Dbt)
 	if perr != nil {
 		return perr
@@ -410,6 +414,9 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 		ProjectDir:  dbtProjectDir(dir, cfg.Dbt.Project, local),
 		ProfilesDir: dbtProfilesDir(dir, cfg.Dbt.Project, local),
 		Local:       local && !dbtProjectHasProfiles(filepath.Join(dir, cfg.Dbt.Project)),
+		Selected:    selected,
+		State:       cfg.Dbt.State,
+		Resume:      cfg.Dbt.ResumesRetries(),
 	})
 	if err != nil {
 		return fmt.Errorf("dbt compile: %w", err)
@@ -483,6 +490,10 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.L
 		if kerr := keepDbtManifest(output, group, manifest); kerr != nil {
 			return nil, kerr
 		}
+		selected, serr := dbtSelection(cmd, dir, gc, local, cfg.DagID)
+		if serr != nil {
+			return nil, serr
+		}
 		conn, profile, perr := dbtConnectionProfile(dir, gc)
 		if perr != nil {
 			return nil, perr
@@ -511,7 +522,10 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.L
 			ProfilesDir:    dbtProfilesDir(dir, gc.Project, local),
 			// Auto-default duckdb (L4) only when the project has no profiles.yml of its
 			// own — never override a warehouse the user configured.
-			Local: local && !dbtProjectHasProfiles(filepath.Join(dir, gc.Project)),
+			Local:    local && !dbtProjectHasProfiles(filepath.Join(dir, gc.Project)),
+			Selected: selected,
+			State:    gc.State,
+			Resume:   gc.ResumesRetries(),
 		})
 	}
 	tasks, err := dbt.ExpandGroups(spec.Tasks, render)

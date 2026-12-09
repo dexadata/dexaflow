@@ -37,7 +37,7 @@ func TestPageIsCurrent(t *testing.T) {
 // the repository whose page has a row edited by hand.
 func TestCheckFailsOnStalePage(t *testing.T) {
 	root := t.TempDir()
-	for _, rel := range []string{pagePath, registryPath} {
+	for _, rel := range []string{pagePath, registryPath, schemaPath} {
 		copyFile(t, filepath.Join(repoRoot, rel), filepath.Join(root, rel))
 	}
 	cfgDir := filepath.Join(repoRoot, configPkgPath)
@@ -196,5 +196,31 @@ func copyFile(t *testing.T, from, to string) {
 	}
 	if err := os.WriteFile(to, data, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestEveryProjectKeyMustBeOnATable fails generation when the dexaflow.yaml
+// schema gains a key the page has no table for, or when settings.yaml carries
+// notes for a key the schema dropped (#2581).
+func TestEveryProjectKeyMustBeOnATable(t *testing.T) {
+	g := &generator{
+		reg:         &registry{Project: map[string]projectDoc{"gone": {Notes: "x"}}},
+		project:     []projectKey{{Name: "dag_id", Description: "id"}, {Name: "new_key", Description: "new"}},
+		usedProject: map[string]int{"dag_id": 1},
+	}
+	problems := strings.Join(g.projectCoverage(), "\n")
+	for _, want := range []string{"new_key is on no table", "notes for gone"} {
+		if !strings.Contains(problems, want) {
+			t.Errorf("coverage problems %q do not mention %q", problems, want)
+		}
+	}
+}
+
+// TestProjectKeyNeedsADescription fails generation for a schema key with no
+// description and no notes, so a new key cannot land with an empty row.
+func TestProjectKeyNeedsADescription(t *testing.T) {
+	g := &generator{reg: &registry{}, project: []projectKey{{Name: "bare"}}, usedProject: map[string]int{}}
+	if _, err := g.projectTable(); err == nil || !strings.Contains(err.Error(), "bare has no description") {
+		t.Fatalf("projectTable() = %v, want a missing description error", err)
 	}
 }

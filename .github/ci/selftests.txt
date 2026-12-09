@@ -12,7 +12,9 @@ scripts/check-changelog-entry.sh
 scripts/check-changelog-structure.sh
 scripts/check-chart-version-matches-tag.sh
 scripts/check-codeql-action-pins.sh
+scripts/check-compat-versions.py
 scripts/check-dependabot-dirs.sh
+scripts/check-docs-examples.py
 scripts/check-docs-updated.sh
 scripts/check-docs-version-menu.sh
 scripts/check-fork-safe-workflows.sh

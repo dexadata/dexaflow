@@ -135,7 +135,24 @@ type DbtConfig struct {
 	// Schema overrides the dbt target schema in the generated profile (where models
 	// materialize); empty uses the connection's or dbt's default.
 	Schema string `json:"schema,omitempty" yaml:"schema,omitempty"`
+	// State turns on Slim CI (#570, ADR 0112): a directory, relative to the
+	// project, holding the deployed manifest.json. The compile renders only
+	// the nodes Select picks against it, and every task runs with
+	// --defer --state so a ref() to a node left out reads the deployed
+	// relation.
+	State string `json:"state,omitempty" yaml:"state,omitempty"`
+	// Select is the dbt selector of a Slim CI compile; empty means
+	// state:modified+. It needs State.
+	Select string `json:"select,omitempty" yaml:"select,omitempty"`
+	// ResumeRetries, when false, makes a retry of a fused group rebuild the
+	// whole group (#569, ADR 0112). Unset or true resumes it with dbt retry
+	// when the attempt before left its results and ran the same DAG version.
+	ResumeRetries *bool `json:"resume_retries,omitempty" yaml:"resume_retries,omitempty"`
 }
+
+// ResumesRetries says whether a retry of a fused group resumes (#569): on
+// unless resume_retries is false.
+func (c DbtConfig) ResumesRetries() bool { return c.ResumeRetries == nil || *c.ResumeRetries }
 
 // TaskConfig holds the dexaflow.yaml per-task overrides bound by task_id (ADR
 // 0023). Every field is optional; a set field overrides the value compiled from

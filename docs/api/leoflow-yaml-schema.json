@@ -241,7 +241,10 @@
         "manifest": { "type": "string", "description": "Optional pre-built manifest.json path (Pro/CI baked); empty runs dbt parse." },
         "schedule": { "type": "string", "description": "Cron expression or preset (e.g. @daily); empty means unscheduled. dbt has no schedule, so it is declared here." },
         "connection": { "type": "string", "description": "Managed Dexaflow connection id (ADR 0043); generates profiles.yml in the pod instead of a baked one. Use one or the other." },
-        "schema": { "type": "string", "description": "Overrides the dbt target schema in the generated profile (where models materialize)." }
+        "schema": { "type": "string", "description": "Overrides the dbt target schema in the generated profile (where models materialize)." },
+        "state": { "type": "string", "description": "Slim CI (#570): a directory, relative to the dbt project, holding the deployed manifest.json (from dexaflow dags dbt-manifest). The compile renders only the nodes dbt.select picks against it, and each task runs with --defer --state so a ref() to a node left out reads the deployed relation." },
+        "select": { "type": "string", "description": "Slim CI (#570): the dbt selector the compile renders, state:modified+ by default. Needs dbt.state." },
+        "resume_retries": { "type": "boolean", "description": "Retries of a fused group (granularity level or folder) resume with dbt retry instead of rebuilding the group (#569). Default true." }
       },
       "additionalProperties": false
     },
@@ -256,7 +259,10 @@
           "granularity": { "type": "string", "enum": ["node", "level", "folder"], "default": "node", "description": "Task partition strategy (ADR 0042)." },
           "manifest": { "type": "string", "description": "Optional pre-built manifest.json path; empty runs dbt parse." },
           "connection": { "type": "string", "description": "Managed Dexaflow connection id (ADR 0043); generates profiles.yml in the pod." },
-          "schema": { "type": "string", "description": "Overrides the dbt target schema in the generated profile." }
+          "schema": { "type": "string", "description": "Overrides the dbt target schema in the generated profile." },
+          "state": { "type": "string", "description": "Slim CI (#570): a directory, relative to the dbt project, holding the deployed manifest.json (from dexaflow dags dbt-manifest). The compile renders only the nodes dbt.select picks against it, and each task runs with --defer --state so a ref() to a node left out reads the deployed relation." },
+          "select": { "type": "string", "description": "Slim CI (#570): the dbt selector the compile renders, state:modified+ by default. Needs dbt.state." },
+          "resume_retries": { "type": "boolean", "description": "Retries of a fused group (granularity level or folder) resume with dbt retry instead of rebuilding the group (#569). Default true." }
         },
         "additionalProperties": false
       }

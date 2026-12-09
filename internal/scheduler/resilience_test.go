@@ -113,6 +113,12 @@ func (f *flakyStore) ApplyTransitions(_ context.Context, runID string, taskIDs [
 	return taskIDs, nil
 }
 
+func (f *flakyStore) SettleLatestOnly(_ context.Context, runID, taskID string, _ domain.BranchDecision) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.transitions = append(f.transitions, transition{runID, taskID, domain.TaskStateSuccess})
+	return true, nil
+}
 func (f *flakyStore) ResetForRetry(context.Context, string, string) (bool, error) { return true, nil }
 func (f *flakyStore) ResetForInfraReplace(context.Context, string, string) (bool, error) {
 	return true, nil

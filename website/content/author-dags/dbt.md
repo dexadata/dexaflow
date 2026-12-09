@@ -331,9 +331,36 @@ not change the dbt project adds nothing to the database. An upload is at most
 in front of the server may cap request bodies lower: ingress-nginx refuses bodies
 over 1 MiB by default, which a large project's compressed manifest passes. Raise
 it with the `nginx.ingress.kubernetes.io/proxy-body-size` annotation (for example
-`64m`). Push warns, and still deploys, when the upload is refused. The compiler does
-not emit state selectors yet
-([#570](https://github.com/dexadata/dexaflow/issues/570)).
+`64m`). Push warns, and still deploys, when the upload is refused.
+
+### Slim CI
+
+With the deployed manifest in a directory of the project, `dbt.state` turns a
+compile into dbt's **Slim CI**: it runs `dbt ls --select state:modified+ --state
+<dir>` and renders only the nodes that changed and their children, and every task
+command gets `--defer --state <dir>`, so a `ref()` to a model that was not rendered
+reads the deployed relation instead of building it.
+
+```yaml
+# dexaflow.yaml of the CI copy of the project
+dag_id: shop_ci          # its own DAG, never the production one
+dbt:
+  project: .
+  state: prod-state      # inside the project, so it is in the image too
+  select: state:modified+  # the default; any dbt selector works
+```
+
+```bash
+dexaflow dags dbt-manifest shop -o prod-state/manifest.json
+dexaflow deploy
+```
+
+- Push a Slim CI DAG under its own `dag_id` (or to a CI server). Pushed over the
+  production DAG it would replace the production task set with the changed nodes.
+- `--defer` reads the deployed relations through the profile the task uses, so the
+  CI target must be able to read the production schema.
+- `dbt ls` needs dbt and the project's profile at compile time, like a fresh
+  `dbt parse`. A selection that picks nothing fails the compile: nothing changed.
 
 **Run-time errors** (a model that compiles but fails against the warehouse) are
 isolated by granularity:
@@ -343,27 +370,42 @@ isolated by granularity:
 - **fused:** dbt still materializes the group's good models, but the group task
   fails as a unit (coarser blast radius).
 
-### Retrying a fused group re-runs the whole group
+### Retrying a fused group resumes it
 
-A fused group is one `dbt build --select <members>` task. If it fails mid-way, dbt
-keeps the models it already built — but **retrying the task re-runs the entire
-group from scratch**, including the models that already succeeded. dbt is not
-resumed from its failure point here (that would need `dbt retry`, which reads the
-previous run's `target/run_results.json` — an artifact Dexaflow does not yet persist
-across pod attempts). On warehouses billed per compute-second, retrying a
-mostly-green group re-bills the green models.
+A fused group is one `dbt build --select <members>` task. When it fails midway,
+dbt keeps the models it already built, and a retry of the task resumes from the
+failure with `dbt retry`: only the nodes that failed or were skipped run again
+([#569](https://github.com/dexadata/dexaflow/issues/569)). The compile wraps
+each fused group's command for this, so nothing in the DAG changes.
 
-This is the flip side of the fused trade-off. If retry efficiency matters more than
-pod count for a given DAG, use **`granularity: node`**: each model is its own task,
-so a retry re-runs only the failed model (and its blocked downstream), exactly like
-Airflow's per-task retry. Choose per DAG:
+A retry resumes when all of these hold, and rebuilds the whole group otherwise:
 
-- **Expensive warehouse + flaky sources → `node`** — pay in pods, save on recompute.
-- **Cheap/idempotent models at scale → `level`/`folder`** — pay a little recompute
-  on the rare retry, save on pod startups.
+- **The results survive the attempt.** Each attempt keeps dbt's
+  `run_results.json` on the run's [staging volume](/operate/staging-volume/)
+  on Kubernetes, so the DAG needs `staging.enabled: true`. Lite keeps it in a
+  directory per run under the system's temporary directory. With neither, the
+  task log says so and the retry rebuilds the group.
+- **The attempt before is the one that failed.** It must be the previous try of
+  the same run, and it must have finished: an attempt killed before dbt returned
+  (out of memory, evicted) leaves no results to trust, so the next one rebuilds.
+  A cleared task rebuilds too: a clear means "run this again".
+- **The DAG version is the same.** The results describe one project and one
+  selection; a retry under another version rebuilds.
+- **dbt is 1.6 or later,** the first release with `dbt retry`.
+- **The task runs the Dexaflow runtime:** a managed `connection`, or Lite's
+  default duckdb. A project that brings its own `profiles.yml` to an image of its
+  own runs plain `dbt build`, which the image may not wrap.
 
-**Planned:** resumable fused retries — persisting `run_results.json` so `dbt retry`
-skips the already-built models ([#569](https://github.com/dexadata/dexaflow/issues/569)).
+`dbt retry` reads the selection and, in a Slim CI build, `--defer --state` from
+the results it resumes. To rebuild the whole group on every retry, set
+`resume_retries: false` under `dbt:` (or a `dbt_groups` entry).
+
+`granularity: node` needs none of this: each model is its own task, so a retry
+re-runs only that model, exactly like Airflow's per-task retry. The fused
+trade-off is now mostly about pods and observability:
+
+- **One pod, log and retry policy per model → `node`.**
+- **Fewer pod startups at scale → `level`/`folder`.**
 
 ---
 
@@ -546,6 +588,9 @@ this problem.
 | `manifest` | optional pre-built `manifest.json` path (project-relative); empty runs `dbt parse` |
 | `connection` | managed Dexaflow connection id; empty = bring-your-own `profiles.yml` |
 | `schema` | overrides the dbt target schema in the generated profile |
+| `state` | Slim CI: a directory inside the project with the deployed `manifest.json`; the compile renders only what `select` picks against it and defers the rest ([Slim CI](#slim-ci)) |
+| `select` | Slim CI: the dbt selector to render, `state:modified+` by default; needs `state` |
+| `resume_retries` | `false` makes a retry of a fused group rebuild the whole group instead of resuming it with `dbt retry` ([Retrying a fused group](#retrying-a-fused-group-resumes-it)); default `true` |
 | `schedule` | *(whole-DAG `dbt:` only)* cron/preset; empty = on-demand. Declared **under `dbt:`** — a `dag.py` DAG takes its schedule from `DAG(schedule=…)` instead. There is no top-level `schedule:` key, and `dexaflow.yaml` rejects one. |
 
 ## Cosmos at a glance

@@ -26,6 +26,11 @@ const (
 	// OperatorClass with OperatorArgs and calls execute(). The provider is
 	// installed in the image via connectors:/dependencies:.
 	TaskTypeAirflowOperator TaskType = "airflow_operator"
+	// TaskTypeLatestOnly is Airflow's LatestOnlyOperator, evaluated by the
+	// scheduler with no pod and no user code (#2348): it succeeds at once and,
+	// when the run is not the latest scheduled one, skips its direct downstream
+	// through the branch filter (ADR 0064). See LatestOnlyBranch.
+	TaskTypeLatestOnly TaskType = "latest_only"
 	// TaskTypeDbtGroup is a transient placeholder for a dbt project embedded in a
 	// DAG (ADR 0043). The compiler expands it into one task per dbt node and the
 	// type never appears in a finished dag.json.
@@ -199,6 +204,9 @@ type TaskSpec struct {
 	// DeferrableDowngraded marks an airflow_operator that set deferrable=True
 	// and that compat.deferrable: synchronous compiled to run in its pod (#2444).
 	DeferrableDowngraded bool `json:"deferrable_downgraded,omitempty"`
+	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
+	// set only on that type.
+	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -401,6 +409,9 @@ func (d *DAGSpec) Validate() error {
 		return err
 	}
 	if err := d.validateGraph(); err != nil {
+		return err
+	}
+	if err := d.validateExternalWaits(); err != nil {
 		return err
 	}
 	if err := d.validateTaskGroups(); err != nil {

@@ -1834,6 +1834,117 @@ settings:
 # other at startup (internal/envcompat), so both prefixes work. A name ending in
 # <NAME> stands for a family of variables. TestEveryEnvironmentVariableIsListed
 # fails when Go code reads a variable that is neither a setting nor listed here.
+# The dexaflow.yaml keys (the `project` block). Names, types and defaults come
+# from the JSON Schema (internal/domain/schemas/leoflow-yaml-schema.json); a key
+# without notes here is described by its schema description, and a key with
+# neither fails the generator. `type` overrides the type the schema gives.
+project:
+  schema_version:
+    notes: >-
+      Version of the dexaflow.yaml format. Only `1.0` exists; leave it out.
+  dag_id:
+    notes: >-
+      Unique DAG id (`^[A-Za-z0-9_][A-Za-z0-9_-]{0,199}$`). With several DAGs
+      in one file, the one to build.
+  description:
+    notes: >-
+      Shown in the UI and the API.
+  owner:
+    notes: >-
+      Shown in the UI and the API.
+  tags:
+    notes: >-
+      Shown in the UI and the API; the DAG's own `tags` are used when this is
+      unset.
+  python_version:
+    notes: >-
+      Base image Python. Lines past their upstream EOL are retired, see
+      [Python version support](#python-version-support).
+  base_image:
+    notes: >-
+      Override the runtime base image the DAG is built from. A pinned base also
+      freezes the interpreter and OS packages at what it carried that day
+      (ADR 0003).
+  dependencies:
+    notes: >-
+      pip specifiers baked into the image. Version floors
+      (`"setuptools>=80.9.0"`) and [PEP 508](https://peps.python.org/pep-0508/)
+      environment markers both work; see the `dependencies` row under
+      [Defaults](#defaults) for what the build does with them.
+  connectors:
+    notes: >-
+      Short connector names (`postgres`, `http`, and so on) expanded at compile
+      to their `apache-airflow-providers-*` packages. Sugar over
+      `dependencies`; see [Installing a connector's
+      provider](/connections/#installing-a-connectors-provider).
+  connections:
+    notes: >-
+      Managed connection ids the DAG declares (ADR 0045, ADR 0055). A task
+      receives a connection only if it is declared; `tasks.<task_id>` narrows
+      it per task.
+  variables:
+    notes: >-
+      Airflow Variable names the DAG declares (ADR 0045, ADR 0055). A task
+      receives a Variable only if it is declared; `tasks.<task_id>` narrows it
+      per task.
+  system_packages:
+    notes: >-
+      apt packages, installed into the DAG image at compile. Resolved against
+      the task base image's Debian suite, now **Debian 13 (trixie)**; it was
+      Debian 12 (bookworm) through v0.4.5, so a package name or version pin
+      that only existed in bookworm has to be re-pinned.
+  dag_source:
+    notes: >-
+      The DAG file, relative to dexaflow.yaml.
+  include_paths:
+    notes: >-
+      Files and directories copied into the image, relative to dexaflow.yaml.
+  exclude_paths:
+    notes: >-
+      Paths left out of what `include_paths` copies.
+  build:
+    notes: >-
+      Image build settings.
+  registry:
+    notes: >-
+      Where the built image is pushed.
+  defaults:
+    notes: >-
+      DAG-level `retries`, `retry_delay_seconds`, `execution_timeout_seconds`,
+      `size`, `resources`. A task's own value always wins (ADR 0023).
+  min_idle_workers:
+    notes: >-
+      Idle warm workers kept for the DAG's current version, so its tasks skip
+      the cold pod start. With warm pools on, an unpaused DAG that declares it
+      is prewarmed as soon as a version becomes current ([Prewarm and drain on
+      deploy](/operate/warm-pools/#prewarm-and-drain-on-deploy)). The server
+      clamps it to `execution.max_pool_size`; with warm pools off it does
+      nothing. Refused with `staging.enabled`.
+  staging:
+    notes: >-
+      Opt-in per-run RWX volume mounted at `/staging`: `enabled`, `size`,
+      `storage_class` (ADR 0022).
+  dbt:
+    notes: >-
+      A dbt project as the DAG source, instead of `dag.py` (ADR 0042); see
+      [dbt](/author-dags/dbt/).
+  dbt_groups:
+    notes: >-
+      dbt projects embedded as task groups in a `dag.py` (ADR 0043), each key
+      the name passed to `dbt_group(name)`; see [dbt](/author-dags/dbt/).
+  alerts:
+    notes: >-
+      On-failure alerts the scheduler sends when a run fails, with no task pod;
+      see [Alerting](/author-dags/alerting/).
+  tasks:
+    type: object, keyed by task_id
+    notes: >-
+      Per-task overrides (ADR 0023): `retries`, `retry_delay_seconds`,
+      `execution_timeout_seconds`, `size`, `env`, `resources`, `execution`,
+      `connections`, `variables`. An unknown task id fails the compile. `size`
+      is the task's pool slots, 1 to 1024 (ADR 0066, see [Task
+      size](/author-dags/dag-authoring/#task-size-size-adr-0066)).
+
 environment:
   - name: CONFIG
     group: server
@@ -1901,6 +2012,14 @@ environment:
     description: >-
       Mount path of the run's staging volume when the DAG enables `staging`
       ([ADR 0022](/project/adrs/0022-ephemeral-per-run-staging-volume/)). Visible to task code.
+  - name: DBT_RESUME_DIR
+    group: task
+    description: >-
+      Lite only, set by the subprocess executor: the directory a fused dbt
+      group keeps the results of its attempt in, so a retry resumes it with
+      `dbt retry` ([Retrying a fused group](/author-dags/dbt/#retrying-a-fused-group-resumes-it)).
+      In a cluster the run's staging volume holds them instead. Visible to task
+      code.
   - name: TASK_PGID_FILE
     group: task
     description: >-
