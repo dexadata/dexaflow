@@ -238,6 +238,12 @@ type ScheduledDAG struct {
 	// changed in between.
 	NextRunAt     *time.Time
 	ScheduleEpoch int64
+	// TrackedSince is when the scheduler started answering for every slot of
+	// the DAG's schedule (#2631): when the DAG was created, last unpaused, had
+	// its schedule changed, or had a run deleted. A slot of a DAG with catchup
+	// off that is after it, after the latest run and before the slot being
+	// created was skipped, and is recorded as a failed run. Nil records none.
+	TrackedSince *time.Time
 }
 
 // Store is the scheduler's view of persistent state. The concrete
@@ -343,6 +349,12 @@ type Store interface {
 	// is no longer epoch.
 	SetNextRunAt(ctx context.Context, tenantID, dagID string, epoch int64, at time.Time) error
 	CreateScheduledRun(ctx context.Context, tenantID, dagID string, logical time.Time) error
+	// CreateMissedRuns records the slots a DAG with catchup off skipped as
+	// failed runs with the note, so a skipped slot shows in the UI (#2631). A
+	// slot whose run exists is left alone. It returns the runs it created,
+	// oldest first, with what an on-failure alert needs (ids, logical date,
+	// alert rules).
+	CreateMissedRuns(ctx context.Context, tenantID, dagID string, slots []time.Time, note string) ([]RunState, error)
 	// SetTaskNote attaches operational context to a task instance (shown in the
 	// UI), e.g. why it is queued but not running.
 	SetTaskNote(ctx context.Context, runID, taskID, note string) error

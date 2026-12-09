@@ -98,8 +98,10 @@ WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id)
 -- Removes one run; its task_instances and XCom rows cascade (ON DELETE CASCADE).
 -- The DAG's stored next due time is cleared in the same statement (#2175): the
 -- deleted run may have been its latest, which the time was computed from.
+-- The deleted run's slot, and any older one, is never recorded as missed
+-- (#2631): a run deleted by hand is not a slot the scheduler skipped.
 WITH invalidate AS (
-  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1
+  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1, schedule_tracked_since = now()
   WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.id = sqlc.arg(dag_id)
 )
 DELETE FROM dag_runs r
@@ -571,7 +573,7 @@ RETURNING *;
 -- or one at or before now, the scheduler's clock. idx_dags_next_run (054)
 -- holds exactly the DAGs the first four conditions keep.
 SELECT d.tenant_id, d.dag_id, d.schedule, d.schedule_timezone, d.catchup, d.start_date, d.max_active_runs,
-  d.next_run_at, d.schedule_epoch,
+  d.next_run_at, d.schedule_epoch, d.schedule_tracked_since,
   (SELECT max(dr.logical_date) FROM dag_runs dr WHERE dr.dag_id = d.id) AS last_logical
 FROM dags d
 JOIN tenants t ON t.id = d.tenant_id
@@ -605,6 +607,20 @@ SELECT d.tenant_id, d.id, d.current_version_id, sqlc.arg(run_id), sqlc.arg(logic
 FROM dags d
 WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.dag_id = sqlc.arg(dag_id) AND d.current_version_id IS NOT NULL
 ON CONFLICT (dag_id, run_id) DO NOTHING;
+
+-- name: CreateMissedScheduledRuns :many
+-- Records the slots a DAG with catchup off skipped as failed runs (#2631): no
+-- task instances, ended at once, with a note saying why. They never start, so
+-- they do not count toward the tenant's daily run limit. A slot whose run
+-- exists is left as it is. Returns the runs it created.
+INSERT INTO dag_runs (tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, started_at, ended_at, note)
+SELECT d.tenant_id, d.id, d.current_version_id, s.run_id,
+  s.slot, s.slot, s.slot, 'failed', 'scheduled', now(), now(), sqlc.arg(note)::text
+FROM dags d
+CROSS JOIN (SELECT unnest(sqlc.arg(run_ids)::text[]) AS run_id, unnest(sqlc.arg(slots)::timestamptz[]) AS slot) s
+WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.dag_id = sqlc.arg(dag_id) AND d.current_version_id IS NOT NULL
+ON CONFLICT (dag_id, run_id) DO NOTHING
+RETURNING id, run_id, logical_date, dag_version_id;
 
 -- name: DagRunExistsByDagID :one
 -- Whether run_id of the DAG dag_id in tenant tenant_id exists: the read behind
