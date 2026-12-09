@@ -10,6 +10,7 @@ import (
 // source. Anything else runs exactly as before.
 func TestSourceModeApplies(t *testing.T) {
 	const rt = "ghcr.io/dexadata/runtime@sha256:abc"
+	const prev = "ghcr.io/dexadata/runtime@sha256:old"
 	cases := map[string]struct {
 		mode, image string
 		hasSource   bool
@@ -21,10 +22,13 @@ func TestSourceModeApplies(t *testing.T) {
 		"off, source":                {"", rt, true, false},
 		"off, empty image, source":   {"", "", true, false},
 		"on, image is a tag of same": {rt, "ghcr.io/dexadata/runtime:latest", true, false},
+		"on, previous image, source": {rt, prev, true, true},
+		"on, previous image, no src": {rt, prev, false, false},
+		"off, previous image":        {"", prev, true, false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if got := SourceModeApplies(tc.mode, tc.image, tc.hasSource); got != tc.want {
+			if got := SourceModeApplies(tc.mode, tc.image, tc.hasSource, prev, ""); got != tc.want {
 				t.Errorf("SourceModeApplies(%q, %q, %v) = %v, want %v", tc.mode, tc.image, tc.hasSource, got, tc.want)
 			}
 		})

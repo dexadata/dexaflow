@@ -352,7 +352,14 @@ back. What is still lost: the lines already in flight when the stream broke,
 lines past that 4 MiB, and everything after the re-open is refused for good
 (a store that keeps failing the read of the stored object, or a control plane
 older than this behavior, which the agent detects and does not write to). The
-task itself is never affected. Second, a bucket
+task itself is never affected. When the object store itself is unreachable
+as an attempt ends, its final write fails; the control plane keeps that tail
+in memory and retries it in the background for up to 30 minutes (up to
+256 MiB of tails in all), logging `the final log flush failed; retrying it in
+the background` and then `stored a log tail whose final flush had failed`. A
+stream that resumes the attempt meanwhile continues from the kept tail. A
+control-plane restart during the outage, or an outage longer than 30
+minutes, still loses those tails, each with an error line. Second, a bucket
 with **object versioning** keeps every rewrite as a version — set a lifecycle
 rule on noncurrent versions or expect the versioned size to be several times
 the log size. On memory: the whole attempt is still held in RAM until it ends

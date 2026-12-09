@@ -308,7 +308,9 @@ func Run(ctx context.Context, opts Options) error {
 	// The API side (HTTP + embedded UI) is built only in the api/"all" role. The
 	// scheduler role serves no API, so none of the UI/handler machinery is even
 	// constructed: apiSrv stays nil and serveHTTP omits it.
-	apiSrv, aerr := startAPISide(ctx, cfg, tel, authn, pg, repo, xcomReader, logSink, logTailer, checks, executorInfo, schedulerHealth, servesAPI, apiExtras{ui: opts.UIServer, authenticator: opts.Authenticator, issuer: opts.TrustedIssuer, issuerOrigins: opts.TrustedIssuerOrigins, sharedLimits: sharedRateLimits(redisHealth), reads: reads})
+	aggStore, closeAggStore := aggregateStore(cfg, tel.Logger)
+	defer closeAggStore()
+	apiSrv, aerr := startAPISide(ctx, cfg, tel, authn, pg, repo, xcomReader, logSink, logTailer, checks, executorInfo, schedulerHealth, servesAPI, apiExtras{ui: opts.UIServer, authenticator: opts.Authenticator, issuer: opts.TrustedIssuer, issuerOrigins: opts.TrustedIssuerOrigins, sharedLimits: sharedRateLimits(redisHealth), aggregates: aggStore, reads: reads})
 	if aerr != nil {
 		return aerr
 	}
@@ -603,7 +605,7 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 			logger.Error("closing redis", "error", cerr)
 		}
 	}
-	backend = xcom.NewRedisBackend(rd.Client)
+	backend = xcom.NewRedisBackend(rd.Client, xcom.WithBinaryEnvelope(cfg.Redis.XComFormat == "binary"))
 	if fromOptions != nil {
 		backend = fromOptions
 	}

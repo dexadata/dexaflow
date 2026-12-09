@@ -189,6 +189,10 @@ type Dispatcher struct {
 	// (ADR 0067 §3), "" when it is off. A version on that image that carries a
 	// source dispatches in source mode, on a cold pod unless sourceModeWarm.
 	sourceModeImage string
+	// sourceModePrevious lists runtime images that versions registered before
+	// sourceModeImage changed still run on in source mode
+	// (execution.source_mode.previous_images).
+	sourceModePrevious []string
 	// sourceModeWarm is execution.source_mode.warm_pools: a source-mode
 	// attempt may go to a warm worker, which receives the dag.py with the
 	// assignment (ADR 0095).
@@ -275,10 +279,13 @@ func NewDispatcher(exec executor.Executor, resolver Resolver, issuer TokenIssuer
 // it unset (nil) — the default — to keep dedicated pod-per-task, today's behavior.
 func (d *Dispatcher) SetWarmPlacer(p WarmPlacer) { d.placer = p }
 
-// SetSourceModeImage turns Pro source mode on for versions on image (ADR 0067
-// §3); "" leaves it off, today's behavior. Lite does not set it: the subprocess
-// executor always runs from the source.
-func (d *Dispatcher) SetSourceModeImage(image string) { d.sourceModeImage = image }
+// SetSourceModeImage turns Pro source mode on for versions on image, or on one
+// of previous (ADR 0067 §3); "" leaves it off, today's behavior. Lite does not
+// set it: the subprocess executor always runs from the source.
+func (d *Dispatcher) SetSourceModeImage(image string, previous ...string) {
+	d.sourceModeImage = image
+	d.sourceModePrevious = previous
+}
 
 // SetSourceModeWarm lets source-mode attempts run on warm workers, which
 // receive the version's dag.py with each assignment (ADR 0095). Off, the
@@ -511,7 +518,7 @@ func (d *Dispatcher) refuseBeforeToken(runID, dagID string, task domain.TaskSpec
 	// registered on the runtime image before it was turned on was never
 	// checked. Refuse it here with register's message rather than let the
 	// apiserver reject an oversize annotation on every try (ADR 0067 §3).
-	sourceMode := domain.SourceModeApplies(d.sourceModeImage, r.Image, r.Source != "")
+	sourceMode := domain.SourceModeApplies(d.sourceModeImage, r.Image, r.Source != "", d.sourceModePrevious...)
 	if sourceMode {
 		if refused := domain.CheckSourceModeSize(dagID, r.Source); refused != nil {
 			return false, refused
@@ -542,12 +549,13 @@ func (d *Dispatcher) checkUnit(runID, dagID string, task domain.TaskSpec) error 
 // same policy, built from the same configuration (#1707).
 func (d *Dispatcher) WarmPolicy() domain.WarmPolicy {
 	return domain.WarmPolicy{
-		Enabled:         d.placer != nil,
-		ServiceAccount:  d.defaultTaskServiceAccount,
-		Unit:            d.defaults.Unit,
-		Limits:          d.defaults.Limits,
-		SourceModeImage: d.sourceModeImage,
-		SourceModeWarm:  d.sourceModeWarm,
+		Enabled:            d.placer != nil,
+		ServiceAccount:     d.defaultTaskServiceAccount,
+		Unit:               d.defaults.Unit,
+		Limits:             d.defaults.Limits,
+		SourceModeImage:    d.sourceModeImage,
+		SourceModePrevious: d.sourceModePrevious,
+		SourceModeWarm:     d.sourceModeWarm,
 	}
 }
 

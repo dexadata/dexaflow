@@ -195,7 +195,10 @@ in_shard() {
 	local files
 	# shellcheck disable=SC2086 # SHARD is "<k> <n>"
 	files=$(shard_files "$1" $SHARD | sed "s|^|$1/|")
-	awk -v list="$files" 'BEGIN { n = split(list, a, "\n"); for (i = 1; i <= n; i++) keep[a[i]] = 1 }
+	# Through the environment, not -v: the BSD awk of macOS refuses a newline
+	# in a -v value ("newline in string"), and the release rehearsal runs this
+	# self-test there.
+	SHARD_FILES="$files" awk 'BEGIN { n = split(ENVIRON["SHARD_FILES"], a, "\n"); for (i = 1; i <= n; i++) keep[a[i]] = 1 }
 		{ f = $1; sub(/:[0-9]+:[0-9]+$/, "", f); if (f in keep) print }'
 }
 
