@@ -1,0 +1,55 @@
+# What Dexaflow relies on from dbt, checked against dbt v2 (dbt-oss) with
+# DuckDB (#2616): the manifest the compile reads, the commands it renders, the
+# profiles.yml the runtime writes, run_results.json and dbt retry for the
+# resumable fused retry, and Slim CI selection. The image stays on dbt-core
+# 1.x; this job says whether a user who brings dbt v2 is served.
+# test/e2e/dbt-v2-compat.sh has the detail and runs the same check locally.
+#
+# Not a required check: dbt v2 moves on its own schedule, so a break here opens
+# work, it does not block a merge. Weekly, and on the files that decide the
+# outcome.
+name: dbt v2 compatibility
+
+on:
+  pull_request:
+    branches: [main, "release-*"]
+    paths:
+      - "internal/dbt/**"
+      - "internal/cli/dbt_*.go"
+      - "runtime/python/leoflow_runtime/dbt*.py"
+      - "test/e2e/dbt-v2-compat.sh"
+      - ".github/workflows/dbt-v2-compat.yaml"
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOPROXY: https://proxy.golang.org|direct
+  GO_VERSION: "1.26.11"
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  dbt-oss:
+    name: dbt-oss 2.x with DuckDB
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: dbt v2 compatibility (#2616)
+        run: bash test/e2e/dbt-v2-compat.sh

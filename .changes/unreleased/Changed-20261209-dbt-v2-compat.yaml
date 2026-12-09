@@ -1,0 +1,8 @@
+kind: Changed
+body: |-
+  **The data image ships dbt-core 1.12.8**, the latest 1.12 patch (was
+  1.12.6). A new weekly CI job checks what Dexaflow relies on from dbt against
+  dbt v2 (`dbt-oss`) with DuckDB, and the dbt page and the compatibility page
+  now say which dbt versions are supported and what to know before bringing
+  dbt v2 (#2616).
+time: 2026-12-09T23:45:00.000000000+00:00

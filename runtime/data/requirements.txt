@@ -995,9 +995,9 @@ dbt-common==1.39.0 \
     #   dbt-postgres
     #   dbt-snowflake
     #   dbt-spark
-dbt-core==1.12.6 \
-    --hash=sha256:a14fb6724a557dea781afa19171869a1b0b286a396d5dc012e74b8bd3596325e \
-    --hash=sha256:e4378ecde4740d6b6a5b706ad25162272e28dc20ee8390c42c1ebd637752574f
+dbt-core==1.12.8 \
+    --hash=sha256:4c1aa762881f44b758a55c38eb74a6080ce9e354a59f13d6358f2793bfebc108 \
+    --hash=sha256:5cd58670a722bd69a013fd11424f980c7627d97394e4255d88aa953e980061f9
     # via
     #   -r runtime/data/requirements.in
     #   dbt-bigquery
@@ -1005,8 +1005,8 @@ dbt-core==1.12.6 \
     #   dbt-postgres
     #   dbt-snowflake
     #   dbt-spark
-dbt-core-experimental-parser==2.0.8 \
-    --hash=sha256:35b7760967f9542fd0b1a3cd742ffd24e8e08a18473a84a891a3bc8a9d6b2910
+dbt-core-experimental-parser==2.0.15 \
+    --hash=sha256:43f3f3aaef835d2e14a6eeacd97a4b2955361c92b0e1b892740600ecd1eb5cfd
     # via dbt-core
 dbt-databricks==1.10.9 \
     --hash=sha256:2c7d72416e19d248168d774c7275a5ce23a6942115a5725f135d698eae75a565 \
