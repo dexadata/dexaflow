@@ -263,6 +263,10 @@ type ExecutionDeps struct {
 	// (ADR 0067 §3), "" when it is off. Registering a version on that image
 	// answers 400 when its source is empty or over domain.MaxSourceModeBytes.
 	SourceModeImage string
+	// SourceModePrevious is execution.source_mode.previous_images while source
+	// mode is on: registering a new version that names one with a source
+	// answers 400, so new deploys move to SourceModeImage.
+	SourceModePrevious []string
 	// RequireDigest is deploy.require_digest (#1703): what registering a
 	// version, or making one current again, does with an image not pinned by
 	// a full sha256 digest. Off (and the zero value) accepts it; warn accepts

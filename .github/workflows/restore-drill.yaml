@@ -63,4 +63,9 @@ jobs:
         run: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
 
       - name: Run restore drill E2E
+        # The runner's pg_dump is newer than the Postgres 16 service, and a
+        # dump must come from the server's major version; the service's own
+        # pg_dump reaches the database on its localhost.
+        env:
+          PG_DUMP: docker exec ${{ job.services.postgres.id }} pg_dump
         run: bash test/e2e/restore-drill-e2e.sh

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // UISection configures the embedded Airflow UI.
@@ -52,6 +53,11 @@ type UISection struct {
 	// before any use. Off by default (ADR 0062 gate): every UI route keeps
 	// no-store.
 	ETagRevalidation bool `mapstructure:"etag_revalidation"`
+	// DashboardCacheTTL is how long the home dashboard's aggregates are shared
+	// across requests and API replicas (#2359): in Redis when the server has
+	// one, in process memory otherwise. Keep it below the UI's refresh
+	// interval; 0 reads the database on every request.
+	DashboardCacheTTL time.Duration `mapstructure:"dashboard_cache_ttl"`
 	// PluginsDir is a directory of UI plugins (#1456): one subdirectory per
 	// plugin, each with a plugin.yaml that declares react_apps and
 	// external_views, and the files they load. The server lists them at

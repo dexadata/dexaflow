@@ -92,11 +92,6 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type TrustedIssuerBearer](<#TrustedIssuerBearer>)
 - [type TrustedIssuerUserStore](<#TrustedIssuerUserStore>)
 - [type UIDeps](<#UIDeps>)
-- [type UIPluginImportError](<#UIPluginImportError>)
-- [type UIPlugins](<#UIPlugins>)
-  - [func LoadUIPlugins\(dir string\) \(\*UIPlugins, error\)](<#LoadUIPlugins>)
-  - [func \(p \*UIPlugins\) ImportErrors\(\) \[\]UIPluginImportError](<#UIPlugins.ImportErrors>)
-  - [func \(p \*UIPlugins\) Len\(\) int](<#UIPlugins.Len>)
 - [type UIServer](<#UIServer>)
 - [type UnitMisfitRecorder](<#UnitMisfitRecorder>)
 - [type UnpinnedImageRecorder](<#UnpinnedImageRecorder>)
@@ -649,7 +644,7 @@ type DagVersionLister interface {
 ```
 
 <a name="DagVersionRepository"></a>
-## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L17-L28>)
+## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L19-L30>)
 
 DagVersionRepository registers compiled DAG versions and chooses which one is current.
 
@@ -707,7 +702,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L253-L303>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L249-L303>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -725,6 +720,10 @@ type ExecutionDeps struct {
     // (ADR 0067 §3), "" when it is off. Registering a version on that image
     // answers 400 when its source is empty or over domain.MaxSourceModeBytes.
     SourceModeImage string
+    // SourceModePrevious is execution.source_mode.previous_images while source
+    // mode is on: registering a new version that names one with a source
+    // answers 400, so new deploys move to SourceModeImage.
+    SourceModePrevious []string
     // RequireDigest is deploy.require_digest (#1703): what registering a
     // version, or making one current again, does with an image not pinned by
     // a full sha256 digest. Off (and the zero value) accepts it; warn accepts
@@ -1332,7 +1331,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L211-L249>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L211-L245>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1359,10 +1358,6 @@ type UIDeps struct {
     // SPA serves the embedded SPA. When nil the server is API-only.
     SPA UIServer
 
-    // Plugins are the UI plugins ui.plugins_dir declares (#1456), loaded at
-    // boot by LoadUIPlugins. Nil lists only the built-in plugin.
-    Plugins *UIPlugins
-
     // Workspace backs the Lite web editor (ADR 0025). When nil the editor's
     // filesystem API is not registered (Production, or Lite without a workspace).
     Workspace WorkspaceFS
@@ -1378,53 +1373,6 @@ type UIDeps struct {
 }
 ```
 
-<a name="UIPluginImportError"></a>
-## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L155>)
-
-UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
-
-```go
-type UIPluginImportError = uiPluginImportError
-```
-
-<a name="UIPlugins"></a>
-## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L84-L92>)
-
-UIPlugins is what ui.plugins\_dir declared: the plugins that validated, in Airflow's PluginResponse shape, and one import error per plugin that did not.
-
-```go
-type UIPlugins struct {
-    // contains filtered or unexported fields
-}
-```
-
-<a name="LoadUIPlugins"></a>
-### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L98>)
-
-```go
-func LoadUIPlugins(dir string) (*UIPlugins, error)
-```
-
-LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir that cannot be read is an error, so a typo in ui.plugins\_dir fails boot instead of serving no plugins in silence; a single plugin that does not validate only becomes an import error.
-
-<a name="UIPlugins.ImportErrors"></a>
-### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L158>)
-
-```go
-func (p *UIPlugins) ImportErrors() []UIPluginImportError
-```
-
-ImportErrors are the plugins that did not load.
-
-<a name="UIPlugins.Len"></a>
-### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L151>)
-
-```go
-func (p *UIPlugins) Len() int
-```
-
-Len is the number of plugins that loaded.
-
 <a name="UIServer"></a>
 ## type [UIServer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/server.go#L17-L20>)
 
@@ -1438,7 +1386,7 @@ type UIServer interface {
 ```
 
 <a name="UnitMisfitRecorder"></a>
-## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L65-L67>)
+## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L67-L69>)
 
 UnitMisfitRecorder counts a task that does not fit the resource unit but is let through under executor.unit.enforce=warn, by stage. observability.Metrics satisfies it.
 
@@ -1449,7 +1397,7 @@ type UnitMisfitRecorder interface {
 ```
 
 <a name="UnpinnedImageRecorder"></a>
-## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L114-L116>)
+## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L116-L118>)
 
 UnpinnedImageRecorder counts an image not pinned by digest that deploy.require\_digest warned about \(outcome "warned"\) or refused \("refused"\), by stage. observability.Metrics satisfies it.
 
