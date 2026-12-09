@@ -14,10 +14,11 @@ import (
 // larger than any other request: they get server.max_upload_body_bytes instead
 // of server.max_request_body_bytes. Keyed by method and gin route pattern.
 var uploadRoutes = map[string]bool{
-	http.MethodPost + " /api/v2/dags/:dag_id/versions":         true,
-	http.MethodPost + " /api/v2/dags/:dag_id/versions/dry_run": true,
-	http.MethodPut + " /api/v2/ide/file":                       true,
-	http.MethodPost + " /api/v2/ide/file":                      true,
+	http.MethodPost + " /api/v2/dags/:dag_id/versions":                     true,
+	http.MethodPost + " /api/v2/dags/:dag_id/versions/dry_run":             true,
+	http.MethodPut + " /api/v2/ide/file":                                   true,
+	http.MethodPut + " /api/v2/dags/:dag_id/versions/:version/dbtManifest": true,
+	http.MethodPost + " /api/v2/ide/file":                                  true,
 }
 
 // BodyLimit caps the size of request bodies (#1613): requestMax for every

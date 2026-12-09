@@ -84,6 +84,7 @@ func runPush(cmd *cobra.Command, path, serverURL, token string, img pushImage) e
 		return explainUnpinned(versionConflictHint(apiStatusError(status, raw), spec.DagVersion, labelUnknown), raw, unpinned)
 	}
 	printRegisterWarnings(cmd.ErrOrStderr(), raw)
+	uploadDbtManifests(ctx, cmd.ErrOrStderr(), serverURL, token, spec.DagID, path, raw)
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Registered %q with %s (HTTP %d)\n", spec.DagID, serverURL, status)
 	return err
 }

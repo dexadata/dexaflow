@@ -28,6 +28,7 @@ var scopedWrites = map[string]string{
 	"POST /api/v2/dags/:dag_id/versions":                                            auth.ScopeDeploy,
 	"POST /api/v2/dags/:dag_id/versions/dry_run":                                    auth.ScopeDeploy,
 	"PUT /api/v2/dags/:dag_id/currentVersion":                                       auth.ScopeDeploy,
+	"PUT /api/v2/dags/:dag_id/versions/:version/dbtManifest":                        auth.ScopeDeploy,
 }
 
 // deployReads are the GET routes dexaflow:deploy opens besides dexaflow:read:
@@ -39,6 +40,10 @@ var deployReads = map[string]bool{
 	"GET /api/v2/dags/:dag_id/details":                     true,
 	"GET /api/v2/dags/:dag_id/dagVersions":                 true,
 	"GET /api/v2/dags/:dag_id/dagVersions/:version_number": true,
+	// The deployed dbt manifest, which a Slim CI job reads before its build
+	// (#570).
+	"GET /api/v2/dags/:dag_id/dbtManifest":  true,
+	"GET /api/v2/dags/:dag_id/dbtManifests": true,
 	// The cluster's deploy defaults, read before the build (#1704).
 	"GET /api/v2/deployDefaults": true,
 }
@@ -133,6 +138,7 @@ func newFullScopeServer(t *testing.T) *gin.Engine {
 			Favorites:      &fakeFavoriteStore{},
 			ImportErrors:   &fakeImportErrorStore{},
 			APITokens:      &fakeAPITokens{},
+			DbtManifests:   &fakeDbtManifests{},
 		},
 	})
 }

@@ -25,6 +25,7 @@ func newDagsCommand() *cobra.Command {
 	cmd.AddCommand(newDagsListCommand())
 	cmd.AddCommand(newDagsDeleteCommand())
 	cmd.AddCommand(newDagsVersionsCommand())
+	cmd.AddCommand(newDagsDbtManifestCommand())
 	return cmd
 }
 
