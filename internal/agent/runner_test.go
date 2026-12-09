@@ -518,6 +518,43 @@ func TestBuildEnvDeliversXComByTaskForPythonTasks(t *testing.T) {
 	}
 }
 
+func TestBuildEnvDeliversAncestorXCom(t *testing.T) {
+	// run >> check >> report: report pulls the job id run returned. run is an
+	// ancestor, not a direct upstream, so it rides in xcom_ancestors and is
+	// delivered after the direct upstreams, each once (#2566).
+	client := &fakeClient{
+		spec: &agentv1.TaskSpec{
+			Operator: "python", Entrypoint: "dag:report",
+			DependsOn: []string{"check"}, XcomAncestors: []string{"run", "check"},
+		},
+		xcom: map[string]*agentv1.FetchXComResponse{"run": {Value: []byte(`"job-7"`)}},
+	}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+
+	env, err := r.buildEnv(context.Background(), client.spec)
+	if err != nil {
+		t.Fatalf("buildEnv: %v", err)
+	}
+	je := strings.Join(env, "\n")
+	for _, want := range []string{
+		`LEOFLOW_UPSTREAM_XCOM={"run":"job-7"}`,
+		`LEOFLOW_UPSTREAM_TASK_IDS=["check","run"]`,
+	} {
+		if !strings.Contains(je, want) {
+			t.Errorf("env missing %q; got %v", want, env)
+		}
+	}
+}
+
+func TestXComPullableWithoutAncestors(t *testing.T) {
+	// A control plane older than xcom_ancestors sends none: the direct
+	// upstreams alone, as before.
+	spec := &agentv1.TaskSpec{DependsOn: []string{"a", "b"}}
+	if got := xcomPullable(spec); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("xcomPullable = %v, want [a b]", got)
+	}
+}
+
 func TestBuildEnvSkipsXComByTaskForBash(t *testing.T) {
 	// A bash task has no ti.xcom_pull, so the agent must not waste fetches on it.
 	client := &fakeClient{spec: &agentv1.TaskSpec{
