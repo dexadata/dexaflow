@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import importlib.util
 import inspect
 import json
 import os
@@ -12,6 +13,7 @@ import sys
 from datetime import datetime, timedelta
 
 from leoflow_runtime import branch
+from leoflow_runtime._paths import USER_DIRS, user_module_file
 from leoflow_runtime.xcom import input_names as xcom_input_names
 from leoflow_runtime.xcom import read_raw as read_xcom_raw
 
@@ -149,7 +151,7 @@ def run(entrypoint: str) -> None:
 
     fn_name, nested = _split_nested(fn_name)
     _lifecycle(f"loading {entrypoint}")
-    module = importlib.import_module(module_name)
+    module = _import_task_module(module_name)
     fn = _task_from_dags(module_name) if nested else getattr(module, fn_name)
     # Read the task's on_failure_callback off the loaded @task decorator (it keeps
     # it in .kwargs) BEFORE unwrapping to the raw function — resolving from the
@@ -970,23 +972,55 @@ def _dag_context():
     return None
 
 
+def _task_module_name(module_name: str) -> str:
+    """The name the task module is imported under: its own, or a private alias
+    when it is named like a standard library module (#2564), which its name
+    no longer reaches once the standard library comes first."""
+    if user_module_file(module_name, USER_DIRS) is None:
+        return module_name
+    return f"_dexaflow_task_module_{module_name}"
+
+
+def _import_task_module(module_name: str):
+    """Import the task's module (the DAG file, or a module beside it). A module
+    named like a standard library module is loaded from its file under a
+    private alias, so the standard library module stays what every other
+    import gets (#2564)."""
+    path = user_module_file(module_name, USER_DIRS)
+    if path is None:
+        return importlib.import_module(module_name)
+    alias = _task_module_name(module_name)
+    if alias in sys.modules:
+        return sys.modules[alias]
+    spec = importlib.util.spec_from_file_location(alias, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[alias] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[alias]
+        raise
+    return module
+
+
 def _import_dags(module_name: str) -> list:
     """Import module_name and return the DAGs it declares. A `with DAG():` or a
     called @dag is usually bound to no module variable, so the import runs the
     way Airflow's DagBag runs it: with DagContext auto-registering every DAG
     the module closes. DAGs bound to module variables are added as well."""
     dag_context = _dag_context()
+    loaded_as = _task_module_name(module_name)
     if dag_context is not None:
         previous = dag_context.current_autoregister_module_name
-        dag_context.current_autoregister_module_name = module_name
+        dag_context.current_autoregister_module_name = loaded_as
     try:
         # A module imported earlier ran with no DagContext watching (dag.py can
         # define the operator class itself), so it runs again to register.
-        module = sys.modules.get(module_name)
+        module = sys.modules.get(loaded_as)
         if module is not None:
             module = importlib.reload(module)
         else:
-            module = importlib.import_module(module_name)
+            module = _import_task_module(module_name)
     finally:
         if dag_context is not None:
             dag_context.current_autoregister_module_name = previous
