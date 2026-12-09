@@ -240,19 +240,35 @@ func retryableReportErr(err error) bool {
 // following reportBackoff, jittered.
 const transientRetryBudget = 2 * time.Minute
 
+// outputRetryBudget is the transient-retry budget of the output pushes, longer
+// than transientRetryBudget (#2638). By then the task's code has run and its
+// side effects happened: giving up fails the task, and its retry runs that code
+// again, so waiting longer for the control plane or its Redis is the cheaper
+// side. Ten minutes rides out a Redis outage of several minutes (a
+// validation run lost three tasks without retries to one of five). The
+// heartbeats keep running meanwhile, renewing the attempt's credential and
+// keeping the agent-lost reaper away, so the wait is bounded by this budget
+// alone.
+const outputRetryBudget = 10 * time.Minute
+
 // retryPhase is the transient-retry budget one phase of an attempt shares
 // across all of its calls. Its deadline is set by the first try of the
-// phase's first call, transientRetryBudget after it; the zero value is a phase
-// that has not started.
+// phase's first call, budget after it (transientRetryBudget when zero); the
+// zero value is a phase that has not started.
 type retryPhase struct {
 	deadline time.Time
+	budget   time.Duration
 }
 
 // phaseContext starts phase if it has not started and returns ctx bounded by
 // its deadline, so no try of the phase runs past it.
 func (r *Runner) phaseContext(ctx context.Context, phase *retryPhase) (context.Context, context.CancelFunc) {
 	if phase.deadline.IsZero() {
-		phase.deadline = r.clock().Add(transientRetryBudget)
+		budget := phase.budget
+		if budget <= 0 {
+			budget = transientRetryBudget
+		}
+		phase.deadline = r.clock().Add(budget)
 	}
 	return context.WithTimeout(ctx, phase.deadline.Sub(r.clock()))
 }

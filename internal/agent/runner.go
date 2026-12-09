@@ -134,7 +134,7 @@ type Runner struct {
 	// startPhase and outputPhase are the transient-retry budgets of the
 	// attempt: every call before the task runs (spec, variables, connections,
 	// upstream XComs) shares the first, and every output push shares the
-	// second. runOneAttempt resets both.
+	// second, which is longer (outputRetryBudget). runOneAttempt resets both.
 	startPhase  retryPhase
 	outputPhase retryPhase
 	// warmAttempt marks an attempt a warm worker serves (attemptRunner). Its
@@ -206,7 +206,7 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) runOneAttempt(ctx context.Context) error {
 	r.attemptEpoch = 0
 	r.branchTask = false
-	r.startPhase, r.outputPhase = retryPhase{}, retryPhase{}
+	r.startPhase, r.outputPhase = retryPhase{}, retryPhase{budget: outputRetryBudget}
 	var spec *agentv1.TaskSpec
 	err := r.withTransientRetry(ctx, &r.startPhase, "GetTaskSpec", func(ctx context.Context) error {
 		var cerr error

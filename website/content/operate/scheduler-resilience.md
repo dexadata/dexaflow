@@ -388,6 +388,18 @@ On Lite the agent writes no record and reports nothing, so the attempt stays
 same infra rail. A warm-pool attempt keeps reporting `failed`: its pod serves
 other attempts, so no reconciler reads a record for it.
 
+### Outputs wait longer than inputs
+
+Once the task's code has run, the agent stores its outputs (the return value,
+custom XComs, extra links) with the same retries, for up to **10 minutes**
+([#2638](https://github.com/dexadata/dexaflow/issues/2638)). Giving up fails
+the task, with a reason that says its outputs could not be delivered, and a
+retry runs its code again, side effects included, so waiting is the cheaper side: a Redis outage of a few
+minutes delays the task's success instead of failing a task without retries.
+The heartbeats keep running while it waits, so the attempt's credential stays
+renewed and the agent-lost reaper leaves it alone. An outage longer than 10
+minutes still fails the task, on its own retries.
+
 ## A pod create that fails
 
 A dispatch can fail before any reaper is involved: the pod `CREATE` itself
