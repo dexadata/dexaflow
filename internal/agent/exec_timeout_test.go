@@ -100,7 +100,7 @@ func requireProcessGroupGone(t *testing.T, pgid int) {
 // #943. Before the fix this shape defeats execution_timeout entirely: the cancel
 // SIGKILLs the direct child only, the surviving grandchild keeps the stdout pipe
 // open, and Wait blocks on the copying goroutine until that grandchild exits on
-// its own — here about twenty seconds after a deadline of two seconds.
+// its own, here about twenty seconds after a deadline of two seconds.
 //
 // Returning is necessary but not sufficient, so this asserts all three halves:
 // the call returns near the deadline, the process group is gone, and the work
