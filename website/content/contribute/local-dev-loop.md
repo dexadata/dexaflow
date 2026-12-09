@@ -186,6 +186,7 @@ until you reload it** (Cmd/Ctrl-R).
 In the Airflow TaskFlow API, defining a task is not enough — it joins the graph
 only when **called inside the `with DAG(...)` block**:
 
+<!-- docs-example: skip (a fragment: the other tasks and the imports are elided) -->
 ```python
 @task
 def validate() -> None: ...

@@ -81,6 +81,19 @@ func (res *advanced) admit(poolOf map[string]poolCharge, taskID string) {
 	res.byPool[c.key] += c.slots
 }
 
+// admitCapped charges a queued promotion of taskID to its DAG-wide count when
+// the task declares max_active_tis_per_dag (#2428).
+func (res *advanced) admitCapped(run RunState, taskID string) {
+	t, ok := findTask(run, taskID)
+	if !ok || t.MaxActiveTisPerDag <= 0 {
+		return
+	}
+	if res.byTask == nil {
+		res.byTask = map[string]int{}
+	}
+	res.byTask[taskID]++
+}
+
 // promoteSameTick re-plans a run after a pass persisted plain transitions, so
 // what those transitions unlock happens in this tick rather than the next: a
 // task the pass scheduled is queued and dispatched, and a skip or upstream
@@ -100,7 +113,7 @@ func (res *advanced) admit(poolOf map[string]poolCharge, taskID string) {
 // this tick (ADR 0066 §4). The loop stops when a pass changes nothing, or after
 // maxSameTickPasses re-plans.
 func (s *Scheduler) promoteSameTick(ctx context.Context, run RunState, planned []PlannedTransition, settled *transitionBatch, poolOf map[string]poolCharge, res *advanced) (RunState, error) {
-	baseActive, basePool := run.ActiveTaskCount, run.PoolActive
+	baseActive, basePool, baseTasks := run.ActiveTaskCount, run.PoolActive, run.DagTaskActive
 	reported := make(map[string]bool, len(res.waits))
 	for _, w := range res.waits {
 		reported[w.TaskID] = true
@@ -130,6 +143,7 @@ func (s *Scheduler) promoteSameTick(ctx context.Context, run RunState, planned [
 		}
 		run.ActiveTaskCount = baseActive + res.admitted
 		run.PoolActive = withAdmitted(basePool, res.byPool)
+		run.DagTaskActive = withAdmitted(baseTasks, res.byTask)
 		replanned, waits := planRun(run)
 		for _, w := range waits {
 			if !reported[w.TaskID] {

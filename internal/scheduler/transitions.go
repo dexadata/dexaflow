@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 )
 
 // applyPlanned routes one planned transition. The queued rail launches the task
@@ -19,6 +19,12 @@ func (s *Scheduler) applyPlanned(ctx context.Context, run RunState, t PlannedTra
 	switch t.To {
 	case domain.TaskStateQueued:
 		return s.launchQueued(ctx, run, t)
+	case domain.TaskStateSuccess:
+		if t.Decision != nil {
+			return s.settleLatestOnly(ctx, run, t)
+		}
+		batch.add(run.States[t.TaskID], t.To, t.TaskID)
+		return nil
 	case domain.TaskStateNone:
 		// A → none transition is a retry release (bump try_number), a reschedule
 		// re-dispatch (preserve try_number), or an infra re-placement (preserve
@@ -221,8 +227,8 @@ func (s *Scheduler) launchQueued(ctx context.Context, run RunState, t PlannedTra
 // a 500, a connection refused or reset, the client deadline) is split out
 // too: it is re-offered off the budget as well, but bounded in time by
 // dispatchUnavailableWindow (ADR 0093, handleUnavailable).
-func (s *Scheduler) handleDispatchFailure(ctx context.Context, run RunState, taskID string, disp executor.Disposition, cause error) error {
-	if disp == executor.Deferred {
+func (s *Scheduler) handleDispatchFailure(ctx context.Context, run RunState, taskID string, disp execution.Disposition, cause error) error {
+	if disp == execution.Deferred {
 		// The dispatch never left the control plane (the buffered dispatch queue
 		// is full or draining). Leave the task scheduled and write nothing: the
 		// next tick re-offers it, and local backpressure must never spend the
@@ -232,13 +238,13 @@ func (s *Scheduler) handleDispatchFailure(ctx context.Context, run RunState, tas
 		s.deferredRun = run.RunID
 		return nil
 	}
-	if disp == executor.Backpressure {
+	if disp == execution.Backpressure {
 		return s.backoffBackpressure(ctx, run, taskID, cause)
 	}
-	if disp == executor.Unavailable {
+	if disp == execution.Unavailable {
 		return s.handleUnavailable(ctx, run, taskID, cause)
 	}
-	if disp == executor.Refused {
+	if disp == execution.Refused {
 		// A permanent verdict (ADR 0066 §3): retrying cannot change it, so the
 		// task fails now and spends neither a dispatch retry nor its own retries.
 		s.logger.Error("dispatch refused; failing task",

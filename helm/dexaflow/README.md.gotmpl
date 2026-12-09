@@ -241,18 +241,19 @@ each message is listed in
 The chart talks to external Postgres + Redis you provision. Dexaflow does
 not create the Postgres database: create it first (`CREATE DATABASE dexaflow;`,
 as a role allowed to) and name it in `database.url`; the migration Job creates
-the tables inside it. Versions we test against in CI and the minimums we support:
+the tables inside it. The versions tested in CI and the ones supported are
+listed once, on the [compatibility page](https://dexaflow.dexadata.ai/reference/compatibility/).
+What the chart needs from each:
 
-| Datastore | Tested in CI | Recommended minimum | Notes |
-|---|---|---|---|
-| **PostgreSQL** | 16.x (`postgres:16`) | **PostgreSQL 16** (15 is supported but untested) | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. 13 and 14 have reached their upstream end of life and are best effort only; see [compatibility](https://dexaflow.dexadata.ai/reference/compatibility/). |
-| **Redis** | 7.x (`redis:7-alpine`) | **Redis 6.0** | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. Streams aren't used today but may be in the future. |
+| Datastore | Needs |
+|---|---|
+| **PostgreSQL** | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. |
+| **Redis** | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. Streams aren't used today but may be in the future. |
 
-The PoC recipe pins Bitnami chart majors that bundle the tested
-versions (postgres chart 16 → PG 16; redis chart 20 → Redis 7). When
-pointing at managed cloud datastores (RDS, ElastiCache, CloudSQL,
-Memorystore), check that the engine version is at the recommended
-minimum or above.
+The PoC recipe ([`examples/poc.yaml`](examples/poc.yaml)) runs the official
+Postgres and Redis images at a tested version. When pointing at managed cloud
+datastores (RDS, ElastiCache, CloudSQL, Memorystore), check that the engine
+version is a supported one.
 
 If you need to run against an older engine, please file an issue with
 the version + symptoms — we don't bench-test older majors but will

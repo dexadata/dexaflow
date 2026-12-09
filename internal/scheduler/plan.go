@@ -13,6 +13,10 @@ import (
 type PlannedTransition struct {
 	TaskID string
 	To     domain.TaskState
+	// Decision is set on the success of a task the scheduler settles itself
+	// with a branch decision, a latest_only task (#2348). The decision is
+	// written with the success in one guarded write.
+	Decision *domain.BranchDecision
 }
 
 // PlanRun computes the task transitions for one dag run. It first handles
@@ -89,9 +93,15 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 		case domain.TaskStateNone:
 			upstreamStates = g.upstreamStates(run, s, effective, upstreamStates[:0])
 			if to, ok := decideNone(t, skips.has(s), upstreamStates); ok {
-				out = append(out, PlannedTransition{TaskID: t.TaskID, To: to})
+				out = append(out, settleWithoutDispatch(run, g, s, PlannedTransition{TaskID: t.TaskID, To: to}))
 			}
 		case domain.TaskStateScheduled:
+			if t.Type == domain.TaskTypeLatestOnly {
+				// Scheduled by a replica of an older release during a rolling
+				// upgrade: settle it here too, never dispatch it (#2348).
+				out = append(out, settleLatestOnlyTransition(run, g, s, t.TaskID))
+				continue
+			}
 			// A previous dispatch may have failed; hold off re-dispatch until the
 			// backoff elapses (ADR 0031 Amendment A), mirroring the reschedule gate.
 			if !readyToDispatch(run, t.TaskID) {
@@ -99,6 +109,11 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 			}
 			if promoted >= headroom {
 				continue // run at max_active_tasks: park until one of its tasks frees a slot.
+			}
+			if !taskCapAllows(run, t) {
+				// At max_active_tis_per_dag: park before the pool gate, so a task
+				// held by its own cap never ages into a pool reservation.
+				continue
 			}
 			pk := poolKeyFor(run, t)
 			slots := t.EffectivePoolSlots()
@@ -110,12 +125,7 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 			}
 			out = append(out, PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateQueued})
 			promoted++
-			if pk != "" {
-				if poolPromoted == nil {
-					poolPromoted = map[string]int{}
-				}
-				poolPromoted[pk] += slots
-			}
+			poolPromoted = spendPoolSlots(poolPromoted, pk, slots)
 		default:
 			// queued/running/terminal/up_for_retry: nothing to plan here.
 		}
@@ -232,6 +242,15 @@ func poolHasSlot(run RunState, poolKey string, slots int, promotedByPool map[str
 		return true
 	}
 	return run.PoolActive[poolKey]+promotedByPool[poolKey]+slots <= budget
+}
+
+// taskCapAllows reports whether a task with max_active_tis_per_dag (#2428)
+// has room: its instances queued or running across the DAG's runs, this
+// tick's earlier admissions included, are under the cap. A task without the
+// cap always has room. One run holds one instance of a task, so a run never
+// promotes the same task twice in one call and needs no count of its own.
+func taskCapAllows(run RunState, t domain.TaskSpec) bool {
+	return t.MaxActiveTisPerDag <= 0 || run.DagTaskActive[t.TaskID] < t.MaxActiveTisPerDag
 }
 
 // admissionHeadroom returns how many more of this run's scheduled tasks PlanRun
@@ -567,4 +586,18 @@ func FinalizeRun(run RunState) (domain.DagRunState, bool) {
 		return domain.DagRunStateFailed, true
 	}
 	return domain.DagRunStateSuccess, true
+}
+
+// spendPoolSlots records slots promoted into pool pk this call, so the next
+// ready task in the same pool sees them spent. An empty pk (no named pool)
+// spends nothing.
+func spendPoolSlots(promoted map[string]int, pk string, slots int) map[string]int {
+	if pk == "" {
+		return promoted
+	}
+	if promoted == nil {
+		promoted = map[string]int{}
+	}
+	promoted[pk] += slots
+	return promoted
 }

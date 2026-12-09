@@ -163,6 +163,28 @@ k3d_wait_host_entry() {
   done
 }
 
+# k3d_wait_host_resolves waits until a pod in the cluster resolves name. The
+# ConfigMap entry k3d_wait_host_entry waits for is not yet an answer: CoreDNS
+# reads NodeHosts from a mounted file, which the kubelet refreshes on its own
+# sync period, so a pod can get no address for host.k3d.internal for one to two
+# minutes after the entry appears. The agent's gRPC resolver then backs off
+# between lookups (1s, 3s, 5s, ... 47s), and on 2026-12-07 a chaos scenario A
+# agent first reached the control plane 116s after its pod started (#2470).
+# Probing from a pod waits for the answer a task pod will get. It returns 1
+# after timeout seconds (default 180).
+#
+# Usage: k3d_wait_host_resolves [name] [timeout]
+k3d_wait_host_resolves() {
+  local name="${1:-host.k3d.internal}" timeout="${2:-180}"
+  kubectl run dns-probe -n default --restart=Never --quiet --rm -i \
+    --image=mirror.gcr.io/library/busybox:1.36 \
+    --pod-running-timeout="${timeout}s" -- \
+    sh -c "end=\$((\$(date +%s) + $timeout)); until nslookup $name >/dev/null 2>&1; do
+      [ \$(date +%s) -lt \$end ] || { echo 'no address for $name after ${timeout}s'; exit 1; }
+      sleep 2
+    done" >&2
+}
+
 # dump_task_instances prints every task instance of a run with its state, try
 # and failure reason, so a failed e2e says which task failed and why before
 # the cluster is deleted (#919). It never fails the caller.

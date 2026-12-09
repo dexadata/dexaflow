@@ -172,6 +172,11 @@ type Querier interface {
 	// for every run it shows; a GetDagRun per run made that one round trip per
 	// column. See GetDagRunWithVersion for the LEFT JOIN.
 	DagRunVersionLabels(ctx context.Context, arg DagRunVersionLabelsParams) ([]DagRunVersionLabelsRow, error)
+	// The database's clock, which writes last_heartbeat_at, started_at and
+	// queued_at. A reaper that compares those columns measures elapsed time on
+	// this clock, so a scheduler node whose own clock drifts cannot age every
+	// heartbeat past the threshold at once.
+	DatabaseNow(ctx context.Context) (pgtype.Timestamptz, error)
 	// The sha256 a project of a version already records, to tell a repeated push
 	// of the same manifest from one that would change a version.
 	DbtManifestSha(ctx context.Context, arg DbtManifestShaParams) (string, error)
@@ -229,7 +234,14 @@ type Querier interface {
 	// carries no try number, so rows left behind would serve the cleared attempt's
 	// values to the next attempt's downstream.
 	DeleteXComIndexForTasks(ctx context.Context, arg DeleteXComIndexForTasksParams) ([]string, error)
-	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) (int64, error)
+	// Removes the XCom index rows of one run a delete is removing and returns their
+	// backend keys, so the stored values go with the run instead of waiting out
+	// their TTL (#2360). The run's own delete would cascade the rows but lose the
+	// keys.
+	DeleteXComIndexOfRun(ctx context.Context, arg DeleteXComIndexOfRunParams) ([]string, error)
+	// Returns the backend keys of the rows it removes, so the stored values can be
+	// deleted too (#2360).
+	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) ([]string, error)
 	// Records that the person canceled a pending, unexpired sign-in.
 	DenyCLIDevice(ctx context.Context, id pgtype.UUID) (int64, error)
 	// The consecutive dispatch-failure count of a task still waiting to run
@@ -796,6 +808,11 @@ type Querier interface {
 	// another register, but not the KEY SHARE lock every dag_runs insert takes on
 	// its DAG, so run creation is not blocked while a version registers.
 	LockDagByDagID(ctx context.Context, arg LockDagByDagIDParams) (Dag, error)
+	// Locks the run a delete is removing, before its XCom index rows, in the order
+	// retention takes them (run, then children), so the two never deadlock, and an
+	// XCom indexed meanwhile waits on the run instead of escaping the key list
+	// (#2360).
+	LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error)
 	// A tenant's runs that settled (success or failed) before the cutoff, oldest
 	// first, whose task instances are all settled and that no live staging volume
 	// still points at. "Settled" is the predicate the pod reconciler's settled-run
@@ -1284,6 +1301,15 @@ type Querier interface {
 	// stamps sessions_valid_after, so the sessions the user had stay refused after
 	// a reactivation; reactivating leaves the stamp as it is.
 	SetUserActive(ctx context.Context, arg SetUserActiveParams) (SetUserActiveRow, error)
+	// A latest_only task (LatestOnlyOperator) is answered by the scheduler, never
+	// dispatched (#2348): it moves from none to success with its branch decision
+	// in one write, so it never settles success without one, as
+	// SucceedBranchTaskInstanceIfActive guarantees for a branch task that ran.
+	// Guarded like the batched transitions (#1605): a row a user marked or a clear
+	// moved since the tick's snapshot is left alone, and so is a run that a user
+	// marked finished. scheduled is accepted because a replica of an older release
+	// schedules the task during a rolling upgrade.
+	SettleLatestOnlyTaskInstance(ctx context.Context, arg SettleLatestOnlyTaskInstanceParams) (int64, error)
 	// A user's run verdict settles the run's unfinished task instances in the
 	// transaction that sets the run's state, as Airflow 3's
 	// set_dag_run_state_to_failed and set_dag_run_state_to_success do (#2425).

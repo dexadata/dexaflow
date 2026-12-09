@@ -6,12 +6,15 @@ task. It supports Python (including TaskFlow ``@task``), Bash, and HTTP tasks.
 """
 from __future__ import annotations
 
+import functools
 import inspect
 import json
 import os
 import runpy
 import sys
+import types
 import warnings
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -37,6 +40,12 @@ _SUPPORTED_TRIGGER_RULES = {
 }
 
 
+def _synchronous_deferrable(config: dict) -> bool:
+    """compat.deferrable from dexaflow.yaml (#2444); refuse is the default."""
+    compat = config.get("compat") or {}
+    return compat.get("deferrable") == "synchronous"
+
+
 def compile_dag(
     source: str,
     config_path: str,
@@ -53,8 +62,12 @@ def compile_dag(
         "dag_id": dag.dag_id,
         "dag_version": dag_version,
         "image": image,
-        "tasks": [_map_task(task, source, dag) for task in _ordered_tasks(dag)],
+        "tasks": [_map_task(task, source, dag, _synchronous_deferrable(config))
+                  for task in _ordered_tasks(dag)],
     }
+    groups = _task_groups(dag)
+    if groups:
+        spec["task_groups"] = groups
 
     schedule = _schedule(dag)
     if schedule is not None:
@@ -232,16 +245,18 @@ def _load_dags_shim(source: str):
     core.reset()
     # Put the DAG's own directory on sys.path so sibling-module imports
     # (`from helpers import ...` next to dag.py) resolve, as Airflow's DagBag does.
+    # It goes after the standard library, as Airflow appends its DAGs folder: a
+    # sibling email.py or queue.py must not replace the stdlib module for every
+    # import the DAG makes (#2564).
     source_dir = os.path.dirname(os.path.abspath(source))
     added_dir = source_dir not in sys.path
     if added_dir:
-        sys.path.insert(0, source_dir)
+        sys.path.insert(_after_stdlib(sys.path), source_dir)
+        _warn_stdlib_shadows(source_dir)
     before = set(sys.modules)
     try:
         runpy.run_path(source, run_name="__leoflow_dag__")
     except ModuleNotFoundError as exc:
-        if exc.name in _TASK_GROUP_MODULES:
-            return {}, _TASK_GROUP_REFUSAL
         if _is_removed_core_operator_module(exc.name):
             return {}, _removed_core_operator_hint(exc.name)
         if _is_provider_module(exc.name):
@@ -266,24 +281,62 @@ def _load_dags_shim(source: str):
     return dict(core.COLLECTED), None
 
 
+def _stdlib_dir() -> str:
+    """The directory of the standard library this interpreter runs."""
+    return os.path.dirname(os.__file__)
+
+
+def _is_stdlib_entry(entry: str, stdlib: str) -> bool:
+    """Whether a sys.path entry holds the standard library: its directory, its
+    zip, or a directory under it (lib-dynload) that is not site-packages."""
+    entry = os.path.abspath(entry) if entry else ""
+    if not entry:
+        return False
+    if entry == stdlib:
+        return True
+    if entry.endswith(".zip") and os.path.dirname(entry) == os.path.dirname(stdlib):
+        return True
+    return entry.startswith(stdlib + os.sep) and \
+        not any(part in entry for part in ("site-packages", "dist-packages"))
+
+
+def _after_stdlib(path: list[str]) -> int:
+    """The sys.path index right after the last standard library entry, so a
+    directory inserted there loses to the stdlib and beats third-party packages
+    (#2564). With no stdlib entry found, the end."""
+    stdlib = _stdlib_dir()
+    last = -1
+    for i, entry in enumerate(path):
+        if _is_stdlib_entry(entry, stdlib):
+            last = i
+    return last + 1 if last >= 0 else len(path)
+
+
+def _warn_stdlib_shadows(directory: str) -> None:
+    """Warn about files in the DAG's directory named like a standard library
+    module: the stdlib wins, so `import <name>` there does not reach the file."""
+    names = getattr(sys, "stdlib_module_names", frozenset())
+    try:
+        entries = sorted(os.listdir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        stem, ext = os.path.splitext(entry)
+        package = not ext and os.path.isfile(os.path.join(directory, entry, "__init__.py"))
+        is_module = ext == ".py" or package
+        if is_module and stem in names and not stem.startswith("_"):
+            print(f"warning: {os.path.join(directory, entry)} is named like the standard "
+                  f"library module {stem!r}; `import {stem}` resolves to the standard "
+                  "library, as in Airflow. Rename the file to import it.", file=sys.stderr)
+
+
 def _unsupported(detail: str) -> str:
     if "not supported by Dexaflow" in detail:
         return detail
     return (f"{detail}: not supported by Dexaflow "
-            f"(supported: Bash, Empty, Http, Python/@task; no dynamic task mapping or "
-            f"task groups)")
+            f"(supported: Bash, Empty, Http, Python/@task; no dynamic task mapping)")
 
 
-# Task groups (#2336): the import of TaskGroup or @task_group used to fail with
-# a bare "cannot import name 'TaskGroup'"; it now says what to do instead.
-_TASK_GROUP_NAMES = frozenset({"TaskGroup", "task_group"})
-_TASK_GROUP_MODULES = frozenset({"airflow.utils.task_group"})
-_TASK_GROUP_REFUSAL = (
-    "task groups (TaskGroup, @task_group) are not supported by Dexaflow: flatten "
-    "the group into plain tasks and prefix their ids by hand (for example "
-    "extract_load for extract.load). Grouping as a UI construct is planned in "
-    "https://github.com/dexadata/dexaflow/issues/2338 (#2338)."
-)
 _SETUP_TEARDOWN_NAMES = frozenset({"setup", "teardown"})
 # Airflow's airflow.sdk has no EmptyOperator, so the task image cannot import it
 # from there either (#2337); the message names the module that has it.
@@ -294,16 +347,16 @@ _EMPTY_OPERATOR_IMPORT = (
 
 
 def _import_error_hint(exc: ImportError) -> str:
-    """The message for a name the shim does not export. Task groups and the
-    setup and teardown decorators get their own advice; every other missing
+    """The message for a name the shim does not export. The setup and teardown
+    decorators get their own advice; every other missing
     name keeps the generic not-supported wording."""
     missing = _missing_import_name(str(exc))
-    if missing in _TASK_GROUP_NAMES:
-        return _TASK_GROUP_REFUSAL
     if missing == "EmptyOperator" and "airflow.sdk" in str(exc):
         return _EMPTY_OPERATOR_IMPORT
     if missing in _ASSET_NAMES:
         return _ASSET_REFUSAL.format(what=missing)
+    if missing in _TIMETABLE_NAMES:
+        return _TIMETABLE_REFUSAL.format(what=missing)
     if missing in _SETUP_TEARDOWN_NAMES:
         from airflow._core import SETUP_TEARDOWN_REFUSAL
 
@@ -324,10 +377,17 @@ _ASSET_REFUSAL = (
     "with a cron string, or wait on the upstream data with a reschedule-mode sensor."
 )
 _TIMETABLE_REFUSAL = (
-    "{what}: timetables are not supported by Dexaflow yet "
-    "(https://github.com/dexadata/dexaflow/issues/2351, #2351). Use a cron string "
-    "or a preset such as @daily."
+    "{what}: Dexaflow supports one timetable, CronTriggerTimetable(cron, "
+    "timezone=...), imported from airflow.sdk (#2351). Use it, a cron string or a "
+    "preset such as @daily. airflow.timetables belongs to Airflow's scheduler and is "
+    "not in the task image."
 )
+_TIMETABLE_NAMES = frozenset({
+    "CronDataIntervalTimetable", "DeltaDataIntervalTimetable", "DeltaTriggerTimetable",
+    "EventsTimetable", "MultipleCronTriggerTimetable", "ContinuousTimetable",
+    "NullTimetable", "OnceTimetable", "AssetOrTimeSchedule", "PartitionedAssetTimetable",
+    "CronPartitionTimetable", "Timetable",
+})
 _COSMOS_REFUSAL = (
     "{what}: Astronomer Cosmos (DbtDag, DbtTaskGroup) is not supported by Dexaflow, "
     "which runs dbt projects itself: use dbt_group() from dexaflow "
@@ -445,6 +505,40 @@ def _load_dags_airflow(source: str):
     return dict(bag.dags), error
 
 
+# Airflow's TaskGroup defaults: a group that keeps them emits neither key.
+_GROUP_UI_DEFAULTS = {"ui_color": "CornflowerBlue", "ui_fgcolor": "#000"}
+
+
+def _group_id(group) -> str | None:
+    """A group's full id, or None for Airflow's root group (no id)."""
+    return getattr(group, "group_id", None) if group is not None else None
+
+
+def _task_groups(dag) -> list[dict[str, Any]]:
+    """The DAG's task groups for dag.json (#2338), in definition order: id,
+    parent, and the UI attributes that differ from Airflow's defaults."""
+    groups = getattr(dag, "task_groups", None)
+    if groups is None:  # real Airflow: every group but the root, by id
+        groups = [g for g in (getattr(dag, "task_group_dict", None) or {}).values()]
+    out = []
+    for group in groups:
+        gid = _group_id(group)
+        if not gid:
+            continue
+        entry: dict[str, Any] = {"group_id": gid}
+        parent = _group_id(getattr(group, "parent", None) or getattr(group, "parent_group", None))
+        if parent:
+            entry["parent"] = parent
+        if getattr(group, "tooltip", ""):
+            entry["tooltip"] = str(group.tooltip)
+        for key, default in _GROUP_UI_DEFAULTS.items():
+            value = getattr(group, key, default)
+            if value and value != default:
+                entry[key] = str(value)
+        out.append(entry)
+    return out
+
+
 def _ordered_tasks(dag) -> list[Any]:
     return [dag.task_dict[task_id] for task_id in sorted(dag.task_dict)]
 
@@ -474,23 +568,66 @@ def _check_literal_payload_size(task_id: str, kind: str, payload: dict[str, Any]
         )
 
 
+def _sets_deferrable(task) -> bool:
+    args = getattr(task, "__leoflow_args__", None) or {}
+    return getattr(task, "deferrable", None) is True or args.get("deferrable") is True
+
+
 def _reject_deferrable(task) -> None:
     """Refuse an operator that sets ``deferrable=True`` at COMPILE time, before the
     image build — rather than letting it fail inside the pod after ``execute()``
     raises TaskDeferred (the runtime keeps its own reject as defense-in-depth).
     Explicit-kwarg only: an operator whose deferrable defaults through Airflow
     config carries no kwarg here, so this never fires on it. Dexaflow has no
-    triggerer, so deferral is not supported; the fix is a synchronous poke or a
-    reschedule-mode sensor.
+    triggerer, so deferral is not supported; the fix is a synchronous poke, a
+    reschedule-mode sensor, or compat.deferrable: synchronous (#2444).
     """
-    args = getattr(task, "__leoflow_args__", None) or {}
-    if getattr(task, "deferrable", None) is True or args.get("deferrable") is True:
+    if _sets_deferrable(task):
         raise ValueError(
             f"task {task.task_id!r} sets deferrable=True, which Dexaflow does not "
             "support (no triggerer). Set deferrable=False so the operator runs "
             "synchronously in the pod (poke-style), or use a reschedule-mode "
-            "sensor for a long wait."
+            "sensor for a long wait. To compile every deferrable=True of the project "
+            "that way without editing the DAG, set in dexaflow.yaml:\n"
+            "  compat:\n    deferrable: synchronous"
         )
+
+
+# LatestOnlyOperator compiles to a latest_only task the scheduler answers from
+# the run and the DAG's schedule, with no pod (#2348). Only the standard
+# provider's own class: a subclass may override choose_branch, which nothing
+# would run, so it stays refused below as a metadata database operator.
+_LATEST_ONLY_CLASS = "airflow.providers.standard.operators.latest_only.LatestOnlyOperator"
+
+
+def _is_latest_only(task) -> bool:
+    """The exact LatestOnlyOperator class: the shim's capture of it, or the real
+    class (the golden backend)."""
+    klass = type(task)
+    captured = klass.__dict__.get("__leoflow_operator_class__")
+    if captured is not None:
+        return captured == _LATEST_ONLY_CLASS
+    return f"{klass.__module__}.{klass.__qualname__}" == _LATEST_ONLY_CLASS
+
+
+def _downgrade_deferrable(task, entry: dict[str, Any]) -> None:
+    """compat.deferrable: synchronous (#2444): run a deferrable=True operator
+    synchronously in its pod, and a sensor in mode="reschedule" so a long wait
+    frees its pod between pokes. Airflow gives the same result; only where the
+    wait happens differs. One stderr line per task says so."""
+    args = entry.setdefault("operator_args", {})
+    args["deferrable"] = False
+    how = ""
+    if _is_sensor(entry.get("operator_class", "")):
+        args["mode"] = "reschedule"
+        how = ' (mode="reschedule")'
+    entry["deferrable_downgraded"] = True
+    print(f"task {task.task_id!r}: deferrable=True runs synchronously in its pod{how} "
+          "(compat.deferrable: synchronous)", file=sys.stderr)
+
+
+def _is_sensor(operator_class: str) -> bool:
+    return ".sensors." in operator_class or operator_class.endswith("Sensor")
 
 
 # Operators that do their work in the Airflow metadata database, which a task
@@ -508,9 +645,11 @@ _METADATA_DB_OPERATORS = {
                            "#2340"),
     "TriggerDagRunOperator": ("a new run of another DAG, created by the scheduler",
                               _CROSS_DAG_ADVICE, "#2340"),
-    "LatestOnlyOperator": ("the DAG's run history and skip support for its downstream tasks",
-                           "Check the run's logical date against the schedule in a @task "
-                           "and fail fast, or leave catchup off", "#2348"),
+    # Reached only by a subclass: the class itself compiles to latest_only.
+    "LatestOnlyOperator": ("the DAG's run history",
+                           "Use LatestOnlyOperator itself, which the Dexaflow scheduler "
+                           "evaluates; a subclass's own choose_branch would never run",
+                           "#2349"),
 }
 _METADATA_DB_DOCS = (
     "https://dexaflow.dexadata.ai/author-dags/operators-sensors/"
@@ -630,8 +769,6 @@ _UNHONORED_TASK_ARGS = {
     "wait_for_past_depends_before_skipping": ((False,), "#2350", None),
     "priority_weight": ((1,), None, None),
     "weight_rule": ((None, "downstream"), None, None),
-    "max_active_tis_per_dag": ((None,), "#2428", None),
-    "max_active_tis_per_dagrun": ((None,), "#2428", None),
     "retry_policy": ((None,), None, "Retries follow retries and retry_delay."),
     "email": ((None, "", ()), None, _ALERTS_ADVICE),
     "sla": ((None,), None, "Airflow 3 removed it; use execution_timeout or an "
@@ -660,7 +797,8 @@ _MAPPED_TASK_ARGS = frozenset({
     "task_id", "dag", "default_args", "trigger_rule", "retries", "retry_delay",
     "retry_exponential_backoff", "max_retry_delay",
     "execution_timeout", "pool", "pool_slots", "params", "on_failure_callback",
-    "start_date", "multiple_outputs", "do_xcom_push",
+    "start_date", "multiple_outputs", "do_xcom_push", "max_active_tis_per_dag",
+    "max_active_tis_per_dagrun",
 })
 _COSMETIC_TASK_ARGS = frozenset({
     "owner", "doc", "doc_md", "doc_json", "doc_rst", "doc_yaml", "task_display_name",
@@ -787,14 +925,26 @@ def _reject_unhonored_args(task, dag) -> None:
             issue, advice))
 
 
-def _map_task(task, source: str, dag=None) -> dict[str, Any]:
-    _reject_metadata_db_operator(task)
-    _reject_unrunnable_operator(task)
-    task_type = _operator_type(task)
-    _reject_provider_subclass(task)
-    _reject_deferrable(task)
+def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False) -> dict[str, Any]:
+    downgrade = False
+    if _is_latest_only(task):
+        # The scheduler answers it with no pod (#2348), so the metadata
+        # database refusal does not apply to this class.
+        task_type = "latest_only"
+    else:
+        _reject_metadata_db_operator(task)
+        _reject_unrunnable_operator(task)
+        task_type = _operator_type(task)
+        _reject_provider_subclass(task)
+        downgrade = (synchronous_deferrable and task_type == "airflow_operator"
+                     and _sets_deferrable(task))
+        if not downgrade:
+            _reject_deferrable(task)
     _reject_unhonored_args(task, dag)
     entry: dict[str, Any] = {"task_id": task.task_id, "type": task_type}
+    group = _group_id(getattr(task, "task_group", None))
+    if group:
+        entry["task_group"] = group
 
     upstream = sorted(task.upstream_task_ids)
     if upstream:
@@ -816,17 +966,22 @@ def _map_task(task, source: str, dag=None) -> dict[str, Any]:
             _check_literal_payload_size(task.task_id, "call_args", call_args)
             entry["call_args"] = call_args
         _apply_task_params(task, dag, entry)
+        branch_kind = _branch_kind(task)
+        if branch_kind:
+            entry["branch"] = _branch_entry(task, branch_kind)
     elif task_type == "bash":
         entry["entrypoint"] = _bash_command(task)
         _apply_task_params(task, dag, entry)
     elif task_type == "airflow_operator":
         entry["operator_class"] = type(task).__leoflow_operator_class__
-        xcom_input, operator_args = _split_operator_args(task)
+        xcom_input, operator_args = _split_operator_args(task, Path(source).stem)
         if xcom_input:
             entry["xcom_input"] = xcom_input
         if operator_args:
             _check_literal_payload_size(task.task_id, "operator_args", operator_args)
             entry["operator_args"] = operator_args
+        if downgrade:
+            _downgrade_deferrable(task, entry)
     _check_callbacks(task, task_type, entry, dag)
     if task_type == "airflow_operator" and entry.get(_ON_FAILURE_CALLBACK):
         # The callable cannot travel in operator_args, so the runtime imports
@@ -845,7 +1000,8 @@ _ON_FAILURE_CALLBACK = "on_failure_callback"
 # mistaken for the operator's own args (and a timedelta does not trip its reject).
 _SCHEDULING_ATTR_NAMES = frozenset(
     {"trigger_rule", "retries", "retry_delay", "retry_exponential_backoff", "max_retry_delay",
-     "execution_timeout", "pool", "pool_slots"}
+     "execution_timeout", "pool", "pool_slots", "max_active_tis_per_dag",
+     "max_active_tis_per_dagrun"}
 )
 
 # _DEFAULT_POOL is Airflow's default pool and the engine's fallback for a task
@@ -931,9 +1087,10 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
     own = _has_callback(task, _ON_FAILURE_CALLBACK)
     if not (own or inherited):
         return
-    if inherited and not own and _is_empty_operator(task):
+    if inherited and not own and (_is_empty_operator(task) or task_type == "latest_only"):
         # An EmptyOperator does nothing and cannot fail (Airflow does not even
-        # execute one), so a failure callback it inherits would never run. It is
+        # execute one), and neither can a latest_only the scheduler answers
+        # (#2348), so a failure callback it inherits would never run. It is
         # not refused: default_args with a callback and an EmptyOperator is the
         # common Airflow shape, and refusing it failed the whole DAG's compile.
         return
@@ -947,6 +1104,11 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
             "run: the command replaces the Python process. Use a @task that runs the "
             "command with subprocess, an alerts: block in dexaflow.yaml, or a "
             "downstream @task with trigger_rule='one_failed'.")
+    if task_type == "latest_only":
+        raise ValueError(
+            f"on_failure_callback on LatestOnlyOperator task {task.task_id!r} would never "
+            "run: Dexaflow answers that operator in the scheduler, where it cannot fail. "
+            "Remove the callback.")
     if task_type in _CALLBACK_CAPABLE_TYPES:
         entry[_ON_FAILURE_CALLBACK] = True
         return
@@ -966,7 +1128,7 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
         "trigger_rule='one_failed'.")
 
 
-def _split_operator_args(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
+def _split_operator_args(task, module: str) -> tuple[dict[str, list[str]], dict[str, Any]]:
     """Split a captured operator's constructor kwargs into XCom inputs and JSON
     literals (ADR 0040 A1.1).
 
@@ -976,8 +1138,12 @@ def _split_operator_args(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
       outputs is fan-in, mirroring the @task path (:func:`_bind_call_arguments`).
     - A JSON-serialisable literal becomes an **operator_arg**, carried verbatim
       in dag.json and delivered via LEOFLOW_OPERATOR_ARGS.
+    - A ``timedelta``, at any depth, is carried as a tagged number of seconds and
+      a function (``PythonSensor(python_callable=f)``) as a reference to the
+      task's attribute in ``module``; the runtime rebuilds both (#2339). See
+      :func:`_encode_operator_value`.
 
-    An arg that is neither — a callable, a datetime, an arbitrary object — is a
+    An arg that is none of these (a datetime, an arbitrary object) is a
     **loud compile error**, not a silent drop: the generic executor cannot carry
     it across dag.json, and dropping it would run the operator wrong. Move that
     logic into a @task, or pass a JSON-serialisable value / an upstream output.
@@ -1015,8 +1181,12 @@ def _split_operator_args(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
                 for item in value):
             xcom[name] = [item.operator.task_id for item in value]
             continue
-        if _is_json_literal(value):
-            operator_args[name] = value
+        if _is_function(value):
+            operator_args[name] = {_TYPE_TAG: "task_attr", "module": module, "attr": name}
+            continue
+        encoded = _encode_operator_value(task, name, value)
+        if _is_json_literal(encoded):
+            operator_args[name] = encoded
             continue
         raise ValueError(
             f"operator argument {name!r} on task {task.task_id} is a "
@@ -1024,6 +1194,37 @@ def _split_operator_args(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
             f"pass a JSON-serialisable value or an upstream task's output, or "
             f"move the logic into a @task")
     return xcom, operator_args
+
+
+# _TYPE_TAG marks an operator_args value the runtime rebuilds before it builds the
+# operator (#2339): {"__dexaflow_type__": "timedelta", "seconds": 90.0}, or
+# {"__dexaflow_type__": "task_attr", "module": "dag", "attr": "python_callable"},
+# a function the runtime reads off the task in that module.
+_TYPE_TAG = "__dexaflow_type__"
+
+
+def _is_function(value) -> bool:
+    """Reports whether value is a function the runtime can read off the task. A
+    class or another callable object (a Notifier) is not one."""
+    return isinstance(value, (types.FunctionType, types.MethodType, functools.partial))
+
+
+def _encode_operator_value(task, name: str, value):
+    """Return value with every ``timedelta`` in it, at any depth, replaced by its
+    tagged number of seconds. Other values are returned as they are; the caller
+    checks they are JSON. A dict that already carries the tag is refused, as the
+    runtime would rebuild it into something else."""
+    if isinstance(value, timedelta):
+        return {_TYPE_TAG: "timedelta", "seconds": value.total_seconds()}
+    if isinstance(value, dict):
+        if _TYPE_TAG in value:
+            raise ValueError(
+                f"operator argument {name!r} on task {task.task_id} has a dict with the "
+                f"key {_TYPE_TAG!r}, which Dexaflow reserves; rename the key")
+        return {k: _encode_operator_value(task, name, v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_encode_operator_value(task, name, v) for v in value]
+    return value
 
 
 def _operator_type(task) -> str:
@@ -1041,22 +1242,24 @@ def _operator_type(task) -> str:
     # carries "Bash", which the fast path below would read as a BashOperator.
     if _is_task_bash(task):
         return "python"
-    # Reject silent-wrong-execution shapes BEFORE the substring catch-alls below
-    # (issue #225). BranchPythonOperator / ShortCircuitOperator / @task.branch
-    # all carry "Python" in their class name, so the legacy substring match used
-    # to translate them to a plain `python` task — and every "skipped" branch
-    # would then actually execute. Refusing them at compile is the loud failure
-    # the parser owes; remove the gate when real translation lands.
-    # Control-flow operators need scheduler branch/skip support we do not have yet
-    # (ADR 0040 Phase D); refuse rather than mistranslate. Provider operators and
-    # sensors ARE captured generically below.
-    # A BaseBranchOperator subclass is a branch operator whatever its name says
-    # (LatestOnlyOperator escaped this check that way, #2336).
+    # The supported branch operators (ADR 0064) are python tasks with a branch
+    # property, matched on their exact class: a subclass may override execute or
+    # choose_branch, which the runtime never calls.
+    if _branch_kind(task):
+        return "python"
+    # Every other branch shape is refused BEFORE the substring catch-alls below
+    # (#225): its class name carries "Python", so the legacy substring match
+    # translated it to a plain python task, and every branch it meant to skip
+    # ran. A BaseBranchOperator subclass is a branch operator whatever its name
+    # says (LatestOnlyOperator escaped this check that way, #2336).
     if "BaseBranchOperator" in _class_names(task)[1:]:
         name = f"{name} (a BaseBranchOperator)"
     for marker, feature in (
-        ("Branch", "branching (@task.branch / BranchPythonOperator)"),
-        ("ShortCircuit", "short-circuit (@task.short_circuit / ShortCircuitOperator)"),
+        ("Branch", "this form of branching (only @task.branch, BranchPythonOperator, "
+                   "@task.short_circuit and ShortCircuitOperator themselves are; "
+                   "subclasses and the other branch operators are tracked in #2349)"),
+        ("ShortCircuit", "this form of short-circuit (only @task.short_circuit and "
+                         "ShortCircuitOperator themselves are; a subclass is not)"),
         ("Virtualenv", "a per-task virtualenv (@task.virtualenv / "
                        "PythonVirtualenvOperator); declare the packages in dexaflow.yaml "
                        "dependencies: and use @task"),
@@ -1101,6 +1304,48 @@ def _operator_type(task) -> str:
         "EmptyOperator and provider operators by their class path. Move the logic of "
         f"{name}.execute into a @task; the task body can import the class and call "
         "it there.")
+
+
+# The supported branch operators of real Airflow (LEOFLOW_PARSER_BACKEND=airflow)
+# by qualified class name, and their ADR 0064 kind. The shim marks its own
+# classes with __leoflow_branch__ instead.
+_AIRFLOW_BRANCH_CLASSES = {
+    "airflow.providers.standard.operators.python.BranchPythonOperator": "branch",
+    "airflow.providers.standard.operators.python.ShortCircuitOperator": "short_circuit",
+    "airflow.providers.standard.decorators.branch_python._BranchPythonDecoratedOperator":
+        "branch",
+    "airflow.providers.standard.decorators.short_circuit._ShortCircuitDecoratedOperator":
+        "short_circuit",
+}
+
+
+def _branch_kind(task) -> str | None:
+    """The ADR 0064 branch kind of a supported branch operator, else None. Only
+    the exact class counts, never a subclass."""
+    klass = type(task)
+    kind = klass.__dict__.get("__leoflow_branch__")
+    if kind:
+        return kind
+    return _AIRFLOW_BRANCH_CLASSES.get(f"{klass.__module__}.{klass.__qualname__}")
+
+
+def _branch_entry(task, kind: str) -> dict[str, Any]:
+    """The dag.json branch property of a supported branch operator (ADR 0064 D3).
+    ignore_downstream_trigger_rules is emitted only when False: true is the
+    default, so a DAG that leaves it alone keeps the shorter spec."""
+    entry: dict[str, Any] = {"kind": kind}
+    own = getattr(task, "__leoflow_own__", None)
+    passed = own is None or "ignore_downstream_trigger_rules" in own
+    if kind != "short_circuit":
+        if own is not None and "ignore_downstream_trigger_rules" in own:
+            raise ValueError(
+                f"ignore_downstream_trigger_rules on task {task.task_id!r} belongs to "
+                "ShortCircuitOperator and @task.short_circuit; a branch task skips only "
+                "the direct children it did not choose")
+        return entry
+    if passed and getattr(task, "ignore_downstream_trigger_rules", True) is False:
+        entry["ignore_downstream_trigger_rules"] = False
+    return entry
 
 
 def _trigger_rule(task, dag=None) -> str:
@@ -1188,12 +1433,31 @@ def _apply_scheduling_attrs(task, dag, entry: dict[str, Any]) -> None:
     pool = _sched_attr(task, dag, "pool")
     if pool is not None and str(pool) not in ("", _DEFAULT_POOL):
         entry["pool"] = str(pool)
+    # max_active_tis_per_dag / _per_dagrun (#2428): the task's own concurrency
+    # caps. None (Airflow's default) means unlimited and emits nothing.
+    # A value the task passes itself wins, None included, as in Airflow, where
+    # default_args fill only what the task leaves out.
+    own = getattr(task, "__leoflow_own__", None)
+    for name in ("max_active_tis_per_dag", "max_active_tis_per_dagrun"):
+        cap = getattr(task, name, None) if own and name in own else _sched_attr(task, dag, name)
+        if cap is None:
+            continue
+        if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+            raise ValueError(
+                f"{name}={cap!r} on task {task.task_id!r} must be a positive integer, "
+                "or None for no cap")
+        entry[name] = cap
 
 
 def _python_entrypoint(task, source: str) -> str:
+    """Return ``module:callable`` for a python task. A callable declared inside
+    a function (a @task made by a task group helper, #2338) is no module
+    attribute, so it gets the ``#nested`` mark and the runtime finds it
+    through its task in the DAG instead of by name."""
     callable_obj = getattr(task, "python_callable", None)
     name = getattr(callable_obj, "__name__", task.task_id)
-    return f"{Path(source).stem}:{name}"
+    nested = "<locals>" in getattr(callable_obj, "__qualname__", "")
+    return f"{Path(source).stem}:{name}{'#nested' if nested else ''}"
 
 
 def _bind_call_arguments(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
@@ -1350,7 +1614,68 @@ def _bash_command(task) -> str:
     return getattr(task, "bash_command", "") or ""
 
 
+def _cron_trigger(dag):
+    """The DAG's CronTriggerTimetable, from the shim or from real Airflow, or
+    None (#2351)."""
+    for obj in (getattr(dag, "schedule", None), getattr(dag, "timetable", None)):
+        if obj is not None and (
+            getattr(type(obj), "__leoflow_cron_trigger__", False)
+            or "CronTriggerTimetable" in _class_names(obj)
+        ):
+            return obj
+    return None
+
+
+def _trigger_attr(trigger, name):
+    """An argument of a CronTriggerTimetable: the shim keeps it public, real
+    Airflow behind an underscore."""
+    if hasattr(trigger, name):
+        return getattr(trigger, name)
+    return getattr(trigger, "_" + name, None)
+
+
+def _cron_trigger_schedule(dag, trigger) -> str:
+    """The cron expression of a CronTriggerTimetable, refusing the arguments
+    Dexaflow has no equivalent for instead of dropping them (#2351)."""
+    interval = _trigger_attr(trigger, "interval")
+    if interval and (not hasattr(interval, "total_seconds") or interval.total_seconds()):
+        raise ValueError(
+            f"CronTriggerTimetable(interval={interval!r}) on DAG {dag.dag_id!r} is not "
+            "supported by Dexaflow: its runs have no data interval, so the interval "
+            "would be dropped. Leave interval unset.")
+    if _trigger_attr(trigger, "run_immediately") is not False:
+        raise ValueError(
+            f"CronTriggerTimetable(run_immediately=...) on DAG {dag.dag_id!r} is not "
+            "supported by Dexaflow, which starts a DAG at its next cron time. Leave "
+            "run_immediately unset, or trigger the first run by hand.")
+    expression = _trigger_attr(trigger, "expression")
+    if not isinstance(expression, str) or not expression:
+        expression = getattr(trigger, "summary", None)
+    if not isinstance(expression, str) or not expression:
+        raise ValueError(f"CronTriggerTimetable on DAG {dag.dag_id!r} has no cron expression")
+    return expression
+
+
+def _cron_trigger_zone(trigger) -> str | None:
+    """The zone a CronTriggerTimetable reads its cron in, as an IANA name or
+    None for UTC (#2351)."""
+    zone = _trigger_attr(trigger, "timezone")
+    if zone is None:
+        return None
+    name = zone if isinstance(zone, str) else None
+    for attr in ("key", "name", "zone"):
+        if name is None and isinstance(getattr(zone, attr, None), str):
+            name = getattr(zone, attr)
+    if name is None or not _is_zone_name(name):
+        raise ValueError(f"CronTriggerTimetable(timezone={zone!r}) is not a zone of the "
+                         "IANA database, such as 'Europe/Lisbon'")
+    return None if name in _UTC_NAMES else name
+
+
 def _schedule(dag) -> str | None:
+    trigger = _cron_trigger(dag)
+    if trigger is not None:
+        return _cron_trigger_schedule(dag, trigger)
     timetable = getattr(dag, "timetable", None)
     summary = getattr(timetable, "summary", None)
     if isinstance(summary, str) and summary:
@@ -1369,9 +1694,10 @@ def _schedule(dag) -> str | None:
                   "for every 30 minutes or '@daily'.")
     else:
         what = f"schedule={schedule!r} (a {type(schedule).__name__})"
-        advice = ("Use a cron string or preset. Asset schedules are tracked in "
-                  "https://github.com/dexadata/dexaflow/issues/2352 (#2352), "
-                  "timetables in https://github.com/dexadata/dexaflow/issues/2351 (#2351).")
+        advice = ("Use a cron string, a preset, or CronTriggerTimetable(cron, "
+                  "timezone=...), the one timetable Dexaflow supports (#2351). Asset "
+                  "schedules are tracked in "
+                  "https://github.com/dexadata/dexaflow/issues/2352 (#2352).")
     raise ValueError(f"{what} on DAG {dag.dag_id!r} is not supported by Dexaflow, "
                      f"which would run it only when triggered. {advice}")
 
@@ -1408,7 +1734,11 @@ def _schedule_timezone(dag) -> str | None:
     the start_date (#2453). An IANA name when the tzinfo has one (zoneinfo's
     ``key``, pendulum's ``name``), else the start_date's offset as ``+HH:MM``.
     None for UTC, a naive start_date (Airflow's default zone, UTC) and no
-    start_date, so a UTC DAG keeps its compiled shape."""
+    start_date, so a UTC DAG keeps its compiled shape. A CronTriggerTimetable
+    names its zone itself, which wins, as in Airflow (#2351)."""
+    trigger = _cron_trigger(dag)
+    if trigger is not None:
+        return _cron_trigger_zone(trigger)
     value = _start_date_value(dag)
     tzinfo = getattr(value, "tzinfo", None)
     if tzinfo is None:

@@ -101,7 +101,7 @@ variables and small files** — there is no shared Airflow object. The agent's
 | `DEXAFLOW_XCOMFILE_<PARAM>` | agent | `leoflow_runtime.xcom.read_raw` | the path of a file with that value, when it is over 96 KiB (#2455) |
 | `DEXAFLOW_UPSTREAM_XCOM` | agent | `_load_xcom_by_task` | map of `{task_id: value}` for `ti.xcom_pull` |
 | `DEXAFLOW_UPSTREAM_XCOM_FILE` | agent | `_load_xcom_by_task` | the path of a file with the whole map, when it is over 96 KiB (#2455) |
-| `DEXAFLOW_UPSTREAM_TASK_IDS` / `_XCOM_OMITTED` | agent | `_StandaloneTaskInstance` | the declared upstreams, and those left out of the map in the environment (#2452) |
+| `DEXAFLOW_UPSTREAM_TASK_IDS` / `_XCOM_OMITTED` | agent | `_StandaloneTaskInstance` | the ancestors, and those left out of the map in the environment (#2452, #2566) |
 | `DEXAFLOW_TASK_ID` / `_DAG_ID` / `_RUN_ID` / `_TRY_NUMBER` | agent | context + ti shim | run identity |
 | `DEXAFLOW_TS` / `DEXAFLOW_DS` | agent | `_operator_context` | logical date as ISO timestamp / `YYYY-MM-DD` |
 | `DEXAFLOW_DATA_INTERVAL_START` / `_END` | agent | `_operator_context` | the run's data interval |
@@ -149,6 +149,46 @@ standalone; a timeout raises `AirflowSensorTimeout`, which surfaces as an ordina
 task failure. The operator's connection comes from `AIRFLOW_CONN_<ID>` — the same
 env-secrets mechanism the connectors work already delivers — so no Airflow
 metadata DB is involved.
+
+### Sensors that run your function
+
+From 0.6.1, `PythonSensor` and `@task.sensor` compile. The function is the poke:
+it returns a bool, or a `PokeReturnValue` whose `xcom_value` becomes the task's
+return value. Both run as the standard provider's `PythonSensor` in the task pod,
+so `poke_interval`, `timeout` and `mode="reschedule"` behave as on Airflow.
+
+```python
+from datetime import timedelta
+
+from airflow.providers.standard.sensors.python import PythonSensor
+from airflow.sdk import DAG, PokeReturnValue, task
+
+
+def table_ready(table):
+    return table_has_rows(table)
+
+
+@task.sensor(poke_interval=60, timeout=3600, mode="reschedule")
+def landed(path: str) -> PokeReturnValue:
+    return PokeReturnValue(is_done=file_exists(path), xcom_value=path)
+
+
+with DAG("orders"):
+    wait = PythonSensor(task_id="wait", python_callable=table_ready,
+                        op_kwargs={"table": "orders"},
+                        poke_interval=timedelta(minutes=2), mode="reschedule")
+    wait >> landed("gs://bucket/orders/_SUCCESS")
+```
+
+The function itself is not stored in `dag.json`: the runtime imports `dag.py` in
+the task pod and reads it off the task, as it does for `on_failure_callback`.
+The arguments of a `@task.sensor` call must be plain values; to use an upstream
+task's output, pull it inside the function with `ti.xcom_pull(task_ids=...)`.
+
+A `timedelta` argument of any operator or sensor (`poke_interval`, `timeout`,
+`TimeDeltaSensor(delta=...)`, a `timedelta` inside a list or dict) is carried as
+a number of seconds and rebuilt before the operator is built. A `datetime` is
+still refused at compile.
 
 ### Connections & variables
 
@@ -199,8 +239,19 @@ operator itself; on a `@task` or bash task, and for `dag` everywhere, the
 runtime holds no Airflow object, so `task` and `dag` carry their ids
 (`{{ task.task_id }}`, `{{ dag.dag_id }}`) and nothing else.
 
+`ti` carries, besides its ids, `try_number`, `max_tries` and the XCom
+methods: `log_url` (the UI page of this try's log, built from the control
+plane's [`server.public_url`](/reference/configuration/); an empty string when
+it is not set), `hostname` (the pod), `operator` (the operator's class name on
+an operator run), `start_date` (when the attempt started), and `state`,
+`end_date` and `duration`, which an `on_failure_callback` reads as `failed`,
+the end of the attempt and its length in seconds. Before 0.6.1 none of these
+was there, so a callback that formatted `ti.log_url` into its alert raised
+and the alert was not sent
+([#2565](https://github.com/dexadata/dexaflow/issues/2565)).
+
 The context objects carry only what the agent delivers. An attribute they
-lack, such as `dag_run.clear_number` or `ti.hostname`, raises an
+lack, such as `dag_run.clear_number` or `ti.queue`, raises an
 `AttributeError` that names it and says Dexaflow does not provide it, instead
 of a bare error deep inside a provider. These Task SDK keys are not provided,
 because the task pod has no data for them: `prev_data_interval_start_success`,
@@ -241,14 +292,18 @@ There is no live TaskInstance in a standalone pod, so the runtime supplies
 `{task_id: value}` map the agent delivered in `DEXAFLOW_UPSTREAM_XCOM`, and whose
 `xcom_push(key, value)` captures custom keys for shipping back.
 
-`ti.xcom_pull` serves the return value of the task's own upstream tasks. A
-declared upstream that returned nothing pulls as `None` (or the `default=` you
-pass), as on Airflow, and so does a pull from the task itself. Anything else
+`ti.xcom_pull` serves the return value of any ancestor of the task in the same
+run: its upstream tasks and, since 0.6.1, the tasks they depend on in turn
+([#2566](https://github.com/dexadata/dexaflow/issues/2566)), so in
+`run >> check >> report`, `report` can pull what `run` returned. An ancestor
+that returned nothing pulls as `None` (or the `default=` you pass), as on
+Airflow, and so does a pull from the task itself. Anything else
 raises `XComNotDeliveredError` naming the task and the fix, where it used to
 return `None` and let the task run on with the wrong data
 ([#2452](https://github.com/dexadata/dexaflow/issues/2452)):
 
-- a task that is not an upstream of this one: add the edge (`a >> b`);
+- a task that is not an ancestor of this one (a sibling branch, which may
+  still be running): add the edge (`a >> b`);
 - a custom `key=` of an upstream: return the value from the upstream instead;
 - `dag_id=` of another DAG: share the value through storage both DAGs read.
 
@@ -338,13 +393,48 @@ value from an untrusted `conf` cannot inject shell — write interpolations unqu
 > instead of rendering it into the command string. Trusted, author-written
 > template structure is fine; untrusted interpolated values are the hazard.
 
+### LatestOnlyOperator, answered by the scheduler
+
+`LatestOnlyOperator` from `airflow.providers.standard.operators.latest_only`
+compiles to a `latest_only` task that the scheduler answers itself, from the
+run and the DAG's schedule: no pod starts and no code of yours runs
+([#2348](https://github.com/dexadata/dexaflow/issues/2348)). Once its upstream
+tasks are done, it succeeds at once and decides as Airflow's operator does:
+
+| Run | Direct downstream tasks |
+| --- | --- |
+| Manual (triggered from the UI, the CLI or the API) | run |
+| Scheduled, and now is before the DAG's next scheduled slot | run |
+| Scheduled catch-up of an older slot, whose next slot has already passed | skipped |
+| DAG with no schedule, `@once`, or no next slot | run |
+
+A skipped child skips its own downstream by trigger rule, as with any
+[branch](/author-dags/dag-authoring/): a task with `trigger_rule="all_done"` or
+`"none_failed"` still runs. Clearing a skipped child alone keeps it skipped,
+because the decision the operator stored applies again; clear the
+`LatestOnlyOperator` task too to decide again.
+
+```python
+from airflow.providers.standard.operators.latest_only import LatestOnlyOperator
+
+with DAG("publish_daily", schedule="@daily", catchup=True, start_date=start):
+    LatestOnlyOperator(task_id="latest_only") >> notify_downstream()
+```
+
+Only the class itself is supported: a subclass may override its decision,
+which nothing would run, so the compiler refuses it.
+
 ## Not yet supported (loud, not silent)
 
 Capabilities that need scheduler/control-plane work are rejected loudly rather
 than half-running:
 
 - **Dynamic task mapping** — [#376](https://github.com/dexadata/dexaflow/issues/376).
-- **Branching**: planned in [#787](https://github.com/dexadata/dexaflow/issues/787) ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Branch operators other than `@task.branch`, `BranchPythonOperator`,
+  `@task.short_circuit` and `ShortCircuitOperator`**, which are supported from
+  0.6.1 ([DAG authoring](/author-dags/dag-authoring/)): planned in
+  [#2349](https://github.com/dexadata/dexaflow/issues/2349)
+  ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
 
 ### Operators that need the Airflow metadata database
 
@@ -359,17 +449,17 @@ failed on their first attempt, with the error in the last column:
 | `ExternalTaskSensor` | the state of another DAG's runs and tasks | `the task instance has no attribute 'get_ti_count'` |
 | `ExternalTaskMarker` | the same cross-DAG lookup | `the task instance has no attribute 'get_ti_count'` |
 | `TriggerDagRunOperator` | a new run of another DAG, created by the scheduler | `DagRunTriggerException` |
-| `LatestOnlyOperator` | the DAG's run history and skip support for its downstream | `Operator <Task(LatestOnlyOperator): ...> has not been assigned to a Dag yet` |
+| A subclass of `LatestOnlyOperator` | the DAG's run history, through its own decision | `Operator <Task(LatestOnlyOperator): ...> has not been assigned to a Dag yet` |
 
-`LatestOnlyOperator` is a branch operator, and so is every `BaseBranchOperator`
-subclass, whatever its name: the compiler refuses them with the branching
-message.
+`LatestOnlyOperator` itself is supported from 0.6.1; see
+[LatestOnlyOperator, answered by the scheduler](#latestonlyoperator-answered-by-the-scheduler).
+Every other `BaseBranchOperator` subclass is a branch operator whatever its
+name: the compiler refuses it with the branching message.
 
 Cross-DAG dependencies are not supported yet; they are planned as waits the
 scheduler evaluates itself, with no pod
 ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-[#2340](https://github.com/dexadata/dexaflow/issues/2340)), and
-`LatestOnlyOperator` in [#2348](https://github.com/dexadata/dexaflow/issues/2348).
+[#2340](https://github.com/dexadata/dexaflow/issues/2340)).
 Until then, run the dependent work in the same DAG, or wait on the upstream DAG's output (a file, a table, an
 API) with a sensor that checks it, such as `S3KeySensor` or `SqlSensor` with
 `mode="reschedule"`.
@@ -390,7 +480,10 @@ that sets `deferrable=True` **fails rather than defers**; the parameter is not
 honored. Use instead:
 
 - `mode="reschedule"` on a sensor — the direct replacement;
-- `deferrable=False` — a synchronous poke; or
+- `deferrable=False`, a synchronous poke;
+- `compat: {deferrable: synchronous}` in `dexaflow.yaml`, which compiles every
+  `deferrable=True` of the DAG as `deferrable=False`, and a sensor also with
+  `mode="reschedule"`, without editing the DAG file; or
 - compute or poll the condition inside a `@task`.
 
 Full rationale: [ADR 0016](/project/adrs/0016-deferrable-tasks/).
