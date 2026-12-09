@@ -209,6 +209,12 @@ git push -u origin fix/clear-error-message
   with the base branch. An intended break needs the **`breaking-change`**
   label, applied by a maintainer, and a changelog fragment of kind `Changed` or
   `Removed` that names it. Run `scripts/api-compat.sh <checkout-of-main>` to see the verdict locally.
+- **Performance changes show their numbers.** A pull request that touches the
+  scheduler, storage, API, UI, executor or domain packages gets a Benchmarks
+  job: the baseline benchmarks run six times on the base branch and on the
+  pull request, on the same runner, and the `benchstat` comparison is the job
+  summary. It reports and does not fail. Run
+  `scripts/bench-compare.sh <checkout-of-main>` for the same comparison locally.
 
 {{% alert title="Security-sensitive areas need extra review" color="danger" %}}
 Changes to `internal/auth/`, `internal/executor/`, `internal/storage/`,

@@ -67,14 +67,17 @@ var serverDefaults = map[string]any{
 	// Warn, do not refuse, on an eviction policy other than noeviction (#2354).
 	"redis.require_noeviction": false,
 	// Sentinel, Cluster and the client's timeouts and pool size (#2358).
-	"redis.sentinel.master":      "",
-	"redis.sentinel.addrs":       []string{},
-	"redis.sentinel.password":    "",
-	"redis.cluster.addrs":        []string{},
-	"redis.dial_timeout":         "0s",
-	"redis.read_timeout":         "0s",
-	"redis.write_timeout":        "0s",
-	"redis.pool_size":            0,
+	"redis.sentinel.master":   "",
+	"redis.sentinel.addrs":    []string{},
+	"redis.sentinel.password": "",
+	"redis.cluster.addrs":     []string{},
+	"redis.dial_timeout":      "0s",
+	"redis.read_timeout":      "0s",
+	"redis.write_timeout":     "0s",
+	"redis.pool_size":         0,
+	// The JSON envelope until every replica, and any release a rollback
+	// returns to, reads the binary one (#2360).
+	"redis.xcom_format":          "json",
 	"auth.provider":              "jwt",
 	"auth.jwt.secret":            "",
 	"auth.jwt.token_ttl_seconds": 3600,
@@ -230,8 +233,8 @@ var serverDefaults = map[string]any{
 	"logs.dir":                           DefaultLogsDir,
 	"logs.backend":                       "disk",
 	"logs.persistence_enabled":           true,
-	"logs.tail.publish":                  LogTailPublishAlways,
-	"logs.tail.replay_budget_bytes":      int64(0), // gate (ADR 0062): no budget, as before (#1621)
+	"logs.tail.publish":                  "",              // #2356: on_demand with Redis, always without (LogTailSection.OnDemand); always until 0.6.0
+	"logs.tail.replay_budget_bytes":      int64(64 << 20), // #2356: 0 (no budget) until 0.6.0 (#1621)
 	"logs.sink.bucket":                   "",
 	"logs.sink.prefix":                   "",
 	"logs.sink.region":                   "",
@@ -255,6 +258,7 @@ var serverDefaults = map[string]any{
 	"ui.favicon_url":                     "",
 	"ui.stylesheet_urls":                 []string{},
 	"ui.etag_revalidation":               false,
+	"ui.dashboard_cache_ttl":             "2s", // #2359
 	// Must appear here even though the zero value is meaningful (the handler
 	// falls back to api.DefaultUIAutoRefreshIntervalSeconds when ≤ 0): viper's
 	// AutomaticEnv only binds env vars for keys it has seen via SetDefault or
@@ -326,6 +330,7 @@ var serverDefaults = map[string]any{
 	"execution.warm_require_attempt_home_sweep": false,
 	"execution.source_mode.enabled":             false,
 	"execution.source_mode.image":               "",
+	"execution.source_mode.previous_images":     []string{},
 	"execution.source_mode.warm_pools":          false,
 	// Dispatch admission hooks (ADR 0100). An empty webhook URL installs none.
 	"execution.admission.timeout":            "500ms",

@@ -1117,6 +1117,15 @@
             "null"
           ],
           "pattern": "^-?[0-9]+$"
+        },
+        "xcomFormat": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
@@ -1652,6 +1661,12 @@
                 "number",
                 "integer",
                 "boolean",
+                "null"
+              ]
+            },
+            "previousImages": {
+              "type": [
+                "array",
                 "null"
               ]
             },

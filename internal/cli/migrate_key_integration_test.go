@@ -43,7 +43,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(childEnv) == "1" {
 		os.Exit(runChild())
 	}
-	os.Exit(m.Run())
+	os.Exit(runWithEmptyDockerConfig(m))
 }
 
 func runChild() int {

@@ -329,8 +329,9 @@ func (s *Server) SetLogSink(sink LogSink) { s.logs = sink }
 // StreamLogs publishes each line for the UI's live tail.
 func (s *Server) SetLogPublisher(p LogPublisher) { s.tail = p }
 
-// SetTailPublishOnDemand selects logs.tail.publish: false (the default,
-// "always") publishes every line as it arrives; true ("on_demand") publishes
+// SetTailPublishOnDemand selects logs.tail.publish: false ("always", and what
+// a Server never told otherwise does) publishes every line as it arrives; true
+// ("on_demand", the server's configured default) publishes
 // only while a probe finds a follower, replaying the lines held since the last
 // probe that found none (see tailGate).
 func (s *Server) SetTailPublishOnDemand(on bool) { s.tailOnDemand = on }

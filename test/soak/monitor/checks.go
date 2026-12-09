@@ -41,6 +41,11 @@ type faultWindow struct {
 type checker struct {
 	o      options
 	counts map[string]int
+	// slotsSeen holds every slot already judged, so a finding is reported once
+	// and not on every sample whose window still covers it; overrunSkips counts
+	// the skips max_active_runs=1 explains.
+	slotsSeen    map[string]bool
+	overrunSkips int
 	// firstUnhealthy tracks the start of the current unhealthy streak so the
 	// health check can express itself as a duration rather than a sample count.
 	firstUnhealthy time.Time
@@ -66,11 +71,25 @@ type checker struct {
 	// that is really the sample rate tells a reader nothing about either.
 	lastStepDowns float64
 	seenStepDowns bool
+	// excusedWindows holds the start of every pgpause window whose one
+	// expected step-down has been used, and excused totals them; lastExcused
+	// is the number excused on the most recent sample.
+	excusedWindows map[time.Time]bool
+	excused        float64
+	lastExcused    float64
 }
 
 func newChecker(o options) *checker {
-	return &checker{o: o, counts: map[string]int{}}
+	return &checker{o: o, counts: map[string]int{}, excusedWindows: map[time.Time]bool{}, slotsSeen: map[string]bool{}}
 }
+
+// ExcusedStepDowns returns how many step-downs a declared pgpause required and
+// leader_churn did not report, over the whole run.
+func (c *checker) ExcusedStepDowns() float64 { return c.excused }
+
+// LastExcusedStepDowns returns how many step-downs the most recent Check
+// excused, so the caller can record them on the sample.
+func (c *checker) LastExcusedStepDowns() float64 { return c.lastExcused }
 
 // Totals returns the per-check violation counts accumulated so far.
 func (c *checker) Totals() map[string]int { return c.counts }
@@ -101,16 +120,75 @@ func (c *checker) loadFaultWindows() []faultWindow {
 // the recovery budget. Checks that a fault legitimately disturbs are suppressed
 // inside it; checks about recovery are not.
 func (c *checker) inFaultWindow(t time.Time, ws []faultWindow) bool {
+	_, ok := c.faultAt(t, ws)
+	return ok
+}
+
+// faultAt returns the declared window t falls in, extended by the recovery
+// budget like inFaultWindow.
+func (c *checker) faultAt(t time.Time, ws []faultWindow) (faultWindow, bool) {
 	for _, w := range ws {
 		end := w.End
 		if end.IsZero() {
 			end = w.Start.Add(c.o.recoveryBudget)
 		}
 		if !t.Before(w.Start) && !t.After(end.Add(c.o.recoveryBudget)) {
-			return true
+			return w, true
 		}
 	}
-	return false
+	return faultWindow{}, false
+}
+
+// CheckInWindows stamps s with the declared window it falls in, runs Check,
+// and records on s the step-downs that window required.
+func (c *checker) CheckInWindows(s *sample, ws []faultWindow) []violation {
+	if w, ok := c.faultAt(s.At, ws); ok {
+		s.InFaultWindow, s.FaultKind, s.FaultStart = true, w.Kind, w.Start
+	}
+	vs := c.Check(*s)
+	s.ExpectedStepDowns = c.LastExcusedStepDowns()
+	// Slot reconciliation runs here and not in Check: it records the skips it
+	// explains on the sample itself, and it holds even when the API is down,
+	// because it reads only the database.
+	c.checkSlots(s, func(name, detail string, value, limit float64) {
+		vs = append(vs, violation{
+			At: s.At, ElapsedS: s.ElapsedS, Check: name, Detail: detail,
+			Value: value, Limit: limit, Label: s.Label,
+		})
+		c.counts[name]++
+	})
+	return vs
+}
+
+// expectedStepDowns returns how many of `since` new step-downs a declared
+// fault required. The leader steps down after maxLeaderCheckFailures failed
+// lock checks, about 15 s without its database (#1599), so a pgpause window of
+// the standard 45 s must produce exactly one. A fault that takes leadership
+// away on purpose (leaderWindowKinds: the leader killed, its zone lost, its
+// clock moved, its node drained, its database failed over) may cost any number
+// inside its window: the run judges those by the recovery time and by the
+// whole-run reports instead. Every other window kind, a second step-down in
+// the same pgpause window, and any step-down outside a window are still
+// leader_churn.
+func (c *checker) expectedStepDowns(s sample, since float64) float64 {
+	if !s.InFaultWindow || s.FaultStart.IsZero() || since < 1 {
+		return 0
+	}
+	if leaderWindowKinds[s.FaultKind] {
+		return since
+	}
+	if s.FaultKind != "pgpause" || c.excusedWindows[s.FaultStart] {
+		return 0
+	}
+	c.excusedWindows[s.FaultStart] = true
+	return 1
+}
+
+// leaderWindowKinds are the declared faults that take leadership away by
+// design (test/soak/cluster/driver-entry.sh, cloudsql-drill.sh and upgrade.sh).
+var leaderWindowKinds = map[string]bool{
+	"leaderkill": true, "standbytakeover": true, "zoneloss": true, "clockskew": true, "drain": true, "sqlfailover": true, "pitr": true,
+	"upgrade": true,
 }
 
 // Check evaluates every invariant and returns the violations for this sample.
@@ -242,6 +320,7 @@ func (c *checker) checkCorrectness(s sample, add addFunc) {
 	// forever after the first event and the violation count becomes the sample
 	// rate. Every step-down is still a violation and still fails the run; what
 	// changes is that fifteen of them are counted fifteen times.
+	c.lastExcused = 0
 	if !math.IsNaN(float64(s.StepDowns)) && s.StepDowns > 0 {
 		cur := float64(s.StepDowns)
 		if !c.seenStepDowns || cur > c.lastStepDowns {
@@ -249,9 +328,13 @@ func (c *checker) checkCorrectness(s sample, add addFunc) {
 			if c.seenStepDowns {
 				since = cur - c.lastStepDowns
 			}
-			add("leader_churn",
-				fmt.Sprintf("%.0f new scheduler step-down(s) since the last sample (leoflow_scheduler_step_downs_total = %.0f) in a single-process soak; nothing is contending for the lock, so a step-down means the leader lost it",
-					since, cur), cur, 0)
+			expected := c.expectedStepDowns(s, since)
+			c.lastExcused, c.excused = expected, c.excused+expected
+			if since -= expected; since > 0 {
+				add("leader_churn",
+					fmt.Sprintf("%.0f new scheduler step-down(s) since the last sample (leoflow_scheduler_step_downs_total = %.0f) outside any fault that takes leadership away; a step-down there means the leader lost it",
+						since, cur), cur, 0)
+			}
 		}
 		c.lastStepDowns, c.seenStepDowns = cur, true
 	}

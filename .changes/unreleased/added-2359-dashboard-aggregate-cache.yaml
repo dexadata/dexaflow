@@ -1,0 +1,11 @@
+kind: Added
+body: |-
+  **The dashboard's aggregates are shared across requests and replicas.** The
+  home dashboard's DAG counters and state counts, the slowest read the API
+  makes on a large install, are kept for `ui.dashboard_cache_ttl` (2 seconds by
+  default) in Redis, or in process on Lite, and concurrent polls on one replica
+  share one query (#2359). Fifty open tabs now cost the primary one query per
+  key every two seconds instead of one per tab. A Redis that fails is skipped.
+  `0` turns the cache off; `dexaflow_aggregate_cache_lookups_total` counts
+  hits and misses.
+time: 2026-12-01T19:00:00.000000000+00:00

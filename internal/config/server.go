@@ -307,6 +307,10 @@ type RedisSection struct {
 	// PoolSize is the connection pool size per node. Zero keeps the client's
 	// default, 10 connections per CPU.
 	PoolSize int `mapstructure:"pool_size"`
+	// XComFormat is how new XCom values are stored: "json", the envelope every
+	// release reads, or "binary", the raw value in a compact envelope that
+	// takes a quarter less memory (#2360). Both are read whatever it says.
+	XComFormat string `mapstructure:"xcom_format"`
 }
 
 // RedisSentinelSection names a Sentinel-managed Redis master.
@@ -346,10 +350,18 @@ func (r RedisSection) Validate() error {
 		return fmt.Errorf("redis.dial_timeout, redis.read_timeout and redis.write_timeout must not be negative; 0 keeps the client's default")
 	case r.PoolSize < 0:
 		return fmt.Errorf("redis.pool_size must not be negative (got %d); 0 keeps the client's default", r.PoolSize)
+	case !validXComFormat(r.XComFormat):
+		return fmt.Errorf("redis.xcom_format must be json or binary (got %q)", r.XComFormat)
 	case len(r.Cluster.Addrs) > 0 && redisURLDatabase(r.URL) != "":
 		return fmt.Errorf("redis.url names database %s, and a Redis Cluster has database 0 only; drop the /%s from the URL", redisURLDatabase(r.URL), redisURLDatabase(r.URL))
 	}
 	return nil
+}
+
+// validXComFormat reports whether f is a redis.xcom_format the server knows;
+// empty is the default, json.
+func validXComFormat(f string) bool {
+	return f == "" || f == "json" || f == "binary"
 }
 
 // redisURLDatabase is the database a redis URL's path names, "" for none or

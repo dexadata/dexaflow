@@ -30,6 +30,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type AttemptStopper](<#AttemptStopper>)
 - [type BranchOutcomeReporter](<#BranchOutcomeReporter>)
 - [type BusyWarmWorkerSource](<#BusyWarmWorkerSource>)
+- [type DatabaseClock](<#DatabaseClock>)
 - [type DecisionRecorder](<#DecisionRecorder>)
 - [type DispatchLostReapStore](<#DispatchLostReapStore>)
 - [type Disposition](<#Disposition>)
@@ -457,6 +458,17 @@ Implemented on the storage side and defined HERE so the reconciler depends on a 
 ```go
 type BusyWarmWorkerSource interface {
     ListBusyWarmWorkerPods(ctx context.Context) (map[string]bool, error)
+}
+```
+
+<a name="DatabaseClock"></a>
+## type [DatabaseClock](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/heartbeat_reap.go#L191-L193>)
+
+DatabaseClock is implemented by a store that can read the database's own clock, the one that writes last\_heartbeat\_at.
+
+```go
+type DatabaseClock interface {
+    DatabaseNow(ctx context.Context) (time.Time, error)
 }
 ```
 
