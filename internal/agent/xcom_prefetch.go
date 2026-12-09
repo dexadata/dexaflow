@@ -114,7 +114,7 @@ func neededUpstreams(spec *agentv1.TaskSpec) []string {
 		}
 	}
 	if pullsUpstreamXCom(spec) {
-		for _, id := range spec.GetDependsOn() {
+		for _, id := range xcomPullable(spec) {
 			add(id)
 		}
 	}

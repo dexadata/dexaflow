@@ -12,6 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	dexaflow "github.com/dexadata/dexaflow"
+	"github.com/dexadata/dexaflow/internal/aggcache"
 	"github.com/dexadata/dexaflow/internal/api"
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
@@ -140,6 +141,12 @@ type apiExtras struct {
 	// sharedLimits is the Redis counter the sign-in rate limits share across
 	// API replicas (#2357), nil without Redis (Lite).
 	sharedLimits auth.SharedCounter
+	// reads routes the list pages and the dashboard to database.read_url
+	// (#2331); nil reads them from the primary.
+	reads *storage.ReadRouted
+	// aggregates is the store the dashboard's aggregates are shared through
+	// (#2359): Redis across API replicas, process memory without Redis.
+	aggregates aggcache.Store
 }
 
 // withConfiguredIssuer returns e with the trusted issuer auth.trusted_issuer
@@ -249,10 +256,15 @@ func oidcSettings(o config.OIDCSection) api.OIDCSettings {
 }
 
 func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, authn *auth.JWTAuthenticator, pg *storage.Postgres, repo *storage.Repository, xcomReader *storage.XComReader, logSink logs.Sink, logTailer logs.Tailer, checks map[string]api.HealthChecker, executorInfo api.ExecutorInfo, schedulerHealth api.Heartbeater, oidcFlow *oidc.Flow, extras apiExtras) (*http.Server, error) {
+	lists := listStores(repo, extras.reads)
 	if cfg.Auth.DevNoAuth {
 		tel.Logger.Warn("AUTHENTICATION DISABLED (auth.dev_no_auth): every request is treated as admin. Dev only: NEVER use in production")
 	}
 	uiSrv, editorFS := selectUIServer(cfg, extras.ui, tel.Logger)
+	plugins, err := loadUIPlugins(cfg, tel.Logger)
+	if err != nil {
+		return nil, err
+	}
 
 	// CI OIDC (ADR 0092): unchanged deps unless auth.ci_oidc lists an issuer.
 	handler, err := api.NewServer(withCIOIDC(withAPITokens(api.Dependencies{
@@ -276,6 +288,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			MaxUploadBodyBytes:  cfg.Server.MaxUploadBodyBytes,
 			Pools:               cfg.PoolsEnabled(),
 			PoolsReadOnly:       cfg.Server.PoolsReadOnly,
+			ReadReplica:         extras.reads != nil,
 		},
 		Auth: api.AuthDeps{
 			// withAPITokens puts the API tokens (ADR 0074) in front of it unless
@@ -334,40 +347,42 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			Theme:                      uiTheme(cfg),
 			ETagRevalidation:           cfg.UI.ETagRevalidation,
 			SPA:                        uiSrv,
+			Plugins:                    plugins,
 			Workspace:                  editorFS,
 			MonacoDir:                  cfg.UI.MonacoDir,
 			ExamplesFS:                 dexaflow.ExampleDAGs(),
 		},
 		Execution: api.ExecutionDeps{
-			ResourceUnit:      resourceUnit(cfg),
-			UnitMisfits:       unitMisfits(tel.Metrics),
-			SourceModeImage:   cfg.Execution.SourceMode.RuntimeImage(),
-			ExecutionPolicy:   executionPolicy(cfg.Executor.Defaults),
-			DeployDefaults:    cfg.AdvertisedDeployDefaults(),
-			RequireDigest:     cfg.Deploy.RequireDigest,
-			UnpinnedImages:    unpinnedImages(tel.Metrics),
-			WarmPolicy:        warmPolicy(cfg),
-			WarmPools:         cfg.Execution.WarmPoolDefaults(),
-			WarmWorkersAbsent: warmWorkersAbsent(cfg, executorInfo.PodDispatchEnabled),
+			ResourceUnit:       resourceUnit(cfg),
+			UnitMisfits:        unitMisfits(tel.Metrics),
+			SourceModeImage:    cfg.Execution.SourceMode.RuntimeImage(),
+			SourceModePrevious: cfg.Execution.SourceMode.PreviousRuntimeImages(),
+			ExecutionPolicy:    executionPolicy(cfg.Executor.Defaults),
+			DeployDefaults:     cfg.AdvertisedDeployDefaults(),
+			RequireDigest:      cfg.Deploy.RequireDigest,
+			UnpinnedImages:     unpinnedImages(tel.Metrics),
+			WarmPolicy:         warmPolicy(cfg),
+			WarmPools:          cfg.Execution.WarmPoolDefaults(),
+			WarmWorkersAbsent:  warmWorkersAbsent(cfg, executorInfo.PodDispatchEnabled),
 			TaskPods: taskPodSettings(cfg, executorInfo.PodDispatchEnabled, func() (kubernetes.Interface, error) {
 				return buildK8sClient(cfg.Executor.KubeClient)
 			}, tel.Logger),
 		},
 		Stores: api.StoreDeps{
-			Dags:           repo,
-			DagRuns:        repo,
-			Tasks:          repo,
+			Dags:           lists.Dags,
+			DagRuns:        lists.DagRuns,
+			Tasks:          lists.Tasks,
 			Versions:       repo,
 			Xcoms:          xcomReader,
 			Logs:           storage.NewLogReader(pg, logSink, logTailer),
 			EphemeralLogs:  cfg.Logs.Backend == "disk" && !cfg.Logs.PersistenceEnabled,
 			Specs:          repo,
 			DagSources:     repo,
-			LatestRuns:     repo,
-			TaskSummary:    repo,
+			LatestRuns:     lists.LatestRuns,
+			TaskSummary:    lists.TaskSummary,
 			DagVersions:    repo,
-			DashboardStats: repo,
-			AuditLog:       repo,
+			DashboardStats: dashboardStats(cfg, lists.DashboardStats, extras.aggregates, tel),
+			AuditLog:       lists.AuditLog,
 			Variables:      repo,
 			Users:          repo,
 			UserAudit:      repo,
@@ -375,6 +390,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			Pools:          repo,
 			Favorites:      repo,
 			ImportErrors:   repo,
+			DbtManifests:   repo,
 			Audit:          repo,
 		},
 	}, cfg, repo), cfg, repo, tel.Metrics))
@@ -382,6 +398,24 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 		return nil, err
 	}
 	return newHTTPServer(cfg.Server.HTTPAddr, handler, cfg), nil
+}
+
+// loadUIPlugins reads ui.plugins_dir (#1456). A directory that cannot be read
+// fails boot; a plugin that does not validate is logged and reported at
+// /api/v2/plugins/importErrors, and the others are served.
+func loadUIPlugins(cfg *config.ServerConfig, logger *slog.Logger) (*api.UIPlugins, error) {
+	plugins, err := api.LoadUIPlugins(cfg.UI.PluginsDir)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.UI.PluginsDir == "" {
+		return plugins, nil
+	}
+	for _, e := range plugins.ImportErrors() {
+		logger.Warn("ui plugin skipped", "source", e.Source, "error", e.Error)
+	}
+	logger.Info("ui plugins loaded", "dir", cfg.UI.PluginsDir, "plugins", plugins.Len(), "import_errors", len(plugins.ImportErrors()))
+	return plugins, nil
 }
 
 // newHTTPServer builds an HTTP listener with the configured timeouts. The
@@ -427,6 +461,35 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, servesAPI bool, apiSrv,
 	return awaitShutdown(ctx, errCh, logger, servers...)
 }
 
+// aggregateStore picks the store the dashboard's aggregates are shared
+// through: Redis when the server has it, through a client of its own that
+// fails fast, so every API replica shares one value per key; else process
+// memory (Lite, a single process). The returned func closes what it opened.
+func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcache.Store, closeStore func()) {
+	if !cfg.Redis.Configured() || cfg.UI.DashboardCacheTTL <= 0 {
+		return aggcache.NewMemoryStore(), func() {}
+	}
+	client, err := storage.NewCacheRedisClient(cfg.Redis)
+	if err != nil {
+		logger.Warn("dashboard cache: no Redis client; caching in process", "error", err)
+		return aggcache.NewMemoryStore(), func() {}
+	}
+	return aggcache.NewRedisStore(client), func() { _ = client.Close() } //nolint:errcheck // shutdown
+}
+
+// dashboardStats serves the home dashboard's aggregates through the cache
+// ui.dashboard_cache_ttl sets; 0 reads the repository on every request.
+func dashboardStats(cfg *config.ServerConfig, base api.DashboardStatsReader, store aggcache.Store, tel *observability.Telemetry) api.DashboardStatsReader {
+	if cfg.UI.DashboardCacheTTL <= 0 || store == nil {
+		return base
+	}
+	var rec aggcache.Recorder
+	if tel.Metrics != nil {
+		rec = tel.Metrics
+	}
+	return aggcache.NewDashboard(base, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
+}
+
 // sharedRateLimits returns the Redis counter the sign-in rate limits share
 // across API replicas when Redis is the datastore, or nil (Lite, or no Redis),
 // which keeps every limiter in process (#2357).
@@ -436,4 +499,23 @@ func sharedRateLimits(redisHealth api.HealthChecker) auth.SharedCounter {
 		return nil
 	}
 	return storage.NewRedisRateCounter(rd.Client)
+}
+
+// apiLists are the stores of the API's list pages and dashboard: the
+// repository, or with database.read_url its replica-routed form (#2331).
+type apiLists struct {
+	Dags           api.DagRepository
+	DagRuns        api.DagRunRepository
+	Tasks          api.TaskInstanceRepository
+	LatestRuns     api.DagLatestRunsReader
+	TaskSummary    api.TaskSummaryReader
+	DashboardStats api.DashboardStatsReader
+	AuditLog       api.AuditLogReader
+}
+
+func listStores(repo *storage.Repository, reads *storage.ReadRouted) apiLists {
+	if reads == nil {
+		return apiLists{repo, repo, repo, repo, repo, repo, repo}
+	}
+	return apiLists{reads, reads, reads, reads, reads, reads, reads}
 }

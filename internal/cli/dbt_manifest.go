@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -42,21 +43,40 @@ func loadDbtManifest(cmd *cobra.Command, dir string, c *domain.DbtConfig, localW
 		}
 		return data, nil
 	}
+	var data []byte
+	err := runDbt(cmd, dir, c, localWarehouse, dagID, []string{"parse"}, func(_ []byte, targetDir string) error {
+		path := filepath.Join(targetDir, "manifest.json")
+		var rerr error
+		data, rerr = os.ReadFile(path) //nolint:gosec // scratch directory output
+		if rerr != nil {
+			return fmt.Errorf("reading dbt manifest %s: %w", path, rerr)
+		}
+		return nil
+	})
+	return data, err
+}
+
+// runDbt runs dbt with args in the project of c, with the dbt binary and the
+// profile a parse uses, its target and logs in a scratch directory so the
+// author's tree is never written (#1060), and hands done its stdout and the
+// scratch target directory before they are removed.
+func runDbt(cmd *cobra.Command, dir string, c *domain.DbtConfig, localWarehouse bool, dagID string, args []string, done func(stdout []byte, targetDir string) error) error {
+	projectDir := filepath.Join(dir, c.Project)
 	dbtBin := dbtParseBin(dagID)
 	if dbtBin == "dbt" {
 		if _, lerr := exec.LookPath("dbt"); lerr != nil {
-			return nil, fmt.Errorf("dbt is not on PATH: install dbt-core and your adapter (e.g. `pip install dbt-postgres`), or set dbt.manifest in dexaflow.yaml to a pre-built manifest.json")
+			return fmt.Errorf("dbt is not on PATH: install dbt-core and your adapter (e.g. `pip install dbt-postgres`), or set dbt.manifest in dexaflow.yaml to a pre-built manifest.json")
 		}
 	}
-	pc := exec.CommandContext(cmdContext(cmd), dbtBin, "parse") //nolint:gosec // dbtBin is the resolved venv or PATH dbt
+	pc := exec.CommandContext(cmdContext(cmd), dbtBin, args...) //nolint:gosec // dbtBin is the resolved venv or PATH dbt
 	pc.Dir = projectDir
 	pc.Env = os.Environ()
 
 	// Direct dbt's outputs (target/manifest.json and logs/) into an ephemeral scratch
-	// directory so `dbt parse` never mutates or pollutes the author's working tree (#1060).
+	// directory so dbt never mutates or pollutes the author's working tree (#1060).
 	scratchDir, serr := os.MkdirTemp("", "dexaflow-dbt-*")
 	if serr != nil {
-		return nil, fmt.Errorf("creating scratch dir for dbt parse: %w", serr)
+		return fmt.Errorf("creating scratch dir for dbt: %w", serr)
 	}
 	defer func() { _ = os.RemoveAll(scratchDir) }() //nolint:errcheck // best-effort cleanup of a temp dir
 
@@ -64,7 +84,7 @@ func loadDbtManifest(cmd *cobra.Command, dir string, c *domain.DbtConfig, localW
 	logDir := filepath.Join(scratchDir, "logs")
 	pc.Env = append(pc.Env, "DBT_TARGET_PATH="+targetDir, "DBT_LOG_PATH="+logDir)
 
-	// Zero-config local warehouse: `dbt parse` needs a profile too, so give it a
+	// Zero-config local warehouse: dbt needs a profile even to parse, so give it a
 	// default duckdb one when the Lite project has no connection and no profiles.yml
 	// — the compile-time half of L4 (the runtime writes the same at task time).
 	if localWarehouse && c.Connection == "" {
@@ -73,24 +93,36 @@ func loadDbtManifest(cmd *cobra.Command, dir string, c *domain.DbtConfig, localW
 			pc.Env = append(pc.Env, "DBT_PROFILES_DIR="+pdir)
 		}
 	}
-	// dbt logs a parse failure's cause (a missing `dbt deps`, a bad profile) to
+	// dbt logs a failure's cause (a missing `dbt deps`, a bad profile) to
 	// STDOUT, not stderr — so a bare exec error surfaces as "exit status 2" with no
 	// reason, blinding CI and forcing a manual repro. Tee stderr to the CLI as
 	// before and capture BOTH streams; on failure, attach the tail so the dbt
 	// diagnostic travels with the returned error.
-	var captured bytes.Buffer
-	pc.Stdout = &captured
+	var stdout, captured bytes.Buffer
+	pc.Stdout = io.MultiWriter(&stdout, &captured)
 	pc.Stderr = io.MultiWriter(cmd.ErrOrStderr(), &captured)
 	if rerr := pc.Run(); rerr != nil {
+		what := "dbt " + strings.Join(args, " ")
 		if tail := lastLines(captured.String(), 20); tail != "" {
-			return nil, fmt.Errorf("dbt parse in %s: %w\n%s", projectDir, rerr, tail)
+			return fmt.Errorf("%s in %s: %w\n%s", what, projectDir, rerr, tail)
 		}
-		return nil, fmt.Errorf("dbt parse in %s: %w", projectDir, rerr)
+		return fmt.Errorf("%s in %s: %w", what, projectDir, rerr)
 	}
-	path := filepath.Join(targetDir, "manifest.json")
-	data, rerr := os.ReadFile(path) //nolint:gosec // scratch directory output
-	if rerr != nil {
-		return nil, fmt.Errorf("reading dbt manifest %s: %w", path, rerr)
+	return done(stdout.Bytes(), targetDir)
+}
+
+// dbtSelection returns the dbt unique_ids a Slim CI compile renders (#570):
+// nil without dbt.state, else what `dbt ls` selects with dbt.select
+// (state:modified+ by default) against the deployed manifest in dbt.state.
+func dbtSelection(cmd *cobra.Command, dir string, c *domain.DbtConfig, localWarehouse bool, dagID string) (map[string]bool, error) {
+	if err := checkDbtState(dir, c); err != nil || c.State == "" {
+		return nil, err
 	}
-	return data, nil
+	args := []string{"--quiet", "ls", "--select", dbtSelector(c), "--state", c.State, "--output", "json"}
+	var selected map[string]bool
+	err := runDbt(cmd, dir, c, localWarehouse, dagID, args, func(stdout []byte, _ string) error {
+		selected = parseDbtLs(stdout)
+		return nil
+	})
+	return selected, err
 }

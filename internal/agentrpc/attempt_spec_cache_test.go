@@ -129,7 +129,7 @@ func TestAttemptSpecCacheHoldsOnlyXComFields(t *testing.T) {
 		got = append(got, typ.Field(i).Name)
 	}
 	sort.Strings(got)
-	want := []string{"Branch", "DagTaskIDs", "DependsOn", "XComInputMapping", "XComSchema"}
+	want := []string{"Branch", "DagTaskIDs", "DependsOn", "XComAncestors", "XComInputMapping", "XComSchema"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("attemptSpec fields = %v, want exactly %v", got, want)
 	}

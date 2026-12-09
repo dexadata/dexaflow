@@ -188,6 +188,21 @@ leads with a few high-value ones. All are **read-only**.
 | `list_dags` | List registered DAGs with their paused state (compact). | `limit` (default 25, max 200), `tag` |
 | `diagnose_run` | Diagnose one DAG run in a single call — its state, which task instances failed, a truncated tail of each failed task's log, the tasks each failure blocks downstream, and any dbt models involved. Replaces chaining list-runs → get-run → list-tasks → get-logs. | `dag_id`, `run_id`, `log_tail_lines` (default 40, max 200) |
 | `search_logs` | Search one task attempt's log for a case-insensitive substring, returning matching lines with line numbers instead of the whole log. | `dag_id`, `run_id`, `task_id`, `try_number` (default 1), `query`, `max_matches` (default 20, max 100) |
+| `dbt_lineage` | For a dbt model of a DAG: the task that runs it, the models and sources it reads directly, and every model built from it downstream, from the manifest stored with the DAG version. | `dag_id`, `model`, `group` (for a DAG with several `dbt_groups`), `version_number` (default: the current version) |
+
+### dbt
+
+For a failed task that runs dbt, `diagnose_run` also returns `dbt_failures`,
+the nodes its log names as failed (`Failure in test ...`, `Runtime Error in
+model ...`), and `dbt_impacted_models`, what those failures held back: the
+models below a failed model, or below the model a failed test tests. It reads
+the spec and the dbt manifest of the version the run executed, which `dexaflow
+push` stores from 0.6.1 on ([the deployed manifest](/author-dags/dbt/#the-baked-manifest)). A version
+pushed earlier has no manifest; `dbt_failures` still lists what the log names.
+
+This server covers the orchestration side. For the transformation side (model
+details, the Semantic Layer, dbt Cloud's Discovery API), run dbt's own MCP
+server, [dbt-mcp](https://github.com/dbt-labs/dbt-mcp), next to it.
 
 ## Run control
 
@@ -285,7 +300,7 @@ Dexaflow UI. Without it the field is absent.
 
 | Where | `web_url` opens |
 |---|---|
-| `list_dags`, `dag://list` | the DAG: `<base>/dags/<dag_id>` |
+| `list_dags`, `dag://list`, `dbt_lineage` | the DAG: `<base>/dags/<dag_id>` |
 | `diagnose_run`, `run://detail/...` | the run: `<base>/dags/<dag_id>/runs/<run_id>` |
 | `diagnose_run` failed tasks, `task://instances/...` | the task attempt: `.../runs/<run_id>/tasks/<task_id>?try_number=<n>` |
 | `search_logs` matches | the log line: the task attempt link plus `#<index>`, the line's 0-based position in the UI log viewer |

@@ -87,13 +87,13 @@ func TestStateTransitionsTheTableListsIntegration(t *testing.T) {
 	t.Run("clear", func(t *testing.T) {
 		from := map[string]domain.TaskState{
 			"a": domain.TaskStateScheduled, "b": domain.TaskStateQueued, "c": domain.TaskStateRunning,
-			"d": domain.TaskStateSkipped, "e": domain.TaskStateUpstreamFailed,
+			"d": domain.TaskStateSkipped, "e": domain.TaskStateUpstreamFailed, "f": domain.TaskStateDeferred,
 		}
-		dagID, runUUID := newRun(t, "drive_clear", []string{"a", "b", "c", "d", "e"})
+		dagID, runUUID := newRun(t, "drive_clear", []string{"a", "b", "c", "d", "e", "f"})
 		for id, st := range from {
 			setState(t, runUUID, id, st)
 		}
-		if _, err := repo.ClearTaskInstances(ctx, "default", dagID, "r1", []string{"a", "b", "c", "d", "e"}, false, domain.ClearOptions{}); err != nil {
+		if _, err := repo.ClearTaskInstances(ctx, "default", dagID, "r1", []string{"a", "b", "c", "d", "e", "f"}, false, domain.ClearOptions{}); err != nil {
 			t.Fatalf("clear: %v", err)
 		}
 		for id := range from {
@@ -105,9 +105,9 @@ func TestStateTransitionsTheTableListsIntegration(t *testing.T) {
 		from := map[string]domain.TaskState{
 			"a": domain.TaskStateScheduled, "b": domain.TaskStateSuccess, "c": domain.TaskStateSkipped,
 			"d": domain.TaskStateUpstreamFailed, "e": domain.TaskStateUpForRetry, "f": domain.TaskStateUpForReschedule,
-			"g": domain.TaskStateNone,
+			"g": domain.TaskStateNone, "h": domain.TaskStateDeferred,
 		}
-		f := seedDriftedRun(t, "drive_removed", []string{"keep", "a", "b", "c", "d", "e", "f", "g"}, pythonTasks([]string{"keep"}))
+		f := seedDriftedRun(t, "drive_removed", []string{"keep", "a", "b", "c", "d", "e", "f", "g", "h"}, pythonTasks([]string{"keep"}))
 		for id, st := range from {
 			f.setTask(t, id, string(st))
 		}

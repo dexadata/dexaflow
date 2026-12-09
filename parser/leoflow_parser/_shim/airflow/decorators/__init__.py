@@ -7,6 +7,6 @@ accepts a canonical Airflow-3 DAG regardless of which one an author wrote.
 """
 from __future__ import annotations
 
-from airflow.sdk import dag, task
+from airflow.sdk import dag, task, task_group
 
-__all__ = ["task", "dag"]
+__all__ = ["task", "dag", "task_group"]

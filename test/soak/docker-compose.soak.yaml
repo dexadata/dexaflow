@@ -12,7 +12,7 @@ name: leoflow-soak
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: leoflow-soak-postgres
     # Deliberately NOT `unless-stopped`: a harness that is SIGKILLed leaves the
     # container behind, and a restart policy would then bring the soak's Postgres
@@ -57,7 +57,11 @@ services:
     mem_limit: 1g
     memswap_limit: 1g
     volumes:
-      - soak-pgdata:/var/lib/postgresql/data
+      # Postgres 18 images keep their data in /var/lib/postgresql/18/docker
+      # and refuse a volume mounted at the old /var/lib/postgresql/data, so the
+      # volume is mounted one level up and has a new name: a volume a Postgres
+      # 16 soak left behind is never opened by 18 (#2572).
+      - soak-pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U leoflow -d leoflow_dev"]
       interval: 5s
@@ -66,4 +70,4 @@ services:
 
 volumes:
   soak-pgdata:
-    name: leoflow-soak-pgdata
+    name: leoflow-soak-pgdata-18

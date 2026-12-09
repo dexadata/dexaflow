@@ -74,6 +74,19 @@ type Options struct {
 	// pre-hook's connection silently missing under enforce scoping or an
 	// external secrets backend.
 	DagConnections []string
+	// Selected, when not nil, is the set of dbt unique_ids a Slim CI compile
+	// renders (#570): every other node is left out, and an edge to it is
+	// dropped, since the task that reads it defers to the deployed relation.
+	Selected map[string]bool
+	// State, when set, is the directory holding the deployed manifest.json,
+	// relative to the project; each command gets --defer --state with it.
+	State string
+	// Resume wraps each fused group's `dbt build` in the runtime step that
+	// resumes a retry with `dbt retry` (#569, ADR 0112). It applies only where
+	// the command already runs the runtime (a managed connection, or Lite's
+	// default duckdb): an image that brings its own profiles.yml may not have
+	// it.
+	Resume bool
 }
 
 // dbtVerb maps each executable dbt resource type to the dbt subcommand that runs
@@ -161,6 +174,9 @@ func Render(manifestJSON []byte, opts Options) ([]domain.TaskSpec, error) {
 	if len(nodes) == 0 {
 		return nil, fmt.Errorf("dbt manifest has no executable nodes (need at least one seed/model/snapshot/test)")
 	}
+	if err := keepSelected(nodes, opts.Selected); err != nil {
+		return nil, err
+	}
 	// Two nodes that share a name (e.g. the same model across installed packages)
 	// would collide into one task_id. Reject loudly rather than silently drop one.
 	seen := make(map[string]string, len(nodes))
@@ -193,6 +209,61 @@ func Render(manifestJSON []byte, opts Options) ([]domain.TaskSpec, error) {
 	return tasks, nil
 }
 
+// keepSelected leaves in nodes only the ones a Slim CI selection picked
+// (#570); a nil selection keeps them all.
+func keepSelected(nodes map[string]execNode, selected map[string]bool) error {
+	if selected == nil {
+		return nil
+	}
+	for id := range nodes {
+		if !selected[id] {
+			delete(nodes, id)
+		}
+	}
+	if len(nodes) == 0 {
+		return fmt.Errorf("the dbt selection picks no executable node: nothing changed against dbt.state")
+	}
+	return nil
+}
+
+// deferToState adds --defer --state to each command of a Slim CI render.
+// --state is read from the working directory, not the project, so it is
+// joined to the project directory the command names.
+func deferToState(tasks []domain.TaskSpec, opts Options) {
+	if opts.State == "" {
+		return
+	}
+	state := opts.State
+	if opts.ProjectDir != "" && opts.ProjectDir != "." && !filepath.IsAbs(state) {
+		state = filepath.Join(opts.ProjectDir, state)
+	}
+	for i := range tasks {
+		tasks[i].Entrypoint += " --defer --state " + state
+	}
+}
+
+// resumeCommand is the runtime step a fused group's dbt build runs under, so
+// a retry resumes from the results of the attempt before (#569).
+const resumeCommand = "python -m leoflow_runtime --dbt-resume "
+
+// resumeGroups wraps each fused group's `dbt build` in resumeCommand, when
+// opts.Resume is set and the command already relies on the runtime. Node
+// tasks run one node each and need no resumption.
+func resumeGroups(tasks []domain.TaskSpec, opts Options) {
+	if !opts.Resume || opts.Granularity == "" || opts.Granularity == GranularityNode {
+		return
+	}
+	runsRuntime := opts.Connection != "" || (opts.Local && opts.Profile != "")
+	if !runsRuntime {
+		return
+	}
+	for i := range tasks {
+		if strings.HasPrefix(tasks[i].Entrypoint, "dbt build ") {
+			tasks[i].Entrypoint = resumeCommand + tasks[i].Entrypoint
+		}
+	}
+}
+
 // decorateCommands scopes each task's dbt command to a subdir project (--project-dir)
 // and, for a managed connection, prefixes the runtime profile-generation step.
 func decorateCommands(tasks []domain.TaskSpec, opts Options) {
@@ -201,6 +272,8 @@ func decorateCommands(tasks []domain.TaskSpec, opts Options) {
 			tasks[i].Entrypoint += " --project-dir " + opts.ProjectDir
 		}
 	}
+	deferToState(tasks, opts)
+	resumeGroups(tasks, opts)
 	var prefix string
 	switch {
 	case opts.Connection != "":

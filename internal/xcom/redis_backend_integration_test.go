@@ -4,6 +4,8 @@ package xcom_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -47,6 +49,11 @@ func TestRedisBackendRoundTrip(t *testing.T) {
 	if string(got.Value) != `{"rows":5}` {
 		t.Errorf("value = %s", got.Value)
 	}
+	// Without WithBinaryEnvelope the value keeps the JSON envelope every
+	// release reads (#2360).
+	if raw, rerr := testClient(t).Get(ctx, key).Bytes(); rerr != nil || len(raw) == 0 || raw[0] != '{' {
+		t.Errorf("stored value = %q, %v; want the JSON envelope", raw, rerr)
+	}
 
 	keys, err := b.List(ctx, "xcom:test:dag:run:*")
 	if err != nil || len(keys) != 1 {
@@ -75,5 +82,77 @@ func TestRedisBackendFetchMany(t *testing.T) {
 	}
 	if !found[0] || string(entries[0].Value) != `1` || found[1] {
 		t.Errorf("FetchMany = %+v %v, want only the first key found", entries, found)
+	}
+}
+
+// DeleteMany removes every key, across more than one pipeline chunk, and an
+// absent key is not an error (#2360).
+func TestRedisBackendDeleteMany(t *testing.T) {
+	ctx := context.Background()
+	b := xcom.NewRedisBackend(testClient(t))
+	keys := make([]string, 0, 1201)
+	for i := range 1200 {
+		k := fmt.Sprintf("xcom:test:dag:delmany:t%d:return_value", i)
+		if err := b.Push(ctx, k, xcom.Entry{Value: []byte(`1`), ContentType: "application/json", SizeBytes: 1}, time.Minute); err != nil {
+			t.Fatalf("Push: %v", err)
+		}
+		keys = append(keys, k)
+	}
+	keys = append(keys, "xcom:test:dag:delmany:absent:return_value")
+	if err := b.DeleteMany(ctx, keys); err != nil {
+		t.Fatalf("DeleteMany: %v", err)
+	}
+	_, found, err := b.FetchMany(ctx, keys)
+	if err != nil {
+		t.Fatalf("FetchMany: %v", err)
+	}
+	for i, f := range found {
+		if f {
+			t.Fatalf("%s survived DeleteMany", keys[i])
+		}
+	}
+}
+
+// A 200 KiB push takes about 200 KiB in Redis, and a value pushed by an older
+// release in the JSON envelope still reads, alone and in a batch (#2360).
+func TestRedisBackendStoresTheRawValue(t *testing.T) {
+	ctx := context.Background()
+	c := testClient(t)
+	b := xcom.NewRedisBackend(c, xcom.WithBinaryEnvelope(true))
+	key, oldKey := "xcom:test:dag:run:task:big", "xcom:test:dag:run:task:old"
+	t.Cleanup(func() { _ = b.Delete(ctx, key); _ = b.Delete(ctx, oldKey) })
+
+	value := make([]byte, 200<<10)
+	for i := range value {
+		value[i] = byte(i * 7)
+	}
+	if err := b.Push(ctx, key, xcom.Entry{Value: value, ContentType: "application/json", SizeBytes: len(value), CreatedAt: time.Now()}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	used, err := c.MemoryUsage(ctx, key).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The allocator rounds a 200 KiB string up to its size class (224 KiB on
+	// jemalloc); the JSON envelope held 273 KB before that rounding.
+	if used > int64(len(value))*5/4 {
+		t.Errorf("MEMORY USAGE = %d for a %d byte value, want about the value", used, len(value))
+	}
+
+	old := xcom.Entry{Value: []byte(`{"a":1}`), ContentType: "application/json", SizeBytes: 7, CreatedAt: time.Now()}
+	raw, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set(ctx, oldKey, raw, time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Fetch(ctx, oldKey)
+	if err != nil || string(got.Value) != `{"a":1}` {
+		t.Fatalf("Fetch of the JSON envelope = %s, %v", got.Value, err)
+	}
+	entries, found, err := b.FetchMany(ctx, []string{oldKey, key})
+	if err != nil || !found[0] || !found[1] || string(entries[0].Value) != `{"a":1}` || len(entries[1].Value) != len(value) {
+		t.Fatalf("FetchMany = %v, %v", found, err)
 	}
 }

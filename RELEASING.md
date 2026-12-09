@@ -4,6 +4,21 @@ Cutting a release is one command: `scripts/cut-release.sh <version>`. The script
 owns the mechanical flow so it is not re-derived (and re-broken) by hand each time
 (#879). You own the *decisions*: whether to cut, the version, and rc-vs-GA.
 
+From a Mac, the cut is always this command, and only the version changes:
+
+```bash
+git -C ~/dev/dexaflow fetch -q origin main && git -C ~/dev/dexaflow show origin/main:scripts/release-from-mac.sh > /tmp/release-from-mac.sh && sh /tmp/release-from-mac.sh vX.Y.Z-rc.N
+```
+
+[`scripts/release-from-mac.sh`](scripts/release-from-mac.sh) sets up the
+Homebrew tools, stops early when git or gh cannot reach GitHub, removes what an
+earlier attempt left behind, cuts from a fresh worktree, and runs
+`cut-release.sh --rehearse` (every preflight check, the prepare commit and every
+gate, nothing pushed) before the real cut. It resumes a cut whose prepare pull
+request already merged, and afterwards removes the cloud-session footer from
+issue and pull request bodies. Nobody assembles a cut command by hand: each
+hand-built command for v0.6.0-rc.1 failed in a new place.
+
 ## Branches: main is always open, release branches only when needed
 
 Releases follow [ADR 0102](https://dexaflow.dexadata.ai/project/adrs/0102-patches-from-main-until-main-diverges/),
@@ -88,16 +103,18 @@ which amends [ADR 0062](https://dexaflow.dexadata.ai/project/adrs/0062-release-b
   evidence of the Docs line in the release's tracking issue. A `Skip-docs:`
   line added to a pull request afterwards needs a re-run of that job, or
   `gh workflow run docs-gap.yaml --ref <branch> -f version=X.Y.Z`.
-- **The compatibility page is read before each minor.** Before cutting
-  `vX.Y.0-rc.1`, read [`reference/compatibility.md`](website/content/reference/compatibility.md)
-  against the CI jobs it links and against the upstream end-of-life dates of
-  each platform (Kubernetes, PostgreSQL, Redis, Python), and add the new
-  release line's table (#1566). Then check that every other page stating a
-  requirement agrees with it: the root `README.md`, the chart README's
-  datastore table, `get-started/installation.md` (prerequisites, platforms,
-  Python), `operate/production-profile.md` and the Lite managed Postgres
-  distributions. A contradiction is fixed in the prepare work of that rc, not
-  left for the GA.
+- **The compatibility data is read before each minor.** Supported versions
+  live in one file, [`website/data/compatibility.yaml`](website/data/compatibility.yaml),
+  which [`reference/compatibility.md`](website/content/reference/compatibility.md)
+  renders (#2580); the root `README.md`, the chart README and the guides link
+  to that page instead of repeating a version. Before cutting `vX.Y.0-rc.1`,
+  read every row against the CI jobs it links and against the upstream
+  end-of-life dates of each platform (Kubernetes, PostgreSQL, Redis, Python),
+  and add the new release line (#1566); that file is the only edit those facts
+  need. Then check the few pages that still name a version in a command or an
+  example: `get-started/installation.md` (prerequisites, platforms, Python)
+  and the Lite managed Postgres distributions. A contradiction is fixed in the
+  prepare work of that rc, not left for the GA.
 - **Only the newest release branch takes patches.** The previous one takes
   security fixes for 8 weeks after the next minor's `X.Y.0` final ships, and
   nothing after that. The
@@ -541,6 +558,10 @@ scripts/cut-release.sh v0.5.1-rc.1
 
 # Preview the plan — no branch, commit, PR, or tag
 scripts/cut-release.sh v0.4.4 --dry-run
+
+# Run the real cut up to its first push: preflight refuses as for real, the
+# prepare commit is built on a local throwaway branch and every gate runs
+scripts/cut-release.sh v0.4.4 --rehearse
 
 # Tag even though the Actions queue is busy (the cut refuses by default)
 scripts/cut-release.sh v0.4.4 --force-queue

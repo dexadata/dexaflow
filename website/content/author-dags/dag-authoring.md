@@ -138,6 +138,31 @@ A module the compile cannot import is reported as missing from the Python that
 compiles the DAG, not as a Dexaflow limitation: import it inside the task body,
 which runs only in the task image, or install it where `dexaflow compile` runs.
 
+A provider hook imported at the top of the file compiles from 0.6.1
+([#2567](https://github.com/dexadata/dexaflow/issues/2567)), as long as it is
+used only inside a task's callable (a `@task` body or a `PythonOperator`
+`python_callable`), which runs in the task image with the provider installed:
+
+```python
+from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
+
+def _load():
+    BigQueryHook(gcp_conn_id="gcp").get_client()
+```
+
+Using the hook while the file is compiled (instantiating it at module level,
+reading one of its attributes, or subclassing it) is refused with the hook's
+name. Declare the provider in `dexaflow.yaml` (`connectors:` or
+`dependencies:`) so the task image has it.
+
+Files beside the DAG file are importable as modules (`from helpers import
+...`), after the standard library, as in Airflow: a file named like a standard
+library module (`email.py`, `queue.py`, `logging.py`) no longer replaces that
+module for every import, which broke `requests` and the like
+([#2564](https://github.com/dexadata/dexaflow/issues/2564)). The compile
+prints a warning naming such a file, since `import email` reaches the standard
+library and not the file. A DAG file with such a name still runs.
+
 The core `airflow.operators.*` operators, however, were **removed** from Airflow
 in 3.0 and relocated to `apache-airflow-providers-standard`. Importing one (e.g.
 `from airflow.operators.bash import BashOperator`) fails the compile with a
@@ -169,11 +194,59 @@ For a start or end marker, `EmptyOperator` from
 `airflow.providers.standard.operators.empty` compiles to a bash task that runs
 `true`.
 
+### Task groups
+
+`TaskGroup` (from `airflow.sdk` or `airflow.utils.task_group`) and the
+`@task_group` decorator compile as on Airflow
+([#2338](https://github.com/dexadata/dexaflow/issues/2338)):
+
+- A task declared in a group gets the group id as a prefix: `load` in the
+  group `sales` is the task `sales.load`, and in a nested group `stage` it is
+  `sales.stage.load`. `prefix_group_id=False` keeps the plain id. These are
+  the ids the API, the UI and the `tasks:` overrides of `dexaflow.yaml` use.
+- A group on either side of `>>`, `<<`, `chain()` or in a list stands for its
+  tasks: `start >> group` links `start` to the group's first tasks, and
+  `group >> end` links the group's last tasks to `end`. `group_a >> group_b`
+  works the same way.
+- A group's `default_args` apply to its tasks, over the DAG's; an argument set
+  on the task itself still wins.
+- Groups built by a helper function, nested groups, and tasks or
+  `python_callable`s declared inside that function all compile and run. A
+  function declared inside another function is found through its task when
+  it runs, so it may share its name with a module-level function.
+- `@task_group` called more than once gets `__1`, `__2` suffixes, as on
+  Airflow, and `.override(group_id=...)` names it.
+
+A group is only a name and a nesting for the UI. It changes nothing in how the
+tasks run. The DAG keeps its groups (with `tooltip`, `ui_color` and
+`ui_fgcolor`) in `dag.json` under `task_groups`. Mapping a group
+(`.expand()`) is refused, like any dynamic task mapping.
+
+```python
+from airflow.sdk import DAG, TaskGroup, task
+from airflow.providers.standard.operators.bash import BashOperator
+
+
+def table_group(table: str) -> TaskGroup:
+    with TaskGroup(group_id=table) as group:
+        @task
+        def load():
+            ...
+
+        load() >> BashOperator(task_id="check", bash_command=f"check {table}")
+    return group
+
+
+with DAG("tables", schedule="@daily"):
+    table_group("orders") >> table_group("items")
+```
+
 ### Generating tasks in a loop
 
 A DAG file is plain Python, so tasks built in a `for` loop compile, edges
 included:
 
+<!-- docs-example: skip (a fragment: the imports are elided) -->
 ```python
 TABLES = ["orders", "customers", "items"]
 
@@ -212,6 +285,7 @@ other ready tasks of the run wait in `scheduled` until one of its tasks
 finishes. Two runs of the DAG each get the full cap, so the DAG as a whole can
 have up to `max_active_runs` times `max_active_tasks` tasks active:
 
+<!-- docs-example: skip (a fragment: the task bodies are elided) -->
 ```python
 with DAG("fan_out", schedule="@daily", max_active_runs=2, max_active_tasks=4):
     ...  # at most 4 tasks of each run at once, 8 for the DAG
@@ -311,6 +385,43 @@ The rule and its reasoning are in
 Also supported:
 
 - **Trigger rules**: `all_success`, `all_failed`, `all_done`, `one_success`, `one_failed`, `none_failed`, `none_failed_min_one_success`, `none_skipped`, `always`, with Airflow 3 semantics ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Branching and short-circuit** (from 0.6.1,
+  [ADR 0064](/project/adrs/0064-branching-and-skip/)): `@task.branch` and
+  `BranchPythonOperator` return the task id, or list of ids, of the direct
+  children to follow, and the other direct children are `skipped`;
+  `@task.short_circuit` and `ShortCircuitOperator` skip everything downstream
+  when the callable returns a falsy value (with
+  `ignore_downstream_trigger_rules=False`, only the direct children, and the
+  trigger rules decide below them). A join after a branch takes
+  `trigger_rule="none_failed_min_one_success"`, as in Airflow:
+
+  ```python
+  @task.branch
+  def choose(rows: int):
+      return "full_load" if rows == 0 else "incremental"
+
+  @task(trigger_rule="none_failed_min_one_success")
+  def publish(): ...
+
+  choose(count_target_rows()) >> [full_load(), incremental()] >> publish()
+  ```
+
+  The decision is stored with the branch task's success, so clearing a
+  skipped child alone skips it again; clear the branch task to decide anew.
+  A branch task that returns an id that is not a task of the DAG fails, as in
+  Airflow. The DAG's image needs the agent of 0.6.0 or later, which reports
+  the decision; an older image fails the branch task with
+  `branch_decision_missing` until it is rebuilt.
+- **`max_active_tis_per_dag`** (from 0.6.1,
+  [#2428](https://github.com/dexadata/dexaflow/issues/2428)), on a task or in
+  `default_args`: how many instances of the task may be queued or running at
+  once across every run of the DAG, the usual way to run a non reentrant load
+  one at a time without a pool. An instance over the cap stays `scheduled`
+  until one finishes, and does not hold its pool for anyone else.
+  `max_active_tis_per_dagrun` is accepted too; each task has one instance per
+  run until dynamic task mapping is supported, so it does not bind yet. Both
+  take a positive integer, or `None` for no cap. Refused at compile from
+  0.5.10 to 0.6.0.
 - **XCom**: TaskFlow data-flow (`transform(extract())`) is resolved automatically into typed inputs (`xcom_input`) — for `@task` **and** operator args.
 - **Schedule**: cron strings and presets (`@daily`, `0 * * * *`), read in the
   time zone of the DAG's `start_date`, as in Airflow: `schedule="0 6 * * *"`
@@ -405,22 +516,18 @@ issue.
 
 **Control flow and structure**
 
-- **Branching** (`BranchPythonOperator`, `@task.branch`) and **short-circuit**
-  (`@task.short_circuit`, `ShortCircuitOperator`): refused; the scheduler does
-  not model skipped downstream paths yet. Planned in
-  [#787](https://github.com/dexadata/dexaflow/issues/787)
-  ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Other branch operators**: subclasses of `BranchPythonOperator` or
+  `ShortCircuitOperator`, `BaseBranchOperator` subclasses, `BranchSQLOperator`,
+  `BranchDateTimeOperator`, `BranchDayOfWeekOperator`,
+  `BranchPythonVirtualenvOperator`, `BranchExternalPythonOperator` and
+  branching to a task group id: refused, with a message naming the supported
+  spellings. Planned in
+  [#2349](https://github.com/dexadata/dexaflow/issues/2349).
 - **A task skipping itself** (`raise AirflowSkipException`): the task fails
   instead of ending `skipped`. Planned with branching
   ([#2347](https://github.com/dexadata/dexaflow/issues/2347)).
 - **Trigger rules** `one_done`, `all_skipped`, `all_done_min_one_success`
   and `all_done_setup_success`: refused.
-- **Task groups** (`TaskGroup`, `@task_group`): refused at compile, with this
-  advice in the message. Flatten the group into
-  plain tasks and prefix the ids by hand (for example `extract_load` for
-  `extract.load`). The dbt integration's own `dbt_group()` is the one group
-  construct that works. Planned as a grouping and UI construct, with no change
-  to execution, in [#2338](https://github.com/dexadata/dexaflow/issues/2338).
 - **Dynamic task mapping** (`.expand` / `.partial`): refused. Static fan-in
   (collecting a list of task calls into a downstream task) works; dynamic
   fan-out, expanding one task into N instances at run time, does not.
@@ -436,15 +543,19 @@ issue.
 
 **Dependencies between DAGs and scheduling**
 
-- **Cross-DAG operators** (`ExternalTaskSensor`, `ExternalTaskMarker`,
-  `TriggerDagRunOperator`) and `LatestOnlyOperator`: refused at compile,
-  subclasses included, because they need the Airflow metadata database, which
-  a task pod does not have. See
+- **`ExternalTaskSensor`** compiles to a wait the scheduler evaluates with no
+  pod; see
+  [Waiting on another DAG](/author-dags/operators-sensors/#waiting-on-another-dag-externaltasksensor).
+- **Cross-DAG operators** (`ExternalTaskMarker`, `TriggerDagRunOperator`):
+  refused at compile, subclasses included, because they need the Airflow
+  metadata database, which a task pod does not have. See
   [Operators that need the Airflow metadata database](/author-dags/operators-sensors/#operators-that-need-the-airflow-metadata-database).
   Planned as waits the scheduler evaluates itself, with no pod
   ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-  [#2340](https://github.com/dexadata/dexaflow/issues/2340),
-  [#2348](https://github.com/dexadata/dexaflow/issues/2348)).
+  [#2340](https://github.com/dexadata/dexaflow/issues/2340)).
+- **`LatestOnlyOperator`**: supported from 0.6.1, answered by the scheduler
+  with no pod; a subclass is refused. See
+  [LatestOnlyOperator, answered by the scheduler](/author-dags/operators-sensors/#latestonlyoperator-answered-by-the-scheduler).
 - **Assets** (`schedule=[Asset(...)]`, `@asset`, `inlets=`, `outlets=`): not
   implemented; the import, or the argument, is refused at compile with a
   pointer to [#2352](https://github.com/dexadata/dexaflow/issues/2352), where a
@@ -456,21 +567,23 @@ issue.
 - **`end_date`**, on the DAG, on a task or in `default_args`: refused at
   compile from 0.5.11; it was dropped and the DAG kept running. Pause the DAG
   when it should stop.
-- **Timetables** (`CronTriggerTimetable`, `EventsTimetable`, custom ones):
-  refused. Use a cron string or a preset such as `@daily`.
-  `CronTriggerTimetable` is planned in
-  [#2351](https://github.com/dexadata/dexaflow/issues/2351).
+- **Timetables**: `CronTriggerTimetable` compiles from 0.6.1
+  ([#2351](https://github.com/dexadata/dexaflow/issues/2351)), imported from
+  `airflow.sdk` (`airflow.timetables` belongs to Airflow's scheduler and is not
+  in the task image). It is a cron string read in its own zone:
+  `schedule=CronTriggerTimetable("0 3 * * *", timezone="Europe/Lisbon")` runs
+  at 03:00 Lisbon time, whatever zone the `start_date` carries. Its
+  `interval` and `run_immediately` arguments are refused, since Dexaflow runs
+  have no data interval and start at the next cron time. Every other timetable
+  (`EventsTimetable`, `MultipleCronTriggerTimetable`, `DeltaTriggerTimetable`,
+  the data interval timetables, custom ones) is refused; use a cron string, a
+  preset such as `@daily`, or `CronTriggerTimetable`.
 - **`depends_on_past=True`, `wait_for_downstream=True` and a `priority_weight`
   other than 1**: refused at compile, on a task or in the DAG's `default_args`,
   because the scheduler does not honor them and the run would proceed as if
   they were not set. Their default values (`False`, `False`, `1`) still
   compile. `depends_on_past` and `wait_for_downstream` are planned in
   [#2350](https://github.com/dexadata/dexaflow/issues/2350).
-- **`max_active_tis_per_dag` and `max_active_tis_per_dagrun`**: refused at
-  compile from 0.5.10, on a task or in `default_args`, for the same reason:
-  the cap was dropped and the task ran without it. Unset (`None`) still
-  compiles. Planned in
-  [#2428](https://github.com/dexadata/dexaflow/issues/2428).
 - **`dagrun_timeout` and `max_consecutive_failed_dag_runs`** on the DAG:
   refused at compile from 0.5.10. A run never timed out and the DAG never
   paused after failed runs, so the DAG behaved as if they were unset. Their
@@ -495,17 +608,18 @@ issue.
   Dexaflow has no triggerer
   ([ADR 0016](/project/adrs/0016-deferrable-tasks/)). Pass `deferrable=False`
   for a synchronous poke, or use `mode="reschedule"` on a sensor for a long
-  wait.
-- **Time sensors** (`TimeDeltaSensor`, `DateTimeSensor`, `TimeSensor`,
-  `WaitSensor`): an operator argument that is a `timedelta` or a `datetime`
-  (other than `retry_delay` and `execution_timeout`) is refused, because the
-  value cannot be carried in `dag.json`, so `TimeDeltaSensor` does not
-  compile; the others run as ordinary sensors when their arguments are plain
-  values, one pod per poke. Planned as scheduler waits
-  with no pod in [#2345](https://github.com/dexadata/dexaflow/issues/2345).
-- **`PythonSensor(python_callable=...)` and `@task.sensor`**: refused. Poll the
-  condition inside a `@task`, or use a provider sensor in `mode="reschedule"`.
-  Planned in [#2339](https://github.com/dexadata/dexaflow/issues/2339).
+  wait. To compile a DAG that sets `deferrable=True` without editing it, set
+  `compat: {deferrable: synchronous}` in its `dexaflow.yaml`: each such task
+  then runs synchronously in its pod, a sensor in reschedule mode
+  ([configuration](/reference/configuration/#defaults)).
+- **Time sensors** (`DateTimeSensor`, `TimeSensor`): an operator argument that
+  is a `datetime` or a `time` is refused, because the value cannot be carried
+  in `dag.json`; pass `target_time` as a string or a template instead. A
+  `timedelta` argument compiles from 0.6.1, so `TimeDeltaSensor` and
+  `WaitSensor` run as ordinary sensors, one pod per poke (see
+  [Sensors that run your function](/author-dags/operators-sensors/#sensors-that-run-your-function)).
+  Scheduler waits with no pod are planned in
+  [#2345](https://github.com/dexadata/dexaflow/issues/2345).
 - **`on_failure_callback` on `@task.bash`**: refused. The command replaces the
   Python process, so nothing is left to run the callback; use a `@task` that
   runs the command with `subprocess`, or a downstream task with
@@ -578,6 +692,7 @@ issue.
 bare value is a default; a `Param` adds a JSON Schema built from its keyword
 arguments, and a `Param` without a default is required:
 
+<!-- docs-example: skip (a fragment: the tasks are elided) -->
 ```python
 from airflow.sdk import DAG, Param
 

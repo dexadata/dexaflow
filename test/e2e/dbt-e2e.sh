@@ -82,9 +82,15 @@ done
 log "Starting the shared Postgres warehouse on :${WH_PORT}"
 docker rm -f "$WAREHOUSE" >/dev/null 2>&1 || true
 docker run -d --name "$WAREHOUSE" -p "${WH_PORT}:5432" \
-  -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=wh postgres:16-alpine >/dev/null
+  -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=wh postgres:18-alpine >/dev/null
 for _ in $(seq 1 30); do
   docker exec "$WAREHOUSE" pg_isready -U postgres >/dev/null 2>&1 && break
+  sleep 1
+done
+# The table the failure path drops (see gate.sql). Retried: the image's init
+# restarts the server once after pg_isready first answers.
+for _ in $(seq 1 30); do
+  docker exec "$WAREHOUSE" psql -U postgres -d wh -qc 'create table public.gate_ok as select 1 as ok;' >/dev/null 2>&1 && break
   sleep 1
 done
 
@@ -116,6 +122,12 @@ YAML
 printf 'id,v\n1,10\n2,20\n3,30\n' >"$PROJ/seeds/raw.csv"
 echo "select id, v from {{ ref('raw') }}" >"$PROJ/models/stg.sql"
 echo "select id, sum(v) as total from {{ ref('stg') }} group by id" >"$PROJ/models/mart.sql"
+# The failure path (#573): gate reads a warehouse table this script drops
+# before a second run, so gate fails there and gate_mart, downstream of it, must
+# end upstream_failed. That proves dbt's non-zero exit crosses the pod and agent
+# seam as a failed task, not only that the happy path succeeds.
+echo "select ok from public.gate_ok" >"$PROJ/models/gate.sql"
+echo "select ok from {{ ref('gate') }}" >"$PROJ/models/gate_mart.sql"
 
 log "Generating the dbt manifest (dbt parse is offline)"
 ( cd "$PROJ" && DBT_PROFILES_DIR="$PROJ" dbt parse >/dev/null 2>&1 ) || fail "dbt parse failed"
@@ -200,6 +212,12 @@ RUN_ID="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: 
 [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ] || fail "no dag_run_id returned"
 log "run = $RUN_ID"
 
+log "Asserting the deployed dbt manifest is stored and exported (#570)"
+"$ROOT/bin/leoflow" dags dbt-manifest "$DAG_ID" --server "$API" --token "$TOKEN" -o "$WORKDIR/exported-manifest.json" \
+  || fail "exporting the dbt manifest failed"
+cmp -s "$WORKDIR/exported-manifest.json" "$PROJ/target/manifest.json" \
+  || fail "the exported manifest differs from the one the DAG was compiled from"
+
 log "Waiting for all task instances to succeed (pod-per-node)"
 deadline=$(( $(date +%s) + 300 ))
 while :; do
@@ -219,5 +237,26 @@ log "all tasks reached success"
 log "Asserting the warehouse materialized the mart (pods wrote to the shared Postgres)"
 rows="$(docker exec "$WAREHOUSE" psql -U postgres -d wh -tAc 'select count(*) from public.mart;' | tr -d '[:space:]')"
 [ "$rows" = "3" ] || fail "mart row count = $rows, want 3"
+
+log "Failure path: dropping the table gate reads and triggering a second run"
+docker exec "$WAREHOUSE" psql -U postgres -d wh -qc 'drop table public.gate_ok;' >/dev/null
+RUN_ID="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{}' "$API/api/v2/dags/$DAG_ID/dagRuns" | jq -r '.dag_run_id')"
+[ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ] || fail "no dag_run_id returned for the failure run"
+log "run = $RUN_ID"
+deadline=$(( $(date +%s) + 300 ))
+while :; do
+  tis="$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+    "$API/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances")"
+  gate="$(echo "$tis" | jq -r '.task_instances[] | select(.task_id=="gate") | .state')"
+  after="$(echo "$tis" | jq -r '.task_instances[] | select(.task_id=="gate_mart") | .state')"
+  echo "  gate=$gate gate_mart=$after"
+  if [ "$gate" = failed ] && [ "$after" = upstream_failed ]; then break; fi
+  if [ "$gate" = success ] || [ "$after" = success ]; then fail "gate succeeded with its table dropped"; fi
+  [ "$(date +%s)" -lt "$deadline" ] || fail "timeout waiting for gate failed and gate_mart upstream_failed"
+  sleep 6
+done
+other="$(echo "$tis" | jq -r '.task_instances[] | select(.task_id=="mart") | .state')"
+log "gate failed and gate_mart is upstream_failed (mart, on another branch: $other)"
 
 log "dbt pod-per-node e2e passed"

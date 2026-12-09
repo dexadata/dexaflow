@@ -8,7 +8,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
 
@@ -54,10 +54,10 @@ type activeWarmVersion struct {
 // target (issue #537 C2), nor does a version with no warm-eligible task
 // (#2065), and a prewarm version (current, no active run) gets
 // one only when its DAG declares min_idle_workers (ADR 0082 D3). The result is the
-// executor.WarmTargetSource contract: one entry per distinct dag_version kept.
-func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, policy *domain.ExecutionPolicy) []executor.WarmTarget {
+// execution.WarmTargetSource contract: one entry per distinct dag_version kept.
+func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, policy *domain.ExecutionPolicy) []execution.WarmTarget {
 	seen := make(map[string]bool, len(versions))
-	out := make([]executor.WarmTarget, 0, len(versions))
+	out := make([]execution.WarmTarget, 0, len(versions))
 	for _, v := range versions {
 		if seen[v.dagVersionID] {
 			continue
@@ -67,7 +67,7 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 			// ADR 0058 D5: staging versions never get a warm pool.
 			continue
 		}
-		if !exec.SourceMode.WarmPoolsOn() && domain.SourceModeApplies(exec.SourceMode.RuntimeImage(), v.image, v.hasSource) {
+		if !exec.SourceMode.WarmPoolsOn() && domain.SourceModeApplies(exec.SourceMode.RuntimeImage(), v.image, v.hasSource, exec.SourceMode.PreviousRuntimeImages()...) {
 			// ADR 0067 §3: source-mode versions run on cold pods unless
 			// execution.source_mode.warm_pools delivers their dag.py to warm
 			// workers (ADR 0095).
@@ -90,7 +90,7 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 			// pool's anchor alive.
 			continue
 		}
-		out = append(out, executor.WarmTarget{
+		out = append(out, execution.WarmTarget{
 			DagVersionID:     v.dagVersionID,
 			DagID:            v.dagID,
 			Image:            v.image,
@@ -120,12 +120,12 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 // cached-spec path as ActiveRuns: the spec is immutable per dag_version_id, so
 // N active runs sharing a version decode it once, and the effective target is
 // derived from the DAG author's min_idle_workers under the operator's
-// clamp/fallback. It implements executor.WarmTargetSource without the executor
+// clamp/fallback. It implements execution.WarmTargetSource without the executor
 // importing storage. A version none of whose tasks dispatch would place on a
 // warm worker gets no target (#2065). A run held by its paused DAG (#1705) keeps a target only
 // while one of its tasks is live, since nothing else of it is dispatched until
 // the unpause, and a paused DAG is not prewarmed.
-func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]executor.WarmTarget, error) {
+func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.WarmTarget, error) {
 	rows, err := s.q.ListActiveDagRuns(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing active runs: %w", err)

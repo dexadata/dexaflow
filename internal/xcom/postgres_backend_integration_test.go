@@ -123,3 +123,28 @@ func TestPostgresBackendFetchManyIntegration(t *testing.T) {
 		t.Errorf("values = %q, %q, want 1", entries[0].Value, entries[3].Value)
 	}
 }
+
+// DeleteMany removes every listed key in one statement and ignores an absent
+// one (#2360).
+func TestPostgresBackendDeleteManyIntegration(t *testing.T) {
+	b, _ := openPGBackend(t)
+	ctx := context.Background()
+	prefix := fmt.Sprintf("xcom:itest:%d", time.Now().UnixNano())
+	keep, k1, k2 := prefix+":keep", prefix+":a", prefix+":b"
+	t.Cleanup(func() { _ = b.Delete(ctx, keep) })
+	for _, k := range []string{keep, k1, k2} {
+		if err := b.Push(ctx, k, Entry{Value: []byte(`1`), CreatedAt: time.Now()}, time.Hour); err != nil {
+			t.Fatalf("Push: %v", err)
+		}
+	}
+	if err := b.DeleteMany(ctx, []string{k1, k2, prefix + ":absent"}); err != nil {
+		t.Fatalf("DeleteMany: %v", err)
+	}
+	_, found, err := b.FetchMany(ctx, []string{keep, k1, k2})
+	if err != nil {
+		t.Fatalf("FetchMany: %v", err)
+	}
+	if !found[0] || found[1] || found[2] {
+		t.Errorf("found after DeleteMany = %v, want only the kept key", found)
+	}
+}

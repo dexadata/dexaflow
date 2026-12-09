@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_target_use/
 title: "dexaflow target use"
 linkTitle: "target use"
-weight: 72
+weight: 71
 ---
 
 Select the target commands use when no --target is given.

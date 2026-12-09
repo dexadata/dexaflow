@@ -1,0 +1,14 @@
+kind: Added
+body: |-
+  **The deployed dbt manifest can be exported.** `dexaflow push` and
+  `dexaflow deploy` store the `manifest.json` each dbt project was compiled from
+  with the DAG version, and `dexaflow dags dbt-manifest <dag_id>` (or
+  `GET /api/v2/dags/{dag_id}/dbtManifest`) exports it, the state dbt's Slim CI
+  compares against (#570, ADR 0112). The compile keeps it next to `dag.json` as
+  `dag.dbt-manifest.json.gz`. Migration 062 adds the tables that hold it, each
+  distinct manifest once per tenant. A version keeps the manifest it was pushed
+  with. An upload is at most 64 MiB compressed; a proxy such as ingress-nginx
+  (1 MiB by default) may need a higher body limit. A version pushed before has
+  no manifest; push it again. An older server warns and registers the version
+  without it.
+time: 2026-12-01T21:00:00.000000000+00:00

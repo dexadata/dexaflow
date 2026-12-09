@@ -352,7 +352,14 @@ back. What is still lost: the lines already in flight when the stream broke,
 lines past that 4 MiB, and everything after the re-open is refused for good
 (a store that keeps failing the read of the stored object, or a control plane
 older than this behavior, which the agent detects and does not write to). The
-task itself is never affected. Second, a bucket
+task itself is never affected. When the object store itself is unreachable
+as an attempt ends, its final write fails; the control plane keeps that tail
+in memory and retries it in the background for up to 30 minutes (up to
+256 MiB of tails in all), logging `the final log flush failed; retrying it in
+the background` and then `stored a log tail whose final flush had failed`. A
+stream that resumes the attempt meanwhile continues from the kept tail. A
+control-plane restart during the outage, or an outage longer than 30
+minutes, still loses those tails, each with an error line. Second, a bucket
 with **object versioning** keeps every rewrite as a version — set a lifecycle
 rule on noncurrent versions or expect the versioned size to be several times
 the log size. On memory: the whole attempt is still held in RAM until it ends
@@ -514,6 +521,48 @@ because named prepared statements do not survive a change of server
 connection. The chart takes one `database.url` for every role, so it cannot
 send the api Deployment through PgBouncer and the scheduler around it; until
 it can, size the pools as above.
+
+### A read replica for the list pages
+
+The list pages and the dashboard are what every open UI tab polls, and on a
+large install their counts are the heaviest reads the API makes, on the same
+primary the scheduler writes to. `database.read_url` (Helm `database.readUrl`,
+or the `databaseReadUrl` key of `database.existingSecret`) points them at a
+streaming replica of the primary
+([#2331](https://github.com/dexadata/dexaflow/issues/2331)):
+
+- **Read from the replica:** the DAG list and its latest runs, the run lists,
+  the task instance lists of the grid and the dashboard, the audit log, and the
+  dashboard counts.
+- **Kept on the primary:** every write and every read made by a request that
+  writes (the task instance a mark-state returns, the runs a clear picks), a
+  browser's reads for 5 seconds after it wrote (so a pause toggle or a trigger
+  shows on the next refetch), every read of one DAG, run or task instance, the
+  scheduler, the agents and sign-in.
+- **Lag:** a change made by another user or by the scheduler shows on those
+  pages once the replica has replayed it, usually well under a second. A read
+  of a run or DAG the replica does not have yet is retried on the primary. Alert
+  on the replica's lag (`pg_last_xact_replay_timestamp()` on the replica, or
+  your provider's replica lag metric) if pages must not trail by more than a
+  few seconds.
+- **Outage:** a replica that cannot be reached, at boot or later, does not stop
+  the API. Those reads go to the primary, which then carries their load, and
+  for 10 seconds after a failed connection they skip the replica altogether.
+  A query the replica cancels for a recovery conflict, or while it restarts, is
+  retried on the primary too. `dexaflow_db_replica_fallbacks_total{reason}`
+  counts each read that fell back; alert on a steady `unreachable` rate. A
+  replica connection waits at most 2 seconds unless `read_url` sets
+  `connect_timeout`.
+- **Tenant isolation:** with `database.row_level_security` on, the replica's
+  role is checked at boot as the primary's is, and a superuser or `BYPASSRLS`
+  role fails the boot.
+- **Connections:** each pod that serves the API opens connections to the
+  replica on demand, up to `maxOpenConns`, and none at boot; the scheduler role
+  opens none. Count them in the replica's `max_connections`, not the
+  primary's.
+
+The dashboard counts are also cached for `ui.dashboard_cache_ttl`, which cuts
+their cost with or without a replica.
 
 ## The PodDisruptionBudget — and the single-replica trap
 

@@ -17,6 +17,10 @@ func TestPlannedTransitionsAreInTheTable(t *testing.T) {
 	seen, illegal := map[[2]domain.TaskState]bool{}, map[[2]domain.TaskState]bool{}
 	for i := range 20000 {
 		run := randomRun(rng, i)
+		if i%10 == 0 {
+			// The scheduler settles a latest_only task itself (#2348).
+			run.Tasks[0].Type = domain.TaskTypeLatestOnly
+		}
 		for _, p := range PlanRun(run) {
 			from := run.States[p.TaskID]
 			if from == "" {
