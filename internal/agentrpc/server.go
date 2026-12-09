@@ -22,6 +22,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/xcom"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -631,29 +632,61 @@ func (s *Server) FetchXCom(ctx context.Context, req *agentv1.FetchXComRequest) (
 // the control plane shuts down (SetShutdown), so the flush runs before exit —
 // and a stream that ARRIVES after that signal is refused before any writer is
 // opened, so it leaves no empty object behind.
-func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) (err error) {
-	id, ierr := s.identify(stream.Context())
+func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) error {
+	return s.streamLogs(stream, false, func(shutdown <-chan struct{}, w logs.LogWriter, publish func(string), attrs []any) error {
+		return writeLines(shutdown, w, stream.Recv, publish, attrs)
+	})
+}
+
+// logBatchesHeaderKey is the response header with which the control plane
+// tells the agent it serves StreamLogBatches (#2328). It is sent before the
+// writer opens, so the agent learns it at once; on a resumed stream it rides
+// on the same header as logResumedHeaderKey.
+const logBatchesHeaderKey = "dexaflow-log-batches"
+
+// StreamLogBatches is StreamLogs with several lines per message (#2328).
+func (s *Server) StreamLogBatches(stream agentv1.AgentService_StreamLogBatchesServer) error {
+	return s.streamLogs(stream, true, func(shutdown <-chan struct{}, w logs.LogWriter, publish func(string), attrs []any) error {
+		return writeBatches(shutdown, w, stream.Recv, publish, attrs)
+	})
+}
+
+// acceptLogStream authorizes a log stream and refuses it while shipping is
+// unconfigured or the control plane is shutting down.
+func (s *Server) acceptLogStream(ctx context.Context) (*auth.AgentIdentity, error) {
+	id, ierr := s.identify(ctx)
 	if ierr != nil {
-		return ierr
+		return nil, ierr
 	}
 	if aerr := s.requireAttemptToken(id); aerr != nil {
-		return aerr
+		return nil, aerr
 	}
 	if s.logs == nil {
-		return status.Error(codes.Unimplemented, "log shipping is not configured")
+		return nil, status.Error(codes.Unimplemented, "log shipping is not configured")
 	}
 	// Refuse BEFORE a writer exists. The gRPC listener is the last thing the
 	// process stops, so it keeps ACCEPTING new log streams for the whole of the
 	// HTTP shutdown plus the dispatch drain after SIGTERM. Opening a writer for
 	// one of those and only then noticing the shutdown left a deferred Close that
-	// Put an EMPTY object — and an empty object means "the attempt ran and was
+	// Put an EMPTY object, and an empty object means "the attempt ran and was
 	// silent" to every reader of this sink, which is a lie about an attempt whose
 	// lines are going to a live replica instead. A nil channel never fires, so an
 	// unwired server (tests, embedders) is unaffected (#918).
 	select {
 	case <-s.shutdown:
-		return status.Error(codes.Unavailable, "control plane shutting down; log stream not accepted")
+		return nil, status.Error(codes.Unavailable, "control plane shutting down; log stream not accepted")
 	default:
+	}
+	return id, nil
+}
+
+// streamLogs is the body StreamLogs and StreamLogBatches share: authorize the
+// attempt, open (or resume) its writer, and run drain over the stream. batches
+// says the stream is StreamLogBatches, which answers with logBatchesHeaderKey.
+func (s *Server) streamLogs(stream grpc.ServerStream, batches bool, drain func(shutdown <-chan struct{}, w logs.LogWriter, publish func(string), attrs []any) error) (err error) {
+	id, aerr := s.acceptLogStream(stream.Context())
+	if aerr != nil {
+		return aerr
 	}
 	// The stream is stored under this execution's attempt epoch, so a second
 	// execution of the same try no longer overwrites it (ADR 0051 amendment,
@@ -663,6 +696,13 @@ func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) (err e
 	if rerr != nil {
 		return rerr
 	}
+	if batches && !resumed {
+		// A first stream confirms batches before the writer opens, so the
+		// agent starts shipping without waiting for the sink.
+		if herr := stream.SendHeader(metadata.Pairs(logBatchesHeaderKey, "1")); herr != nil {
+			return peerStatus("confirming the log batch stream", herr, attemptAttrs(id)...)
+		}
+	}
 	w, oerr := open(logs.Ref{
 		TenantID: id.TenantID, DagID: id.DagID, RunID: id.RunID, TaskID: id.TaskID, TryNumber: id.TryNumber,
 		AttemptEpoch: id.AttemptEpoch,
@@ -671,7 +711,11 @@ func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) (err e
 		// The agent waits for this header before it sends the lines it kept
 		// while the stream was down: without it, it cannot tell a resumed writer
 		// from a refused stream or a control plane that would overwrite (#912).
-		if herr := stream.SendHeader(metadata.Pairs(logResumedHeaderKey, "1")); herr != nil {
+		header := metadata.Pairs(logResumedHeaderKey, "1")
+		if batches {
+			header.Set(logBatchesHeaderKey, "1")
+		}
+		if herr := stream.SendHeader(header); herr != nil {
 			_ = w.Close() //nolint:errcheck // nothing was written; the stream is already gone
 			return peerStatus("confirming the resumed log stream", herr, attemptAttrs(id)...)
 		}
@@ -708,7 +752,7 @@ func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) (err e
 		defer gate.close()
 		publish = func(line string) { gate.publish(stream.Context(), line) }
 	}
-	return writeLines(s.shutdown, w, stream.Recv, publish, attemptAttrs(id))
+	return drain(s.shutdown, w, publish, attemptAttrs(id))
 }
 
 // Log stream resume keys, mirrored from internal/agent
@@ -757,11 +801,11 @@ func logLevelString(level agentv1.LogLevel) string {
 	}
 }
 
-// receivedLine is one Recv result handed from the receiver goroutine to the
-// writer loop.
-type receivedLine struct {
-	line *agentv1.LogLine
-	err  error
+// received is one Recv result handed from the receiver goroutine to the
+// writer loop: a line, or a batch of them.
+type received[M any] struct {
+	msg M
+	err error
 }
 
 // writeLines drains log lines from recv into the writer until the stream ends
@@ -775,14 +819,36 @@ type receivedLine struct {
 // attrs carries the attempt identity onto the cause log line of a redacted
 // failure (#1068); nil is fine for callers that have none.
 func writeLines(shutdown <-chan struct{}, w logs.LogWriter, recv func() (*agentv1.LogLine, error), publish func(string), attrs []any) error {
-	lines := make(chan receivedLine)
+	return drainLogs(shutdown, recv, func(line *agentv1.LogLine) error {
+		return writeLine(w, line, publish, attrs)
+	}, attrs)
+}
+
+// writeBatches is writeLines for StreamLogBatches: each message carries
+// several lines, written in order, so the receive handoff and the message
+// decode are paid once per batch rather than once per line (#2328).
+func writeBatches(shutdown <-chan struct{}, w logs.LogWriter, recv func() (*agentv1.LogBatch, error), publish func(string), attrs []any) error {
+	return drainLogs(shutdown, recv, func(batch *agentv1.LogBatch) error {
+		for _, line := range batch.GetLines() {
+			if err := writeLine(w, line, publish, attrs); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, attrs)
+}
+
+// drainLogs is the receive loop of writeLines and writeBatches: it hands each
+// message recv returns to write, until the stream ends or shutdown fires.
+func drainLogs[M any](shutdown <-chan struct{}, recv func() (M, error), write func(M) error, attrs []any) error {
+	msgs := make(chan received[M])
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
 		for {
-			line, err := recv()
+			msg, err := recv()
 			select {
-			case lines <- receivedLine{line: line, err: err}:
+			case msgs <- received[M]{msg: msg, err: err}:
 			case <-done:
 				return
 			}
@@ -792,19 +858,31 @@ func writeLines(shutdown <-chan struct{}, w logs.LogWriter, recv func() (*agentv
 		}
 	}()
 	for {
-		var rl receivedLine
+		var r received[M]
 		select {
-		case rl = <-lines:
+		case r = <-msgs:
 		case <-shutdown:
+			// A message the receiver already holds is stored before the
+			// stream closes: with batches it is up to a whole batch, which
+			// the agent does not keep once it was sent.
+			select {
+			case r = <-msgs:
+				if r.err == nil {
+					if werr := write(r.msg); werr != nil {
+						return werr
+					}
+				}
+			default:
+			}
 			return status.Error(codes.Unavailable, "control plane shutting down; log stream closed")
 		}
-		if errors.Is(rl.err, io.EOF) {
+		if errors.Is(r.err, io.EOF) {
 			return nil
 		}
-		if rl.err != nil {
-			return peerStatus("receiving log line", rl.err, attrs...)
+		if r.err != nil {
+			return peerStatus("receiving log line", r.err, attrs...)
 		}
-		if werr := writeLine(w, rl.line, publish, attrs); werr != nil {
+		if werr := write(r.msg); werr != nil {
 			return werr
 		}
 	}
