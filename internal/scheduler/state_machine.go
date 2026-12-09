@@ -278,16 +278,18 @@ func evalNoneSkipped(c upstreamCounts) TriggerDecision {
 }
 
 // plannerTransitions is every transition the planner can ask for. The
-// scheduler writes them through ApplyTransition and ApplyTransitions, or the
-// retry and infra re-place resets; TestPlannedTransitionsAreInTheTable checks
+// scheduler writes them through ApplyTransition and ApplyTransitions, the
+// retry and infra re-place resets, or SettleLatestOnly; TestPlannedTransitionsAreInTheTable checks
 // that the planner makes exactly these, each legal in taskTransitions.
 var plannerTransitions = [][2]domain.TaskState{
 	{domain.TaskStateFailed, domain.TaskStateNone},
 	{domain.TaskStateFailed, domain.TaskStateUpForRetry},
 	{domain.TaskStateNone, domain.TaskStateScheduled},
 	{domain.TaskStateNone, domain.TaskStateSkipped},
+	{domain.TaskStateNone, domain.TaskStateSuccess}, // a latest_only task, settled by the scheduler (#2348)
 	{domain.TaskStateNone, domain.TaskStateUpstreamFailed},
 	{domain.TaskStateScheduled, domain.TaskStateQueued},
+	{domain.TaskStateScheduled, domain.TaskStateSuccess}, // a latest_only an older replica scheduled (#2348)
 	{domain.TaskStateUpForReschedule, domain.TaskStateNone},
 	{domain.TaskStateUpForRetry, domain.TaskStateNone},
 }

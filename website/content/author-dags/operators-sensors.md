@@ -393,6 +393,37 @@ value from an untrusted `conf` cannot inject shell — write interpolations unqu
 > instead of rendering it into the command string. Trusted, author-written
 > template structure is fine; untrusted interpolated values are the hazard.
 
+### LatestOnlyOperator, answered by the scheduler
+
+`LatestOnlyOperator` from `airflow.providers.standard.operators.latest_only`
+compiles to a `latest_only` task that the scheduler answers itself, from the
+run and the DAG's schedule: no pod starts and no code of yours runs
+([#2348](https://github.com/dexadata/dexaflow/issues/2348)). Once its upstream
+tasks are done, it succeeds at once and decides as Airflow's operator does:
+
+| Run | Direct downstream tasks |
+| --- | --- |
+| Manual (triggered from the UI, the CLI or the API) | run |
+| Scheduled, and now is before the DAG's next scheduled slot | run |
+| Scheduled catch-up of an older slot, whose next slot has already passed | skipped |
+| DAG with no schedule, `@once`, or no next slot | run |
+
+A skipped child skips its own downstream by trigger rule, as with any
+[branch](/author-dags/dag-authoring/): a task with `trigger_rule="all_done"` or
+`"none_failed"` still runs. Clearing a skipped child alone keeps it skipped,
+because the decision the operator stored applies again; clear the
+`LatestOnlyOperator` task too to decide again.
+
+```python
+from airflow.providers.standard.operators.latest_only import LatestOnlyOperator
+
+with DAG("publish_daily", schedule="@daily", catchup=True, start_date=start):
+    LatestOnlyOperator(task_id="latest_only") >> notify_downstream()
+```
+
+Only the class itself is supported: a subclass may override its decision,
+which nothing would run, so the compiler refuses it.
+
 ## Not yet supported (loud, not silent)
 
 Capabilities that need scheduler/control-plane work are rejected loudly rather
@@ -418,17 +449,17 @@ failed on their first attempt, with the error in the last column:
 | `ExternalTaskSensor` | the state of another DAG's runs and tasks | `the task instance has no attribute 'get_ti_count'` |
 | `ExternalTaskMarker` | the same cross-DAG lookup | `the task instance has no attribute 'get_ti_count'` |
 | `TriggerDagRunOperator` | a new run of another DAG, created by the scheduler | `DagRunTriggerException` |
-| `LatestOnlyOperator` | the DAG's run history and skip support for its downstream | `Operator <Task(LatestOnlyOperator): ...> has not been assigned to a Dag yet` |
+| A subclass of `LatestOnlyOperator` | the DAG's run history, through its own decision | `Operator <Task(LatestOnlyOperator): ...> has not been assigned to a Dag yet` |
 
-`LatestOnlyOperator` is a branch operator, and so is every `BaseBranchOperator`
-subclass, whatever its name: the compiler refuses them with the branching
-message.
+`LatestOnlyOperator` itself is supported from 0.6.1; see
+[LatestOnlyOperator, answered by the scheduler](#latestonlyoperator-answered-by-the-scheduler).
+Every other `BaseBranchOperator` subclass is a branch operator whatever its
+name: the compiler refuses it with the branching message.
 
 Cross-DAG dependencies are not supported yet; they are planned as waits the
 scheduler evaluates itself, with no pod
 ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-[#2340](https://github.com/dexadata/dexaflow/issues/2340)), and
-`LatestOnlyOperator` in [#2348](https://github.com/dexadata/dexaflow/issues/2348).
+[#2340](https://github.com/dexadata/dexaflow/issues/2340)).
 Until then, run the dependent work in the same DAG, or wait on the upstream DAG's output (a file, a table, an
 API) with a sensor that checks it, such as `S3KeySensor` or `SqlSensor` with
 `mode="reschedule"`.

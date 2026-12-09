@@ -1564,6 +1564,17 @@ A branch task needs the agent of 0.6.0 or later in the DAG's image. On an
 image built by an older CLI, the task fails with `branch_decision_missing`;
 rebuild the image with `dexaflow deploy`.
 
+### LatestOnlyOperator is a new task type
+
+`LatestOnlyOperator` compiles to the new `latest_only` task type, which the
+scheduler answers without a pod
+([#2348](https://github.com/dexadata/dexaflow/issues/2348)). Releases before
+0.6.1 do not know the type: their registration refuses it, and a scheduler
+of an older release that finds one already registered dispatches it as a task,
+which fails. So register a DAG that uses it only once every replica runs
+0.6.1, and roll back below 0.6.1 only after such DAGs are removed or
+redeployed without the operator.
+
 ## Upgrading to 0.6.1: PostgreSQL 18 is the tested version
 
 From 0.6.1, CI tests every change on PostgreSQL 18, and still runs the

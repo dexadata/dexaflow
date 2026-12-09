@@ -1301,6 +1301,15 @@ type Querier interface {
 	// stamps sessions_valid_after, so the sessions the user had stay refused after
 	// a reactivation; reactivating leaves the stamp as it is.
 	SetUserActive(ctx context.Context, arg SetUserActiveParams) (SetUserActiveRow, error)
+	// A latest_only task (LatestOnlyOperator) is answered by the scheduler, never
+	// dispatched (#2348): it moves from none to success with its branch decision
+	// in one write, so it never settles success without one, as
+	// SucceedBranchTaskInstanceIfActive guarantees for a branch task that ran.
+	// Guarded like the batched transitions (#1605): a row a user marked or a clear
+	// moved since the tick's snapshot is left alone, and so is a run that a user
+	// marked finished. scheduled is accepted because a replica of an older release
+	// schedules the task during a rolling upgrade.
+	SettleLatestOnlyTaskInstance(ctx context.Context, arg SettleLatestOnlyTaskInstanceParams) (int64, error)
 	// A user's run verdict settles the run's unfinished task instances in the
 	// transaction that sets the run's state, as Airflow 3's
 	// set_dag_run_state_to_failed and set_dag_run_state_to_success do (#2425).

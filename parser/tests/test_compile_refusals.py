@@ -37,8 +37,6 @@ _METADATA_DB_OPERATORS = [
      "external_dag_id='down', external_task_id='t'", "#2340"),
     ("airflow.providers.standard.operators.trigger_dagrun", "TriggerDagRunOperator",
      "trigger_dag_id='down'", "#2340"),
-    ("airflow.providers.standard.operators.latest_only", "LatestOnlyOperator",
-     "", "#2348"),
 ]
 
 

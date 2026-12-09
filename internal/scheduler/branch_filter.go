@@ -27,8 +27,9 @@ func branchSkips(run RunState, g *TaskGraph, effective []domain.TaskState) skipS
 			continue
 		}
 		t := run.Tasks[p]
+		spec, _ := domain.BranchSpecOf(t)
 		if decision := run.BranchDecision[t.TaskID]; decision != nil {
-			skip = skip.apply(g, p, *t.Branch, *decision)
+			skip = skip.apply(g, p, spec, *decision)
 		}
 	}
 	return skip

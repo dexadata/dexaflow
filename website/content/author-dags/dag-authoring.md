@@ -544,14 +544,15 @@ issue.
 **Dependencies between DAGs and scheduling**
 
 - **Cross-DAG operators** (`ExternalTaskSensor`, `ExternalTaskMarker`,
-  `TriggerDagRunOperator`) and `LatestOnlyOperator`: refused at compile,
-  subclasses included, because they need the Airflow metadata database, which
-  a task pod does not have. See
+  `TriggerDagRunOperator`): refused at compile, subclasses included, because
+  they need the Airflow metadata database, which a task pod does not have. See
   [Operators that need the Airflow metadata database](/author-dags/operators-sensors/#operators-that-need-the-airflow-metadata-database).
   Planned as waits the scheduler evaluates itself, with no pod
   ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-  [#2340](https://github.com/dexadata/dexaflow/issues/2340),
-  [#2348](https://github.com/dexadata/dexaflow/issues/2348)).
+  [#2340](https://github.com/dexadata/dexaflow/issues/2340)).
+- **`LatestOnlyOperator`**: supported from 0.6.1, answered by the scheduler
+  with no pod; a subclass is refused. See
+  [LatestOnlyOperator, answered by the scheduler](/author-dags/operators-sensors/#latestonlyoperator-answered-by-the-scheduler).
 - **Assets** (`schedule=[Asset(...)]`, `@asset`, `inlets=`, `outlets=`): not
   implemented; the import, or the argument, is refused at compile with a
   pointer to [#2352](https://github.com/dexadata/dexaflow/issues/2352), where a

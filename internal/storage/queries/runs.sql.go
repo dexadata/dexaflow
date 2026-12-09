@@ -4493,6 +4493,37 @@ func (q *Queries) SetTaskInstanceStateByUser(ctx context.Context, arg SetTaskIns
 	return err
 }
 
+const settleLatestOnlyTaskInstance = `-- name: SettleLatestOnlyTaskInstance :execrows
+UPDATE task_instances ti
+SET state = 'success', started_at = now(), ended_at = now(), duration_seconds = 0,
+    error_message = NULL, branch_decision = $1::jsonb
+WHERE ti.dag_run_id = $2 AND ti.task_id = $3
+  AND ti.state IN ('none', 'scheduled')
+  AND EXISTS (SELECT 1 FROM dag_runs r WHERE r.id = ti.dag_run_id AND r.state = 'running')
+`
+
+type SettleLatestOnlyTaskInstanceParams struct {
+	BranchDecision []byte      `json:"branch_decision"`
+	DagRunID       pgtype.UUID `json:"dag_run_id"`
+	TaskID         string      `json:"task_id"`
+}
+
+// A latest_only task (LatestOnlyOperator) is answered by the scheduler, never
+// dispatched (#2348): it moves from none to success with its branch decision
+// in one write, so it never settles success without one, as
+// SucceedBranchTaskInstanceIfActive guarantees for a branch task that ran.
+// Guarded like the batched transitions (#1605): a row a user marked or a clear
+// moved since the tick's snapshot is left alone, and so is a run that a user
+// marked finished. scheduled is accepted because a replica of an older release
+// schedules the task during a rolling upgrade.
+func (q *Queries) SettleLatestOnlyTaskInstance(ctx context.Context, arg SettleLatestOnlyTaskInstanceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, settleLatestOnlyTaskInstance, arg.BranchDecision, arg.DagRunID, arg.TaskID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const settleTaskInstancesForRunVerdict = `-- name: SettleTaskInstancesForRunVerdict :execrows
 UPDATE task_instances
 SET state = CASE
