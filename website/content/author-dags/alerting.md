@@ -169,6 +169,7 @@ task named: opt it out with `on_failure_callback=None`, or alert through the
 simply does not take the inherited callback. `on_success_callback` and `on_retry_callback` are refused at
 compile, on a task or in `default_args`.
 
+<!-- docs-example: skip (a fragment: the callback and the imports are elided) -->
 ```python
 @dag(schedule="@daily", default_args={"on_failure_callback": alert, "retries": 2})
 def sales(): ...
