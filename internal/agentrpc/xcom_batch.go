@@ -3,7 +3,6 @@ package agentrpc
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/dexadata/dexaflow/internal/xcom"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
@@ -56,8 +55,8 @@ func (s *Server) FetchXComBatch(ctx context.Context, req *agentv1.FetchXComBatch
 	keys := make([]xcom.Key, len(items))
 	for i, it := range items {
 		upstream := it.GetUpstreamTaskId()
-		if !declaresUpstream(spec.XComInputMapping, upstream) && !slices.Contains(spec.DependsOn, upstream) {
-			return nil, status.Errorf(codes.PermissionDenied, "task %q may not read xcom from %q (not a declared input or dependency)", id.TaskID, upstream)
+		if !mayReadXCom(spec.XComInputMapping, spec.DependsOn, spec.XComAncestors, upstream) {
+			return nil, status.Errorf(codes.PermissionDenied, "task %q may not read xcom from %q (not a declared input or an ancestor)", id.TaskID, upstream)
 		}
 		keys[i] = xcomKey(*id, upstream, it.GetKey())
 	}

@@ -1034,7 +1034,7 @@ written stay. The chart has no value for this key; set it through `extraEnv`.
 |---|---|---|---|---|---|
 | `DEXAFLOW_OBSERVABILITY_OTEL_ENABLED` | `observability.otel.enabled` | bool | `false` | both | Enable OpenTelemetry trace export. |
 | `DEXAFLOW_OBSERVABILITY_OTEL_ENDPOINT` | `observability.otel.endpoint` | string | `localhost:4317` | both | OTLP collector endpoint (when OTel is enabled). |
-| `DEXAFLOW_OBSERVABILITY_OTEL_SAMPLE_RATIO` | `observability.otel.sample_ratio` | float | `1` | both | Share of request traces kept, from `0` to `1`. An incoming `traceparent` header is not propagated, so every request starts its own trace and is sampled at this ratio; spans within a request follow its decision. `1` traces every request; other values outside the range fail boot. |
+| `DEXAFLOW_OBSERVABILITY_OTEL_SAMPLE_RATIO` | `observability.otel.sample_ratio` | float | `1` | both | Share of request traces kept, from `0` to `1`. An incoming `traceparent` header is not propagated, so every request starts its own trace and is sampled at this ratio; spans within a request follow its decision. `1` traces every request; other values outside the range fail boot. The scheduler leader also starts a `scheduler.tick` trace for each tick that has active runs, sampled at the same ratio. With the buffered dispatcher, each task's dispatch is a `scheduler.dispatch` span under it; on Lite the dispatch runs inside the tick span. |
 | `DEXAFLOW_OBSERVABILITY_OTEL_SKIP_PROBE_SPANS` | `observability.otel.skip_probe_spans` | bool | `false` | both | When `true`, no spans are recorded for `/healthz`, `/readyz` and `/static/*`. Their HTTP metrics are still recorded. |
 | `DEXAFLOW_OBSERVABILITY_LOG_LEVEL` | `observability.log_level` | string | `info` | both | Control-plane log verbosity: `debug`, `info`, `warn` (alias `warning`), or `error`. Unknown values fall back to `info`. |
 | `DEXAFLOW_OBSERVABILITY_LOG_FORMAT` | `observability.log_format` | string | `json` | both | Control-plane log format: `json` (default) or `text`. |
@@ -1719,8 +1719,8 @@ when debugging a task; do not set them yourself.
 | `DEXAFLOW_WORKER_IDLE_TTL_SECONDS` | _(empty)_ | Idle time after which a warm worker exits, from `execution.worker_idle_ttl`, in seconds. `0` disables the bound. |
 | `DEXAFLOW_ATTEMPT_WATCHDOG_SECONDS` | _(empty)_ | Longest one attempt may run on a warm worker before the worker exits, from `auth.max_attempt_credential_lifetime`, in seconds. |
 | `DEXAFLOW_WARM_ATTEMPT_HOME` | _(empty)_ | `1` gives every attempt on a warm worker its own `HOME` under the scratch directory, set when `execution.warm_read_only_root_filesystem` is on. |
-| `DEXAFLOW_UPSTREAM_XCOM` | _(empty)_ | JSON map of upstream task id to return value, read by the runtime's `ti.xcom_pull`. Set for provider operators and Python tasks. |
-| `DEXAFLOW_UPSTREAM_TASK_IDS` | _(empty)_ | JSON array of the task's declared upstreams; with it, `ti.xcom_pull` raises for a task that is not one of them. |
+| `DEXAFLOW_UPSTREAM_XCOM` | _(empty)_ | JSON map of ancestor task id to return value (the upstreams and the tasks they depend on), read by the runtime's `ti.xcom_pull`. Set for provider operators and Python tasks. |
+| `DEXAFLOW_UPSTREAM_TASK_IDS` | _(empty)_ | JSON array of the task's ancestors (its upstreams and the tasks they depend on); with it, `ti.xcom_pull` raises for a task that is not one of them. |
 | `DEXAFLOW_UPSTREAM_XCOM_OMITTED` | _(empty)_ | JSON array of upstreams whose value was too large for `DEXAFLOW_UPSTREAM_XCOM`; `ti.xcom_pull` raises for them unless `DEXAFLOW_UPSTREAM_XCOM_FILE` is set. |
 | `DEXAFLOW_UPSTREAM_XCOM_FILE` | _(empty)_ | Path of a file in the attempt's scratch holding the whole upstream map, set when it does not fit in `DEXAFLOW_UPSTREAM_XCOM` (#2455). |
 | `DEXAFLOW_XCOM_<NAME>` | _(empty)_ | One XCom input bound to the operator parameter `<name>`, as JSON. |
