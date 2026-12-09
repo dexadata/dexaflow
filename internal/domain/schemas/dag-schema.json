@@ -330,6 +330,16 @@
           "maximum": 1024,
           "description": "How many slots of its pool the task takes while queued or running (Airflow's pool_slots, ADR 0066). Absent means 1. dexaflow.yaml sets it as size."
         },
+        "max_active_tis_per_dag": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Airflow's max_active_tis_per_dag: how many instances of this task may be queued or running at once across every run of the DAG. Absent means unlimited."
+        },
+        "max_active_tis_per_dagrun": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Airflow's max_active_tis_per_dagrun: how many instances of this task may be queued or running at once within one run. Each task has one instance per run until dynamic task mapping is supported, so it does not bind yet. Absent means unlimited."
+        },
         "retries": {
           "type": "integer",
           "minimum": 0,

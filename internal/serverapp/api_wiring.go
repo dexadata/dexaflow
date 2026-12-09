@@ -141,6 +141,9 @@ type apiExtras struct {
 	// sharedLimits is the Redis counter the sign-in rate limits share across
 	// API replicas (#2357), nil without Redis (Lite).
 	sharedLimits auth.SharedCounter
+	// reads routes the list pages and the dashboard to database.read_url
+	// (#2331); nil reads them from the primary.
+	reads *storage.ReadRouted
 	// aggregates is the store the dashboard's aggregates are shared through
 	// (#2359): Redis across API replicas, process memory without Redis.
 	aggregates aggcache.Store
@@ -253,6 +256,7 @@ func oidcSettings(o config.OIDCSection) api.OIDCSettings {
 }
 
 func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, authn *auth.JWTAuthenticator, pg *storage.Postgres, repo *storage.Repository, xcomReader *storage.XComReader, logSink logs.Sink, logTailer logs.Tailer, checks map[string]api.HealthChecker, executorInfo api.ExecutorInfo, schedulerHealth api.Heartbeater, oidcFlow *oidc.Flow, extras apiExtras) (*http.Server, error) {
+	lists := listStores(repo, extras.reads)
 	if cfg.Auth.DevNoAuth {
 		tel.Logger.Warn("AUTHENTICATION DISABLED (auth.dev_no_auth): every request is treated as admin. Dev only: NEVER use in production")
 	}
@@ -284,6 +288,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			MaxUploadBodyBytes:  cfg.Server.MaxUploadBodyBytes,
 			Pools:               cfg.PoolsEnabled(),
 			PoolsReadOnly:       cfg.Server.PoolsReadOnly,
+			ReadReplica:         extras.reads != nil,
 		},
 		Auth: api.AuthDeps{
 			// withAPITokens puts the API tokens (ADR 0074) in front of it unless
@@ -364,20 +369,20 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			}, tel.Logger),
 		},
 		Stores: api.StoreDeps{
-			Dags:           repo,
-			DagRuns:        repo,
-			Tasks:          repo,
+			Dags:           lists.Dags,
+			DagRuns:        lists.DagRuns,
+			Tasks:          lists.Tasks,
 			Versions:       repo,
 			Xcoms:          xcomReader,
 			Logs:           storage.NewLogReader(pg, logSink, logTailer),
 			EphemeralLogs:  cfg.Logs.Backend == "disk" && !cfg.Logs.PersistenceEnabled,
 			Specs:          repo,
 			DagSources:     repo,
-			LatestRuns:     repo,
-			TaskSummary:    repo,
+			LatestRuns:     lists.LatestRuns,
+			TaskSummary:    lists.TaskSummary,
 			DagVersions:    repo,
-			DashboardStats: dashboardStats(cfg, repo, extras.aggregates, tel),
-			AuditLog:       repo,
+			DashboardStats: dashboardStats(cfg, lists.DashboardStats, extras.aggregates, tel),
+			AuditLog:       lists.AuditLog,
 			Variables:      repo,
 			Users:          repo,
 			UserAudit:      repo,
@@ -473,15 +478,15 @@ func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcac
 
 // dashboardStats serves the home dashboard's aggregates through the cache
 // ui.dashboard_cache_ttl sets; 0 reads the repository on every request.
-func dashboardStats(cfg *config.ServerConfig, repo *storage.Repository, store aggcache.Store, tel *observability.Telemetry) api.DashboardStatsReader {
+func dashboardStats(cfg *config.ServerConfig, base api.DashboardStatsReader, store aggcache.Store, tel *observability.Telemetry) api.DashboardStatsReader {
 	if cfg.UI.DashboardCacheTTL <= 0 || store == nil {
-		return repo
+		return base
 	}
 	var rec aggcache.Recorder
 	if tel.Metrics != nil {
 		rec = tel.Metrics
 	}
-	return aggcache.NewDashboard(repo, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
+	return aggcache.NewDashboard(base, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
 }
 
 // sharedRateLimits returns the Redis counter the sign-in rate limits share
@@ -493,4 +498,23 @@ func sharedRateLimits(redisHealth api.HealthChecker) auth.SharedCounter {
 		return nil
 	}
 	return storage.NewRedisRateCounter(rd.Client)
+}
+
+// apiLists are the stores of the API's list pages and dashboard: the
+// repository, or with database.read_url its replica-routed form (#2331).
+type apiLists struct {
+	Dags           api.DagRepository
+	DagRuns        api.DagRunRepository
+	Tasks          api.TaskInstanceRepository
+	LatestRuns     api.DagLatestRunsReader
+	TaskSummary    api.TaskSummaryReader
+	DashboardStats api.DashboardStatsReader
+	AuditLog       api.AuditLogReader
+}
+
+func listStores(repo *storage.Repository, reads *storage.ReadRouted) apiLists {
+	if reads == nil {
+		return apiLists{repo, repo, repo, repo, repo, repo, repo}
+	}
+	return apiLists{reads, reads, reads, reads, reads, reads, reads}
 }

@@ -100,6 +100,11 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 			if promoted >= headroom {
 				continue // run at max_active_tasks: park until one of its tasks frees a slot.
 			}
+			if !taskCapAllows(run, t) {
+				// At max_active_tis_per_dag: park before the pool gate, so a task
+				// held by its own cap never ages into a pool reservation.
+				continue
+			}
 			pk := poolKeyFor(run, t)
 			slots := t.EffectivePoolSlots()
 			if admit, wait := poolGate(run, pk, t.TaskID, slots, poolPromoted); !admit {
@@ -232,6 +237,15 @@ func poolHasSlot(run RunState, poolKey string, slots int, promotedByPool map[str
 		return true
 	}
 	return run.PoolActive[poolKey]+promotedByPool[poolKey]+slots <= budget
+}
+
+// taskCapAllows reports whether a task with max_active_tis_per_dag (#2428)
+// has room: its instances queued or running across the DAG's runs, this
+// tick's earlier admissions included, are under the cap. A task without the
+// cap always has room. One run holds one instance of a task, so a run never
+// promotes the same task twice in one call and needs no count of its own.
+func taskCapAllows(run RunState, t domain.TaskSpec) bool {
+	return t.MaxActiveTisPerDag <= 0 || run.DagTaskActive[t.TaskID] < t.MaxActiveTisPerDag
 }
 
 // admissionHeadroom returns how many more of this run's scheduled tasks PlanRun

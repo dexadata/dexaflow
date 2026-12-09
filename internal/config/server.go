@@ -219,7 +219,15 @@ type CORSSection struct {
 
 // DatabaseSection configures the Postgres connection pool.
 type DatabaseSection struct {
-	URL          string `mapstructure:"url"`
+	URL string `mapstructure:"url"`
+	// ReadURL, when set, is a read replica of URL (#2331). The API serves the
+	// list pages and the dashboard from it (DAGs, runs, task instances, the
+	// grid's summaries, the audit log and the dashboard counts), and every
+	// write and every read of one resource from URL. A replica lags, so a
+	// change can show on those pages a little later. When the replica cannot
+	// be reached, the read goes to URL. It gets a pool of its own of
+	// MaxOpenConns connections. Empty (the default) reads everything from URL.
+	ReadURL      string `mapstructure:"read_url"`
 	MaxOpenConns int    `mapstructure:"max_open_conns"`
 	MaxIdleConns int    `mapstructure:"max_idle_conns"`
 	// SchedulerMaxConns, when positive, gives the scheduler loop, its reapers

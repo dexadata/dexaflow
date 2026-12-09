@@ -32,18 +32,19 @@ const (
 // interceptors refuse a method missing from it (#2515), and
 // TestAgentRPCPolicyCoversEveryMethod fails until a new RPC is listed.
 var agentRPCPolicies = map[string]rpcPolicy{
-	agentv1.AgentService_ExchangeToken_FullMethodName:   projectedToken,
-	agentv1.AgentService_Register_FullMethodName:        anyAgentToken,
-	agentv1.AgentService_GetTaskSpec_FullMethodName:     attemptOnly,
-	agentv1.AgentService_FetchXCom_FullMethodName:       attemptOnly,
-	agentv1.AgentService_FetchXComBatch_FullMethodName:  attemptOnly,
-	agentv1.AgentService_PushXCom_FullMethodName:        attemptOnly,
-	agentv1.AgentService_StreamLogs_FullMethodName:      attemptOnly,
-	agentv1.AgentService_ReportState_FullMethodName:     attemptOnly,
-	agentv1.AgentService_Heartbeat_FullMethodName:       attemptOnly,
-	agentv1.AgentService_GetVariables_FullMethodName:    attemptOnly,
-	agentv1.AgentService_GetConnections_FullMethodName:  attemptOnly,
-	agentv1.AgentService_AwaitAssignment_FullMethodName: warmOnly,
+	agentv1.AgentService_ExchangeToken_FullMethodName:    projectedToken,
+	agentv1.AgentService_Register_FullMethodName:         anyAgentToken,
+	agentv1.AgentService_GetTaskSpec_FullMethodName:      attemptOnly,
+	agentv1.AgentService_FetchXCom_FullMethodName:        attemptOnly,
+	agentv1.AgentService_FetchXComBatch_FullMethodName:   attemptOnly,
+	agentv1.AgentService_PushXCom_FullMethodName:         attemptOnly,
+	agentv1.AgentService_StreamLogs_FullMethodName:       attemptOnly,
+	agentv1.AgentService_StreamLogBatches_FullMethodName: attemptOnly,
+	agentv1.AgentService_ReportState_FullMethodName:      attemptOnly,
+	agentv1.AgentService_Heartbeat_FullMethodName:        attemptOnly,
+	agentv1.AgentService_GetVariables_FullMethodName:     attemptOnly,
+	agentv1.AgentService_GetConnections_FullMethodName:   attemptOnly,
+	agentv1.AgentService_AwaitAssignment_FullMethodName:  warmOnly,
 }
 
 // identityKey carries the identity the interceptor authenticated.
