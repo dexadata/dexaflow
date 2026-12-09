@@ -33,7 +33,7 @@ type TaskGraph struct {
 	upstreamIDs [][]string
 	upstream    [][]int
 	// branches holds the slots of the tasks that carry a BranchSpec (ADR
-	// 0064), and downstream each slot's direct children. Both stay nil for a
+	// 0064), latest_only tasks included (#2348), and downstream each slot's direct children. Both stay nil for a
 	// DAG without a branch task, so the planner pays nothing for them.
 	branches   []int
 	downstream [][]int
@@ -77,7 +77,7 @@ func NewTaskGraph(tasks []domain.TaskSpec) *TaskGraph {
 		}
 		g.upstreamIDs[s] = t.DependsOn
 		g.upstream[s] = deps
-		if t.Branch != nil && i == s {
+		if _, branch := domain.BranchSpecOf(t); branch && i == s {
 			g.branches = append(g.branches, s)
 		}
 	}

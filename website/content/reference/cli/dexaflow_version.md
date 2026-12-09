@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_version/
 title: "dexaflow version"
 linkTitle: "version"
-weight: 78
+weight: 79
 ---
 
 Print the version, git commit, and build date.

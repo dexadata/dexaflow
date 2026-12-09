@@ -183,6 +183,7 @@ taskServiceAccount:
     eks.amazonaws.com/role-arn: arn:aws:iam::<acct>:role/<dexaflow-secrets-reader>
 ```
 
+<!-- docs-example: skip (a fragment: the task is elided) -->
 ```python
 # dag.py — declare the name; no provider path, no key in Dexaflow.
 with DAG("etl", ...):

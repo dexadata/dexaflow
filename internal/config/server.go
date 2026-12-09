@@ -91,6 +91,11 @@ type ServerSection struct {
 	MetricsAddr string      `mapstructure:"metrics_addr"`
 	GRPCAddr    string      `mapstructure:"grpc_addr"`
 	CORS        CORSSection `mapstructure:"cors"`
+	// PublicURL is the address a browser reaches the UI at, such as
+	// https://dexaflow.example.com, used to build links that leave the server:
+	// the log page URL a task's failure callback reads as ti.log_url (#2565).
+	// Empty (the default) builds none.
+	PublicURL string `mapstructure:"public_url"`
 	// TrustedProxies lists the proxy IPs/CIDRs whose X-Forwarded-For is honored
 	// when resolving the client IP. Empty (the default) trusts no proxy, so a
 	// spoofed XFF cannot forge the client IP (audit H1); set it to the ingress
@@ -214,7 +219,15 @@ type CORSSection struct {
 
 // DatabaseSection configures the Postgres connection pool.
 type DatabaseSection struct {
-	URL          string `mapstructure:"url"`
+	URL string `mapstructure:"url"`
+	// ReadURL, when set, is a read replica of URL (#2331). The API serves the
+	// list pages and the dashboard from it (DAGs, runs, task instances, the
+	// grid's summaries, the audit log and the dashboard counts), and every
+	// write and every read of one resource from URL. A replica lags, so a
+	// change can show on those pages a little later. When the replica cannot
+	// be reached, the read goes to URL. It gets a pool of its own of
+	// MaxOpenConns connections. Empty (the default) reads everything from URL.
+	ReadURL      string `mapstructure:"read_url"`
 	MaxOpenConns int    `mapstructure:"max_open_conns"`
 	MaxIdleConns int    `mapstructure:"max_idle_conns"`
 	// SchedulerMaxConns, when positive, gives the scheduler loop, its reapers
@@ -302,6 +315,10 @@ type RedisSection struct {
 	// PoolSize is the connection pool size per node. Zero keeps the client's
 	// default, 10 connections per CPU.
 	PoolSize int `mapstructure:"pool_size"`
+	// XComFormat is how new XCom values are stored: "json", the envelope every
+	// release reads, or "binary", the raw value in a compact envelope that
+	// takes a quarter less memory (#2360). Both are read whatever it says.
+	XComFormat string `mapstructure:"xcom_format"`
 }
 
 // RedisSentinelSection names a Sentinel-managed Redis master.
@@ -341,10 +358,18 @@ func (r RedisSection) Validate() error {
 		return fmt.Errorf("redis.dial_timeout, redis.read_timeout and redis.write_timeout must not be negative; 0 keeps the client's default")
 	case r.PoolSize < 0:
 		return fmt.Errorf("redis.pool_size must not be negative (got %d); 0 keeps the client's default", r.PoolSize)
+	case !validXComFormat(r.XComFormat):
+		return fmt.Errorf("redis.xcom_format must be json or binary (got %q)", r.XComFormat)
 	case len(r.Cluster.Addrs) > 0 && redisURLDatabase(r.URL) != "":
 		return fmt.Errorf("redis.url names database %s, and a Redis Cluster has database 0 only; drop the /%s from the URL", redisURLDatabase(r.URL), redisURLDatabase(r.URL))
 	}
 	return nil
+}
+
+// validXComFormat reports whether f is a redis.xcom_format the server knows;
+// empty is the default, json.
+func validXComFormat(f string) bool {
+	return f == "" || f == "json" || f == "binary"
 }
 
 // redisURLDatabase is the database a redis URL's path names, "" for none or
@@ -582,6 +607,7 @@ func (c *ServerConfig) Validate() error {
 		c.validateCIOIDC,
 		c.validateMigrateOnBoot,
 		c.validateBootstrap,
+		c.validatePublicURL,
 		c.Redis.Validate,
 	} {
 		if err := check(); err != nil {

@@ -154,14 +154,6 @@ def test_dbt_group_mixed_with_operators(monkeypatch, tmp_path, package):
     with DAG("g"):
         a.expand(x=[1, 2, 3])
     """,
-    # task groups
-    """
-    from airflow.sdk import DAG
-    from airflow.utils.task_group import TaskGroup
-    with DAG("g"):
-        with TaskGroup("grp"):
-            pass
-    """,
     # chain_linear helper (chain itself is supported since #2337)
     """
     from airflow.sdk import DAG, task, chain_linear

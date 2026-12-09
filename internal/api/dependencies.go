@@ -68,6 +68,10 @@ type ServerDeps struct {
 	// 1 KB or more for clients that accept it; streams are never compressed.
 	// False (the default) sends every body as identity.
 	GzipResponses bool
+	// ReadReplica is set when database.read_url routes the list pages to a
+	// read replica (#2331): requests that write, and a browser's requests for
+	// a few seconds after one, then read the primary (PrimaryReadsAfterWrites).
+	ReadReplica bool
 	// MaxPageLimit (server.max_page_limit) caps the limit of every list
 	// endpoint and the dag_runs_limit of /ui/dags. Non-positive (the default)
 	// leaves them uncapped.
@@ -230,6 +234,10 @@ type UIDeps struct {
 	// SPA serves the embedded SPA. When nil the server is API-only.
 	SPA UIServer
 
+	// Plugins are the UI plugins ui.plugins_dir declares (#1456), loaded at
+	// boot by LoadUIPlugins. Nil lists only the built-in plugin.
+	Plugins *UIPlugins
+
 	// Workspace backs the Lite web editor (ADR 0025). When nil the editor's
 	// filesystem API is not registered (Production, or Lite without a workspace).
 	Workspace WorkspaceFS
@@ -337,6 +345,9 @@ type StoreDeps struct {
 	Favorites      FavoriteStore
 	ImportErrors   ImportErrorStore
 	Audit          AuditWriter
+	// DbtManifests keeps the dbt manifests stored with DAG versions (ADR
+	// 0112, #570). Nil leaves the dbt manifest routes unregistered.
+	DbtManifests DbtManifestStore
 }
 
 // ErrMissingDependency is wrapped by the error NewServer returns for a

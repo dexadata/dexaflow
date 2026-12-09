@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_doctor/
 title: "dexaflow doctor"
 linkTitle: "doctor"
-weight: 42
+weight: 43
 ---
 
 Report host platform, dependencies, and the achievable operating tier.

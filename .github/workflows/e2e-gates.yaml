@@ -101,7 +101,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -177,7 +177,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow
@@ -388,7 +388,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: mirror.gcr.io/library/postgres:16
+        image: mirror.gcr.io/library/postgres:18
         env:
           POSTGRES_USER: leoflow
           POSTGRES_PASSWORD: leoflow

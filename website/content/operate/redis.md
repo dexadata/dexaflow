@@ -32,7 +32,7 @@ run: it fails the XCom calls made during the outage.
 
 | Setting | Value | Why |
 |---|---|---|
-| Version | Redis 7 (tested in CI); 6.0 or later | The [datastore compatibility matrix](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility) of the chart. |
+| Version | A tested or supported version, with ACLs | The [compatibility page](/reference/compatibility/) lists them. |
 | `maxmemory-policy` | `noeviction` | Every XCom key carries a TTL, so the `volatile-*` policies, the default of several managed services, evict exactly the XCom values of running DAGs first when memory fills, and the downstream task fails with "not found" (#2354). With `noeviction` a full Redis refuses the write and the pushing task fails with the reason instead. Dexaflow reads the policy from `INFO memory` at boot and every 30 seconds: anything else logs a warning, and `redis.require_noeviction` (Helm `redis.requireNoEviction`) refuses to boot instead. |
 | Persistence | AOF (`appendfsync everysec`) or the provider's replication with persistence | A restart without persistence is a flush (see the table above). AOF loses at most about a second of writes; RDB snapshots lose everything since the last snapshot, which can be minutes of XCom. |
 | TLS | `rediss://` URL; `redis.caConfigMap` when the provider signs with its own CA | Memorystore, ElastiCache in-transit encryption and Azure Cache sign with a provider CA ([verified TLS](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#verified-tls-to-managed-redis-312)). |
@@ -96,13 +96,30 @@ XCom is the only data that occupies memory. Size for the values alive inside
 the TTL:
 
 ```text
-memory ≈ XCom pushes per day × average value size × 1.33 × 7
+memory ≈ XCom pushes per day × average value size × factor × 7
 ```
 
-The `1.33` covers the key, the envelope and Redis overhead, and `7` is the TTL
-in days. A single value is capped at 256 KB. For example, 200,000 pushes a day
-of 2 KB each need about 3.7 GB; set `maxmemory` with headroom above that, since
-`noeviction` turns a full instance into failed pushes.
+`7` is the TTL in days. The factor covers the key, the envelope and Redis
+overhead, which weigh most on small values. With the default
+`redis.xcom_format: json` (Helm `redis.xcomFormat`), whose envelope holds the
+value base64 encoded, it is about `1.6` for values of a few KB and `1.4` for
+large ones; with `binary`, which holds the value as is (#2360), about `1.35`
+and `1.1`. A single value is capped at 256 KB. For example, 200,000 pushes a
+day of 2 KB each need about 4.5 GB with `json` and about 3.8 GB with
+`binary`. For a sharper figure, sample `MEMORY USAGE` on a few of your own
+keys. Set `maxmemory` with headroom above that, since `noeviction` turns a
+full instance into failed pushes.
+
+Turn on `binary` once every replica runs a release that reads it, and no
+rollback would return to one that does not: an older release cannot read a
+value written that way, and setting the format back to `json` does not
+rewrite the values already written. A rollback is safe again one TTL (7 days
+by default) after the last binary write. Every release that has the setting
+reads both formats, so values written before the switch stay readable until
+their TTL.
+
+Deleting a run, or purging it with [retention](/operate/data-retention/), deletes
+its XCom values too, so the TTL bounds only the values of runs you keep.
 
 ## What a loss costs
 

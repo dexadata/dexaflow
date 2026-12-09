@@ -411,7 +411,7 @@ derived from a measured number, and the derivation is stated.
 |---|---|---|
 | Cloud provider | **0** | Nothing in `test/soak/` imports a cloud SDK, reads cloud credentials or names a cloud endpoint. The two Connections the battery creates point at `127.0.0.1` |
 | Managed database | **0** | Postgres is a local container from `docker-compose.soak.yaml` |
-| Registry pulls | **0 beyond a normal build** | One image: `postgres:16-alpine`, pulled once and cached. The Lite soak builds no images at all (the subprocess executor runs tasks in a local venv) |
+| Registry pulls | **0 beyond a normal build** | One image: `postgres:18-alpine`, pulled once and cached. The Lite soak builds no images at all (the subprocess executor runs tasks in a local venv) |
 | Outbound HTTP | **~0** | The HttpOperator and HttpSensor point at the loopback fixture. The only egress is PyPI, once, when a per-DAG venv is first provisioned |
 | SaaS / API quota | **0** | No public endpoint is contacted. This is checked by reading the DAGs: `grep -r 'https\?://' test/soak/dags` returns nothing but loopback |
 
@@ -431,7 +431,7 @@ Measured on the first smoke run (macOS, 6 DAGs, default volumes):
 |---|---|---|
 | Per-DAG Python venvs | **1.4 GiB total** (222 to 261 MiB each, x6) | **none.** Provisioned once into the private soak HOME and reused across runs |
 | Built binaries (`leoflow`, `leoflow-server`, `leoflow-agent`, fixture, monitor) | **368 MiB** | none, rebuilt in place |
-| `postgres:16-alpine` image | ~80 MiB | none |
+| `postgres:18-alpine` image | ~80 MiB | none |
 | DuckDB scratch data | **7.4 MiB** | **bounded by design.** Each DAG writes to one fixed path per DAG and overwrites it every run, so the parquet files do not accumulate. What does grow is one small JSON receipt per run: on the order of 100 bytes per run, so under 1 MiB at 72 h |
 | Soak Postgres | see below | the real variable |
 | Evidence (`samples.jsonl`) | **1.4 KiB per sample** (measured over 109 samples) | at 10 s sampling, **11.5 MiB per 24 h**, 35 MiB at 72 h |

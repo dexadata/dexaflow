@@ -25,7 +25,7 @@ OUT_DIR="${REPO_ROOT}/website/content/reference/go"
 
 # The exported package set.
 PKGS=(
-  ./internal/domain ./internal/scheduler ./internal/executor ./internal/dispatch
+  ./internal/domain ./internal/scheduler ./internal/execution ./internal/executor ./internal/dispatch
   ./internal/agent ./internal/agentrpc ./internal/storage ./internal/auth
   ./internal/config ./internal/cli ./internal/api ./pkg/client ./pkg/dagspec ./pkg/mcp ./pkg/admission ./pkg/server ./pkg/logsink ./pkg/xcomstore ./pkg/authn
 )

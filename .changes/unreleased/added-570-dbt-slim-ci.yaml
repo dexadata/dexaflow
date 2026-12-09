@@ -1,0 +1,10 @@
+kind: Added
+body: |-
+  **Slim CI for dbt DAGs.** `dbt.state` (and each `dbt_groups` entry's) names a
+  directory in the project with the deployed `manifest.json`, which
+  `dexaflow dags dbt-manifest` exports. The compile then renders only the nodes
+  `dbt.select` picks against it (`state:modified+` by default) and runs every
+  task with `--defer --state`, so a model that was not rendered is read from the
+  deployed relation (#570, ADR 0112). See [Slim
+  CI](https://dexaflow.dexadata.ai/author-dags/dbt/#slim-ci).
+time: 2026-12-01T21:30:00.000000000+00:00

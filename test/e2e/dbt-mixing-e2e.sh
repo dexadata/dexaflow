@@ -83,7 +83,7 @@ done
 log "Starting the shared Postgres warehouse on :${WH_PORT}"
 docker rm -f "$WAREHOUSE" >/dev/null 2>&1 || true
 docker run -d --name "$WAREHOUSE" -p "${WH_PORT}:5432" \
-  -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=wh postgres:16-alpine >/dev/null
+  -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=wh postgres:18-alpine >/dev/null
 for _ in $(seq 1 30); do docker exec "$WAREHOUSE" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
 
 # The DAG = a dbt project at the root + a dag.py that wires operators around it.

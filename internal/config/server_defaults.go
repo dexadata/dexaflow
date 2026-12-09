@@ -25,10 +25,13 @@ var serverDefaults = map[string]any{
 	// works without a config file, this is what the chart renders (#725). Empty
 	// (the default) trusts no proxy.
 	"server.trusted_proxies": []string{},
+	// Empty: no external links are built (#2565).
+	"server.public_url": "",
 	// Off by default: pools stay writable through the tenant-facing API under
 	// write:pool. Registered so AutomaticEnv binds the Helm-rendered env var.
 	"server.pools_read_only":  false,
 	"database.url":            DefaultDatabaseURL,
+	"database.read_url":       "", // #2331
 	"database.max_open_conns": 25,
 	"database.max_idle_conns": 5,
 	// Pool tuning, all off by default (0) so an install that sets none of them
@@ -65,14 +68,17 @@ var serverDefaults = map[string]any{
 	// Warn, do not refuse, on an eviction policy other than noeviction (#2354).
 	"redis.require_noeviction": false,
 	// Sentinel, Cluster and the client's timeouts and pool size (#2358).
-	"redis.sentinel.master":      "",
-	"redis.sentinel.addrs":       []string{},
-	"redis.sentinel.password":    "",
-	"redis.cluster.addrs":        []string{},
-	"redis.dial_timeout":         "0s",
-	"redis.read_timeout":         "0s",
-	"redis.write_timeout":        "0s",
-	"redis.pool_size":            0,
+	"redis.sentinel.master":   "",
+	"redis.sentinel.addrs":    []string{},
+	"redis.sentinel.password": "",
+	"redis.cluster.addrs":     []string{},
+	"redis.dial_timeout":      "0s",
+	"redis.read_timeout":      "0s",
+	"redis.write_timeout":     "0s",
+	"redis.pool_size":         0,
+	// The JSON envelope until every replica, and any release a rollback
+	// returns to, reads the binary one (#2360).
+	"redis.xcom_format":          "json",
 	"auth.provider":              "jwt",
 	"auth.jwt.secret":            "",
 	"auth.jwt.token_ttl_seconds": 3600,
@@ -229,8 +235,8 @@ var serverDefaults = map[string]any{
 	"logs.dir":                           DefaultLogsDir,
 	"logs.backend":                       "disk",
 	"logs.persistence_enabled":           true,
-	"logs.tail.publish":                  LogTailPublishAlways,
-	"logs.tail.replay_budget_bytes":      int64(0), // gate (ADR 0062): no budget, as before (#1621)
+	"logs.tail.publish":                  "",              // #2356: on_demand with Redis, always without (LogTailSection.OnDemand); always until 0.6.0
+	"logs.tail.replay_budget_bytes":      int64(64 << 20), // #2356: 0 (no budget) until 0.6.0 (#1621)
 	"logs.sink.bucket":                   "",
 	"logs.sink.prefix":                   "",
 	"logs.sink.region":                   "",
@@ -255,6 +261,7 @@ var serverDefaults = map[string]any{
 	"ui.stylesheet_urls":                 []string{},
 	"ui.etag_revalidation":               false,
 	"ui.dashboard_cache_ttl":             "2s", // #2359
+	"ui.plugins_dir":                     "",
 	// Must appear here even though the zero value is meaningful (the handler
 	// falls back to api.DefaultUIAutoRefreshIntervalSeconds when ≤ 0): viper's
 	// AutomaticEnv only binds env vars for keys it has seen via SetDefault or

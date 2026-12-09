@@ -218,6 +218,12 @@ spec:
               value: {{ .url | quote }}
             {{- end }}
             {{- end }}
+            {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
+            # UI plugins (#1456), mounted below; only the pods that serve the
+            # API list and serve them.
+            - name: DEXAFLOW_UI_PLUGINS_DIR
+              value: /etc/dexaflow/ui-plugins
+            {{- end }}
             - name: DEXAFLOW_SERVER_HTTP_ADDR
               value: ":{{ .ctx.Values.ports.http }}"
             - name: DEXAFLOW_SERVER_METRICS_ADDR
@@ -250,6 +256,11 @@ spec:
             # bad logins lock out every user. Omitted when empty (trust none).
             - name: DEXAFLOW_SERVER_TRUSTED_PROXIES
               value: {{ join "," .ctx.Values.config.trustedProxies | quote }}
+            {{- end }}
+            {{- with .ctx.Values.config.publicUrl }}
+            # The UI's public address, which task log links start with (#2565).
+            - name: DEXAFLOW_SERVER_PUBLIC_URL
+              value: {{ . | quote }}
             {{- end }}
             {{- with .ctx.Values.config.alerts }}
             {{- if .blockPrivateDestinations }}
@@ -821,6 +832,17 @@ spec:
                 secretKeyRef:
                   name: {{ .ctx.Values.database.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
                   key: databaseUrl
+            {{- /* Read replica (#2331): from readUrl, or from the existing
+                 Secret's optional databaseReadUrl key. Only the roles that
+                 serve the API read from it. */}}
+            {{- if and (ne .role "scheduler") (or .ctx.Values.database.readUrl .ctx.Values.database.existingSecret) }}
+            - name: DEXAFLOW_DATABASE_READ_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .ctx.Values.database.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  key: databaseReadUrl
+                  optional: true
+            {{- end }}
             # The installation id the migration Job keeps (ADR 0090 decision
             # 3): the server serves only a database that carries it. Read from
             # the ConfigMap, never rendered from installation.id, so a rollback
@@ -892,6 +914,10 @@ spec:
             {{- end }}
             {{- with .ctx.Values.redis.poolSize }}
             - name: DEXAFLOW_REDIS_POOL_SIZE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.redis.xcomFormat }}
+            - name: DEXAFLOW_REDIS_XCOM_FORMAT
               value: {{ . | quote }}
             {{- end }}
             {{- if .ctx.Values.redis.caConfigMap }}
@@ -1128,6 +1154,11 @@ spec:
           volumeMounts:
             - name: logs
               mountPath: {{ .ctx.Values.config.logsDir }}
+            {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
+            - name: ui-plugins
+              mountPath: /etc/dexaflow/ui-plugins
+              readOnly: true
+            {{- end }}
             # The root filesystem is read-only by default (#1225): the Go temp
             # dir (dbt and subprocess scratch, os.MkdirTemp) lands here instead.
             - name: tmp
@@ -1191,6 +1222,10 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
+        - name: ui-plugins
+          {{- toYaml ((.ctx.Values.ui.plugins | default dict).volume) | nindent 10 }}
+        {{- end }}
         - name: logs
           {{- if .ctx.Values.logs.persistence.enabled }}
           persistentVolumeClaim:

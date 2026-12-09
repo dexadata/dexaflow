@@ -66,6 +66,7 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_db_pool_idle_conns` | gauge | `pool` | Idle connections in the database pool, by pool (main, health, scheduler, agent). |
 | `dexaflow_db_pool_max_conns` | gauge | `pool` | Maximum connections the database pool may open, by pool (main, health, scheduler, agent). |
 | `dexaflow_db_pool_total_conns` | gauge | `pool` | Open connections in the database pool, idle, lent out and being opened, by pool (main, health, scheduler, agent). |
+| `dexaflow_db_replica_fallbacks_total` | counter | `reason` | List and dashboard reads that fell back from the read replica (database.read_url) to the primary, by reason (unreachable, recovery, not_found). A steady unreachable rate means the replica is down and the primary carries its load. |
 | `dexaflow_dispatch_admission_duration_seconds` | histogram | _(none)_ | Time the dispatch admission hooks took for one task attempt. |
 | `dexaflow_dispatch_admission_total` | counter | `outcome` | Task attempts seen by the dispatch admission hooks (ADR 0100), by outcome (admitted, changed, held, refused, error, fail_open, breaker_open). |
 | `dexaflow_dispatch_at_capacity_total` | counter | _(none)_ | Dispatch requests rejected because the buffer was full. |

@@ -19,9 +19,9 @@ const (
 // downstream tasks run (ADR 0064 D3). It is a property of the task, not a task
 // type: the task runs like any python task.
 //
-// The schema does not accept it yet (ADR 0064 Phased path, step 3), so a
-// registered dag.json cannot carry it; the planner already applies it, so
-// every binary a rollback can reach does once the schema does.
+// The planner applied it one release before the schema accepted it (ADR 0064
+// Phased path, steps 2 and 3), so every binary a supported rollback reaches
+// honors a registered branch.
 type BranchSpec struct {
 	Kind BranchKind `json:"kind"`
 	// IgnoreDownstreamTriggerRules is ShortCircuitOperator's argument of the
@@ -50,4 +50,19 @@ type BranchDecision struct {
 // Follows reports whether the decision chose taskID.
 func (d BranchDecision) Follows(taskID string) bool {
 	return slices.Contains(d.FollowTaskIDs, taskID)
+}
+
+// BranchSpecOf returns the branch spec the planner applies to t: its declared
+// one, or for a latest_only task the implicit kind branch, since
+// LatestOnlyOperator is a BaseBranchOperator that follows all of its direct
+// children or none of them (#2348). ok is false for a task that is not a
+// branch.
+func BranchSpecOf(t TaskSpec) (spec BranchSpec, ok bool) {
+	if t.Branch != nil {
+		return *t.Branch, true
+	}
+	if t.Type == TaskTypeLatestOnly {
+		return BranchSpec{Kind: BranchKindBranch}, true
+	}
+	return BranchSpec{}, false
 }

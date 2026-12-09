@@ -67,6 +67,17 @@ settings:
     description: >-
       Proxy IPs/CIDRs whose `X-Forwarded-For` is honored for the client IP (`server.trusted_proxies`,
       a list). See note below.
+  server.public_url:
+    edition: both
+    default_note: builds no links
+    description: >-
+      The address a browser reaches the UI at, such as
+      `https://dexaflow.example.com` (a path prefix is kept), without a query or
+      fragment. Each task attempt gets its log page URL from it, which a failure
+      callback reads as `ti.log_url` to link its alert to the log
+      ([#2565](https://github.com/dexadata/dexaflow/issues/2565)); empty gives
+      an empty `ti.log_url`. An invalid URL fails boot. Helm:
+      `config.publicUrl`.
   server.gzip_responses:
     edition: both
     description: >-
@@ -103,8 +114,10 @@ settings:
     edition: both
     description: >-
       Largest request body, in bytes, of the routes that take a DAG's code or spec
-      (`POST /api/v2/dags/{dag_id}/versions`, its `dry_run`, and `PUT` or `POST
-      /api/v2/ide/file`); a larger one is refused with `413`. `0` leaves those routes
+      (`POST /api/v2/dags/{dag_id}/versions`, its `dry_run`, `PUT` or `POST
+      /api/v2/ide/file`, and `PUT /api/v2/dags/{dag_id}/versions/{version}/dbtManifest`,
+      which also has a fixed cap of 64 MiB of its own); a larger one is refused with
+      `413`. `0` leaves those routes
       unlimited even when `server.max_request_body_bytes` is set, so a limit sized
       for JSON calls never refuses a deploy; a negative value fails boot. Helm: set
       it through `extraEnv`.
@@ -171,6 +184,22 @@ settings:
       Postgres DSN. On Lite, `dexaflow lite` sets it for the server to Lite's
       own database and ignores one exported in the shell: Lite does not run on
       another database, and `dexaflow db reset` refuses while it names one.
+  database.read_url:
+    edition: Cluster
+    description: >-
+      DSN of a read replica of `database.url` (#2331). The API serves its list
+      pages and the dashboard from it: the DAG list and its latest runs, the run
+      and task instance lists, the grid, the audit log and the dashboard counts.
+      Every write, the reads of a request that writes or of a browser that
+      wrote in the last 5 seconds, and every read of one resource stay on the
+      primary. A replica lags, so those pages can show another user's change a
+      little later. A replica that cannot be reached, at boot or later, does
+      not stop the API: the reads go to the primary and
+      `dexaflow_db_replica_fallbacks_total` counts them. The replica gets a
+      pool of its own of up to `database.max_open_conns` connections, opened
+      on demand, on the processes that serve the API. Empty (the
+      default) reads everything from the primary. Helm: `database.readUrl`, or
+      the `databaseReadUrl` key of `database.existingSecret`.
   database.max_open_conns:
     edition: both
     description: >-
@@ -354,6 +383,15 @@ settings:
     description: >-
       Bound on writing one command. `0s` keeps the client's default, the read
       timeout. Helm: `redis.writeTimeout`.
+  redis.xcom_format:
+    edition: Cluster
+    description: >-
+      How new XCom values are stored. `json` keeps the envelope every release reads,
+      with the value base64 encoded. `binary` stores the value as is in a compact
+      envelope, up to a quarter less Redis memory and no encode on push and fetch. Values in
+      either format are always read. Switch to `binary` once no replica runs a release
+      older than 0.6.1 and you will not roll back past it; values pushed while it is on
+      are unreadable to an older release until their TTL ends. Helm: `redis.xcomFormat`.
   redis.pool_size:
     edition: Cluster
     description: >-
@@ -1392,25 +1430,31 @@ settings:
       When the control plane publishes received task-log lines for live followers.
       `always` publishes every line as it arrives. `on_demand` publishes only while
       someone follows the attempt: each log stream checks for followers at most
-      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`), or once per 512 lines or 512
-      KiB of output when the task logs faster than that, and replays to a new follower
-      every line received since the last check that found none (a single line over
-      1 MiB is not replayed). A new follower can see its first live lines up to
-      about a second late. Enable `on_demand` once every API replica runs a version
-      that skips replayed lines, or followers on older replicas may see a few lines
-      twice.
+      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`; Lite counts its own
+      subscribers), or once per 512 lines or 512 KiB of output when the task logs
+      faster than that, and replays to a new follower every line received since
+      the last check that found none (a single line over 1 MiB is not replayed).
+      A new follower of a quiet task sees the replay when the task next logs, at
+      most a second after that. Unset, the default from 0.6.1 (#2356), means
+      `on_demand` on a server with Redis and `always` without one (Lite), where
+      publishing costs next to nothing; the default until 0.6.0 was `always`.
+      Every version since 0.5.1 skips replayed lines, so `on_demand` is safe
+      during a rolling upgrade from any of them.
   logs.tail.replay_budget_bytes:
     edition: both
     description: >-
       With `logs.tail.publish: on_demand`, the most bytes the log streams of one
-      control-plane process hold together for a follower who may subscribe. Each
-      stream holds at most 1 MiB, so a thousand streams that went quiet after a
-      burst can hold about 500 MiB; over the budget the held lines of the stream
-      silent the longest are dropped first, and a follower of that stream reads
-      them from the stored log instead of the replay.
-      `dexaflow_log_tail_replay_bytes` reports what is held and
-      `dexaflow_log_tail_replay_evictions_total` the drops. `0` means no budget; a
-      negative value fails boot. Helm: set it through `extraEnv`.
+      control-plane process (each API replica) hold together for a follower who
+      may subscribe. Each stream holds at most 1 MiB, so a thousand streams that
+      went quiet after a burst can hold about 500 MiB; over the budget the held
+      lines of the stream silent the longest are dropped first. A follower that
+      subscribes after the drop reads them from the stored log; one that had
+      already subscribed and waits for the replay sees them only when it reloads
+      the log. `dexaflow_log_tail_replay_bytes` reports what is held and
+      `dexaflow_log_tail_replay_evictions_total` the drops, whether or not
+      anyone was following. The default is 64 MiB from 0.6.1 (#2356); `0` means
+      no budget, the default until 0.6.0; a negative value fails boot. Helm: set
+      it through `extraEnv`.
   logs.sink.bucket:
     edition: Cluster
     description: >-
@@ -1670,7 +1714,10 @@ settings:
       Share of request traces kept, from `0` to `1`. An incoming `traceparent` header
       is not propagated, so every request starts its own trace and is sampled at
       this ratio; spans within a request follow its decision. `1` traces every request;
-      other values outside the range fail boot.
+      other values outside the range fail boot. The scheduler leader also starts a
+      `scheduler.tick` trace for each tick that has active runs, sampled at the same
+      ratio. With the buffered dispatcher, each task's dispatch is a `scheduler.dispatch`
+      span under it; on Lite the dispatch runs inside the tick span.
   observability.otel.skip_probe_spans:
     edition: both
     description: >-
@@ -1771,6 +1818,16 @@ settings:
       database answers. `0` reads the database on every poll; a negative value
       fails boot. Helm: set it through `extraEnv`. Hits and misses are counted
       in `dexaflow_aggregate_cache_lookups_total`.
+  ui.plugins_dir:
+    edition: both
+    description: >-
+      Directory of UI plugins: one subdirectory per plugin, each with a `plugin.yaml`
+      that declares `react_apps` and `external_views`, and the files they load. The
+      server lists them at `/api/v2/plugins`, where the UI discovers them, and serves
+      their files at `/ui/plugins/<plugin>/` to signed-in users. Read once at boot.
+      Boot fails when the directory cannot be read; a plugin that does not validate is
+      skipped and listed at `/api/v2/plugins/importErrors`. Empty serves only the
+      built-in plugin. Helm: `ui.plugins.volume`. See [UI plugins](/operate/ui-plugins/).
   ui.etag_revalidation:
     edition: both
     description: >-
@@ -1789,6 +1846,117 @@ settings:
 # other at startup (internal/envcompat), so both prefixes work. A name ending in
 # <NAME> stands for a family of variables. TestEveryEnvironmentVariableIsListed
 # fails when Go code reads a variable that is neither a setting nor listed here.
+# The dexaflow.yaml keys (the `project` block). Names, types and defaults come
+# from the JSON Schema (internal/domain/schemas/leoflow-yaml-schema.json); a key
+# without notes here is described by its schema description, and a key with
+# neither fails the generator. `type` overrides the type the schema gives.
+project:
+  schema_version:
+    notes: >-
+      Version of the dexaflow.yaml format. Only `1.0` exists; leave it out.
+  dag_id:
+    notes: >-
+      Unique DAG id (`^[A-Za-z0-9_][A-Za-z0-9_-]{0,199}$`). With several DAGs
+      in one file, the one to build.
+  description:
+    notes: >-
+      Shown in the UI and the API.
+  owner:
+    notes: >-
+      Shown in the UI and the API.
+  tags:
+    notes: >-
+      Shown in the UI and the API; the DAG's own `tags` are used when this is
+      unset.
+  python_version:
+    notes: >-
+      Base image Python. Lines past their upstream EOL are retired, see
+      [Python version support](#python-version-support).
+  base_image:
+    notes: >-
+      Override the runtime base image the DAG is built from. A pinned base also
+      freezes the interpreter and OS packages at what it carried that day
+      (ADR 0003).
+  dependencies:
+    notes: >-
+      pip specifiers baked into the image. Version floors
+      (`"setuptools>=80.9.0"`) and [PEP 508](https://peps.python.org/pep-0508/)
+      environment markers both work; see the `dependencies` row under
+      [Defaults](#defaults) for what the build does with them.
+  connectors:
+    notes: >-
+      Short connector names (`postgres`, `http`, and so on) expanded at compile
+      to their `apache-airflow-providers-*` packages. Sugar over
+      `dependencies`; see [Installing a connector's
+      provider](/connections/#installing-a-connectors-provider).
+  connections:
+    notes: >-
+      Managed connection ids the DAG declares (ADR 0045, ADR 0055). A task
+      receives a connection only if it is declared; `tasks.<task_id>` narrows
+      it per task.
+  variables:
+    notes: >-
+      Airflow Variable names the DAG declares (ADR 0045, ADR 0055). A task
+      receives a Variable only if it is declared; `tasks.<task_id>` narrows it
+      per task.
+  system_packages:
+    notes: >-
+      apt packages, installed into the DAG image at compile. Resolved against
+      the task base image's Debian suite, now **Debian 13 (trixie)**; it was
+      Debian 12 (bookworm) through v0.4.5, so a package name or version pin
+      that only existed in bookworm has to be re-pinned.
+  dag_source:
+    notes: >-
+      The DAG file, relative to dexaflow.yaml.
+  include_paths:
+    notes: >-
+      Files and directories copied into the image, relative to dexaflow.yaml.
+  exclude_paths:
+    notes: >-
+      Paths left out of what `include_paths` copies.
+  build:
+    notes: >-
+      Image build settings.
+  registry:
+    notes: >-
+      Where the built image is pushed.
+  defaults:
+    notes: >-
+      DAG-level `retries`, `retry_delay_seconds`, `execution_timeout_seconds`,
+      `size`, `resources`. A task's own value always wins (ADR 0023).
+  min_idle_workers:
+    notes: >-
+      Idle warm workers kept for the DAG's current version, so its tasks skip
+      the cold pod start. With warm pools on, an unpaused DAG that declares it
+      is prewarmed as soon as a version becomes current ([Prewarm and drain on
+      deploy](/operate/warm-pools/#prewarm-and-drain-on-deploy)). The server
+      clamps it to `execution.max_pool_size`; with warm pools off it does
+      nothing. Refused with `staging.enabled`.
+  staging:
+    notes: >-
+      Opt-in per-run RWX volume mounted at `/staging`: `enabled`, `size`,
+      `storage_class` (ADR 0022).
+  dbt:
+    notes: >-
+      A dbt project as the DAG source, instead of `dag.py` (ADR 0042); see
+      [dbt](/author-dags/dbt/).
+  dbt_groups:
+    notes: >-
+      dbt projects embedded as task groups in a `dag.py` (ADR 0043), each key
+      the name passed to `dbt_group(name)`; see [dbt](/author-dags/dbt/).
+  alerts:
+    notes: >-
+      On-failure alerts the scheduler sends when a run fails, with no task pod;
+      see [Alerting](/author-dags/alerting/).
+  tasks:
+    type: object, keyed by task_id
+    notes: >-
+      Per-task overrides (ADR 0023): `retries`, `retry_delay_seconds`,
+      `execution_timeout_seconds`, `size`, `env`, `resources`, `execution`,
+      `connections`, `variables`. An unknown task id fails the compile. `size`
+      is the task's pool slots, 1 to 1024 (ADR 0066, see [Task
+      size](/author-dags/dag-authoring/#task-size-size-adr-0066)).
+
 environment:
   - name: CONFIG
     group: server
@@ -1856,6 +2024,14 @@ environment:
     description: >-
       Mount path of the run's staging volume when the DAG enables `staging`
       ([ADR 0022](/project/adrs/0022-ephemeral-per-run-staging-volume/)). Visible to task code.
+  - name: DBT_RESUME_DIR
+    group: task
+    description: >-
+      Lite only, set by the subprocess executor: the directory a fused dbt
+      group keeps the results of its attempt in, so a retry resumes it with
+      `dbt retry` ([Retrying a fused group](/author-dags/dbt/#retrying-a-fused-group-resumes-it)).
+      In a cluster the run's staging volume holds them instead. Visible to task
+      code.
   - name: TASK_PGID_FILE
     group: task
     description: >-
@@ -1903,13 +2079,15 @@ environment:
   - name: UPSTREAM_XCOM
     group: task
     description: >-
-      JSON map of upstream task id to return value, read by the runtime's
-      `ti.xcom_pull`. Set for provider operators and Python tasks.
+      JSON map of ancestor task id to return value (the upstreams and the
+      tasks they depend on), read by the runtime's `ti.xcom_pull`. Set for
+      provider operators and Python tasks.
   - name: UPSTREAM_TASK_IDS
     group: task
     description: >-
-      JSON array of the task's declared upstreams; with it, `ti.xcom_pull`
-      raises for a task that is not one of them.
+      JSON array of the task's ancestors (its upstreams and the tasks they
+      depend on); with it, `ti.xcom_pull` raises for a task that is not one of
+      them.
   - name: UPSTREAM_XCOM_OMITTED
     group: task
     description: >-

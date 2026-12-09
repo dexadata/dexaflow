@@ -620,6 +620,21 @@
             }
           },
           "additionalProperties": false
+        },
+        "plugins": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "volume": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -704,6 +719,15 @@
         "trustedProxies": {
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "publicUrl": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
             "null"
           ]
         },
@@ -925,6 +949,15 @@
             "null"
           ]
         },
+        "readUrl": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
         "caConfigMap": {
           "type": [
             "string",
@@ -1108,6 +1141,15 @@
             "null"
           ],
           "pattern": "^-?[0-9]+$"
+        },
+        "xcomFormat": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

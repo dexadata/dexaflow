@@ -373,6 +373,28 @@ func TestFetchXComAllowsDependsOnUpstream(t *testing.T) {
 	}
 }
 
+func TestFetchXComAllowsAncestor(t *testing.T) {
+	// run >> check >> report: report may read run's value, an ancestor through
+	// check (#2566), but not a sibling that is no ancestor.
+	x := &fakeXCom{entries: map[string]xcom.Entry{
+		"xcom:acme:etl:run-1:run:return_value": {Value: []byte(`"job-7"`), ContentType: "application/json"},
+	}}
+	store := &fakeStore{spec: TaskSpec{DependsOn: []string{"check"}, XComAncestors: []string{"run"}}}
+	srv, a := newServerX(store, x)
+
+	resp, err := srv.FetchXCom(ctxWithToken(t, a), &agentv1.FetchXComRequest{UpstreamTaskId: "run"})
+	if err != nil {
+		t.Fatalf("FetchXCom for an ancestor: %v", err)
+	}
+	if string(resp.GetValue()) != `"job-7"` {
+		t.Errorf("value = %s", resp.GetValue())
+	}
+	_, err = srv.FetchXCom(ctxWithToken(t, a), &agentv1.FetchXComRequest{UpstreamTaskId: "sibling"})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("fetching a non-ancestor: code = %v, want PermissionDenied", status.Code(err))
+	}
+}
+
 func TestFetchXComDeniesUndeclaredUpstream(t *testing.T) {
 	store := &fakeStore{spec: TaskSpec{XComInputMapping: map[string][]string{"val": {"other"}}}}
 	srv, a := newServerX(store, &fakeXCom{})

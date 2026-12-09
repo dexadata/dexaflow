@@ -249,7 +249,8 @@ RETURNING *;
 -- transaction that sets the run's state, as Airflow 3's
 -- set_dag_run_state_to_failed and set_dag_run_state_to_success do (#2425).
 -- On failed, a running or up_for_reschedule attempt fails and every other
--- unfinished task instance (none, scheduled, queued, up_for_retry) is skipped;
+-- unfinished task instance (none, scheduled, queued, up_for_retry, deferred)
+-- is skipped;
 -- on success, every unfinished task instance succeeds. Like a user's mark of a
 -- task instance, the row is the verdict: it clears last_failure_kind and
 -- confirms the row, so a late report of the old attempt cannot override it.
@@ -273,7 +274,7 @@ SET state = CASE
     infra_confirmed_at = now()
 WHERE tenant_id = sqlc.arg(tenant_id)
   AND dag_run_id = sqlc.arg(dag_run_id)
-  AND state IN ('none', 'scheduled', 'queued', 'running', 'up_for_retry', 'up_for_reschedule');
+  AND state IN ('none', 'scheduled', 'queued', 'running', 'up_for_retry', 'up_for_reschedule', 'deferred');
 
 -- name: ReopenDagRunKeepingVersion :exec
 -- The same re-open as ResetDagRunToVersion, WITHOUT touching dag_version_id: the
@@ -693,6 +694,22 @@ SET state = sqlc.arg(state)::task_state,
 WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = ANY(sqlc.arg(task_ids)::text[])
   AND state = sqlc.arg(from_state)::task_state
 RETURNING task_id;
+
+-- name: SettleLatestOnlyTaskInstance :execrows
+-- A latest_only task (LatestOnlyOperator) is answered by the scheduler, never
+-- dispatched (#2348): it moves from none to success with its branch decision
+-- in one write, so it never settles success without one, as
+-- SucceedBranchTaskInstanceIfActive guarantees for a branch task that ran.
+-- Guarded like the batched transitions (#1605): a row a user marked or a clear
+-- moved since the tick's snapshot is left alone, and so is a run that a user
+-- marked finished. scheduled is accepted because a replica of an older release
+-- schedules the task during a rolling upgrade.
+UPDATE task_instances ti
+SET state = 'success', started_at = now(), ended_at = now(), duration_seconds = 0,
+    error_message = NULL, branch_decision = sqlc.arg(branch_decision)::jsonb
+WHERE ti.dag_run_id = sqlc.arg(dag_run_id) AND ti.task_id = sqlc.arg(task_id)
+  AND ti.state IN ('none', 'scheduled')
+  AND EXISTS (SELECT 1 FROM dag_runs r WHERE r.id = ti.dag_run_id AND r.state = 'running');
 
 -- name: ResetTaskInstanceToNone :exec
 -- Resets a TI for retry: snapshot the current per-attempt state into
@@ -1535,7 +1552,7 @@ SET state = 'failed',
     ended_at = now(),
     error_message = 'orphaned: scheduler restart left this task without a runner'
 WHERE dag_run_id = $1
-  AND state IN ('scheduled', 'queued', 'running');
+  AND state IN ('scheduled', 'queued', 'running', 'deferred');
 
 -- name: RecordTaskHeartbeat :execrows
 -- Stamps last_heartbeat_at on the active TI of an attempt. Bounded by the
@@ -2137,7 +2154,9 @@ WHERE (r.tenant_id, r.id) IN (
 -- it a no-op once the suspension is lifted or changed to another mode, so the
 -- service API and every scheduler tick can run it. Scheduled task instances
 -- are left alone: nothing dispatches them while the tenant is suspended, and
--- they run once it is resumed. idx_ti_active_tenant serves the scan.
+-- they run once it is resumed. A deferred external wait (#2342) fails too: it
+-- has no pod, but stop ends every wait in flight. idx_ti_active_tenant serves
+-- the scan.
 UPDATE task_instances ti
 SET state = 'failed',
     ended_at = now(),
@@ -2148,7 +2167,7 @@ FROM tenants t
 WHERE t.id = ti.tenant_id
   AND ti.tenant_id = sqlc.arg(tenant_id)
   AND t.suspension_mode = 'stop'
-  AND ti.state IN ('queued', 'running');
+  AND ti.state IN ('queued', 'running', 'deferred');
 
 -- name: OldestWaitingTaskAges :many
 -- Age of the oldest task instance waiting to start, per tenant and waiting
@@ -2174,6 +2193,99 @@ GROUP BY t.name, ti.state;
 SELECT ti.id, ti.try_number, ti.attempt_epoch, ti.state IN ('queued', 'running') AS live
 FROM task_instances ti
 WHERE ti.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: DeferExternalWaits :many
+-- An external_wait task whose own dependencies are met enters deferred (ADR
+-- 0103 item 2, #2342): no pod, no slot. started_at and first_reschedule_at
+-- mark the start of the wait (its timeout counts from there) and survive the
+-- re-polls; reschedule_at = now makes the next tick evaluate it. Guarded on
+-- none, the state the tick read, like UpdateTaskInstanceStatesByRunTasks.
+UPDATE task_instances
+SET state = 'deferred'::task_state,
+    started_at = COALESCE(started_at, now()),
+    first_reschedule_at = COALESCE(first_reschedule_at, now()),
+    reschedule_at = now()
+WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = ANY(sqlc.arg(task_ids)::text[])
+  AND state = 'none'
+RETURNING task_id;
+
+-- name: ExternalWaitTargets :many
+-- The scheduler's one read per tick for every external_wait it evaluates
+-- (ADR 0103 items 2 and 3). Row idx answers waiter idx (1-based): when the
+-- waiter started waiting, whether the target DAG exists in the waiter's
+-- tenant, the target run (the newest of that DAG with the logical date, by
+-- queued_at and then id) and, only when check_existence asks for it and the
+-- wait has not been re-polled yet (its first look, as the sensor checks once),
+-- the task ids of the target DAG's current version. A DAG of another tenant is not
+-- found, by construction. The dag_runs probe is served by
+-- idx_dag_runs_dag_logical.
+WITH w AS (
+  SELECT i AS idx,
+    (sqlc.arg(waiter_run_ids)::uuid[])[i] AS run_id,
+    (sqlc.arg(waiter_task_ids)::text[])[i] AS task_id,
+    (sqlc.arg(tenant_ids)::uuid[])[i] AS tenant_id,
+    (sqlc.arg(dag_ids)::text[])[i] AS dag_id,
+    (sqlc.arg(logical_dates)::timestamptz[])[i] AS logical_date,
+    (sqlc.arg(check_tasks)::boolean[])[i] AS check_tasks
+  FROM generate_subscripts(sqlc.arg(waiter_run_ids)::uuid[], 1) AS i
+)
+SELECT w.idx::integer AS idx,
+  wt.first_reschedule_at AS waiting_since,
+  COALESCE(wt.attempt_epoch, 0)::integer AS attempt_epoch,
+  (d.id IS NOT NULL)::boolean AS dag_exists,
+  r.id AS target_run_id,
+  COALESCE(r.state::text, '')::text AS target_run_state,
+  (w.check_tasks AND wt.reschedule_at IS NOT DISTINCT FROM wt.first_reschedule_at)::boolean AS existence_checked,
+  (CASE WHEN w.check_tasks AND wt.reschedule_at IS NOT DISTINCT FROM wt.first_reschedule_at AND v.spec IS NOT NULL
+    THEN ARRAY(SELECT jsonb_array_elements(v.spec->'tasks')->>'task_id')
+    ELSE '{}'::text[] END)::text[] AS current_task_ids
+FROM w
+LEFT JOIN task_instances wt ON wt.dag_run_id = w.run_id AND wt.task_id = w.task_id
+LEFT JOIN dags d ON d.tenant_id = w.tenant_id AND d.dag_id = w.dag_id AND d.is_active
+LEFT JOIN dag_versions v ON v.id = d.current_version_id
+LEFT JOIN LATERAL (
+  SELECT dag_runs.id, dag_runs.state FROM dag_runs
+  WHERE dag_runs.dag_id = d.id AND dag_runs.logical_date = w.logical_date
+  ORDER BY dag_runs.queued_at DESC NULLS LAST, dag_runs.id DESC LIMIT 1
+) r ON true;
+
+-- name: TaskStatesOfRuns :many
+-- The task states of the runs external waits look at (ADR 0103).
+SELECT dag_run_id, task_id, state::text AS state
+FROM task_instances
+WHERE dag_run_id = ANY(sqlc.arg(dag_run_ids)::uuid[]);
+
+-- name: PollExternalWait :exec
+-- A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
+-- No try is consumed. Guarded on deferred and on the attempt_epoch the tick
+-- read, so a clear or a mark that came between wins. One statement for every
+-- waiter of the tick.
+UPDATE task_instances ti
+SET reschedule_at = p.next_at
+FROM (
+  SELECT unnest(sqlc.arg(dag_run_ids)::uuid[]) AS dag_run_id,
+         unnest(sqlc.arg(task_ids)::text[]) AS task_id,
+         unnest(sqlc.arg(epochs)::integer[]) AS epoch,
+         unnest(sqlc.arg(next_ats)::timestamptz[]) AS next_at
+) p
+WHERE ti.dag_run_id = p.dag_run_id AND ti.task_id = p.task_id
+  AND ti.attempt_epoch = p.epoch AND ti.state = 'deferred';
+
+-- name: SettleExternalWait :execrows
+-- An external wait ends: success when its target is met, failed (with the
+-- reason, which names the target) or skipped. Guarded on deferred and on the
+-- attempt_epoch the tick read, so a clear or a mark that came first wins.
+UPDATE task_instances
+SET state = sqlc.arg(state)::task_state,
+    ended_at = now(),
+    duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
+    reschedule_at = NULL,
+    error_message = sqlc.narg(error_message),
+    -- A timeout spends the retry budget, as AirflowSensorTimeout does; a
+    -- clear restores it.
+    max_tries = CASE WHEN sqlc.arg(final)::boolean THEN LEAST(max_tries, try_number) ELSE max_tries END
+WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
+  AND attempt_epoch = sqlc.arg(attempt_epoch) AND state = 'deferred';
 
 -- name: DatabaseNow :one
 -- The database's clock, which writes last_heartbeat_at, started_at and
