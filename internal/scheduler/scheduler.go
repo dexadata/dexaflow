@@ -454,6 +454,12 @@ type Scheduler struct {
 	backpressure *BackpressureSignal
 	tenantShare  int
 	tenantActive map[string]int
+	// shareCapacity is the most task pods seen active since the window
+	// opened, the capacity the shares split; runActive caches each run's
+	// active count for the tick; shareHeld marks the tenants held this tick.
+	shareCapacity int
+	runActive     []int
+	shareHeld     map[string]bool
 	// planTenantLimit caps the runs of one tenant a tick plans
 	// (scheduler.max_runs_per_tenant_per_tick, #2327); 0 means no cap.
 	// tenantTurns holds, per tenant over the cap, the plan tick each of its
@@ -540,6 +546,7 @@ func NewScheduler(store Store, logger *slog.Logger, interval time.Duration) *Sch
 		tenantDispatches:   map[string]int{},
 		backpressure:       &BackpressureSignal{},
 		tenantActive:       map[string]int{},
+		shareHeld:          map[string]bool{},
 		wake:               make(chan struct{}, 1),
 	}
 }
@@ -901,11 +908,12 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	start := rotateAfter(runs, s.deferredRun)
 	s.deferredRun = ""
 	s.openDispatchWindow()
-	s.openBackpressureShares(runs)
 	planned := s.tenantPlan(runs, startable, reservedRuns(reservations))
+	s.openBackpressureShares(runs, startable, planned)
 	ticks := s.newTenantTicks()
 	for k := range runs {
-		run := runs[(start+k)%len(runs)]
+		idx := (start + k) % len(runs)
+		run := runs[idx]
 		if !inTick(run, startable, planned) {
 			continue
 		}
@@ -913,7 +921,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		// max_active_tasks is per run (Airflow 3, #2427): a run's headroom is
 		// its own cap minus its own active task instances, so what a sibling
 		// run admits this tick never reaches it.
-		run.ActiveTaskCount = runActiveTasks(run)
+		run.ActiveTaskCount = s.activeTasks(runs, idx)
 		run.PoolsEnabled = s.poolsEnabled
 		run.ConfineUndefinedPools = s.confineUndefinedPools
 		run.PoolBudgets = poolBudgets
@@ -1057,7 +1065,6 @@ func (s *Scheduler) holdDispatch(run RunState) bool {
 		return true
 	}
 	if s.overShare(run.TenantID) {
-		s.record("backpressure_share")
 		s.holds++
 		return true
 	}

@@ -300,7 +300,13 @@ func (s *Scheduler) backoffBackpressure(ctx context.Context, run RunState, taskI
 	}
 	// Each tenant is held to its share of the task pods for a while (#2646).
 	s.backpressure.Mark(now)
-	nextAt := now.Add(dispatchBackoff(run.DispatchAttempts[taskID] + 1))
+	attempt := run.DispatchAttempts[taskID] + 1
+	if s.underShare(run.TenantID) {
+		// The share keeps places for this tenant: retry at the base delay
+		// rather than lose the freed places to a backed-off wait.
+		attempt = 1
+	}
+	nextAt := now.Add(dispatchBackoff(attempt))
 	s.logger.Warn("dispatch hit cluster backpressure; backing off and re-offering (not counted against dispatch budget)",
 		"run", run.RunID, "task", taskID, "next_dispatch_at", nextAt, "error", cause)
 	if err := s.store.RecordDispatchBackpressure(ctx, run.RunID, taskID, nextAt); err != nil {

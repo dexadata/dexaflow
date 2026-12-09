@@ -191,12 +191,18 @@ When the slots add up to more than the quota, the cluster refuses pod creates
 ([A pod create that fails](/operate/scheduler-resilience/#a-pod-create-that-fails)).
 So that one tenant with many slots cannot keep the namespace full, for 30
 seconds after the last refusal the task pods are shared between the tenants
-with active runs: the pods active now (queued or running) are split evenly
-between them, and a tenant at or over its share dispatches nothing more until
-its pods drop under it. The places its finished pods free go to the tenants
-under their share. Each held dispatch is counted in
+that have tasks to dispatch. The most task pods seen active (queued or
+running) since the first refusal are taken as what the namespace holds; a
+tenant with nothing to dispatch keeps the pods it has, and the rest is split
+evenly between the others. A tenant at or over its share dispatches nothing
+more until its pods drop under it, and the places its finished pods free go
+to the tenants under their share, whose refused tasks are re-offered at the
+shortest delay instead of backing off. Each tick that holds a tenant is
+counted in
 `dexaflow_scheduler_decisions_total{decision_type="backpressure_share"}`; a
-steady count means the pool slots add up to more than the quota.
+steady count means the pool slots add up to more than the quota. An API
+Priority and Fairness 429 opens the same window, since it is the same answer
+from the cluster: no more pods for now.
 
 ## Suspending a tenant
 
