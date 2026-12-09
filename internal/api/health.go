@@ -32,6 +32,26 @@ type SchemaChecker interface {
 	SchemaReady(ctx context.Context) error
 }
 
+// Degrading wraps a dependency whose failure leaves the replica ready, in a
+// degraded state, instead of taking it out of the Service (#2637).
+//
+// Redis is one: every replica shares the same Redis, so when it is down every
+// replica fails the same check at once and the Service is left with no
+// endpoints. That stopped work that never touches Redis, an agent registering
+// or reporting its state, the API reading runs, for the whole outage. With
+// Redis degrading, /readyz answers 200 with "degraded" and names it, the
+// failure is logged as before, and only the calls that need Redis (XCom, the
+// live log tail) fail until it is back.
+func Degrading(hc HealthChecker) HealthChecker { return degrading{hc} }
+
+type degrading struct{ HealthChecker }
+
+// isDegrading reports whether a failure of hc only degrades readiness.
+func isDegrading(hc HealthChecker) bool {
+	_, ok := hc.(degrading)
+	return ok
+}
+
 // The probe budget (server.probe_budget) bounds the WHOLE readiness handler,
 // not one step of it, so a wedged or slow dependency cannot hold it past the
 // kubelet's own probe timeout. The chart renders it as
@@ -189,18 +209,27 @@ func slowest(spent []depTiming) string {
 	return worst.name + " (" + worst.took.Round(100*time.Millisecond).String() + ")"
 }
 
-// probeOrder is the order dependencies are checked in, sorted so it is stable.
+// probeOrder is the order dependencies are checked in, sorted so it is stable:
+// the dependencies readiness needs first, then the degrading ones (Degrading),
+// each group by name.
 //
 // Map iteration order is randomized, and under a shared budget the order
 // decides which dependency runs out of time. Two probes a second apart could
 // otherwise reach different verdicts about the same cluster, and a test could
-// not pin the behavior at all.
+// not pin the behavior at all. The required ones go first so a slow degrading
+// dependency cannot spend the budget a required one needed.
 func probeOrder(checks map[string]HealthChecker) []string {
 	names := make([]string, 0, len(checks))
 	for name := range checks {
 		names = append(names, name)
 	}
-	sort.Strings(names)
+	sort.Slice(names, func(i, j int) bool {
+		di, dj := isDegrading(checks[names[i]]), isDegrading(checks[names[j]])
+		if di != dj {
+			return dj
+		}
+		return names[i] < names[j]
+	})
 	return names
 }
 
@@ -218,10 +247,17 @@ func readinessHandler(checks map[string]HealthChecker, budget time.Duration) gin
 		ctx, cancel := withProbeBudget(c, budget)
 		defer cancel()
 		spent := make([]depTiming, 0, len(checks))
+		var degraded []string
 		for _, name := range probeOrder(checks) {
 			start := time.Now()
 			err := checkDependency(ctx, checks[name])
 			spent = append(spent, depTiming{name: name, took: time.Since(start)})
+			if err != nil && isDegrading(checks[name]) {
+				slog.WarnContext(ctx, "readiness check degraded",
+					"dependency", name, "error", err, "spent", spentAttr(spent))
+				degraded = append(degraded, name)
+				continue
+			}
 			if err != nil {
 				// The per-dependency timings go in the log line, not just the
 				// verdict: on the deadline path they are the only record of
@@ -231,6 +267,10 @@ func readinessHandler(checks map[string]HealthChecker, budget time.Duration) gin
 				AbortProblem(c, http.StatusServiceUnavailable, "not ready", unreadyDetail(name, err, spent))
 				return
 			}
+		}
+		if len(degraded) > 0 {
+			c.JSON(http.StatusOK, gin.H{"status": "degraded", "degraded": degraded})
+			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ready"})
 	}

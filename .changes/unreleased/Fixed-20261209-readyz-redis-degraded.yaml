@@ -1,0 +1,10 @@
+kind: Fixed
+body: |-
+  **A Redis outage no longer takes every control-plane replica out of the
+  Service.** `/readyz` failed on Redis, which every replica shares, so an
+  outage made them all not ready at once and stopped work that never touches
+  Redis, such as agents registering (#2637). Redis now degrades readiness:
+  `/readyz` answers 200 with `"status": "degraded"` and names it, and the
+  calls that need Redis (XCom, the live log tail) fail until it is back.
+  Postgres still decides readiness. The Redis page says what an outage does.
+time: 2026-12-09T22:30:00.000000000+00:00
