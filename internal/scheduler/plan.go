@@ -125,12 +125,7 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 			}
 			out = append(out, PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateQueued})
 			promoted++
-			if pk != "" {
-				if poolPromoted == nil {
-					poolPromoted = map[string]int{}
-				}
-				poolPromoted[pk] += slots
-			}
+			poolPromoted = spendPoolSlots(poolPromoted, pk, slots)
 		default:
 			// queued/running/terminal/up_for_retry: nothing to plan here.
 		}
@@ -591,4 +586,18 @@ func FinalizeRun(run RunState) (domain.DagRunState, bool) {
 		return domain.DagRunStateFailed, true
 	}
 	return domain.DagRunStateSuccess, true
+}
+
+// spendPoolSlots records slots promoted into pool pk this call, so the next
+// ready task in the same pool sees them spent. An empty pk (no named pool)
+// spends nothing.
+func spendPoolSlots(promoted map[string]int, pk string, slots int) map[string]int {
+	if pk == "" {
+		return promoted
+	}
+	if promoted == nil {
+		promoted = map[string]int{}
+	}
+	promoted[pk] += slots
+	return promoted
 }
