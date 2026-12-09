@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_lite_postgres_upgrade/
 title: "dexaflow lite postgres upgrade"
 linkTitle: "lite postgres upgrade"
-weight: 49
+weight: 50
 ---
 
 Move this Lite install's PostgreSQL 16 datastore to PostgreSQL 18.
