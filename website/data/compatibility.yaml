@@ -86,6 +86,22 @@ lines:
     version: 3.11 to 3.13
     status: Supported
     evidence: "`dexaflow setup` uses one of these, or provisions 3.11 ([installation](/get-started/installation/))"
+  - platform: dbt
+    version: "dbt-core 1.9"
+    status: Tested in CI
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (E2E dbt on k3d with Postgres, E2E Lite dbt with DuckDB), pinned by `test/e2e/constraints-dbt.txt`"
+  - platform: dbt
+    version: "dbt-core 1.10 to 1.12"
+    status: Supported
+    evidence: "the data image ships 1.12.8 and its build installs it; 1.12 is supported upstream until July 2027"
+  - platform: dbt
+    version: "dbt v2 (`dbt-oss` 2.x), with DuckDB"
+    status: Tested in CI
+    evidence: "[`dbt-v2-compat.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/dbt-v2-compat.yaml), weekly and not a required check: the manifest the compile reads, the rendered commands, `dbt retry` and Slim CI ([dbt versions](/author-dags/dbt/#dbt-versions))"
+  - platform: dbt
+    version: "dbt v2 with other adapters"
+    status: Best effort
+    evidence: "not tested; v2 adapters are ADBC drivers, and Postgres is not confirmed upstream"
   - platform: Airflow REST API
     version: "`/api/v2` of Airflow 3.2.x"
     status: Supported
