@@ -9,22 +9,6 @@ import (
 	"github.com/dexadata/dexaflow/internal/taskoutcome"
 )
 
-// ProvisionalInfraFailure is one infra mark (agent_lost, pod_lost,
-// dispatch_lost) the reconciler has not confirmed yet (ADR 0052 amendment,
-// part 2), with the attempt it names.
-type ProvisionalInfraFailure struct {
-	TaskInstanceID string
-	DagRunID       string
-	TaskID         string
-	TryNumber      int
-	AttemptEpoch   int
-}
-
-// attempt is the execution the mark names, for matching its pods.
-func (p ProvisionalInfraFailure) attempt() Attempt {
-	return Attempt{RunID: p.DagRunID, TaskID: p.TaskID, TryNumber: p.TryNumber, AttemptEpoch: p.AttemptEpoch}
-}
-
 // InfraConfirmer is the store surface of the confirmation pass: list the
 // provisional marks, and confirm one, guarded on its exact attempt. The
 // scheduler store implements it.
@@ -108,7 +92,7 @@ func (r *Reconciler) confirmInfraMarks(ctx context.Context, pods []*corev1.Pod) 
 		return
 	}
 	for _, m := range marks {
-		if attemptEvidence(pods, m.attempt()) != evidenceNone {
+		if attemptEvidence(pods, m.Attempt()) != evidenceNone {
 			continue
 		}
 		if _, cerr := r.confirmer.ConfirmInfraFailure(ctx, m.TaskInstanceID, m.TryNumber, m.AttemptEpoch); cerr != nil {

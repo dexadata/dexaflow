@@ -8,26 +8,6 @@ import (
 	"github.com/dexadata/dexaflow/internal/logs"
 )
 
-// InfraOverride describes a durable SUCCESS settled over a reaper's infra
-// mark: the mark it overrode (agent_lost, pod_lost or dispatch_lost) and the
-// attempt's log location, for the system line that records it.
-type InfraOverride struct {
-	Mark     string
-	TenantID string
-	DagID    string
-	DagRunID string
-	TaskID   string
-}
-
-// InfraOverrideReporter is implemented by an OutcomeReporter that can tell a
-// SUCCESS settle that changed no row apart, and settle a durable SUCCESS over
-// a provisional infra mark of the same attempt (ADR 0052 amendment, part 1).
-// The reconciler uses it when the reporter implements it.
-type InfraOverrideReporter interface {
-	SucceedTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
-	SucceedTaskOverInfraMark(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (InfraOverride, bool, error)
-}
-
 // InfraOverrideRecorder counts overrides by the mark they overrode.
 type InfraOverrideRecorder interface {
 	RecordInfraOverride(mark string)

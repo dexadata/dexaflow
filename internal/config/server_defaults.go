@@ -25,6 +25,8 @@ var serverDefaults = map[string]any{
 	// works without a config file, this is what the chart renders (#725). Empty
 	// (the default) trusts no proxy.
 	"server.trusted_proxies": []string{},
+	// Empty: no external links are built (#2565).
+	"server.public_url": "",
 	// Off by default: pools stay writable through the tenant-facing API under
 	// write:pool. Registered so AutomaticEnv binds the Helm-rendered env var.
 	"server.pools_read_only":  false,
@@ -258,6 +260,7 @@ var serverDefaults = map[string]any{
 	"ui.stylesheet_urls":                 []string{},
 	"ui.etag_revalidation":               false,
 	"ui.dashboard_cache_ttl":             "2s", // #2359
+	"ui.plugins_dir":                     "",
 	// Must appear here even though the zero value is meaningful (the handler
 	// falls back to api.DefaultUIAutoRefreshIntervalSeconds when ≤ 0): viper's
 	// AutomaticEnv only binds env vars for keys it has seen via SetDefault or

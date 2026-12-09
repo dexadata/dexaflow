@@ -620,6 +620,21 @@
             }
           },
           "additionalProperties": false
+        },
+        "plugins": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "volume": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -704,6 +719,15 @@
         "trustedProxies": {
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "publicUrl": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
             "null"
           ]
         },

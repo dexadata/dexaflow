@@ -1,7 +1,7 @@
 ---
 title: "internal/api"
 linkTitle: "internal/api"
-weight: 11
+weight: 12
 ---
 
 ```go
@@ -25,7 +25,6 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [func NoStoreOnVolatileRoutes\(\) gin.HandlerFunc](<#NoStoreOnVolatileRoutes>)
 - [func ObservabilityHandler\(registry \*prometheus.Registry, checks map\[string\]HealthChecker, opts ...ObservabilityOption\) http.Handler](<#ObservabilityHandler>)
 - [func Observe\(metrics Metrics, tracer trace.Tracer\) gin.HandlerFunc](<#Observe>)
-- [func PrimaryReadsAfterWrites\(\) gin.HandlerFunc](<#PrimaryReadsAfterWrites>)
 - [func RejectEncodedPathSeparators\(\) gin.HandlerFunc](<#RejectEncodedPathSeparators>)
 - [func RequestID\(\) gin.HandlerFunc](<#RequestID>)
 - [func RequireDeployPermission\(viaIssuer bool\) gin.HandlerFunc](<#RequireDeployPermission>)
@@ -93,6 +92,11 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type TrustedIssuerBearer](<#TrustedIssuerBearer>)
 - [type TrustedIssuerUserStore](<#TrustedIssuerUserStore>)
 - [type UIDeps](<#UIDeps>)
+- [type UIPluginImportError](<#UIPluginImportError>)
+- [type UIPlugins](<#UIPlugins>)
+  - [func LoadUIPlugins\(dir string\) \(\*UIPlugins, error\)](<#LoadUIPlugins>)
+  - [func \(p \*UIPlugins\) ImportErrors\(\) \[\]UIPluginImportError](<#UIPlugins.ImportErrors>)
+  - [func \(p \*UIPlugins\) Len\(\) int](<#UIPlugins.Len>)
 - [type UIServer](<#UIServer>)
 - [type UnitMisfitRecorder](<#UnitMisfitRecorder>)
 - [type UnpinnedImageRecorder](<#UnpinnedImageRecorder>)
@@ -258,15 +262,6 @@ func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc
 
 Observe wraps each request in an OTel span and records HTTP metrics \(ADR 0010\). A nil tracer falls back to the global \(no\-op\) tracer; nil metrics are skipped, so the middleware is safe in tests.
 
-<a name="PrimaryReadsAfterWrites"></a>
-## func [PrimaryReadsAfterWrites](<https://github.com/dexadata/dexaflow/blob/main/internal/api/primary_reads.go#L26>)
-
-```go
-func PrimaryReadsAfterWrites() gin.HandlerFunc
-```
-
-PrimaryReadsAfterWrites sends to the primary the reads of a request that writes \(anything but GET, HEAD and OPTIONS\), which must see its own write \(the task instance a mark\-state PATCH returns, the runs a clear picks\), and the reads of a browser for a few seconds after it wrote, so a list refetched right after a pause toggle or a trigger shows the change. Installed only when database.read\_url is set.
-
 <a name="RejectEncodedPathSeparators"></a>
 ## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L498>)
 
@@ -414,7 +409,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L163>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L94-L159>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -621,7 +616,7 @@ type DagRunRepository interface {
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L271-L273>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L278-L280>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -837,7 +832,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L168-L212>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L164-L208>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1106,7 +1101,7 @@ type SchemaChecker interface {
 ```
 
 <a name="ServerDeps"></a>
-## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L94>)
+## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L90>)
 
 ServerDeps are the server\-wide HTTP settings \(server.\* in the config\) and the edition gates.
 
@@ -1123,10 +1118,6 @@ type ServerDeps struct {
     // 1 KB or more for clients that accept it; streams are never compressed.
     // False (the default) sends every body as identity.
     GzipResponses bool
-    // ReadReplica is set when database.read_url routes the list pages to a
-    // read replica (#2331): requests that write, and a browser's requests for
-    // a few seconds after one, then read the primary (PrimaryReadsAfterWrites).
-    ReadReplica bool
     // MaxPageLimit (server.max_page_limit) caps the limit of every list
     // endpoint and the dag_runs_limit of /ui/dags. Non-positive (the default)
     // leaves them uncapped.
@@ -1345,7 +1336,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L215-L249>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L211-L249>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1372,6 +1363,10 @@ type UIDeps struct {
     // SPA serves the embedded SPA. When nil the server is API-only.
     SPA UIServer
 
+    // Plugins are the UI plugins ui.plugins_dir declares (#1456), loaded at
+    // boot by LoadUIPlugins. Nil lists only the built-in plugin.
+    Plugins *UIPlugins
+
     // Workspace backs the Lite web editor (ADR 0025). When nil the editor's
     // filesystem API is not registered (Production, or Lite without a workspace).
     Workspace WorkspaceFS
@@ -1386,6 +1381,53 @@ type UIDeps struct {
     ExamplesFS fs.FS
 }
 ```
+
+<a name="UIPluginImportError"></a>
+## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L155>)
+
+UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
+
+```go
+type UIPluginImportError = uiPluginImportError
+```
+
+<a name="UIPlugins"></a>
+## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L84-L92>)
+
+UIPlugins is what ui.plugins\_dir declared: the plugins that validated, in Airflow's PluginResponse shape, and one import error per plugin that did not.
+
+```go
+type UIPlugins struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="LoadUIPlugins"></a>
+### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L98>)
+
+```go
+func LoadUIPlugins(dir string) (*UIPlugins, error)
+```
+
+LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir that cannot be read is an error, so a typo in ui.plugins\_dir fails boot instead of serving no plugins in silence; a single plugin that does not validate only becomes an import error.
+
+<a name="UIPlugins.ImportErrors"></a>
+### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L158>)
+
+```go
+func (p *UIPlugins) ImportErrors() []UIPluginImportError
+```
+
+ImportErrors are the plugins that did not load.
+
+<a name="UIPlugins.Len"></a>
+### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L151>)
+
+```go
+func (p *UIPlugins) Len() int
+```
+
+Len is the number of plugins that loaded.
 
 <a name="UIServer"></a>
 ## type [UIServer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/server.go#L17-L20>)
