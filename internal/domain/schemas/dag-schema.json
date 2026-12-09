@@ -268,6 +268,10 @@
           "type": "object",
           "description": "For type=airflow_operator: the operator's constructor kwargs captured at compile time."
         },
+        "deferrable_downgraded": {
+          "type": "boolean",
+          "description": "For type=airflow_operator: the operator set deferrable=True and compat.deferrable: synchronous compiled it to run in its pod instead (deferrable=False, and mode=reschedule for a sensor) (#2444)."
+        },
         "on_failure_callback": {
           "type": "boolean",
           "description": "Marks that the task declares an Airflow on_failure_callback (#424); the runtime runs it in the task process on the final failure. The callable itself is not carried: a @task reads it off its entrypoint, an operator off its task in the module its entrypoint names (#484)."
@@ -294,6 +298,27 @@
             "always"
           ],
           "default": "all_success"
+        },
+        "branch": {
+          "type": "object",
+          "description": "Marks a python task whose successful result decides which downstream tasks run (ADR 0064): kind branch for @task.branch and BranchPythonOperator, short_circuit for @task.short_circuit and ShortCircuitOperator. Only on type=python.",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "branch",
+                "short_circuit"
+              ]
+            },
+            "ignore_downstream_trigger_rules": {
+              "type": "boolean",
+              "description": "ShortCircuitOperator's argument of the same name, only with kind short_circuit. Absent means true: a falsy result skips every downstream task. False skips only the direct children and lets the trigger rules decide below them."
+            }
+          }
         },
         "pool": {
           "type": "string",

@@ -27,7 +27,7 @@ Package scheduler implements the Dexaflow scheduling state machine and loop.
 - [type Alerter](<#Alerter>)
 - [type AsyncDispatchFailures](<#AsyncDispatchFailures>)
   - [func NewAsyncDispatchFailures\(store AsyncDispatchStore, logger \*slog.Logger\) \*AsyncDispatchFailures](<#NewAsyncDispatchFailures>)
-  - [func \(a \*AsyncDispatchFailures\) HandleDispatchFailure\(ctx context.Context, runID, taskID string, disp executor.Disposition, cause error\) error](<#AsyncDispatchFailures.HandleDispatchFailure>)
+  - [func \(a \*AsyncDispatchFailures\) HandleDispatchFailure\(ctx context.Context, runID, taskID string, disp execution.Disposition, cause error\) error](<#AsyncDispatchFailures.HandleDispatchFailure>)
   - [func \(a \*AsyncDispatchFailures\) MarkTaskDispatchFailed\(ctx context.Context, runID, taskID, reason string\) error](<#AsyncDispatchFailures.MarkTaskDispatchFailed>)
 - [type AsyncDispatchStore](<#AsyncDispatchStore>)
 - [type Dispatcher](<#Dispatcher>)
@@ -240,7 +240,7 @@ NewAsyncDispatchFailures builds the handler over store.
 ### func \(\*AsyncDispatchFailures\) [HandleDispatchFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/async_dispatch.go#L66>)
 
 ```go
-func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID, taskID string, disp executor.Disposition, cause error) error
+func (a *AsyncDispatchFailures) HandleDispatchFailure(ctx context.Context, runID, taskID string, disp execution.Disposition, cause error) error
 ```
 
 HandleDispatchFailure re\-offers or fails a task whose buffered dispatch failed with the given disposition. A task that is no longer scheduled or queued \(the agent reported, an operator acted\) is left alone.
@@ -286,7 +286,7 @@ Dispatcher launches a task instance for execution. The scheduler dispatches a ta
 
 ```go
 type Dispatcher interface {
-    Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (executor.Disposition, error)
+    Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 }
 ```
 

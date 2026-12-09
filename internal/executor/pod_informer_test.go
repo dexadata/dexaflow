@@ -20,8 +20,8 @@ func informerPod(name, runID, taskID string, phase corev1.PodPhase) *corev1.Pod 
 			Name:      name,
 			Namespace: "leoflow",
 			Labels: map[string]string{
-				"leoflow.io/run-id":     sanitizeLabel(runID),
-				"leoflow.io/task-id":    sanitizeLabel(taskID),
+				"leoflow.io/run-id":     SanitizeLabel(runID),
+				"leoflow.io/task-id":    SanitizeLabel(taskID),
 				"leoflow.io/try-number": "1",
 			},
 		},
@@ -46,7 +46,7 @@ func waitFor(t *testing.T, cond func() bool) bool {
 
 // TestPodInformer_SeesAddAndDelete verifies the cache reflects the live pod set
 // through the initial LIST and subsequent watch events, applies the same
-// sanitizeLabel transform BuildPod/TaskPodPresence use (so a raw run-id lookup hits
+// SanitizeLabel transform BuildPod/TaskPodPresence use (so a raw run-id lookup hits
 // the sanitized label), and treats only Pending/Running as active — the identical
 // predicate to TaskPodPresence. A Succeeded pod is not active.
 func TestPodInformer_SeesAddAndDelete(t *testing.T) {

@@ -202,7 +202,7 @@ func (w *WarmPodInformer) CachedWarmPods() ([]WarmPodInfo, bool) {
 func (w *WarmPodInformer) BeginCreate(t WarmTarget) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.inflight[sanitizeLabel(t.DagVersionID)]++
+	w.inflight[SanitizeLabel(t.DagVersionID)]++
 	w.inflightTenant[t.TenantID]++
 }
 
@@ -212,7 +212,7 @@ func (w *WarmPodInformer) BeginCreate(t WarmTarget) {
 func (w *WarmPodInformer) EndCreate(t WarmTarget, podName string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	key := sanitizeLabel(t.DagVersionID)
+	key := SanitizeLabel(t.DagVersionID)
 	w.inflight[key]--
 	if w.inflight[key] <= 0 {
 		delete(w.inflight, key)
@@ -237,7 +237,7 @@ func (w *WarmPodInformer) CreatesPending(dagVersionID string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pruneLocked()
-	key := sanitizeLabel(dagVersionID)
+	key := SanitizeLabel(dagVersionID)
 	if w.inflight[key] > 0 {
 		return true
 	}

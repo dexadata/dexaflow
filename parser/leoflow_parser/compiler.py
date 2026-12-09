@@ -40,6 +40,12 @@ _SUPPORTED_TRIGGER_RULES = {
 }
 
 
+def _synchronous_deferrable(config: dict) -> bool:
+    """compat.deferrable from dexaflow.yaml (#2444); refuse is the default."""
+    compat = config.get("compat") or {}
+    return compat.get("deferrable") == "synchronous"
+
+
 def compile_dag(
     source: str,
     config_path: str,
@@ -56,7 +62,8 @@ def compile_dag(
         "dag_id": dag.dag_id,
         "dag_version": dag_version,
         "image": image,
-        "tasks": [_map_task(task, source, dag) for task in _ordered_tasks(dag)],
+        "tasks": [_map_task(task, source, dag, _synchronous_deferrable(config))
+                  for task in _ordered_tasks(dag)],
     }
     groups = _task_groups(dag)
     if groups:
@@ -238,10 +245,14 @@ def _load_dags_shim(source: str):
     core.reset()
     # Put the DAG's own directory on sys.path so sibling-module imports
     # (`from helpers import ...` next to dag.py) resolve, as Airflow's DagBag does.
+    # It goes after the standard library, as Airflow appends its DAGs folder: a
+    # sibling email.py or queue.py must not replace the stdlib module for every
+    # import the DAG makes (#2564).
     source_dir = os.path.dirname(os.path.abspath(source))
     added_dir = source_dir not in sys.path
     if added_dir:
-        sys.path.insert(0, source_dir)
+        sys.path.insert(_after_stdlib(sys.path), source_dir)
+        _warn_stdlib_shadows(source_dir)
     before = set(sys.modules)
     try:
         runpy.run_path(source, run_name="__leoflow_dag__")
@@ -268,6 +279,55 @@ def _load_dags_shim(source: str):
             except ValueError:
                 pass
     return dict(core.COLLECTED), None
+
+
+def _stdlib_dir() -> str:
+    """The directory of the standard library this interpreter runs."""
+    return os.path.dirname(os.__file__)
+
+
+def _is_stdlib_entry(entry: str, stdlib: str) -> bool:
+    """Whether a sys.path entry holds the standard library: its directory, its
+    zip, or a directory under it (lib-dynload) that is not site-packages."""
+    entry = os.path.abspath(entry) if entry else ""
+    if not entry:
+        return False
+    if entry == stdlib:
+        return True
+    if entry.endswith(".zip") and os.path.dirname(entry) == os.path.dirname(stdlib):
+        return True
+    return entry.startswith(stdlib + os.sep) and \
+        not any(part in entry for part in ("site-packages", "dist-packages"))
+
+
+def _after_stdlib(path: list[str]) -> int:
+    """The sys.path index right after the last standard library entry, so a
+    directory inserted there loses to the stdlib and beats third-party packages
+    (#2564). With no stdlib entry found, the end."""
+    stdlib = _stdlib_dir()
+    last = -1
+    for i, entry in enumerate(path):
+        if _is_stdlib_entry(entry, stdlib):
+            last = i
+    return last + 1 if last >= 0 else len(path)
+
+
+def _warn_stdlib_shadows(directory: str) -> None:
+    """Warn about files in the DAG's directory named like a standard library
+    module: the stdlib wins, so `import <name>` there does not reach the file."""
+    names = getattr(sys, "stdlib_module_names", frozenset())
+    try:
+        entries = sorted(os.listdir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        stem, ext = os.path.splitext(entry)
+        package = not ext and os.path.isfile(os.path.join(directory, entry, "__init__.py"))
+        is_module = ext == ".py" or package
+        if is_module and stem in names and not stem.startswith("_"):
+            print(f"warning: {os.path.join(directory, entry)} is named like the standard "
+                  f"library module {stem!r}; `import {stem}` resolves to the standard "
+                  "library, as in Airflow. Rename the file to import it.", file=sys.stderr)
 
 
 def _unsupported(detail: str) -> str:
@@ -508,22 +568,28 @@ def _check_literal_payload_size(task_id: str, kind: str, payload: dict[str, Any]
         )
 
 
+def _sets_deferrable(task) -> bool:
+    args = getattr(task, "__leoflow_args__", None) or {}
+    return getattr(task, "deferrable", None) is True or args.get("deferrable") is True
+
+
 def _reject_deferrable(task) -> None:
     """Refuse an operator that sets ``deferrable=True`` at COMPILE time, before the
     image build — rather than letting it fail inside the pod after ``execute()``
     raises TaskDeferred (the runtime keeps its own reject as defense-in-depth).
     Explicit-kwarg only: an operator whose deferrable defaults through Airflow
     config carries no kwarg here, so this never fires on it. Dexaflow has no
-    triggerer, so deferral is not supported; the fix is a synchronous poke or a
-    reschedule-mode sensor.
+    triggerer, so deferral is not supported; the fix is a synchronous poke, a
+    reschedule-mode sensor, or compat.deferrable: synchronous (#2444).
     """
-    args = getattr(task, "__leoflow_args__", None) or {}
-    if getattr(task, "deferrable", None) is True or args.get("deferrable") is True:
+    if _sets_deferrable(task):
         raise ValueError(
             f"task {task.task_id!r} sets deferrable=True, which Dexaflow does not "
             "support (no triggerer). Set deferrable=False so the operator runs "
             "synchronously in the pod (poke-style), or use a reschedule-mode "
-            "sensor for a long wait."
+            "sensor for a long wait. To compile every deferrable=True of the project "
+            "that way without editing the DAG, set in dexaflow.yaml:\n"
+            "  compat:\n    deferrable: synchronous"
         )
 
 
@@ -618,6 +684,26 @@ def _whole_seconds(where: str, field: str, value) -> int:
         raise ValueError(f"{where}: {field} is {value!r}, which is not a whole number "
                          "of seconds (ADR 0103).")
     return int(seconds)
+
+
+def _downgrade_deferrable(task, entry: dict[str, Any]) -> None:
+    """compat.deferrable: synchronous (#2444): run a deferrable=True operator
+    synchronously in its pod, and a sensor in mode="reschedule" so a long wait
+    frees its pod between pokes. Airflow gives the same result; only where the
+    wait happens differs. One stderr line per task says so."""
+    args = entry.setdefault("operator_args", {})
+    args["deferrable"] = False
+    how = ""
+    if _is_sensor(entry.get("operator_class", "")):
+        args["mode"] = "reschedule"
+        how = ' (mode="reschedule")'
+    entry["deferrable_downgraded"] = True
+    print(f"task {task.task_id!r}: deferrable=True runs synchronously in its pod{how} "
+          "(compat.deferrable: synchronous)", file=sys.stderr)
+
+
+def _is_sensor(operator_class: str) -> bool:
+    return ".sensors." in operator_class or operator_class.endswith("Sensor")
 
 
 # Operators that do their work in the Airflow metadata database, which a task
@@ -914,8 +1000,9 @@ def _reject_unhonored_args(task, dag) -> None:
             issue, advice))
 
 
-def _map_task(task, source: str, dag=None) -> dict[str, Any]:
+def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False) -> dict[str, Any]:
     external = _is_external_task_sensor(task)
+    downgrade = False
     if external:
         # The scheduler evaluates the wait with no pod (ADR 0103, #2342), so
         # deferrable=True is honored as is and the metadata database refusal
@@ -926,7 +1013,10 @@ def _map_task(task, source: str, dag=None) -> dict[str, Any]:
         _reject_unrunnable_operator(task)
         task_type = _operator_type(task)
         _reject_provider_subclass(task)
-        _reject_deferrable(task)
+        downgrade = (synchronous_deferrable and task_type == "airflow_operator"
+                     and _sets_deferrable(task))
+        if not downgrade:
+            _reject_deferrable(task)
     _reject_unhonored_args(task, dag)
     entry: dict[str, Any] = {"task_id": task.task_id, "type": task_type}
     group = _group_id(getattr(task, "task_group", None))
@@ -953,6 +1043,9 @@ def _map_task(task, source: str, dag=None) -> dict[str, Any]:
             _check_literal_payload_size(task.task_id, "call_args", call_args)
             entry["call_args"] = call_args
         _apply_task_params(task, dag, entry)
+        branch_kind = _branch_kind(task)
+        if branch_kind:
+            entry["branch"] = _branch_entry(task, branch_kind)
     elif task_type == "bash":
         entry["entrypoint"] = _bash_command(task)
         _apply_task_params(task, dag, entry)
@@ -964,6 +1057,8 @@ def _map_task(task, source: str, dag=None) -> dict[str, Any]:
         if operator_args:
             _check_literal_payload_size(task.task_id, "operator_args", operator_args)
             entry["operator_args"] = operator_args
+        if downgrade:
+            _downgrade_deferrable(task, entry)
     elif task_type == "external_wait":
         entry["external_wait"] = _external_wait_spec(task, dag)
     _check_callbacks(task, task_type, entry, dag)
@@ -1219,22 +1314,24 @@ def _operator_type(task) -> str:
     # carries "Bash", which the fast path below would read as a BashOperator.
     if _is_task_bash(task):
         return "python"
-    # Reject silent-wrong-execution shapes BEFORE the substring catch-alls below
-    # (issue #225). BranchPythonOperator / ShortCircuitOperator / @task.branch
-    # all carry "Python" in their class name, so the legacy substring match used
-    # to translate them to a plain `python` task — and every "skipped" branch
-    # would then actually execute. Refusing them at compile is the loud failure
-    # the parser owes; remove the gate when real translation lands.
-    # Control-flow operators need scheduler branch/skip support we do not have yet
-    # (ADR 0040 Phase D); refuse rather than mistranslate. Provider operators and
-    # sensors ARE captured generically below.
-    # A BaseBranchOperator subclass is a branch operator whatever its name says
-    # (LatestOnlyOperator escaped this check that way, #2336).
+    # The supported branch operators (ADR 0064) are python tasks with a branch
+    # property, matched on their exact class: a subclass may override execute or
+    # choose_branch, which the runtime never calls.
+    if _branch_kind(task):
+        return "python"
+    # Every other branch shape is refused BEFORE the substring catch-alls below
+    # (#225): its class name carries "Python", so the legacy substring match
+    # translated it to a plain python task, and every branch it meant to skip
+    # ran. A BaseBranchOperator subclass is a branch operator whatever its name
+    # says (LatestOnlyOperator escaped this check that way, #2336).
     if "BaseBranchOperator" in _class_names(task)[1:]:
         name = f"{name} (a BaseBranchOperator)"
     for marker, feature in (
-        ("Branch", "branching (@task.branch / BranchPythonOperator)"),
-        ("ShortCircuit", "short-circuit (@task.short_circuit / ShortCircuitOperator)"),
+        ("Branch", "this form of branching (only @task.branch, BranchPythonOperator, "
+                   "@task.short_circuit and ShortCircuitOperator themselves are; "
+                   "subclasses and the other branch operators are tracked in #2349)"),
+        ("ShortCircuit", "this form of short-circuit (only @task.short_circuit and "
+                         "ShortCircuitOperator themselves are; a subclass is not)"),
         ("Virtualenv", "a per-task virtualenv (@task.virtualenv / "
                        "PythonVirtualenvOperator); declare the packages in dexaflow.yaml "
                        "dependencies: and use @task"),
@@ -1279,6 +1376,48 @@ def _operator_type(task) -> str:
         "EmptyOperator and provider operators by their class path. Move the logic of "
         f"{name}.execute into a @task; the task body can import the class and call "
         "it there.")
+
+
+# The supported branch operators of real Airflow (LEOFLOW_PARSER_BACKEND=airflow)
+# by qualified class name, and their ADR 0064 kind. The shim marks its own
+# classes with __leoflow_branch__ instead.
+_AIRFLOW_BRANCH_CLASSES = {
+    "airflow.providers.standard.operators.python.BranchPythonOperator": "branch",
+    "airflow.providers.standard.operators.python.ShortCircuitOperator": "short_circuit",
+    "airflow.providers.standard.decorators.branch_python._BranchPythonDecoratedOperator":
+        "branch",
+    "airflow.providers.standard.decorators.short_circuit._ShortCircuitDecoratedOperator":
+        "short_circuit",
+}
+
+
+def _branch_kind(task) -> str | None:
+    """The ADR 0064 branch kind of a supported branch operator, else None. Only
+    the exact class counts, never a subclass."""
+    klass = type(task)
+    kind = klass.__dict__.get("__leoflow_branch__")
+    if kind:
+        return kind
+    return _AIRFLOW_BRANCH_CLASSES.get(f"{klass.__module__}.{klass.__qualname__}")
+
+
+def _branch_entry(task, kind: str) -> dict[str, Any]:
+    """The dag.json branch property of a supported branch operator (ADR 0064 D3).
+    ignore_downstream_trigger_rules is emitted only when False: true is the
+    default, so a DAG that leaves it alone keeps the shorter spec."""
+    entry: dict[str, Any] = {"kind": kind}
+    own = getattr(task, "__leoflow_own__", None)
+    passed = own is None or "ignore_downstream_trigger_rules" in own
+    if kind != "short_circuit":
+        if own is not None and "ignore_downstream_trigger_rules" in own:
+            raise ValueError(
+                f"ignore_downstream_trigger_rules on task {task.task_id!r} belongs to "
+                "ShortCircuitOperator and @task.short_circuit; a branch task skips only "
+                "the direct children it did not choose")
+        return entry
+    if passed and getattr(task, "ignore_downstream_trigger_rules", True) is False:
+        entry["ignore_downstream_trigger_rules"] = False
+    return entry
 
 
 def _trigger_rule(task, dag=None) -> str:

@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/executor"
+	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/pkg/admission"
 )
 
@@ -135,10 +135,10 @@ func unavailable(subject string, err error) error {
 // executor's allowlist re-check. A non-nil error comes with the disposition
 // to return: Refused for a refusal, Unavailable for a hold or a hook that
 // failed.
-func (d *Dispatcher) admit(ctx context.Context, runID, dagID string, task domain.TaskSpec, r Resolved, sourceMode bool) (domain.TaskSpec, *domain.Execution, executor.Disposition, error) {
+func (d *Dispatcher) admit(ctx context.Context, runID, dagID string, task domain.TaskSpec, r Resolved, sourceMode bool) (domain.TaskSpec, *domain.Execution, execution.Disposition, error) {
 	c := d.admission
 	if c == nil {
-		return task, nil, executor.Dispatched, nil
+		return task, nil, execution.Dispatched, nil
 	}
 	start := c.now()
 	req := d.admissionRequest(runID, dagID, task, r, sourceMode)
@@ -146,7 +146,7 @@ func (d *Dispatcher) admit(ctx context.Context, runID, dagID string, task domain
 	for i, h := range c.hooks {
 		n := i + 1
 		if err := ctx.Err(); err != nil {
-			return task, nil, executor.Unavailable, unavailable("admission hook unavailable", fmt.Errorf("admission hook unavailable: %w", err))
+			return task, nil, execution.Unavailable, unavailable("admission hook unavailable", fmt.Errorf("admission hook unavailable: %w", err))
 		}
 		if !h.allow(c.now()) {
 			return d.admissionFailed(c, task, runID, dagID, AdmissionBreakerOpen, start,
@@ -158,7 +158,7 @@ func (d *Dispatcher) admit(ctx context.Context, runID, dagID string, task domain
 				// Shutdown or a canceled tick, not the hook's fault: hold the
 				// attempt without failing open or counting it against the hook.
 				h.release()
-				return task, nil, executor.Unavailable, unavailable("admission hook unavailable", fmt.Errorf("admission hook unavailable: %w", ctx.Err()))
+				return task, nil, execution.Unavailable, unavailable("admission hook unavailable", fmt.Errorf("admission hook unavailable: %w", ctx.Err()))
 			}
 			h.fail(c.now())
 			return d.admissionFailed(c, task, runID, dagID, AdmissionError, start,
@@ -167,12 +167,12 @@ func (d *Dispatcher) admit(ctx context.Context, runID, dagID string, task domain
 		h.succeed()
 		if reason, held := dec.Held(); held {
 			c.record(AdmissionHeld, start)
-			return task, nil, executor.Unavailable, unavailable("held by an admission hook",
+			return task, nil, execution.Unavailable, unavailable("held by an admission hook",
 				fmt.Errorf("admission: held: %s", cleanText(reason, "held by an admission hook")))
 		}
 		if reason, refused := dec.Refused(); refused {
 			c.record(AdmissionRefused, start)
-			return task, nil, executor.Refused, fmt.Errorf("admission: %s", cleanText(reason, "refused by an admission hook"))
+			return task, nil, execution.Refused, fmt.Errorf("admission: %s", cleanText(reason, "refused by an admission hook"))
 		}
 		ch := dec.Changes()
 		if ch.IsZero() {
@@ -180,14 +180,14 @@ func (d *Dispatcher) admit(ctx context.Context, runID, dagID string, task domain
 		}
 		if err := d.checkChanges(n, ch); err != nil {
 			c.record(AdmissionRefused, start)
-			return task, nil, executor.Refused, err
+			return task, nil, execution.Refused, err
 		}
 		applyToRequest(req, ch)
 		total = mergeChanges(total, ch)
 	}
 	if total.IsZero() {
 		c.record(AdmissionAdmitted, start)
-		return task, nil, executor.Dispatched, nil
+		return task, nil, execution.Dispatched, nil
 	}
 	c.record(AdmissionChanged, start)
 	var authored domain.Execution
@@ -195,21 +195,21 @@ func (d *Dispatcher) admit(ctx context.Context, runID, dagID string, task domain
 		authored = *task.Execution
 	}
 	task.Execution = applyChanges(task.Execution, total)
-	return task, &authored, executor.Dispatched, nil
+	return task, &authored, execution.Dispatched, nil
 }
 
 // admissionFailed holds the attempt (Unavailable, so it is offered again
 // without spending dispatch attempts until the ADR 0093 window passes), or
 // admits it unchanged when the hooks fail open.
-func (d *Dispatcher) admissionFailed(c *admissionChain, task domain.TaskSpec, runID, dagID, outcome string, start time.Time, cause error) (domain.TaskSpec, *domain.Execution, executor.Disposition, error) {
+func (d *Dispatcher) admissionFailed(c *admissionChain, task domain.TaskSpec, runID, dagID, outcome string, start time.Time, cause error) (domain.TaskSpec, *domain.Execution, execution.Disposition, error) {
 	if c.failOpen {
 		c.record(AdmissionFailOpen, start)
 		slog.Warn("admission hook failed; admitting the attempt unchanged (fail open)",
 			"run", runID, "dag", dagID, "task", task.TaskID, "outcome", outcome, "error", cause)
-		return task, nil, executor.Dispatched, nil
+		return task, nil, execution.Dispatched, nil
 	}
 	c.record(outcome, start)
-	return task, nil, executor.Unavailable, unavailable("admission hook unavailable", cause)
+	return task, nil, execution.Unavailable, unavailable("admission hook unavailable", cause)
 }
 
 // call runs one hook with the chain's timeout. A hook that ignores its

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/dexadata/dexaflow/internal/execution"
 )
 
 // DecisionRecorder records the reaper's per-tick decision metrics. It is the
@@ -42,7 +44,7 @@ type ReaperStore interface {
 const (
 	defaultOrphanThreshold       = 5 * time.Minute
 	defaultAgentLostThreshold    = 90 * time.Second
-	defaultDispatchLostThreshold = 3 * time.Minute
+	defaultDispatchLostThreshold = execution.DefaultDispatchLostThreshold
 	defaultPodLostGrace          = 60 * time.Second
 	// defaultSettlingGrace is the post-leadership window during which NO reaper
 	// fires (see Reaper.settling). Set to 2× the agent-lost threshold so a single

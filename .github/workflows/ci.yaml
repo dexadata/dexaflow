@@ -772,6 +772,10 @@ jobs:
         run: bash test/e2e/lite-callback.sh
       - name: ExternalTaskSensor without a pod (#2342)
         run: bash test/e2e/lite-external-wait.sh
+      # Branching (#2347, ADR 0064 D7 item 8) rides this job instead of a job
+      # of its own: same Postgres service and parser path, no extra runner.
+      - name: Branching and short-circuit (#2347)
+        run: bash test/e2e/lite-branch.sh
       - name: Task groups built by a helper (#2338)
         run: bash test/e2e/lite-task-groups.sh
 
@@ -1005,6 +1009,8 @@ jobs:
           # fixture above makes it non-empty, so scaffold the "hello" starter
           # the smoke drives (logs, Mark as failed, Clear, Gantt) explicitly.
           dexaflow init "$HOME/dexaflow/hello"
+          # The sample UI plugin the smoke opens on a task instance (#1456).
+          export DEXAFLOW_UI_PLUGINS_DIR="$PWD/test/e2e/ui-plugins"
           dexaflow lite --port 18080 --postgres managed --executor subprocess \
             --server-bin "$PWD/bin/leoflow-server" --agent-bin "$PWD/bin/leoflow-agent" > /tmp/lite.log 2>&1 &
           for _ in $(seq 1 60); do curl -fsS http://localhost:18080/readyz >/dev/null 2>&1 && break; sleep 3; done

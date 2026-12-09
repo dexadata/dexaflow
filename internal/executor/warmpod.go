@@ -237,10 +237,10 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 func warmPodLabels(spec WarmPodSpec) map[string]string {
 	labels := map[string]string{
 		warmWorkerLabelKey:     warmWorkerLabelVal,
-		warmDagVersionLabelKey: sanitizeLabel(spec.DagVersionID),
+		warmDagVersionLabelKey: SanitizeLabel(spec.DagVersionID),
 	}
 	if spec.TenantID != "" {
-		labels[warmTenantLabelKey] = sanitizeLabel(spec.TenantID)
+		labels[warmTenantLabelKey] = SanitizeLabel(spec.TenantID)
 	}
 	return labels
 }
@@ -272,7 +272,7 @@ func warmAnchorOwnerRefs(spec WarmPodSpec) []metav1.OwnerReference {
 // idempotent (a re-create hits AlreadyExists) and DeleteWarmAnchor can address the
 // anchor by version alone.
 func warmAnchorName(dagVersionID string) string {
-	name := "leoflow-pool-" + sanitizeLabel(dagVersionID)
+	name := "leoflow-pool-" + SanitizeLabel(dagVersionID)
 	if len(name) > 253 {
 		name = strings.TrimRight(name[:253], "-")
 	}
@@ -382,7 +382,7 @@ func mountWarmAgentTLSCA(pod *corev1.Pod, spec WarmPodSpec) {
 // version without name clashes.
 func warmPodName(dagVersionID string) string {
 	suffix := randSuffix()
-	base := "leoflow-warm-" + sanitizeLabel(dagVersionID)
+	base := "leoflow-warm-" + SanitizeLabel(dagVersionID)
 	maxBase := 63 - len(suffix) - 1
 	if len(base) > maxBase {
 		base = strings.TrimRight(base[:maxBase], "-")

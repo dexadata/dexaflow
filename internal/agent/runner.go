@@ -71,6 +71,11 @@ type Runner struct {
 	// writes its decision to (ADR 0064 D1); empty disables branching, and a
 	// branch task then reports its success without a decision.
 	BranchPath string
+	// CallbackErrorPath is the file the runtime records a failing
+	// on_failure_callback in, one line each; the agent adds them to the
+	// failure it reports, so an alert that was never sent shows on the task
+	// (#2565). Empty disables it.
+	CallbackErrorPath string
 	// XComDir is the per-attempt directory an XCom input too large for the
 	// environment is written to, and the runtime reads it from there (#2455).
 	// Empty keeps every input in the environment, where a value over 128 KiB
@@ -387,6 +392,8 @@ func (r *Runner) fail(ctx context.Context, exitCode int, cause error, reason str
 	msg := "task exited non-zero"
 	if cause != nil {
 		msg = cause.Error()
+	} else if note := r.callbackErrors(); note != "" {
+		msg += "; " + note
 	}
 	if rerr := r.reportClassified(ctx, agentv1.TaskState_TASK_STATE_FAILED, clampExit(exitCode), msg, reason); rerr != nil {
 		slog.Warn("reporting failed state", "error", rerr)

@@ -61,6 +61,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type ClearOptions](<#ClearOptions>)
 - [type ClearVersionKept](<#ClearVersionKept>)
 - [type CloudBuildConfig](<#CloudBuildConfig>)
+- [type CompatConfig](<#CompatConfig>)
 - [type ConfigDefaults](<#ConfigDefaults>)
 - [type Connection](<#Connection>)
   - [func ParseConnectionURI\(connID, uri string\) \(Connection, error\)](<#ParseConnectionURI>)
@@ -113,11 +114,6 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(p \*ExecutionPolicy\) CheckSpec\(spec \*DAGSpec\) error](<#ExecutionPolicy.CheckSpec>)
   - [func \(p \*ExecutionPolicy\) CheckTask\(t TaskSpec\) error](<#ExecutionPolicy.CheckTask>)
 - [type ExecutionPolicyConfig](<#ExecutionPolicyConfig>)
-- [type ExternalWaitSpec](<#ExternalWaitSpec>)
-  - [func \(w \*ExternalWaitSpec\) Allowed\(\) \[\]string](<#ExternalWaitSpec.Allowed>)
-  - [func \(w \*ExternalWaitSpec\) PokeInterval\(\) time.Duration](<#ExternalWaitSpec.PokeInterval>)
-  - [func \(w \*ExternalWaitSpec\) TargetLogicalDate\(own time.Time\) time.Time](<#ExternalWaitSpec.TargetLogicalDate>)
-  - [func \(w \*ExternalWaitSpec\) Timeout\(\) time.Duration](<#ExternalWaitSpec.Timeout>)
 - [type HistoricalMetrics](<#HistoricalMetrics>)
 - [type ImportError](<#ImportError>)
 - [type LeoflowConfig](<#LeoflowConfig>)
@@ -193,6 +189,18 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 
 ## Constants
 
+<a name="CompatDeferrableRefuse"></a>Values of CompatConfig.Deferrable.
+
+```go
+const (
+    // CompatDeferrableRefuse refuses deferrable=True at compile, the default.
+    CompatDeferrableRefuse = "refuse"
+    // CompatDeferrableSynchronous compiles deferrable=True as the synchronous
+    // form: deferrable=False in the pod, and mode="reschedule" for a sensor.
+    CompatDeferrableSynchronous = "synchronous"
+)
+```
+
 <a name="ExecutionPolicyAllFields"></a>Keywords of executor.defaults.execution\_allowlist.fields.
 
 ```go
@@ -202,23 +210,6 @@ const (
     // ExecutionPolicyNoFields allows none of them. It exists because an empty
     // environment variable cannot express an empty list.
     ExecutionPolicyNoFields = "none"
-)
-```
-
-<a name="DefaultExternalWaitPokeInterval"></a>Defaults of ExternalTaskSensor that dag.json leaves out \(BaseSensorOperator's poke\_interval and timeout\).
-
-```go
-const (
-    DefaultExternalWaitPokeInterval = 60 * time.Second
-    DefaultExternalWaitTimeout      = 7 * 24 * time.Hour
-    // MinExternalWaitPokeInterval floors poke_interval: a wait also wakes
-    // on the tick its target settles, so a shorter interval only adds reads.
-    MinExternalWaitPokeInterval = 30 * time.Second
-    // MaxExternalWaitSeconds bounds timeout, poke_interval and
-    // execution_delta (ten years), far from a time.Duration overflow.
-    MaxExternalWaitSeconds = 10 * 365 * 24 * 60 * 60
-    // MaxExternalWaitTaskIDs bounds external_task_ids.
-    MaxExternalWaitTaskIDs = 100
 )
 ```
 
@@ -652,7 +643,7 @@ The sink refuses such a value independently; this exists so the request fails as
 Separators are banned, punctuation is not: Airflow\-generated ids embed an RFC3339 timestamp \("manual\_\_2026\-07\-30T12:00:00\+00:00"\), so rejecting ':' or '\+' would reject every run the scheduler creates.
 
 <a name="AlertRule"></a>
-## type [AlertRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L85-L94>)
+## type [AlertRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L103-L112>)
 
 AlertRule is one channel to notify on an alert event. The endpoint and its secret always come from a managed connection \(Conn\), never a literal URL or token in dexaflow.yaml: that keeps credentials out of the compiled dag.json and mirrors the env\-ref secret discipline.
 
@@ -670,7 +661,7 @@ type AlertRule struct {
 ```
 
 <a name="AlertsConfig"></a>
-## type [AlertsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L76-L79>)
+## type [AlertsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L94-L97>)
 
 AlertsConfig groups alert rules by the lifecycle event that fires them. Only on\_failure is wired today \(\#424\); on\_success/on\_retry are reserved for a later increment so the surface can grow without a breaking change.
 
@@ -747,7 +738,7 @@ const (
 
 BranchSpec marks a python task whose successful result decides which of its downstream tasks run \(ADR 0064 D3\). It is a property of the task, not a task type: the task runs like any python task.
 
-The schema does not accept it yet \(ADR 0064 Phased path, step 3\), so a registered dag.json cannot carry it; the planner already applies it, so every binary a rollback can reach does once the schema does.
+The planner applied it one release before the schema accepted it \(ADR 0064 Phased path, steps 2 and 3\), so every binary a supported rollback reaches honors a registered branch.
 
 ```go
 type BranchSpec struct {
@@ -770,7 +761,7 @@ func (b BranchSpec) IgnoresDownstreamTriggerRules() bool
 IgnoresDownstreamTriggerRules reports whether a falsy short\-circuit skips every downstream task rather than only its direct children.
 
 <a name="BuildConfig"></a>
-## type [BuildConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L144-L163>)
+## type [BuildConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L162-L181>)
 
 BuildConfig controls how the container image is built from the project.
 
@@ -975,8 +966,19 @@ type CloudBuildConfig struct {
 }
 ```
 
+<a name="CompatConfig"></a>
+## type [CompatConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L87-L89>)
+
+CompatConfig is dexaflow.yaml's compat block \(\#2444\). The parser reads it from the project config the CLI hands it; Go only validates and carries it.
+
+```go
+type CompatConfig struct {
+    Deferrable string `json:"deferrable,omitempty" yaml:"deferrable,omitempty"`
+}
+```
+
 <a name="ConfigDefaults"></a>
-## type [ConfigDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L178-L191>)
+## type [ConfigDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L196-L209>)
 
 ConfigDefaults holds task defaults applied to every task generated from the project at compile time.
 
@@ -1465,7 +1467,7 @@ type DagVersionSelector struct {
 ```
 
 <a name="DbtConfig"></a>
-## type [DbtConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L99-L120>)
+## type [DbtConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L117-L138>)
 
 DbtConfig declares a dbt project as the DAG source \(ADR 0042\). The compiler reads the project's manifest.json and renders one task per dbt node \(or per group\), so a dbt project becomes a Dexaflow DAG with no Cosmos or Airflow.
 
@@ -1555,7 +1557,7 @@ func (l *DefaultLimits) WarmResources() *Resources
 WarmResources is what a warm pod \(ADR 0058\) gets from the default limits when no executor.unit is set: the limits of a task that declares nothing, with Kubernetes setting the requests to them. A warm pod is created before any task is known, so this is the only way the default limits reach a task placed on a warm worker. Nil without default limits, leaving warm pods unsized as before.
 
 <a name="DefaultResources"></a>
-## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L194-L197>)
+## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L212-L215>)
 
 DefaultResources expresses default CPU and memory for generated tasks.
 
@@ -1567,7 +1569,7 @@ type DefaultResources struct {
 ```
 
 <a name="DefaultResources.AsResources"></a>
-### func \(\*DefaultResources\) [AsResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L209>)
+### func \(\*DefaultResources\) [AsResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L227>)
 
 ```go
 func (d *DefaultResources) AsResources() *Resources
@@ -1861,61 +1863,6 @@ type ExecutionPolicyConfig struct {
 }
 ```
 
-<a name="ExternalWaitSpec"></a>
-## type [ExternalWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L38-L48>)
-
-ExternalWaitSpec is what an external\_wait task waits for \(ADR 0103 item 1\). ExternalTaskIDs empty means the whole run of ExternalDagID; the states are then run states, otherwise task states. Zero durations take the defaults.
-
-```go
-type ExternalWaitSpec struct {
-    ExternalDagID         string   `json:"external_dag_id"`
-    ExternalTaskIDs       []string `json:"external_task_ids,omitempty"`
-    AllowedStates         []string `json:"allowed_states,omitempty"`
-    FailedStates          []string `json:"failed_states,omitempty"`
-    SkippedStates         []string `json:"skipped_states,omitempty"`
-    ExecutionDeltaSeconds int64    `json:"execution_delta_seconds,omitempty"`
-    CheckExistence        bool     `json:"check_existence,omitempty"`
-    PokeIntervalSeconds   int64    `json:"poke_interval_seconds,omitempty"`
-    TimeoutSeconds        int64    `json:"timeout_seconds,omitempty"`
-}
-```
-
-<a name="ExternalWaitSpec.Allowed"></a>
-### func \(\*ExternalWaitSpec\) [Allowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L51>)
-
-```go
-func (w *ExternalWaitSpec) Allowed() []string
-```
-
-Allowed returns the allowed states, success when none is set.
-
-<a name="ExternalWaitSpec.PokeInterval"></a>
-### func \(\*ExternalWaitSpec\) [PokeInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L61>)
-
-```go
-func (w *ExternalWaitSpec) PokeInterval() time.Duration
-```
-
-PokeInterval is how long a wait whose target is not met sleeps before the next look, when no event wakes it first. It is never under MinExternalWaitPokeInterval.
-
-<a name="ExternalWaitSpec.TargetLogicalDate"></a>
-### func \(\*ExternalWaitSpec\) [TargetLogicalDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L78>)
-
-```go
-func (w *ExternalWaitSpec) TargetLogicalDate(own time.Time) time.Time
-```
-
-TargetLogicalDate is the logical date of the run the wait looks at: the waiting run's own, minus execution\_delta.
-
-<a name="ExternalWaitSpec.Timeout"></a>
-### func \(\*ExternalWaitSpec\) [Timeout](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L69>)
-
-```go
-func (w *ExternalWaitSpec) Timeout() time.Duration
-```
-
-Timeout is how long the task may wait in total, from its first deferral.
-
 <a name="HistoricalMetrics"></a>
 ## type [HistoricalMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dashboard.go#L14-L17>)
 
@@ -1949,7 +1896,7 @@ type ImportError struct {
 ```
 
 <a name="LeoflowConfig"></a>
-## type [LeoflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L13-L71>)
+## type [LeoflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L13-L74>)
 
 LeoflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/leoflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
 
@@ -2012,11 +1959,14 @@ type LeoflowConfig struct {
     // clamps it to execution.max_pool_size, and with warm pools off it does
     // nothing. Zero declares none.
     MinIdleWorkers int `json:"min_idle_workers,omitempty" yaml:"min_idle_workers,omitempty"`
+    // Compat holds the project's opt-ins that relax an Airflow compatibility
+    // refusal (#2444). Nil keeps every refusal.
+    Compat *CompatConfig `json:"compat,omitempty" yaml:"compat,omitempty"`
 }
 ```
 
 <a name="LeoflowConfig.ApplyDefaults"></a>
-### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L229>)
+### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L247>)
 
 ```go
 func (c *LeoflowConfig) ApplyDefaults()
@@ -2027,7 +1977,7 @@ ApplyDefaults fills zero\-valued fields with the defaults declared in the canoni
 Centralizing defaults here \(instead of scattered \`if x == ""\` fallbacks at each consumer\) is what lets the multi\-DAG workspace synthesize a working config when a subdir ships no dexaflow.yaml, while keeping the resolved values debuggable from one place.
 
 <a name="LeoflowConfig.EffectiveDependencies"></a>
-### func \(\*LeoflowConfig\) [EffectiveDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L276>)
+### func \(\*LeoflowConfig\) [EffectiveDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L294>)
 
 ```go
 func (c *LeoflowConfig) EffectiveDependencies() ([]string, error)
@@ -2038,7 +1988,7 @@ EffectiveDependencies resolves the full pip install list the image/venv needs: t
 An unknown connector name is a compile error, not a silent drop: a typo that slipped through would otherwise surface as a ModuleNotFoundError inside the task pod, far from its cause. The message names the offender, lists the known types, and points at the dependencies: escape hatch.
 
 <a name="LeoflowConfig.Validate"></a>
-### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L297>)
+### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L315>)
 
 ```go
 func (c *LeoflowConfig) Validate() error
@@ -2183,7 +2133,7 @@ func RetiredPythonVersion(v string) (PythonDeprecation, bool)
 RetiredPythonVersion reports the record of a Python line that is no longer published, if the schema carries one. Such a line is not in the enum, so Validate refuses it; the record is what lets the refusal name the replacement.
 
 <a name="RegistryConfig"></a>
-## type [RegistryConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L166-L174>)
+## type [RegistryConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L184-L192>)
 
 RegistryConfig describes where the built image is pushed and how it is tagged.
 
@@ -2464,7 +2414,7 @@ func (m SuspensionMode) HoldsDispatch() bool
 HoldsDispatch reports whether the mode dispatches nothing of the tenant: drain and stop.
 
 <a name="TaskConfig"></a>
-## type [TaskConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L126-L141>)
+## type [TaskConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L144-L159>)
 
 TaskConfig holds the dexaflow.yaml per\-task overrides bound by task\_id \(ADR 0023\). Every field is optional; a set field overrides the value compiled from the DAG \(most specific wins: task override \> DAG default\_args\). These are Dexaflow deployment concerns, not Airflow operator attributes.
 
@@ -2576,9 +2526,9 @@ type TaskSpec struct {
     Type        TaskType    `json:"type"`
     DependsOn   []string    `json:"depends_on,omitempty"`
     TriggerRule TriggerRule `json:"trigger_rule,omitempty"`
-    // ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
-    // set only on that type.
-    ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+    // DeferrableDowngraded marks an airflow_operator that set deferrable=True
+    // and that compat.deferrable: synchronous compiled to run in its pod (#2444).
+    DeferrableDowngraded bool `json:"deferrable_downgraded,omitempty"`
     // TaskGroup is the GroupID of the innermost task group the task was
     // declared in (#2338), empty outside any group. Display only.
     TaskGroup string `json:"task_group,omitempty"`
@@ -2700,12 +2650,6 @@ const (
 )
 ```
 
-<a name="TaskStateDeferred"></a>TaskStateDeferred is the reserved state \(migration 006\) an external\_wait task sits in while it waits \(ADR 0103 item 2\). It holds no pool slot and is not terminal.
-
-```go
-const TaskStateDeferred TaskState = "deferred"
-```
-
 <a name="TaskState.IsTerminal"></a>
 ### func \(TaskState\) [IsTerminal](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L41>)
 
@@ -2742,12 +2686,6 @@ const (
     // type never appears in a finished dag.json.
     TaskTypeDbtGroup TaskType = "dbt_group"
 )
-```
-
-<a name="TaskTypeExternalWait"></a>TaskTypeExternalWait is Airflow's ExternalTaskSensor compiled to a wait the scheduler evaluates against its own tables \(ADR 0103, \#2342\). It starts no pod and runs no user code: the task sits in deferred until the target in the same tenant settles.
-
-```go
-const TaskTypeExternalWait TaskType = "external_wait"
 ```
 
 <a name="TenantLimits"></a>

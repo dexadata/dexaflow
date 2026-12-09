@@ -75,15 +75,27 @@ func TestRFC3339Ptr(t *testing.T) {
 }
 
 func TestOperatorName(t *testing.T) {
-	cases := map[domain.TaskType]string{
-		domain.TaskTypePython:       "PythonOperator",
-		domain.TaskTypeBash:         "BashOperator",
-		domain.TaskTypeExternalWait: "ExternalTaskSensor",
-		domain.TaskType("custom"):   "custom", // unknown -> passthrough
+	cases := []struct {
+		task domain.TaskSpec
+		want string
+	}{
+		{domain.TaskSpec{Type: domain.TaskTypePython}, "PythonOperator"},
+		{domain.TaskSpec{Type: domain.TaskTypeBash}, "BashOperator"},
+		{domain.TaskSpec{Type: domain.TaskTypeExternalWait}, "ExternalTaskSensor"},
+		{domain.TaskSpec{Type: domain.TaskType("custom")}, "custom"}, // unknown -> passthrough
+		// ADR 0064 D5: the task details panel names the branch operator, as Airflow does.
+		{domain.TaskSpec{Type: domain.TaskTypePython, Branch: &domain.BranchSpec{Kind: domain.BranchKindBranch}}, "BranchPythonOperator"},
+		{domain.TaskSpec{Type: domain.TaskTypePython, Branch: &domain.BranchSpec{Kind: domain.BranchKindShortCircuit}}, "ShortCircuitOperator"},
 	}
-	for in, want := range cases {
-		if got := operatorName(in); got != want {
-			t.Errorf("operatorName(%q) = %q, want %q", in, got, want)
+	for _, tc := range cases {
+		if got := operatorName(tc.task); got != tc.want {
+			t.Errorf("operatorName(%+v) = %q, want %q", tc.task, got, tc.want)
+		}
+		if tc.task.Type == domain.TaskTypePython {
+			ref := classRef(tc.task)
+			if ref.ClassName != tc.want || ref.ModulePath == nil || *ref.ModulePath != "airflow.providers.standard.operators.python" {
+				t.Errorf("classRef(%+v) = %v %q, want %q in the standard python module", tc.task, ref.ModulePath, ref.ClassName, tc.want)
+			}
 		}
 	}
 }
