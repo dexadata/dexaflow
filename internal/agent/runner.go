@@ -71,6 +71,11 @@ type Runner struct {
 	// writes its decision to (ADR 0064 D1); empty disables branching, and a
 	// branch task then reports its success without a decision.
 	BranchPath string
+	// CallbackErrorPath is the file the runtime records a failing
+	// on_failure_callback in, one line each; the agent adds them to the
+	// failure it reports, so an alert that was never sent shows on the task
+	// (#2565). Empty disables it.
+	CallbackErrorPath string
 	// XComDir is the per-attempt directory an XCom input too large for the
 	// environment is written to, and the runtime reads it from there (#2455).
 	// Empty keeps every input in the environment, where a value over 128 KiB
@@ -184,6 +189,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	if err := r.register(ctx); err != nil {
 		return r.startFailed(err)
 	}
+	slog.Info("agent startup", "phase", "registered")
 	return r.runOneAttempt(ctx)
 }
 
@@ -205,6 +211,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 	if err != nil {
 		return r.startFailed(fmt.Errorf("fetching task spec: %w", err))
 	}
+	slog.Info("agent startup", "phase", "task spec fetched")
 	r.attemptEpoch = spec.GetAttemptEpoch()
 	r.branchTask = spec.GetBranch() != nil
 	argv, err := BuildCommand(spec.GetOperator(), spec.GetEntrypoint(), spec.GetOperatorClass())
@@ -233,6 +240,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 		}
 		return r.failWithReason(ctx, 1, err.Error(), classifyEnvFailure(err))
 	}
+	slog.Info("agent startup", "phase", "environment built")
 	return r.execute(ctx, argv, env, time.Duration(spec.GetExecutionTimeoutSeconds())*time.Second)
 }
 
@@ -384,6 +392,8 @@ func (r *Runner) fail(ctx context.Context, exitCode int, cause error, reason str
 	msg := "task exited non-zero"
 	if cause != nil {
 		msg = cause.Error()
+	} else if note := r.callbackErrors(); note != "" {
+		msg += "; " + note
 	}
 	if rerr := r.reportClassified(ctx, agentv1.TaskState_TASK_STATE_FAILED, clampExit(exitCode), msg, reason); rerr != nil {
 		slog.Warn("reporting failed state", "error", rerr)

@@ -1,0 +1,16 @@
+schema_version: "1.0"
+dag_id: soak_flaky
+description: "Soak (cluster): deterministic retry behavior plus a run that always ends failed. Exercises the retry budget and the terminal-failure path."
+owner: soak
+tags:
+  - soak
+  - retries
+tasks:
+  flaky:
+    retries: 3
+    retry_delay_seconds: 20
+    execution_timeout_seconds: 120
+  always_fails:
+    retries: 1
+    retry_delay_seconds: 15
+    execution_timeout_seconds: 120

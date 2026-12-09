@@ -242,12 +242,13 @@ func (q *Queries) DeleteTenantAuditLog(ctx context.Context, arg DeleteTenantAudi
 	return result.RowsAffected(), nil
 }
 
-const deleteXComIndexOfRuns = `-- name: DeleteXComIndexOfRuns :execrows
+const deleteXComIndexOfRuns = `-- name: DeleteXComIndexOfRuns :many
 DELETE FROM xcom_index
 WHERE id IN (
   SELECT x.id FROM xcom_index x
   WHERE x.tenant_id = $1 AND x.dag_run_id = ANY($2::uuid[])
   LIMIT $3)
+RETURNING redis_key
 `
 
 type DeleteXComIndexOfRunsParams struct {
@@ -256,12 +257,26 @@ type DeleteXComIndexOfRunsParams struct {
 	RowLimit int32         `json:"row_limit"`
 }
 
-func (q *Queries) DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteXComIndexOfRuns, arg.TenantID, arg.RunIds, arg.RowLimit)
+// Returns the backend keys of the rows it removes, so the stored values can be
+// deleted too (#2360).
+func (q *Queries) DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteXComIndexOfRuns, arg.TenantID, arg.RunIds, arg.RowLimit)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var redis_key string
+		if err := rows.Scan(&redis_key); err != nil {
+			return nil, err
+		}
+		items = append(items, redis_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTenantIDs = `-- name: ListTenantIDs :many

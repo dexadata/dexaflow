@@ -15,7 +15,10 @@ import (
 // a source dispatches in source mode, on a cold pod. Every other version
 // dispatches as before.
 
-const runtimeImage = "ghcr.io/dexadata/runtime@sha256:abc"
+const (
+	runtimeImage         = "ghcr.io/dexadata/runtime@sha256:abc"
+	previousRuntimeImage = "ghcr.io/dexadata/runtime@sha256:old"
+)
 
 func TestDispatchSourceMode(t *testing.T) {
 	cases := map[string]struct {
@@ -26,6 +29,10 @@ func TestDispatchSourceMode(t *testing.T) {
 		"on, runtime image, no source":    {runtimeImage, runtimeImage, "", false},
 		"on, own image with a source":     {runtimeImage, "etl:v1", "print(1)\n", false},
 		"off, runtime image with source":  {"", runtimeImage, "print(1)\n", false},
+		// A version registered before an upgrade moved the runtime image
+		// keeps its dag.py while the old image is listed as previous.
+		"on, previous image with a source": {runtimeImage, previousRuntimeImage, "print(1)\n", true},
+		"on, previous image, no source":    {runtimeImage, previousRuntimeImage, "", false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -34,7 +41,7 @@ func TestDispatchSourceMode(t *testing.T) {
 			placer := &fakePlacer{ok: false} // a miss, so every case reaches the executor
 			d := newDispatcher(res, &fakeIssuer{token: "t"}, exec)
 			d.SetWarmPlacer(placer)
-			d.SetSourceModeImage(tc.mode)
+			d.SetSourceModeImage(tc.mode, previousRuntimeImage)
 
 			if _, err := d.Dispatch(context.Background(), "run-1", "etl", "ver-1", pythonTask()); err != nil {
 				t.Fatalf("Dispatch: %v", err)

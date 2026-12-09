@@ -122,8 +122,9 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	agentSrv.SetShutdown(ctx)
 	agentSrv.SetLogSink(logSink)
 	agentSrv.SetLogPublisher(logTailer)
-	// logs.tail.publish: "always" (default) publishes every line; "on_demand"
-	// publishes only while someone follows the attempt.
+	// logs.tail.publish: "on_demand" (the default with Redis) publishes only
+	// while someone follows the attempt; "always" (the default without)
+	// publishes every line.
 	agentSrv.SetTailPublishOnDemand(tailOnDemand)
 	agentSrv.SetTailReplayBudget(tailReplayBudget, metrics)
 	agentSrv.SetSecrets(secretsStore, allowInsecureSecrets)
@@ -168,14 +169,7 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 		agentSrv.SetWarmPools(warmPools)
 	}
 
-	// Recover panics in any agent RPC handler so a single malformed request from a
-	// worker pod cannot crash the control plane (it returns Internal instead).
-	// The in-flight counter sits INSIDE recovery so recovery stays outermost (it
-	// must cover every later interceptor), and so a panicking handler is counted
-	// out by the counter's own defer before recovery translates the panic.
-	opts := []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(agentrpc.RecoveryUnaryInterceptor(logger), inflight.UnaryInterceptor()),
-		grpc.ChainStreamInterceptor(agentrpc.RecoveryStreamInterceptor(logger), inflight.StreamInterceptor()),
+	opts := append(agentInterceptors(agentSrv, inflight, logger),
 		// Tolerate the agents' keepalive pings, including on an otherwise idle
 		// connection or assignment stream, so gRPC does not GOAWAY them as
 		// abusive (ADR 0058 N1b, #946). This only RELAXES the server's default
@@ -186,7 +180,7 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 		// reclaimed when its ack lease expires. Server pings on every idle agent
 		// connection would cost something and detect nothing those miss.
 		grpc.KeepaliveEnforcementPolicy(agentrpc.KeepaliveEnforcementPolicy()),
-	}
+	)
 	if secure {
 		opts = append(opts, grpc.Creds(creds))
 	}
@@ -236,4 +230,19 @@ func buildTokenExchange(cfg *config.ServerConfig, newK8sClient func() (kubernete
 		reviewer: kubeexchange.NewTokenReviewer(cs, executor.DefaultAgentTokenAudience),
 		resolver: kubeexchange.NewPodResolver(cs, cfg.Executor.TaskNamespace),
 	}, nil
+}
+
+// agentInterceptors is the interceptor chain of the agent gRPC server.
+// Recovery is outermost, so a malformed request from a worker pod cannot crash
+// the control plane (it returns Internal instead) whichever later interceptor
+// panics. The in-flight counter sits inside it, so a panicking handler is
+// counted out by the counter's own defer before recovery translates the
+// panic; it also counts an RPC the auth interceptors then refuse. The auth
+// interceptors come last: they refuse an RPC without a policy entry and
+// authenticate the agent token once, for the handler (#2515).
+func agentInterceptors(agentSrv *agentrpc.Server, inflight *agentrpc.InflightHandlers, logger *slog.Logger) []grpc.ServerOption {
+	return []grpc.ServerOption{
+		grpc.ChainUnaryInterceptor(agentrpc.RecoveryUnaryInterceptor(logger), inflight.UnaryInterceptor(), agentSrv.AuthUnaryInterceptor()),
+		grpc.ChainStreamInterceptor(agentrpc.RecoveryStreamInterceptor(logger), inflight.StreamInterceptor(), agentSrv.AuthStreamInterceptor()),
+	}
 }

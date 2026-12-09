@@ -3,9 +3,11 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -52,6 +54,34 @@ type Repository struct {
 // satisfies it (Redis in production, xcom_store under Lite).
 type XComValueDeleter interface {
 	Delete(ctx context.Context, key string) error
+}
+
+// xcomBatchDeleter is an XComValueDeleter that removes several values in one
+// round trip (the Redis backend).
+type xcomBatchDeleter interface {
+	DeleteMany(ctx context.Context, keys []string) error
+}
+
+// xcomDeleteTimeout bounds the deletion of a run's stored XCom values inside
+// the run delete's transaction, so a degraded store fails the delete, which
+// can be retried, instead of holding the run's rows for its client's retries.
+const xcomDeleteTimeout = 10 * time.Second
+
+// deleteXComValues removes the stored values at keys, in one batch when the
+// store can, else one by one. A nil store has nothing to delete.
+func deleteXComValues(ctx context.Context, d XComValueDeleter, keys []string) error {
+	if d == nil || len(keys) == 0 {
+		return nil
+	}
+	if bd, ok := d.(xcomBatchDeleter); ok {
+		return bd.DeleteMany(ctx, keys)
+	}
+	for _, key := range keys {
+		if err := d.Delete(ctx, key); err != nil {
+			return fmt.Errorf("value %q: %w", key, err)
+		}
+	}
+	return nil
 }
 
 // externalSecretCoverage reports whether a declared name is served by a

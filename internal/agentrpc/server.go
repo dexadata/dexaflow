@@ -6,8 +6,10 @@ package agentrpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -20,6 +22,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/xcom"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -54,6 +57,10 @@ type TaskSpec struct {
 	// DependsOn lists the task's upstream task_ids. The agent fetches each one's
 	// return_value so a captured operator's ti.xcom_pull(<id>) resolves it (ADR 0040).
 	DependsOn []string
+	// XComAncestors lists the task's other ancestors, every task it depends on
+	// through another one, in the DAG's task order (#2566). The agent delivers
+	// their return values too, and FetchXCom lets the task read them.
+	XComAncestors []string
 	// DataIntervalStart/End are the DagRun's data interval in RFC3339; the agent
 	// stamps the runtime's data_interval_start/end context from them (ADR 0040).
 	DataIntervalStart string
@@ -182,12 +189,17 @@ type LogPublisher interface {
 // Server implements agentv1.AgentServiceServer over a Store and Authenticator.
 type Server struct {
 	agentv1.UnimplementedAgentServiceServer
-	auth                 Authenticator
-	store                Store
-	xcom                 XComService
-	logs                 LogSink
-	tail                 LogPublisher
-	tailOnDemand         bool
+	auth         Authenticator
+	store        Store
+	xcom         XComService
+	logs         LogSink
+	tail         LogPublisher
+	tailOnDemand bool
+	// publicURL is server.public_url, the UI's address as a browser reaches it,
+	// without a trailing slash; GetTaskSpec builds each try's log_url from it
+	// (#2565). Empty sends no log_url. Set once after the listener starts, so
+	// it is read atomically.
+	publicURL            atomic.Pointer[string]
 	tailBudget           *tailBudget
 	secrets              SecretsStore
 	secretAudit          SecretScopeAuditor
@@ -295,6 +307,25 @@ func (s *Server) SetTokenRenewal(renewer AgentTokenRenewer, renewalTTL, maxAttem
 // leaving it out would make the forced stop the normal shutdown path.
 func (s *Server) SetShutdown(ctx context.Context) { s.shutdown = ctx.Done() }
 
+// SetPublicURL sets the UI's public address (server.public_url) the task log
+// links of GetTaskSpec start with (#2565). Empty leaves them unset.
+func (s *Server) SetPublicURL(u string) {
+	u = strings.TrimRight(u, "/")
+	s.publicURL.Store(&u)
+}
+
+// logURL is the UI page of one try's log, in the shape of Airflow 3's
+// TaskInstance.log_url: <public url>/dags/<dag>/runs/<run>/tasks/<task>?try_number=N.
+// Empty without a public URL.
+func (s *Server) logURL(id *auth.AgentIdentity) string {
+	base := s.publicURL.Load()
+	if base == nil || *base == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/dags/%s/runs/%s/tasks/%s?try_number=%d", *base,
+		url.PathEscape(id.DagID), url.PathEscape(id.RunID), url.PathEscape(id.TaskID), id.TryNumber)
+}
+
 // SetLogSink attaches the log sink that StreamLogs writes to. Without it,
 // StreamLogs reports Unimplemented.
 func (s *Server) SetLogSink(sink LogSink) { s.logs = sink }
@@ -303,8 +334,9 @@ func (s *Server) SetLogSink(sink LogSink) { s.logs = sink }
 // StreamLogs publishes each line for the UI's live tail.
 func (s *Server) SetLogPublisher(p LogPublisher) { s.tail = p }
 
-// SetTailPublishOnDemand selects logs.tail.publish: false (the default,
-// "always") publishes every line as it arrives; true ("on_demand") publishes
+// SetTailPublishOnDemand selects logs.tail.publish: false ("always", and what
+// a Server never told otherwise does) publishes every line as it arrives; true
+// ("on_demand", the server's configured default) publishes
 // only while a probe finds a follower, replaying the lines held since the last
 // probe that found none (see tailGate).
 func (s *Server) SetTailPublishOnDemand(on bool) { s.tailOnDemand = on }
@@ -364,6 +396,8 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		OperatorArgsJson:        spec.OperatorArgsJSON,
 		LogicalDate:             spec.LogicalDate,
 		DependsOn:               spec.DependsOn,
+		LogUrl:                  s.logURL(id),
+		XcomAncestors:           spec.XComAncestors,
 		DataIntervalStart:       spec.DataIntervalStart,
 		DataIntervalEnd:         spec.DataIntervalEnd,
 		ParamsJson:              spec.ParamsJSON,
@@ -571,12 +605,12 @@ func (s *Server) FetchXCom(ctx context.Context, req *agentv1.FetchXComRequest) (
 		return nil, internalStatus("loading task spec", err, attemptAttrs(id)...)
 	}
 	// A task may fetch XCom from an upstream it declared as an xcom input OR from any
-	// of its direct dependencies (depends_on) — the latter powers a captured
-	// operator's ti.xcom_pull(<upstream>) chaining (ADR 0040), like Airflow. Anything
-	// else is denied to keep tasks from reading unrelated tasks' XCom.
-	if !declaresUpstream(spec.XComInputMapping, req.GetUpstreamTaskId()) &&
-		!slices.Contains(spec.DependsOn, req.GetUpstreamTaskId()) {
-		return nil, status.Errorf(codes.PermissionDenied, "task %q may not read xcom from %q (not a declared input or dependency)", id.TaskID, req.GetUpstreamTaskId())
+	// of its ancestors (depends_on, then xcom_ancestors, #2566): the latter powers
+	// ti.xcom_pull(<task>) chaining (ADR 0040), like Airflow. Anything else is
+	// denied to keep tasks from reading unrelated tasks' XCom, and a task that is
+	// not an ancestor may still be running, so its value is not well defined.
+	if !mayReadXCom(spec.XComInputMapping, spec.DependsOn, spec.XComAncestors, req.GetUpstreamTaskId()) {
+		return nil, status.Errorf(codes.PermissionDenied, "task %q may not read xcom from %q (not a declared input or an ancestor)", id.TaskID, req.GetUpstreamTaskId())
 	}
 	entry, err := s.xcom.Fetch(ctx, xcomKey(*id, req.GetUpstreamTaskId(), req.GetKey()))
 	if errors.Is(err, xcom.ErrNotFound) {
@@ -598,29 +632,61 @@ func (s *Server) FetchXCom(ctx context.Context, req *agentv1.FetchXComRequest) (
 // the control plane shuts down (SetShutdown), so the flush runs before exit —
 // and a stream that ARRIVES after that signal is refused before any writer is
 // opened, so it leaves no empty object behind.
-func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) (err error) {
-	id, ierr := s.identify(stream.Context())
+func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) error {
+	return s.streamLogs(stream, false, func(shutdown <-chan struct{}, w logs.LogWriter, publish func(string), attrs []any) error {
+		return writeLines(shutdown, w, stream.Recv, publish, attrs)
+	})
+}
+
+// logBatchesHeaderKey is the response header with which the control plane
+// tells the agent it serves StreamLogBatches (#2328). It is sent before the
+// writer opens, so the agent learns it at once; on a resumed stream it rides
+// on the same header as logResumedHeaderKey.
+const logBatchesHeaderKey = "dexaflow-log-batches"
+
+// StreamLogBatches is StreamLogs with several lines per message (#2328).
+func (s *Server) StreamLogBatches(stream agentv1.AgentService_StreamLogBatchesServer) error {
+	return s.streamLogs(stream, true, func(shutdown <-chan struct{}, w logs.LogWriter, publish func(string), attrs []any) error {
+		return writeBatches(shutdown, w, stream.Recv, publish, attrs)
+	})
+}
+
+// acceptLogStream authorizes a log stream and refuses it while shipping is
+// unconfigured or the control plane is shutting down.
+func (s *Server) acceptLogStream(ctx context.Context) (*auth.AgentIdentity, error) {
+	id, ierr := s.identify(ctx)
 	if ierr != nil {
-		return ierr
+		return nil, ierr
 	}
 	if aerr := s.requireAttemptToken(id); aerr != nil {
-		return aerr
+		return nil, aerr
 	}
 	if s.logs == nil {
-		return status.Error(codes.Unimplemented, "log shipping is not configured")
+		return nil, status.Error(codes.Unimplemented, "log shipping is not configured")
 	}
 	// Refuse BEFORE a writer exists. The gRPC listener is the last thing the
 	// process stops, so it keeps ACCEPTING new log streams for the whole of the
 	// HTTP shutdown plus the dispatch drain after SIGTERM. Opening a writer for
 	// one of those and only then noticing the shutdown left a deferred Close that
-	// Put an EMPTY object — and an empty object means "the attempt ran and was
+	// Put an EMPTY object, and an empty object means "the attempt ran and was
 	// silent" to every reader of this sink, which is a lie about an attempt whose
 	// lines are going to a live replica instead. A nil channel never fires, so an
 	// unwired server (tests, embedders) is unaffected (#918).
 	select {
 	case <-s.shutdown:
-		return status.Error(codes.Unavailable, "control plane shutting down; log stream not accepted")
+		return nil, status.Error(codes.Unavailable, "control plane shutting down; log stream not accepted")
 	default:
+	}
+	return id, nil
+}
+
+// streamLogs is the body StreamLogs and StreamLogBatches share: authorize the
+// attempt, open (or resume) its writer, and run drain over the stream. batches
+// says the stream is StreamLogBatches, which answers with logBatchesHeaderKey.
+func (s *Server) streamLogs(stream grpc.ServerStream, batches bool, drain func(shutdown <-chan struct{}, w logs.LogWriter, publish func(string), attrs []any) error) (err error) {
+	id, aerr := s.acceptLogStream(stream.Context())
+	if aerr != nil {
+		return aerr
 	}
 	// The stream is stored under this execution's attempt epoch, so a second
 	// execution of the same try no longer overwrites it (ADR 0051 amendment,
@@ -630,6 +696,13 @@ func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) (err e
 	if rerr != nil {
 		return rerr
 	}
+	if batches && !resumed {
+		// A first stream confirms batches before the writer opens, so the
+		// agent starts shipping without waiting for the sink.
+		if herr := stream.SendHeader(metadata.Pairs(logBatchesHeaderKey, "1")); herr != nil {
+			return peerStatus("confirming the log batch stream", herr, attemptAttrs(id)...)
+		}
+	}
 	w, oerr := open(logs.Ref{
 		TenantID: id.TenantID, DagID: id.DagID, RunID: id.RunID, TaskID: id.TaskID, TryNumber: id.TryNumber,
 		AttemptEpoch: id.AttemptEpoch,
@@ -638,7 +711,11 @@ func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) (err e
 		// The agent waits for this header before it sends the lines it kept
 		// while the stream was down: without it, it cannot tell a resumed writer
 		// from a refused stream or a control plane that would overwrite (#912).
-		if herr := stream.SendHeader(metadata.Pairs(logResumedHeaderKey, "1")); herr != nil {
+		header := metadata.Pairs(logResumedHeaderKey, "1")
+		if batches {
+			header.Set(logBatchesHeaderKey, "1")
+		}
+		if herr := stream.SendHeader(header); herr != nil {
 			_ = w.Close() //nolint:errcheck // nothing was written; the stream is already gone
 			return peerStatus("confirming the resumed log stream", herr, attemptAttrs(id)...)
 		}
@@ -675,7 +752,7 @@ func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) (err e
 		defer gate.close()
 		publish = func(line string) { gate.publish(stream.Context(), line) }
 	}
-	return writeLines(s.shutdown, w, stream.Recv, publish, attemptAttrs(id))
+	return drain(s.shutdown, w, publish, attemptAttrs(id))
 }
 
 // Log stream resume keys, mirrored from internal/agent
@@ -724,11 +801,11 @@ func logLevelString(level agentv1.LogLevel) string {
 	}
 }
 
-// receivedLine is one Recv result handed from the receiver goroutine to the
-// writer loop.
-type receivedLine struct {
-	line *agentv1.LogLine
-	err  error
+// received is one Recv result handed from the receiver goroutine to the
+// writer loop: a line, or a batch of them.
+type received[M any] struct {
+	msg M
+	err error
 }
 
 // writeLines drains log lines from recv into the writer until the stream ends
@@ -742,14 +819,36 @@ type receivedLine struct {
 // attrs carries the attempt identity onto the cause log line of a redacted
 // failure (#1068); nil is fine for callers that have none.
 func writeLines(shutdown <-chan struct{}, w logs.LogWriter, recv func() (*agentv1.LogLine, error), publish func(string), attrs []any) error {
-	lines := make(chan receivedLine)
+	return drainLogs(shutdown, recv, func(line *agentv1.LogLine) error {
+		return writeLine(w, line, publish, attrs)
+	}, attrs)
+}
+
+// writeBatches is writeLines for StreamLogBatches: each message carries
+// several lines, written in order, so the receive handoff and the message
+// decode are paid once per batch rather than once per line (#2328).
+func writeBatches(shutdown <-chan struct{}, w logs.LogWriter, recv func() (*agentv1.LogBatch, error), publish func(string), attrs []any) error {
+	return drainLogs(shutdown, recv, func(batch *agentv1.LogBatch) error {
+		for _, line := range batch.GetLines() {
+			if err := writeLine(w, line, publish, attrs); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, attrs)
+}
+
+// drainLogs is the receive loop of writeLines and writeBatches: it hands each
+// message recv returns to write, until the stream ends or shutdown fires.
+func drainLogs[M any](shutdown <-chan struct{}, recv func() (M, error), write func(M) error, attrs []any) error {
+	msgs := make(chan received[M])
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
 		for {
-			line, err := recv()
+			msg, err := recv()
 			select {
-			case lines <- receivedLine{line: line, err: err}:
+			case msgs <- received[M]{msg: msg, err: err}:
 			case <-done:
 				return
 			}
@@ -759,19 +858,31 @@ func writeLines(shutdown <-chan struct{}, w logs.LogWriter, recv func() (*agentv
 		}
 	}()
 	for {
-		var rl receivedLine
+		var r received[M]
 		select {
-		case rl = <-lines:
+		case r = <-msgs:
 		case <-shutdown:
+			// A message the receiver already holds is stored before the
+			// stream closes: with batches it is up to a whole batch, which
+			// the agent does not keep once it was sent.
+			select {
+			case r = <-msgs:
+				if r.err == nil {
+					if werr := write(r.msg); werr != nil {
+						return werr
+					}
+				}
+			default:
+			}
 			return status.Error(codes.Unavailable, "control plane shutting down; log stream closed")
 		}
-		if errors.Is(rl.err, io.EOF) {
+		if errors.Is(r.err, io.EOF) {
 			return nil
 		}
-		if rl.err != nil {
-			return peerStatus("receiving log line", rl.err, attrs...)
+		if r.err != nil {
+			return peerStatus("receiving log line", r.err, attrs...)
 		}
-		if werr := writeLine(w, rl.line, publish, attrs); werr != nil {
+		if werr := write(r.msg); werr != nil {
 			return werr
 		}
 	}
@@ -831,6 +942,14 @@ func xcomKey(id auth.AgentIdentity, taskID, name string) xcom.Key {
 	return xcom.Key{TenantID: id.TenantID, DagID: id.DagID, RunID: id.RunID, TaskID: taskID, Name: name}
 }
 
+// mayReadXCom reports whether a task may read upstream's XCom: a
+// declared xcom input, a direct dependency or another ancestor (#2566).
+func mayReadXCom(inputs map[string][]string, dependsOn, ancestors []string, upstream string) bool {
+	return declaresUpstream(inputs, upstream) ||
+		slices.Contains(dependsOn, upstream) ||
+		slices.Contains(ancestors, upstream)
+}
+
 // declaresUpstream reports whether the task declared upstreamTaskID as an input
 // to any parameter. A fan-in parameter (`combine([a(), b(), c()])`) declares
 // each upstream in the list, so a FetchXCom from any of them is authorized.
@@ -858,10 +977,21 @@ func toXComUpstreamsMap(in map[string][]string) map[string]*agentv1.XComUpstream
 	return out
 }
 
-// identify extracts and verifies the agent token from the request metadata. A
-// refusal is metered and logged with its reason (#1125); the agent is told only
-// that its token was missing or invalid.
+// identify returns the caller's identity: the one AuthUnaryInterceptor or
+// AuthStreamInterceptor already authenticated, or, on a server wired without
+// them, the agent token from the request metadata verified here. A refusal is
+// metered and logged with its reason (#1125); the agent is told only that its
+// token was missing or invalid.
 func (s *Server) identify(ctx context.Context) (*auth.AgentIdentity, error) {
+	if id, ok := identityFrom(ctx); ok {
+		return id, nil
+	}
+	return s.authenticate(ctx)
+}
+
+// authenticate verifies the bearer token on ctx and returns its identity. A
+// missing or invalid token is metered and refused as Unauthenticated.
+func (s *Server) authenticate(ctx context.Context) (*auth.AgentIdentity, error) {
 	token, ok := bearerFromContext(ctx)
 	if !ok {
 		s.rejectToken(ctx, &auth.AgentTokenRejection{Reason: tokenMissing})

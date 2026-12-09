@@ -108,6 +108,11 @@ type sample struct {
 	// scheduled run was DUE (logical_date) and when the scheduler created it.
 	WorstLatenessS map[string]float64 `json:"worst_lateness_seconds"`
 	WindowMin      float64            `json:"cadence_window_min"`
+	// SlotFindings are the due instants, judged this sample, that have no
+	// scheduled run (see slots.go). OverrunSkips are the ones max_active_runs=1
+	// explains, each recorded once over the run.
+	SlotFindings []slotFinding `json:"-"`
+	OverrunSkips []slotFinding `json:"overrun_skips,omitempty"`
 
 	// Correctness invariants evaluated in SQL.
 	TerminalRunsWithActiveTIs int64 `json:"terminal_runs_with_active_tis"`
@@ -279,6 +284,7 @@ func (c *collector) Sample(ctx context.Context, started time.Time) (sample, erro
 	keep(c.correctness(qctx, &s))
 	keep(c.dispatchLatency(qctx, &s))
 	keep(c.cadence(qctx, &s, started))
+	keep(c.slots(qctx, &s, started))
 	keep(c.dbSize(qctx, &s))
 
 	// The probe goes last so a slow probe does not distort the gauges above, and

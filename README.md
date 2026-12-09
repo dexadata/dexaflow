@@ -91,9 +91,9 @@ coexist out of the box.
 
 ```bash
 kubectl create namespace dexaflow
-helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version 0.5.12 -n dexaflow \
-  --set image.tag=v0.5.12 \
-  --set migrations.image.tag=v0.5.12 \
+helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.0 -n dexaflow \
+  --set image.tag=v0.6.0 \
+  --set migrations.image.tag=v0.6.0 \
   --set database.url='postgres://USER:PASS@HOST:5432/dexaflow?sslmode=verify-full' \
   --set redis.url='rediss://HOST:6380/0' \
   --set auth.jwtSecret="$(openssl rand -base64 64)" \
@@ -107,7 +107,7 @@ A release installed before the rename keeps upgrading with
 
 Cluster deploys the control plane on a real cluster (`dexaflow-server` Deployment
 + RBAC for the pod-per-task executor + a pre-install migrations Job). **External**
-Postgres (16 recommended, 15 supported) and Redis 6+ are required (the chart fails the install without them;
+Postgres and Redis are required, in a [supported version](https://dexaflow.dexadata.ai/reference/compatibility/) (the chart fails the install without them;
 embedded datastores are Lite-only). Managed datastores work out of the box
 (Cloud SQL / RDS / Memorystore / ElastiCache / Azure Cache), with optional
 `caConfigMap` knobs for verified TLS. See the

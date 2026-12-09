@@ -7,17 +7,6 @@ import (
 	"time"
 )
 
-// ReapCandidate is one running dag run the reaper is considering, with the
-// timestamp of its most recent observable activity (max of the run's started_at
-// and its task instances' started_at / ended_at). The reaper compares the gap
-// from this stamp to "now" against a stall threshold; a non-zero gap larger
-// than the threshold means the run is orphaned and should be failed.
-type ReapCandidate struct {
-	RunID        string
-	DagID        string
-	LastActivity time.Time
-}
-
 // IsOrphaned reports whether a running run has been quiet long enough to be
 // declared orphaned. A zero LastActivity (no progress signal at all) counts as
 // orphaned: a running run with no recorded activity since at least its

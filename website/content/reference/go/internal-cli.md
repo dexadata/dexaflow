@@ -1,7 +1,7 @@
 ---
 title: "internal/cli"
 linkTitle: "internal/cli"
-weight: 10
+weight: 11
 ---
 
 ```go

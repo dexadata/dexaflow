@@ -226,6 +226,34 @@ func NewPostgres(ctx context.Context, cfg config.DatabaseSection) (*Postgres, er
 	return &Postgres{Pool: pool, Queries: queries.New(pool), specs: newSpecCache(), health: health, installationID: cfg.InstallationID}, nil
 }
 
+// replicaConnectTimeout bounds the dial to a read replica whose read_url sets
+// no connect_timeout, so a replica that drops packets costs a list request two
+// seconds before it reads the primary, not the request's whole deadline.
+const replicaConnectTimeout = 2 * time.Second
+
+// NewReplicaPostgres opens the pool of a read replica (database.read_url,
+// #2331). Unlike NewPostgres it neither waits for the replica nor opens a
+// health pool: the replica is optional, every read routed to it falls back to
+// the primary, and a replica that is down at boot must not keep the API from
+// starting. A first ping is tried once and only logged by the caller.
+func NewReplicaPostgres(ctx context.Context, cfg config.DatabaseSection) (*Postgres, error) {
+	pc, err := mainPoolConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if pc.ConnConfig.ConnectTimeout == 0 {
+		pc.ConnConfig.ConnectTimeout = replicaConnectTimeout
+	}
+	// No idle floor: a replica that is down would otherwise be dialed in the
+	// background by the pool's health check for every missing idle connection.
+	pc.MinConns = 0
+	pool, err := pgxpool.NewWithConfig(ctx, pc)
+	if err != nil {
+		return nil, fmt.Errorf("creating the replica connection pool: %w", err)
+	}
+	return &Postgres{Pool: pool, Queries: queries.New(pool), specs: newSpecCache()}, nil
+}
+
 // newHealthPool opens the dedicated pool behind Ping and the readiness schema
 // read.
 //
