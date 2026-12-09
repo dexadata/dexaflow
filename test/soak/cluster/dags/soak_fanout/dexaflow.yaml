@@ -1,0 +1,7 @@
+schema_version: "1.0"
+dag_id: soak_fanout
+description: "Soak (cluster): 1 generator to 8 parallel partition tasks to 1 reducer, results through XCom. The parallelism shape."
+owner: soak
+tags:
+  - soak
+  - python

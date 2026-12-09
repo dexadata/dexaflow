@@ -31,6 +31,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type AttemptStopper](<#AttemptStopper>)
 - [type BranchOutcomeReporter](<#BranchOutcomeReporter>)
 - [type BusyWarmWorkerSource](<#BusyWarmWorkerSource>)
+- [type DatabaseClock](<#DatabaseClock>)
 - [type DecisionRecorder](<#DecisionRecorder>)
 - [type DispatchLostReapStore](<#DispatchLostReapStore>)
 - [type Disposition](<#Disposition>)
@@ -450,6 +451,17 @@ BusyWarmWorkerSource is execution.BusyWarmWorkerSource.
 
 ```go
 type BusyWarmWorkerSource = execution.BusyWarmWorkerSource
+```
+
+<a name="DatabaseClock"></a>
+## type [DatabaseClock](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/heartbeat_reap.go#L191-L193>)
+
+DatabaseClock is implemented by a store that can read the database's own clock, the one that writes last\_heartbeat\_at.
+
+```go
+type DatabaseClock interface {
+    DatabaseNow(ctx context.Context) (time.Time, error)
+}
 ```
 
 <a name="DecisionRecorder"></a>

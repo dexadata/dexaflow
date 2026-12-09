@@ -1053,6 +1053,20 @@ func (s *SchedulerStore) ReapRun(ctx context.Context, runID string, quietBefore 
 	return true, nil
 }
 
+// DatabaseNow reads the database's clock, which writes last_heartbeat_at, so
+// the agent-lost reaper measures heartbeat ages on the same clock
+// (executor.DatabaseClock).
+func (s *SchedulerStore) DatabaseNow(ctx context.Context) (time.Time, error) {
+	now, err := s.q.DatabaseNow(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("reading the database clock: %w", err)
+	}
+	if !now.Valid {
+		return time.Time{}, errors.New("reading the database clock: null")
+	}
+	return now.Time.UTC(), nil
+}
+
 // ListAgentLostCandidates returns every `running` TI with a non-null
 // last_heartbeat_at, for the scheduler's TI heartbeat reaper (#128). The
 // reaper applies the threshold per row so the SQL stays simple.

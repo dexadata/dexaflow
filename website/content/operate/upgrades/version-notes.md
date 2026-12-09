@@ -1458,6 +1458,17 @@ Two changes to task pods that never start
   transport: under `envvar`, the default, the `start_expired` bound already
   re-places a Pending pod after 8 minutes.
 
+## Upgrading to 0.6.0: keep the old source mode runtime image listed
+
+If source mode is on and the upgrade moves `execution.sourceMode.image` to the
+0.6.0 runtime, list the 0.5.x digest in `execution.sourceMode.previousImages`
+for the upgrade. Without it, every DAG deployed on the old digest loses its
+source mode at once: its Python tasks, including those of runs in flight, start
+without `dag.py` and fail with `No module named 'dag'` until the DAG is
+deployed again. Then deploy your source-mode DAGs again and remove the old
+digest. See [Moving the runtime image](/operate/source-mode/#moving-the-runtime-image).
+Keeping `image` at the 0.5.x digest through the upgrade also works.
+
 ## Upgrading to 0.6.0: leader writes fenced by a lease term
 
 0.6.0 applies one migration, 060.
@@ -1497,3 +1508,31 @@ the advisory lock alone without it), then:
 ```sh
 migrate -path migrations -database "$DATABASE_URL" goto 59
 ```
+
+## Upgrading to 0.6.1: the live log tail is published on demand by default
+
+A server with Redis now defaults `logs.tail.publish` to `on_demand`, as the
+chart's `cluster` profile has since 0.5.10
+([#2356](https://github.com/dexadata/dexaflow/issues/2356)): a received log line
+is published for the live tail only while someone follows the attempt, instead
+of one Redis `PUBLISH` per line whether anyone follows or not. A follower that
+subscribes between two checks still receives the lines held since the last
+check, replayed when the task next logs, at most a second after that. Lite,
+which has no Redis and publishes in process for next to nothing, keeps
+`always`.
+
+`logs.tail.replay_budget_bytes` now defaults to 64 MiB per control-plane
+process, so the lines held for a follower who may subscribe stay bounded. Over
+it, the stream silent the longest drops its held lines first: a follower that
+subscribes later reads them from the stored log, and one already waiting for
+the replay sees them only when it reloads the log.
+`dexaflow_log_tail_replay_evictions_total` counts the drops.
+
+| Your install | What the upgrade does |
+|---|---|
+| The chart under the `cluster` profile | Already publishes `on_demand`. The 64 MiB replay budget now applies. |
+| The chart under `legacy` | Nothing changes: the chart still renders `always`. |
+| A server with Redis configured outside the chart, that leaves the setting unset | Publishes `on_demand` with the 64 MiB budget. Safe during the rolling upgrade: every version since 0.5.1 skips the replayed lines it already served. |
+| Lite | Nothing changes: it keeps `always`. |
+| You want to keep publishing every line | Set `logs.tail.publish: always`. |
+| You want the held lines unbounded, as before | Set `logs.tail.replay_budget_bytes: 0` (Helm: `extraEnv` `DEXAFLOW_LOGS_TAIL_REPLAY_BUDGET_BYTES=0`). |

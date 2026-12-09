@@ -144,6 +144,47 @@ type agentLostReaper struct {
 	silentSeen  time.Time
 	// clock is time.Now outside tests.
 	clock func() time.Time
+	// clockSkewed is whether the last pass found this node's clock more than
+	// a third of the threshold away from the database's, so the warning is
+	// logged once per episode, not every pass.
+	clockSkewed bool
+}
+
+// DatabaseClock is implemented by a store that can read the database's own
+// clock, the one that writes last_heartbeat_at.
+type DatabaseClock interface {
+	DatabaseNow(ctx context.Context) (time.Time, error)
+}
+
+// heartbeatNow returns the time a heartbeat's age is measured against: the
+// database's clock when the store can read it, so a skewed scheduler node
+// cannot age live heartbeats past the threshold, and local, the scheduler's
+// own clock, when it cannot or the read fails.
+func (r *agentLostReaper) heartbeatNow(ctx context.Context, local time.Time) time.Time {
+	clock, ok := r.store.(DatabaseClock)
+	if !ok {
+		return local
+	}
+	now, err := clock.DatabaseNow(ctx)
+	if err != nil || now.IsZero() {
+		r.record("agent_lost_database_clock_error")
+		return local
+	}
+	skew := local.Sub(now)
+	skewed := skew > r.threshold/3 || skew < -r.threshold/3
+	if skewed {
+		r.record("agent_lost_clock_skew")
+	}
+	if skewed != r.clockSkewed {
+		if skewed {
+			r.logger.WarnContext(ctx, "the scheduler's clock differs from the database's; measuring heartbeat ages on the database clock (check time sync on this node)",
+				"skew", skew.Round(time.Second).String(), "threshold", r.threshold.String())
+		} else {
+			r.logger.InfoContext(ctx, "the scheduler's clock agrees with the database's again", "skew", skew.Round(time.Second).String())
+		}
+		r.clockSkewed = skewed
+	}
+	return now.UTC()
 }
 
 // runningLister is the ListRunningTasks slice of PodLostReapStore.
@@ -178,9 +219,13 @@ func (r *agentLostReaper) run(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(ceilingErr, err)
 	}
-	hold := r.massSilenceHold(ctx, candidates, now)
+	// The database writes last_heartbeat_at, so a heartbeat's age is measured
+	// on its clock: a leader whose node runs ahead by more than the threshold
+	// would otherwise see every live agent as silent and reap the fleet.
+	hbNow := r.heartbeatNow(ctx, now)
+	hold := r.massSilenceHold(ctx, candidates, hbNow)
 	for _, c := range candidates {
-		if !IsAgentLost(c, r.threshold, now) {
+		if !IsAgentLost(c, r.threshold, hbNow) {
 			continue
 		}
 		if hold && !OutlivedCredentialCeiling(c, r.ceiling) {
