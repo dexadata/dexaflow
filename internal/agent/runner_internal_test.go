@@ -257,11 +257,11 @@ func TestMergeEnvKeepsTaskVisibleVariablesUnderBothNames(t *testing.T) {
 // The run's DAG version reaches the task, so a fused dbt group resumes a
 // retry only from results the same version wrote (#569).
 func TestRunContextEnvStampsTheDagVersion(t *testing.T) {
-	env := runContextEnv(&agentv1.TaskSpec{DagId: "d", DagVersion: "v7"})
+	env := runContextEnv(&agentv1.TaskSpec{DagId: "d", DagVersion: "v7"}, 0)
 	if !slices.Contains(env, "LEOFLOW_DAG_VERSION=v7") {
 		t.Errorf("env = %v, want LEOFLOW_DAG_VERSION=v7", env)
 	}
-	if env := runContextEnv(&agentv1.TaskSpec{DagId: "d"}); slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "LEOFLOW_DAG_VERSION=") }) {
+	if env := runContextEnv(&agentv1.TaskSpec{DagId: "d"}, 0); slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "LEOFLOW_DAG_VERSION=") }) {
 		t.Errorf("an empty version was stamped: %v", env)
 	}
 }

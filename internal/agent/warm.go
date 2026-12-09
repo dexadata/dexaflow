@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
@@ -167,6 +168,11 @@ type WarmRunner struct {
 	// fail and check that the worker fails closed.
 	harden     func() error
 	sweepProcs func() error
+
+	// clockOffset is the node clock's offset from the control plane's, in
+	// nanoseconds, measured at each Register (Runner.clockOffset). Atomic: a
+	// reconnect may measure it while an attempt is being built.
+	clockOffset atomic.Int64
 }
 
 // warmRegisteredHeader is the response header the control plane sends on an
@@ -374,12 +380,17 @@ func (w *WarmRunner) connect(ctx context.Context, dagVersionID string) (agentv1.
 			return nil, fmt.Errorf("exchanging warm bootstrap token for a worker JWT: %w", err)
 		}
 	}
-	if _, err := w.StreamClient.Register(ctx, &agentv1.RegisterRequest{
+	sent := time.Now()
+	resp, err := w.StreamClient.Register(ctx, &agentv1.RegisterRequest{
 		AgentVersion: w.Version,
 		Hostname:     w.Hostname,
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("registering warm worker: %w", err)
 	}
+	// Measured again on every reconnect, so a node clock that drifts is
+	// followed (#2649).
+	w.clockOffset.Store(int64(clockOffset(sent, time.Now(), resp.GetServerTime())))
 	stream, err := w.StreamClient.AwaitAssignment(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("opening assignment stream: %w", err)
@@ -800,5 +811,6 @@ func (w *WarmRunner) attemptRunner(sink LogSink) *Runner {
 		MaxFailedHeartbeats: w.MaxFailedHeartbeats,
 		Token:               w.AttemptTokens,
 		warmAttempt:         true,
+		clockOffset:         time.Duration(w.clockOffset.Load()),
 	}
 }
