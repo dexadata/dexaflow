@@ -65,14 +65,17 @@ var serverDefaults = map[string]any{
 	// Warn, do not refuse, on an eviction policy other than noeviction (#2354).
 	"redis.require_noeviction": false,
 	// Sentinel, Cluster and the client's timeouts and pool size (#2358).
-	"redis.sentinel.master":      "",
-	"redis.sentinel.addrs":       []string{},
-	"redis.sentinel.password":    "",
-	"redis.cluster.addrs":        []string{},
-	"redis.dial_timeout":         "0s",
-	"redis.read_timeout":         "0s",
-	"redis.write_timeout":        "0s",
-	"redis.pool_size":            0,
+	"redis.sentinel.master":   "",
+	"redis.sentinel.addrs":    []string{},
+	"redis.sentinel.password": "",
+	"redis.cluster.addrs":     []string{},
+	"redis.dial_timeout":      "0s",
+	"redis.read_timeout":      "0s",
+	"redis.write_timeout":     "0s",
+	"redis.pool_size":         0,
+	// The JSON envelope until every replica, and any release a rollback
+	// returns to, reads the binary one (#2360).
+	"redis.xcom_format":          "json",
 	"auth.provider":              "jwt",
 	"auth.jwt.secret":            "",
 	"auth.jwt.token_ttl_seconds": 3600,

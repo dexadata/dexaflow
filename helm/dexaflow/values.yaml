@@ -394,6 +394,8 @@ redis:
   writeTimeout: ""
   # -- Connections per Redis node. 0 keeps the client's default, 10 per CPU.
   poolSize: 0
+  # -- How new XCom values are stored: `json` (every release reads it) or `binary` (the raw value, up to a quarter less memory). Empty keeps the server's default, `json`. Both are always read. Use `binary` once no replica, and no release you would roll back to, is older than 0.6.1.
+  xcomFormat: ""
 
 auth:
   # Trusted-issuer handoff (#1284): a platform that already signs its users in

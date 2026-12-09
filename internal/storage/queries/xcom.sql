@@ -46,3 +46,21 @@ DELETE FROM xcom_index
 WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
   AND task_id = ANY(sqlc.arg(task_ids)::text[])
 RETURNING redis_key;
+
+-- name: LockDagRunForDelete :one
+-- Locks the run a delete is removing, before its XCom index rows, in the order
+-- retention takes them (run, then children), so the two never deadlock, and an
+-- XCom indexed meanwhile waits on the run instead of escaping the key list
+-- (#2360).
+SELECT id FROM dag_runs
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_id = sqlc.arg(dag_id) AND run_id = sqlc.arg(run_id)
+FOR UPDATE;
+
+-- name: DeleteXComIndexOfRun :many
+-- Removes the XCom index rows of one run a delete is removing and returns their
+-- backend keys, so the stored values go with the run instead of waiting out
+-- their TTL (#2360). The run's own delete would cascade the rows but lose the
+-- keys.
+DELETE FROM xcom_index
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
+RETURNING redis_key;

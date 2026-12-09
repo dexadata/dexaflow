@@ -603,7 +603,7 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 			logger.Error("closing redis", "error", cerr)
 		}
 	}
-	backend = xcom.NewRedisBackend(rd.Client)
+	backend = xcom.NewRedisBackend(rd.Client, xcom.WithBinaryEnvelope(cfg.Redis.XComFormat == "binary"))
 	if fromOptions != nil {
 		backend = fromOptions
 	}

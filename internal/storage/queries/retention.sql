@@ -72,12 +72,15 @@ WHERE history_id IN (
   WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = ANY(sqlc.arg(run_ids)::uuid[])
   LIMIT sqlc.arg(row_limit));
 
--- name: DeleteXComIndexOfRuns :execrows
+-- name: DeleteXComIndexOfRuns :many
+-- Returns the backend keys of the rows it removes, so the stored values can be
+-- deleted too (#2360).
 DELETE FROM xcom_index
 WHERE id IN (
   SELECT x.id FROM xcom_index x
   WHERE x.tenant_id = sqlc.arg(tenant_id) AND x.dag_run_id = ANY(sqlc.arg(run_ids)::uuid[])
-  LIMIT sqlc.arg(row_limit));
+  LIMIT sqlc.arg(row_limit))
+RETURNING redis_key;
 
 -- name: DeleteTaskInstancesOfRuns :execrows
 -- Deletes the task instances of whole runs only, never part of a run's: a run

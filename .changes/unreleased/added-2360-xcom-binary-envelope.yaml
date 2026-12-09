@@ -1,0 +1,11 @@
+kind: Added
+body: |-
+  **XCom values can be stored in Redis without base64.** The new
+  `redis.xcom_format: binary` (Helm `redis.xcomFormat`) stores each value as is
+  in a compact envelope, so a 200 KiB value takes about 200 KiB in Redis
+  instead of about 273 KB, and pushes and pulls skip the base64 step (#2360).
+  The default stays `json`, the envelope every earlier release reads; turn on
+  `binary` once no replica, and no release a rollback would return to, is
+  older than this one. Both formats are always read, so no migration is
+  needed.
+time: 2026-12-01T18:00:00.000000000+00:00
