@@ -415,9 +415,19 @@ because the decision the operator stored applies again; clear the
 `LatestOnlyOperator` task too to decide again.
 
 ```python
-from airflow.providers.standard.operators.latest_only import LatestOnlyOperator
+from datetime import datetime
 
-with DAG("publish_daily", schedule="@daily", catchup=True, start_date=start):
+from airflow.providers.standard.operators.latest_only import LatestOnlyOperator
+from airflow.sdk import DAG, task
+
+
+@task
+def notify_downstream():
+    print("published")
+
+
+with DAG("publish_daily", schedule="@daily", catchup=True,
+         start_date=datetime(2026, 1, 1)):
     LatestOnlyOperator(task_id="latest_only") >> notify_downstream()
 ```
 
