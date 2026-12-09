@@ -16,7 +16,10 @@ Every cell carries one of three marks:
 
 ## 0.6.x
 
-Read against the CI jobs below on 2026-12-08, for `v0.6.0-rc.3`.
+Read against the CI jobs below on 2026-12-08, for `v0.6.0-rc.3`. The
+PostgreSQL rows are those of 0.6.1, which moved CI to PostgreSQL 18
+([#2572](https://github.com/dexadata/dexaflow/issues/2572)); 0.6.0 was tested
+on 16.
 
 | Platform | Version | Status | Evidence |
 |---|---|---|---|
@@ -26,10 +29,12 @@ Read against the CI jobs below on 2026-12-08, for `v0.6.0-rc.3`.
 | Kubernetes | version skew across minors | Best effort | not tested ([#526](https://github.com/dexadata/dexaflow/issues/526)) |
 | Helm | v4.2 | Tested in CI | [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) |
 | Helm | v3 | Supported | the chart is `apiVersion: v2`, which Helm 3 installs |
-| PostgreSQL | 16 | Tested in CI | [`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests, E2E Lite), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml); the version the [production profile](/operate/production-profile/) names |
+| PostgreSQL | 18 | Tested in CI | [`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests, E2E Lite), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) and every other workflow with a database; the version the [production profile](/operate/production-profile/) names |
+| PostgreSQL | 16 | Tested in CI | the integration tests in [`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) run on 16 too, once per change in the merge queue; supported upstream until November 2028 |
+| PostgreSQL | 17 | Supported | between the two tested majors; no CI job runs it |
 | PostgreSQL | 16 on Cloud SQL (Enterprise, regional HA) | Supported | failover and point-in-time restore drilled on `v0.6.0-rc.2` in December 2026 ([record](https://github.com/dexadata/dexaflow/blob/main/test/release/results/v0.6.0-rc.3.md)) |
 | PostgreSQL | 15 | Supported | still supported upstream until November 2027; no CI job runs it |
-| PostgreSQL | 13 and 14 | Best effort | both have reached their upstream end of life (13 in November 2025, 14 in November 2026); move to 16 |
+| PostgreSQL | 13 and 14 | Best effort | both have reached their upstream end of life (13 in November 2025, 14 in November 2026); move to 16 or later |
 | PostgreSQL | managed by `dexaflow lite` on Ubuntu 22.04, 24.04 and 26.04 | Tested in CI | [`lite-managed-pg-distros.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/lite-managed-pg-distros.yaml) |
 | Redis | 7, standalone, Sentinel and Cluster | Tested in CI | [`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests against a Sentinel pair and a three-node Cluster), [`e2e-redis-faults.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/e2e-redis-faults.yaml) (restart, failover, flush) |
 | Redis | 6.0 and later | Supported | ACLs are required, so Redis 5 and earlier do not work |

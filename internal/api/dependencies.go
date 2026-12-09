@@ -68,6 +68,10 @@ type ServerDeps struct {
 	// 1 KB or more for clients that accept it; streams are never compressed.
 	// False (the default) sends every body as identity.
 	GzipResponses bool
+	// ReadReplica is set when database.read_url routes the list pages to a
+	// read replica (#2331): requests that write, and a browser's requests for
+	// a few seconds after one, then read the primary (PrimaryReadsAfterWrites).
+	ReadReplica bool
 	// MaxPageLimit (server.max_page_limit) caps the limit of every list
 	// endpoint and the dag_runs_limit of /ui/dags. Non-positive (the default)
 	// leaves them uncapped.

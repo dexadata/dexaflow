@@ -17,7 +17,7 @@ plain Postgres + Redis pods first, then pointing the chart at them.
 > **Why not the Bitnami charts?** Bitnami moved their versioned community
 > images to `docker.io/bitnamilegacy` / behind a paywall in August 2025,
 > breaking pinned chart installs (`FetchReference … not found`). Plain
-> `postgres:16-alpine` + `redis:7-alpine` pods cover the same evaluation
+> `postgres:18-alpine` + `redis:7-alpine` pods cover the same evaluation
 > surface with no third-party chart dependency. Same Service names
 > (`pg-postgresql`, `redis-master`) so the values file is unchanged.
 
@@ -26,7 +26,7 @@ plain Postgres + Redis pods first, then pointing the chart at them.
 - A Kubernetes cluster (`kubectl cluster-info` works).
 - `helm` v3.16+.
 - Outbound access to `docker.io` (or any mirror) for the official
-  `postgres:16-alpine` and `redis:7-alpine` images.
+  `postgres:18-alpine` and `redis:7-alpine` images.
 
 ## Steps
 
@@ -62,7 +62,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: postgres:16-alpine
+          image: postgres:18-alpine
           env:
             - { name: POSTGRES_USER,     value: dexaflow }
             - { name: POSTGRES_DB,       value: dexaflow }

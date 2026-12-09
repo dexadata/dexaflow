@@ -750,8 +750,6 @@ _UNHONORED_TASK_ARGS = {
     "wait_for_past_depends_before_skipping": ((False,), "#2350", None),
     "priority_weight": ((1,), None, None),
     "weight_rule": ((None, "downstream"), None, None),
-    "max_active_tis_per_dag": ((None,), "#2428", None),
-    "max_active_tis_per_dagrun": ((None,), "#2428", None),
     "retry_policy": ((None,), None, "Retries follow retries and retry_delay."),
     "email": ((None, "", ()), None, _ALERTS_ADVICE),
     "sla": ((None,), None, "Airflow 3 removed it; use execution_timeout or an "
@@ -780,7 +778,8 @@ _MAPPED_TASK_ARGS = frozenset({
     "task_id", "dag", "default_args", "trigger_rule", "retries", "retry_delay",
     "retry_exponential_backoff", "max_retry_delay",
     "execution_timeout", "pool", "pool_slots", "params", "on_failure_callback",
-    "start_date", "multiple_outputs", "do_xcom_push",
+    "start_date", "multiple_outputs", "do_xcom_push", "max_active_tis_per_dag",
+    "max_active_tis_per_dagrun",
 })
 _COSMETIC_TASK_ARGS = frozenset({
     "owner", "doc", "doc_md", "doc_json", "doc_rst", "doc_yaml", "task_display_name",
@@ -976,7 +975,8 @@ _ON_FAILURE_CALLBACK = "on_failure_callback"
 # mistaken for the operator's own args (and a timedelta does not trip its reject).
 _SCHEDULING_ATTR_NAMES = frozenset(
     {"trigger_rule", "retries", "retry_delay", "retry_exponential_backoff", "max_retry_delay",
-     "execution_timeout", "pool", "pool_slots"}
+     "execution_timeout", "pool", "pool_slots", "max_active_tis_per_dag",
+     "max_active_tis_per_dagrun"}
 )
 
 # _DEFAULT_POOL is Airflow's default pool and the engine's fallback for a task
@@ -1402,6 +1402,20 @@ def _apply_scheduling_attrs(task, dag, entry: dict[str, Any]) -> None:
     pool = _sched_attr(task, dag, "pool")
     if pool is not None and str(pool) not in ("", _DEFAULT_POOL):
         entry["pool"] = str(pool)
+    # max_active_tis_per_dag / _per_dagrun (#2428): the task's own concurrency
+    # caps. None (Airflow's default) means unlimited and emits nothing.
+    # A value the task passes itself wins, None included, as in Airflow, where
+    # default_args fill only what the task leaves out.
+    own = getattr(task, "__leoflow_own__", None)
+    for name in ("max_active_tis_per_dag", "max_active_tis_per_dagrun"):
+        cap = getattr(task, name, None) if own and name in own else _sched_attr(task, dag, name)
+        if cap is None:
+            continue
+        if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+            raise ValueError(
+                f"{name}={cap!r} on task {task.task_id!r} must be a positive integer, "
+                "or None for no cap")
+        entry[name] = cap
 
 
 def _python_entrypoint(task, source: str) -> str:
