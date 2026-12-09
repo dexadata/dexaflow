@@ -133,6 +133,9 @@ type Metrics struct {
 	// per tenant (#2327).
 	SchedulerTenantPlanSeconds          *prometheus.CounterVec
 	SchedulerTenantTaskInstancesPlanned *prometheus.CounterVec
+	// AggregateCacheLookups counts the dashboard aggregate reads by kind and by
+	// how they were served (#2359).
+	AggregateCacheLookups *prometheus.CounterVec
 
 	// ResilienceBackstopDisabled is 1 for each resilience backstop a boot
 	// setting removed and 0 for each one in place, set once at boot (#941).
@@ -367,6 +370,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Task instances of each tenant's runs the leader's ticks planned over (tenant is the tenant id). " +
 				"Recorded only with scheduler.max_runs_per_tenant_per_tick set.",
 		}, []string{"tenant"}),
+		AggregateCacheLookups: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_aggregate_cache_lookups_total",
+			Help: "Dashboard aggregate reads by kind and result: hit (from the shared cache), shared (another request's query on this replica), " +
+				"miss (a database query of its own) or error (the cache failed and the database answered). See ui.dashboard_cache_ttl.",
+		}, []string{"kind", "result"}),
 
 		ResilienceBackstopDisabled: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_resilience_backstop_disabled",
@@ -560,6 +568,15 @@ func (m *Metrics) RecordSchedulerTenantTick(tenant string, d time.Duration, task
 	}
 	m.SchedulerTenantPlanSeconds.WithLabelValues(tenant).Add(d.Seconds())
 	m.SchedulerTenantTaskInstancesPlanned.WithLabelValues(tenant).Add(float64(taskInstances))
+}
+
+// RecordAggregateCache counts one dashboard aggregate read (#2359). No-op on
+// a nil receiver.
+func (m *Metrics) RecordAggregateCache(kind, result string) {
+	if m == nil {
+		return
+	}
+	m.AggregateCacheLookups.WithLabelValues(kind, result).Inc()
 }
 
 // RecordResilienceBackstop sets the boot posture of the backstop of key:

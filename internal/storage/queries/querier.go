@@ -172,6 +172,11 @@ type Querier interface {
 	// for every run it shows; a GetDagRun per run made that one round trip per
 	// column. See GetDagRunWithVersion for the LEFT JOIN.
 	DagRunVersionLabels(ctx context.Context, arg DagRunVersionLabelsParams) ([]DagRunVersionLabelsRow, error)
+	// The database's clock, which writes last_heartbeat_at, started_at and
+	// queued_at. A reaper that compares those columns measures elapsed time on
+	// this clock, so a scheduler node whose own clock drifts cannot age every
+	// heartbeat past the threshold at once.
+	DatabaseNow(ctx context.Context) (pgtype.Timestamptz, error)
 	// Ends a sign-in once its outcome was answered: redeemed or denied. The
 	// poll answers that outcome only when this deleted the row, so a sign-in is
 	// answered once even if two polls read it.

@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -163,7 +165,11 @@ type specAdmission struct {
 	unit            unitGate
 	digest          digestGate
 	sourceModeImage string
-	policy          *domain.ExecutionPolicy
+	// sourceModePrevious lists the runtime images versions registered before
+	// sourceModeImage changed still run on in source mode. A new version may
+	// not name one: it would keep the old runtime past the switch.
+	sourceModePrevious []string
+	policy             *domain.ExecutionPolicy
 }
 
 // checkWarn returns the first refusal of spec, each one the client's to fix,
@@ -187,6 +193,9 @@ func (a specAdmission) checkWarn(spec *domain.DAGSpec, stage string, dryRun bool
 	}
 	if err := domain.CheckSourceMode(a.sourceModeImage, spec); err != nil {
 		return nil, err
+	}
+	if stage == stageRegister && spec.Source != "" && slices.Contains(a.sourceModePrevious, spec.Image) {
+		return nil, fmt.Errorf("source mode: DAG %q names %s, a previous runtime image (execution.source_mode.previous_images) that only versions registered before the switch run on; deploy it on the current runtime image %s", spec.DagID, spec.Image, a.sourceModeImage)
 	}
 	// The operator's execution allowlist (issue #629): refuse at push what
 	// dispatch would refuse anyway, so the author learns it now.

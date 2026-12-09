@@ -777,6 +777,12 @@ spec:
               value: "true"
             - name: DEXAFLOW_EXECUTION_SOURCE_MODE_IMAGE
               value: {{ .ctx.Values.execution.sourceMode.image | quote }}
+            {{- with .ctx.Values.execution.sourceMode.previousImages }}
+            # Runtime images that versions registered before the image moved
+            # still run on in source mode. Stamped only when set.
+            - name: DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES
+              value: {{ join "," . | quote }}
+            {{- end }}
             {{- if .ctx.Values.execution.sourceMode.warmPools }}
             # Source-mode versions on warm workers, which receive the dag.py
             # with each assignment (ADR 0095). Stamped only when on.

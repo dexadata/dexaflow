@@ -254,6 +254,7 @@ var serverDefaults = map[string]any{
 	"ui.favicon_url":                     "",
 	"ui.stylesheet_urls":                 []string{},
 	"ui.etag_revalidation":               false,
+	"ui.dashboard_cache_ttl":             "2s", // #2359
 	// Must appear here even though the zero value is meaningful (the handler
 	// falls back to api.DefaultUIAutoRefreshIntervalSeconds when ≤ 0): viper's
 	// AutomaticEnv only binds env vars for keys it has seen via SetDefault or
@@ -325,6 +326,7 @@ var serverDefaults = map[string]any{
 	"execution.warm_require_attempt_home_sweep": false,
 	"execution.source_mode.enabled":             false,
 	"execution.source_mode.image":               "",
+	"execution.source_mode.previous_images":     []string{},
 	"execution.source_mode.warm_pools":          false,
 	// Dispatch admission hooks (ADR 0100). An empty webhook URL installs none.
 	"execution.admission.timeout":            "500ms",

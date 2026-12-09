@@ -67,7 +67,7 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 			// ADR 0058 D5: staging versions never get a warm pool.
 			continue
 		}
-		if !exec.SourceMode.WarmPoolsOn() && domain.SourceModeApplies(exec.SourceMode.RuntimeImage(), v.image, v.hasSource) {
+		if !exec.SourceMode.WarmPoolsOn() && domain.SourceModeApplies(exec.SourceMode.RuntimeImage(), v.image, v.hasSource, exec.SourceMode.PreviousRuntimeImages()...) {
 			// ADR 0067 §3: source-mode versions run on cold pods unless
 			// execution.source_mode.warm_pools delivers their dag.py to warm
 			// workers (ADR 0095).
