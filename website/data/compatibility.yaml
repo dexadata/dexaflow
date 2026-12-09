@@ -21,7 +21,7 @@ lines:
   - platform: Kubernetes
     version: "GKE Standard and EKS, versions the provider still supports"
     status: Supported
-    evidence: "validated by hand per release candidate ([cluster validation runbook](https://github.com/dexadata/dexaflow/blob/main/test/release/rc-cluster-validation.md)); GKE 1.36 with Dataplane V2 measured in November 2026"
+    evidence: "validated by hand per release candidate ([cluster validation runbook](https://github.com/dexadata/dexaflow/blob/main/test/release/rc-cluster-validation.md)); GKE Standard 1.36 (regional, Dataplane V2) ran a 48 hour soak with faults on `v0.6.0-rc.3` and a 7 day soak on `v0.6.0-rc.2` in December 2026 ([record](https://github.com/dexadata/dexaflow/blob/main/test/release/results/v0.6.0-rc.3.md))"
   - platform: Kubernetes
     version: version skew across minors
     status: Best effort
@@ -46,6 +46,10 @@ lines:
     version: '17'
     status: Supported
     evidence: between the two tested majors; no CI job runs it
+  - platform: PostgreSQL
+    version: 16 on Cloud SQL (Enterprise, regional HA)
+    status: Supported
+    evidence: "failover and point-in-time restore drilled on `v0.6.0-rc.2` in December 2026 ([record](https://github.com/dexadata/dexaflow/blob/main/test/release/results/v0.6.0-rc.3.md))"
   - platform: PostgreSQL
     version: '15'
     status: Supported

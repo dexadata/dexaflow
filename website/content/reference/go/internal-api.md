@@ -1,7 +1,7 @@
 ---
 title: "internal/api"
 linkTitle: "internal/api"
-weight: 11
+weight: 12
 ---
 
 ```go
@@ -25,6 +25,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [func NoStoreOnVolatileRoutes\(\) gin.HandlerFunc](<#NoStoreOnVolatileRoutes>)
 - [func ObservabilityHandler\(registry \*prometheus.Registry, checks map\[string\]HealthChecker, opts ...ObservabilityOption\) http.Handler](<#ObservabilityHandler>)
 - [func Observe\(metrics Metrics, tracer trace.Tracer\) gin.HandlerFunc](<#Observe>)
+- [func PrimaryReadsAfterWrites\(\) gin.HandlerFunc](<#PrimaryReadsAfterWrites>)
 - [func RejectEncodedPathSeparators\(\) gin.HandlerFunc](<#RejectEncodedPathSeparators>)
 - [func RequestID\(\) gin.HandlerFunc](<#RequestID>)
 - [func RequireDeployPermission\(viaIssuer bool\) gin.HandlerFunc](<#RequireDeployPermission>)
@@ -55,6 +56,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type DagVersionLister](<#DagVersionLister>)
 - [type DagVersionRepository](<#DagVersionRepository>)
 - [type DashboardStatsReader](<#DashboardStatsReader>)
+- [type DbtManifestStore](<#DbtManifestStore>)
 - [type Dependencies](<#Dependencies>)
   - [func \(d Dependencies\) Validate\(\) error](<#Dependencies.Validate>)
 - [type ExecutionDeps](<#ExecutionDeps>)
@@ -92,6 +94,11 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type TrustedIssuerBearer](<#TrustedIssuerBearer>)
 - [type TrustedIssuerUserStore](<#TrustedIssuerUserStore>)
 - [type UIDeps](<#UIDeps>)
+- [type UIPluginImportError](<#UIPluginImportError>)
+- [type UIPlugins](<#UIPlugins>)
+  - [func LoadUIPlugins\(dir string\) \(\*UIPlugins, error\)](<#LoadUIPlugins>)
+  - [func \(p \*UIPlugins\) ImportErrors\(\) \[\]UIPluginImportError](<#UIPlugins.ImportErrors>)
+  - [func \(p \*UIPlugins\) Len\(\) int](<#UIPlugins.Len>)
 - [type UIServer](<#UIServer>)
 - [type UnitMisfitRecorder](<#UnitMisfitRecorder>)
 - [type UnpinnedImageRecorder](<#UnpinnedImageRecorder>)
@@ -110,6 +117,18 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 
 ```go
 const DefaultUIAutoRefreshIntervalSeconds = 5
+```
+
+<a name="MaxDbtManifestBodyBytes"></a>MaxDbtManifestBodyBytes caps the request body of an upload: the compressed manifest, or the plain one when the client does not compress. It applies whatever server.max\_upload\_body\_bytes says, because the handler holds the body in memory until it is stored.
+
+```go
+const MaxDbtManifestBodyBytes = 64 << 20
+```
+
+<a name="MaxDbtManifestBytes"></a>MaxDbtManifestBytes caps an uploaded manifest.json, uncompressed. The manifests of large dbt projects are tens of MiB.
+
+```go
+const MaxDbtManifestBytes = 256 << 20
 ```
 
 <a name="PoolsReadOnlyDetail"></a>PoolsReadOnlyDetail is the stable problem detail of the 403 every pool write gets when server.pools\_read\_only is on. Clients may match on it to tell the lock apart from a missing permission.
@@ -157,7 +176,7 @@ It exists because the two audiences need different text. A storage failure carri
 cause may be nil, which makes this identical to AbortProblem.
 
 <a name="BodyLimit"></a>
-## func [BodyLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/api/body_limit.go#L33>)
+## func [BodyLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/api/body_limit.go#L34>)
 
 ```go
 func BodyLimit(requestMax, uploadMax int64) gin.HandlerFunc
@@ -256,6 +275,15 @@ func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc
 ```
 
 Observe wraps each request in an OTel span and records HTTP metrics \(ADR 0010\). A nil tracer falls back to the global \(no\-op\) tracer; nil metrics are skipped, so the middleware is safe in tests.
+
+<a name="PrimaryReadsAfterWrites"></a>
+## func [PrimaryReadsAfterWrites](<https://github.com/dexadata/dexaflow/blob/main/internal/api/primary_reads.go#L26>)
+
+```go
+func PrimaryReadsAfterWrites() gin.HandlerFunc
+```
+
+PrimaryReadsAfterWrites sends to the primary the reads of a request that writes \(anything but GET, HEAD and OPTIONS\), which must see its own write \(the task instance a mark\-state PATCH returns, the runs a clear picks\), and the reads of a browser for a few seconds after it wrote, so a list refetched right after a pause toggle or a trigger shows the change. Installed only when database.read\_url is set.
 
 <a name="RejectEncodedPathSeparators"></a>
 ## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L498>)
@@ -404,7 +432,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L94-L159>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L163>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -611,7 +639,7 @@ type DagRunRepository interface {
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L271-L273>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L278-L280>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -644,7 +672,7 @@ type DagVersionLister interface {
 ```
 
 <a name="DagVersionRepository"></a>
-## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L17-L28>)
+## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L19-L30>)
 
 DagVersionRepository registers compiled DAG versions and chooses which one is current.
 
@@ -675,6 +703,19 @@ type DashboardStatsReader interface {
 }
 ```
 
+<a name="DbtManifestStore"></a>
+## type [DbtManifestStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dbt_manifests.go#L23-L27>)
+
+DbtManifestStore keeps the dbt manifest.json each dbt project of a DAG version was compiled from \(ADR 0112, \#570\).
+
+```go
+type DbtManifestStore interface {
+    PutDbtManifest(ctx context.Context, tenant, dagID, version, group string, info domain.DbtManifestInfo, gz []byte) error
+    ListDbtManifests(ctx context.Context, tenant, dagID, version string) ([]domain.DbtManifestInfo, error)
+    DbtManifestBody(ctx context.Context, tenant, dagID, version, group string) ([]byte, error)
+}
+```
+
 <a name="Dependencies"></a>
 ## type [Dependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L23-L31>)
 
@@ -693,7 +734,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L347>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L362>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -702,7 +743,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L249-L299>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L257-L311>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -720,6 +761,10 @@ type ExecutionDeps struct {
     // (ADR 0067 §3), "" when it is off. Registering a version on that image
     // answers 400 when its source is empty or over domain.MaxSourceModeBytes.
     SourceModeImage string
+    // SourceModePrevious is execution.source_mode.previous_images while source
+    // mode is on: registering a new version that names one with a source
+    // answers 400, so new deploys move to SourceModeImage.
+    SourceModePrevious []string
     // RequireDigest is deploy.require_digest (#1703): what registering a
     // version, or making one current again, does with an image not pinned by
     // a full sha256 digest. Off (and the zero value) accepts it; warn accepts
@@ -823,7 +868,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L164-L208>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L168-L212>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1092,7 +1137,7 @@ type SchemaChecker interface {
 ```
 
 <a name="ServerDeps"></a>
-## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L90>)
+## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L94>)
 
 ServerDeps are the server\-wide HTTP settings \(server.\* in the config\) and the edition gates.
 
@@ -1109,6 +1154,10 @@ type ServerDeps struct {
     // 1 KB or more for clients that accept it; streams are never compressed.
     // False (the default) sends every body as identity.
     GzipResponses bool
+    // ReadReplica is set when database.read_url routes the list pages to a
+    // read replica (#2331): requests that write, and a browser's requests for
+    // a few seconds after one, then read the primary (PrimaryReadsAfterWrites).
+    ReadReplica bool
     // MaxPageLimit (server.max_page_limit) caps the limit of every list
     // endpoint and the dag_runs_limit of /ui/dags. Non-positive (the default)
     // leaves them uncapped.
@@ -1169,7 +1218,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L303-L336>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L315-L351>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1207,6 +1256,9 @@ type StoreDeps struct {
     Favorites      FavoriteStore
     ImportErrors   ImportErrorStore
     Audit          AuditWriter
+    // DbtManifests keeps the dbt manifests stored with DAG versions (ADR
+    // 0112, #570). Nil leaves the dbt manifest routes unregistered.
+    DbtManifests DbtManifestStore
 }
 ```
 
@@ -1327,7 +1379,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L211-L245>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L215-L253>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1354,6 +1406,10 @@ type UIDeps struct {
     // SPA serves the embedded SPA. When nil the server is API-only.
     SPA UIServer
 
+    // Plugins are the UI plugins ui.plugins_dir declares (#1456), loaded at
+    // boot by LoadUIPlugins. Nil lists only the built-in plugin.
+    Plugins *UIPlugins
+
     // Workspace backs the Lite web editor (ADR 0025). When nil the editor's
     // filesystem API is not registered (Production, or Lite without a workspace).
     Workspace WorkspaceFS
@@ -1369,6 +1425,53 @@ type UIDeps struct {
 }
 ```
 
+<a name="UIPluginImportError"></a>
+## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L155>)
+
+UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
+
+```go
+type UIPluginImportError = uiPluginImportError
+```
+
+<a name="UIPlugins"></a>
+## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L84-L92>)
+
+UIPlugins is what ui.plugins\_dir declared: the plugins that validated, in Airflow's PluginResponse shape, and one import error per plugin that did not.
+
+```go
+type UIPlugins struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="LoadUIPlugins"></a>
+### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L98>)
+
+```go
+func LoadUIPlugins(dir string) (*UIPlugins, error)
+```
+
+LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir that cannot be read is an error, so a typo in ui.plugins\_dir fails boot instead of serving no plugins in silence; a single plugin that does not validate only becomes an import error.
+
+<a name="UIPlugins.ImportErrors"></a>
+### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L158>)
+
+```go
+func (p *UIPlugins) ImportErrors() []UIPluginImportError
+```
+
+ImportErrors are the plugins that did not load.
+
+<a name="UIPlugins.Len"></a>
+### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L151>)
+
+```go
+func (p *UIPlugins) Len() int
+```
+
+Len is the number of plugins that loaded.
+
 <a name="UIServer"></a>
 ## type [UIServer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/server.go#L17-L20>)
 
@@ -1382,7 +1485,7 @@ type UIServer interface {
 ```
 
 <a name="UnitMisfitRecorder"></a>
-## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L65-L67>)
+## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L67-L69>)
 
 UnitMisfitRecorder counts a task that does not fit the resource unit but is let through under executor.unit.enforce=warn, by stage. observability.Metrics satisfies it.
 
@@ -1393,7 +1496,7 @@ type UnitMisfitRecorder interface {
 ```
 
 <a name="UnpinnedImageRecorder"></a>
-## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L114-L116>)
+## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L116-L118>)
 
 UnpinnedImageRecorder counts an image not pinned by digest that deploy.require\_digest warned about \(outcome "warned"\) or refused \("refused"\), by stage. observability.Metrics satisfies it.
 

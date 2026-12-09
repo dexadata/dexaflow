@@ -175,6 +175,7 @@ func devCompileAndRegister(ctx context.Context, cmd *cobra.Command, dir string, 
 	if status >= http.StatusMultipleChoices {
 		return fmt.Errorf("control plane returned %d registering %q: %s", status, spec.DagID, body)
 	}
+	uploadDbtManifests(ctx, cmd.ErrOrStderr(), uiURL, token, spec.DagID, opts.output, []byte(body))
 	devPrintf(cmd.OutOrStdout(), "✓ registered %q\n", spec.DagID)
 	return nil
 }

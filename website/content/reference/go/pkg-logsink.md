@@ -1,7 +1,7 @@
 ---
 title: "pkg/logsink"
 linkTitle: "pkg/logsink"
-weight: 17
+weight: 18
 ---
 
 ```go

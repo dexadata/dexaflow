@@ -17,14 +17,6 @@ const podLabelBranch = "leoflow.io/branch"
 // report with (agentrpc.ReasonBranchDecisionMissing).
 const reasonBranchDecisionMissing = "branch_decision_missing: the task's success record carries no branch decision"
 
-// BranchOutcomeReporter settles a branch task's recovered success with its
-// decision, guarded like SucceedTaskIfActive (ADR 0064 D6). A reporter that is
-// not one leaves such a success to the reapers rather than settle it without
-// its decision.
-type BranchOutcomeReporter interface {
-	SucceedBranchTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, decision domain.BranchDecision) (bool, error)
-}
-
 // successVerdict reads a success record. A branch task's success carries its
 // decision, and one without a decision is settled failed: read as no record
 // instead, it would wait for the reapers, and read as a plain success it would

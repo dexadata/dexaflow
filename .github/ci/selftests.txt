@@ -66,6 +66,7 @@ scripts/release-check-agent-stamp.sh
 scripts/release-check-public.sh
 scripts/release-ci-gate.sh
 scripts/release-data-image-scan.sh
+scripts/release-from-mac.sh
 scripts/release-gap.sh
 scripts/release-image-plan.sh
 scripts/release-notes.sh
@@ -84,6 +85,7 @@ test/gcp/provision.sh
 test/gcp/teardown.sh
 test/gcp/warm-pool-ab.sh
 test/install/install-sh.sh
+test/soak/cluster/soak-cluster.sh
 test/soak/soak.sh
 test/soak/warmpool-ab.sh
 website/scripts/ci/render-version-config.py

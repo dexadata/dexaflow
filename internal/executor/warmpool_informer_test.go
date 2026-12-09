@@ -18,7 +18,7 @@ func warmInformerPod(name, dagVersionID string, phase corev1.PodPhase) *corev1.P
 			Namespace: "leoflow",
 			Labels: map[string]string{
 				warmWorkerLabelKey:     warmWorkerLabelVal,
-				warmDagVersionLabelKey: sanitizeLabel(dagVersionID),
+				warmDagVersionLabelKey: SanitizeLabel(dagVersionID),
 				warmTenantLabelKey:     "acme",
 			},
 		},

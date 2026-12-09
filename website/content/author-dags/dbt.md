@@ -306,10 +306,34 @@ not need to `pip install dbt-core` to develop a dbt DAG in Lite. Declaring it in
 `dependencies:` is enough, and is better, because the host and the task then
 cannot disagree about the dbt version.
 
-dbt's **Slim CI** (`--select state:modified+ --defer --state`) is not offered as a
-turnkey recipe: there is no supported way to export the deployed manifest to diff
-against, and the compiler emits node/level/folder selectors only. If you drive dbt
-yourself in CI you can supply your own prior `manifest.json` as `--state` today.
+**The deployed manifest.** `dexaflow push` and `dexaflow deploy` store the
+`manifest.json` each dbt project was compiled from with the DAG version (from
+0.6.1; [ADR 0112](/project/adrs/0112-dbt-artifacts-with-the-dag-version/)). The
+compile keeps it next to `dag.json` as `dag.dbt-manifest.json.gz`
+(`dag.dbt-manifest.<group>.json.gz` for each `dbt_group`), and push sends it after
+the register. Export it, for the current version or any other, with:
+
+```bash
+dexaflow dags dbt-manifest shop -o prod-state/manifest.json
+dexaflow dags dbt-manifest shop --version v42 --group marts -o prod-state/manifest.json
+```
+
+That is the state dbt's **Slim CI** compares against: with it in `prod-state/`, a
+CI job that drives dbt itself runs
+`dbt build --select state:modified+ --defer --state prod-state`. A version pushed
+before 0.6.1 has no stored manifest; push it again to store one.
+
+A version keeps the manifest it was pushed with: pushing the same version again
+with the same manifest is accepted, and with a different one is refused (`409`).
+The server stores each distinct manifest once per tenant, so a deploy that does
+not change the dbt project adds nothing to the database. An upload is at most
+64 MiB as sent (push sends it gzip-compressed) and 256 MiB uncompressed. A proxy
+in front of the server may cap request bodies lower: ingress-nginx refuses bodies
+over 1 MiB by default, which a large project's compressed manifest passes. Raise
+it with the `nginx.ingress.kubernetes.io/proxy-body-size` annotation (for example
+`64m`). Push warns, and still deploys, when the upload is refused. The compiler does
+not emit state selectors yet
+([#570](https://github.com/dexadata/dexaflow/issues/570)).
 
 **Run-time errors** (a model that compiles but fails against the warehouse) are
 isolated by granularity:

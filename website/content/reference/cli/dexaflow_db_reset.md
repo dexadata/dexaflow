@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_db_reset/
 title: "dexaflow db reset"
 linkTitle: "db reset"
-weight: 40
+weight: 41
 ---
 
 Drop, recreate, and migrate the Lite database (DESTRUCTIVE).

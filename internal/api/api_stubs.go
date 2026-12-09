@@ -7,7 +7,7 @@ import (
 )
 
 // The public /api/v2 endpoints below back Airflow features Dexaflow does not
-// implement yet (tags, warnings, import errors, assets, plugins,
+// implement yet (tags, warnings, import errors, assets,
 // human-in-the-loop). The 3.2.1 UI polls them on the DAG list and detail
 // screens; a 404 surfaces as a broken detail view and console errors. Each
 // returns a schema-valid empty collection so the UI degrades gracefully. None
@@ -29,11 +29,11 @@ func registerAPIStubs(r gin.IRouter) {
 	r.GET("/api/v2/dagWarnings", apiEmptyCollection("dag_warnings"))
 	// /api/v2/importErrors is owned by registerImportErrors (real when an
 	// ImportErrorStore is set, empty stub otherwise).
-	r.GET("/api/v2/plugins/importErrors", apiEmptyCollection("import_errors"))
 	r.GET("/api/v2/assets", apiEmptyCollection("assets"))
 	r.GET("/api/v2/assets/events", apiEmptyCollection("asset_events"))
-	// /api/v2/plugins is owned by pluginsHandler: the built-in plugin that
-	// carries the API tokens screen when the token API is mounted (#1886).
+	// /api/v2/plugins and /api/v2/plugins/importErrors are owned by
+	// registerUIPlugins: the built-in plugin that carries the API tokens screen
+	// (#1886) and the plugins ui.plugins_dir declares (#1456).
 	// /api/v2/pools is owned by registerUIPools: real Pro-only CRUD when the Pro
 	// edition sets a PoolStore, else the same empty-collection stub (ADR 0053).
 	r.GET("/api/v2/providers", apiEmptyCollection("providers"))
