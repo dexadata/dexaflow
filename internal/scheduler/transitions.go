@@ -19,6 +19,8 @@ func (s *Scheduler) applyPlanned(ctx context.Context, run RunState, t PlannedTra
 	switch t.To {
 	case domain.TaskStateQueued:
 		return s.launchQueued(ctx, run, t)
+	case domain.TaskStateDeferred:
+		return s.deferExternalWait(ctx, run, t.TaskID)
 	case domain.TaskStateSuccess:
 		if t.Decision != nil {
 			return s.settleLatestOnly(ctx, run, t)

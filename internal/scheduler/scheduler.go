@@ -879,6 +879,10 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	if tracking {
 		s.recordPoolWaits(s.clock(), runs, waits, poolBudgets)
 	}
+	// External waits (ADR 0103) are evaluated after the runs advanced: a wait
+	// deferred this tick has reschedule_at now and is not in this snapshot as
+	// deferred, so it is first looked at on the next tick.
+	s.evaluateExternalWaits(ctx, runs)
 	return spanError(ctx, createErr)
 }
 

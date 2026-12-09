@@ -593,6 +593,99 @@ def _reject_deferrable(task) -> None:
         )
 
 
+# ExternalTaskSensor compiles to an external_wait the scheduler evaluates
+# against its own tables, with no pod (ADR 0103, #2342). Only the provider's
+# own class: a subclass may override poke(), so it stays refused below.
+_EXTERNAL_TASK_SENSOR = "airflow.providers.standard.sensors.external_task.ExternalTaskSensor"
+
+# The sensor arguments that would need author code or a state Dexaflow does not
+# have, refused by name (ADR 0103 item 1).
+_EXTERNAL_WAIT_REFUSED = {
+    "execution_date_fn": "a callable, which the scheduler would have to run; use execution_delta",
+    "logical_date_fn": "a callable, which the scheduler would have to run; use execution_delta",
+    "external_task_group_id": "not supported yet; name the group's tasks in external_task_ids",
+    "soft_fail": "not supported yet; the wait fails instead of skipping",
+    "never_fail": "not supported yet",
+    "exponential_backoff": "not supported; the wait looks again every poke_interval",
+    "max_wait": "not supported; the wait looks again every poke_interval",
+}
+_EXTERNAL_WAIT_STATES = ("allowed_states", "failed_states", "skipped_states")
+
+
+def _is_external_task_sensor(task) -> bool:
+    klass = type(task)
+    return (klass.__name__ == "ExternalTaskSensor"
+            and getattr(klass, "__leoflow_operator_class__", None) == _EXTERNAL_TASK_SENSOR)
+
+
+def _external_wait_spec(task, dag) -> dict[str, Any]:
+    """Capture an ExternalTaskSensor as JSON literals (ADR 0103 item 1). Every
+    value must be a literal: a callable or a Jinja template would make the
+    scheduler run the author's code, so it is refused naming the field."""
+    args = dict(getattr(dag, "default_args", None) or {})
+    args.update(getattr(task, "__leoflow_args__", None) or {})
+    where = f"ExternalTaskSensor on task {task.task_id!r}"
+
+    def refuse(field: str, why: str):
+        raise ValueError(f"{where}: {field} is {why} (ADR 0103).")
+
+    for field, why in _EXTERNAL_WAIT_REFUSED.items():
+        value = args.get(field)
+        if value is not None and value is not False:
+            refuse(field, why)
+
+    def text(field: str, value) -> str:
+        if not isinstance(value, str) or not value:
+            refuse(field, f"{value!r}; it must be a non-empty string")
+        if "{{" in value or "{%" in value:
+            refuse(field, "a Jinja template, which the scheduler would have to render; "
+                          "use a literal value")
+        return value
+
+    spec: dict[str, Any] = {"external_dag_id": text("external_dag_id", args.get("external_dag_id"))}
+    one, many = args.get("external_task_id"), args.get("external_task_ids")
+    if one is not None and many is not None:
+        refuse("external_task_id", "set together with external_task_ids; set only one")
+    ids = [one] if one is not None else list(many or [])
+    if ids:
+        spec["external_task_ids"] = [text("external_task_ids", i) for i in ids]
+    for field in _EXTERNAL_WAIT_STATES:
+        states = args.get(field)
+        if states is None:
+            continue
+        if isinstance(states, str) or not isinstance(states, (list, tuple, set, frozenset)):
+            refuse(field, f"{states!r}; it must be a list of states")
+        spec[field] = [text(field, str(getattr(st, "value", st))) for st in states]
+    delta = args.get("execution_delta")
+    if delta is not None:
+        spec["execution_delta_seconds"] = _whole_seconds(where, "execution_delta", delta)
+    if args.get("check_existence"):
+        spec["check_existence"] = True
+    for field, key in (("poke_interval", "poke_interval_seconds"), ("timeout", "timeout_seconds")):
+        value = args.get(field)
+        if value is not None:
+            seconds = _whole_seconds(where, field, value)
+            if seconds < 0:
+                refuse(field, "negative")
+            spec[key] = seconds
+    return spec
+
+
+def _whole_seconds(where: str, field: str, value) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"{where}: {field} is {value!r}; give a timedelta or seconds (ADR 0103).")
+    if isinstance(value, timedelta):
+        seconds = value.total_seconds()
+    elif isinstance(value, (int, float)):
+        seconds = float(value)
+    else:
+        raise ValueError(f"{where}: {field} is {value!r}; give a timedelta or seconds (ADR 0103).")
+    if seconds != int(seconds):
+        raise ValueError(f"{where}: {field} is {value!r}, which is not a whole number "
+                         "of seconds (ADR 0103).")
+    return int(seconds)
+
+
 # LatestOnlyOperator compiles to a latest_only task the scheduler answers from
 # the run and the DAG's schedule, with no pod (#2348). Only the standard
 # provider's own class: a subclass may override choose_branch, which nothing
@@ -927,7 +1020,12 @@ def _reject_unhonored_args(task, dag) -> None:
 
 def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False) -> dict[str, Any]:
     downgrade = False
-    if _is_latest_only(task):
+    if _is_external_task_sensor(task):
+        # The scheduler evaluates the wait with no pod (ADR 0103, #2342), so
+        # deferrable=True is honored as is and the metadata database refusal
+        # does not apply to this class.
+        task_type = "external_wait"
+    elif _is_latest_only(task):
         # The scheduler answers it with no pod (#2348), so the metadata
         # database refusal does not apply to this class.
         task_type = "latest_only"
@@ -982,6 +1080,8 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
             entry["operator_args"] = operator_args
         if downgrade:
             _downgrade_deferrable(task, entry)
+    elif task_type == "external_wait":
+        entry["external_wait"] = _external_wait_spec(task, dag)
     _check_callbacks(task, task_type, entry, dag)
     if task_type == "airflow_operator" and entry.get(_ON_FAILURE_CALLBACK):
         # The callable cannot travel in operator_args, so the runtime imports

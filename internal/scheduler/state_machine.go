@@ -47,7 +47,8 @@ const (
 var taskTransitions = map[domain.TaskState]map[domain.TaskState]bool{
 	domain.TaskStateNone: {
 		domain.TaskStateScheduled: true, domain.TaskStateSkipped: true, domain.TaskStateUpstreamFailed: true, // planner
-		domain.TaskStateRunning: true, domain.TaskStateSuccess: true, domain.TaskStateFailed: true, // agent report
+		domain.TaskStateDeferred: true,                                                              // planner: an external_wait starts waiting (ADR 0103)
+		domain.TaskStateRunning:  true, domain.TaskStateSuccess: true, domain.TaskStateFailed: true, // agent report
 		domain.TaskStateRemoved: true,
 	},
 	domain.TaskStateScheduled: {
@@ -64,6 +65,12 @@ var taskTransitions = map[domain.TaskState]map[domain.TaskState]bool{
 	domain.TaskStateRunning: {
 		domain.TaskStateSuccess: true, domain.TaskStateFailed: true, domain.TaskStateSkipped: true, domain.TaskStateUpForReschedule: true,
 		domain.TaskStateNone: true, // clear
+	},
+	// An external_wait settles from deferred when its target is met, failed or
+	// skipped (ADR 0103 item 2); a clear resets it.
+	domain.TaskStateDeferred: {
+		domain.TaskStateSuccess: true, domain.TaskStateFailed: true, domain.TaskStateSkipped: true,
+		domain.TaskStateNone: true, domain.TaskStateRemoved: true,
 	},
 	domain.TaskStateUpForRetry:      {domain.TaskStateNone: true, domain.TaskStateRemoved: true},
 	domain.TaskStateUpForReschedule: {domain.TaskStateNone: true, domain.TaskStateRemoved: true},
@@ -284,6 +291,7 @@ func evalNoneSkipped(c upstreamCounts) TriggerDecision {
 var plannerTransitions = [][2]domain.TaskState{
 	{domain.TaskStateFailed, domain.TaskStateNone},
 	{domain.TaskStateFailed, domain.TaskStateUpForRetry},
+	{domain.TaskStateNone, domain.TaskStateDeferred},
 	{domain.TaskStateNone, domain.TaskStateScheduled},
 	{domain.TaskStateNone, domain.TaskStateSkipped},
 	{domain.TaskStateNone, domain.TaskStateSuccess}, // a latest_only task, settled by the scheduler (#2348)

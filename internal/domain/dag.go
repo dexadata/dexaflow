@@ -204,6 +204,9 @@ type TaskSpec struct {
 	// DeferrableDowngraded marks an airflow_operator that set deferrable=True
 	// and that compat.deferrable: synchronous compiled to run in its pod (#2444).
 	DeferrableDowngraded bool `json:"deferrable_downgraded,omitempty"`
+	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
+	// set only on that type.
+	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -406,6 +409,9 @@ func (d *DAGSpec) Validate() error {
 		return err
 	}
 	if err := d.validateGraph(); err != nil {
+		return err
+	}
+	if err := d.validateExternalWaits(); err != nil {
 		return err
 	}
 	if err := d.validateTaskGroups(); err != nil {

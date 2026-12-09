@@ -81,6 +81,7 @@ func TestOperatorName(t *testing.T) {
 	}{
 		{domain.TaskSpec{Type: domain.TaskTypePython}, "PythonOperator"},
 		{domain.TaskSpec{Type: domain.TaskTypeBash}, "BashOperator"},
+		{domain.TaskSpec{Type: domain.TaskTypeExternalWait}, "ExternalTaskSensor"},
 		{domain.TaskSpec{Type: domain.TaskTypeLatestOnly}, "LatestOnlyOperator"},
 		{domain.TaskSpec{Type: domain.TaskType("custom")}, "custom"}, // unknown -> passthrough
 		// ADR 0064 D5: the task details panel names the branch operator, as Airflow does.

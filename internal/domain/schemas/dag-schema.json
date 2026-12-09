@@ -240,9 +240,27 @@
             "python",
             "bash",
             "airflow_operator",
+            "external_wait",
             "latest_only"
           ],
           "description": "latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one."
+        },
+        "external_wait": {
+          "type": "object",
+          "description": "For type=external_wait: Airflow's ExternalTaskSensor, evaluated by the scheduler against the same tenant's runs with no pod (ADR 0103, #2342).",
+          "required": ["external_dag_id"],
+          "additionalProperties": false,
+          "properties": {
+            "external_dag_id": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$" },
+            "external_task_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 250, "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]*([.][a-zA-Z0-9_][a-zA-Z0-9_-]*)*$" }, "description": "The tasks waited for; absent means the whole run." },
+            "allowed_states": { "type": "array", "maxItems": 12, "items": { "type": "string" }, "description": "Default [\"success\"]. Task states when external_task_ids is set, run states otherwise." },
+            "failed_states": { "type": "array", "maxItems": 12, "items": { "type": "string" } },
+            "skipped_states": { "type": "array", "maxItems": 12, "items": { "type": "string" } },
+            "execution_delta_seconds": { "type": "integer", "minimum": -315360000, "maximum": 315360000, "description": "Subtracted from the run's logical date to find the target run. At most ten years either way." },
+            "check_existence": { "type": "boolean", "description": "Checked on the wait's first look only." },
+            "poke_interval_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 60; values under 30 wait 30 seconds." },
+            "timeout_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 604800 (seven days), counted from the first deferral. At most ten years." }
+          }
         },
         "operator_class": {
           "type": "string",
@@ -522,6 +540,20 @@
           "then": {
             "required": [
               "entrypoint"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "external_wait"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "external_wait"
             ]
           }
         }

@@ -77,14 +77,15 @@ Take **B**.
    (migration 006), which the Airflow UI already renders, and evaluates the
    condition. The state machine (ADR 0051) gains `none` to `deferred`, and
    `deferred` to `success`, `failed`, `none` (a clear) and `removed`. A
-   deferred task holds no pool slot, as pools already count only queued and
-   running tasks.
+   deferred task holds no pool slot: the admission gate counts only queued
+   and running tasks. The pools API reports deferred tasks in a pool's
+   occupancy, as Airflow does, without charging them.
 
    - the target run is the one of `external_dag_id` in the **same tenant**
      whose logical date equals this run's logical date minus
      `execution_delta`, an exact match as in Airflow (a manual run therefore
      matches only a target run with the same logical date). When several
-     target runs share that logical date, the most recently created one
+     target runs share that logical date, the most recently queued one
      counts;
    - **met**: every target task (or the run, when no task is named) is in
      `allowed_states` (default `success`). The task succeeds.
@@ -191,6 +192,38 @@ Take **B**.
 3. `ExternalTaskMarker` and clear propagation; `/ui/dependencies`.
 4. Time waits (item 8), after phase 1, in #2345.
 5. After #2338: `external_task_group_id`. After ADR 0064: `soft_fail`.
+
+## Amendment (2026-11-30): bounds from the security review of #2342
+
+A Kubernetes and control-plane security review of the `external_wait`
+implementation confirmed the three claims above: no author code runs in the
+control plane, a wait reads only its own tenant, and no channel from a pod to
+the control plane is added. It asked for bounds so that a DAG file cannot make
+the scheduler do unbounded work:
+
+1. **Event wake, read from the tick's snapshot.** Item 3 is implemented
+   without a write per event: a waiter wakes early only when the tick's
+   snapshot shows its target already in a state that settles it (every
+   target task allowed, or any in a failed or skipped state; for a whole
+   run, the state the run finalizes in). A target that is merely active
+   wakes nothing, and a woken wait that turns out not met keeps its own
+   schedule, with no write.
+2. **Caps.** One tick evaluates at most 1000 waits, at most 200 of one
+   tenant, oldest due first; the rest stay due for the next tick. The
+   re-polls of a tick are one write. Waits of a suspended tenant are not
+   evaluated, and a stop suspension fails them with the tenant's other
+   active task instances.
+3. **Bounded specs.** `timeout`, `poke_interval` and `execution_delta` are at
+   most ten years; `poke_interval` under 30 seconds waits 30 seconds; at most
+   100 target tasks, with the DAG and task id patterns. A wait on its own run
+   as a whole, or on itself, with no `execution_delta` is refused at
+   registration, since it can never end.
+4. **Existence once.** `check_existence` is checked on the first look only.
+5. **Fence.** Every re-poll and settle is guarded on the attempt epoch the
+   tick read, so a clear or a mark in between wins. A run verdict and the
+   orphan reaper settle a deferred wait like any unfinished task instance.
+6. **Labels and reasons.** Transition metrics carry the waiting DAG's id, not
+   the target named in the DAG file; a reason names at most five task ids.
 
 ## Alternatives rejected
 
