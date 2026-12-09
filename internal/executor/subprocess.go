@@ -2,6 +2,8 @@ package executor
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
@@ -163,6 +165,16 @@ func dbtScratchEnv(scratch string) []string {
 	}
 }
 
+// dbtResumeDir is the Lite stand-in for the Kubernetes staging volume as far as
+// dbt resumption goes (#569): a directory per run, outside the per-task
+// scratch, so a retry of a fused dbt group finds what the attempt before left.
+// The runtime creates it (0700) and removes a task's part once the task
+// succeeds. Hashed, so the run id's characters never reach the path.
+func dbtResumeDir(tenant, dagID, runID string) string {
+	sum := sha256.Sum256([]byte(tenant + "\x00" + dagID + "\x00" + runID))
+	return filepath.Join(os.TempDir(), "dexaflow-dbt-resume", hex.EncodeToString(sum[:12]))
+}
+
 // Execute launches the agent subprocess and returns once it has started, like
 // the Kubernetes executor creating a pod. The agent reports its own task state
 // over gRPC, so the scheduler can record the task as queued before the agent
@@ -217,6 +229,7 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), e.agentPath) //nolint:gosec // dev-only executor running the trusted agent binary
 	cmd.Env = append(os.Environ(), agentEnv(req)...)
 	cmd.Env = append(cmd.Env, dbtScratchEnv(dbtScratch)...)
+	cmd.Env = append(cmd.Env, "LEOFLOW_DBT_RESUME_DIR="+dbtResumeDir(req.TenantID, req.DagID, req.RunID))
 	// Lite-only: when a per-DAG venv exists, override the inherited
 	// LEOFLOW_PYTHON so the agent's `python -m leoflow_runtime` resolves the
 	// DAG's own dependencies. Last write wins in os/exec, so appending here

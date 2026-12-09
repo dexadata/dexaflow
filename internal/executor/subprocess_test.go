@@ -175,3 +175,18 @@ func TestSubprocessExecuteLaunchesAsync(t *testing.T) {
 		t.Error("an un-startable agent binary should error synchronously")
 	}
 }
+
+// Lite's dbt resume directory is one per run, the same for every attempt of
+// it and apart from other runs and tenants (#569).
+func TestDbtResumeDirIsPerRun(t *testing.T) {
+	a := dbtResumeDir("default", "d", "manual__2026-12-01T00:00:00+00:00")
+	if a != dbtResumeDir("default", "d", "manual__2026-12-01T00:00:00+00:00") {
+		t.Error("two attempts of one run got different directories")
+	}
+	if a == dbtResumeDir("default", "d", "other") || a == dbtResumeDir("t2", "d", "manual__2026-12-01T00:00:00+00:00") {
+		t.Error("another run or tenant shares the directory")
+	}
+	if strings.ContainsAny(filepath.Base(a), ":+") || filepath.Dir(a) != filepath.Join(os.TempDir(), "dexaflow-dbt-resume") {
+		t.Errorf("dir = %q", a)
+	}
+}
