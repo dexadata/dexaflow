@@ -1,7 +1,7 @@
 ---
 title: "pkg/mcp"
 linkTitle: "pkg/mcp"
-weight: 14
+weight: 15
 ---
 
 ```go

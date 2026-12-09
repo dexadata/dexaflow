@@ -50,23 +50,6 @@ const (
 	massSilenceGap          = 2 * time.Minute
 )
 
-// HeartbeatFleet counts the running attempts that have heartbeated at least
-// once (Total) and, of those, the ones whose last heartbeat is older than the
-// cut-off the reaper asked about (Stale).
-type HeartbeatFleet struct {
-	Total int
-	Stale int
-}
-
-// HeartbeatFleetCounter is the optional store seam of the mass-silence guard.
-// A HeartbeatReapStore that also implements it gets the guard; one that does
-// not keeps the reaper's behavior from before the guard.
-type HeartbeatFleetCounter interface {
-	// CountHeartbeatFleet counts the running attempts with a heartbeat, and
-	// those whose last heartbeat is before staleBefore.
-	CountHeartbeatFleet(ctx context.Context, staleBefore time.Time) (HeartbeatFleet, error)
-}
-
 // massSilence reports whether a fleet count looks like failed heartbeat
 // writes rather than lost agents: the bar to enter a hold.
 func massSilence(f HeartbeatFleet) bool {

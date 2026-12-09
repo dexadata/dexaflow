@@ -1,7 +1,7 @@
 ---
 title: "internal/config"
 linkTitle: "internal/config"
-weight: 9
+weight: 10
 ---
 
 ```go
