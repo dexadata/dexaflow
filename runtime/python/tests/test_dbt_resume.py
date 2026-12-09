@@ -112,7 +112,7 @@ def test_an_attempt_without_results_leaves_nothing_to_resume(env):
 def test_a_killed_attempt_leaves_no_record(env, monkeypatch):
     env.attempt(1, 1)
     # dbt is killed before it returns: the record of try 1 is already gone.
-    import leoflow_runtime.dbt_resume as mod
+    from leoflow_runtime import dbt_resume as mod
 
     def killed(cmd):
         raise KeyboardInterrupt

@@ -27,6 +27,7 @@ of memory, evicted) writes no marker, so the next one rebuilds the group too.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -175,10 +176,8 @@ def _keep_results(argv: list[str], task_dir: str, before: int | None) -> None:
     else:
         # dbt stopped before writing results: the next attempt has nothing to
         # resume from, and must not resume from an older attempt's.
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.remove(dst)
-        except FileNotFoundError:
-            pass
 
 
 def run_resumable(argv: list[str]) -> int:
@@ -209,10 +208,8 @@ def run_resumable(argv: list[str]) -> int:
         if try_number > 1:
             _log(f"try {try_number}: rebuilding the whole group, {reason}")
     # Drop the record before dbt starts, so an attempt killed midway leaves none.
-    try:
+    with contextlib.suppress(FileNotFoundError):
         os.remove(os.path.join(task_dir, MARKER))
-    except FileNotFoundError:
-        pass
 
     before = _results_stamp(argv)
     code = _run(cmd)
