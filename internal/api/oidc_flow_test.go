@@ -21,6 +21,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
+	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/oidc"
 )
 
@@ -157,6 +158,10 @@ type fakeOIDCStore struct {
 	// while any other error is the database failing. The handler audits the two
 	// differently and a fake that collapsed them would make that untestable.
 	roleErr error
+	// local holds users created without an OIDC identity (dexaflow auth
+	// create-user, POST /api/v2/users): a row with an email and a password but
+	// NULL oidc_provider/oidc_subject, so FindUserByOIDCSubject never sees it.
+	local map[string]*auth.User // tenant|email → user
 }
 
 type createdOIDC struct {
@@ -173,8 +178,29 @@ func newFakeOIDCStore() *fakeOIDCStore {
 	return &fakeOIDCStore{
 		users:  map[string]*auth.User{},
 		active: map[string]bool{},
+		local:  map[string]*auth.User{},
 		roles:  map[string]bool{"viewer": true, "editor": true, "operator": true, "admin": true},
 	}
+}
+
+// seedLocal pre-creates a user that has no OIDC identity, the only kind of user
+// an operator can create today.
+func (s *fakeOIDCStore) seedLocal(u *auth.User) {
+	s.local[u.TenantID+"|"+u.Email] = u
+}
+
+// emailTaken mirrors the users_email_per_tenant UNIQUE (tenant_id, email)
+// constraint, which holds across local and OIDC users alike.
+func (s *fakeOIDCStore) emailTaken(tenant, email string) bool {
+	if _, ok := s.local[tenant+"|"+email]; ok {
+		return true
+	}
+	for _, u := range s.users {
+		if u.TenantID == tenant && u.Email == email {
+			return true
+		}
+	}
+	return false
 }
 
 func key(provider, subject string) string { return provider + "|" + subject }
@@ -195,6 +221,12 @@ func (s *fakeOIDCStore) FindUserByOIDCSubject(_ context.Context, provider, subje
 func (s *fakeOIDCStore) CreateOIDCUser(_ context.Context, tenant, email, provider, subject string, roles []string) (*auth.User, error) {
 	if s.createErr != nil {
 		return nil, s.createErr
+	}
+	// The repository maps every unique violation to domain.ErrConflict
+	// (mapConflict), so an email already used in the tenant surfaces exactly
+	// like a concurrent double-provision of the same subject.
+	if s.emailTaken(tenant, email) {
+		return nil, domain.ErrConflict
 	}
 	s.created = append(s.created, createdOIDC{tenant, email, provider, subject, roles})
 	u := &auth.User{ID: "jit-" + subject, TenantID: tenant, Email: email, Roles: roles}
@@ -728,6 +760,37 @@ func TestOIDCJITOnCreatesUserWithMappedRoles(t *testing.T) {
 	}
 	if !audit.has(auditOIDCJITProvision, "success") {
 		t.Error("JIT provisioning was not audited")
+	}
+}
+
+// An administrator pre-creates alice with `dexaflow auth create-user`, which
+// writes a row with her email and no OIDC identity. Her first SSO login misses
+// FindUserByOIDCSubject, so JIT tries to insert a second row with the same
+// email; users_email_per_tenant refuses it and the repository reports
+// domain.ErrConflict. The handler reads that conflict as a concurrent
+// double-provision, retries by subject, finds nothing and denies the login as
+// jit_failed: a pre-created user can never sign in with SSO (#1166). The login
+// must instead resolve to the existing row, without creating a second user.
+func TestOIDCJITOnPreCreatedUserWithSameEmailSignsIn(t *testing.T) {
+	f := newFakeIDP(t)
+	cfg := baseOIDCConfig(f)
+	cfg.JITProvisioning = true
+	store := newFakeOIDCStore()
+	store.seedLocal(&auth.User{ID: "local-alice", TenantID: "default", Email: "alice@corp.example", Roles: []string{"viewer"}})
+	audit := &fakeAuthAudit{}
+	srv := oidcServer(t, f, cfg, store, audit, nil)
+
+	rec := driveCallback(t, srv, f, cfg, nil)
+
+	if audit.hasReason(auditOIDCLoginFailure, "jit_failed") {
+		t.Error("the email conflict with the pre-created user was misread as a failed double-provision (reason=jit_failed)")
+	}
+	assertLoginSucceeded(t, rec, "JIT-on pre-created user")
+	if len(store.created) != 0 {
+		t.Errorf("created %d users, want 0: the login must resolve to the pre-created row", len(store.created))
+	}
+	if _, ok := store.lastReconcile("local-alice"); !ok {
+		t.Error("the session is not bound to the pre-created user local-alice")
 	}
 }
 
