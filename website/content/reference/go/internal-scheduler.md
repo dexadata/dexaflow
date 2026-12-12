@@ -448,7 +448,7 @@ type LeaseTerms interface {
 ```
 
 <a name="PastRun"></a>
-## type [PastRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/depends_on_past.go#L10-L19>)
+## type [PastRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/depends_on_past.go#L10-L24>)
 
 PastRun is what depends\_on\_past reads of the previous run of a DAG \(\#2350\), as Airflow's PrevDagrunDep does. The previous run is the run of the same DAG with the latest earlier logical date; with catchup on, manual runs are passed over. The store loads it only for a run with a task that waits on its past and is still in none.
 
@@ -462,6 +462,11 @@ type PastRun struct {
     // run with an earlier logical date. ignore_first_depends_on_past starts
     // the task only when it has none.
     Earlier map[string]bool
+    // Queued reports that the previous run is still queued. Dexaflow creates
+    // a run's task instances when it starts, where Airflow creates them with
+    // the run, so a task absent from a queued run waits as it would on an
+    // instance in none.
+    Queued bool
 }
 ```
 
@@ -1173,7 +1178,7 @@ type Store interface {
 ```
 
 <a name="TaskGraph"></a>
-## type [TaskGraph](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/task_graph.go#L24-L40>)
+## type [TaskGraph](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/task_graph.go#L24-L42>)
 
 TaskGraph is the index\-addressed form of a run's task list: each task\_id resolved to a position, and each task's upstreams resolved to positions, so the planner and dispatch look tasks up in O\(1\) instead of scanning the list.
 
@@ -1188,7 +1193,7 @@ type TaskGraph struct {
 ```
 
 <a name="NewTaskGraph"></a>
-### func [NewTaskGraph](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/task_graph.go#L44>)
+### func [NewTaskGraph](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/task_graph.go#L46>)
 
 ```go
 func NewTaskGraph(tasks []domain.TaskSpec) *TaskGraph
@@ -1197,7 +1202,7 @@ func NewTaskGraph(tasks []domain.TaskSpec) *TaskGraph
 NewTaskGraph indexes a task list. It is O\(T \+ E\) and allocation\-bounded by the list, so building it once per version is cheap.
 
 <a name="TaskGraph.Lookup"></a>
-### func \(\*TaskGraph\) [Lookup](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/task_graph.go#L99>)
+### func \(\*TaskGraph\) [Lookup](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/task_graph.go#L121>)
 
 ```go
 func (g *TaskGraph) Lookup(taskID string) (int, bool)

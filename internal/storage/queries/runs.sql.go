@@ -2290,17 +2290,21 @@ func (q *Queries) ListPastTaskStates(ctx context.Context, arg ListPastTaskStates
 }
 
 const listPreviousDagRuns = `-- name: ListPreviousDagRuns :many
-SELECT cur.id AS run_id, prev.id AS previous_id, prev.tenant_id AS tenant_id
+SELECT cur.id AS run_id, prev.id AS previous_id, prev.tenant_id AS tenant_id,
+  prev.state AS previous_state, prev.logical_date AS previous_logical_date
 FROM (SELECT unnest($1::uuid[]) AS run_id,
              unnest($2::uuid[]) AS tenant_id,
              unnest($3::boolean[]) AS catchup) a
 JOIN dag_runs cur ON cur.id = a.run_id AND cur.tenant_id = a.tenant_id
 JOIN LATERAL (
-  SELECT p.id, p.tenant_id FROM dag_runs p
-  WHERE p.dag_id = cur.dag_id AND p.tenant_id = cur.tenant_id
-    AND p.logical_date < cur.logical_date
+  SELECT p.id, p.tenant_id, p.state, p.logical_date FROM dag_runs p
+  WHERE p.dag_id = cur.dag_id
+    AND p.logical_date <= cur.logical_date
+    AND (p.logical_date, p.id) < (cur.logical_date, cur.id)
     AND (NOT a.catchup OR p.trigger <> 'manual')
-  ORDER BY p.logical_date DESC, p.run_id DESC
+    AND (p.state IN ('queued', 'running') OR EXISTS (
+      SELECT 1 FROM task_instances ti WHERE ti.dag_run_id = p.id AND ti.tenant_id = p.tenant_id))
+  ORDER BY p.logical_date DESC, p.id DESC
   LIMIT 1
 ) prev ON true
 `
@@ -2312,19 +2316,29 @@ type ListPreviousDagRunsParams struct {
 }
 
 type ListPreviousDagRunsRow struct {
-	RunID      pgtype.UUID `json:"run_id"`
-	PreviousID pgtype.UUID `json:"previous_id"`
-	TenantID   pgtype.UUID `json:"tenant_id"`
+	RunID               pgtype.UUID        `json:"run_id"`
+	PreviousID          pgtype.UUID        `json:"previous_id"`
+	TenantID            pgtype.UUID        `json:"tenant_id"`
+	PreviousState       DagRunState        `json:"previous_state"`
+	PreviousLogicalDate pgtype.Timestamptz `json:"previous_logical_date"`
 }
 
 // The previous run of each given run (#2350), as Airflow's PrevDagrunDep
-// finds it: the run of the same DAG and tenant with the latest earlier
-// logical date. With catchup set for a run, manual runs are passed over
+// finds it: the run of the same DAG and tenant before it in logical date.
+// With catchup set for a run, manual runs are passed over
 // (get_previous_scheduled_dagrun); otherwise any run counts
-// (get_previous_dagrun). Two runs on one logical date are ordered by run_id
-// so the choice is stable. A run with no previous run is absent. The arrays
-// run in parallel: each run comes with its tenant, which the run must belong
-// to. Each probe walks idx_dag_runs_dag_logical back from the run's date.
+// (get_previous_dagrun). Airflow has one run per logical date; Dexaflow can
+// have two (a manual run next to a scheduled one), so runs on one date are
+// ordered by id, which is time ordered (uuidv7), and the later one waits on
+// the earlier. A settled run with no task instances is a slot a DAG with
+// catchup off skipped (#2631), where Airflow has no run, so it is passed
+// over; a queued run has none yet and still counts. A run with no previous
+// run is absent. The arrays run in parallel: each run comes with its tenant,
+// which the run must belong to. The previous run shares the run's dag_id, a
+// dags row of that one tenant, so it needs no tenant predicate of its own:
+// one made the planner AND idx_dag_runs_tenant into a bitmap scan of the
+// whole history (10 s for 500 runs over 20000 past runs, against 5 ms for
+// the backward walk of idx_dag_runs_dag_logical it takes without it).
 func (q *Queries) ListPreviousDagRuns(ctx context.Context, arg ListPreviousDagRunsParams) ([]ListPreviousDagRunsRow, error) {
 	rows, err := q.db.Query(ctx, listPreviousDagRuns, arg.RunIds, arg.TenantIds, arg.Catchup)
 	if err != nil {
@@ -2334,7 +2348,13 @@ func (q *Queries) ListPreviousDagRuns(ctx context.Context, arg ListPreviousDagRu
 	items := []ListPreviousDagRunsRow{}
 	for rows.Next() {
 		var i ListPreviousDagRunsRow
-		if err := rows.Scan(&i.RunID, &i.PreviousID, &i.TenantID); err != nil {
+		if err := rows.Scan(
+			&i.RunID,
+			&i.PreviousID,
+			&i.TenantID,
+			&i.PreviousState,
+			&i.PreviousLogicalDate,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3058,12 +3078,14 @@ func (q *Queries) ListTaskInstancesFiltered(ctx context.Context, arg ListTaskIns
 }
 
 const listTasksWithEarlierInstance = `-- name: ListTasksWithEarlierInstance :many
-SELECT t.task_id::text AS task_id
-FROM (SELECT unnest($1::text[]) AS task_id) t
-JOIN dag_runs cur ON cur.id = $2 AND cur.tenant_id = $3
+SELECT a.run_id::uuid AS run_id, a.task_id::text AS task_id
+FROM (SELECT unnest($1::uuid[]) AS run_id,
+             unnest($2::uuid[]) AS tenant_id,
+             unnest($3::text[]) AS task_id) a
+JOIN dag_runs cur ON cur.id = a.run_id AND cur.tenant_id = a.tenant_id
 WHERE EXISTS (
   SELECT 1 FROM dag_runs r
-  JOIN task_instances ti ON ti.dag_run_id = r.id AND ti.task_id = t.task_id
+  JOIN task_instances ti ON ti.dag_run_id = r.id AND ti.task_id = a.task_id
   WHERE r.dag_id = cur.dag_id AND r.tenant_id = cur.tenant_id
     AND ti.tenant_id = cur.tenant_id
     AND r.logical_date < cur.logical_date
@@ -3071,28 +3093,34 @@ WHERE EXISTS (
 `
 
 type ListTasksWithEarlierInstanceParams struct {
-	TaskIds  []string    `json:"task_ids"`
-	RunID    pgtype.UUID `json:"run_id"`
-	TenantID pgtype.UUID `json:"tenant_id"`
+	RunIds    []pgtype.UUID `json:"run_ids"`
+	TenantIds []pgtype.UUID `json:"tenant_ids"`
+	TaskIds   []string      `json:"task_ids"`
 }
 
-// Which of the given tasks have an instance in a run of the run's DAG with
-// an earlier logical date (#2350): Airflow's _has_any_prior_tis, read by
-// ignore_first_depends_on_past when the previous run has no instance. EXISTS
-// stops at the first instance found.
-func (q *Queries) ListTasksWithEarlierInstance(ctx context.Context, arg ListTasksWithEarlierInstanceParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listTasksWithEarlierInstance, arg.TaskIds, arg.RunID, arg.TenantID)
+type ListTasksWithEarlierInstanceRow struct {
+	RunID  pgtype.UUID `json:"run_id"`
+	TaskID string      `json:"task_id"`
+}
+
+// Which (run, task) pairs have an instance of the task in a run of the run's
+// DAG with an earlier logical date (#2350): Airflow's _has_any_prior_tis,
+// read by ignore_first_depends_on_past when the previous run has no
+// instance. The arrays run in parallel, one pair per entry, each run with its
+// tenant. EXISTS stops at the first instance found.
+func (q *Queries) ListTasksWithEarlierInstance(ctx context.Context, arg ListTasksWithEarlierInstanceParams) ([]ListTasksWithEarlierInstanceRow, error) {
+	rows, err := q.db.Query(ctx, listTasksWithEarlierInstance, arg.RunIds, arg.TenantIds, arg.TaskIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListTasksWithEarlierInstanceRow{}
 	for rows.Next() {
-		var task_id string
-		if err := rows.Scan(&task_id); err != nil {
+		var i ListTasksWithEarlierInstanceRow
+		if err := rows.Scan(&i.RunID, &i.TaskID); err != nil {
 			return nil, err
 		}
-		items = append(items, task_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -207,7 +207,10 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 		}
 		state := projectRunState(row, cached, graph, tisByRun[run.ID], time.Now())
 		if waitsOnPastNow(state) {
-			past = append(past, pastCandidate{index: len(out), runID: run.ID, tenantID: run.TenantID, catchup: cached.Catchup})
+			past = append(past, pastCandidate{
+				index: len(out), runID: run.ID, tenantID: run.TenantID,
+				catchup: cached.Catchup, startDate: parseTimestamptz(cached.StartDate),
+			})
 		}
 		out = append(out, state)
 	}

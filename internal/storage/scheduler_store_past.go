@@ -12,17 +12,20 @@ import (
 )
 
 // pastCandidate is an active run with a task that waits on its past and is
-// still in none (#2350): index into the tick's runs, its ids and its
-// version's catchup.
+// still in none (#2350): index into the tick's runs, its ids, and its
+// version's catchup and start_date.
 type pastCandidate struct {
-	index    int
-	runID    pgtype.UUID
-	tenantID pgtype.UUID
-	catchup  bool
+	index     int
+	runID     pgtype.UUID
+	tenantID  pgtype.UUID
+	catchup   bool
+	startDate pgtype.Timestamptz
 }
 
 // waitsOnPastNow reports whether a run has a task that depends on its past
-// and is still in none: only such a run needs its previous run read.
+// and is still in none: only such a run needs its previous run read. A task
+// in up_for_retry or up_for_reschedule reads it on the tick after it is back
+// in none; the planner does not start it in the tick that releases it.
 func waitsOnPastNow(run scheduler.RunState) bool {
 	for _, t := range run.Tasks {
 		if t.WaitsOnPast() && run.States[t.TaskID] == domain.TaskStateNone {
@@ -34,7 +37,7 @@ func waitsOnPastNow(run scheduler.RunState) bool {
 
 // pastTaskIDs is the set of tasks whose previous instance the candidates
 // read: each waiting task, and the direct downstream tasks of one with
-// wait_for_downstream.
+// wait_for_downstream. One pass over each candidate's tasks and edges.
 func pastTaskIDs(runs []scheduler.RunState, cands []pastCandidate) []string {
 	seen := map[string]bool{}
 	var ids []string
@@ -46,18 +49,27 @@ func pastTaskIDs(runs []scheduler.RunState, cands []pastCandidate) []string {
 	}
 	for _, c := range cands {
 		tasks := runs[c.index].Tasks
+		var downstreamOf map[string]bool
 		for _, t := range tasks {
 			if !t.WaitsOnPast() {
 				continue
 			}
 			add(t.TaskID)
 			if t.WaitForDownstream {
-				for _, d := range tasks {
-					for _, u := range d.DependsOn {
-						if u == t.TaskID {
-							add(d.TaskID)
-						}
-					}
+				if downstreamOf == nil {
+					downstreamOf = map[string]bool{}
+				}
+				downstreamOf[t.TaskID] = true
+			}
+		}
+		if downstreamOf == nil {
+			continue
+		}
+		for _, d := range tasks {
+			for _, u := range d.DependsOn {
+				if downstreamOf[u] {
+					add(d.TaskID)
+					break
 				}
 			}
 		}
@@ -66,10 +78,12 @@ func pastTaskIDs(runs []scheduler.RunState, cands []pastCandidate) []string {
 }
 
 // loadPastRuns sets Past on each candidate run that has a previous run
-// (#2350): three reads per tick at most, whatever the number of candidates,
-// plus one per run whose waiting task with ignore_first_depends_on_past has
-// no instance in the previous run. A run with no previous run keeps a nil
-// Past, which holds nothing.
+// (#2350), in three reads per tick at most whatever the number of
+// candidates: the previous runs, their instances of the tasks read, and the
+// earlier instances ignore_first_depends_on_past asks about. A run with no
+// previous run keeps a nil Past, which holds nothing; so does a run of a DAG
+// with catchup on whose previous run is before the DAG's start_date, as in
+// Airflow, where the task was not active back then.
 func (s *SchedulerStore) loadPastRuns(ctx context.Context, runs []scheduler.RunState, cands []pastCandidate) error {
 	if len(cands) == 0 {
 		return nil
@@ -84,10 +98,11 @@ func (s *SchedulerStore) loadPastRuns(ctx context.Context, runs []scheduler.RunS
 		params.RunIds[i], params.TenantIds[i], params.Catchup[i] = c.runID, c.tenantID, c.catchup
 		byRun[c.runID] = c
 	}
-	prev, err := s.q.ListPreviousDagRuns(ctx, params)
+	all, err := s.q.ListPreviousDagRuns(ctx, params)
 	if err != nil {
 		return fmt.Errorf("listing previous runs: %w", err)
 	}
+	prev := sinceStartDate(all, byRun)
 	if len(prev) == 0 {
 		return nil
 	}
@@ -103,7 +118,45 @@ func (s *SchedulerStore) loadPastRuns(ctx context.Context, runs []scheduler.RunS
 	if err != nil {
 		return fmt.Errorf("listing previous task states: %w", err)
 	}
-	byPrev := make(map[pgtype.UUID]map[string]domain.TaskState, len(prev))
+	byPrev := statesByRun(rows, len(prev))
+	var earlier queries.ListTasksWithEarlierInstanceParams
+	for _, p := range prev {
+		c := byRun[p.RunID]
+		past := &scheduler.PastRun{
+			States: byPrev[p.PreviousID],
+			Queued: p.PreviousState == queries.DagRunStateQueued,
+		}
+		if past.States == nil {
+			past.States = map[string]domain.TaskState{}
+		}
+		runs[c.index].Past = past
+		for _, id := range firstInstanceAsks(runs[c.index], past) {
+			earlier.RunIds = append(earlier.RunIds, c.runID)
+			earlier.TenantIds = append(earlier.TenantIds, c.tenantID)
+			earlier.TaskIds = append(earlier.TaskIds, id)
+		}
+	}
+	return s.loadEarlier(ctx, runs, byRun, earlier)
+}
+
+// sinceStartDate drops a previous run before the DAG's start_date when the
+// DAG catches up: Airflow passes the task then, as it was not active back
+// then.
+func sinceStartDate(all []queries.ListPreviousDagRunsRow, byRun map[pgtype.UUID]pastCandidate) []queries.ListPreviousDagRunsRow {
+	prev := all[:0]
+	for _, p := range all {
+		c := byRun[p.RunID]
+		if c.catchup && c.startDate.Valid && p.PreviousLogicalDate.Time.Before(c.startDate.Time) {
+			continue
+		}
+		prev = append(prev, p)
+	}
+	return prev
+}
+
+// statesByRun groups previous task states by run.
+func statesByRun(rows []queries.ListPastTaskStatesRow, runs int) map[pgtype.UUID]map[string]domain.TaskState {
+	byPrev := make(map[pgtype.UUID]map[string]domain.TaskState, runs)
 	for _, r := range rows {
 		m := byPrev[r.DagRunID]
 		if m == nil {
@@ -112,24 +165,17 @@ func (s *SchedulerStore) loadPastRuns(ctx context.Context, runs []scheduler.RunS
 		}
 		m[r.TaskID] = domain.TaskState(r.State)
 	}
-	for _, p := range prev {
-		c := byRun[p.RunID]
-		past := &scheduler.PastRun{States: byPrev[p.PreviousID]}
-		if past.States == nil {
-			past.States = map[string]domain.TaskState{}
-		}
-		if err := s.loadEarlier(ctx, runs[c.index], c, past); err != nil {
-			return err
-		}
-		runs[c.index].Past = past
-	}
-	return nil
+	return byPrev
 }
 
-// loadEarlier fills Past.Earlier for the run's waiting tasks with
-// ignore_first_depends_on_past that have no instance in the previous run: the
-// only case that reads it. Most ticks ask nothing.
-func (s *SchedulerStore) loadEarlier(ctx context.Context, run scheduler.RunState, c pastCandidate, past *scheduler.PastRun) error {
+// firstInstanceAsks lists the run's waiting tasks with
+// ignore_first_depends_on_past that have no instance in the previous run:
+// the only ones whose earlier instances matter. A queued previous run holds
+// them anyway, so they ask nothing then.
+func firstInstanceAsks(run scheduler.RunState, past *scheduler.PastRun) []string {
+	if past.Queued {
+		return nil
+	}
 	var ask []string
 	for _, t := range run.Tasks {
 		if !t.WaitsOnPast() || !t.IgnoreFirstDependsOnPast || run.States[t.TaskID] != domain.TaskStateNone {
@@ -139,20 +185,25 @@ func (s *SchedulerStore) loadEarlier(ctx context.Context, run scheduler.RunState
 			ask = append(ask, t.TaskID)
 		}
 	}
-	if len(ask) == 0 {
+	return ask
+}
+
+// loadEarlier fills Past.Earlier from one read for every (run, task) pair
+// asked. Most ticks ask nothing.
+func (s *SchedulerStore) loadEarlier(ctx context.Context, runs []scheduler.RunState, byRun map[pgtype.UUID]pastCandidate, ask queries.ListTasksWithEarlierInstanceParams) error {
+	if len(ask.RunIds) == 0 {
 		return nil
 	}
-	found, err := s.q.ListTasksWithEarlierInstance(ctx, queries.ListTasksWithEarlierInstanceParams{
-		TaskIds: ask, RunID: c.runID, TenantID: c.tenantID,
-	})
+	found, err := s.q.ListTasksWithEarlierInstance(ctx, ask)
 	if err != nil {
 		return fmt.Errorf("listing earlier task instances: %w", err)
 	}
-	if len(found) > 0 {
-		past.Earlier = make(map[string]bool, len(found))
-		for _, id := range found {
-			past.Earlier[id] = true
+	for _, f := range found {
+		past := runs[byRun[f.RunID].index].Past
+		if past.Earlier == nil {
+			past.Earlier = map[string]bool{}
 		}
+		past.Earlier[f.TaskID] = true
 	}
 	return nil
 }

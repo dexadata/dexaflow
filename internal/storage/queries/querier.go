@@ -670,13 +670,21 @@ type Querier interface {
 	ListPastTaskStates(ctx context.Context, arg ListPastTaskStatesParams) ([]ListPastTaskStatesRow, error)
 	ListPools(ctx context.Context, arg ListPoolsParams) ([]ListPoolsRow, error)
 	// The previous run of each given run (#2350), as Airflow's PrevDagrunDep
-	// finds it: the run of the same DAG and tenant with the latest earlier
-	// logical date. With catchup set for a run, manual runs are passed over
+	// finds it: the run of the same DAG and tenant before it in logical date.
+	// With catchup set for a run, manual runs are passed over
 	// (get_previous_scheduled_dagrun); otherwise any run counts
-	// (get_previous_dagrun). Two runs on one logical date are ordered by run_id
-	// so the choice is stable. A run with no previous run is absent. The arrays
-	// run in parallel: each run comes with its tenant, which the run must belong
-	// to. Each probe walks idx_dag_runs_dag_logical back from the run's date.
+	// (get_previous_dagrun). Airflow has one run per logical date; Dexaflow can
+	// have two (a manual run next to a scheduled one), so runs on one date are
+	// ordered by id, which is time ordered (uuidv7), and the later one waits on
+	// the earlier. A settled run with no task instances is a slot a DAG with
+	// catchup off skipped (#2631), where Airflow has no run, so it is passed
+	// over; a queued run has none yet and still counts. A run with no previous
+	// run is absent. The arrays run in parallel: each run comes with its tenant,
+	// which the run must belong to. The previous run shares the run's dag_id, a
+	// dags row of that one tenant, so it needs no tenant predicate of its own:
+	// one made the planner AND idx_dag_runs_tenant into a bitmap scan of the
+	// whole history (10 s for 500 runs over 20000 past runs, against 5 ms for
+	// the backward walk of idx_dag_runs_dag_logical it takes without it).
 	ListPreviousDagRuns(ctx context.Context, arg ListPreviousDagRunsParams) ([]ListPreviousDagRunsRow, error)
 	// Provisional infra marks for the reconciler's confirmation pass (ADR 0052
 	// amendment, part 2), oldest first. The LIMIT bounds one sweep's work; the
@@ -769,11 +777,12 @@ type Querier interface {
 	ListTaskInstancePlanStateByRuns(ctx context.Context, dagRunIds []pgtype.UUID) ([]ListTaskInstancePlanStateByRunsRow, error)
 	ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstancesByRunParams) ([]TaskInstance, error)
 	ListTaskInstancesFiltered(ctx context.Context, arg ListTaskInstancesFilteredParams) ([]TaskInstance, error)
-	// Which of the given tasks have an instance in a run of the run's DAG with
-	// an earlier logical date (#2350): Airflow's _has_any_prior_tis, read by
-	// ignore_first_depends_on_past when the previous run has no instance. EXISTS
-	// stops at the first instance found.
-	ListTasksWithEarlierInstance(ctx context.Context, arg ListTasksWithEarlierInstanceParams) ([]string, error)
+	// Which (run, task) pairs have an instance of the task in a run of the run's
+	// DAG with an earlier logical date (#2350): Airflow's _has_any_prior_tis,
+	// read by ignore_first_depends_on_past when the previous run has no
+	// instance. The arrays run in parallel, one pair per entry, each run with its
+	// tenant. EXISTS stops at the first instance found.
+	ListTasksWithEarlierInstance(ctx context.Context, arg ListTasksWithEarlierInstanceParams) ([]ListTasksWithEarlierInstanceRow, error)
 	ListTenantDagTags(ctx context.Context, arg ListTenantDagTagsParams) ([]string, error)
 	// Retention janitor (performance item D5). Every statement is tenant scoped and
 	// bounded; the janitor in internal/retention paces and caps them.

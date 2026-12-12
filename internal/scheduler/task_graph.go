@@ -33,8 +33,10 @@ type TaskGraph struct {
 	upstreamIDs [][]string
 	upstream    [][]int
 	// branches holds the slots of the tasks that carry a BranchSpec (ADR
-	// 0064), latest_only tasks included (#2348), and downstream each slot's direct children. Both stay nil for a
-	// DAG without a branch task, so the planner pays nothing for them.
+	// 0064), latest_only tasks included (#2348), and downstream each slot's
+	// direct children. downstream is also built for a task with
+	// wait_for_downstream (#2350). Both stay nil for a DAG with neither, so
+	// the planner pays nothing for them.
 	branches   []int
 	downstream [][]int
 }
@@ -64,6 +66,8 @@ func NewTaskGraph(tasks []domain.TaskSpec) *TaskGraph {
 	// One backing array for every task's upstream slots keeps the graph at a
 	// constant number of allocations however wide the DAG is.
 	flat := make([]int, edges)
+	// wait_for_downstream (#2350) reads a task's direct children too.
+	waitsDownstream := false
 	for i, t := range tasks {
 		s := g.slot[i]
 		deps := flat[:len(t.DependsOn):len(t.DependsOn)]
@@ -80,18 +84,36 @@ func NewTaskGraph(tasks []domain.TaskSpec) *TaskGraph {
 		if _, branch := domain.BranchSpecOf(t); branch && i == s {
 			g.branches = append(g.branches, s)
 		}
+		waitsDownstream = waitsDownstream || t.WaitForDownstream
 	}
-	if len(g.branches) > 0 {
-		g.downstream = make([][]int, n)
-		for s, deps := range g.upstream {
-			for _, p := range deps {
-				if p >= 0 && !slices.Contains(g.downstream[p], s) {
-					g.downstream[p] = append(g.downstream[p], s)
-				}
+	if len(g.branches) > 0 || waitsDownstream {
+		g.indexChildren()
+	}
+	return g
+}
+
+// indexChildren builds downstream, each slot's direct children, from the
+// upstream slots.
+func (g *TaskGraph) indexChildren() {
+	g.downstream = make([][]int, len(g.slot))
+	for s, deps := range g.upstream {
+		for _, p := range deps {
+			if p >= 0 && !slices.Contains(g.downstream[p], s) {
+				g.downstream[p] = append(g.downstream[p], s)
 			}
 		}
 	}
-	return g
+}
+
+// children returns the slots of the direct children of taskID, nil when the
+// graph keeps none: only a DAG with a branch task or a task with
+// wait_for_downstream (#2350) needs them.
+func (g *TaskGraph) children(taskID string) []int {
+	s, ok := g.index[taskID]
+	if !ok || g.downstream == nil {
+		return nil
+	}
+	return g.downstream[s]
 }
 
 // Lookup returns the position of the task with the given id (its first

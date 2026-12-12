@@ -16,6 +16,11 @@ type PastRun struct {
 	// run with an earlier logical date. ignore_first_depends_on_past starts
 	// the task only when it has none.
 	Earlier map[string]bool
+	// Queued reports that the previous run is still queued. Dexaflow creates
+	// a run's task instances when it starts, where Airflow creates them with
+	// the run, so a task absent from a queued run waits as it would on an
+	// instance in none.
+	Queued bool
 }
 
 // pastAllowsStart reports whether a task that would start may start as far as
@@ -31,7 +36,7 @@ func pastAllowsStart(run *RunState, t *domain.TaskSpec) bool {
 	}
 	st, ok := run.Past.States[t.TaskID]
 	if !ok {
-		return t.IgnoreFirstDependsOnPast && !run.Past.Earlier[t.TaskID]
+		return !run.Past.Queued && t.IgnoreFirstDependsOnPast && !run.Past.Earlier[t.TaskID]
 	}
 	if !succeededOrSkipped(st) {
 		return false
@@ -39,11 +44,8 @@ func pastAllowsStart(run *RunState, t *domain.TaskSpec) bool {
 	if !t.WaitForDownstream {
 		return true
 	}
-	for _, d := range run.Tasks {
-		if !dependsOn(d, t.TaskID) {
-			continue
-		}
-		if st, ok := run.Past.States[d.TaskID]; ok && !succeededOrSkipped(st) {
+	for _, c := range run.taskGraph().children(t.TaskID) {
+		if st, ok := run.Past.States[run.Tasks[c].TaskID]; ok && !succeededOrSkipped(st) {
 			return false
 		}
 	}
@@ -53,13 +55,4 @@ func pastAllowsStart(run *RunState, t *domain.TaskSpec) bool {
 // succeededOrSkipped is Airflow's notion of a successful past instance.
 func succeededOrSkipped(st domain.TaskState) bool {
 	return st == domain.TaskStateSuccess || st == domain.TaskStateSkipped
-}
-
-func dependsOn(t domain.TaskSpec, upstream string) bool {
-	for _, u := range t.DependsOn {
-		if u == upstream {
-			return true
-		}
-	}
-	return false
 }
