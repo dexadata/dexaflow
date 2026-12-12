@@ -19,8 +19,9 @@ milestone is done and its candidate passes the release gates in
 [RELEASING.md](https://github.com/dexadata/dexaflow/blob/main/RELEASING.md).
 To propose work, open an issue; a maintainer sets its milestone.
 
-**Cadence.** A patch about every week, and a minor every two to three months
-(0.5.0 on 2026-10-02, 0.6.0 targeted for 2026-12-11), as the
+**Cadence.** A patch when there is a fix to ship (security, a regression, a
+fix a user waits for), and a minor every two to three months (0.5.0 on
+2026-10-02, 0.6.0 on 2026-12-08), as the
 [versioning policy](/project/versioning/) describes.
 
 ### Now: the last 0.5 patches
