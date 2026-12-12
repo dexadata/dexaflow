@@ -668,9 +668,10 @@ secretKey: ""
 # -- Name of a Secret with key `secretKey` (takes precedence over `secretKey`).
 secretKeyExistingSecret: ""
 
-# bootstrap creates the initial admin user on first start when set.
+# bootstrap creates the admin user on first start when set, and reconciles it
+# on every start while it stays set.
 bootstrap:
-  # -- Initial admin password (first install only). Leave empty to skip the bootstrap; the operator then creates the first admin out-of-band.
+  # -- Bootstrap admin password. Not first install only: while it is set, every start of the control plane gives the admin (`bootstrap.email`) this password and the admin role of tenant `default`. A changed value ends the admin's existing sessions; the same value ends nothing. Leave empty to skip the bootstrap; the operator then creates the first admin out-of-band, and an admin created before keeps its password.
   password: ""
   # -- Name of a Secret with key `bootstrapPassword` (takes precedence over `password`).
   existingSecret: ""
