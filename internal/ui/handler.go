@@ -379,7 +379,6 @@ func contentType(name string, data []byte) string {
 	return http.DetectContentType(data)
 }
 
-// acceptsGzip reports whether the client advertised gzip support.
 // acceptsGzip reports whether the request's Accept-Encoding allows gzip: a
 // gzip or x-gzip coding, or else "*", with a weight above zero (RFC 9110
 // 12.5.3). An explicit gzip;q=0 refuses it even next to "*".
@@ -440,6 +439,9 @@ func (w fullLength) WriteHeader(code int) {
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap gives http.ResponseController the underlying writer.
+func (w fullLength) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // compressibleExts are asset types worth gzipping; already-compressed binaries
 // (png, woff2) are skipped.

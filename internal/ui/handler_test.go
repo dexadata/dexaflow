@@ -460,3 +460,34 @@ func TestStaticGzipHasContentLength(t *testing.T) {
 		t.Errorf("Content-Length = %q, want %d", cl, rec.Body.Len())
 	}
 }
+
+// TestStaticGzipLengthOnlyOnTheFullBody: the length the gzip path adds is the
+// whole body's, so it goes on a HEAD (no body sent), never on a range (206
+// keeps the range's length) or a 304 (no body, no length).
+func TestStaticGzipLengthOnlyOnTheFullBody(t *testing.T) {
+	serve := func(method string, hdr map[string]string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(context.Background(), method, "/assets/app-abc123.js", http.NoBody)
+		req.Header.Set("Accept-Encoding", "gzip")
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		fixture().StaticHandler().ServeHTTP(rec, req)
+		return rec
+	}
+	full := serve(http.MethodGet, nil)
+	size := strconv.Itoa(full.Body.Len())
+
+	head := serve(http.MethodHead, nil)
+	if head.Code != http.StatusOK || head.Header().Get("Content-Length") != size || head.Body.Len() != 0 {
+		t.Errorf("HEAD = %d, Content-Length %q, body %d; want 200, %s, empty", head.Code, head.Header().Get("Content-Length"), head.Body.Len(), size)
+	}
+	part := serve(http.MethodGet, map[string]string{"Range": "bytes=0-9"})
+	if part.Code != http.StatusPartialContent || part.Header().Get("Content-Length") != "10" || part.Body.Len() != 10 {
+		t.Errorf("range = %d, Content-Length %q, body %d; want 206, 10, 10", part.Code, part.Header().Get("Content-Length"), part.Body.Len())
+	}
+	cached := serve(http.MethodGet, map[string]string{"If-None-Match": full.Header().Get("ETag")})
+	if cached.Code != http.StatusNotModified || cached.Header().Get("Content-Length") != "" {
+		t.Errorf("revalidation = %d, Content-Length %q; want 304 with no length", cached.Code, cached.Header().Get("Content-Length"))
+	}
+}

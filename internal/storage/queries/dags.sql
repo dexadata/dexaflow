@@ -138,7 +138,7 @@ DELETE FROM dags
 WHERE tenant_id = $1 AND dag_id = $2;
 
 -- name: ListDagsFiltered :many
--- The newest run is looked up per listed DAG through idx_dag_runs_dag_logical,
+-- The newest run is looked up per listed DAG through idx_dag_runs_dag_logical_run,
 -- one index probe each, instead of a DISTINCT ON over every run in the table.
 -- LEFT JOIN keeps DAGs without runs; they match no run_state filter.
 SELECT d.*

@@ -2,5 +2,6 @@ kind: Fixed
 body: |-
   One XCom entry in Redis that cannot be decoded no longer fails every value
   of a batched pull: the other values are served and only the pull of that
-  entry fails (#1620).
+  entry fails (#1620). A backend registered
+  with `pkg/server` gets the same by wrapping `xcomstore.ErrCorruptEntry`.
 time: 2026-12-12T02:40:00.000000000+00:00

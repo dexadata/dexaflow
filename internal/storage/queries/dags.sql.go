@@ -608,7 +608,7 @@ type ListDagsFilteredParams struct {
 	RunState *DagRunState `json:"run_state"`
 }
 
-// The newest run is looked up per listed DAG through idx_dag_runs_dag_logical,
+// The newest run is looked up per listed DAG through idx_dag_runs_dag_logical_run,
 // one index probe each, instead of a DISTINCT ON over every run in the table.
 // LEFT JOIN keeps DAGs without runs; they match no run_state filter.
 func (q *Queries) ListDagsFiltered(ctx context.Context, arg ListDagsFilteredParams) ([]Dag, error) {

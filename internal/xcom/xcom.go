@@ -32,7 +32,8 @@ var (
 	// ErrCorruptEntry is returned when a stored entry cannot be decoded. A
 	// batch read that fails with it is retried key by key, so only that entry
 	// fails (#1620).
-	ErrCorruptEntry = errors.New("xcom entry cannot be decoded")
+	// It is the public contract's sentinel, like ErrNotFound.
+	ErrCorruptEntry = xcomstore.ErrCorruptEntry
 )
 
 // Key identifies an XCom value. Its string form is the Redis key (ADR 0006):
