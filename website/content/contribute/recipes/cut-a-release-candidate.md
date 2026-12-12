@@ -42,11 +42,11 @@ by hand.
    `.github/release-skip.txt` on the release branch, with its reason.
 4. **Run the end-to-end gates on the candidate's commit.** `make rc-smoke` runs
    the gates and the k3d suites. The performance gates workflow
-   (`.github/workflows/e2e-gates.yaml`) and the soak smoke run nightly on `main`
-   and on rc tags, and the daemonless deploy workflow
+   (`.github/workflows/e2e-gates.yaml`), the soak smoke and the daemonless
+   deploy workflow
    (`.github/workflows/e2e-daemonless-deploy.yaml`: `dexaflow deploy` of
    `examples/taskflow_sales` from the `dexaflow-cli` image with no container
-   daemon, then a run on k3d) on rc tags only, so start all three with
+   daemon, then a run on k3d) run on rc tags only, so start all three with
    `workflow_dispatch` on the candidate's commit (on its base branch) before
    the cut.
    On a machine where another project owns port 5432, run
