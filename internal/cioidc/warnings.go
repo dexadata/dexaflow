@@ -18,9 +18,12 @@ var branchClaims = map[string][]string{
 // stableIdentityClaims are the identity claims that do not follow a rename:
 // a repository or a namespace that is deleted and then recreated by someone
 // else under the same name gets a new id.
+// On Cloud Build the sub is the service account's numeric id, which a
+// service account of the same email in another project does not share.
 var stableIdentityClaims = map[string][]string{
-	ProviderGitHub: {"repository_id", "repository_owner_id"},
-	ProviderGitLab: {"project_id", "namespace_id"},
+	ProviderGitHub:     {"repository_id", "repository_owner_id"},
+	ProviderGitLab:     {"project_id", "namespace_id"},
+	ProviderCloudBuild: {"sub"},
 }
 
 // Warning is a rule that Validate accepts but that admits more jobs than an
@@ -33,10 +36,11 @@ type Warning struct {
 }
 
 // Warnings lists the rules of issuers that are valid but loose: a GitHub rule
-// with neither ref nor environment, a GitLab rule with neither ref nor
-// ref_protected (an exact sub counts as either), and a rule whose identity is
-// pinned only by a name pattern with a wildcard. It assumes issuers passed
-// Validate.
+// with neither ref nor environment pinned to an exact value, a GitLab rule
+// with neither an exact ref nor ref_protected "true" (an exact sub that names
+// a ref or an environment counts as either), and a rule whose identity is
+// pinned only by a name pattern with a wildcard. A rule can get both warnings.
+// It assumes issuers passed Validate.
 func Warnings(issuers []Issuer) []Warning {
 	var out []Warning
 	for i, is := range issuers {
@@ -44,7 +48,7 @@ func Warnings(issuers []Issuer) []Warning {
 			at := fmt.Sprintf("issuers[%d].rules[%d]", i, j)
 			if want, ok := branchClaims[is.Provider]; ok && !pinsBranch(r, want) {
 				out = append(out, Warning{Issuer: is.Name, At: at, Message: fmt.Sprintf(
-					"the rule pins neither %s, so any branch of the repository can deploy, a pull request workflow included; pin the branch or a protected environment",
+					"the rule pins neither %s to an exact value, so any branch of the repository can deploy, a pull request workflow included; pin the branch or a protected environment",
 					strings.Join(want, " nor "))})
 			}
 			if wildcardIdentityOnly(is.Provider, r) {
@@ -57,20 +61,34 @@ func Warnings(issuers []Issuer) []Warning {
 	return out
 }
 
-// pinsAny reports whether r matches on any of claims.
-func pinsAny(r Rule, claims []string) bool {
-	return slices.ContainsFunc(claims, func(c string) bool { _, ok := r.Claims[c]; return ok })
+// hasWildcard reports whether a claim pattern matches more than one value.
+func hasWildcard(pattern string) bool { return strings.ContainsAny(pattern, "*?[") }
+
+// pinsExactly reports whether r matches one of claims on an exact value.
+func pinsExactly(r Rule, claims []string) bool {
+	return slices.ContainsFunc(claims, func(c string) bool {
+		v, ok := r.Claims[c]
+		return ok && !hasWildcard(v)
+	})
 }
 
-// pinsBranch reports whether r ties the job to a branch: one of want, or a
-// sub with no wildcard (on GitHub and GitLab the sub carries the ref or the
-// environment).
+// pinsBranch reports whether r ties the job to a branch: one of want on an
+// exact value (ref_protected only as "true", since "false" admits every
+// unprotected branch), or an exact sub that names a ref or an environment
+// (a sub such as repo:acme/dags:pull_request admits every pull request).
 func pinsBranch(r Rule, want []string) bool {
-	if pinsAny(r, want) {
+	for _, c := range want {
+		v, ok := r.Claims[c]
+		if !ok || hasWildcard(v) {
+			continue
+		}
+		if c == "ref_protected" && v != "true" {
+			continue
+		}
 		return true
 	}
 	sub, ok := r.Claims["sub"]
-	return ok && !strings.ContainsAny(sub, "*?[")
+	return ok && !hasWildcard(sub) && (strings.Contains(sub, ":ref:") || strings.Contains(sub, ":environment:"))
 }
 
 // wildcardIdentityOnly reports whether every identity claim r pins is a name
@@ -78,7 +96,7 @@ func pinsBranch(r Rule, want []string) bool {
 // repository or namespace.
 func wildcardIdentityOnly(provider string, r Rule) bool {
 	stable, ok := stableIdentityClaims[provider]
-	if !ok || pinsAny(r, stable) {
+	if !ok || pinsExactly(r, stable) {
 		return false
 	}
 	pinned := false
@@ -87,7 +105,7 @@ func wildcardIdentityOnly(provider string, r Rule) bool {
 		if !has {
 			continue
 		}
-		if !strings.ContainsAny(pattern, "*?[") {
+		if !hasWildcard(pattern) {
 			return false
 		}
 		pinned = true

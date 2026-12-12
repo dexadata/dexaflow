@@ -2,8 +2,9 @@ kind: Added
 body: |-
   **The server warns at boot about a CI OIDC rule that admits more jobs than it
   likely means to** (#2685): a GitHub rule that pins neither `ref` nor
-  `environment`, a GitLab rule that pins neither `ref` nor `ref_protected`, and
-  a rule that names its repository only with a wildcard pattern and no id
-  claim. Each logs one `WARN` naming the entry and the rule; the server still
-  starts. The credentials page recommends the id claims over the names.
+  `environment` to an exact value, a GitLab rule that pins neither an exact
+  `ref` nor `ref_protected: "true"`, a rule that names its repository only with
+  a wildcard pattern and no id claim, and a Cloud Build rule whose `email` is a
+  pattern with no exact `sub`. Each problem logs a `WARN` naming the entry and
+  the rule; the server still starts. The credentials page recommends the id claims over the names.
 time: 2026-12-12T04:00:00.000000000+00:00
