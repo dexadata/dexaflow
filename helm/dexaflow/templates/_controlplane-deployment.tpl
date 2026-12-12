@@ -939,6 +939,9 @@ spec:
                 secretKeyRef:
                   name: {{ .ctx.Values.auth.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
                   key: jwtSecret
+            {{- if and .ctx.Values.auth.existingSecret .ctx.Values.auth.jwtPreviousSecrets }}
+            {{- fail "auth.jwtPreviousSecrets is ignored when auth.existingSecret is set: put the previous secrets in the jwtPreviousSecrets key of that Secret instead" }}
+            {{- end }}
             {{- if or .ctx.Values.auth.existingSecret .ctx.Values.auth.jwtPreviousSecrets }}
             # Verify-only secrets of a rotation (auth.jwt.previous_secrets,
             # #2689), from the same Secret as jwtSecret. The key is optional:

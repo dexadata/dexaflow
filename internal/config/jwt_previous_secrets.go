@@ -23,7 +23,7 @@ func (c *ServerConfig) validateJWTPreviousSecrets() error {
 		case strings.TrimSpace(s) == "":
 			return fmt.Errorf("auth.jwt.previous_secrets[%d] is empty", i)
 		case strings.TrimSpace(s) != s:
-			return fmt.Errorf("auth.jwt.previous_secrets[%d] starts or ends with a space", i)
+			return fmt.Errorf("auth.jwt.previous_secrets[%d] starts or ends with whitespace, a trailing newline included; remove it, or recreate the secret without it", i)
 		case s == c.Auth.JWT.Secret:
 			return fmt.Errorf("auth.jwt.previous_secrets[%d] is the current auth.jwt.secret; list only the secrets it replaced", i)
 		}
