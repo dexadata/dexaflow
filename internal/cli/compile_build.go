@@ -469,6 +469,9 @@ func ensureDockerignore(w io.Writer, dir string, cfg *domain.LeoflowConfig, ownD
 	if err := cfg.ValidateDockerfileValues(); err != nil {
 		return noop, nil, err
 	}
+	if err := cfg.ValidateAllowBakedFiles(); err != nil {
+		return noop, nil, err
+	}
 	patterns := slices.Concat(cfg.ExcludePaths, dbtBuildArtifacts(cfg))
 	// A backstop on the emitted set. The guard above names each field
 	// precisely; this one catches anything a later contributor adds to the list
@@ -640,7 +643,11 @@ func secretCandidatesIn(dir, place string) []secretCandidate {
 
 // warnUnexcludedSecrets prints a note for any secret-looking file or directory
 // the build context still carries after exclude_paths is applied, and returns
-// what it found so the caller can repeat it after the build.
+// what it found so the caller can repeat it after the build. A path the author
+// listed in allow_baked_files ships on purpose and is left out (#1063). The
+// remote builder's upload warning (warnUploadedSecrets) does not read that
+// list: a file can be uploaded with the context without being baked, and an
+// acknowledgement of one must not silence the other.
 //
 // Looks in the places the image actually copies FROM, not everywhere. The
 // generated Dockerfile emits `COPY . /home/leoflow/` only when a dbt project
@@ -678,9 +685,9 @@ func warnUnexcludedSecrets(w io.Writer, dir string, cfg *domain.LeoflowConfig, m
 		for _, c := range secretCandidatesIn(dir, place) {
 			rel := c.name
 			if place != "." {
-				rel = place + "/" + c.name
+				rel = filepath.ToSlash(place) + "/" + c.name
 			}
-			if seen[rel] || excluded[rel] {
+			if seen[rel] || excluded[rel] || cfg.BakedFileAllowed(rel) {
 				continue
 			}
 			seen[rel] = true
@@ -691,7 +698,8 @@ func warnUnexcludedSecrets(w io.Writer, dir string, cfg *domain.LeoflowConfig, m
 			//nolint:errcheck // a warning that cannot be delivered must not fail the build
 			fmt.Fprintf(w, "warning: %s %s, "+
 				"which is pushed to a registry and pulled by every pod that runs this DAG. "+
-				"If it holds credentials, add %q to exclude_paths in dexaflow.yaml.\n", rel, verb, rel)
+				"If it holds credentials, add %q to exclude_paths in dexaflow.yaml; "+
+				"if the image needs it, add %q to allow_baked_files.\n", rel, verb, rel, rel)
 			found = append(found, rel)
 		}
 	}

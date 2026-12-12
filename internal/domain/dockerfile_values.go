@@ -3,9 +3,11 @@ package domain
 import (
 	"fmt"
 	"maps"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // dockerfileSeparators are the characters that end a Dockerfile line or split a
@@ -173,6 +175,45 @@ func (c *LeoflowConfig) ValidateDockerfileValues() error {
 		}
 	}
 	return nil
+}
+
+// ValidateAllowBakedFiles refuses an allow_baked_files entry that could never
+// match a path the build warns about, so an author is not left believing a
+// warning was acknowledged: an entry is one exact path relative to the
+// project file, with forward slashes, no glob, and inside the project.
+func (c *LeoflowConfig) ValidateAllowBakedFiles() error {
+	if c == nil {
+		return nil
+	}
+	for _, a := range c.AllowBakedFiles {
+		clean := path.Clean(strings.TrimSpace(a))
+		switch {
+		case strings.ContainsAny(a, "*?[\\") || strings.ContainsFunc(a, unicode.IsControl):
+			return fmt.Errorf("allow_baked_files %q is not a plain path: an entry is the exact path the build warning prints, "+
+				"with forward slashes and no glob, such as \".env\" or \"dbt/profiles.yml\"", a)
+		case clean == "." || path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../"):
+			return fmt.Errorf("allow_baked_files %q does not name a path inside the project: "+
+				"an entry is relative to the directory holding dexaflow.yaml, such as \".env\"", a)
+		}
+	}
+	return nil
+}
+
+// BakedFileAllowed reports whether rel, a context-relative slash path as the
+// secret warnings print it, is listed in allow_baked_files. An entry matches
+// after cleaning ("./.env" and ".aws/" name .env and .aws); a bare name only
+// matches at the project root.
+func (c *LeoflowConfig) BakedFileAllowed(rel string) bool {
+	if c == nil {
+		return false
+	}
+	rel = path.Clean(rel)
+	for _, a := range c.AllowBakedFiles {
+		if path.Clean(strings.TrimSpace(a)) == rel {
+			return true
+		}
+	}
+	return false
 }
 
 // checkCopiedPaths checks every value the generated Dockerfile COPYs: the DAG

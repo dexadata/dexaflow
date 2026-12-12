@@ -31,15 +31,20 @@ type LeoflowConfig struct {
 	// ADR 0055). Carried verbatim to the parser, which emits them into dag.json.
 	// Distinct from Connectors (pip provider packages, ADR 0038) — a different key
 	// one letter away. Empty declares nothing.
-	Connections    []string        `json:"connections,omitempty" yaml:"connections,omitempty"`
-	Variables      []string        `json:"variables,omitempty" yaml:"variables,omitempty"`
-	SystemPackages []string        `json:"system_packages,omitempty" yaml:"system_packages,omitempty"`
-	DagSource      string          `json:"dag_source,omitempty" yaml:"dag_source,omitempty"`
-	IncludePaths   []string        `json:"include_paths,omitempty" yaml:"include_paths,omitempty"`
-	ExcludePaths   []string        `json:"exclude_paths,omitempty" yaml:"exclude_paths,omitempty"`
-	Build          *BuildConfig    `json:"build,omitempty" yaml:"build,omitempty"`
-	Registry       *RegistryConfig `json:"registry,omitempty" yaml:"registry,omitempty"`
-	Defaults       *ConfigDefaults `json:"defaults,omitempty" yaml:"defaults,omitempty"`
+	Connections    []string `json:"connections,omitempty" yaml:"connections,omitempty"`
+	Variables      []string `json:"variables,omitempty" yaml:"variables,omitempty"`
+	SystemPackages []string `json:"system_packages,omitempty" yaml:"system_packages,omitempty"`
+	DagSource      string   `json:"dag_source,omitempty" yaml:"dag_source,omitempty"`
+	IncludePaths   []string `json:"include_paths,omitempty" yaml:"include_paths,omitempty"`
+	ExcludePaths   []string `json:"exclude_paths,omitempty" yaml:"exclude_paths,omitempty"`
+	// AllowBakedFiles lists credential-shaped paths, relative to the project
+	// file, that the author ships in the image on purpose (a .env read by
+	// load_dotenv). The build stops warning about them; what ships is
+	// unchanged (#1063).
+	AllowBakedFiles []string        `json:"allow_baked_files,omitempty" yaml:"allow_baked_files,omitempty"`
+	Build           *BuildConfig    `json:"build,omitempty" yaml:"build,omitempty"`
+	Registry        *RegistryConfig `json:"registry,omitempty" yaml:"registry,omitempty"`
+	Defaults        *ConfigDefaults `json:"defaults,omitempty" yaml:"defaults,omitempty"`
 	// Staging requests the opt-in per-DAG-run shared volume (ADR 0022). It is a
 	// Dexaflow deployment concern (not an Airflow DAG attribute), so it lives in
 	// dexaflow.yaml and the compiler overlays it onto the produced dag.json.
@@ -359,6 +364,9 @@ func (c *LeoflowConfig) Validate() error {
 		if err := c.Build.validateInputs(); err != nil {
 			return err
 		}
+	}
+	if err := c.ValidateAllowBakedFiles(); err != nil {
+		return err
 	}
 	return c.ValidateDockerfileValues()
 }
