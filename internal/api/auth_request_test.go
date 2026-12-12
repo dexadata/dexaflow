@@ -75,6 +75,14 @@ func TestLoginRefusesALargeBody(t *testing.T) {
 	if rec := postLogin(h, `{"username":"a@example.com","password":"right"}`, "ua"); rec.Code != http.StatusOK {
 		t.Errorf("a normal login = %d %s, want 200", rec.Code, rec.Body.String())
 	}
+	prefix := `{"username":"a@example.com","password":"right","pad":"`
+	exact := prefix + strings.Repeat("p", maxAuthRequestBody-len(prefix)-2) + `"}`
+	if len(exact) != maxAuthRequestBody {
+		t.Fatalf("test body is %d bytes, want %d", len(exact), maxAuthRequestBody)
+	}
+	if rec := postLogin(h, exact, "ua"); rec.Code != http.StatusOK {
+		t.Errorf("a login body of exactly the limit = %d, want 200", rec.Code)
+	}
 }
 
 // TestLoginCutsAChunkedBodyAtTheLimit: a body without a Content-Length is
@@ -132,6 +140,9 @@ func TestIdPErrorCode(t *testing.T) {
 		"!!!":                           "invalid",
 		strings.Repeat("a", 200):        strings.Repeat("a", maxIDPErrorCode),
 		"server_error description=oops": "server_errordescriptionoops",
+		"azAZ09_-.":                     "azAZ09_-.",
+		"`{@[/:~":                       "invalid",
+		strings.Repeat("b", maxIDPErrorCode-1) + "!c": strings.Repeat("b", maxIDPErrorCode-1) + "c",
 	} {
 		if got := idpErrorCode(in); got != want {
 			t.Errorf("idpErrorCode(%q) = %q, want %q", in, got, want)
@@ -151,6 +162,8 @@ func TestTruncateUTF8(t *testing.T) {
 		{"aé", 2, "a"},
 		{"éé", 3, "é"},
 		{"a\xffbcdef", 4, "a\xffbc"},
+		{"a\x80\x80\x80\x80\x80", 5, "a\x80"},
+		{"\x80\x80", 1, ""},
 		{"ab€", 4, "ab"},
 		{"", 0, ""},
 	} {
