@@ -48,7 +48,7 @@ func (s *Server) FetchXComBatch(ctx context.Context, req *agentv1.FetchXComBatch
 	if len(items) > maxXComBatchItems {
 		return nil, status.Errorf(codes.InvalidArgument, "at most %d xcom values per batch, got %d", maxXComBatchItems, len(items))
 	}
-	spec, err := s.store.TaskSpec(ctx, *id)
+	spec, err := s.xcomSpec(ctx, id)
 	if err != nil {
 		return nil, internalStatus("loading task spec", err, attemptAttrs(id)...)
 	}
