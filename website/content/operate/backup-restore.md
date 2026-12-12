@@ -248,7 +248,7 @@ recent backup into a scratch environment on a schedule and check that:
 2. The control plane boots on it and `/readyz` returns 200.
 3. An admin can sign in and sees the DAGs and runs you expect.
 
-The repository runs the same drill every week and on every release candidate
+The repository runs the same drill on every release candidate and on demand
 (`.github/workflows/restore-drill.yaml`, which runs
 `test/e2e/restore-drill-e2e.sh`).
 

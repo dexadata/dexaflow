@@ -8,10 +8,12 @@ name: Pro netpol + RWX (real-cluster verify)
 #
 # Every run uses two worker nodes, so the RWX volume is mounted from two nodes
 # and a drain is checked against the PodDisruptionBudget. A pull request runs
-# one Kubernetes minor (kind's default); the weekly run and a manual run repeat
+# one Kubernetes minor (kind's default); the rc tag run and a manual run repeat
 # the whole check on every minor in the matrix below, so version skew is caught
 # without multiplying the jobs a pull request queues.
 on:
+  push:
+    tags: ["v*-rc.*"]
   pull_request:
     branches: [main, "release-*"]
     paths:
@@ -20,8 +22,6 @@ on:
       - ".github/workflows/pro-netpol-rwx.yaml"
       - "deploy/Dockerfile.server"
       - "deploy/Dockerfile.migrate"
-  schedule:
-    - cron: "0 5 * * 1"
   workflow_dispatch: {}
 
 permissions:

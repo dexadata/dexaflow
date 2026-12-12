@@ -150,7 +150,7 @@ func (o *ObjectSink) retryPendingOnce(ctx context.Context) bool {
 		if f == nil {
 			continue // a writer took it over
 		}
-		putCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), objectPutTimeout)
+		putCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), o.putTimeout)
 		err := o.store.Put(putCtx, f.key, bytes.NewReader(f.body))
 		cancel()
 		p.mu.Lock()

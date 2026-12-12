@@ -144,7 +144,7 @@ its XCom values too, so the TTL bounds only the values of runs you keep.
 ## What a loss costs
 
 The [Redis failure injection run](https://github.com/dexadata/dexaflow/blob/main/test/e2e/redis-faults.sh)
-(`make redis-faults`, weekly in CI as "E2E Redis faults") measures each case on
+(`make redis-faults`, in CI as "E2E Redis faults" on the first rc of every minor) measures each case on
 a running DAG: `produce` pushes an XCom value, `hold` runs while the fault
 lands, and `consume` pulls the value after it. No task retries, so a lost value
 shows as a failure. First run, 2026-11-25:

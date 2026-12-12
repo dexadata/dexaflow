@@ -2,12 +2,38 @@
 title: "ADR 0107: A stable channel on top of the weekly patch train"
 linkTitle: "0107 · Stable channel"
 weight: 1070
-description: "ADR 0107: keep the weekly patch train and mark a patch stable once it has been out seven days with green CI, a passing weekly chaos run and no regression report; the 48 hour soak joins the bar once a runner can run it unattended. The install script, the chart README and the production profile point production users at the newest stable patch, and every release body states its rollback class."
+description: "ADR 0107 (implementation deferred until after 1.0): keep the weekly patch train and mark a patch stable once it has been out seven days with green CI, a passing weekly chaos run and no regression report; the 48 hour soak joins the bar once a runner can run it unattended. The install script, the chart README and the production profile point production users at the newest stable patch, and every release body states its rollback class."
 ---
 
-**Status:** Accepted
-**Date:** 2026-11-06 (accepted 2026-11-09)
-**Relates:** ADR 0033 (rc tags and E2E gates), ADR 0068 (patch content gated by safety), ADR 0071 (stage, verify, promote), ADR 0102 (patches from main), #1557 (release notes opening), #2308
+**Status:** Accepted, **implementation deferred** (see "Status update" below)
+**Date:** 2026-11-06 (accepted 2026-11-09; deferred 2026-12-12)
+**Relates:** ADR 0033 (rc tags and E2E gates), ADR 0068 (patch content gated by safety), ADR 0071 (stage, verify, promote), ADR 0102 (patches from main), #1557 (release notes opening), #2308, #2671
+
+## Status update (2026-12-12): deferred until after 1.0
+
+The channel itself (decisions 2 to 4: the stable bar, `.github/stable.txt`,
+`DEXAFLOW_CHANNEL` in `install.sh`, and docs that point production users at a
+stable patch) is not built before 1.0, or before users outside the
+maintainer's own deployments ask for it. Each mark needs evidence gathered and
+a pull request every week, and the bar depended on a weekly chaos run, which
+now runs only on the first rc of each minor (`chaos.yaml`); the faults it and
+the 0.6.0 cluster validation found are fixed tests of the normal CI instead.
+For a project with one maintainer, that recurring cost buys little while the
+people running Dexaflow in production talk to the maintainer directly.
+
+Two parts go ahead now, because they cost almost nothing and help every
+operator:
+
+- **Rollback class and Known issues in every release body** (decision 5),
+  tracked in #2671 for 0.6.2.
+- **The `regression` label** exists: an issue gets it when behavior that
+  worked in an earlier GA broke, and names the first version it broke in.
+  Known issues reads it.
+
+Nothing in the install script, the chart README, the quickstart or the
+production profile mentions a stable channel. When the channel is picked up
+again, this ADR is the starting point, with the bar revisited against what
+runs then.
 
 ## Context
 
