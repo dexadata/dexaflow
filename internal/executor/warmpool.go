@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"sort"
@@ -27,11 +28,77 @@ type WarmPodInfo struct {
 	Name         string
 	DagVersionID string
 	Terminal     bool
-	TenantID     string
+	// Deleting marks a pod with a deletion timestamp: it can never take an
+	// attempt, so it is not idle, and it is not deleted again (#1622).
+	Deleting bool
+	// FailedOnStart marks a Failed pod whose worker never ran, or ran less than
+	// warmStartGrace: a start failure, which backs the version's creates off
+	// (#1622).
+	FailedOnStart bool
+	TenantID      string
 	// TerminationReason is the warm-worker container's terminated reason as the
 	// kubelet reported it (for example OOMKilled), or "" while it runs. The
 	// warm-worker-lost reaper names an OOM kill from it (#1218).
 	TerminationReason string
+
+	// The start state (#1622), in Unix seconds so the fleet the tick copies
+	// stays small. CreatedUnix is the pod's creation time and StartedUnix when
+	// its worker container started running (0 while it has not); a pod not
+	// started within warmStartDeadline of its creation is stuck
+	// (unschedulable, an image it cannot pull) and is replaced instead of
+	// counting as idle forever. A CreatedUnix of 0 means the age is unknown
+	// and the pod is never judged stuck. WaitingReason says why a pod that has
+	// not started waits (ImagePullBackOff, Unschedulable), for the log.
+	CreatedUnix   int64
+	StartedUnix   int64
+	WaitingReason string
+}
+
+// Start deadline and backoff (#1622).
+const (
+	// warmStartDeadline is how long a warm pod may take to start its worker
+	// before it is deleted and replaced. It covers a slow image pull on a
+	// fresh node, which takes minutes, not hours.
+	warmStartDeadline = 10 * time.Minute
+	// warmStartGrace is how long a worker must run before its exit is no
+	// longer a start failure, and before a running worker clears the backoff.
+	warmStartGrace = time.Minute
+	// warmStartBackoffBase and warmStartBackoffMax bound the wait before the
+	// next create of a version whose workers keep failing to start: 30 s,
+	// doubled per consecutive failure, at most 10 min.
+	warmStartBackoffBase = 30 * time.Second
+	warmStartBackoffMax  = 10 * time.Minute
+)
+
+// warmStartBackoff is the wait after n consecutive start failures (n >= 1).
+func warmStartBackoff(n int) time.Duration {
+	d := warmStartBackoffBase
+	for i := 1; i < n; i++ {
+		d *= 2
+		if d >= warmStartBackoffMax {
+			return warmStartBackoffMax
+		}
+	}
+	return d
+}
+
+// warmStartState is one version's run of consecutive start failures.
+type warmStartState struct {
+	failures int
+	until    time.Time
+	noted    bool
+}
+
+// stuck reports whether a live pod has not started its worker within
+// warmStartDeadline.
+func (p *WarmPodInfo) stuck(now time.Time) bool {
+	return !p.Terminal && !p.Deleting && p.StartedUnix == 0 && p.CreatedUnix != 0 &&
+		now.Unix()-p.CreatedUnix > int64(warmStartDeadline/time.Second)
+}
+
+// healthy reports whether a live pod's worker has run for warmStartGrace.
+func (p *WarmPodInfo) healthy(now time.Time) bool {
+	return !p.Terminal && !p.Deleting && p.StartedUnix != 0 && now.Unix()-p.StartedUnix >= int64(warmStartGrace/time.Second)
 }
 
 // WarmPodClient is the cluster side of warm-pool reconciliation: list the warm
@@ -149,6 +216,10 @@ type WarmPoolReconciler struct {
 	// less than their declared floor (boundPrewarm), joined, so a ration is
 	// logged and metered when it changes rather than on every tick.
 	rationed map[string]string
+	// starts holds the versions whose workers failed to start, with the time
+	// before which no new worker is created for them (#1622). Nil until the
+	// first failure, so a healthy fleet allocates nothing for it.
+	starts map[string]*warmStartState
 }
 
 // warmCacheLiveListInterval is how often a reconcile on the cached fleet reads it
@@ -891,20 +962,15 @@ func (r *WarmPoolReconciler) reconcileVersion(ctx context.Context, t WarmTarget,
 	//
 	// The idle workers are counted here and listed only when some must be
 	// trimmed, so a steady tick allocates nothing per version (#1906).
-	idle, busyCount := 0, 0
-	for _, p := range have {
-		if p.Terminal {
-			if !r.deleteWarmPod(ctx, t, p, "deleting terminal warm worker") {
-				remaining++ // reap failed: the pod still exists and references the anchor
-			}
-			continue
-		}
-		if busy[p.Name] {
-			busyCount++
-			continue
-		}
-		idle++
-	}
+	//
+	// A pod that is not ready to serve is not idle either (#1622): one being
+	// deleted still references the anchor and is left to finish, and one that
+	// has not started its worker within warmStartDeadline is deleted as a
+	// start failure, so min_idle never looks satisfied by a pod that cannot
+	// take an attempt.
+	now := r.now()
+	idle, busyCount, notLive := r.classifyWarmPods(ctx, t, have, busy, now)
+	remaining += notLive
 	remaining += busyCount // busy workers are never deleted this tick — they still reference the anchor
 	live := busyCount + idle
 
@@ -932,6 +998,9 @@ func (r *WarmPoolReconciler) reconcileVersion(ctx context.Context, t WarmTarget,
 		if createAllowance >= 0 && create > createAllowance {
 			create = createAllowance
 		}
+		if r.startBackingOff(ctx, t, now) {
+			create = 0
+		}
 		remaining += idle // no idle deleted on the create path; every idle pod survives
 	case idle > t.EffectiveMinIdle:
 		remaining += r.trimIdle(ctx, t, idleWorkers(have, busy, idle))
@@ -939,6 +1008,43 @@ func (r *WarmPoolReconciler) reconcileVersion(ctx context.Context, t WarmTarget,
 		remaining += idle // steady state / at-ceiling: the idle workers survive
 	}
 	return remaining, create
+}
+
+// classifyWarmPods reaps the version's terminal and stuck pods and counts the
+// rest: idle and busy workers, and notLive, the pods that still reference the
+// anchor without being either (a failed reap, a pod being deleted).
+func (r *WarmPoolReconciler) classifyWarmPods(ctx context.Context, t WarmTarget, have []WarmPodInfo, busy map[string]bool, now time.Time) (idle, busyCount, notLive int) {
+	for _, p := range have {
+		if p.Terminal {
+			if !r.deleteWarmPod(ctx, t, p, "deleting terminal warm worker") {
+				notLive++ // reap failed: the pod still exists and references the anchor
+			} else if p.FailedOnStart {
+				r.noteStartFailure(ctx, t, p, now, p.TerminationReason)
+			}
+			continue
+		}
+		if busy[p.Name] {
+			busyCount++
+			continue
+		}
+		if p.Deleting {
+			notLive++
+			continue
+		}
+		if p.stuck(now) {
+			if !r.deleteWarmPod(ctx, t, p, "deleting a warm worker that did not start in time") {
+				notLive++
+			} else {
+				r.noteStartFailure(ctx, t, p, now, cmp.Or(p.WaitingReason, "StartTimeout"))
+			}
+			continue
+		}
+		if r.starts != nil && p.healthy(now) {
+			r.clearStartFailures(t.DagVersionID)
+		}
+		idle++
+	}
+	return idle, busyCount, notLive
 }
 
 // idleWorkers lists the live workers of have that are not busy, in order;
@@ -1102,6 +1208,50 @@ func (r *WarmPoolReconciler) deleteWarmAnchor(ctx context.Context, dagVersionID 
 	}
 	r.logger.InfoContext(ctx, "warm pool drained: the version has no warm worker left", "dag_version", dagVersionID)
 	r.record("warm_pool_anchor_deleted")
+}
+
+// noteStartFailure counts one start failure of the version's workers and
+// sets the time before which no new worker is created for it (#1622): a warm
+// image that crashes on start, or a pod that cannot be scheduled or pulled,
+// is no longer recreated on every tick.
+func (r *WarmPoolReconciler) noteStartFailure(ctx context.Context, t WarmTarget, p WarmPodInfo, now time.Time, reason string) {
+	if r.starts == nil {
+		r.starts = map[string]*warmStartState{}
+	}
+	s := r.starts[t.DagVersionID]
+	if s == nil {
+		s = &warmStartState{}
+		r.starts[t.DagVersionID] = s
+	}
+	s.failures++
+	wait := warmStartBackoff(s.failures)
+	s.until = now.Add(wait)
+	s.noted = false
+	r.logger.WarnContext(ctx, "warm worker failed to start; backing off creates for this dag_version",
+		"dag_version", t.DagVersionID, "pod", p.Name, "reason", reason, "consecutive_failures", s.failures, "next_create_in", wait.String())
+	r.record("warm_pool_start_failure")
+}
+
+// startBackingOff reports whether the version's creates wait out a start
+// failure backoff, noting it once per wait.
+func (r *WarmPoolReconciler) startBackingOff(ctx context.Context, t WarmTarget, now time.Time) bool {
+	s := r.starts[t.DagVersionID]
+	if s == nil || !now.Before(s.until) {
+		return false
+	}
+	if !s.noted {
+		s.noted = true
+		r.logger.InfoContext(ctx, "warm pool creates held after start failures",
+			"dag_version", t.DagVersionID, "consecutive_failures", s.failures, "until", s.until)
+	}
+	r.record("warm_pool_start_backoff")
+	return true
+}
+
+// clearStartFailures ends a version's backoff once one of its workers ran
+// for warmStartGrace.
+func (r *WarmPoolReconciler) clearStartFailures(dagVersionID string) {
+	delete(r.starts, dagVersionID)
 }
 
 func (r *WarmPoolReconciler) record(decision string) {
