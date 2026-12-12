@@ -2,12 +2,23 @@
 title: "ADR 0101: mutation testing measures the tests, and coverage is gated per core package"
 linkTitle: "0101 · Mutation testing and coverage policy"
 weight: 1010
-description: "ADR 0101: the test suite is measured by mutation testing with gremlins, on two tiers of packages with efficacy floors that start at the measured baseline and only rise. A pull request gets an advisory run on its changed lines, the full run is weekly and sharded so it never competes with pull requests for runners, and a release candidate is cut only when no core survivor is left untriaged. The 80% statement floor of ADR 0011 stays, and a core package may not lose more than one point of coverage in a pull request."
+description: "ADR 0101: the test suite is measured by mutation testing with gremlins, on two tiers of packages with efficacy floors that start at the measured baseline and only rise. The full run is monthly (weekly, with an advisory run on each pull request's changed lines, until 2026-12-12) and sharded so it never competes with pull requests for runners, and a release candidate is cut only when no core survivor is left untriaged. The 80% statement floor of ADR 0011 stays, and a core package may not lose more than one point of coverage in a pull request."
 ---
 
-**Status:** Accepted
+**Status:** Accepted, section 5 changed (see "Status update" below)
 **Date:** 2026-11-01
 **Accepted:** 2026-11-01
+
+## Status update (2026-12-12): monthly, no pull request job
+
+The advisory `Mutation (changed lines)` job no longer runs on pull requests,
+and the full run moved from weekly to the first of each month (and by hand).
+With one maintainer, the per-change survivor list cost a runner on every Go
+pull request and was rarely read before the merge. The floors, the tiers and
+the rule that a minor's release candidate is cut only with no core survivor
+left untriaged stand: the minor's release thread starts the full run by hand
+before the rc. `scripts/mutation.sh diff origin/main` still mutates a
+branch's changed lines locally.
 **Relates:** ADR 0011 (strict TDD and the coverage floor), ADR 0062 (specialist review), ADR 0071 (stage, verify, promote)
 
 ## Context
