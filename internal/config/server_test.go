@@ -134,7 +134,7 @@ func TestServerConfigValidateRequiresJWTSecret(t *testing.T) {
 	if err := c.Validate(); err == nil {
 		t.Error("Validate() = nil with empty JWT secret, want error")
 	}
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	if err := c.Validate(); err != nil {
 		t.Errorf("Validate() = %v with JWT secret set, want nil", err)
 	}
@@ -171,9 +171,9 @@ func TestServerConfigValidateProviderAllowlist(t *testing.T) {
 	}
 }
 
-// TestServerConfigSecretPolicyDefaults locks the SAFE defaults (ADR 0055): a
-// fresh config binds secret_scoping=permissive and secret_liveness_mode=observe,
-// so a default deploy denies nothing.
+// TestServerConfigSecretPolicyDefaults locks the defaults (ADR 0055): a fresh
+// config binds secret_scoping=permissive and secret_liveness_mode=enforce, so a
+// finished attempt's token reads no secrets.
 func TestServerConfigSecretPolicyDefaults(t *testing.T) {
 	c, err := LoadServer("", nil)
 	if err != nil {
@@ -182,8 +182,8 @@ func TestServerConfigSecretPolicyDefaults(t *testing.T) {
 	if c.Auth.SecretScoping != "permissive" {
 		t.Errorf("SecretScoping default = %q, want permissive", c.Auth.SecretScoping)
 	}
-	if c.Auth.SecretLivenessMode != "observe" {
-		t.Errorf("SecretLivenessMode default = %q, want observe", c.Auth.SecretLivenessMode)
+	if c.Auth.SecretLivenessMode != "enforce" {
+		t.Errorf("SecretLivenessMode default = %q, want enforce", c.Auth.SecretLivenessMode)
 	}
 }
 
@@ -223,7 +223,7 @@ func TestServerConfigValidateSecretPolicies(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &ServerConfig{}
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			c.Auth.SecretScoping = tc.scoping
 			c.Auth.SecretLivenessMode = tc.liveness
 			err := c.Validate()
@@ -243,7 +243,7 @@ func TestServerConfigValidateSecretPolicies(t *testing.T) {
 func validOIDCConfig() *ServerConfig {
 	c := &ServerConfig{}
 	c.Auth.Provider = "oidc"
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	c.UI.Edition = "pro"
 	c.Auth.OIDC.Issuer = "https://idp.example.com"
 	c.Auth.OIDC.ClientID = "client-123"
@@ -366,7 +366,7 @@ func TestValidateRejectsDevNoAuthOnNonLoopback(t *testing.T) {
 	base := func() *ServerConfig {
 		c := &ServerConfig{}
 		c.Auth.Provider = "jwt"
-		c.Auth.JWT.Secret = "set" // satisfy the jwt-secret requirement
+		c.Auth.JWT.Secret = testJWTSecret // satisfy the jwt-secret requirement
 		c.Auth.DevNoAuth = true
 		return c
 	}
@@ -520,7 +520,7 @@ func TestValidateLogsBackend(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &ServerConfig{}
 			c.Auth.Provider = AuthProviderJWT
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			c.Server.HTTPAddr = "0.0.0.0:8080"
 			c.Logs.Backend = tc.backend
 			c.Logs.Sink.Bucket = tc.bucket
@@ -560,7 +560,7 @@ func TestLoadServerLogsSinkLayout(t *testing.T) {
 	}
 	bad := &ServerConfig{}
 	bad.Auth.Provider = AuthProviderJWT
-	bad.Auth.JWT.Secret = "set"
+	bad.Auth.JWT.Secret = testJWTSecret
 	bad.Server.HTTPAddr = "0.0.0.0:8080"
 	bad.Logs.Backend = "s3"
 	bad.Logs.Sink.Bucket = "b"
@@ -660,7 +660,7 @@ func TestValidateUIHomeLink(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &ServerConfig{}
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			c.UI.HomeLink = tc.link
 			err := c.Validate()
 			switch {
@@ -737,7 +737,7 @@ func TestValidateUIBranding(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &ServerConfig{}
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			tc.mutate(&c.UI)
 			err := c.Validate()
 			switch {
@@ -791,7 +791,7 @@ func TestValidateExternalAuthURLs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &ServerConfig{}
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			c.Auth.ExternalSignInURL, c.Auth.ExternalSignOutURL = tc.signIn, tc.signOut
 			err := c.Validate()
 			switch {
@@ -913,7 +913,7 @@ func TestValidateTrustedIssuer(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &ServerConfig{}
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			c.Auth.TrustedIssuer = full
 			tc.mutate(&c.Auth.TrustedIssuer)
 			err := c.Validate()
@@ -964,7 +964,7 @@ func TestValidateServiceToken(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			c := &ServerConfig{}
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			c.Auth.ServiceToken = tc.token
 			err := c.Validate()
 			if (err != nil) != tc.wantErr || (err != nil && !strings.Contains(err.Error(), "auth.service_token")) {
@@ -1018,7 +1018,7 @@ func TestLoadServerLogsTailPublish(t *testing.T) {
 	}
 	bad := &ServerConfig{}
 	bad.Auth.Provider = AuthProviderJWT
-	bad.Auth.JWT.Secret = "set"
+	bad.Auth.JWT.Secret = testJWTSecret
 	bad.Server.HTTPAddr = "0.0.0.0:8080"
 	bad.Logs.Tail.Publish = "sometimes"
 	if err := bad.Validate(); err == nil {
@@ -1033,7 +1033,7 @@ func TestServerConfigValidateRefusesNegativeMaxPageLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	c.Server.MaxPageLimit = -1
 	if err := c.Validate(); err == nil {
 		t.Error("Validate() = nil with server.max_page_limit -1, want error")
@@ -1085,7 +1085,7 @@ func TestValidateSessionCookieName(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &ServerConfig{}
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			c.Auth.SessionCookieName = tc.cookie
 			c.Auth.SessionCookieInsecure = tc.insecure
 			err := c.Validate()
@@ -1115,7 +1115,7 @@ func TestLoadServerTailReplayBudget(t *testing.T) {
 	if c, err = LoadServer("", nil); err != nil || c.Logs.Tail.ReplayBudgetBytes != 2<<20 {
 		t.Fatalf("DEXAFLOW_ replay budget = %d (%v), want 2097152 (new prefix wins)", c.Logs.Tail.ReplayBudgetBytes, err)
 	}
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	c.Logs.Tail.ReplayBudgetBytes = -1
 	if err := c.Validate(); err == nil {
 		t.Error("Validate() = nil with logs.tail.replay_budget_bytes -1, want error")

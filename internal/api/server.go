@@ -97,7 +97,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.Use(NoStoreOnVolatileRoutes())
 	r.Use(optionalMiddleware(deps.Server)...)
 	if deps.Auth.DevNoAuth {
-		r.Use(DevBypassAuth())
+		r.Use(DevLoopbackOnly(), DevBypassAuth())
 	} else {
 		r.Use(jwtAuth(deps.Auth.Authenticator, newIssuerBearerAuth(deps), deps.sessionCookie(), binding))
 	}

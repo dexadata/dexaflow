@@ -31,10 +31,9 @@ type SecretsStore interface {
 
 // Secret scoping policy (ADR 0055 D9), operator-set, NEVER author-settable.
 const (
-	// ScopingPermissive delivers the whole tenant vault when a DAG declares
-	// nothing (today's behavior) and warns — but still delivers the whole vault —
-	// when a DAG declares a narrower set. Subsetting is reserved for enforce, so no
-	// already-declaring pipeline loses access. It is the default for this shipment.
+	// ScopingPermissive delivers the whole tenant vault, with a warning, when a
+	// task declares nothing of a kind, and only the declared subset when it
+	// declares some. It is the default.
 	ScopingPermissive = "permissive"
 	// ScopingEnforce delivers ONLY the declared subset (empty declaration →
 	// nothing), resolved server-side and filtered in the query.
@@ -236,7 +235,7 @@ func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesReques
 	if lerr := s.checkLiveness(ctx, id, "variables"); lerr != nil {
 		return nil, lerr
 	}
-	if s.scopingPolicy() == ScopingEnforce {
+	if s.deliversDeclaredOnly(ctx, id, "variables") {
 		declared, derr := s.declaredNames(ctx, id, "variables")
 		if derr != nil {
 			return nil, derr
@@ -274,7 +273,7 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 	if lerr := s.checkLiveness(ctx, id, "connections"); lerr != nil {
 		return nil, lerr
 	}
-	if s.scopingPolicy() == ScopingEnforce {
+	if s.deliversDeclaredOnly(ctx, id, "connections") {
 		declared, derr := s.declaredNames(ctx, id, "connections")
 		if derr != nil {
 			return nil, derr
@@ -294,6 +293,33 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 		s.warnIfNarrowerScope(ctx, id, "connections", uris)
 	}
 	return &agentv1.GetConnectionsResponse{ConnectionUris: uris}, nil
+}
+
+// deliversDeclaredOnly reports whether the task receives only the secrets it
+// declared: always under enforce, and under permissive when the task declared
+// any of this kind. Only a task that declared nothing gets the whole tenant
+// vault under permissive, so code that runs in a declaring task (a library it
+// imports, a compromised dependency) cannot read the tenant's other secrets.
+// A spec-load failure under permissive falls back to the whole vault, as
+// permissive always did; enforce fails closed in declaredNames.
+func (s *Server) deliversDeclaredOnly(ctx context.Context, id *auth.AgentIdentity, kind string) bool {
+	switch s.scopingPolicy() {
+	case ScopingEnforce:
+		return true
+	case ScopingPermissive:
+		spec, err := s.store.TaskSpec(ctx, *id)
+		if err != nil {
+			slog.Warn("loading task spec for secret scoping; delivering the whole vault",
+				"ti", id.TaskInstanceID, "kind", kind, "error", err)
+			return false
+		}
+		if kind == "connections" {
+			return len(spec.DeclaredConnections) > 0
+		}
+		return len(spec.DeclaredVariables) > 0
+	default:
+		return false
+	}
 }
 
 // declaredNames resolves the caller's declared secret set for enforce mode from

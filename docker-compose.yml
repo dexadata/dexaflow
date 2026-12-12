@@ -24,7 +24,7 @@ services:
       POSTGRES_PASSWORD: leoflow
       POSTGRES_DB: leoflow
     ports:
-      - "${DEXAFLOW_DEV_DB_PORT:-${LEOFLOW_DEV_DB_PORT:-5432}}:5432"
+      - "127.0.0.1:${DEXAFLOW_DEV_DB_PORT:-${LEOFLOW_DEV_DB_PORT:-5432}}:5432"
     volumes:
       - leoflow-pgdata:/var/lib/postgresql/data
       # On a fresh volume, also provision the isolated `leoflow_test` database
@@ -40,7 +40,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - leoflow-redisdata:/data
     healthcheck:
@@ -109,8 +109,8 @@ services:
       # `dexaflow lite` or on a cluster.
       DEXAFLOW_EXECUTOR_TYPE: subprocess
     ports:
-      - "8080:8080"
-      - "9090:9090"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
 
 volumes:
   leoflow-pgdata:
