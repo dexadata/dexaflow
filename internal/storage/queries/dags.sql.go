@@ -52,7 +52,7 @@ LEFT JOIN LATERAL (
     SELECT r.state
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) l ON true
 WHERE d.tenant_id = $1 AND d.is_active = true
@@ -81,7 +81,7 @@ LEFT JOIN LATERAL (
     SELECT r.state, r.started_at
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) l ON true
 WHERE d.tenant_id = $1 AND d.is_active = true
@@ -590,7 +590,7 @@ LEFT JOIN LATERAL (
     SELECT r.state
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) l ON true
 WHERE d.tenant_id = $1 AND d.is_active = true
@@ -667,7 +667,7 @@ LEFT JOIN LATERAL (
     SELECT r.state, r.started_at
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) l ON true
 WHERE d.tenant_id = $1 AND d.is_active = true
