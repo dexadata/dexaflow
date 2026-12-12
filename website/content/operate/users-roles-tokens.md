@@ -52,6 +52,13 @@ restores the user with the roles it had, and the user signs in again and
 creates new API tokens. Changing a local user's roles or password through the API is
 not available yet ([#2229](https://github.com/dexadata/dexaflow/issues/2229)).
 
+A password change ends the sessions opened under the old password. When the
+bootstrap admin's password changes (a new `bootstrap.password` or
+`bootstrap.password_hash` at boot, or `dexaflow lite reset-password`), every
+session and renewal the admin had is refused and the admin signs in again.
+A restart with the same password ends nothing. The admin's API tokens are not
+tied to the password: after a suspected compromise, list and revoke them too.
+
 ## Built-in roles
 
 Every tenant has these roles. They are system roles: they cannot be deleted,
@@ -76,6 +83,17 @@ that lives `auth.jwt.token_ttl_seconds` (one hour by default). The UI renews
 it while it is open, up to `auth.jwt.max_lifetime_seconds` (one day by default)
 after the first sign-in; then the user signs in again.
 
+Signing out (`GET /api/v2/auth/logout`, the UI's sign-out) clears the session
+cookie in that browser. With single sign-on it also ends the identity
+provider's session when `auth.oidc.logout` is not `local` and the provider
+publishes an `end_session_endpoint`. It does not revoke the token on the
+server: a copy of it made before keeps working, and can be renewed through
+`POST /api/v2/auth/token/renew`, up to `auth.jwt.max_lifetime_seconds` after
+the sign-in. To end every session of a user at once, deactivate the user. The UI reads its
+token back from the session cookie through `POST /ui/auth/token`, the
+endpoint the Airflow UI calls for it; that endpoint answers only a request
+that already carries the session, and a cross-site page cannot read its answer.
+
 `dexaflow auth login` saves the session for the server it signed in to, and
 the other commands use it. With single sign-on it opens the browser, or prints
 a code to confirm on another device with `--device`. To sign in with a
@@ -90,6 +108,31 @@ dexaflow auth login --server https://dexaflow.example.com
 
 A password is not sent over plain `http` to a server that is not on the same
 machine unless you pass `--allow-insecure-password`.
+
+### Offboarding a single sign-on user
+
+The identity provider is asked only at sign-in. After that, the session renews
+without it, so a user disabled or removed at the IdP keeps a session they
+already have until `auth.jwt.max_lifetime_seconds` (one day by default) after
+their sign-in, plus the `auth.jwt.token_ttl_seconds` of the last renewal, and
+keeps any API token they created until it expires. A `max_lifetime_seconds` of
+zero or less turns that ceiling off, so the session lasts as long as it keeps
+renewing. Disabling
+the user at the IdP only stops new sign-ins.
+
+To end their access at once, also deactivate them in Dexaflow:
+
+1. Disable or remove the user at the identity provider, so they cannot sign in
+   again.
+2. Deactivate them in each tenant they belong to with
+   `PATCH /api/v2/users/{user_id}` and `{"is_active": false}`, as an admin of
+   that tenant. A user has a separate row, and so a separate `user_id`, in each
+   tenant: find it with `GET /api/v2/users` in that tenant. Their next request
+   is refused, their sessions and renewals with it, and their API tokens are
+   revoked.
+
+A shorter `auth.jwt.max_lifetime_seconds` shrinks the window for users you do
+not deactivate, for every user, local ones included.
 
 ## API tokens
 
@@ -113,8 +156,9 @@ or with `POST /api/v2/apiTokens` and
 `{"name": "github-my-dags", "scope": "deploy", "expires_in_seconds": 7776000}`.
 The owner's roles must allow what the scope does, or the create answers `403`.
 
-- **Lifetime.** 90 days by default, from one hour to 365 days. An expired
-  token answers `401`.
+- **Lifetime.** 90 days by default, from one hour up to
+  `auth.api_tokens.max_ttl` (90 days unless the operator changes it, at most
+  365 days). A longer lifetime answers `400`. An expired token answers `401`.
 - **Listing.** `dexaflow auth tokens list`, `GET /api/v2/apiTokens`, or
   **User > API tokens** in the UI show the name, scope, owner, expiry and last
   use, never the token. A user sees its own tokens; an admin sees every token
@@ -143,3 +187,44 @@ tokens. Their scopes (`dexaflow:read`, `dexaflow:run`, `dexaflow:deploy`)
 narrow the user's roles the same way. The
 [configuration reference](/reference/configuration/#trusted-issuer-bearer-tokens)
 lists what each scope grants.
+
+## Rotating the JWT secret
+
+`auth.jwt.secret` signs user sessions, task agent tokens and CI sessions.
+Rotate it without signing everyone out or failing running tasks by listing the
+old secret in `auth.jwt.previous_secrets` for a while: tokens it signed still
+verify, and every new or renewed token is signed with the new secret.
+
+With more than one control plane replica, a rolling update runs old and new
+replicas side by side, so the new secret has to be known everywhere before
+any replica signs with it. Rotate in three rollouts:
+
+1. Generate a new secret (`openssl rand -hex 32`) and add it to
+   `auth.jwt.previous_secrets`, keeping the current secret as it is. Roll out
+   every replica. Nothing signs with the new secret yet, but every replica now
+   accepts it.
+2. Swap them: set the new secret as `auth.jwt.secret` and put the old one in
+   `auth.jwt.previous_secrets` in its place. Roll out again. Tokens either
+   replica signs now verify on both.
+3. Wait `auth.jwt.max_lifetime_seconds` (one day by default), at least the
+   longest a task attempt runs, and, with warm pools, at least
+   `execution.max_worker_lifetime` plus one hour, so every session, task and
+   worker token has been renewed onto the new secret or has lapsed. Then
+   remove the old secret from `auth.jwt.previous_secrets` and roll out a last
+   time.
+
+A single replica, or a `Recreate` rollout, can do steps 1 and 2 in one change.
+With the Helm chart, set `auth.jwtSecret` and `auth.jwtPreviousSecrets`, or,
+with `auth.existingSecret`, the `jwtSecret` and `jwtPreviousSecrets` keys of
+that Secret (several previous secrets comma-separated); the chart refuses
+`auth.jwtPreviousSecrets` next to `auth.existingSecret`. A secret listed as
+previous cannot contain a comma or start or end with whitespace, a trailing
+newline included: one created with `kubectl create secret --from-file` from a
+file that ends in a newline has to be recreated without it.
+
+A token signed with a secret that is in neither setting is refused with `401`.
+Sign-in codes of `dexaflow auth login` and the single sign-on state cookie are
+checked with the current secret only; they live minutes, so a sign-in under
+way during the rollout is started again. If the old secret leaked, skip the
+wait: leave `auth.jwt.previous_secrets` empty, so every session signs in again
+and every running task attempt fails its next call.

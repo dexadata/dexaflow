@@ -1,0 +1,12 @@
+kind: Fixed
+body: |-
+  **SSO provisioning no longer creates a second account for an address that
+  already has one.** With `auth.oidc.jit_provisioning` on, a first SSO login
+  whose verified email matched an existing user of the tenant (for example one
+  created with `dexaflow auth create-user`) failed as `jit_failed` when the case
+  matched, and created a silent duplicate account when the identity provider
+  sent the address in another case (#1166). Both are now refused and audited as
+  `email_in_use`, and provisioned addresses are stored lowercased. A login that
+  loses a provisioning race now gets the same inactive and tenant checks as a
+  returning user.
+time: 2026-12-12T01:10:00.000000000+00:00

@@ -445,10 +445,14 @@ auth:
   apiTokens:
     # -- Stop serving the long-lived API tokens (ADR 0074) a signed-in user mints for CI and scripts (`auth.api_tokens.disabled`). `true` leaves `/api/v2/apiTokens` and the API tokens screen unserved and refuses every `dxf_` token with 401, one created before included. Turn it on when a platform in front of Dexaflow decides at each sign-in who may reach it, so no credential outlives that decision. `false` (the default) renders nothing.
     disabled: false
+    # -- Longest lifetime a new API token may ask for, as a Go duration such as `720h` (`auth.api_tokens.max_ttl`). From `1h` to `8760h`; a create above it answers `400`. Empty (the default) renders nothing and keeps the server default of `2160h` (90 days).
+    maxTtl: ""
   # -- HMAC secret signing API + agent JWTs. Set inline OR reference an existing Secret via `existingSecret`. Generate with `openssl rand -base64 64`. The server refuses one under 32 bytes.
   jwtSecret: ""
   # -- Name of a Secret with key `jwtSecret` (takes precedence over `jwtSecret`).
   existingSecret: ""
+  # -- Verify-only secrets of a JWT secret rotation (`auth.jwt.previous_secrets`, #2689): tokens they signed still verify, and every new or renewed token is signed with `jwtSecret`. At most four. With `existingSecret`, put them in that Secret's optional `jwtPreviousSecrets` key instead, comma-separated. Empty (the default) outside a rotation. See the rotation steps on the users, roles and tokens page.
+  jwtPreviousSecrets: []
   # -- Lifetime, in seconds, of a user session token (UI, API and CLI). Default 1h. The UI and the CLI renew it while in use, up to `sessionMaxLifetimeSeconds`. Task agent tokens have their own short per-attempt lifetime and do not use this value. Sets `auth.jwt.token_ttl_seconds`.
   tokenTtlSeconds: 3600
   # -- Ceiling, in seconds, on the total age of a renewed user session, measured from first login and kept across every `POST /api/v2/auth/token/renew` (#801). Past it, renewal is refused and the user logs in again. `tokenTtlSeconds` is what bounds a stolen token; this only caps how long a live session may keep refreshing. `0` disables the ceiling. Sets `auth.jwt.max_lifetime_seconds`.
@@ -539,7 +543,7 @@ auth:
     allowedEmailDomains: []
     # -- Local password logins still accepted while SSO is on; every other password login is rejected. This is the lock-out escape hatch: with the list empty, an IdP outage or a wrong `tenantClaims` entry leaves nobody able to reach the UI, including the operator who has to fix it. Put at least one break-glass admin here before enabling SSO, and make sure it is an address with a LOCAL PASSWORD account: listing an address that has no password row (or only an SSO-provisioned one, which has no password at all) produces a hatch that does not open, because the allowlist admits it and the credential store then rejects it like a wrong password. The server checks this at boot and warns. Rendered comma-joined, omitted when empty.
     breakGlassEmails: []
-    # -- Create the Dexaflow user row on first successful OIDC login. ON here, unlike the server default, because OFF means no SSO login can succeed at all: a login resolves its user by `(provider, subject)` alone and the only code path that ever writes those two columns is this one, so there is no supported way to pre-provision an account an SSO login will match, and every first login is denied with a generic 403 whose reason (`no_user_jit_off`) reaches only the audit log. Turning it on is not a widening of who may log in: the tenant pin, `email_verified` and `allowedEmailDomains` decide that, and the created row carries only the roles `roleMappings`/`defaultRole` resolve, which is none by default. One case it cannot serve either way: an address that already has a LOCAL password account in the same tenant collides on the users table's unique (tenant, email) and is denied `jit_failed`, so do not create local accounts for the addresses your users sign in with.
+    # -- Create the Dexaflow user row on first successful OIDC login. ON here, unlike the server default, because OFF means no SSO login can succeed at all: a login resolves its user by `(provider, subject)` alone and the only code path that ever writes those two columns is this one, so there is no supported way to pre-provision an account an SSO login will match, and every first login is denied with a generic 403 whose reason (`no_user_jit_off`) reaches only the audit log. Turning it on is not a widening of who may log in: the tenant pin, `email_verified` and `allowedEmailDomains` decide that, and the created row carries only the roles `roleMappings`/`defaultRole` resolve, which is none by default. One case it cannot serve either way: an address that another account of the same tenant already holds (a LOCAL password account, for example), compared without case, is not provisioned a second time and the login is denied `email_in_use`, so do not create local accounts for the addresses your users sign in with.
     jitProvisioning: true
     # -- Start the login flow on the sign-in page instead of rendering it. OFF by default, because turning it on removes the sign-in page from a deployment that relies on it. Turn it on where that page is a screen to acknowledge for nothing: an edge proxy has already authenticated the session, or SSO is the only way in and the click adds nothing. It is SUPPRESSED in two cases, and both matter. A refused sign-on returns to this page carrying `sso_error`, and redirecting that would bounce the denial straight back to the IdP: an infinite loop with no surface left to read the error on. And `?local=1` always renders the form, so a `breakGlassEmails` account can reach it when the IdP is the thing that is broken, without an operator having to edit values and roll out to get back in.
     autoRedirect: false
@@ -665,9 +669,10 @@ secretKey: ""
 # -- Name of a Secret with key `secretKey` (takes precedence over `secretKey`).
 secretKeyExistingSecret: ""
 
-# bootstrap creates the initial admin user on first start when set.
+# bootstrap creates the admin user on first start when set, and reconciles it
+# on every start while it stays set.
 bootstrap:
-  # -- Initial admin password (first install only). Leave empty to skip the bootstrap; the operator then creates the first admin out-of-band.
+  # -- Bootstrap admin password. Not first install only: while it is set, every start of the control plane gives the admin (`bootstrap.email`) this password and the admin role of tenant `default`. A changed value ends the admin's existing sessions; the same value ends nothing. Leave empty to skip the bootstrap; the operator then creates the first admin out-of-band, and an admin created before keeps its password.
   password: ""
   # -- Name of a Secret with key `bootstrapPassword` (takes precedence over `password`).
   existingSecret: ""

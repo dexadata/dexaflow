@@ -89,8 +89,16 @@ flowchart LR
 3. **Resolve pod → task instance.** From the authenticated pod identity the control
    plane resolves the exact task instance via the pod's identity annotation (pod
    labels are sanitized and lossy, so the annotation is the single-sourced contract).
+   Only a pod in the task namespace (`executor.task_namespace`) resolves: a token
+   whose ServiceAccount lives in another namespace is refused before any pod is
+   read, since the control plane creates task pods only there.
 4. **Mint a task-scoped JWT.** The control plane returns a **task-scoped Dexaflow JWT**
    — the identity that secret scoping filters on and that liveness enforcement checks.
+   Its attempt origin is the pod's creation time, so a pod that exchanges again
+   keeps the `auth.max_attempt_credential_lifetime` ceiling of its attempt instead
+   of starting a new one, and an exchange for an attempt already past that
+   ceiling is refused. A warm worker serves many attempts and is minted from
+   the exchange time.
 5. **Apiserver-free steady state.** Every steady-state RPC (secrets, XCom, heartbeat)
    authenticates with **that JWT**. The projected SA token was a bootstrap credential
    exchanged exactly once, not a per-fetch capability — so the secret hot path never

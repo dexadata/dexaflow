@@ -144,6 +144,13 @@ type Querier interface {
 	// lock on that row, so none can land between this read and the link.
 	CountUserAdminGrants(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountUsers(ctx context.Context, tenantID pgtype.UUID) (int64, error)
+	// Does any user of the tenant hold this address, compared case-insensitively?
+	// OIDC just-in-time provisioning asks before it inserts. The table's
+	// users_email_per_tenant UNIQUE compares exact text, so without this check an
+	// address the IdP sends in another case than the stored one would create a
+	// second account for the same person, and one in the same case would fail as an
+	// unexplained conflict. Local and OIDC users count alike.
+	CountUsersByEmailFold(ctx context.Context, arg CountUsersByEmailFoldParams) (int64, error)
 	CountVariables(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountVariablesFiltered(ctx context.Context, arg CountVariablesFilteredParams) (int64, error)
 	CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) error
@@ -1501,6 +1508,11 @@ type Querier interface {
 	// Sets the limits given and keeps the others: a NULL argument leaves that
 	// column as it is, 0 makes the limit unlimited (migrations 040 and 041).
 	UpdateTenantLimits(ctx context.Context, arg UpdateTenantLimitsParams) error
+	// Sets a user's password hash. When the hash actually changes, it also stamps
+	// sessions_valid_after, so a session or renewal issued under the old password
+	// is refused (#2684): resetting a password after a suspected compromise ends
+	// the sessions it may have opened. Writing the same hash again, as a restart
+	// that reconciles the bootstrap admin does, leaves the stamp alone.
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error)
 	// Rewrites one stored value only if it is still the one the sweep read, so a
 	// concurrent write wins and the sweep counts the row as skipped. updated_at is

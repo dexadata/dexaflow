@@ -430,6 +430,18 @@ settings:
       user stops being issued tokens as well as being refused on use. The renew
       endpoint is rate-limited to 60 requests a minute per client IP, on a budget
       separate from login's. Helm: `auth.sessionMaxLifetimeSeconds`.
+  auth.jwt.previous_secrets:
+    edition: both
+    description: >-
+      Secrets that signed tokens before a rotation of `auth.jwt.secret`,
+      comma-separated in the environment. They verify user sessions, task agent
+      tokens and CI sessions and never sign one: a renewal re-signs with the
+      current secret, so sessions and running tasks carry over. At most four;
+      boot fails on an empty or space-padded entry, or one equal to the current
+      secret. Empty outside a rotation. See [rotating the JWT
+      secret](/operate/users-roles-tokens/#rotating-the-jwt-secret). Helm:
+      `auth.jwtPreviousSecrets`, or the `jwtPreviousSecrets` key of
+      `auth.existingSecret`.
   auth.login_rate_limit_per_minute:
     edition: both
     description: >-
@@ -500,7 +512,10 @@ settings:
     description: >-
       Plaintext password of the bootstrap admin, used when
       `DEXAFLOW_BOOTSTRAP_PASSWORD_HASH` is empty. Unset, no admin is created.
-      Prefer the hash. Boot fails on a password longer than the 72 bytes bcrypt
+      Like the hash it reconciles on every boot: an existing admin with that
+      email gets this password and the admin role. A changed password ends the
+      admin's existing sessions; the same password ends nothing. Prefer the
+      hash. Boot fails on a password longer than the 72 bytes bcrypt
       accepts. Never logged. Helm: `bootstrap.password` or
       `bootstrap.existingSecret`.
   bootstrap.password_hash:
@@ -509,7 +524,8 @@ settings:
       Bcrypt hash of the bootstrap admin's password, so the plaintext never
       reaches the server. Takes precedence over `DEXAFLOW_BOOTSTRAP_PASSWORD`
       and reconciles: an existing admin with that email gets this password on
-      every boot. Boot fails on a value that is not a bcrypt hash. Never
+      every boot, and a different hash ends the admin's existing sessions. Boot
+      fails on a value that is not a bcrypt hash. Never
       logged. `dexaflow lite` sets it from its config file.
   agent.allow_insecure_secrets:
     edition: dev-only
@@ -677,6 +693,15 @@ settings:
       decides at each sign-in who may reach it, so no Dexaflow credential
       outlives that decision. `false` (the default) serves them. Helm:
       `auth.apiTokens.disabled`.
+  auth.api_tokens.max_ttl:
+    edition: both
+    description: >-
+      Longest lifetime a new [API token](/operate/users-roles-tokens/#api-tokens)
+      may ask for, as a duration such as `720h`. A create above it answers `400`,
+      and a create that asks for no lifetime gets the shorter of 90 days and this
+      value. From `1h` to `8760h` (365 days); the default is `2160h` (90 days).
+      Tokens minted before a change keep their expiry. Helm:
+      `auth.apiTokens.maxTtl`.
   auth.external_signin_url:
     edition: both
     description: >-
@@ -836,9 +861,9 @@ settings:
       is the only path that ever writes those columns, so there is no supported
       way to pre-provision a matching account and every first login is denied (audited
       `no_user_jit_off`). The Helm chart therefore defaults `auth.oidc.jitProvisioning`
-      to `true`. An address that already has a local password account in the same
-      tenant cannot be provisioned either way (unique `(tenant, email)`; audited
-      `jit_failed`). The server logs a WARN at boot when it is off, so the cause
+      to `true`. An address that another account of the same tenant already
+      holds, compared without case, is not provisioned a second time (audited
+      `email_in_use`). The server logs a WARN at boot when it is off, so the cause
       is visible before the first login is attempted.
   auth.oidc.auto_redirect:
     edition: Cluster

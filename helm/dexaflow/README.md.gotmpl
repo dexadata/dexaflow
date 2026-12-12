@@ -452,9 +452,9 @@ It is not a widening of who may log in: the tenant pin, `email_verified` and
 `allowedEmailDomains` decide that, and a JIT-created row carries only the roles
 `roleMappings`/`defaultRole` resolve, which is none by default. One address it
 cannot serve either way is one that already has a LOCAL password account in the
-same tenant: it collides on the users table's unique `(tenant, email)` and the
-login is denied `jit_failed`, so keep `breakGlassEmails` off the domain your
-users sign in with.
+same tenant (compared without case): provisioning refuses to create a second
+account for it and the login is denied `email_in_use`, so keep
+`breakGlassEmails` off the domain your users sign in with.
 
 Two more it only warns about, in `NOTES.txt`, because both are legitimate
 configurations that are almost always mistakes: `jitProvisioning: false` (no

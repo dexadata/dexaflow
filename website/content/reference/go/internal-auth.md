@@ -24,6 +24,7 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
 - [func MintCISession\(secret string, ttl time.Duration, now time.Time, s CISession\) \(string, time.Time, error\)](<#MintCISession>)
 - [func MintUserToken\(secret string, ttl time.Duration, user User\) \(string, error\)](<#MintUserToken>)
 - [func NewAPIToken\(\) \(token, hash string, err error\)](<#NewAPIToken>)
+- [func SpendPasswordCheck\(password string\)](<#SpendPasswordCheck>)
 - [func VerifyPassword\(hash, password string\) bool](<#VerifyPassword>)
 - [type APIToken](<#APIToken>)
 - [type APITokenAuthenticator](<#APITokenAuthenticator>)
@@ -43,6 +44,7 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
 - [type CISession](<#CISession>)
 - [type CISessionAuthenticator](<#CISessionAuthenticator>)
   - [func NewCISessionAuthenticator\(next Authenticator, secret string, issuers CIIssuerFingerprints, roles RolePermissionStore\) \*CISessionAuthenticator](<#NewCISessionAuthenticator>)
+  - [func \(a \*CISessionAuthenticator\) AcceptPreviousSecrets\(secrets \[\]string\)](<#CISessionAuthenticator.AcceptPreviousSecrets>)
   - [func \(a \*CISessionAuthenticator\) Authenticate\(ctx context.Context, token string\) \(\*User, error\)](<#CISessionAuthenticator.Authenticate>)
   - [func \(a \*CISessionAuthenticator\) IssueToken\(ctx context.Context, creds Credentials\) \(string, error\)](<#CISessionAuthenticator.IssueToken>)
 - [type Credentials](<#Credentials>)
@@ -52,9 +54,11 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
 - [type DevicePollOutcome](<#DevicePollOutcome>)
 - [type JWTAuthenticator](<#JWTAuthenticator>)
   - [func NewJWTAuthenticator\(store UserStore, secret string, ttl time.Duration\) \*JWTAuthenticator](<#NewJWTAuthenticator>)
+  - [func \(a \*JWTAuthenticator\) AcceptPreviousSecrets\(secrets \[\]string\)](<#JWTAuthenticator.AcceptPreviousSecrets>)
   - [func \(a \*JWTAuthenticator\) Authenticate\(ctx context.Context, token string\) \(\*User, error\)](<#JWTAuthenticator.Authenticate>)
   - [func \(a \*JWTAuthenticator\) AuthenticateAgent\(token string\) \(\*AgentIdentity, error\)](<#JWTAuthenticator.AuthenticateAgent>)
   - [func \(a \*JWTAuthenticator\) IssueAgentToken\(id AgentIdentity, ttl time.Duration\) \(string, error\)](<#JWTAuthenticator.IssueAgentToken>)
+  - [func \(a \*JWTAuthenticator\) IssueAgentTokenSince\(id AgentIdentity, ttl time.Duration, since time.Time\) \(string, error\)](<#JWTAuthenticator.IssueAgentTokenSince>)
   - [func \(a \*JWTAuthenticator\) IssueToken\(ctx context.Context, creds Credentials\) \(string, error\)](<#JWTAuthenticator.IssueToken>)
   - [func \(a \*JWTAuthenticator\) RefuseDevSubject\(\)](<#JWTAuthenticator.RefuseDevSubject>)
   - [func \(a \*JWTAuthenticator\) RenewAgentToken\(token string, ttl, maxLifetime time.Duration\) \(renewed string, ok bool, err error\)](<#JWTAuthenticator.RenewAgentToken>)
@@ -136,6 +140,12 @@ const DevTokenSubject = "leoflow-dev"
 
 ```go
 const LegacyAdminEmail = "admin@leoflow.local"
+```
+
+<a name="MaxPasswordBytes"></a>MaxPasswordBytes is the longest password bcrypt hashes: it refuses a longer one rather than cutting it.
+
+```go
+const MaxPasswordBytes = 72
 ```
 
 <a name="ScopeWarmWorker"></a>ScopeWarmWorker marks an agent token that authorizes ONLY the warm\-worker control channel — Register \+ AwaitAssignment — and NOTHING that resolves secrets or a task \(ADR 0058 D2\). It is the value of AgentIdentity.Scope for a warm worker's bootstrap credential; the empty scope is the default task credential, which resolves secrets exactly as before. The control plane gates every secret/task RPC on this value \(see agentrpc.requireAttemptToken\).
@@ -255,7 +265,7 @@ func HashAPIToken(token string) string
 HashAPIToken returns the hex SHA\-256 of token, the only form of it the server keeps. A fast hash is enough: the secret is 256 random bits, so there is no dictionary to try, and the hash is the lookup key.
 
 <a name="HashPassword"></a>
-## func [HashPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L13>)
+## func [HashPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L18>)
 
 ```go
 func HashPassword(password string) (string, error)
@@ -291,7 +301,7 @@ func MintCISession(secret string, ttl time.Duration, now time.Time, s CISession)
 MintCISession signs a CI session valid for ttl from now with the engine secret, and returns it with its expiry \(whole seconds, as in the token\).
 
 <a name="MintUserToken"></a>
-## func [MintUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L84>)
+## func [MintUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L86>)
 
 ```go
 func MintUserToken(secret string, ttl time.Duration, user User) (string, error)
@@ -308,8 +318,17 @@ func NewAPIToken() (token, hash string, err error)
 
 NewAPIToken returns a fresh API token and the hash to store for it. The token is shown to its owner once and never stored.
 
+<a name="SpendPasswordCheck"></a>
+## func [SpendPasswordCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L45>)
+
+```go
+func SpendPasswordCheck(password string)
+```
+
+SpendPasswordCheck runs one password comparison that always fails, against a hash of the same cost as a real one. A login for an address with no usable password calls it, so it takes as long as a wrong password for a real account and the time does not tell which addresses exist \(\#2690\).
+
 <a name="VerifyPassword"></a>
-## func [VerifyPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L22>)
+## func [VerifyPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L27>)
 
 ```go
 func VerifyPassword(hash, password string) bool
@@ -580,8 +599,17 @@ func NewCISessionAuthenticator(next Authenticator, secret string, issuers CIIssu
 
 NewCISessionAuthenticator wraps next so that CI sessions signed with secret are checked against the configured issuers and the tenant's roles.
 
+<a name="CISessionAuthenticator.AcceptPreviousSecrets"></a>
+### func \(\*CISessionAuthenticator\) [AcceptPreviousSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L114>)
+
+```go
+func (a *CISessionAuthenticator) AcceptPreviousSecrets(secrets []string)
+```
+
+AcceptPreviousSecrets lets the authenticator verify CI sessions signed with any of secrets during a rotation \(auth.jwt.previous\_secrets\). Call it before it serves.
+
 <a name="CISessionAuthenticator.Authenticate"></a>
-### func \(\*CISessionAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L121>)
+### func \(\*CISessionAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L128>)
 
 ```go
 func (a *CISessionAuthenticator) Authenticate(ctx context.Context, token string) (*User, error)
@@ -590,7 +618,7 @@ func (a *CISessionAuthenticator) Authenticate(ctx context.Context, token string)
 Authenticate resolves a CI session, or delegates any other token. A session that does not verify, is expired, names an entry that is gone or changed, names no tenant, or names a role its tenant does not have is ErrInvalidToken. A store failure is returned as it is \(503\).
 
 <a name="CISessionAuthenticator.IssueToken"></a>
-### func \(\*CISessionAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L113>)
+### func \(\*CISessionAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L120>)
 
 ```go
 func (a *CISessionAuthenticator) IssueToken(ctx context.Context, creds Credentials) (string, error)
@@ -695,7 +723,7 @@ const (
 ```
 
 <a name="JWTAuthenticator"></a>
-## type [JWTAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L39-L50>)
+## type [JWTAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L39-L52>)
 
 JWTAuthenticator issues and validates HS256 JWTs against a UserStore.
 
@@ -706,7 +734,7 @@ type JWTAuthenticator struct {
 ```
 
 <a name="NewJWTAuthenticator"></a>
-### func [NewJWTAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L66>)
+### func [NewJWTAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L68>)
 
 ```go
 func NewJWTAuthenticator(store UserStore, secret string, ttl time.Duration) *JWTAuthenticator
@@ -714,8 +742,17 @@ func NewJWTAuthenticator(store UserStore, secret string, ttl time.Duration) *JWT
 
 NewJWTAuthenticator builds a JWTAuthenticator with the given user store, HS256 secret, and token lifetime.
 
+<a name="JWTAuthenticator.AcceptPreviousSecrets"></a>
+### func \(\*JWTAuthenticator\) [AcceptPreviousSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/previous_secrets.go#L44>)
+
+```go
+func (a *JWTAuthenticator) AcceptPreviousSecrets(secrets []string)
+```
+
+AcceptPreviousSecrets lets the authenticator verify user and agent tokens signed with any of secrets, besides its own secret, which still signs every token it mints. Call it before the authenticator serves; it is for a secret rotation \(auth.jwt.previous\_secrets\).
+
 <a name="JWTAuthenticator.Authenticate"></a>
-### func \(\*JWTAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L118>)
+### func \(\*JWTAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L130>)
 
 ```go
 func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*User, error)
@@ -726,7 +763,7 @@ Authenticate validates a bearer token and resolves the current principal. After 
 Two cases fall back to the signed claims instead of the reload: a nil store \(no data plane bound, the trusted in\-process minting context\) and a subject with no backing row \(a directly\-minted token, e.g. \`dexaflow lite\`\). Any other store failure fails closed, so a flaky database cannot silently disable revocation.
 
 <a name="JWTAuthenticator.AuthenticateAgent"></a>
-### func \(\*JWTAuthenticator\) [AuthenticateAgent](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L180>)
+### func \(\*JWTAuthenticator\) [AuthenticateAgent](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L191>)
 
 ```go
 func (a *JWTAuthenticator) AuthenticateAgent(token string) (*AgentIdentity, error)
@@ -745,8 +782,17 @@ IssueAgentToken mints a signed token that identifies a single task instance, val
 
 The token's origin \(oiat\) is set to the mint time — this is a fresh dispatch. Renewal \(RenewAgentToken\) preserves that origin instead of resetting it.
 
+<a name="JWTAuthenticator.IssueAgentTokenSince"></a>
+### func \(\*JWTAuthenticator\) [IssueAgentTokenSince](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L101>)
+
+```go
+func (a *JWTAuthenticator) IssueAgentTokenSince(id AgentIdentity, ttl time.Duration, since time.Time) (string, error)
+```
+
+IssueAgentTokenSince mints like IssueAgentToken, with the attempt's origin \(oiat\) set to since instead of now: the token exchange passes the creation time of the reviewed pod, so exchanging again does not restart the max\_attempt\_credential\_lifetime ceiling \(\#2688\). A zero since, or one after now, is now.
+
 <a name="JWTAuthenticator.IssueToken"></a>
-### func \(\*JWTAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L90>)
+### func \(\*JWTAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L92>)
 
 ```go
 func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (string, error)
@@ -755,7 +801,7 @@ func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (s
 IssueToken validates the credentials against the store and returns a signed JWT.
 
 <a name="JWTAuthenticator.RefuseDevSubject"></a>
-### func \(\*JWTAuthenticator\) [RefuseDevSubject](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L56>)
+### func \(\*JWTAuthenticator\) [RefuseDevSubject](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L58>)
 
 ```go
 func (a *JWTAuthenticator) RefuseDevSubject()
@@ -764,7 +810,7 @@ func (a *JWTAuthenticator) RefuseDevSubject()
 RefuseDevSubject stops trusting the signed claims of a DevTokenSubject token that has no user row. The cluster edition calls it: only \`dexaflow lite\` mints that token, so on a cluster it can only be forged, and trusting it would hand whoever forges it any tenant and role it claims.
 
 <a name="JWTAuthenticator.RenewAgentToken"></a>
-### func \(\*JWTAuthenticator\) [RenewAgentToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L151>)
+### func \(\*JWTAuthenticator\) [RenewAgentToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L164>)
 
 ```go
 func (a *JWTAuthenticator) RenewAgentToken(token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error)
@@ -777,7 +823,7 @@ The attempt's original dispatch time is preserved across every renewal \(the oia
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
 <a name="JWTAuthenticator.RenewUserToken"></a>
-### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L246>)
+### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L256>)
 
 ```go
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error)

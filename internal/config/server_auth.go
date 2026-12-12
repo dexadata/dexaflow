@@ -207,6 +207,11 @@ type APITokensSection struct {
 	// zero value, serves them, so a configuration that never mentions it
 	// keeps them.
 	Disabled bool `mapstructure:"disabled"`
+	// MaxTTL is the longest lifetime a user may give an API token they
+	// create (#2683): a stolen session of an hour cannot then become access
+	// for a year. One hour to 365 days; 90 days by default, the lifetime a
+	// token gets when none is asked for. Zero means that default.
+	MaxTTL time.Duration `mapstructure:"max_ttl"`
 }
 
 // JWTSection configures JWT issuance and validation.
@@ -223,6 +228,10 @@ type JWTSection struct {
 	// non-positive value disables the ceiling (renewal never expires the session).
 	// Bind via LEOFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS.
 	MaxLifetimeSeconds int `mapstructure:"max_lifetime_seconds"`
+	// PreviousSecrets are secrets that signed tokens before a rotation
+	// (#2689). They verify user, agent and CI session tokens and never sign
+	// one; a renewal re-signs with Secret. Empty outside a rotation.
+	PreviousSecrets []string `mapstructure:"previous_secrets"`
 }
 
 // OIDCSection configures the OIDC/SSO login flow (Authorization Code + PKCE).

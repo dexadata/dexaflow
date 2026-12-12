@@ -66,6 +66,31 @@ func (q *Queries) CountUserAdminGrants(ctx context.Context, userID pgtype.UUID) 
 	return count, err
 }
 
+const countUsersByEmailFold = `-- name: CountUsersByEmailFold :one
+SELECT COUNT(*)
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+WHERE t.name = $1 AND lower(u.email) = lower($2)
+`
+
+type CountUsersByEmailFoldParams struct {
+	Name  string `json:"name"`
+	Lower string `json:"lower"`
+}
+
+// Does any user of the tenant hold this address, compared case-insensitively?
+// OIDC just-in-time provisioning asks before it inserts. The table's
+// users_email_per_tenant UNIQUE compares exact text, so without this check an
+// address the IdP sends in another case than the stored one would create a
+// second account for the same person, and one in the same case would fail as an
+// unexplained conflict. Local and OIDC users count alike.
+func (q *Queries) CountUsersByEmailFold(ctx context.Context, arg CountUsersByEmailFoldParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsersByEmailFold, arg.Name, arg.Lower)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteUserRoles = `-- name: DeleteUserRoles :exec
 DELETE FROM user_roles WHERE user_id = $1
 `
@@ -614,7 +639,9 @@ func (q *Queries) SetUserActive(ctx context.Context, arg SetUserActiveParams) (S
 
 const updateUserPassword = `-- name: UpdateUserPassword :execrows
 UPDATE users
-SET password_hash = $3
+SET password_hash = $3,
+    sessions_valid_after = CASE WHEN password_hash IS DISTINCT FROM $3
+                                THEN now() ELSE sessions_valid_after END
 WHERE email = $2
   AND tenant_id = (SELECT id FROM tenants WHERE name = $1)
 `
@@ -625,6 +652,11 @@ type UpdateUserPasswordParams struct {
 	PasswordHash *string `json:"password_hash"`
 }
 
+// Sets a user's password hash. When the hash actually changes, it also stamps
+// sessions_valid_after, so a session or renewal issued under the old password
+// is refused (#2684): resetting a password after a suspected compromise ends
+// the sessions it may have opened. Writing the same hash again, as a restart
+// that reconciles the bootstrap admin does, leaves the stamp alone.
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateUserPassword, arg.Name, arg.Email, arg.PasswordHash)
 	if err != nil {
