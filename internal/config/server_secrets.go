@@ -61,7 +61,7 @@ const (
 // validateSecretPolicies rejects an unknown auth.secret_scoping or
 // auth.secret_liveness_mode, failing closed at boot rather than letting main.go
 // wire an unrecognized policy (ADR 0055). Empty is valid: serverDefaults sets
-// the safe default (permissive / observe) for each.
+// the default (permissive / enforce) for each.
 func (c *ServerConfig) validateSecretPolicies() error {
 	switch c.Auth.SecretScoping {
 	case "", SecretScopingPermissive, SecretScopingEnforce, SecretScopingOff:
