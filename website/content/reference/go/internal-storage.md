@@ -555,23 +555,36 @@ func WatchRedisMemory(ctx context.Context, r *Redis, m RedisMemoryMetrics, logge
 WatchRedisMemory reads INFO every interval, publishes the eviction policy, used memory and evicted keys to m, and logs a warning when the policy turns unsafe after the first read \(the boot check, CheckRedisEviction, already reported the policy it found\). The returned function stops it.
 
 <a name="DatabaseOptions"></a>
-## type [DatabaseOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L14-L26>)
+## type [DatabaseOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L15-L40>)
 
-DatabaseOptions configures the Postgres pools storage opens. It mirrors the server's database section field for field, so internal/serverapp maps one onto the other with a plain conversion, and storage does not read the server configuration \(\#2518\). The meaning of each field is documented on DatabaseOptions.
+DatabaseOptions configures the Postgres pools storage opens. It mirrors the server's database section field for field, so internal/serverapp maps one onto the other with a plain conversion, and storage does not read the server configuration \(\#2518\). Each field is the database setting of the same name, documented in full on the server's database section \(internal/config\) and in the configuration reference.
 
 ```go
 type DatabaseOptions struct {
-    URL                     string
-    ReadURL                 string
-    MaxOpenConns            int
-    MaxIdleConns            int
-    SchedulerMaxConns       int
-    AgentMaxConns           int
-    StatementTimeoutMS      int
+    // URL is the primary's DSN.
+    URL string
+    // ReadURL is a read replica's DSN; empty reads everything from URL.
+    ReadURL string
+    // MaxOpenConns and MaxIdleConns size the main pool.
+    MaxOpenConns int
+    MaxIdleConns int
+    // SchedulerMaxConns, when positive, gives the scheduler its own pool.
+    SchedulerMaxConns int
+    // AgentMaxConns, when positive, gives the agent handlers' execution store
+    // its own pool.
+    AgentMaxConns int
+    // StatementTimeoutMS, when positive, sets statement_timeout on the main
+    // pool's connections.
+    StatementTimeoutMS int
+    // ConnMaxLifetimeJitterMS, when positive, spreads connection lifetimes.
     ConnMaxLifetimeJitterMS int
-    InstallationID          string
-    MigrateOnBoot           bool
-    RowLevelSecurity        bool
+    // InstallationID, when set, is the installation id the database must carry.
+    InstallationID string
+    // MigrateOnBoot applies the embedded migrations at boot.
+    MigrateOnBoot bool
+    // RowLevelSecurity binds each main pool connection a request uses to the
+    // request's tenant.
+    RowLevelSecurity bool
 }
 ```
 
@@ -1424,12 +1437,13 @@ func (r *Redis) Ping(ctx context.Context) error
 Ping checks Redis connectivity \(used by /readyz\).
 
 <a name="RedisClusterOptions"></a>
-## type [RedisClusterOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L52-L54>)
+## type [RedisClusterOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L80-L83>)
 
 RedisClusterOptions reaches a Redis Cluster through the seed nodes in Addrs.
 
 ```go
 type RedisClusterOptions struct {
+    // Addrs are the seed nodes.
     Addrs []string
 }
 ```
@@ -1496,22 +1510,32 @@ type RedisMetrics interface {
 ```
 
 <a name="RedisOptions"></a>
-## type [RedisOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L31-L42>)
+## type [RedisOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L46-L67>)
 
-RedisOptions configures the Redis clients storage opens, mapped from the server's redis section in internal/serverapp \(\#2518\). The meaning of each field is documented on RedisOptions.
+RedisOptions configures the Redis clients storage opens, mapped from the server's redis section in internal/serverapp \(\#2518\). Each field is the redis setting of the same name, documented in full on the server's redis section \(internal/config\) and in the configuration reference.
 
 ```go
 type RedisOptions struct {
-    URL               string
-    CAFile            string
+    // URL is the Redis URL; with Sentinel or Cluster it supplies only the
+    // credentials, database and TLS.
+    URL string
+    // CAFile is a PEM CA bundle trusted for a rediss:// URL.
+    CAFile string
+    // RequireNoEviction refuses to boot unless Redis runs noeviction.
     RequireNoEviction bool
-    Sentinel          RedisSentinelOptions
-    Cluster           RedisClusterOptions
-    DialTimeout       time.Duration
-    ReadTimeout       time.Duration
-    WriteTimeout      time.Duration
-    PoolSize          int
-    XComFormat        string
+    // Sentinel reaches Redis through Sentinel when its master is set.
+    Sentinel RedisSentinelOptions
+    // Cluster reaches a Redis Cluster when it lists addresses.
+    Cluster RedisClusterOptions
+    // DialTimeout, ReadTimeout and WriteTimeout bound a connection attempt
+    // and a command; zero keeps the client's defaults.
+    DialTimeout  time.Duration
+    ReadTimeout  time.Duration
+    WriteTimeout time.Duration
+    // PoolSize is the pool size per node; zero keeps the client's default.
+    PoolSize int
+    // XComFormat is how new XCom values are stored, "json" or "binary".
+    XComFormat string
 }
 ```
 
@@ -1563,14 +1587,17 @@ func (r *RedisRateCounter) Incr(ctx context.Context, key string, ttl time.Durati
 Incr counts one event of key and returns the count. key expires after ttl, which outlives the window the key names, since the key is created inside it.
 
 <a name="RedisSentinelOptions"></a>
-## type [RedisSentinelOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L45-L49>)
+## type [RedisSentinelOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L70-L77>)
 
 RedisSentinelOptions reaches Redis through Sentinel when Master is set.
 
 ```go
 type RedisSentinelOptions struct {
-    Master   string
-    Addrs    []string
+    // Master is the name of the monitored master.
+    Master string
+    // Addrs are the sentinels' addresses.
+    Addrs []string
+    // Password authenticates to the sentinels.
     Password string
 }
 ```
@@ -3770,7 +3797,7 @@ type WaitingAge struct {
 ```
 
 <a name="WarmExecution"></a>
-## type [WarmExecution](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L59-L72>)
+## type [WarmExecution](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L88-L101>)
 
 WarmExecution is the operator's warm pool configuration that ActiveWarmTargets resolves each dag\_version against, mapped from the server's execution section in internal/serverapp \(\#2518\).
 
