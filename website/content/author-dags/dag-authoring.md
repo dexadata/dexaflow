@@ -1011,11 +1011,29 @@ the cause. Instead the build warns:
 ```console
 warning: .env is in the build context and will be baked into the image, which is
 pushed to a registry and pulled by every pod that runs this DAG. If it holds
-credentials, add ".env" to exclude_paths in dexaflow.yaml.
+credentials, add ".env" to exclude_paths in dexaflow.yaml; if the image needs
+it, add ".env" to allow_baked_files.
 ```
 
-Act on it or declare it deliberately; the warning stops once the file is in
-`exclude_paths`.
+Act on it either way, and the warning stops:
+
+- **Keep it out of the image** with `exclude_paths: [".env"]` when the file
+  holds credentials. Pass them as connections and variables instead: they
+  arrive as `AIRFLOW_CONN_*` and `AIRFLOW_VAR_*` from the control plane and
+  never enter the image.
+- **Ship it on purpose** with `allow_baked_files: [".env"]` when the DAG reads
+  it and it holds nothing secret. The file still ships; the entry only records
+  that someone decided so, where a reviewer sees it. Use the path the warning
+  prints (`dbt/profiles.yml` for a profile inside the project directory). The
+  same entry also quiets the remote builder's warning that the file is uploaded
+  with the build context.
+
+The Airflow habit that misleads here: in Airflow the DAG files are synced or
+mounted, so "what is in the repo" and "what is in the image" are separate
+questions. In Dexaflow the project becomes the image, so "it is in
+`.gitignore`, so it does not ship" is wrong: when the image copies the
+project directory, only `exclude_paths` and your `.dockerignore` keep a file
+out.
 
 ---
 

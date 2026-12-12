@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"maps"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -172,7 +173,32 @@ func (c *LeoflowConfig) ValidateDockerfileValues() error {
 			return err
 		}
 	}
+	// allow_baked_files never reaches a generated file, but an entry with a
+	// line break would match nothing and leave the author believing a warning
+	// was acknowledged.
+	for _, p := range c.AllowBakedFiles {
+		if err := CheckDockerfileWord("allow_baked_files", p); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// BakedFileAllowed reports whether rel, a context-relative slash path as the
+// secret warnings print it, is listed in allow_baked_files. An entry matches
+// after cleaning ("./.env" and ".aws/" name .env and .aws); a bare name only
+// matches at the project root.
+func (c *LeoflowConfig) BakedFileAllowed(rel string) bool {
+	if c == nil {
+		return false
+	}
+	rel = path.Clean(rel)
+	for _, a := range c.AllowBakedFiles {
+		if path.Clean(strings.TrimSpace(a)) == rel {
+			return true
+		}
+	}
+	return false
 }
 
 // checkCopiedPaths checks every value the generated Dockerfile COPYs: the DAG

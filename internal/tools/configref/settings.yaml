@@ -1914,6 +1914,10 @@ project:
   exclude_paths:
     notes: >-
       Paths left out of what `include_paths` copies.
+  allow_baked_files:
+    notes: >-
+      Credential-shaped paths the image ships on purpose; the build stops
+      warning about them.
   build:
     notes: >-
       Image build settings.

@@ -37,6 +37,11 @@ type LeoflowConfig struct {
 	DagSource      string          `json:"dag_source,omitempty" yaml:"dag_source,omitempty"`
 	IncludePaths   []string        `json:"include_paths,omitempty" yaml:"include_paths,omitempty"`
 	ExcludePaths   []string        `json:"exclude_paths,omitempty" yaml:"exclude_paths,omitempty"`
+	// AllowBakedFiles lists credential-shaped paths, relative to the project
+	// file, that the author ships in the image on purpose (a .env read by
+	// load_dotenv). The build stops warning about them; what ships is
+	// unchanged (#1063).
+	AllowBakedFiles []string `json:"allow_baked_files,omitempty" yaml:"allow_baked_files,omitempty"`
 	Build          *BuildConfig    `json:"build,omitempty" yaml:"build,omitempty"`
 	Registry       *RegistryConfig `json:"registry,omitempty" yaml:"registry,omitempty"`
 	Defaults       *ConfigDefaults `json:"defaults,omitempty" yaml:"defaults,omitempty"`
