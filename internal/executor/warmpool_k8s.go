@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -106,7 +107,111 @@ func warmPodInfoOf(p *corev1.Pod) WarmPodInfo {
 		// deletes it for the cap.
 		TenantID:          p.Labels[warmTenantLabelKey],
 		TerminationReason: warmTerminationReason(p),
+		CreatedUnix:       unixOrZero(p.CreationTimestamp.Time),
+		StartedUnix:       unixOrZero(warmStartedAt(p)),
+		Waiting:           warmWaiting(p),
+		Deleting:          p.DeletionTimestamp != nil,
+		FailedOnStart:     warmFailedOnStart(p),
 	}
+}
+
+// warmContainerStatus is the warm-worker container's status, or nil before the
+// kubelet reports one.
+func warmContainerStatus(p *corev1.Pod) *corev1.ContainerStatus {
+	for i := range p.Status.ContainerStatuses {
+		if p.Status.ContainerStatuses[i].Name == warmContainerName {
+			return &p.Status.ContainerStatuses[i]
+		}
+	}
+	return nil
+}
+
+// unixOrZero is t in Unix seconds, or 0 for the zero time.
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+// warmStartedAt is when the worker container started running, or zero while it
+// is not running (#1622).
+func warmStartedAt(p *corev1.Pod) time.Time {
+	if cs := warmContainerStatus(p); cs != nil && cs.State.Running != nil {
+		return cs.State.Running.StartedAt.Time
+	}
+	return time.Time{}
+}
+
+// warmWaitFailing reports a container waiting reason the kubelet does not get
+// out of alone.
+func warmWaitFailing(reason string) bool {
+	switch reason {
+	case "ErrImagePull", "ImagePullBackOff", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError":
+		return true
+	}
+	return false
+}
+
+// warmWaiting says why a pod has not started its worker: the container's
+// waiting reason, or the scheduler's when the pod is not scheduled.
+func warmWaiting(p *corev1.Pod) WarmWaitReason {
+	// An init container that cannot start blocks the worker the same way.
+	for i := range p.Status.InitContainerStatuses {
+		if w := p.Status.InitContainerStatuses[i].State.Waiting; w != nil && warmWaitFailing(w.Reason) {
+			return WarmWaitFailing
+		}
+	}
+	if cs := warmContainerStatus(p); cs != nil && cs.State.Waiting != nil {
+		if warmWaitFailing(cs.State.Waiting.Reason) {
+			return WarmWaitFailing
+		}
+		return WarmWaitStarting
+	}
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse {
+			return WarmWaitUnschedulable
+		}
+	}
+	if p.Status.Phase == corev1.PodPending {
+		return WarmWaitStarting
+	}
+	return WarmWaitNone
+}
+
+// warmDisrupted reports a pod the cluster took away (eviction, node loss,
+// preemption): its failure says nothing about the image.
+func warmDisrupted(p *corev1.Pod) bool {
+	switch p.Status.Reason {
+	case "Evicted", "NodeLost", "Shutdown", "Terminated", "NodeAffinity":
+		return true
+	}
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.DisruptionTarget && c.Status == corev1.ConditionTrue {
+			return true
+		}
+	}
+	return false
+}
+
+// warmFailedOnStart reports a Failed pod whose worker never ran or ran less
+// than warmStartGrace: a start failure, as opposed to a worker that served and
+// then died.
+func warmFailedOnStart(p *corev1.Pod) bool {
+	if p.Status.Phase != corev1.PodFailed || warmDisrupted(p) {
+		return false
+	}
+	cs := warmContainerStatus(p)
+	if cs == nil || cs.State.Terminated == nil {
+		// A pod the PodGC failed after its node was lost keeps a stale
+		// Running state: its worker started, so this is no start failure.
+		return cs == nil || cs.State.Running == nil
+	}
+	term := cs.State.Terminated
+	if term.StartedAt.IsZero() || term.FinishedAt.IsZero() {
+		return true
+	}
+	return term.FinishedAt.Sub(term.StartedAt.Time) < warmStartGrace
 }
 
 // warmTerminationReason is the warm-worker container's terminated reason, or ""
