@@ -51,6 +51,9 @@ func TestAPITokenWiringAgainstPostgres(t *testing.T) {
 	cfg := &config.ServerConfig{}
 	cfg.Auth.JWT.Secret = "wiring-secret"
 	cfg.Auth.JWT.TokenTTLSeconds = 3600
+	// Below the 90-day default, so a create the default would accept proves
+	// the configured limit reaches the handler.
+	cfg.Auth.APITokens.MaxTTL = 48 * time.Hour
 	reg := prometheus.NewRegistry()
 	tel := &observability.Telemetry{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -82,6 +85,9 @@ func TestAPITokenWiringAgainstPostgres(t *testing.T) {
 	}
 	if login.Code != http.StatusOK || json.Unmarshal(login.Body.Bytes(), &session) != nil {
 		t.Fatalf("login = %d %s", login.Code, login.Body.String())
+	}
+	if rec := call(http.MethodPost, "/api/v2/apiTokens", session.AccessToken, `{"name":"too-long","scope":"deploy","expires_in_seconds":259200}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("create a token past auth.api_tokens.max_ttl = %d %s, want 400", rec.Code, rec.Body.String())
 	}
 	created := call(http.MethodPost, "/api/v2/apiTokens", session.AccessToken, `{"name":"ci-wiring","scope":"deploy","expires_in_seconds":86400}`)
 	var tok struct {
