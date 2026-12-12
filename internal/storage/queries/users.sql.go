@@ -66,6 +66,31 @@ func (q *Queries) CountUserAdminGrants(ctx context.Context, userID pgtype.UUID) 
 	return count, err
 }
 
+const countUsersByEmailFold = `-- name: CountUsersByEmailFold :one
+SELECT COUNT(*)
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+WHERE t.name = $1 AND lower(u.email) = lower($2)
+`
+
+type CountUsersByEmailFoldParams struct {
+	Name  string `json:"name"`
+	Lower string `json:"lower"`
+}
+
+// Does any user of the tenant hold this address, compared case-insensitively?
+// OIDC just-in-time provisioning asks before it inserts. The table's
+// users_email_per_tenant UNIQUE compares exact text, so without this check an
+// address the IdP sends in another case than the stored one would create a
+// second account for the same person, and one in the same case would fail as an
+// unexplained conflict. Local and OIDC users count alike.
+func (q *Queries) CountUsersByEmailFold(ctx context.Context, arg CountUsersByEmailFoldParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsersByEmailFold, arg.Name, arg.Lower)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteUserRoles = `-- name: DeleteUserRoles :exec
 DELETE FROM user_roles WHERE user_id = $1
 `

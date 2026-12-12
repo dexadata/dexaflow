@@ -158,6 +158,19 @@ func (r *Repository) CreateOIDCUser(ctx context.Context, tenant, email, provider
 	return &auth.User{ID: uuidToString(row.ID), TenantID: tenant, Email: row.Email, Roles: roles}, nil
 }
 
+// UserEmailInUse reports whether any user of the tenant holds this address,
+// compared case-insensitively, whatever way it signs in. OIDC just-in-time
+// provisioning asks it before inserting so an address that already belongs to
+// an account is refused by name instead of colliding on the exact-text
+// (tenant, email) unique constraint, or slipping past it in another case.
+func (r *Repository) UserEmailInUse(ctx context.Context, tenant, email string) (bool, error) {
+	n, err := r.q.CountUsersByEmailFold(ctx, queries.CountUsersByEmailFoldParams{Name: tenant, Lower: email})
+	if err != nil {
+		return false, fmt.Errorf("checking email in use: %w", err)
+	}
+	return n > 0, nil
+}
+
 // LocalPasswordUserExists reports whether an address has a usable LOCAL password
 // login in the tenant: an active user row with a password hash.
 //

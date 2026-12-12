@@ -835,9 +835,9 @@ settings:
       is the only path that ever writes those columns, so there is no supported
       way to pre-provision a matching account and every first login is denied (audited
       `no_user_jit_off`). The Helm chart therefore defaults `auth.oidc.jitProvisioning`
-      to `true`. An address that already has a local password account in the same
-      tenant cannot be provisioned either way (unique `(tenant, email)`; audited
-      `jit_failed`). The server logs a WARN at boot when it is off, so the cause
+      to `true`. An address that another account of the same tenant already
+      holds, compared without case, is not provisioned a second time (audited
+      `email_in_use`). The server logs a WARN at boot when it is off, so the cause
       is visible before the first login is attempted.
   auth.oidc.auto_redirect:
     edition: Cluster

@@ -21,6 +21,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
+	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/oidc"
 )
 
@@ -157,6 +158,15 @@ type fakeOIDCStore struct {
 	// while any other error is the database failing. The handler audits the two
 	// differently and a fake that collapsed them would make that untestable.
 	roleErr error
+	// local holds users created without an OIDC identity (dexaflow auth
+	// create-user, POST /api/v2/users): a row with an email and a password but
+	// NULL oidc_provider/oidc_subject, so FindUserByOIDCSubject never sees it.
+	local map[string]*auth.User // tenant|email -> user
+	// emailErr is what UserEmailInUse returns, standing in for a database fault.
+	emailErr error
+	// beforeCreate runs at the start of CreateOIDCUser, so a test can stage a
+	// concurrent login that committed between the lookup and the insert.
+	beforeCreate func(*fakeOIDCStore)
 }
 
 type createdOIDC struct {
@@ -173,11 +183,48 @@ func newFakeOIDCStore() *fakeOIDCStore {
 	return &fakeOIDCStore{
 		users:  map[string]*auth.User{},
 		active: map[string]bool{},
+		local:  map[string]*auth.User{},
 		roles:  map[string]bool{"viewer": true, "editor": true, "operator": true, "admin": true},
 	}
 }
 
 func key(provider, subject string) string { return provider + "|" + subject }
+
+// seedLocal pre-creates a user that has no OIDC identity, the only kind of user
+// an operator can create today.
+func (s *fakeOIDCStore) seedLocal(u *auth.User) {
+	s.local[u.TenantID+"|"+u.Email] = u
+}
+
+// emailTaken mirrors the real repository: the users_email_per_tenant UNIQUE
+// (tenant_id, email) constraint is exact text, while UserEmailInUse compares
+// lower(email). fold selects which of the two is asked.
+func (s *fakeOIDCStore) emailTaken(tenant, email string, fold bool) bool {
+	same := func(a string) bool {
+		if fold {
+			return strings.EqualFold(a, email)
+		}
+		return a == email
+	}
+	for _, u := range s.local {
+		if u.TenantID == tenant && same(u.Email) {
+			return true
+		}
+	}
+	for _, u := range s.users {
+		if u.TenantID == tenant && same(u.Email) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *fakeOIDCStore) UserEmailInUse(_ context.Context, tenant, email string) (bool, error) {
+	if s.emailErr != nil {
+		return false, s.emailErr
+	}
+	return s.emailTaken(tenant, email, true), nil
+}
 
 func (s *fakeOIDCStore) seed(provider, subject string, u *auth.User, active bool) {
 	s.users[key(provider, subject)] = u
@@ -193,8 +240,16 @@ func (s *fakeOIDCStore) FindUserByOIDCSubject(_ context.Context, provider, subje
 }
 
 func (s *fakeOIDCStore) CreateOIDCUser(_ context.Context, tenant, email, provider, subject string, roles []string) (*auth.User, error) {
+	if s.beforeCreate != nil {
+		s.beforeCreate(s)
+	}
 	if s.createErr != nil {
 		return nil, s.createErr
+	}
+	// The repository maps every unique violation to domain.ErrConflict
+	// (mapConflict), and the email constraint compares exact text.
+	if s.emailTaken(tenant, email, false) {
+		return nil, domain.ErrConflict
 	}
 	s.created = append(s.created, createdOIDC{tenant, email, provider, subject, roles})
 	u := &auth.User{ID: "jit-" + subject, TenantID: tenant, Email: email, Roles: roles}

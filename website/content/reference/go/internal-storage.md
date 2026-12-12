@@ -242,6 +242,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) TenantSuspension\(ctx context.Context, tenant string\) \(domain.TenantSuspension, error\)](<#Repository.TenantSuspension>)
   - [func \(r \*Repository\) TenantUUID\(ctx context.Context, name string\) \(string, error\)](<#Repository.TenantUUID>)
   - [func \(r \*Repository\) TouchAPIToken\(ctx context.Context, id string, at time.Time\) \(bool, error\)](<#Repository.TouchAPIToken>)
+  - [func \(r \*Repository\) UserEmailInUse\(ctx context.Context, tenant, email string\) \(bool, error\)](<#Repository.UserEmailInUse>)
   - [func \(r \*Repository\) XComValues\(\) XComValueDeleter](<#Repository.XComValues>)
 - [type RetentionStore](<#RetentionStore>)
   - [func NewRetentionStore\(pg \*Postgres\) \*RetentionStore](<#NewRetentionStore>)
@@ -1571,7 +1572,7 @@ func (r *Repository) AddFavorite(ctx context.Context, tenant, userID, dagID stri
 AddFavorite marks a DAG as a favorite for the user \(idempotent\).
 
 <a name="Repository.AdminUserState"></a>
-### func \(\*Repository\) [AdminUserState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L185>)
+### func \(\*Repository\) [AdminUserState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L198>)
 
 ```go
 func (r *Repository) AdminUserState(ctx context.Context, tenant, email string) (auth.AdminState, error)
@@ -1589,7 +1590,7 @@ func (r *Repository) AlertEndpoint(ctx context.Context, tenantID, connID string)
 AlertEndpoint resolves an alert channel connection \(\#424\) to its endpoint for a tenant UUID: the decrypted password is the channel URL \(the full webhook URL, kept encrypted at rest\), and an optional \`headers\` object in the connection's extra becomes request headers \(e.g. an Authorization header for an endpoint whose token is not in the URL\). An absent/empty URL is an error, a misconfigured alert connection must fail loud. Never expose these in UI/API.
 
 <a name="Repository.BootstrapAdmin"></a>
-### func \(\*Repository\) [BootstrapAdmin](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L278>)
+### func \(\*Repository\) [BootstrapAdmin](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L291>)
 
 ```go
 func (r *Repository) BootstrapAdmin(ctx context.Context, tenant, email, password string) (bool, error)
@@ -1598,7 +1599,7 @@ func (r *Repository) BootstrapAdmin(ctx context.Context, tenant, email, password
 BootstrapAdmin provisions the bootstrap admin from a plaintext password with the same reconcile as BootstrapAdminHash. When the admin already exists and the password still matches its stored hash, the stored hash is written back unchanged: a fresh bcrypt salt on every boot would look like a password change and end the admin's sessions on each restart \(\#2684\). It returns whether the admin was newly created.
 
 <a name="Repository.BootstrapAdminHash"></a>
-### func \(\*Repository\) [BootstrapAdminHash](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L490>)
+### func \(\*Repository\) [BootstrapAdminHash](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L503>)
 
 ```go
 func (r *Repository) BootstrapAdminHash(ctx context.Context, tenant, email, hash string) (bool, error)
@@ -1685,7 +1686,7 @@ func (r *Repository) CreateOIDCUser(ctx context.Context, tenant, email, provider
 CreateOIDCUser just\-in\-time provisions an OIDC\-only account \(NULL password\), linked by \(oidc\_provider, oidc\_subject\), and grants it the given roles. It mirrors CreateUser's atomicity: every role is resolved BEFORE the insert so an unknown role fails cleanly as domain.ErrValidation without leaving an orphaned account, and the insert plus the grants run in one transaction so a failed grant rolls the account back. An empty role set grants none \(default\-deny\). A concurrent double\-provision surfaces as domain.ErrConflict via the unique \(oidc\_provider, oidc\_subject\) constraint. The returned user carries the granted role names so the caller can mint a token without a reload.
 
 <a name="Repository.CreateUser"></a>
-### func \(\*Repository\) [CreateUser](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L317>)
+### func \(\*Repository\) [CreateUser](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L330>)
 
 ```go
 func (r *Repository) CreateUser(ctx context.Context, tenant, email, password string, roles []string) (domain.User, error)
@@ -1797,7 +1798,7 @@ func (r *Repository) DeleteVariable(ctx context.Context, tenant, key string) err
 DeleteVariable removes a variable, returning ErrNotFound when none matched.
 
 <a name="Repository.EnsureIssuerUser"></a>
-### func \(\*Repository\) [EnsureIssuerUser](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L569>)
+### func \(\*Repository\) [EnsureIssuerUser](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L582>)
 
 ```go
 func (r *Repository) EnsureIssuerUser(ctx context.Context, tenant, email, provider, subject string, roles []string) (found *auth.User, ok bool, err error)
@@ -2170,7 +2171,7 @@ func (r *Repository) ListTaskInstancesWithFilter(ctx context.Context, tenant, da
 ListTaskInstancesWithFilter returns the task instances of a run matching the given filter.
 
 <a name="Repository.ListUsers"></a>
-### func \(\*Repository\) [ListUsers](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L370>)
+### func \(\*Repository\) [ListUsers](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L383>)
 
 ```go
 func (r *Repository) ListUsers(ctx context.Context, tenant string, limit, offset int) ([]domain.User, int, error)
@@ -2197,7 +2198,7 @@ func (r *Repository) ListVariablesFiltered(ctx context.Context, tenant, pattern,
 ListVariablesFiltered returns a page of variables matching patterns and the total count.
 
 <a name="Repository.LocalPasswordUserExists"></a>
-### func \(\*Repository\) [LocalPasswordUserExists](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L172>)
+### func \(\*Repository\) [LocalPasswordUserExists](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L185>)
 
 ```go
 func (r *Repository) LocalPasswordUserExists(ctx context.Context, tenant, email string) (bool, error)
@@ -2237,7 +2238,7 @@ func (r *Repository) PutDbtManifest(ctx context.Context, tenant, dagID, version,
 PutDbtManifest records the gzip\-compressed manifest of one dbt project \(group, empty for a dbt\-only DAG\) of a version of the tenant's DAG \(\#570\). info describes the uncompressed file. The file is stored once per tenant and content, so pushing an unchanged manifest with a new version adds no copy. A version is immutable: pushing the same manifest again is accepted, a different one is domain.ErrConflict. domain.ErrNotFound when the tenant has no such DAG or version.
 
 <a name="Repository.ReconcileUserRoles"></a>
-### func \(\*Repository\) [ReconcileUserRoles](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L235>)
+### func \(\*Repository\) [ReconcileUserRoles](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L248>)
 
 ```go
 func (r *Repository) ReconcileUserRoles(ctx context.Context, userID string, roleNames []string) error
@@ -2390,7 +2391,7 @@ func (r *Repository) RevokeAPIToken(ctx context.Context, tenant, id, ownerID str
 RevokeAPIToken revokes the tenant's live token id and returns it with its owner. ownerID limits the revoke to that user's tokens; empty allows any owner's. A token that is not found under those limits, or is already revoked, is domain.ErrNotFound.
 
 <a name="Repository.RoleExists"></a>
-### func \(\*Repository\) [RoleExists](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L208>)
+### func \(\*Repository\) [RoleExists](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L221>)
 
 ```go
 func (r *Repository) RoleExists(ctx context.Context, tenant, role string) (bool, error)
@@ -2399,7 +2400,7 @@ func (r *Repository) RoleExists(ctx context.Context, tenant, role string) (bool,
 RoleExists reports whether a role name exists for the tenant. The OIDC login path uses it to fail closed on a misconfigured default\_role before minting a token for a returning user \(the JIT path validates roles inside CreateOIDCUser\).
 
 <a name="Repository.RolePermissions"></a>
-### func \(\*Repository\) [RolePermissions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L593>)
+### func \(\*Repository\) [RolePermissions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L606>)
 
 ```go
 func (r *Repository) RolePermissions(ctx context.Context, tenant, role string) ([]auth.Permission, error)
@@ -2551,7 +2552,7 @@ func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, ru
 SetTaskInstanceState sets a task instance's state directly, backing the UI's "mark success"/"mark failed" actions. It does not run the task. A user's state is a verdict, so it clears an infra failure kind and confirms the row: a reaped task marked failed is neither re\-placed nor overridden by a late SUCCESS record \(ADR 0052 amendment\).
 
 <a name="Repository.SetUserActive"></a>
-### func \(\*Repository\) [SetUserActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L405>)
+### func \(\*Repository\) [SetUserActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L418>)
 
 ```go
 func (r *Repository) SetUserActive(ctx context.Context, tenant, actorUserID, userID string, active bool) (domain.User, error)
@@ -2560,7 +2561,7 @@ func (r *Repository) SetUserActive(ctx context.Context, tenant, actorUserID, use
 SetUserActive activates or deactivates one user of the tenant and records user.activate or user.deactivate in the audit log, in one transaction, so the change and its record land together \(\#960\). actorUserID is the admin acting. An unknown user, a malformed id or a user of another tenant is domain.ErrNotFound. The per\-request authz reload reads the flag, so a deactivated user's sessions and API tokens stop working at their next request. Deactivating also ends them for good: the user's live API tokens are revoked and its session cutoff is stamped in the same transaction, so a later reactivation does not bring back credentials issued before it.
 
 <a name="Repository.SetUserPassword"></a>
-### func \(\*Repository\) [SetUserPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L468>)
+### func \(\*Repository\) [SetUserPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L481>)
 
 ```go
 func (r *Repository) SetUserPassword(ctx context.Context, tenant, email, hash string) (bool, error)
@@ -2668,6 +2669,15 @@ func (r *Repository) TouchAPIToken(ctx context.Context, id string, at time.Time)
 ```
 
 TouchAPIToken records that the token was used at at, unless its last use is less than five minutes before at, and reports whether it wrote. The throttle is the UPDATE's own predicate, so concurrent requests write once, and an older time never moves the last use back. It implements auth.APITokenStore.
+
+<a name="Repository.UserEmailInUse"></a>
+### func \(\*Repository\) [UserEmailInUse](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L166>)
+
+```go
+func (r *Repository) UserEmailInUse(ctx context.Context, tenant, email string) (bool, error)
+```
+
+UserEmailInUse reports whether any user of the tenant holds this address, compared case\-insensitively, whatever way it signs in. OIDC just\-in\-time provisioning asks it before inserting so an address that already belongs to an account is refused by name instead of colliding on the exact\-text \(tenant, email\) unique constraint, or slipping past it in another case.
 
 <a name="Repository.XComValues"></a>
 ### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L100>)
