@@ -1,0 +1,11 @@
+kind: Breaking
+body: |-
+  **A new API token lives 90 days at most by default** (#2683), down from 365
+  days, so a short session cannot mint year-long access. A script or CI job
+  that asks for a longer token, such as `--ttl 180d`, now gets `400` until
+  you raise the limit.
+  `auth.api_tokens.max_ttl` (Helm `auth.apiTokens.maxTtl`, from `1h` to
+  `8760h`) sets the limit, and a create above it answers `400`. Tokens created
+  before keep their expiry. See [Upgrading to 0.6.1: API tokens live 90 days at
+  most](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-061-api-tokens-live-90-days-at-most).
+time: 2026-12-12T03:00:00.000000000+00:00

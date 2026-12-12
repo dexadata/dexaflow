@@ -674,6 +674,15 @@ settings:
       decides at each sign-in who may reach it, so no Dexaflow credential
       outlives that decision. `false` (the default) serves them. Helm:
       `auth.apiTokens.disabled`.
+  auth.api_tokens.max_ttl:
+    edition: both
+    description: >-
+      Longest lifetime a new [API token](/operate/users-roles-tokens/#api-tokens)
+      may ask for, as a duration such as `720h`. A create above it answers `400`,
+      and a create that asks for no lifetime gets the shorter of 90 days and this
+      value. From `1h` to `8760h` (365 days); the default is `2160h` (90 days).
+      Tokens minted before a change keep their expiry. Helm:
+      `auth.apiTokens.maxTtl`.
   auth.external_signin_url:
     edition: both
     description: >-

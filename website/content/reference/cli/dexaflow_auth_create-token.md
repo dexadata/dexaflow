@@ -23,7 +23,7 @@ dexaflow auth create-token [flags]
       --scope string                create a long-lived API token with this scope instead of a session JWT: deploy (register versions, set the current version, read DAGs) or read
       --server string               control plane base URL, over --target (default: the target in use, then server_url from the config file)
       --token dexaflow auth login   session JWT of a signed-in user; prefer leaving it out: the command reads DEXAFLOW_TOKEN, then the saved session from dexaflow auth login, and a value passed here shows in ps and shell history. An API token cannot manage tokens
-      --ttl string                  lifetime of the API token, in days (90d) or as a duration (12h), from 1h to 365d (with --scope; default 90d)
+      --ttl string                  lifetime of the API token, in days (90d) or as a duration (12h), from 1h up to the server maximum, 90d unless configured (with --scope; default 90d)
       --username string             username
 ```
 
