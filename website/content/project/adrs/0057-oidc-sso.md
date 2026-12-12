@@ -399,8 +399,10 @@ was never exposed to that gap.
 D2 and the Consequences say the OIDC session length equals, or is bounded by,
 the JWT TTL. That understates it. The token the callback mints renews through
 `/token/renew` without asking the identity provider, up to
-`auth.jwt.max_lifetime_seconds` (one day by default) after the sign-in. A user
-disabled at the IdP therefore keeps a session for up to that ceiling, and keeps
+`auth.jwt.max_lifetime_seconds` (one day by default) after the sign-in, and the
+last renewal adds one `auth.jwt.token_ttl_seconds`; a non-positive ceiling
+turns the bound off. A user disabled at the IdP therefore keeps a session for
+up to that ceiling, and keeps
 the API tokens they created until those expire. The per-request reload still
 ends both at once when the user is deactivated in Dexaflow, which is the
 offboarding step the operations docs now name (#2687).

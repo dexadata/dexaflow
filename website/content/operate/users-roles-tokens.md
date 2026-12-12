@@ -96,7 +96,10 @@ machine unless you pass `--allow-insecure-password`.
 The identity provider is asked only at sign-in. After that, the session renews
 without it, so a user disabled or removed at the IdP keeps a session they
 already have until `auth.jwt.max_lifetime_seconds` (one day by default) after
-their sign-in, and keeps any API token they created until it expires. Disabling
+their sign-in, plus the `auth.jwt.token_ttl_seconds` of the last renewal, and
+keeps any API token they created until it expires. A `max_lifetime_seconds` of
+zero or less turns that ceiling off, so the session lasts as long as it keeps
+renewing. Disabling
 the user at the IdP only stops new sign-ins.
 
 To end their access at once, also deactivate them in Dexaflow:
@@ -104,9 +107,11 @@ To end their access at once, also deactivate them in Dexaflow:
 1. Disable or remove the user at the identity provider, so they cannot sign in
    again.
 2. Deactivate them in each tenant they belong to with
-   `PATCH /api/v2/users/{user_id}` and `{"is_active": false}`. Their next
-   request is refused, their sessions and renewals with it, and their API
-   tokens are revoked.
+   `PATCH /api/v2/users/{user_id}` and `{"is_active": false}`, as an admin of
+   that tenant. A user has a separate row, and so a separate `user_id`, in each
+   tenant: find it with `GET /api/v2/users` in that tenant. Their next request
+   is refused, their sessions and renewals with it, and their API tokens are
+   revoked.
 
 A shorter `auth.jwt.max_lifetime_seconds` shrinks the window for users you do
 not deactivate, for every user, local ones included.
