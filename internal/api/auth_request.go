@@ -1,7 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"strings"
@@ -31,9 +34,9 @@ type auditClientKey struct{}
 // auditClient is who sent a sign-in request.
 type auditClient struct{ ip, userAgent string }
 
-// authRequest guards the sign-in and renewal routes: it caps the request body
-// at maxAuthRequestBody and records the client address and User-Agent for the
-// audit records the handler writes (#2690).
+// authRequest guards the sign-in and renewal routes: it refuses a request
+// body over maxAuthRequestBody with 413, whether or not the client declared
+// its length, before the handler parses any of it (#2690).
 func authRequest() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.ContentLength > maxAuthRequestBody {
@@ -41,8 +44,27 @@ func authRequest() gin.HandlerFunc {
 			return
 		}
 		if c.Request.Body != nil && c.Request.Body != http.NoBody {
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxAuthRequestBody)
+			body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxAuthRequestBody))
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				AbortProblem(c, http.StatusRequestEntityTooLarge, "Request body too large", bodyTooLargeDetail(maxAuthRequestBody))
+				return
+			}
+			if err != nil {
+				AbortProblem(c, http.StatusBadRequest, "bad request", "the request body could not be read")
+				return
+			}
+			c.Request.Body = io.NopCloser(bytes.NewReader(body))
 		}
+		c.Next()
+	}
+}
+
+// auditClientContext records the client address and User-Agent in the
+// request context, for the auth audit records any route writes: sign-in, the
+// CLI and device sign-in, the CI exchange, an issuer's handoff (#2690).
+func auditClientContext() gin.HandlerFunc {
+	return func(c *gin.Context) {
 		ctx := context.WithValue(c.Request.Context(), auditClientKey{}, auditClient{ip: c.ClientIP(), userAgent: c.Request.UserAgent()})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
@@ -82,16 +104,18 @@ func (w clientAuditWriter) RecordAuthEvent(ctx context.Context, tenant, actorUse
 	return w.next.RecordAuthEvent(ctx, tenant, actorUserID, action, truncateUTF8(email, maxAuditEmail), outcome, extra)
 }
 
-// truncateUTF8 cuts s to at most n bytes without splitting a character.
+// truncateUTF8 cuts s to at most n bytes without splitting a character: it
+// backs off at most utf8.UTFMax-1 bytes to the start of the character the cut
+// falls in, so an invalid byte earlier in s does not shorten it further.
 func truncateUTF8(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	s = s[:n]
-	for s != "" && !utf8.ValidString(s) {
-		s = s[:len(s)-1]
+	cut := n
+	for cut > 0 && n-cut < utf8.UTFMax-1 && !utf8.RuneStart(s[cut]) {
+		cut--
 	}
-	return s
+	return s[:cut]
 }
 
 // maxIDPErrorCode bounds the error code an identity provider sends back.

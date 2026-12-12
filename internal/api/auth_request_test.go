@@ -78,7 +78,7 @@ func TestLoginRefusesALargeBody(t *testing.T) {
 }
 
 // TestLoginCutsAChunkedBodyAtTheLimit: a body without a Content-Length is
-// read at most up to the limit and refused.
+// read at most up to the limit and refused with 413, like a declared one.
 func TestLoginCutsAChunkedBodyAtTheLimit(t *testing.T) {
 	h := auditedLoginServer(&fakeAuthAudit{})
 	big := `{"username":"a@example.com","password":"` + strings.Repeat("p", maxAuthRequestBody) + `"}`
@@ -87,8 +87,8 @@ func TestLoginCutsAChunkedBodyAtTheLimit(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code < 400 || rec.Code >= 500 {
-		t.Errorf("chunked large login body = %d, want a 4xx", rec.Code)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("chunked large login body = %d, want 413", rec.Code)
 	}
 }
 
@@ -150,6 +150,8 @@ func TestTruncateUTF8(t *testing.T) {
 		{"abcd", 3, "abc"},
 		{"aé", 2, "a"},
 		{"éé", 3, "é"},
+		{"a\xffbcdef", 4, "a\xffbc"},
+		{"ab€", 4, "ab"},
 		{"", 0, ""},
 	} {
 		if got := truncateUTF8(c.in, c.n); got != c.want {

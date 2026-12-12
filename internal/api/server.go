@@ -93,6 +93,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.RedirectTrailingSlash = false
 	r.Use(gin.Recovery())
 	r.Use(RequestID())
+	r.Use(auditClientContext())
 	r.Use(Observe(deps.Observability.Metrics, deps.Observability.Tracer))
 	r.Use(StructuredLogger(deps.Observability.Logger))
 	r.Use(RejectEncodedPathSeparators())
