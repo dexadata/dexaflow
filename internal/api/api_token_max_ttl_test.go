@@ -84,3 +84,18 @@ func TestCreateTokenAboveNinetyDaysNeedsALargerMaximum(t *testing.T) {
 		t.Errorf("default lifetime under a 365-day maximum = %v, want 90 days", d)
 	}
 }
+
+// TestHumanTTL: whole days read as days, anything else as a Go duration.
+func TestHumanTTL(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		24 * time.Hour:   "1 day",
+		48 * time.Hour:   "2 days",
+		2160 * time.Hour: "90 days",
+		36 * time.Hour:   "36h0m0s",
+		time.Hour:        "1h0m0s",
+	} {
+		if got := humanTTL(d); got != want {
+			t.Errorf("humanTTL(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
