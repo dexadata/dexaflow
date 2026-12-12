@@ -112,13 +112,16 @@ func newCITokenDeps(deps Dependencies) *ciTokenDeps {
 // out (ADR 0092).
 func ciTokenHandler(d *ciTokenDeps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ip := c.ClientIP()
-		if d.limiter.Blocked(ip) {
+		// Spend before the check and give it back unless the exchange is
+		// refused, so concurrent refusals cannot outrun the limit (#2681).
+		key := auth.AddressBucket(c.ClientIP())
+		if !d.limiter.Allow(key) {
 			AbortProblem(c, http.StatusTooManyRequests, "rate limited", rateLimitedDetail)
 			return
 		}
 		raw, ok := readCITokenBody(c)
 		if !ok {
+			d.limiter.Refund(key)
 			return
 		}
 		ctx := c.Request.Context()
@@ -128,9 +131,9 @@ func ciTokenHandler(d *ciTokenDeps) gin.HandlerFunc {
 		}
 		if err != nil {
 			d.refuse(c, id, err)
-			d.limiter.Allow(ip)
 			return
 		}
+		d.limiter.Refund(key)
 		d.issue(c, id)
 	}
 }

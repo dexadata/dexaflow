@@ -71,13 +71,14 @@ const rateLimitedDetail = "too many requests; wait about a minute and try again"
 // blocked answers a caller over the limit and must abort the chain.
 func rateLimitByIPWith(limiter *auth.RateLimiter, blocked gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ip := c.ClientIP()
-		if limiter.Blocked(ip) {
+		// Allow checks and spends in one step, so concurrent requests cannot
+		// all pass a peek before the first is counted (#2681). An IPv6 client
+		// is keyed by its /64, so rotating addresses buys no fresh budget.
+		if !limiter.Allow(auth.AddressBucket(c.ClientIP())) {
 			blocked(c)
 			c.Abort() // a refusal must stop the chain even if blocked forgets to
 			return
 		}
-		limiter.Allow(ip)
 		c.Next()
 	}
 }
@@ -116,18 +117,23 @@ type tokenResponse struct {
 // check is recorded as auth.login with its outcome through audit (#2228); under
 // OIDC the break-glass entries record it instead.
 func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSeconds int, bg *breakGlass, audit AuthAuditWriter, session sessionCookieSpec) gin.HandlerFunc {
+	checks := newPasswordCheckSlots()
 	return func(c *gin.Context) {
-		// Peek the limiter up front but DON'T count this attempt yet: only failed
-		// logins consume the budget (recorded below). This is what keeps a user who
-		// mistypes a couple times — or whose SPA re-fetches a token — from getting
-		// locked out the instant they finally send the right password.
-		if limiter.Blocked(c.ClientIP()) {
+		// Spend one attempt of the address's budget before the password check,
+		// in one step with the limit check, so concurrent attempts cannot all
+		// pass before the first failure is counted (#2681). Only a failure keeps
+		// it: every other outcome below gives it back, so a user who mistypes a
+		// couple of times, or whose SPA fetches a token again, is not locked out
+		// the moment they get it right.
+		key := auth.AddressBucket(c.ClientIP())
+		if !limiter.Allow(key) {
 			AbortProblem(c, http.StatusTooManyRequests, "rate limited",
 				"too many failed login attempts; wait about a minute and try again")
 			return
 		}
 		var req tokenRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
+			limiter.Refund(key)
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
@@ -141,21 +147,27 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 		// store. Audited either way.
 		if bg != nil && !bg.allows(username) {
 			recordBreakGlass(c, bg, tenant, username, "denied")
-			limiter.Allow(c.ClientIP())
 			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "invalid credentials")
 			return
 		}
 		// Trim the username/tenant (emails carry no meaningful surrounding space and
 		// autofill/paste often add one), but NEVER the password — trailing/leading
 		// spaces are valid password characters, and silently trimming them is unsafe.
+		if !checks.acquire(c.Request.Context()) {
+			// The client went away while every password check slot was busy.
+			limiter.Refund(key)
+			abortAuthUnavailable(c, nil)
+			return
+		}
 		token, err := authn.IssueToken(c.Request.Context(), auth.Credentials{
 			Tenant:   tenant,
 			Username: username,
 			Password: req.Password,
 		})
+		checks.release()
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidCredentials) {
-				limiter.Allow(c.ClientIP()) // count the failure toward the lockout budget
+				// The attempt spent above stays counted toward the lockout.
 				if bg != nil {
 					recordBreakGlass(c, bg, tenant, username, "bad_credentials")
 				} else {
@@ -169,9 +181,11 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 			// outage rather than a wall of "invalid credentials" (#843). It leaks
 			// nothing: it is returned regardless of whether the account exists.
 			// Retry-After tells the client how long to back off (#1100).
+			limiter.Refund(key)
 			abortAuthUnavailable(c, nil)
 			return
 		}
+		limiter.Refund(key)
 		if bg != nil {
 			recordBreakGlass(c, bg, tenant, username, "success")
 		} else {
