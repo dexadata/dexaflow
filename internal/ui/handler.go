@@ -386,16 +386,18 @@ func contentType(name string, data []byte) string {
 func acceptsGzip(r *http.Request) bool {
 	gzip, star := -1, -1 // -1: not listed, 0: refused, 1: accepted
 	for _, field := range r.Header.Values("Accept-Encoding") {
-		for _, item := range strings.Split(field, ",") {
+		for rest, more := field, true; more; {
+			var item string
+			item, rest, more = strings.Cut(rest, ",")
 			coding, params, _ := strings.Cut(item, ";")
 			ok := 1
 			if qualityIsZero(params) {
 				ok = 0
 			}
-			switch strings.ToLower(strings.TrimSpace(coding)) {
-			case "gzip", "x-gzip":
+			switch coding = strings.TrimSpace(coding); {
+			case strings.EqualFold(coding, "gzip"), strings.EqualFold(coding, "x-gzip"):
 				gzip = ok
-			case "*":
+			case coding == "*":
 				star = ok
 			}
 		}
@@ -409,7 +411,9 @@ func acceptsGzip(r *http.Request) bool {
 // qualityIsZero reports whether a coding's parameters carry q=0 (or 0.0,
 // 0.00, 0.000), the weight that marks it not acceptable.
 func qualityIsZero(params string) bool {
-	for _, p := range strings.Split(params, ";") {
+	for rest, more := params, true; more; {
+		var p string
+		p, rest, more = strings.Cut(rest, ";")
 		k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
 		if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
 			continue
