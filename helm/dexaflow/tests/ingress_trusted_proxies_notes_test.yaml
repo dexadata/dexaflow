@@ -1,0 +1,41 @@
+suite: NOTES warn about an ingress with no trusted proxies (#2682)
+# Behind an ingress the server sees every client at the ingress controller's
+# address unless config.trustedProxies lists it, and the per-address login
+# limits then lock everyone out. The NOTES say so at install time.
+templates:
+  - NOTES.txt
+set:
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: jwt
+tests:
+  - it: warns when the ingress is on and trustedProxies is empty
+    set:
+      ingress.enabled: true
+    asserts:
+      - matchRegexRaw:
+          pattern: "ingress\\.enabled=true with config\\.trustedProxies empty"
+
+  - it: stays quiet once trustedProxies lists the ingress
+    set:
+      ingress.enabled: true
+      config.trustedProxies:
+        - 10.4.0.0/24
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "config\\.trustedProxies empty"
+
+  - it: stays quiet without an ingress
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "config\\.trustedProxies empty"
+
+  - it: stays quiet when extraEnv sets the trusted proxies
+    set:
+      ingress.enabled: true
+      extraEnv:
+        - name: DEXAFLOW_SERVER_TRUSTED_PROXIES
+          value: 10.4.0.0/24
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "config\\.trustedProxies empty"
