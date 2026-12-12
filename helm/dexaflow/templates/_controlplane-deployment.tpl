@@ -353,7 +353,7 @@ spec:
                  client; the cluster profile (#2323) raises them and gives
                  maintenance work its own client and token bucket. 0 renders nothing. */}}
             {{- $kc := .ctx.Values.executor.kubeClient | default dict }}
-            {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 20) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 40) }}
+            {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 20) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 40) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS" "exchangeQps" 0) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_BURST" "exchangeBurst" 0) }}
             {{- $v := include "leoflow.profiled" (dict "ctx" $.ctx "value" (get $kc (index $k 1)) "cluster" (index $k 2)) }}
             {{- if and $v (ne $v "0") }}
             - name: {{ index $k 0 }}

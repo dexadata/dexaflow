@@ -173,6 +173,21 @@ func (p *PodInformer) CachedPodActive(a Attempt) bool {
 // podAttemptIndex names the informer index of task pods by run, task and try.
 const podAttemptIndex = "attempt"
 
+// CachedPod returns the named task pod from the cache, or false when the cache
+// does not hold it (not synced yet, another namespace, not a task pod). The pod
+// is the cache's own object: callers read it and never modify it. The token
+// exchange reads reviewed pods here before a live GET (#1623).
+func (p *PodInformer) CachedPod(namespace, name string) (*corev1.Pod, bool) {
+	if namespace != p.namespace || !p.informer.HasSynced() {
+		return nil, false
+	}
+	pod, err := p.lister.Pods(namespace).Get(name)
+	if err != nil {
+		return nil, false
+	}
+	return pod, true
+}
+
 // podAttemptKey is a pod's podAttemptIndex key, from its label values. The
 // separator cannot occur in a label value.
 func podAttemptKey(runID, taskID, tryNumber string) string {

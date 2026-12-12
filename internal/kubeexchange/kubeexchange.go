@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	authv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -110,11 +111,53 @@ func namespaceFromSAUsername(username string) string {
 	return parts[0]
 }
 
+// PodLookup reads a pod from a cache the control plane already keeps (an
+// informer), reporting false when it does not hold the pod.
+type PodLookup func(namespace, name string) (*corev1.Pod, bool)
+
 // PodResolver maps a reviewed pod to the task-instance identity the control plane
 // stamped on it at dispatch. It implements agentrpc.PodTaskResolver.
+//
+// It reads the pod from the caches added with AddPodCache first, and from the
+// apiserver when none holds it, so a bootstrap under the exchange transport
+// costs one apiserver call (the TokenReview) instead of two (#1623).
 type PodResolver struct {
 	client    kubernetes.Interface
 	namespace string
+
+	mu     sync.RWMutex
+	caches []PodLookup
+}
+
+// AddPodCache adds a cache the resolver reads a reviewed pod from before it
+// asks the apiserver. The informers start after the exchange is wired, so
+// they are added once they exist; it is safe to call while the exchange
+// serves. A cached pod is used only when its UID is the one the TokenReview
+// bound the token to, so a stale entry for a reused name is never read.
+func (r *PodResolver) AddPodCache(l PodLookup) {
+	if l == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.caches = append(r.caches, l)
+}
+
+// cachedPod returns the reviewed pod from a cache, or nil. Without a reviewed
+// UID nothing proves a cached pod is the one the token is bound to, so the
+// caches are not read.
+func (r *PodResolver) cachedPod(ns string, pod agentrpc.ReviewedPod) *corev1.Pod {
+	if pod.PodUID == "" {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, l := range r.caches {
+		if got, ok := l(ns, pod.PodName); ok && got != nil && string(got.UID) == pod.PodUID {
+			return got
+		}
+	}
+	return nil
 }
 
 var _ agentrpc.PodTaskResolver = (*PodResolver)(nil)
@@ -170,13 +213,17 @@ func (r *PodResolver) ResolveTaskInstance(ctx context.Context, pod agentrpc.Revi
 	return taskIdentityFromPod(ns, pod.PodName, got)
 }
 
-// getReviewedPod fetches the reviewed pod from its namespace (falling back to the
-// resolver's configured task namespace) and guards against a stale pod whose name
-// was reused by a newer UID.
+// getReviewedPod reads the reviewed pod from its namespace (falling back to the
+// resolver's configured task namespace), from a cache when one holds it with the
+// reviewed UID and live otherwise, and guards against a stale pod whose name was
+// reused by a newer UID.
 func (r *PodResolver) getReviewedPod(ctx context.Context, pod agentrpc.ReviewedPod) (string, *corev1.Pod, error) {
 	ns := pod.Namespace
 	if ns == "" {
 		ns = r.namespace
+	}
+	if got := r.cachedPod(ns, pod); got != nil {
+		return ns, got, nil
 	}
 	got, err := r.client.CoreV1().Pods(ns).Get(ctx, pod.PodName, metav1.GetOptions{})
 	if err != nil {

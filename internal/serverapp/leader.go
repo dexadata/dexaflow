@@ -59,7 +59,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 	// to boot instead of advertising itself healthy while every task pod's
 	// ExchangeToken bootstrap fails Unimplemented.
 	xchg, xerr := buildTokenExchange(cfg, func() (kubernetes.Interface, error) {
-		return buildK8sClient(cfg.Executor.KubeClient)
+		return buildK8sClient(cfg.Executor.KubeClient.ExchangeLimits())
 	})
 	if xerr != nil {
 		return nil, false, nil, xerr
@@ -111,7 +111,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 
 	drain := func() {}
 	if cfg.Scheduler.Enabled {
-		sched, dispatchOn, dispatchCloser, serr := startScheduler(ctx, cfg, schedPG, repo, schedExec, authn, warmReg, logSink, extraHooks, lease, closeLease, logger, metrics)
+		sched, dispatchOn, dispatchCloser, serr := startScheduler(ctx, cfg, schedPG, repo, schedExec, authn, warmReg, xchg.podCaches(), logSink, extraHooks, lease, closeLease, logger, metrics)
 		if serr != nil {
 			closeLease()
 			releaseSchedPG()
@@ -183,7 +183,7 @@ func agentExecStore(ctx context.Context, pg *storage.Postgres, execStore *storag
 	return execStore.OnPool(agentPG), release, nil
 }
 
-func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, warmPools *agentrpc.WorkerRegistry, logSink logs.Sink, extraHooks []admission.Hook, lease *storage.SchedulerLease, closeLease func(), logger *slog.Logger, metrics *observability.Metrics) (*scheduler.Scheduler, bool, io.Closer, error) {
+func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, warmPools *agentrpc.WorkerRegistry, podCaches podCacheSink, logSink logs.Sink, extraHooks []admission.Hook, lease *storage.SchedulerLease, closeLease func(), logger *slog.Logger, metrics *observability.Metrics) (*scheduler.Scheduler, bool, io.Closer, error) {
 	alertClient, err := alertHTTPClient(cfg.Scheduler.Alerts)
 	if err != nil {
 		return nil, false, nil, err
@@ -230,7 +230,7 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		metrics,
 		logger,
 	))
-	podDispatch, dispatchCloser, err := setupDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, logSink, extraHooks, logger, metrics)
+	podDispatch, dispatchCloser, err := setupDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, podCaches, logSink, extraHooks, logger, metrics)
 	if err != nil {
 		return nil, false, nil, err
 	}

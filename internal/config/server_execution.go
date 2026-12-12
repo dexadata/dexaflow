@@ -117,7 +117,8 @@ func (u ExecutorUnitSection) ResourceUnitConfig() domain.ResourceUnitConfig {
 // Maintenance work (pod informer, reconciler, reapers, staging GC, warm pool
 // reconciler) shares the dispatch client unless MaintenanceQPS is set, in which
 // case it gets a separate client and token bucket so a maintenance burst cannot
-// starve pod creation.
+// starve pod creation. The token exchange's client takes ExchangeQPS and
+// ExchangeBurst when set.
 type KubeClientSection struct {
 	// QPS and Burst limit the dispatch client. Defaults are client-go's own
 	// (5 and 10); a non-positive value falls back to them.
@@ -129,6 +130,23 @@ type KubeClientSection struct {
 	// default burst.
 	MaintenanceQPS   float64 `mapstructure:"maintenance_qps"`
 	MaintenanceBurst int     `mapstructure:"maintenance_burst"`
+	// ExchangeQPS and ExchangeBurst limit the agent token exchange's own
+	// client (#1623), which makes one TokenReview per pod bootstrap under the
+	// exchange transport. 0 (default) gives it the dispatch limits, as before
+	// the setting existed. A non-positive burst with a positive QPS falls back
+	// to client-go's default burst.
+	ExchangeQPS   float64 `mapstructure:"exchange_qps"`
+	ExchangeBurst int     `mapstructure:"exchange_burst"`
+}
+
+// ExchangeLimits returns the limits of the agent token exchange's client:
+// ExchangeQPS and ExchangeBurst when ExchangeQPS is set, the dispatch limits
+// otherwise. Only QPS and Burst of the result are read.
+func (k KubeClientSection) ExchangeLimits() KubeClientSection {
+	if k.ExchangeQPS <= 0 {
+		return KubeClientSection{QPS: k.QPS, Burst: k.Burst}
+	}
+	return KubeClientSection{QPS: k.ExchangeQPS, Burst: k.ExchangeBurst}
 }
 
 // PlatformDefaultsSection configures the lowest-precedence (L0) task defaults,
