@@ -126,6 +126,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type ImportError](<#ImportError>)
 - [type LeoflowConfig](<#LeoflowConfig>)
   - [func \(c \*LeoflowConfig\) ApplyDefaults\(\)](<#LeoflowConfig.ApplyDefaults>)
+  - [func \(c \*LeoflowConfig\) BakedFileAllowed\(rel string\) bool](<#LeoflowConfig.BakedFileAllowed>)
   - [func \(c \*LeoflowConfig\) EffectiveDependencies\(\) \(\[\]string, error\)](<#LeoflowConfig.EffectiveDependencies>)
   - [func \(c \*LeoflowConfig\) Validate\(\) error](<#LeoflowConfig.Validate>)
   - [func \(c \*LeoflowConfig\) ValidateDockerfileValues\(\) error](<#LeoflowConfig.ValidateDockerfileValues>)
@@ -425,7 +426,7 @@ var ExecutionPolicyFields = []string{
 ```
 
 <a name="CheckCopySource"></a>
-## func [CheckCopySource](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L88>)
+## func [CheckCopySource](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L89>)
 
 ```go
 func CheckCopySource(field, src string) error
@@ -434,7 +435,7 @@ func CheckCopySource(field, src string) error
 CheckCopySource refuses a COPY source path that no quoting can protect. A space or a tab is NOT refused: the renderer quotes those with the JSON form.
 
 <a name="CheckDockerfileWord"></a>
-## func [CheckDockerfileWord](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L46>)
+## func [CheckDockerfileWord](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L47>)
 
 ```go
 func CheckDockerfileWord(field, v string) error
@@ -447,7 +448,7 @@ CheckDockerfileWord refuses a value the Dockerfile format would split into new w
 The value is named in the error because a stray newline in YAML is invisible in the source.
 
 <a name="CheckImageReference"></a>
-## func [CheckImageReference](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L69>)
+## func [CheckImageReference](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L70>)
 
 ```go
 func CheckImageReference(field, v string) error
@@ -467,7 +468,7 @@ func CheckRegistryPrefix(field, v string) error
 CheckRegistryPrefix refuses a registry prefix that cannot start an image reference: a scheme, credentials or a digest \(\`@\`\), a tag on its last path segment, capitals, a trailing slash or anything CheckImageReference refuses. A host alone, with or without a port, is valid. Empty is valid: no prefix is set.
 
 <a name="CheckRunArgument"></a>
-## func [CheckRunArgument](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L123>)
+## func [CheckRunArgument](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L124>)
 
 ```go
 func CheckRunArgument(field, w string) error
@@ -668,7 +669,7 @@ The sink refuses such a value independently; this exists so the request fails as
 Separators are banned, punctuation is not: Airflow\-generated ids embed an RFC3339 timestamp \("manual\_\_2026\-07\-30T12:00:00\+00:00"\), so rejecting ':' or '\+' would reject every run the scheduler creates.
 
 <a name="AlertRule"></a>
-## type [AlertRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L103-L112>)
+## type [AlertRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L108-L117>)
 
 AlertRule is one channel to notify on an alert event. The endpoint and its secret always come from a managed connection \(Conn\), never a literal URL or token in dexaflow.yaml: that keeps credentials out of the compiled dag.json and mirrors the env\-ref secret discipline.
 
@@ -686,7 +687,7 @@ type AlertRule struct {
 ```
 
 <a name="AlertsConfig"></a>
-## type [AlertsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L94-L97>)
+## type [AlertsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L99-L102>)
 
 AlertsConfig groups alert rules by the lifecycle event that fires them. Only on\_failure is wired today \(\#424\); on\_success/on\_retry are reserved for a later increment so the surface can grow without a breaking change.
 
@@ -795,7 +796,7 @@ func (b BranchSpec) IgnoresDownstreamTriggerRules() bool
 IgnoresDownstreamTriggerRules reports whether a falsy short\-circuit skips every downstream task rather than only its direct children.
 
 <a name="BuildConfig"></a>
-## type [BuildConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L179-L198>)
+## type [BuildConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L184-L203>)
 
 BuildConfig controls how the container image is built from the project.
 
@@ -1001,7 +1002,7 @@ type CloudBuildConfig struct {
 ```
 
 <a name="CompatConfig"></a>
-## type [CompatConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L87-L89>)
+## type [CompatConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L92-L94>)
 
 CompatConfig is dexaflow.yaml's compat block \(\#2444\). The parser reads it from the project config the CLI hands it; Go only validates and carries it.
 
@@ -1012,7 +1013,7 @@ type CompatConfig struct {
 ```
 
 <a name="ConfigDefaults"></a>
-## type [ConfigDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L213-L226>)
+## type [ConfigDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L218-L231>)
 
 ConfigDefaults holds task defaults applied to every task generated from the project at compile time.
 
@@ -1501,7 +1502,7 @@ type DagVersionSelector struct {
 ```
 
 <a name="DbtConfig"></a>
-## type [DbtConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L117-L151>)
+## type [DbtConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L122-L156>)
 
 DbtConfig declares a dbt project as the DAG source \(ADR 0042\). The compiler reads the project's manifest.json and renders one task per dbt node \(or per group\), so a dbt project becomes a Dexaflow DAG with no Cosmos or Airflow.
 
@@ -1544,7 +1545,7 @@ type DbtConfig struct {
 ```
 
 <a name="DbtConfig.ResumesRetries"></a>
-### func \(DbtConfig\) [ResumesRetries](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L155>)
+### func \(DbtConfig\) [ResumesRetries](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L160>)
 
 ```go
 func (c DbtConfig) ResumesRetries() bool
@@ -1631,7 +1632,7 @@ func (l *DefaultLimits) WarmResources() *Resources
 WarmResources is what a warm pod \(ADR 0058\) gets from the default limits when no executor.unit is set: the limits of a task that declares nothing, with Kubernetes setting the requests to them. A warm pod is created before any task is known, so this is the only way the default limits reach a task placed on a warm worker. Nil without default limits, leaving warm pods unsized as before.
 
 <a name="DefaultResources"></a>
-## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L229-L232>)
+## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L234-L237>)
 
 DefaultResources expresses default CPU and memory for generated tasks.
 
@@ -1643,7 +1644,7 @@ type DefaultResources struct {
 ```
 
 <a name="DefaultResources.AsResources"></a>
-### func \(\*DefaultResources\) [AsResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L244>)
+### func \(\*DefaultResources\) [AsResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L249>)
 
 ```go
 func (d *DefaultResources) AsResources() *Resources
@@ -2025,7 +2026,7 @@ type ImportError struct {
 ```
 
 <a name="LeoflowConfig"></a>
-## type [LeoflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L13-L74>)
+## type [LeoflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L13-L79>)
 
 LeoflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/leoflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
 
@@ -2051,15 +2052,20 @@ type LeoflowConfig struct {
     // ADR 0055). Carried verbatim to the parser, which emits them into dag.json.
     // Distinct from Connectors (pip provider packages, ADR 0038) — a different key
     // one letter away. Empty declares nothing.
-    Connections    []string        `json:"connections,omitempty" yaml:"connections,omitempty"`
-    Variables      []string        `json:"variables,omitempty" yaml:"variables,omitempty"`
-    SystemPackages []string        `json:"system_packages,omitempty" yaml:"system_packages,omitempty"`
-    DagSource      string          `json:"dag_source,omitempty" yaml:"dag_source,omitempty"`
-    IncludePaths   []string        `json:"include_paths,omitempty" yaml:"include_paths,omitempty"`
-    ExcludePaths   []string        `json:"exclude_paths,omitempty" yaml:"exclude_paths,omitempty"`
-    Build          *BuildConfig    `json:"build,omitempty" yaml:"build,omitempty"`
-    Registry       *RegistryConfig `json:"registry,omitempty" yaml:"registry,omitempty"`
-    Defaults       *ConfigDefaults `json:"defaults,omitempty" yaml:"defaults,omitempty"`
+    Connections    []string `json:"connections,omitempty" yaml:"connections,omitempty"`
+    Variables      []string `json:"variables,omitempty" yaml:"variables,omitempty"`
+    SystemPackages []string `json:"system_packages,omitempty" yaml:"system_packages,omitempty"`
+    DagSource      string   `json:"dag_source,omitempty" yaml:"dag_source,omitempty"`
+    IncludePaths   []string `json:"include_paths,omitempty" yaml:"include_paths,omitempty"`
+    ExcludePaths   []string `json:"exclude_paths,omitempty" yaml:"exclude_paths,omitempty"`
+    // AllowBakedFiles lists credential-shaped paths, relative to the project
+    // file, that the author ships in the image on purpose (a .env read by
+    // load_dotenv). The build stops warning about them; what ships is
+    // unchanged (#1063).
+    AllowBakedFiles []string        `json:"allow_baked_files,omitempty" yaml:"allow_baked_files,omitempty"`
+    Build           *BuildConfig    `json:"build,omitempty" yaml:"build,omitempty"`
+    Registry        *RegistryConfig `json:"registry,omitempty" yaml:"registry,omitempty"`
+    Defaults        *ConfigDefaults `json:"defaults,omitempty" yaml:"defaults,omitempty"`
     // Staging requests the opt-in per-DAG-run shared volume (ADR 0022). It is a
     // Dexaflow deployment concern (not an Airflow DAG attribute), so it lives in
     // dexaflow.yaml and the compiler overlays it onto the produced dag.json.
@@ -2095,7 +2101,7 @@ type LeoflowConfig struct {
 ```
 
 <a name="LeoflowConfig.ApplyDefaults"></a>
-### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L264>)
+### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L269>)
 
 ```go
 func (c *LeoflowConfig) ApplyDefaults()
@@ -2105,8 +2111,17 @@ ApplyDefaults fills zero\-valued fields with the defaults declared in the canoni
 
 Centralizing defaults here \(instead of scattered \`if x == ""\` fallbacks at each consumer\) is what lets the multi\-DAG workspace synthesize a working config when a subdir ships no dexaflow.yaml, while keeping the resolved values debuggable from one place.
 
+<a name="LeoflowConfig.BakedFileAllowed"></a>
+### func \(\*LeoflowConfig\) [BakedFileAllowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L191>)
+
+```go
+func (c *LeoflowConfig) BakedFileAllowed(rel string) bool
+```
+
+BakedFileAllowed reports whether rel, a context\-relative slash path as the secret warnings print it, is listed in allow\_baked\_files. An entry matches after cleaning \("./.env" and ".aws/" name .env and .aws\); a bare name only matches at the project root.
+
 <a name="LeoflowConfig.EffectiveDependencies"></a>
-### func \(\*LeoflowConfig\) [EffectiveDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L311>)
+### func \(\*LeoflowConfig\) [EffectiveDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L316>)
 
 ```go
 func (c *LeoflowConfig) EffectiveDependencies() ([]string, error)
@@ -2117,7 +2132,7 @@ EffectiveDependencies resolves the full pip install list the image/venv needs: t
 An unknown connector name is a compile error, not a silent drop: a typo that slipped through would otherwise surface as a ModuleNotFoundError inside the task pod, far from its cause. The message names the offender, lists the known types, and points at the dependencies: escape hatch.
 
 <a name="LeoflowConfig.Validate"></a>
-### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L332>)
+### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L337>)
 
 ```go
 func (c *LeoflowConfig) Validate() error
@@ -2126,7 +2141,7 @@ func (c *LeoflowConfig) Validate() error
 Validate checks the LeoflowConfig against the canonical dexaflow.yaml schema and returns a joined error describing every violation, or nil when valid.
 
 <a name="LeoflowConfig.ValidateDockerfileValues"></a>
-### func \(\*LeoflowConfig\) [ValidateDockerfileValues](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L146>)
+### func \(\*LeoflowConfig\) [ValidateDockerfileValues](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L147>)
 
 ```go
 func (c *LeoflowConfig) ValidateDockerfileValues() error
@@ -2262,7 +2277,7 @@ func RetiredPythonVersion(v string) (PythonDeprecation, bool)
 RetiredPythonVersion reports the record of a Python line that is no longer published, if the schema carries one. Such a line is not in the enum, so Validate refuses it; the record is what lets the refusal name the replacement.
 
 <a name="RegistryConfig"></a>
-## type [RegistryConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L201-L209>)
+## type [RegistryConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L206-L214>)
 
 RegistryConfig describes where the built image is pushed and how it is tagged.
 
@@ -2543,7 +2558,7 @@ func (m SuspensionMode) HoldsDispatch() bool
 HoldsDispatch reports whether the mode dispatches nothing of the tenant: drain and stop.
 
 <a name="TaskConfig"></a>
-## type [TaskConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L161-L176>)
+## type [TaskConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L166-L181>)
 
 TaskConfig holds the dexaflow.yaml per\-task overrides bound by task\_id \(ADR 0023\). Every field is optional; a set field overrides the value compiled from the DAG \(most specific wins: task override \> DAG default\_args\). These are Dexaflow deployment concerns, not Airflow operator attributes.
 
