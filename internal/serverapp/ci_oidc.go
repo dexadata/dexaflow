@@ -13,12 +13,20 @@ import (
 // verifier serves the exchange and the deploy defaults, and the request
 // authenticator learns to resolve the sessions it issues, in front of the
 // one deps already has. roles reads the role a rule names; m counts the
-// exchanges (nil: not counted). It makes no network call.
+// exchanges (nil: not counted). It makes no network call. A rule that is
+// valid but loose (cioidc.Warnings) is logged once as a WARN.
 func withCIOIDC(deps api.Dependencies, cfg *config.ServerConfig, roles auth.RolePermissionStore, m *observability.Metrics) api.Dependencies {
 	if !cfg.Auth.CIOIDC.Enabled() {
 		return deps
 	}
-	v := cioidc.New(cfg.Auth.CIOIDC.CIIssuers())
+	issuers := cfg.Auth.CIOIDC.CIIssuers()
+	if logger := deps.Observability.Logger; logger != nil {
+		for _, w := range cioidc.Warnings(issuers) {
+			logger.Warn("auth.ci_oidc rule admits more jobs than it may mean to",
+				"issuer", w.Issuer, "rule", w.At, "detail", w.Message)
+		}
+	}
+	v := cioidc.New(issuers)
 	deps.Auth.Authenticator = auth.NewCISessionAuthenticator(deps.Auth.Authenticator, cfg.Auth.JWT.Secret, v, roles)
 	deps.Issuers.CIOIDC = v
 	deps.Issuers.CIOIDCRoles = roles
