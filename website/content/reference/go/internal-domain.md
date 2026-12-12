@@ -129,6 +129,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(c \*LeoflowConfig\) BakedFileAllowed\(rel string\) bool](<#LeoflowConfig.BakedFileAllowed>)
   - [func \(c \*LeoflowConfig\) EffectiveDependencies\(\) \(\[\]string, error\)](<#LeoflowConfig.EffectiveDependencies>)
   - [func \(c \*LeoflowConfig\) Validate\(\) error](<#LeoflowConfig.Validate>)
+  - [func \(c \*LeoflowConfig\) ValidateAllowBakedFiles\(\) error](<#LeoflowConfig.ValidateAllowBakedFiles>)
   - [func \(c \*LeoflowConfig\) ValidateDockerfileValues\(\) error](<#LeoflowConfig.ValidateDockerfileValues>)
 - [type PackageIndex](<#PackageIndex>)
   - [func \(p \*PackageIndex\) IndexURL\(lookup func\(string\) \(string, bool\)\) \(string, error\)](<#PackageIndex.IndexURL>)
@@ -426,7 +427,7 @@ var ExecutionPolicyFields = []string{
 ```
 
 <a name="CheckCopySource"></a>
-## func [CheckCopySource](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L89>)
+## func [CheckCopySource](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L90>)
 
 ```go
 func CheckCopySource(field, src string) error
@@ -435,7 +436,7 @@ func CheckCopySource(field, src string) error
 CheckCopySource refuses a COPY source path that no quoting can protect. A space or a tab is NOT refused: the renderer quotes those with the JSON form.
 
 <a name="CheckDockerfileWord"></a>
-## func [CheckDockerfileWord](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L47>)
+## func [CheckDockerfileWord](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L48>)
 
 ```go
 func CheckDockerfileWord(field, v string) error
@@ -448,7 +449,7 @@ CheckDockerfileWord refuses a value the Dockerfile format would split into new w
 The value is named in the error because a stray newline in YAML is invisible in the source.
 
 <a name="CheckImageReference"></a>
-## func [CheckImageReference](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L70>)
+## func [CheckImageReference](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L71>)
 
 ```go
 func CheckImageReference(field, v string) error
@@ -468,7 +469,7 @@ func CheckRegistryPrefix(field, v string) error
 CheckRegistryPrefix refuses a registry prefix that cannot start an image reference: a scheme, credentials or a digest \(\`@\`\), a tag on its last path segment, capitals, a trailing slash or anything CheckImageReference refuses. A host alone, with or without a port, is valid. Empty is valid: no prefix is set.
 
 <a name="CheckRunArgument"></a>
-## func [CheckRunArgument](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L124>)
+## func [CheckRunArgument](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L125>)
 
 ```go
 func CheckRunArgument(field, w string) error
@@ -2112,7 +2113,7 @@ ApplyDefaults fills zero\-valued fields with the defaults declared in the canoni
 Centralizing defaults here \(instead of scattered \`if x == ""\` fallbacks at each consumer\) is what lets the multi\-DAG workspace synthesize a working config when a subdir ships no dexaflow.yaml, while keeping the resolved values debuggable from one place.
 
 <a name="LeoflowConfig.BakedFileAllowed"></a>
-### func \(\*LeoflowConfig\) [BakedFileAllowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L191>)
+### func \(\*LeoflowConfig\) [BakedFileAllowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L206>)
 
 ```go
 func (c *LeoflowConfig) BakedFileAllowed(rel string) bool
@@ -2140,8 +2141,17 @@ func (c *LeoflowConfig) Validate() error
 
 Validate checks the LeoflowConfig against the canonical dexaflow.yaml schema and returns a joined error describing every violation, or nil when valid.
 
+<a name="LeoflowConfig.ValidateAllowBakedFiles"></a>
+### func \(\*LeoflowConfig\) [ValidateAllowBakedFiles](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L184>)
+
+```go
+func (c *LeoflowConfig) ValidateAllowBakedFiles() error
+```
+
+ValidateAllowBakedFiles refuses an allow\_baked\_files entry that could never match a path the build warns about, so an author is not left believing a warning was acknowledged: an entry is one exact path relative to the project file, with forward slashes, no glob, and inside the project.
+
 <a name="LeoflowConfig.ValidateDockerfileValues"></a>
-### func \(\*LeoflowConfig\) [ValidateDockerfileValues](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L147>)
+### func \(\*LeoflowConfig\) [ValidateDockerfileValues](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L148>)
 
 ```go
 func (c *LeoflowConfig) ValidateDockerfileValues() error
