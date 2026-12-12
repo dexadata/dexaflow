@@ -37,6 +37,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [func SchemaWaitHandler\(registry \*prometheus.Registry, reason func\(\) string, opts ...ObservabilityOption\) http.Handler](<#SchemaWaitHandler>)
 - [func StructuredLogger\(logger \*slog.Logger\) gin.HandlerFunc](<#StructuredLogger>)
 - [func UserFromContext\(c \*gin.Context\) \(\*auth.User, bool\)](<#UserFromContext>)
+- [func WarnIgnoredForwardedFor\(logger \*slog.Logger\) gin.HandlerFunc](<#WarnIgnoredForwardedFor>)
 - [type AuditLogPageReader](<#AuditLogPageReader>)
 - [type AuditLogReader](<#AuditLogReader>)
 - [type AuditWriter](<#AuditWriter>)
@@ -384,6 +385,15 @@ func UserFromContext(c *gin.Context) (*auth.User, bool)
 ```
 
 UserFromContext returns the authenticated user stored by JWTAuth.
+
+<a name="WarnIgnoredForwardedFor"></a>
+## func [WarnIgnoredForwardedFor](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ignored_forwarded_for.go#L18>)
+
+```go
+func WarnIgnoredForwardedFor(logger *slog.Logger) gin.HandlerFunc
+```
+
+WarnIgnoredForwardedFor logs one WARN, the first time a request from a private, loopback or link\-local peer carries an X\-Forwarded\-For header the server ignores because that peer is not in server.trusted\_proxies \(\#2682\). That is the shape of an ingress the setting does not list: every client then shares the ingress address, so the per\-address login limits lock everyone out after a few failed logins. A public peer's header is ignored silently: it is the spoofing the empty default is there to stop.
 
 <a name="AuditLogPageReader"></a>
 ## type [AuditLogPageReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/keyset_pagination.go#L36-L38>)

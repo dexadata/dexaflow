@@ -1,0 +1,3 @@
+kind: Added
+body: '**A warning when an ingress is not a trusted proxy** (#2682): `helm install` notes warn when `ingress.enabled` is on and `config.trustedProxies` is empty, and the server logs one WARN the first time a private-address peer sends an `X-Forwarded-For` it ignores. Behind such an ingress every client shares its address, and the per-address login limits lock everyone out after a few failed logins.'
+time: 2026-12-12T02:10:00.000000+00:00
