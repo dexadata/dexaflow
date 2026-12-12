@@ -100,9 +100,12 @@ The agent starts `python -m leoflow_runtime --dag-callback on_failure` (or
 the run's `dag_id`, and calls each callable with a context that carries what
 Airflow 3 passes to a DAG callback: `dag`, `dag_run` (run id, logical date,
 conf, state, start and end), `run_id`, `logical_date`, `reason`
-(`"task_failure"` for a failed run, `"success"` otherwise) and `ti`, the task
-instance whose failure failed the run when there is one (the first failed task
-in DAG order, the same one alerts name first). It gets the connections and
+(`"task_failure"` for a failed run, `"success"` otherwise) and `ti`. Airflow
+builds a DAG callback's context from the run's last task instance, so `ti` is
+the task instance that finished last, which for a failed run is usually not
+the first failure; the alerts keep naming every failed task. The exact field
+list is pinned against Airflow 3.2's callback context in the runtime's
+contract test before the change ships. It gets the connections and
 variables a task of the DAG gets, through the same agent RPCs, and nothing
 else.
 
@@ -146,5 +149,6 @@ a pod, so a page does not depend on the cluster having room for one.
 - `on_success_callback` on the DAG becomes supported in the same change; on a
   task it stays refused.
 - Open question for review: whether a DAG-level callback should also run when
-  a run is marked failed or success by hand through the API (Airflow 3 does
-  not call it then; this ADR follows Airflow and does not).
+  a run is marked failed or success by hand through the API. This ADR runs it
+  only when the scheduler settles the run; the behavior of Airflow 3.2 for a
+  manual mark is checked and matched before the change ships.
