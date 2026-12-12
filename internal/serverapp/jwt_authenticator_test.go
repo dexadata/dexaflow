@@ -78,7 +78,10 @@ func TestServerSessionsLiveTheConfiguredTTL(t *testing.T) {
 	if _, _, err := jwt.NewParser().ParseUnverified(tok, &claims); err != nil {
 		t.Fatal(err)
 	}
-	if got := claims.ExpiresAt.Sub(before); got < 899*time.Second || got > 901*time.Second {
+	if claims.IssuedAt == nil || claims.IssuedAt.Before(before.Truncate(time.Second)) {
+		t.Fatalf("token iat = %v, want at or after the sign-in", claims.IssuedAt)
+	}
+	if got := claims.ExpiresAt.Sub(claims.IssuedAt.Time); got != 900*time.Second {
 		t.Errorf("session lives %v, want 15m", got)
 	}
 }

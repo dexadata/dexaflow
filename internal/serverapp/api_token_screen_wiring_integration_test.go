@@ -60,7 +60,7 @@ func TestAPITokenScreenStaysInItsTenantAgainstPostgres(t *testing.T) {
 	}
 
 	cfg := &config.ServerConfig{}
-	cfg.Auth.JWT.Secret = "screen-wiring-secret"
+	cfg.Auth.JWT.Secret = "screen-wiring-secret-0123456789abcdef"
 	cfg.Auth.JWT.TokenTTLSeconds = 3600
 	reg := prometheus.NewRegistry()
 	tel := &observability.Telemetry{

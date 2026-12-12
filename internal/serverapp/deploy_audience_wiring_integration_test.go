@@ -107,7 +107,7 @@ func TestDeployAudienceWiringAgainstPostgres(t *testing.T) {
 
 	keys := newDeployIssuerKeys(t)
 	cfg := &config.ServerConfig{}
-	cfg.Auth.JWT.Secret = "wiring-secret"
+	cfg.Auth.JWT.Secret = "wiring-secret-0123456789abcdef-0123"
 	cfg.Auth.JWT.TokenTTLSeconds = 3600
 	cfg.Auth.TrustedIssuer = config.TrustedIssuerSection{
 		Name: "portal", Issuer: "https://portal.example.com", JWKSURL: keys.url,
