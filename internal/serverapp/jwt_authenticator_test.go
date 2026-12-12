@@ -13,11 +13,11 @@ import (
 // noUsers is a user store with no user in it.
 type noUsers struct{}
 
-func (noUsers) FindUserByLogin(context.Context, string, string) (*auth.User, string, error) {
+func (noUsers) FindUserByLogin(context.Context, string, string) (found *auth.User, passwordHash string, err error) {
 	return nil, "", auth.ErrUserNotFound
 }
 
-func (noUsers) FindUserByID(context.Context, string) (*auth.User, bool, error) {
+func (noUsers) FindUserByID(context.Context, string) (found *auth.User, active bool, err error) {
 	return nil, false, auth.ErrUserNotFound
 }
 
