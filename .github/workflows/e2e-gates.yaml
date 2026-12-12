@@ -14,13 +14,12 @@ name: E2E performance gates
 # Security profile, placement and isolation between attempts, which the warm
 # pools leg of ci.yaml deploy-e2e (a deploy rollover) does not check.
 #
-# Nightly on main and on rc tags, not per push: the runner queue is saturated
-# and the k3d leg costs about fifteen minutes. On a release-X.Y branch, start it
-# by hand (workflow_dispatch) on the commit to be cut, since a scheduled run
-# only covers the default branch and the rc tag's run comes after the cut.
+# On rc tags and by hand, not per push or nightly (nightly runs ended
+# 2026-12-12: one maintainer, and a red nightly opened an issue that came
+# before any other work): the k3d leg costs about fifteen minutes. Before a
+# cut, start it by hand (workflow_dispatch) on the commit to be cut, since the
+# rc tag's run comes after the cut.
 on:
-  schedule:
-    - cron: "0 4 * * *"
   push:
     tags: ["v*-rc.*"]
   workflow_dispatch:
@@ -355,7 +354,7 @@ jobs:
       # Pro source mode (ADR 0067, #1539) on its own k3d cluster and registry,
       # on the runner the operators leg already set up (binaries, migrated
       # Postgres, Redis, the base image in the build cache). It runs here, on
-      # rc tags and nightly, rather than on every pull request: the leg builds
+      # rc tags and by hand, rather than on every pull request: the leg builds
       # images and boots three control planes, and the runner queue is small.
       # Last, so a red source mode leg never hides a performance gate result
       # above. The script turns settled-run pod collection off for its own

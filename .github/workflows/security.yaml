@@ -41,6 +41,48 @@ concurrency:
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────
+  # Scope of a pull request to main. govulncheck and gitleaks run on every
+  # pull request. The heavier scans (CodeQL, the Trivy filesystem and image
+  # scans, the Python EOL watch) run on a pull request to main only when it
+  # changes what they judge: Go or Python dependencies, a Dockerfile, a lock,
+  # or this workflow. Every push to main and release-*, every pull request to a
+  # release branch and the weekly schedule run them all, so a finding in code
+  # merged without them shows on main within the hour and the branch red
+  # watch reports it. One maintainer, 20 runners: the full scan on every pull
+  # request cost about 10 minutes and eight runner slots per push.
+  # ─────────────────────────────────────────────────────────────────────
+  scope:
+    name: Security scope
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Decide the scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != pull_request ] || [ "$BASE_REF" != main ]; then
+            echo "full=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          if printf '%s\n' "$changed" | grep -Eq '(^|/)(go\.mod|go\.sum|Dockerfile[^/]*|[^/]*\.lock|uv\.lock|requirements[^/]*\.txt|pyproject\.toml|package(-lock)?\.json)$|^\.github/workflows/security\.yaml$|^\.trivyignore'; then
+            echo "full=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "full=false" >>"$GITHUB_OUTPUT"
+            echo "No dependency, image or scan config change: CodeQL, Trivy and the EOL watch run on the push to main instead." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+  # ─────────────────────────────────────────────────────────────────────
   # govulncheck: Go-aware vulnerability scanning (ADR 0014)
   # Reports only vulnerabilities reachable by our code; zero false positives.
   # ─────────────────────────────────────────────────────────────────────
@@ -76,6 +118,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   codeql:
     name: CodeQL
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -118,8 +162,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   codeql-gate:
     name: CodeQL high-alert gate
-    needs: codeql
-    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: [scope, codeql]
+    if: ${{ always() && github.event_name == 'pull_request' && needs.scope.outputs.full == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -164,6 +208,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   trivy:
     name: Trivy (filesystem scan)
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -289,6 +335,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   server-image:
     name: Trivy (dexaflow-server image)
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -405,6 +453,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   migrate-image:
     name: Trivy (dexaflow-migrate image)
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -513,6 +563,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   python-eol:
     name: Python EOL watch
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # A PR must not go red because endoflife.date is down. The findings still

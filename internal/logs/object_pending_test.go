@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -138,5 +139,58 @@ func TestObjectSinkDropsATailAfterTheWindow(t *testing.T) {
 	waitPending(t, "the tail to be dropped", func() bool { return sink.pendingCount() == 0 })
 	if _, ok := store.object(sink.key(sampleRef())); ok {
 		t.Error("the tail was stored although the store never accepted a Put")
+	}
+}
+
+// hangingStore is a memStore whose Put, while hang is set, never answers and
+// returns only when its context ends: an object store behind a network path
+// that drops packets instead of refusing them.
+type hangingStore struct {
+	*memStore
+	hang atomic.Bool
+}
+
+func (h *hangingStore) Put(ctx context.Context, key string, r io.Reader) error {
+	if h.hang.Load() {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return h.memStore.Put(ctx, key, r)
+}
+
+// The cluster validation of 0.6.0 cut the object store with a NetworkPolicy,
+// so every Put hung instead of failing. Close must still return within the
+// Put timeout, keep the tail, and store it once the path is back.
+func TestObjectSinkKeepsTheTailWhenTheStoreHangs(t *testing.T) {
+	fastPendingRetry(t)
+	orig := objectPutTimeout
+	objectPutTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { objectPutTimeout = orig })
+	store := &hangingStore{memStore: newMemStore()}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sink := NewObjectSink(ctx, store, "", nil)
+	w, err := sink.Open(sampleRef())
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	store.hang.Store(true)
+	if werr := w.WriteEvent(Event{Message: "written while the store hangs"}); werr != nil {
+		t.Fatalf("WriteEvent() error = %v", werr)
+	}
+	start := time.Now()
+	if cerr := w.Close(); cerr != nil {
+		t.Fatalf("Close() error = %v, want nil: the tail is kept for a retry", cerr)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("Close() took %s on a hanging store, want it bounded by the Put timeout", took)
+	}
+	if sink.pendingCount() != 1 {
+		t.Fatalf("pending = %d, want 1", sink.pendingCount())
+	}
+	store.hang.Store(false)
+	waitPending(t, "the tail to be stored", func() bool { return sink.pendingCount() == 0 })
+	if got := readPendingLog(t, sink); !bytes.Contains(got, []byte("written while the store hangs")) {
+		t.Errorf("stored log = %q, want the line written during the outage", got)
 	}
 }
