@@ -1,5 +1,5 @@
 ---
-title: "ADR 0113: A DAG's on_failure_callback and on_success_callback run once per settled run, as a callback attempt in the DAG's image"
+title: "ADR 0113: a DAG's on_failure_callback and on_success_callback run once per settled run, as a callback attempt in the DAG's image"
 linkTitle: "0113 · DAG-level callbacks"
 weight: 1130
 description: "ADR 0113: a DAG-level on_failure_callback or on_success_callback runs once when a run settles in that state, as a short callback attempt in the DAG's own image that imports the DAG module and calls the callable with a run-level context; it is visible on the run, never changes the run's state and is not retried in a loop."
@@ -37,13 +37,18 @@ What exists:
   (#424, `internal/agent/command.go`, `runtime/python/leoflow_runtime/runner.py`).
   A failing callback is written to the attempt's log and noted on the task
   (#2565). This only works because a task pod exists and runs DAG code.
-- **The run settles in the scheduler.** The leader computes the run's final
-  state and, for a failed run, claims `dag_runs.alerted_at` and dispatches the
-  `alerts:` rules (`internal/scheduler/alerts.go`, migration 019). That claim
-  is what makes alerts fire once per failure episode, and again after an
-  operator clears the run and it fails again.
+- **The run settles in the scheduler.** The leader sets the run's final state
+  (`SetRunState`). For a failed run, the `alerts:` rules are claimed afterwards,
+  outside that transaction, by `ClaimAlertAttempt`, with attempts, backoff and
+  fail-open delivery; since migration 020 `dag_runs.alerted_at` means
+  "delivered", not "claimed" (`internal/scheduler/alerts.go`). Clearing a run
+  resets those columns (`runs.sql`), which is what makes alerts fire once per
+  failure episode, and again after an operator clears the run and it fails
+  again.
+- **Runs recorded as missed schedule slots** are created already failed
+  (`internal/scheduler/missed_slots.go`); no task of the DAG ran in them.
 - **The scheduler never runs DAG code.** It runs in the control plane with
-  credentials a DAG must never see (ADR 0051), and the DAG's dependencies live
+  credentials a DAG must never see (ADR 0048), and the DAG's dependencies live
   only in its image.
 
 So a DAG-level callback needs DAG code to run after the run is settled, once,
@@ -64,17 +69,41 @@ refused, with their current advice.
 ### 2. A settled run gets one callback attempt
 
 When the leader settles a run as `failed` and its version declares
-`on_failure`, or as `success` and it declares `on_success`, it claims the
-callback in the same transaction as the run's final state, with a column on
-`dag_runs` like `alerted_at` (`callback_claimed_at`, migration additive). The
-claim makes it once per episode: a re-tick does not dispatch twice, and a run
-an operator clears and that settles again gets a new callback, as alerts do.
+`on_failure`, or as `success` and it declares `on_success`, it sets
+`dag_runs.callback_claimed_at` (additive migration) in the same UPDATE as
+`SetRunState`. Unlike alerts, the claim is part of settling, so a re-tick or a
+leader change cannot dispatch twice. Clearing the run resets
+`callback_claimed_at` and archives the previous callback attempt, so a run an
+operator clears and that settles again gets a new callback, with try number 1
+in its new episode.
+
+Only the scheduler settling a run claims a callback:
+
+- Marks made by hand through the UI, CLI or API never run it, as Airflow
+  documents for state changes made outside a worker.
+- Runs recorded as missed slots get no callback: no DAG code ran in them, and
+  a long outage would otherwise start one pod per missed slot.
 
 The claim creates one **callback attempt**: a task instance of the run with a
 reserved id (`__dag_callback__`), type `dag_callback`, one try and no retries.
-It goes through the existing dispatcher, in the DAG version's image, with the
-DAG's pool and executor defaults (the callback is DAG code, it runs where the
-DAG's code runs). Reusing the task instance means it gets an attempt token,
+It runs in the DAG version's image with the DAG's executor defaults (the
+callback is DAG code, it runs where the DAG's code runs). Planning only
+dispatches task instances of running runs, so a settled-run path in the
+dispatcher picks up claimed callback attempts. It takes no pool slot (Airflow
+runs DAG callbacks outside pools, and a full pool would starve it) and does not
+count against `max_active_tasks` or `max_active_runs`, but its pod counts
+against the tenant's pod quota like any attempt.
+
+Its secret scope is the union of the connections and variables the DAG's tasks
+declare. `TaskSpec`, which drives scope enforcement
+(`internal/agentrpc/secrets.go`), resolves `__dag_callback__` to a spec with
+that union, so under enforce mode the callback gets what the DAG's tasks get
+and nothing more.
+
+If the callback cannot start (the DAG version or its image is gone, the image
+cannot be pulled, or the version was delivered in source mode, ADR 0095, and
+its bundle is missing), the callback attempt fails with that reason and is not
+retried. Reusing the task instance means it gets an attempt token,
 logs, the heartbeat and reaper, the attempt epoch fence, the pod lifecycle and
 the tenant scoping every other attempt has, with no new path into the control
 plane.
@@ -86,8 +115,8 @@ plane.
   alerts and the scheduler's planning all skip `dag_callback` instances.
 - The grid does not draw it as a task of the DAG. The run's detail page lists
   it under **Callbacks**, with its state and its log. The API returns it with
-  `task_display_name` "DAG callback" for clients that list a run's task
-  instances (Airflow 3 clients ignore an unknown task id).
+  the run's callbacks endpoint. The `/api/v2` task-instance lists exclude it,
+  so Airflow clients never see a task id the DAG does not declare.
 - Its own failure is recorded on the callback attempt and logged like #2565.
   It is not retried and does not fail anything else. A callback that keeps
   failing is a bug in DAG code the author fixes, not an outage to retry
@@ -100,10 +129,11 @@ The agent starts `python -m leoflow_runtime --dag-callback on_failure` (or
 the run's `dag_id`, and calls each callable with a context that carries what
 Airflow 3 passes to a DAG callback: `dag`, `dag_run` (run id, logical date,
 conf, state, start and end), `run_id`, `logical_date`, `reason`
-(`"task_failure"` for a failed run, `"success"` otherwise) and `ti`. Airflow
-builds a DAG callback's context from the run's last task instance, so `ti` is
-the task instance that finished last, which for a failed run is usually not
-the first failure; the alerts keep naming every failed task. The exact field
+(`"task_failure"` for a failed run, `"success"` otherwise) and `ti`. As in
+Airflow 3.2, `ti` is the latest failed task instance on failure and the latest
+succeeded one on success; a run with no such task instance (every task upstream
+failed or skipped) passes `ti` as `None`. The alerts keep naming every failed
+task. The exact field
 list is pinned against Airflow 3.2's callback context in the runtime's
 contract test before the change ships. It gets the connections and
 variables a task of the DAG gets, through the same agent RPCs, and nothing
@@ -125,12 +155,15 @@ a pod, so a page does not depend on the cluster having room for one.
   `on_success`.
 - **Run the callback in the scheduler or the API server.** It would need the
   DAG's dependencies in the control plane and would run tenant code next to
-  control plane credentials (ADR 0051). Refused.
+  control plane credentials (ADR 0048). Refused.
 - **A separate callback table and dispatch path, not a task instance.** Cleaner
   in the database, but it would duplicate tokens, logs, reaping, fencing and
   tenant scoping that the task instance already has, each a place to get
-  security wrong. The reserved task instance costs a few `WHERE type <>
-  'dag_callback'` clauses, each covered by a test.
+  security wrong. The reserved task instance costs real work instead: a
+  column that tells it apart (`task_instances` has no type today), exclusions
+  in the rollup, planning, counts, the grid and `/api/v2`, a settled-run
+  dispatch path, its secret scope and its reset on clear, each covered by a
+  test.
 - **Keep refusing, improve the advice.** Leaves the most common Airflow hook
   unported and the per-task workaround changes how often teams are paged.
 
@@ -148,7 +181,5 @@ a pod, so a page does not depend on the cluster having room for one.
   docs in `author-dags` (callbacks) and the compatibility table.
 - `on_success_callback` on the DAG becomes supported in the same change; on a
   task it stays refused.
-- Open question for review: whether a DAG-level callback should also run when
-  a run is marked failed or success by hand through the API. This ADR runs it
-  only when the scheduler settles the run; the behavior of Airflow 3.2 for a
-  manual mark is checked and matched before the change ships.
+- Open question for review: whether the callback attempt needs a per-DAG
+  timeout setting, or the attempt timeout default is enough.
