@@ -1,0 +1,3 @@
+kind: Security
+body: '**A change sent from another origin is not authorized by the session cookie** (#2680): a POST, PUT, PATCH or DELETE that only the browser session cookie authenticates is refused with 403 when the browser reports it came from another origin (`Sec-Fetch-Site: same-site` or `cross-site`). `SameSite=Lax` already kept the cookie off cross-site requests, but not off those from a sibling subdomain. A request with the token in the `Authorization` header is unaffected.'
+time: 2026-12-12T02:30:00.000000+00:00

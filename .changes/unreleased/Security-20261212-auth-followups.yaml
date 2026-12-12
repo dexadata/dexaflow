@@ -1,0 +1,13 @@
+kind: Security
+body: |-
+  **Small sign-in hardening** (#2690). A password sign-in for an address that
+  does not exist, is inactive or has no password now runs the same password
+  check as a wrong password, so the answer time no longer tells which
+  addresses exist. Sign-in
+  and renewal refuse a body over 8 KiB with `413`. Auth audit records carry
+  the client address and the User-Agent, and keep at most 254 bytes of the
+  username; the error code an identity provider sends back is reduced to an
+  OAuth error code before it is logged. Creating a user with a password over 72
+  bytes answers `400` instead of `500`. The operations page now says what
+  signing out does and does not end.
+time: 2026-12-12T05:30:00.000000000+00:00

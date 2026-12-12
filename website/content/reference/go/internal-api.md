@@ -288,7 +288,7 @@ func PrimaryReadsAfterWrites() gin.HandlerFunc
 PrimaryReadsAfterWrites sends to the primary the reads of a request that writes \(anything but GET, HEAD and OPTIONS\), which must see its own write \(the task instance a mark\-state PATCH returns, the runs a clear picks\), and the reads of a browser for a few seconds after it wrote, so a list refetched right after a pause toggle or a trigger shows the change. Installed only when database.read\_url is set.
 
 <a name="RejectEncodedPathSeparators"></a>
-## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L498>)
+## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L531>)
 
 ```go
 func RejectEncodedPathSeparators() gin.HandlerFunc
@@ -306,7 +306,7 @@ func RequestID() gin.HandlerFunc
 RequestID assigns a request id \(honoring an inbound X\-Request\-Id\) and echoes it.
 
 <a name="RequireDeployPermission"></a>
-## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L371>)
+## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L404>)
 
 ```go
 func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -315,7 +315,7 @@ func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
 RequireDeployPermission guards the routes that deploy a DAG: registering a version and setting the current version \(ADR 0074\). deploy:dag, the deployer role's grant, allows them, and so does write:dag, so a role that deployed before deploy:dag existed, a custom one included, still does. A scoped token also needs dexaflow:deploy. With viaIssuer \(auth.trusted\_issuer.deploy\_audience, \#1773\) the principal must also be a trusted\-issuer bearer of the deploy audience: a session, a password login token, an API token or a bearer of another audience is refused with 403, whatever its roles and scopes.
 
 <a name="RequireDeployRead"></a>
-## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L404>)
+## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L437>)
 
 ```go
 func RequireDeployRead() gin.HandlerFunc
@@ -324,7 +324,7 @@ func RequireDeployRead() gin.HandlerFunc
 RequireDeployRead guards a DAG read that a deploy needs: the DAG list, a DAG, its details and its versions \(ADR 0074\). It needs read:dag, and a scoped token needs dexaflow:read or dexaflow:deploy, so a deploy token reads what it deploys and none of the other reads its owner may have.
 
 <a name="RequirePermission"></a>
-## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L339>)
+## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L372>)
 
 ```go
 func RequirePermission(action, resource string) gin.HandlerFunc
@@ -333,7 +333,7 @@ func RequirePermission(action, resource string) gin.HandlerFunc
 RequirePermission enforces an RBAC permission on a route. For a principal whose token carries scopes \(ADR 0067\), a read route also needs dexaflow:read, and any other route is refused: a write a scoped token may call names its scope with RequireScopedPermission, so a write nobody mapped fails closed.
 
 <a name="RequireScope"></a>
-## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L358>)
+## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L391>)
 
 ```go
 func RequireScope(scope string) gin.HandlerFunc
@@ -342,7 +342,7 @@ func RequireScope(scope string) gin.HandlerFunc
 RequireScope is the scope check alone, for a protected route that checks no role permission \(any signed\-in user may call it\) and that a scoped token may reach when it carries scope. Without it, jwtAuth refuses a scoped token on the route.
 
 <a name="RequireScopedPermission"></a>
-## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L350>)
+## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L383>)
 
 ```go
 func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
@@ -351,7 +351,7 @@ func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
 RequireScopedPermission is RequirePermission for a write route that a scoped token may call when it carries scope \(ADR 0067\). The role check still runs first: a scope narrows what roles allow and never widens it.
 
 <a name="RequireUndeployPermission"></a>
-## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L381>)
+## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L414>)
 
 ```go
 func RequireUndeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -378,7 +378,7 @@ func StructuredLogger(logger *slog.Logger) gin.HandlerFunc
 StructuredLogger logs one structured line per request \(ADR 0010\).
 
 <a name="UserFromContext"></a>
-## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L325>)
+## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L358>)
 
 ```go
 func UserFromContext(c *gin.Context) (*auth.User, bool)
@@ -1560,7 +1560,7 @@ type UserActivator interface {
 ```
 
 <a name="UserAuditWriter"></a>
-## type [UserAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L49-L51>)
+## type [UserAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L50-L52>)
 
 UserAuditWriter records account\-creation events for the Audit Log. It is a separate, narrow interface \(not the task\-shaped AuditWriter\) so account management writes a "user" resource entry with the acting admin as owner. The granted roles are passed as a single joined string so the record captures the full set.
 
@@ -1571,7 +1571,7 @@ type UserAuditWriter interface {
 ```
 
 <a name="UserStore"></a>
-## type [UserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L39-L42>)
+## type [UserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L40-L43>)
 
 UserStore creates control\-plane accounts for the admin create\-user API. The store hashes the plaintext password \(reusing the bootstrap admin's bcrypt scheme\) and returns the created user without any secret. A duplicate email must surface as domain.ErrConflict and an unknown role as domain.ErrValidation.
 
