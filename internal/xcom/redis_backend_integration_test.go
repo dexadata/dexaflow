@@ -5,6 +5,7 @@ package xcom_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -82,6 +83,41 @@ func TestRedisBackendFetchMany(t *testing.T) {
 	}
 	if !found[0] || string(entries[0].Value) != `1` || found[1] {
 		t.Errorf("FetchMany = %+v %v, want only the first key found", entries, found)
+	}
+}
+
+// TestRedisBackendCorruptEntry (#1620): an entry Redis holds but no release
+// can decode fails its own Fetch with ErrCorruptEntry, and an MGET over it
+// says so, so the service can read the rest of the batch key by key.
+func TestRedisBackendCorruptEntry(t *testing.T) {
+	ctx := context.Background()
+	c := testClient(t)
+	b := xcom.NewRedisBackend(c)
+	good, bad := "xcom:test:dag:corrupt:a:return_value", "xcom:test:dag:corrupt:b:return_value"
+	t.Cleanup(func() { _ = b.Delete(ctx, good); _ = b.Delete(ctx, bad) })
+	if err := b.Push(ctx, good, xcom.Entry{Value: []byte(`1`), ContentType: "application/json", SizeBytes: 1}, time.Minute); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if err := c.Set(ctx, bad, "not an envelope", time.Minute).Err(); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	if _, err := b.Fetch(ctx, bad); !errors.Is(err, xcom.ErrCorruptEntry) {
+		t.Errorf("Fetch of the corrupt entry = %v, want ErrCorruptEntry", err)
+	}
+	if _, _, err := b.FetchMany(ctx, []string{good, bad}); !errors.Is(err, xcom.ErrCorruptEntry) {
+		t.Errorf("FetchMany over the corrupt entry = %v, want ErrCorruptEntry", err)
+	}
+	svc := xcom.NewService(b, nil, 0)
+	keys := []xcom.Key{
+		{TenantID: "test", DagID: "dag", RunID: "corrupt", TaskID: "a", Name: "return_value"},
+		{TenantID: "test", DagID: "dag", RunID: "corrupt", TaskID: "b", Name: "return_value"},
+	}
+	got, err := svc.FetchMany(ctx, keys)
+	if err != nil {
+		t.Fatalf("Service.FetchMany: %v", err)
+	}
+	if !got[0].Found || string(got[0].Entry.Value) != `1` || !got[1].Found || !got[1].Unreadable {
+		t.Errorf("Service.FetchMany = %+v, want the good value and the corrupt one unreadable", got)
 	}
 }
 

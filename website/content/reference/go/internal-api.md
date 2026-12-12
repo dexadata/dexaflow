@@ -1125,7 +1125,7 @@ type ResourceAuditWriter interface {
 ```
 
 <a name="RunVersionLabeler"></a>
-## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L206-L208>)
+## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L219-L221>)
 
 RunVersionLabeler reads the version label of many runs of one DAG in one query. The storage repository implements it; a DagRunRepository without it falls back to one GetDagRun per run.
 

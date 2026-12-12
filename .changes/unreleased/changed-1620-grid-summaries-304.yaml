@@ -1,0 +1,5 @@
+kind: Changed
+body: |-
+  A grid summaries poll answered with 304 no longer groups every task
+  instance before comparing the ETag (#1620).
+time: 2026-12-12T02:51:00.000000000+00:00

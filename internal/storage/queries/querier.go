@@ -608,7 +608,7 @@ type Querier interface {
 	// built, NULL when its register sent none.
 	ListDagVersions(ctx context.Context, arg ListDagVersionsParams) ([]ListDagVersionsRow, error)
 	ListDags(ctx context.Context, arg ListDagsParams) ([]Dag, error)
-	// The newest run is looked up per listed DAG through idx_dag_runs_dag_logical,
+	// The newest run is looked up per listed DAG through idx_dag_runs_dag_logical_run,
 	// one index probe each, instead of a DISTINCT ON over every run in the table.
 	// LEFT JOIN keeps DAGs without runs; they match no run_state filter.
 	ListDagsFiltered(ctx context.Context, arg ListDagsFilteredParams) ([]Dag, error)

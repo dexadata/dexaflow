@@ -25,6 +25,11 @@ import (
 // Fetch for a key that is absent or expired.
 var ErrNotFound = errors.New("xcom not found")
 
+// ErrCorruptEntry is the error, or the wrapped error, a [Backend] returns for
+// a stored entry it cannot decode. A [BatchBackend] whose read fails with it
+// is read again key by key, so only that entry's pull fails.
+var ErrCorruptEntry = errors.New("xcom entry cannot be decoded")
+
 // Entry is a stored XCom value together with its metadata.
 type Entry struct {
 	// Value is the payload, at most 256 KiB.
@@ -56,7 +61,8 @@ type Backend interface {
 // BatchBackend is an optional interface of a [Backend] that reads several
 // keys in one round trip. entries and found have the length of keys, and
 // found[i] is false when keys[i] is absent or expired; err is for a failure of
-// the whole read.
+// the whole read. An err wrapping [ErrCorruptEntry] makes the caller read the
+// keys one by one instead, so a single undecodable entry fails alone.
 type BatchBackend interface {
 	FetchMany(ctx context.Context, keys []string) (entries []Entry, found []bool, err error)
 }
