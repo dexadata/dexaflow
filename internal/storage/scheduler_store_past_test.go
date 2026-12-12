@@ -80,7 +80,7 @@ func TestSinceStartDate(t *testing.T) {
 		{RunID: id(3), PreviousLogicalDate: at(10)},
 		{RunID: id(4), PreviousLogicalDate: at(10)},
 	}
-	var kept []byte
+	kept := make([]byte, 0, len(all))
 	for _, p := range sinceStartDate(all, byRun) {
 		kept = append(kept, p.RunID.Bytes[0])
 	}
