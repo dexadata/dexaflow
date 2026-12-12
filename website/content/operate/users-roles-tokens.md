@@ -91,6 +91,26 @@ dexaflow auth login --server https://dexaflow.example.com
 A password is not sent over plain `http` to a server that is not on the same
 machine unless you pass `--allow-insecure-password`.
 
+### Offboarding a single sign-on user
+
+The identity provider is asked only at sign-in. After that, the session renews
+without it, so a user disabled or removed at the IdP keeps a session they
+already have until `auth.jwt.max_lifetime_seconds` (one day by default) after
+their sign-in, and keeps any API token they created until it expires. Disabling
+the user at the IdP only stops new sign-ins.
+
+To end their access at once, also deactivate them in Dexaflow:
+
+1. Disable or remove the user at the identity provider, so they cannot sign in
+   again.
+2. Deactivate them in each tenant they belong to with
+   `PATCH /api/v2/users/{user_id}` and `{"is_active": false}`. Their next
+   request is refused, their sessions and renewals with it, and their API
+   tokens are revoked.
+
+A shorter `auth.jwt.max_lifetime_seconds` shrinks the window for users you do
+not deactivate, for every user, local ones included.
+
 ## API tokens
 
 An API token is a long-lived credential a user creates for CI or a script. It
