@@ -89,7 +89,7 @@
     "allow_baked_files": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Credential-shaped paths (a .env, profiles.yml, .aws) that the image needs and ships on purpose, relative to the directory holding dexaflow.yaml, as the build warning prints them. The build stops warning about them; what ships is unchanged. Use exclude_paths instead to keep a file out of the image."
+      "description": "Credential-shaped paths (a .env, profiles.yml, .aws) that the image needs and ships on purpose, relative to the directory holding dexaflow.yaml, as the build warning prints them: exact paths with forward slashes, no globs. The build stops warning that they are baked; what ships is unchanged. Use exclude_paths instead to keep a file out of the image."
     },
 
     "build": {

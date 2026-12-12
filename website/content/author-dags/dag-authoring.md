@@ -1023,10 +1023,11 @@ Act on it either way, and the warning stops:
   never enter the image.
 - **Ship it on purpose** with `allow_baked_files: [".env"]` when the DAG reads
   it and it holds nothing secret. The file still ships; the entry only records
-  that someone decided so, where a reviewer sees it. Use the path the warning
-  prints (`dbt/profiles.yml` for a profile inside the project directory). The
-  same entry also quiets the remote builder's warning that the file is uploaded
-  with the build context.
+  that someone decided so, where a reviewer sees it. An entry is the exact
+  path the warning prints (`dbt/profiles.yml` for a profile inside the project
+  directory), with forward slashes; a glob or a path outside the project is
+  refused. A remote builder's separate warning that a file is uploaded with
+  the build context is not affected: uploading is not baking.
 
 The Airflow habit that misleads here: in Airflow the DAG files are synced or
 mounted, so "what is in the repo" and "what is in the image" are separate

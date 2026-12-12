@@ -87,21 +87,26 @@ func TestSecretWarningNamesTheWayToKeepTheFile(t *testing.T) {
 	}
 }
 
-// TestAllowBakedFilesAlsoCoversTheUploadedContext: an acknowledged file is
-// meant to leave the machine, so the remote builder upload warning stays
-// quiet about it too, and still names everything else.
-func TestAllowBakedFilesAlsoCoversTheUploadedContext(t *testing.T) {
+// TestAllowBakedFilesLeavesTheUploadWarning: the remote builder uploads the
+// whole context, including files the image never copies, so acknowledging a
+// file as baked does not silence the warning that it is uploaded.
+func TestAllowBakedFilesLeavesTheUploadWarning(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{AllowBakedFiles: []string{".env"}}
+	cfg := &domain.LeoflowConfig{AllowBakedFiles: []string{".env", "dbt/.env", ".aws"}}
 	var w strings.Builder
-	warnUploadedSecrets(&w, []build.LayerFile{{Path: ".env", Source: "x"}, {Path: ".netrc", Source: "y"}}, cfg)
-	if got := w.String(); strings.Contains(got, "warning: .env ") || !strings.Contains(got, "warning: .netrc ") {
-		t.Errorf("upload warnings = %q, want only .netrc", got)
+	warnUploadedSecrets(&w, []build.LayerFile{{Path: ".env", Source: "x"}, {Path: "dbt/.env", Source: "y"}, {Path: ".aws", Dir: true}}, cfg)
+	for _, p := range []string{".env", "dbt/.env", ".aws"} {
+		if !strings.Contains(w.String(), "warning: "+p+" ") {
+			t.Errorf("upload warning for %s was silenced: %q", p, w.String())
+		}
+	}
+	if strings.Contains(w.String(), "allow_baked_files") {
+		t.Errorf("the upload warning offers allow_baked_files, which does not cover an upload: %q", w.String())
 	}
 }
 
-// TestAllowBakedFilesRefusesALineBreak: like exclude_paths, an entry is one
-// path; a line break in it is refused rather than matched against nothing.
+// TestAllowBakedFilesRefusesALineBreak: an entry is one path; a line break in
+// it is refused before the build rather than matched against nothing.
 func TestAllowBakedFilesRefusesALineBreak(t *testing.T) {
 	t.Parallel()
 	dir, cfg := bakedEnvProject(t, ".env\n*")

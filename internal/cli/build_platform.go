@@ -159,8 +159,7 @@ func checkLocalPush(warn io.Writer, refused error, b build.Builder) error {
 // (secretishNames, secretishDirs, .env.*) in the context a remote build
 // uploads, whatever the Dockerfile copies: on Cloud Build the archive stays
 // in the project's source bucket; on the in-cluster builder the files reach
-// a cache everyone bound to the builder shares. A path listed in
-// allow_baked_files is meant to leave the machine and is not repeated.
+// a cache everyone bound to the builder shares.
 func warnUploadedSecrets(w io.Writer, files []build.LayerFile, cfg *domain.LeoflowConfig) {
 	bucket := "the Cloud Build source bucket"
 	var inCluster *domain.BuildKitConfig
@@ -173,18 +172,17 @@ func warnUploadedSecrets(w io.Writer, files []build.LayerFile, cfg *domain.Leofl
 	for _, f := range files {
 		base := path.Base(f.Path)
 		secret := strings.HasPrefix(base, ".env.") || (!f.Dir && slices.Contains(secretishNames, base)) || (f.Dir && slices.Contains(secretishDirs, base))
-		if !secret || cfg.BakedFileAllowed(f.Path) {
+		if !secret {
 			continue
 		}
 		if inCluster != nil {
 			//nolint:errcheck // a warning that cannot be delivered must not fail the build
 			fmt.Fprintf(w, "warning: %s is sent to the in-cluster builder in namespace %s with the build context, and stays in the build cache "+
-				"everyone bound to the builder shares. If it holds credentials, add %q to exclude_paths in dexaflow.yaml; "+
-				"if the image needs it, add %q to allow_baked_files.\n", f.Path, inCluster.Namespace, f.Path, f.Path)
+				"everyone bound to the builder shares. If it holds credentials, add %q to exclude_paths in dexaflow.yaml.\n", f.Path, inCluster.Namespace, f.Path)
 			continue
 		}
 		//nolint:errcheck // a warning that cannot be delivered must not fail the build
 		fmt.Fprintf(w, "warning: %s is uploaded to Cloud Build with the build context, and the archive stays in %s. "+
-			"If it holds credentials, add %q to exclude_paths in dexaflow.yaml; if the image needs it, add %q to allow_baked_files.\n", f.Path, bucket, f.Path, f.Path)
+			"If it holds credentials, add %q to exclude_paths in dexaflow.yaml.\n", f.Path, bucket, f.Path)
 	}
 }

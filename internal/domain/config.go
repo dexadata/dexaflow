@@ -365,6 +365,9 @@ func (c *LeoflowConfig) Validate() error {
 			return err
 		}
 	}
+	if err := c.ValidateAllowBakedFiles(); err != nil {
+		return err
+	}
 	return c.ValidateDockerfileValues()
 }
 
