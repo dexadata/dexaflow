@@ -188,6 +188,9 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 	}
 	s.lastTickRows.Store(int64(total))
 	out := make([]scheduler.RunState, 0, len(rows))
+	// Runs with a task that depends on its past (#2350) read their previous
+	// run after the loop, in a few batched reads.
+	var past []pastCandidate
 	s.specs.beginTick()
 	for _, row := range rows {
 		run := row.DagRun
@@ -202,7 +205,14 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, projectRunState(row, cached, graph, tisByRun[run.ID], time.Now()))
+		state := projectRunState(row, cached, graph, tisByRun[run.ID], time.Now())
+		if waitsOnPastNow(state) {
+			past = append(past, pastCandidate{index: len(out), runID: run.ID, tenantID: run.TenantID, catchup: cached.Catchup})
+		}
+		out = append(out, state)
+	}
+	if err := s.loadPastRuns(ctx, out, past); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

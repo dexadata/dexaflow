@@ -342,6 +342,18 @@
           "minimum": 1,
           "description": "Airflow's max_active_tis_per_dagrun: how many instances of this task may be queued or running at once within one run. Each task has one instance per run until dynamic task mapping is supported, so it does not bind yet. Absent means unlimited."
         },
+        "depends_on_past": {
+          "type": "boolean",
+          "description": "Airflow's depends_on_past: the task starts only once its instance in the previous run of the DAG succeeded or was skipped. The previous run is the one with the latest earlier logical date; with catchup on, manual runs are passed over. A first run, or a run whose previous run has no instance of the task and ignore_first_depends_on_past is set with no earlier instance at all, starts at once. A skip or upstream_failed decision does not wait."
+        },
+        "wait_for_downstream": {
+          "type": "boolean",
+          "description": "Airflow's wait_for_downstream: depends_on_past that also waits for the task's direct downstream tasks in the previous run to succeed or be skipped. Implies depends_on_past."
+        },
+        "ignore_first_depends_on_past": {
+          "type": "boolean",
+          "description": "Airflow's ignore_first_depends_on_past: with depends_on_past, a task with no instance in any earlier run (a task added to the DAG later) starts without waiting."
+        },
         "retries": {
           "type": "integer",
           "minimum": 0,

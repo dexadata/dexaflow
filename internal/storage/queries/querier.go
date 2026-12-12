@@ -664,7 +664,20 @@ type Querier interface {
 	// snapshot: MarkRunOrphanedRun re-checks the same predicate atomically, so keep
 	// the two in step.
 	ListOrphanCandidates(ctx context.Context) ([]ListOrphanCandidatesRow, error)
+	// The states of the given tasks' instances in the given runs (#2350): what
+	// depends_on_past and wait_for_downstream read of a previous run. run_ids
+	// and tenant_ids run in parallel, each run with its tenant.
+	ListPastTaskStates(ctx context.Context, arg ListPastTaskStatesParams) ([]ListPastTaskStatesRow, error)
 	ListPools(ctx context.Context, arg ListPoolsParams) ([]ListPoolsRow, error)
+	// The previous run of each given run (#2350), as Airflow's PrevDagrunDep
+	// finds it: the run of the same DAG and tenant with the latest earlier
+	// logical date. With catchup set for a run, manual runs are passed over
+	// (get_previous_scheduled_dagrun); otherwise any run counts
+	// (get_previous_dagrun). Two runs on one logical date are ordered by run_id
+	// so the choice is stable. A run with no previous run is absent. The arrays
+	// run in parallel: each run comes with its tenant, which the run must belong
+	// to. Each probe walks idx_dag_runs_dag_logical back from the run's date.
+	ListPreviousDagRuns(ctx context.Context, arg ListPreviousDagRunsParams) ([]ListPreviousDagRunsRow, error)
 	// Provisional infra marks for the reconciler's confirmation pass (ADR 0052
 	// amendment, part 2), oldest first. The LIMIT bounds one sweep's work; the
 	// rest are picked up next sweep. Only queued or running runs: the planner reads
@@ -756,6 +769,11 @@ type Querier interface {
 	ListTaskInstancePlanStateByRuns(ctx context.Context, dagRunIds []pgtype.UUID) ([]ListTaskInstancePlanStateByRunsRow, error)
 	ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstancesByRunParams) ([]TaskInstance, error)
 	ListTaskInstancesFiltered(ctx context.Context, arg ListTaskInstancesFilteredParams) ([]TaskInstance, error)
+	// Which of the given tasks have an instance in a run of the run's DAG with
+	// an earlier logical date (#2350): Airflow's _has_any_prior_tis, read by
+	// ignore_first_depends_on_past when the previous run has no instance. EXISTS
+	// stops at the first instance found.
+	ListTasksWithEarlierInstance(ctx context.Context, arg ListTasksWithEarlierInstanceParams) ([]string, error)
 	ListTenantDagTags(ctx context.Context, arg ListTenantDagTagsParams) ([]string, error)
 	// Retention janitor (performance item D5). Every statement is tenant scoped and
 	// bounded; the janitor in internal/retention paces and caps them.

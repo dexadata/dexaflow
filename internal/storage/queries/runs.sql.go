@@ -2246,6 +2246,105 @@ func (q *Queries) ListOrphanCandidates(ctx context.Context) ([]ListOrphanCandida
 	return items, nil
 }
 
+const listPastTaskStates = `-- name: ListPastTaskStates :many
+SELECT ti.dag_run_id, ti.task_id, ti.state
+FROM (SELECT unnest($1::uuid[]) AS run_id,
+             unnest($2::uuid[]) AS tenant_id) a
+JOIN task_instances ti ON ti.dag_run_id = a.run_id AND ti.tenant_id = a.tenant_id
+WHERE ti.task_id = ANY($3::text[])
+`
+
+type ListPastTaskStatesParams struct {
+	RunIds    []pgtype.UUID `json:"run_ids"`
+	TenantIds []pgtype.UUID `json:"tenant_ids"`
+	TaskIds   []string      `json:"task_ids"`
+}
+
+type ListPastTaskStatesRow struct {
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskID   string      `json:"task_id"`
+	State    TaskState   `json:"state"`
+}
+
+// The states of the given tasks' instances in the given runs (#2350): what
+// depends_on_past and wait_for_downstream read of a previous run. run_ids
+// and tenant_ids run in parallel, each run with its tenant.
+func (q *Queries) ListPastTaskStates(ctx context.Context, arg ListPastTaskStatesParams) ([]ListPastTaskStatesRow, error) {
+	rows, err := q.db.Query(ctx, listPastTaskStates, arg.RunIds, arg.TenantIds, arg.TaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPastTaskStatesRow{}
+	for rows.Next() {
+		var i ListPastTaskStatesRow
+		if err := rows.Scan(&i.DagRunID, &i.TaskID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPreviousDagRuns = `-- name: ListPreviousDagRuns :many
+SELECT cur.id AS run_id, prev.id AS previous_id, prev.tenant_id AS tenant_id
+FROM (SELECT unnest($1::uuid[]) AS run_id,
+             unnest($2::uuid[]) AS tenant_id,
+             unnest($3::boolean[]) AS catchup) a
+JOIN dag_runs cur ON cur.id = a.run_id AND cur.tenant_id = a.tenant_id
+JOIN LATERAL (
+  SELECT p.id, p.tenant_id FROM dag_runs p
+  WHERE p.dag_id = cur.dag_id AND p.tenant_id = cur.tenant_id
+    AND p.logical_date < cur.logical_date
+    AND (NOT a.catchup OR p.trigger <> 'manual')
+  ORDER BY p.logical_date DESC, p.run_id DESC
+  LIMIT 1
+) prev ON true
+`
+
+type ListPreviousDagRunsParams struct {
+	RunIds    []pgtype.UUID `json:"run_ids"`
+	TenantIds []pgtype.UUID `json:"tenant_ids"`
+	Catchup   []bool        `json:"catchup"`
+}
+
+type ListPreviousDagRunsRow struct {
+	RunID      pgtype.UUID `json:"run_id"`
+	PreviousID pgtype.UUID `json:"previous_id"`
+	TenantID   pgtype.UUID `json:"tenant_id"`
+}
+
+// The previous run of each given run (#2350), as Airflow's PrevDagrunDep
+// finds it: the run of the same DAG and tenant with the latest earlier
+// logical date. With catchup set for a run, manual runs are passed over
+// (get_previous_scheduled_dagrun); otherwise any run counts
+// (get_previous_dagrun). Two runs on one logical date are ordered by run_id
+// so the choice is stable. A run with no previous run is absent. The arrays
+// run in parallel: each run comes with its tenant, which the run must belong
+// to. Each probe walks idx_dag_runs_dag_logical back from the run's date.
+func (q *Queries) ListPreviousDagRuns(ctx context.Context, arg ListPreviousDagRunsParams) ([]ListPreviousDagRunsRow, error) {
+	rows, err := q.db.Query(ctx, listPreviousDagRuns, arg.RunIds, arg.TenantIds, arg.Catchup)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPreviousDagRunsRow{}
+	for rows.Next() {
+		var i ListPreviousDagRunsRow
+		if err := rows.Scan(&i.RunID, &i.PreviousID, &i.TenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProvisionalInfraFailures = `-- name: ListProvisionalInfraFailures :many
 SELECT ti.id AS task_instance_id,
        ti.dag_run_id,
@@ -2951,6 +3050,49 @@ func (q *Queries) ListTaskInstancesFiltered(ctx context.Context, arg ListTaskIns
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTasksWithEarlierInstance = `-- name: ListTasksWithEarlierInstance :many
+SELECT t.task_id::text AS task_id
+FROM (SELECT unnest($1::text[]) AS task_id) t
+JOIN dag_runs cur ON cur.id = $2 AND cur.tenant_id = $3
+WHERE EXISTS (
+  SELECT 1 FROM dag_runs r
+  JOIN task_instances ti ON ti.dag_run_id = r.id AND ti.task_id = t.task_id
+  WHERE r.dag_id = cur.dag_id AND r.tenant_id = cur.tenant_id
+    AND ti.tenant_id = cur.tenant_id
+    AND r.logical_date < cur.logical_date
+)
+`
+
+type ListTasksWithEarlierInstanceParams struct {
+	TaskIds  []string    `json:"task_ids"`
+	RunID    pgtype.UUID `json:"run_id"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+}
+
+// Which of the given tasks have an instance in a run of the run's DAG with
+// an earlier logical date (#2350): Airflow's _has_any_prior_tis, read by
+// ignore_first_depends_on_past when the previous run has no instance. EXISTS
+// stops at the first instance found.
+func (q *Queries) ListTasksWithEarlierInstance(ctx context.Context, arg ListTasksWithEarlierInstanceParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTasksWithEarlierInstance, arg.TaskIds, arg.RunID, arg.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var task_id string
+		if err := rows.Scan(&task_id); err != nil {
+			return nil, err
+		}
+		items = append(items, task_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

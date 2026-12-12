@@ -169,13 +169,15 @@ func toTaskResponse(spec domain.DAGSpec, t domain.TaskSpec) taskResponseDTO {
 		retries = *t.Retries
 	}
 	return taskResponseDTO{
-		TaskID:          t.TaskID,
-		TaskDisplayName: t.TaskID,
-		Owner:           strPtrOrNil(spec.Owner),
-		OperatorName:    operatorName(t),
-		ClassRef:        classRef(t),
-		TriggerRule:     tr,
-		Retries:         retries,
+		TaskID:            t.TaskID,
+		TaskDisplayName:   t.TaskID,
+		Owner:             strPtrOrNil(spec.Owner),
+		OperatorName:      operatorName(t),
+		ClassRef:          classRef(t),
+		TriggerRule:       tr,
+		DependsOnPast:     t.WaitsOnPast(),
+		WaitForDownstream: t.WaitForDownstream,
+		Retries:           retries,
 		// A TimeDelta object, Airflow's default 300s when the task sets none (the
 		// Tasks Details view calls Object.keys on it, so it must not be null).
 		RetryDelay:              retryDelayDTO(t.RetryDelaySeconds),
