@@ -27,6 +27,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHANGELOG="${LEOFLOW_CHANGELOG:-$ROOT/CHANGELOG.md}"
 REPO_URL="https://github.com/dexadata/dexaflow"
 UPGRADES_URL="https://dexaflow.dexadata.ai/operate/upgrades/version-notes/"
+BACKUP_URL="https://dexaflow.dexadata.ai/operate/backup-restore/"
+REGRESSIONS_URL="$REPO_URL/issues?q=is%3Aissue+is%3Aopen+label%3Aregression"
 
 # section <changelog-file> <heading>: print the body under `## <heading>`, up to
 # the next `## ` heading. A pure filter, so the self-test needs no git and no
@@ -101,7 +103,11 @@ without_kinds() { # <body> <kind>...
 # the per kind lists. Highlights when the release has them; Breaking changes
 # and Action required always, with "None." when there is no entry, so that a
 # release without them says so instead of leaving the reader to search.
-opening() { # <body>
+#
+# Then the two sections of #2671: how to roll the upgrade back (Rollback) and
+# the regressions known in it (Known issues). Their inputs are arguments, not
+# lookups, so the self-test drives them without git or GitHub.
+opening() { # <body> [<rollback class>] [<known issues>]
 	local hl br up
 	hl="$(kind_block "$1" Highlights)"
 	br="$(kind_block "$1" Breaking)"
@@ -109,7 +115,126 @@ opening() { # <body>
 	if [ -n "$hl" ]; then printf '### Highlights\n\n%s\n\n' "$hl"; fi
 	printf '### Breaking changes\n\n%s\n\n' "${br:-None.}"
 	printf '### Action required\n\n%s\n\n' "${up:-None.}"
+	if [ -n "${2:-}" ]; then printf '### Rollback\n\n%s\n\n' "$(rollback_text "$2")"; fi
+	if [ -n "${3:-}" ]; then printf '### Known issues\n\n%s\n\n' "$3"; fi
 	printf 'Read the [upgrades guide](%s) for the version you upgrade to before you upgrade.\n' "$UPGRADES_URL"
+}
+
+# ── Rollback class (#2671) ─────────────────────────────────────────────────
+#
+# Three classes, from the least to the most severe. A release gets the most
+# severe of its changes, and when the script cannot tell, it says restore:
+# telling an operator a downgrade is a binary swap when it is not costs them
+# their data, telling them to restore a backup they did not need costs time.
+#
+#   binary   no new migration: rolling back is installing the previous version.
+#   schema   every new migration's down loses nothing: run the down migrations
+#            to the previous schema, then roll the binary back.
+#   restore  a migration the previous version cannot run on, or a down that
+#            loses data: restore the pre-upgrade backup.
+#
+# A migration says which it is in its down file, with a line
+# `-- rollback: lossless` (schema) or `-- rollback: restore`; a down file
+# without one counts as restore. An Upgrade changelog entry for a change no
+# migration carries (a format written to object storage, say) raises the
+# class with a `Rollback: schema step` or `Rollback: restore` line.
+
+# class_rank <class>: 0 binary, 1 schema, 2 restore.
+class_rank() { case "$1" in binary) echo 0 ;; schema) echo 1 ;; *) echo 2 ;; esac; }
+
+# worse <a> <b>: the more severe of two classes.
+worse() { if [ "$(class_rank "$1")" -ge "$(class_rank "$2")" ]; then echo "$1"; else echo "$2"; fi; }
+
+# down_class: the class one down migration declares, read from stdin.
+down_class() {
+	local marker
+	marker="$(grep -iE '^[[:space:]]*--[[:space:]]*rollback:' | head -1 | sed -E 's/^[^:]*:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d '[:space:].' || true)"
+	case "$marker" in
+		lossless) echo schema ;;
+		*) echo restore ;;
+	esac
+}
+
+# upgrade_class <upgrade block>: the class Upgrade entries declare, binary when
+# none does.
+upgrade_class() { # <upgrade entries>
+	local cls=binary line
+	while IFS= read -r line; do
+		case "$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')" in
+			*"rollback: restore"*) cls="$(worse "$cls" restore)" ;;
+			*"rollback: schema step"*) cls="$(worse "$cls" schema)" ;;
+		esac
+	done <<<"$1"
+	echo "$cls"
+}
+
+# rollback_text <class>: the paragraph the release body carries.
+rollback_text() { # <class>
+	case "$1" in
+		binary) printf '**Binary swap.** This release adds no migration: rolling back is installing the previous version (`helm rollback`, or the previous Lite binary).' ;;
+		schema) printf '**Schema step.** Every migration this release adds can be undone without losing data: run the down migrations back to the previous release'"'"'s schema, then `helm rollback` (Lite restores its pre-upgrade snapshot instead). The [version notes](%s) list the migrations of each version.' "$UPGRADES_URL" ;;
+		*) printf '**Restore.** This release carries a change the previous version cannot run on, or whose undo loses data: rolling back is restoring the backup taken before the upgrade ([backup and restore](%s)). Take one before you upgrade.' "$BACKUP_URL" ;;
+	esac
+}
+
+# previous_ga <tag>: the newest GA tag before this one. A rollback goes back to
+# the GA an operator ran, never to an rc, so an rc's class counts every
+# migration since that GA too.
+previous_ga() { # <tag>
+	git -C "$ROOT" describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "${1}^" 2>/dev/null || true
+}
+
+# release_class <tag> <body>: the class of this release, from the migrations
+# added since the previous GA and the Upgrade entries. Restore when the
+# previous GA or the tag cannot be read (a shallow checkout), since nothing
+# then says the release is milder.
+release_class() { # <tag> <body>
+	local tag="$1" prev cls f added
+	cls="$(upgrade_class "$(kind_block "$2" Upgrade)")"
+	prev="$(previous_ga "$tag")"
+	if [ -z "$prev" ] || ! git -C "$ROOT" rev-parse -q --verify "${tag}^{commit}" >/dev/null 2>&1; then
+		echo restore; return
+	fi
+	added="$(git -C "$ROOT" diff --name-only --diff-filter=A "$prev" "$tag" -- 'migrations/*.down.sql')" || { echo restore; return; }
+	if [ -z "$added" ]; then echo "$cls"; return; fi
+	cls="$(worse "$cls" schema)"
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		cls="$(worse "$cls" "$(git -C "$ROOT" show "${tag}:${f}" | down_class)")"
+	done <<<"$added"
+	echo "$cls"
+}
+
+# ── Known issues (#2671) ───────────────────────────────────────────────────
+#
+# The open issues labeled `regression`: behavior that worked in an earlier GA
+# and broke. RELEASE_NOTES_REGRESSIONS (one "number<TAB>title" per line, or
+# "none") stands in for the lookup, for the self-test and for a rehearsal.
+
+# known_issues_text <tsv> <ok>: the section body; ok is 0 when the lookup
+# worked. A failed lookup links the search, never says "None known.".
+known_issues_text() { # <tsv> <ok>
+	if [ "$2" != 0 ]; then
+		printf 'The list could not be read when this release was built: see the [open regression issues](%s).' "$REGRESSIONS_URL"
+		return
+	fi
+	if [ -z "$1" ]; then printf 'None known.'; return; fi
+	local n t
+	while IFS=$'\t' read -r n t; do
+		[ -n "$n" ] || continue
+		printf -- '- %s ([#%s](%s/issues/%s))\n' "$t" "$n" "$REPO_URL" "$n"
+	done <<<"$1"
+}
+
+# regression_issues: "number<TAB>title" for each open regression issue.
+regression_issues() {
+	if [ -n "${RELEASE_NOTES_REGRESSIONS:-}" ]; then
+		[ "$RELEASE_NOTES_REGRESSIONS" = none ] || printf '%s\n' "$RELEASE_NOTES_REGRESSIONS"
+		return 0
+	fi
+	command -v gh >/dev/null 2>&1 || return 1
+	gh api -X GET "repos/dexadata/dexaflow/issues" -f state=open -f labels=regression -f per_page=100 \
+		--jq '.[] | select(.pull_request | not) | "\(.number)\t\(.title)"' 2>/dev/null
 }
 
 # previous_tag <tag>: the tag before this one, for the compare link. Silent when
@@ -162,6 +287,51 @@ self_test() {
 	_eq "$(printf '%s' "$op" | grep -c '^### Highlights')" "0" "no Highlights heading when none were written"
 	_eq "$(printf '%s' "$op" | grep -c '^None\.$')" "2" "a release with no Breaking or Upgrade entry says None. twice"
 
+	# Rollback class (#2671): what each down file and Upgrade entry declares.
+	_eq "$(printf '%s\n' '-- 070_x.down.sql' '-- rollback: lossless' 'DROP TABLE x;' | down_class)" "schema" "a lossless down is a schema step"
+	_eq "$(printf '%s\n' '-- Rollback: Lossless.' | down_class)" "schema" "the marker ignores case and a full stop"
+	_eq "$(printf '%s\n' '-- rollback: restore' | down_class)" "restore" "a down marked restore is a restore"
+	_eq "$(printf '%s\n' 'DROP TABLE x;' | down_class)" "restore" "a down without a marker counts as restore"
+	_eq "$(upgrade_class '- set the new key')" "binary" "an Upgrade entry without a Rollback line raises nothing"
+	_eq "$(upgrade_class "$(printf '%s\n' '- a' '  Rollback: schema step.')")" "schema" "an Upgrade entry can raise to schema step"
+	_eq "$(upgrade_class "$(printf '%s\n' '- a Rollback: restore' '- b Rollback: schema step')")" "restore" "the most severe Upgrade line wins"
+
+	# The class of a tagged release, on a fixture repository. A git hook exports
+	# the repository variables, which would point these commands at ours.
+	(
+		unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX
+		ROOT="$tmp/repo"
+		mkdir -p "$ROOT/migrations"
+		g() { git -C "$ROOT" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false "$@" >/dev/null; }
+		g init -q
+		echo a > "$ROOT/migrations/001_a.down.sql"; g add -A; g commit -qm one; g tag v1.0.0
+		echo doc > "$ROOT/README"; g add -A; g commit -qm two; g tag v1.0.1
+		printf '%s\n' '-- rollback: lossless' > "$ROOT/migrations/002_b.down.sql"; g add -A; g commit -qm three; g tag v1.1.0-rc.1
+		printf '%s\n' 'DROP TABLE c;' > "$ROOT/migrations/003_c.down.sql"; g add -A; g commit -qm four; g tag v1.1.0
+		_eq "$(release_class v1.0.1 "")" "binary" "no new migration since the previous GA is a binary swap"
+		_eq "$(release_class v1.0.1 "$(printf '%s\n' '### Upgrade' '' '- x Rollback: restore')")" "restore" "an Upgrade entry raises a binary release"
+		_eq "$(release_class v1.1.0-rc.1 "")" "schema" "an rc whose new migrations are lossless is a schema step"
+		_eq "$(release_class v1.1.0 "")" "restore" "a GA counts every migration since the previous GA, unmarked ones as restore"
+		_eq "$(release_class v1.0.0 "")" "restore" "no previous GA to compare with says restore"
+		_eq "$(release_class v9.9.9 "")" "restore" "a tag the checkout does not have says restore"
+		[ "$fail" -eq 0 ]
+	) || fail=1
+	_eq "$(rollback_text binary | grep -c '^\*\*Binary swap')" "1" "the binary class names itself"
+	_eq "$(rollback_text schema | grep -c 'down migrations')" "1" "the schema step says to run the downs"
+	_eq "$(rollback_text other | grep -c 'backup-restore')" "1" "restore links the backup guide"
+
+	# Known issues (#2671).
+	_eq "$(known_issues_text "" 0)" "None known." "no open regression says None known."
+	_eq "$(known_issues_text "$(printf '12\tsomething broke\n13\tanother')" 0 | grep -c '^- ')" "2" "each open regression is listed"
+	_eq "$(known_issues_text "$(printf '12\tsomething broke')" 0)" "- something broke ([#12]($REPO_URL/issues/12))" "an entry links its issue"
+	_eq "$(known_issues_text "" 1 | grep -c 'label%3Aregression')" "1" "a failed lookup links the search instead of saying None known."
+	_eq "$(RELEASE_NOTES_REGRESSIONS=none regression_issues; echo "rc=$?")" "rc=0" "the override none is an empty list"
+	_eq "$(RELEASE_NOTES_REGRESSIONS=$'7\tx' regression_issues)" $'7\tx' "the override stands in for the lookup"
+	op="$(opening "$ga" schema "None known.")"
+	_eq "$(printf '%s' "$op" | grep -c '^### Rollback$\|^### Known issues$')" "2" "the opening carries Rollback and Known issues"
+	_eq "$(printf '%s' "$op" | grep -A2 '^### Known issues' | tail -1)" "None known." "Known issues reads None known."
+	_eq "$(printf '%s' "$op" | grep -n '^### ' | tail -1 | cut -d: -f2)" "### Known issues" "Known issues closes the opening"
+
 	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
 }
 
@@ -201,7 +371,10 @@ curl -fsSL https://raw.githubusercontent.com/dexadata/dexaflow/${tag}/install.sh
 
 HEADER
 
-opening "$body"
+cls="$(release_class "$tag" "$body")"
+if issues="$(regression_issues)"; then known="$(known_issues_text "$issues" 0)"
+else known="$(known_issues_text "" 1)"; fi
+opening "$body" "$cls" "$known"
 printf '\n---\n\n'
 rest="$(without_kinds "$body" Highlights Breaking Upgrade)"
 [ -z "$rest" ] || printf '%s\n\n' "$rest"
