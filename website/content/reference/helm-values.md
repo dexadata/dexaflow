@@ -171,7 +171,7 @@ these values set are in the [configuration reference](/reference/configuration/)
 | executor.defaults.staging.size | string | `""` | Default staging PVC size (e.g. `10Gi`). Empty = unset. |
 | executor.defaults.staging.storageClass | string | `""` | Default staging PVC StorageClass (e.g. the cluster's RWX class). Empty = cluster default. |
 | executor.kubeClient.burst | int | `nil` | Token-bucket burst of the dispatch client. Unset: 100 under the cluster profile, the server default (10) under legacy. 0 = server default. |
-| executor.kubeClient.exchangeBurst | int | `nil` | Token-bucket burst of the token exchange's client. Ignored while exchangeQps is unset or 0. |
+| executor.kubeClient.exchangeBurst | int | `nil` | Token-bucket burst of the token exchange's client. Ignored while exchangeQps is unset or 0; unset or 0 with exchangeQps set takes the dispatch burst. |
 | executor.kubeClient.exchangeQps | int | `nil` | Requests per second of the agent token exchange's own client (one TokenReview per pod bootstrap under `auth.agentTokenTransport: exchange`). Unset or 0: the dispatch client's limits. |
 | executor.kubeClient.maintenanceBurst | int | `nil` | Token-bucket burst of the maintenance client. Unset: 40 under the cluster profile, the server default (10) under legacy. Ignored while maintenanceQps is 0. |
 | executor.kubeClient.maintenanceQps | int | `nil` | Requests per second of a SEPARATE maintenance client (informer, reconciler, reapers, staging GC, warm pool reconciler). Unset: 20 under the cluster profile, shared with the dispatch client under legacy. 0 = share the dispatch client. |

@@ -34,7 +34,11 @@ func TestKubeClientExchangeLimits(t *testing.T) {
 	if got := k.ExchangeLimits(); got.QPS != 50 || got.Burst != 100 {
 		t.Errorf("unset exchange limits = %v/%d, want the dispatch 50/100", got.QPS, got.Burst)
 	}
-	k.ExchangeQPS, k.ExchangeBurst = 30, 60
+	k.ExchangeQPS = 30
+	if got := k.ExchangeLimits(); got.QPS != 30 || got.Burst != 100 {
+		t.Errorf("exchange QPS alone = %v/%d, want 30 with the dispatch burst 100", got.QPS, got.Burst)
+	}
+	k.ExchangeBurst = 60
 	if got := k.ExchangeLimits(); got.QPS != 30 || got.Burst != 60 {
 		t.Errorf("exchange limits = %v/%d, want 30/60", got.QPS, got.Burst)
 	}

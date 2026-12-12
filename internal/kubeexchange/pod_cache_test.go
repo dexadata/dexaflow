@@ -107,7 +107,11 @@ func TestPodResolverReadsLiveWithoutAReviewedUID(t *testing.T) {
 	cs := fake.NewClientset(pod)
 	gets := countGets(cs)
 	r := NewPodResolver(cs, "leoflow")
-	r.AddPodCache(staticCache(pod))
+	// A cached pod with no UID either: only the guard on the reviewed UID
+	// keeps the two empty values from matching.
+	noUID := pod.DeepCopy()
+	noUID.UID = ""
+	r.AddPodCache(staticCache(noUID))
 	if _, err := r.ResolveAgent(context.Background(), agentrpc.ReviewedPod{Namespace: "leoflow", PodName: "p"}); err != nil {
 		t.Fatalf("ResolveAgent: %v", err)
 	}

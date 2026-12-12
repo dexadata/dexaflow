@@ -49,3 +49,26 @@ func TestPodCacheSinkWithoutExchangeDropsCaches(t *testing.T) {
 	var x *tokenExchange
 	x.podCaches().add(kubeexchange.PodLookup(func(string, string) (*corev1.Pod, bool) { return nil, false }))
 }
+
+// TestPodCacheSinkHandsBuiltInformers: setupK8sDispatch hands the exchange
+// the task pod informer and, with event refill, the warm pod informer; a nil
+// informer (api-only role, refill off) hands nothing.
+func TestPodCacheSinkHandsBuiltInformers(t *testing.T) {
+	var got int
+	sink := podCacheSink(func(kubeexchange.PodLookup) { got++ })
+	sink.addTaskPods(nil)
+	sink.addWarmPods(nil)
+	if got != 0 {
+		t.Fatalf("nil informers handed %d caches, want 0", got)
+	}
+	cs := fake.NewClientset()
+	sink.addTaskPods(executor.NewPodInformer(cs, "leoflow"))
+	wi, err := executor.NewWarmPodInformer(cs, "leoflow")
+	if err != nil {
+		t.Fatalf("NewWarmPodInformer: %v", err)
+	}
+	sink.addWarmPods(wi)
+	if got != 2 {
+		t.Errorf("handed %d caches, want the task and warm informers", got)
+	}
+}

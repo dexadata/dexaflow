@@ -133,8 +133,8 @@ type KubeClientSection struct {
 	// ExchangeQPS and ExchangeBurst limit the agent token exchange's own
 	// client (#1623), which makes one TokenReview per pod bootstrap under the
 	// exchange transport. 0 (default) gives it the dispatch limits, as before
-	// the setting existed. A non-positive burst with a positive QPS falls back
-	// to client-go's default burst.
+	// the setting existed. A non-positive burst with a positive QPS takes the
+	// dispatch burst.
 	ExchangeQPS   float64 `mapstructure:"exchange_qps"`
 	ExchangeBurst int     `mapstructure:"exchange_burst"`
 }
@@ -146,7 +146,11 @@ func (k KubeClientSection) ExchangeLimits() KubeClientSection {
 	if k.ExchangeQPS <= 0 {
 		return KubeClientSection{QPS: k.QPS, Burst: k.Burst}
 	}
-	return KubeClientSection{QPS: k.ExchangeQPS, Burst: k.ExchangeBurst}
+	burst := k.ExchangeBurst
+	if burst <= 0 {
+		burst = k.Burst
+	}
+	return KubeClientSection{QPS: k.ExchangeQPS, Burst: burst}
 }
 
 // PlatformDefaultsSection configures the lowest-precedence (L0) task defaults,
