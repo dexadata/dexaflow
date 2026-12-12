@@ -231,7 +231,7 @@ What checks it, and when:
 
 `scripts/release-notes.sh` composes the GitHub Release body from the
 version's section of `CHANGELOG.md`. It opens with what an operator reads
-before upgrading (#1557), then the per kind lists:
+before upgrading (#1557, #2671), then the per kind lists:
 
 1. **Highlights**, from the `Highlights` entries: three to five lines on what
    the release is for. The person preparing the release writes them, as one
@@ -244,8 +244,37 @@ before upgrading (#1557), then the per kind lists:
    its section of `operate/upgrades/version-notes.md`), or "None.", followed by a link to
    the upgrades guide.
 
-An entry is printed once: the three kinds above are not repeated in the lists
-that follow. Run `scripts/release-notes.sh vX.Y.Z` on the prepared branch to
+4. **Rollback**, how to undo the upgrade (#2671), the most severe class of
+   the release's changes since the previous GA:
+   - **Binary swap**: no new migration; rolling back is installing the
+     previous version.
+   - **Schema step**: every new migration's down loses nothing; rolling back
+     is running the down migrations to the previous schema, then
+     `helm rollback` (Lite restores its snapshot instead).
+   - **Restore**: a migration the previous version cannot run on, or a down
+     that loses data; rolling back is restoring the pre-upgrade backup.
+
+   Each down file from migration 064 on declares its class with a line
+   `-- rollback: lossless` or `-- rollback: restore`
+   (`migrations/rollback_marker_test.go` requires it), and a down without one
+   counts as restore. Every `Upgrade` entry ends with a line
+   `Rollback: binary swap`, `Rollback: schema step` or `Rollback: restore`
+   saying what undoing that change takes; an entry without one counts as
+   restore. When the script cannot tell (no previous GA in the checkout), it
+   says Restore, never something milder, and prints a `::warning::`. Before
+   the tag exists, the class is computed from `HEAD`, so the rehearsal below
+   shows it.
+5. **Known issues**, the issues labeled `regression` that are open when the
+   release is built, or "None known.". Add the label when behavior that
+   worked in an earlier GA broke, and name the first version it broke in;
+   close it, or remove the label, once no supported version carries it.
+   Titles are printed as plain text. When the lookup fails, the section links
+   the label search instead of saying "None known.".
+   `RELEASE_NOTES_REGRESSIONS` (one `number<TAB>title` per line, or `none`)
+   stands in for the lookup in a rehearsal.
+
+An entry is printed once: the three changelog kinds above are not repeated in
+the lists that follow. Run `scripts/release-notes.sh vX.Y.Z` on the prepared branch to
 read the body before the tag.
 
 ## The flow the script runs

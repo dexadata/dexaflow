@@ -4,6 +4,8 @@
 -- (or roll back to a binary without it) before this runs: a server with
 -- fencing on needs the lease row to lead, while one with fencing off leads on
 -- the advisory lock alone when the table is gone.
+-- Undoing it drops only what it added, which the previous release never reads.
+-- rollback: lossless
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
