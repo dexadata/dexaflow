@@ -114,14 +114,15 @@ func ciTokenHandler(d *ciTokenDeps) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Spend before the check and give it back unless the exchange is
 		// refused, so concurrent refusals cannot outrun the limit (#2681).
+		// The body is read first: one that does not parse costs no
+		// verification, so it spends nothing.
+		raw, ok := readCITokenBody(c)
+		if !ok {
+			return
+		}
 		key := auth.AddressBucket(c.ClientIP())
 		if !d.limiter.Allow(key) {
 			AbortProblem(c, http.StatusTooManyRequests, "rate limited", rateLimitedDetail)
-			return
-		}
-		raw, ok := readCITokenBody(c)
-		if !ok {
-			d.limiter.Refund(key)
 			return
 		}
 		ctx := c.Request.Context()

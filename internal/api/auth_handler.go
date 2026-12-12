@@ -125,16 +125,17 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 		// it: every other outcome below gives it back, so a user who mistypes a
 		// couple of times, or whose SPA fetches a token again, is not locked out
 		// the moment they get it right.
+		// The body is parsed first: a malformed one costs no password check, so
+		// it spends nothing and needs no refund.
+		var req tokenRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
+			return
+		}
 		key := auth.AddressBucket(c.ClientIP())
 		if !limiter.Allow(key) {
 			AbortProblem(c, http.StatusTooManyRequests, "rate limited",
 				"too many failed login attempts; wait about a minute and try again")
-			return
-		}
-		var req tokenRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			limiter.Refund(key)
-			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
 		tenant := strings.TrimSpace(req.Tenant)
@@ -159,12 +160,16 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 			abortAuthUnavailable(c, nil)
 			return
 		}
-		token, err := authn.IssueToken(c.Request.Context(), auth.Credentials{
-			Tenant:   tenant,
-			Username: username,
-			Password: req.Password,
-		})
-		checks.release()
+		// The slot is released even if the check panics, so a panic recovered
+		// upstream cannot leave the server with fewer slots.
+		token, err := func() (string, error) {
+			defer checks.release()
+			return authn.IssueToken(c.Request.Context(), auth.Credentials{
+				Tenant:   tenant,
+				Username: username,
+				Password: req.Password,
+			})
+		}()
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidCredentials) {
 				// The attempt spent above stays counted toward the lockout.
