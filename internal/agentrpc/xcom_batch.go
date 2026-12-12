@@ -91,6 +91,11 @@ func (s *Server) readXComBatch(ctx context.Context, keys []xcom.Key, attrs []any
 			if !item.Found {
 				continue
 			}
+			if results[i].Unreadable {
+				// Read alone by the agent, so only that pull fails (#1620).
+				item.Deferred = true
+				continue
+			}
 			e := results[i].Entry
 			if spent || (total > 0 && total+len(e.Value) > xcomBatchBudgetBytes) {
 				item.Deferred, spent = true, true
@@ -113,13 +118,16 @@ func (s *Server) fetchXComMany(ctx context.Context, keys []xcom.Key) ([]xcom.Res
 	out := make([]xcom.Result, len(keys))
 	for i, k := range keys {
 		e, err := s.xcom.Fetch(ctx, k)
-		if errors.Is(err, xcom.ErrNotFound) {
+		switch {
+		case errors.Is(err, xcom.ErrNotFound):
 			continue
-		}
-		if err != nil {
+		case errors.Is(err, xcom.ErrCorruptEntry):
+			out[i] = xcom.Result{Found: true, Unreadable: true}
+		case err != nil:
 			return nil, err
+		default:
+			out[i] = xcom.Result{Entry: e, Found: true}
 		}
-		out[i] = xcom.Result{Entry: e, Found: true}
 	}
 	return out, nil
 }

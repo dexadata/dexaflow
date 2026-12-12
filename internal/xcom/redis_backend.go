@@ -78,13 +78,14 @@ func (b *RedisBackend) Fetch(ctx context.Context, key string) (Entry, error) {
 	}
 	entry, derr := decodeEntry(raw)
 	if derr != nil {
-		return Entry{}, fmt.Errorf("decoding xcom entry: %w", derr)
+		return Entry{}, fmt.Errorf("decoding xcom entry: %w: %w", ErrCorruptEntry, derr)
 	}
 	return entry, nil
 }
 
 // FetchMany reads every key with one MGET, in order. Absent or expired keys
-// come back as not found.
+// come back as not found. An entry that cannot be decoded fails the read with
+// ErrCorruptEntry.
 func (b *RedisBackend) FetchMany(ctx context.Context, keys []string) (entries []Entry, found []bool, err error) {
 	entries = make([]Entry, len(keys))
 	found = make([]bool, len(keys))
@@ -102,7 +103,7 @@ func (b *RedisBackend) FetchMany(ctx context.Context, keys []string) (entries []
 		}
 		entry, derr := decodeEntry([]byte(raw))
 		if derr != nil {
-			return nil, nil, fmt.Errorf("decoding xcom entry: %w", derr)
+			return nil, nil, fmt.Errorf("decoding xcom entry: %w: %w", ErrCorruptEntry, derr)
 		}
 		entries[i] = entry
 		found[i] = true

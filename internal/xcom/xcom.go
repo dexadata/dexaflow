@@ -29,6 +29,10 @@ var (
 	ErrTooLarge = errors.New("xcom payload exceeds the 256KB limit")
 	// ErrSchemaMismatch is returned when a payload violates its declared schema.
 	ErrSchemaMismatch = errors.New("xcom payload does not match the declared schema")
+	// ErrCorruptEntry is returned when a stored entry cannot be decoded. A
+	// batch read that fails with it is retried key by key, so only that entry
+	// fails (#1620).
+	ErrCorruptEntry = errors.New("xcom entry cannot be decoded")
 )
 
 // Key identifies an XCom value. Its string form is the Redis key (ADR 0006):
@@ -75,6 +79,9 @@ type BatchBackend = xcomstore.BatchBackend
 type Result struct {
 	Entry Entry
 	Found bool
+	// Unreadable marks an entry that exists but cannot be decoded. Entry is
+	// empty; the caller reads it alone with Fetch, which returns the error.
+	Unreadable bool
 }
 
 // Index records XCom metadata for retrieval and cleanup (Postgres-backed).
@@ -136,7 +143,9 @@ func (s *Service) Fetch(ctx context.Context, key Key) (Entry, error) {
 
 // FetchMany returns the values for keys in the same order, marking absent or
 // expired ones as not found. A backend implementing BatchBackend is read in one
-// round trip; any other backend is read key by key.
+// round trip; any other backend is read key by key, and so is a batch whose
+// read failed on an entry that cannot be decoded: that entry comes back
+// Unreadable and the others are served.
 func (s *Service) FetchMany(ctx context.Context, keys []Key) ([]Result, error) {
 	out := make([]Result, len(keys))
 	if bb, ok := s.backend.(BatchBackend); ok {
@@ -145,23 +154,30 @@ func (s *Service) FetchMany(ctx context.Context, keys []Key) ([]Result, error) {
 			raw[i] = k.String()
 		}
 		entries, found, err := bb.FetchMany(ctx, raw)
-		if err != nil {
+		if err == nil {
+			for i := range keys {
+				out[i] = Result{Entry: entries[i], Found: found[i]}
+			}
+			return out, nil
+		}
+		// Only an undecodable entry is retried key by key: any other failure
+		// (a lost connection) fails the batch without multiplying the reads.
+		if !errors.Is(err, ErrCorruptEntry) {
 			return nil, err
 		}
-		for i := range keys {
-			out[i] = Result{Entry: entries[i], Found: found[i]}
-		}
-		return out, nil
 	}
 	for i, k := range keys {
 		e, err := s.backend.Fetch(ctx, k.String())
-		if errors.Is(err, ErrNotFound) {
+		switch {
+		case errors.Is(err, ErrNotFound):
 			continue
-		}
-		if err != nil {
+		case errors.Is(err, ErrCorruptEntry):
+			out[i] = Result{Found: true, Unreadable: true}
+		case err != nil:
 			return nil, err
+		default:
+			out[i] = Result{Entry: e, Found: true}
 		}
-		out[i] = Result{Entry: e, Found: true}
 	}
 	return out, nil
 }
