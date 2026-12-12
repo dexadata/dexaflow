@@ -1,0 +1,12 @@
+kind: Security
+body: |-
+  **Binaries and images are built with Go 1.26.12, and `golang.org/x/net` is
+  0.64.0.** They fix GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7039
+  and GO-2026-7037, which govulncheck reaches from Dexaflow code. The standard
+  library fixes cover `net/http` (an HTTPS proxy connection that could be
+  reused for direct requests to the target host, and excessive CPU or memory
+  on crafted hostnames and headers) and `mime/multipart` (header parameters
+  that could hold or allocate memory out of proportion to the request). The
+  API server parses HTTP requests and multipart forms, so the fixes apply.
+  `golang.org/x/crypto` moves to 0.60.0, which `x/net` 0.64.0 requires.
+time: 2026-12-12T01:30:00.000000000+00:00
