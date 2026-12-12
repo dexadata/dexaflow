@@ -384,7 +384,7 @@ func contentType(name string, data []byte) string {
 // gzip or x-gzip coding, or else "*", with a weight above zero (RFC 9110
 // 12.5.3). An explicit gzip;q=0 refuses it even next to "*".
 func acceptsGzip(r *http.Request) bool {
-	gzip, star := -1, -1 // -1: not listed, 0: refused, 1: accepted
+	gz, star := -1, -1 // -1: not listed, 0: refused, 1: accepted
 	for _, field := range r.Header.Values("Accept-Encoding") {
 		for rest, more := field, true; more; {
 			var item string
@@ -396,14 +396,14 @@ func acceptsGzip(r *http.Request) bool {
 			}
 			switch coding = strings.TrimSpace(coding); {
 			case strings.EqualFold(coding, "gzip"), strings.EqualFold(coding, "x-gzip"):
-				gzip = ok
+				gz = ok
 			case coding == "*":
 				star = ok
 			}
 		}
 	}
-	if gzip >= 0 {
-		return gzip == 1
+	if gz >= 0 {
+		return gz == 1
 	}
 	return star == 1
 }
@@ -433,6 +433,7 @@ type fullLength struct {
 	n int
 }
 
+// WriteHeader sets the full length on a 200 before passing code on.
 func (w fullLength) WriteHeader(code int) {
 	if code == http.StatusOK && w.Header().Get("Content-Length") == "" {
 		w.Header().Set("Content-Length", strconv.Itoa(w.n))

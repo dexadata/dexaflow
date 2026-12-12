@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+  The UI's static assets are no longer gzipped for a client that sends
+  `gzip;q=0`, and a gzipped asset now carries its `Content-Length`. A grid
+  poll answered with 304 no longer groups every task instance first (#1620).
+time: 2026-12-12T02:50:00.000000000+00:00
