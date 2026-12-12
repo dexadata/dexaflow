@@ -92,7 +92,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.Use(RequestID())
 	r.Use(Observe(deps.Observability.Metrics, deps.Observability.Tracer))
 	r.Use(StructuredLogger(deps.Observability.Logger))
-	r.Use(WarnIgnoredForwardedFor(deps.Observability.Logger))
+	r.Use(WarnIgnoredForwardedFor(deps.Observability.Logger, trustedProxies))
 	r.Use(RejectEncodedPathSeparators())
 	r.Use(CORS(deps.Server.CORSOrigins))
 	r.Use(NoStoreOnVolatileRoutes())

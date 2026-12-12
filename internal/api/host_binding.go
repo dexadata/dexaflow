@@ -39,20 +39,36 @@ func newHostBinding(pattern string, trustedProxies []string) *hostBinding {
 	if pattern == "" {
 		return nil
 	}
-	b := &hostBinding{pattern: strings.ToLower(pattern)}
+	return &hostBinding{pattern: strings.ToLower(pattern), trusted: parseTrustedProxies(trustedProxies)}
+}
+
+// parseTrustedProxies parses server.trusted_proxies the way the router does:
+// each entry an IP or a CIDR. An entry that is neither is skipped.
+func parseTrustedProxies(trustedProxies []string) []*net.IPNet {
+	var out []*net.IPNet
 	for _, p := range trustedProxies {
 		if ip := net.ParseIP(p); ip != nil {
 			if v4 := ip.To4(); v4 != nil {
 				ip = v4
 			}
-			b.trusted = append(b.trusted, &net.IPNet{IP: ip, Mask: net.CIDRMask(len(ip)*8, len(ip)*8)})
+			out = append(out, &net.IPNet{IP: ip, Mask: net.CIDRMask(len(ip)*8, len(ip)*8)})
 			continue
 		}
 		if _, n, err := net.ParseCIDR(p); err == nil {
-			b.trusted = append(b.trusted, n)
+			out = append(out, n)
 		}
 	}
-	return b
+	return out
+}
+
+// inNets reports whether ip is in one of nets.
+func inNets(ip net.IP, nets []*net.IPNet) bool {
+	for _, n := range nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // allows reports whether tenant's session may be used on this request's host.
@@ -81,15 +97,7 @@ func (b *hostBinding) requestHost(c *gin.Context) string {
 
 func (b *hostBinding) fromTrustedProxy(c *gin.Context) bool {
 	ip := net.ParseIP(c.RemoteIP())
-	if ip == nil {
-		return false
-	}
-	for _, n := range b.trusted {
-		if n.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return ip != nil && inNets(ip, b.trusted)
 }
 
 // stripPort drops a :port from host, keeping a bracketed IPv6 address whole.

@@ -14,12 +14,15 @@ import (
 // That is the shape of an ingress the setting does not list: every client then
 // shares the ingress address, so the per-address login limits lock everyone
 // out after a few failed logins. A public peer's header is ignored silently:
-// it is the spoofing the empty default is there to stop.
-func WarnIgnoredForwardedFor(logger *slog.Logger) gin.HandlerFunc {
+// it is the spoofing the empty default is there to stop. trusted is
+// server.trusted_proxies as the router uses it: a peer it lists is never
+// warned about, even when its header did not parse.
+func WarnIgnoredForwardedFor(logger *slog.Logger, trusted []string) gin.HandlerFunc {
 	var warned atomic.Bool
+	nets := parseTrustedProxies(trusted)
 	return func(c *gin.Context) {
 		if !warned.Load() && c.GetHeader("X-Forwarded-For") != "" {
-			if peer := remotePeer(c); peer != nil && privatePeer(peer) && c.ClientIP() == peer.String() &&
+			if peer := remotePeer(c); peer != nil && privatePeer(peer) && !inNets(peer, nets) &&
 				warned.CompareAndSwap(false, true) && logger != nil {
 				logger.Warn("ignoring X-Forwarded-For from a private address that server.trusted_proxies does not list: "+
 					"behind an ingress every client then shares its address, and the per-address login limits lock everyone out; "+

@@ -20,12 +20,22 @@ tests:
     set:
       ingress.enabled: true
       config.trustedProxies:
-        - 10.0.0.0/8
+        - 10.4.0.0/24
     asserts:
       - notMatchRegexRaw:
           pattern: "config\\.trustedProxies empty"
 
   - it: stays quiet without an ingress
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "config\\.trustedProxies empty"
+
+  - it: stays quiet when extraEnv sets the trusted proxies
+    set:
+      ingress.enabled: true
+      extraEnv:
+        - name: DEXAFLOW_SERVER_TRUSTED_PROXIES
+          value: 10.4.0.0/24
     asserts:
       - notMatchRegexRaw:
           pattern: "config\\.trustedProxies empty"

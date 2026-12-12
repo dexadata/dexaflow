@@ -23,7 +23,7 @@ func TestWarnIgnoredForwardedForOnce(t *testing.T) {
 		if err := r.SetTrustedProxies(trusted); err != nil {
 			t.Fatal(err)
 		}
-		r.Use(WarnIgnoredForwardedFor(slog.New(slog.NewTextHandler(&buf, nil))))
+		r.Use(WarnIgnoredForwardedFor(slog.New(slog.NewTextHandler(&buf, nil)), trusted))
 		r.GET("/x", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 		for _, rq := range requests {
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/x", http.NoBody)
@@ -44,9 +44,10 @@ func TestWarnIgnoredForwardedForOnce(t *testing.T) {
 		t.Errorf("the warning must name the peer:\n%s", got)
 	}
 	for name, out := range map[string]string{
-		"trusted proxy":       serve([]string{"10.0.0.0/8"}, [2]string{"10.4.0.7:1234", "203.0.113.5"}),
-		"public peer":         serve(nil, [2]string{"198.51.100.9:1234", "203.0.113.5"}),
-		"no forwarded header": serve(nil, [2]string{"10.4.0.7:1234", ""}),
+		"trusted proxy":                    serve([]string{"10.0.0.0/8"}, [2]string{"10.4.0.7:1234", "203.0.113.5"}),
+		"trusted proxy, unparsable header": serve([]string{"10.4.0.7"}, [2]string{"10.4.0.7:1234", "203.0.113.5:443"}),
+		"public peer":                      serve(nil, [2]string{"198.51.100.9:1234", "203.0.113.5"}),
+		"no forwarded header":              serve(nil, [2]string{"10.4.0.7:1234", ""}),
 	} {
 		if strings.Contains(out, "ignoring X-Forwarded-For") {
 			t.Errorf("%s: must not warn:\n%s", name, out)
