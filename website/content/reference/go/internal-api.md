@@ -422,7 +422,7 @@ type AuditWriter interface {
 ```
 
 <a name="AuthAuditWriter"></a>
-## type [AuthAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L59-L61>)
+## type [AuthAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L62-L64>)
 
 AuthAuditWriter records authentication events to the audit sink \(H5\). It is best\-effort: a write error never changes the auth outcome.
 
@@ -965,7 +965,7 @@ type Metrics interface {
 ```
 
 <a name="OIDCSettings"></a>
-## type [OIDCSettings](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L65-L87>)
+## type [OIDCSettings](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L68-L90>)
 
 OIDCSettings are the auth.oidc settings the login flow and the credential gate read; the ID token checks live in the oidc.Flow.
 
@@ -996,7 +996,7 @@ type OIDCSettings struct {
 ```
 
 <a name="OIDCUserStore"></a>
-## type [OIDCUserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L41-L55>)
+## type [OIDCUserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L41-L58>)
 
 OIDCUserStore resolves and just\-in\-time\-provisions OIDC identities. storage implements it. The interface lives with its consumer \(the callback handler\).
 
@@ -1006,6 +1006,9 @@ type OIDCUserStore interface {
     // subject) pair, returning the user, whether it is active, and
     // auth.ErrUserNotFound when no row matches.
     FindUserByOIDCSubject(ctx context.Context, provider, subject string) (*auth.User, bool, error)
+    // UserEmailInUse reports whether any user of the tenant holds the address,
+    // compared case-insensitively. JIT asks it before inserting.
+    UserEmailInUse(ctx context.Context, tenant, email string) (bool, error)
     // CreateOIDCUser JIT-provisions an OIDC-only user with the given roles.
     CreateOIDCUser(ctx context.Context, tenant, email, provider, subject string, roles []string) (*auth.User, error)
     // RoleExists reports whether a role name exists for the tenant, used to fail

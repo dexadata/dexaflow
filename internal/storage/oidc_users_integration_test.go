@@ -297,3 +297,45 @@ func TestLocalPasswordUserExistsIntegration(t *testing.T) {
 		})
 	}
 }
+
+// TestUserEmailInUseIntegration pins the address check OIDC just-in-time
+// provisioning asks before it inserts. The users_email_per_tenant UNIQUE is
+// exact text, so the check must fold case itself, count local and OIDC rows
+// alike, and stay inside the caller's tenant: the same address in another
+// tenant is a different account and must not block this one.
+func TestUserEmailInUseIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	stamp := time.Now().UnixNano()
+	local := fmt.Sprintf("inuse-local-%d@example.com", stamp)
+	ssoOnly := fmt.Sprintf("inuse-sso-%d@example.com", stamp)
+	other := secondTenant(t, ctx, repo)
+
+	if _, err := repo.CreateUser(ctx, "default", local, "s3cret-password", []string{"viewer"}); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if _, err := repo.CreateOIDCUser(ctx, "default", ssoOnly, "azure", fmt.Sprintf("sub-inuse-%d", stamp), []string{"viewer"}); err != nil {
+		t.Fatalf("CreateOIDCUser: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name, tenant, email string
+		want                bool
+	}{
+		{"a local password user holds it", "default", local, true},
+		{"an OIDC user holds it", "default", ssoOnly, true},
+		{"case is not significant", "default", strings.ToUpper(local), true},
+		{"an address with no row", "default", fmt.Sprintf("inuse-absent-%d@example.com", stamp), false},
+		{"the same address in another tenant is not this tenant's", other, local, false},
+		{"a tenant that does not exist holds nothing", "acme-absent", local, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := repo.UserEmailInUse(ctx, tc.tenant, tc.email)
+			if err != nil {
+				t.Fatalf("UserEmailInUse: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("= %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
