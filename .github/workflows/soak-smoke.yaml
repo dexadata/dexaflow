@@ -12,14 +12,11 @@ name: Soak harness smoke (short, bounded)
 # That is a 6-minute run. It gates the harness, never the long-run behavior.
 # See test/soak/README.md section 6.4.
 #
-# Nightly and on rc tags, not per push: the Actions queue has a handful of
-# runners, and a scheduler change no longer waits on this job to merge. A
-# harness that broke during the day shows up red the next morning, and every
-# release candidate carries a run of its own. It can also be started by hand
+# On rc tags and by hand, not per push or nightly: the Actions queue has a
+# handful of runners, and a scheduler change no longer waits on this job to
+# merge. Every release candidate carries a run of its own. It can also be started by hand
 # (workflow_dispatch), for instance on a release-X.Y branch before a cut.
 on:
-  schedule:
-    - cron: "30 3 * * *"
   push:
     tags: ["v*-rc.*"]
   workflow_dispatch:

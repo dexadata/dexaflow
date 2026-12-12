@@ -136,6 +136,13 @@ type Querier interface {
 	CountTaskInstancesFiltered(ctx context.Context, arg CountTaskInstancesFilteredParams) (int64, error)
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
+	// How many of the user's roles make it an administrator, the way the
+	// authorizer decides it (pkg/authn): a role named admin, a permission with the
+	// admin action, or a write on users (which can create users and grant any
+	// role, so it reaches admin). An OIDC link refuses such an account. Asked
+	// after GetOIDCLinkCandidates locked the user row: a grant needs a key-share
+	// lock on that row, so none can land between this read and the link.
+	CountUserAdminGrants(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountUsers(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	// Does any user of the tenant hold this address, compared case-insensitively?
 	// OIDC just-in-time provisioning asks before it inserts. The table's
@@ -424,6 +431,16 @@ type Querier interface {
 	GetDagWithVersion(ctx context.Context, arg GetDagWithVersionParams) (GetDagWithVersionRow, error)
 	GetDbtManifestBody(ctx context.Context, arg GetDbtManifestBodyParams) ([]byte, error)
 	GetDefaultTenant(ctx context.Context) (GetDefaultTenantRow, error)
+	// Every account of the tenant holding this address, compared
+	// case-insensitively, locked for the link that follows in the same
+	// transaction. The caller refuses unless exactly one row comes back, and
+	// reads the rest to name the refusal: an inactive account or one that already
+	// has an OIDC identity. users_email_per_tenant compares exact text, so two
+	// spellings of one address can both exist; that is ambiguous, never a pick.
+	// Whether the account is privileged is asked by CountUserAdminGrants after
+	// this lock, not here: a role grant committed while this statement waited for
+	// the lock would not be seen by a subquery of the same statement.
+	GetOIDCLinkCandidates(ctx context.Context, arg GetOIDCLinkCandidatesParams) ([]GetOIDCLinkCandidatesRow, error)
 	GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, error)
 	GetRoleByName(ctx context.Context, arg GetRoleByNameParams) (pgtype.UUID, error)
 	// Resolve a role name to its id within the user's OWN tenant, so an OIDC login
@@ -517,6 +534,13 @@ type Querier interface {
 	// compiled from the manifest with this sha256. Zero rows: no such DAG or
 	// version, or the project already has a manifest (see DbtManifestSha).
 	LinkDbtManifest(ctx context.Context, arg LinkDbtManifestParams) (int64, error)
+	// Bind an OIDC identity to one existing account and remove its local
+	// password, so the identity provider becomes its only sign-in. Guarded so it
+	// writes nothing unless the row is still in the tenant, active and unlinked:
+	// a concurrent link or deactivation makes it a no-op the caller reports. A
+	// subject already bound elsewhere fails the (oidc_provider, oidc_subject)
+	// unique and surfaces as a conflict.
+	LinkOIDCIdentity(ctx context.Context, arg LinkOIDCIdentityParams) (int64, error)
 	// The tenant's unrevoked tokens, newest first; owner_id NULL lists every
 	// owner's. Never selects token_hash.
 	ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([]ListAPITokensRow, error)
