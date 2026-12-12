@@ -15,6 +15,13 @@ unsupported (D3, Phased path).
 **Relates:** ADR 0036 (Airflow runtime compatibility shim: one model, one policy seam), ADR 0040 (Airflow operator support; branching was parked as "Phase D"), ADR 0043 (TaskGroup; the generic construct is still rejected), ADR 0048 (no user code in the control plane), ADR 0051 (orchestration vs execution state machines), ADR 0052 (durable task outcome), ADR 0058 (warm worker pools, in-band outcome)
 **Issues:** #787 (this ADR), #225 (the compile-time reject this ADR eventually retires)
 
+> **Status update (2026-12-12).** Two follow-ups listed under "Later,
+> separately" have shipped: `LatestOnlyOperator` is evaluated by the scheduler
+> (#2598), and a task that raises `AirflowSkipException` ends `skipped` instead
+> of failing (#2666). The tables below keep the state at the time of the
+> decision; the authoring guide (`author-dags/dag-authoring.md`) describes the
+> current behaviour.
+
 > **Numbering note.** 0062 is held by open PR #1307 and 0063 by open PR #1365. If
 > either merges in a different order, or another ADR lands first, this file is
 > renumbered before merge; nothing in it depends on the number.
