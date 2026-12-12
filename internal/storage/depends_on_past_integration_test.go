@@ -279,7 +279,7 @@ func TestPastQueriesStayInTheRunsTenantIntegration(t *testing.T) {
 			t.Errorf("%s: ListPreviousDagRuns = %d rows, %v; want %d", tc.name, len(prev), err, tc.want)
 		}
 		earlier, err := q.ListTasksWithEarlierInstance(ctx, queries.ListTasksWithEarlierInstanceParams{
-			TaskIds: []string{"load"}, RunID: r1, TenantID: tc.as,
+			RunIds: []pgtype.UUID{r1}, TenantIds: []pgtype.UUID{tc.as}, TaskIds: []string{"load"},
 		})
 		if err != nil || len(earlier) != tc.want {
 			t.Errorf("%s: ListTasksWithEarlierInstance = %d rows, %v; want %d", tc.name, len(earlier), err, tc.want)
@@ -335,5 +335,125 @@ func TestPastReadOnlyWhileATaskWaitsIntegration(t *testing.T) {
 	setTaskState(t, ctx, pool, dagID, "r2", "load", domain.TaskStateQueued)
 	if r2 = activeRuns(t, ctx, store, dagID)["r2"]; r2.Past != nil {
 		t.Errorf("Past = %+v, want nil once load left none", r2.Past)
+	}
+}
+
+// TestDependsOnPastPassesOverAMissedSlotIntegration: a slot a DAG with
+// catchup off skipped is recorded as a failed run with no task instances
+// (#2631). Airflow has no run there, so it is not the previous run: load
+// waits on the last run that ran.
+func TestDependsOnPastPassesOverAMissedSlotIntegration(t *testing.T) {
+	repo, store, ctx := openRepo(t)
+	pool := testPool(t, ctx)
+	dagID := fmt.Sprintf("past_missed_%d", time.Now().UnixNano())
+	pastSpec(t, ctx, repo, dagID, false, domain.TaskSpec{DependsOnPast: true})
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	createRunAt(t, ctx, repo, dagID, "r1", "scheduled", t0)
+	step(t, ctx, pastScheduler(store), 1)
+	setTaskState(t, ctx, pool, dagID, "r1", "load", domain.TaskStateSuccess)
+	if _, err := pool.Exec(ctx, `INSERT INTO dag_runs (tenant_id, dag_id, dag_version_id, run_id, logical_date, state, trigger, ended_at)
+		SELECT d.tenant_id, d.id, d.current_version_id, 'missed', $2, 'failed', 'scheduled', now()
+		FROM dags d WHERE d.dag_id = $1`, dagID, t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	createRunAt(t, ctx, repo, dagID, "r2", "scheduled", t0.Add(2*time.Hour))
+	step(t, ctx, pastScheduler(store), 3)
+	if st := taskStates(t, ctx, repo, dagID, "r2")["load"]; st != domain.TaskStateQueued {
+		t.Fatalf("r2 load %s, want queued: r1's load succeeded and the missed slot is not a previous run", st)
+	}
+}
+
+// TestDependsOnPastOrdersRunsOnOneLogicalDateIntegration: two runs on one
+// logical date (a manual run next to a scheduled one) are ordered by
+// creation, so the later one waits on the earlier instead of both starting.
+func TestDependsOnPastOrdersRunsOnOneLogicalDateIntegration(t *testing.T) {
+	repo, store, ctx := openRepo(t)
+	pool := testPool(t, ctx)
+	dagID := fmt.Sprintf("past_tie_%d", time.Now().UnixNano())
+	pastSpec(t, ctx, repo, dagID, false, domain.TaskSpec{DependsOnPast: true})
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	createRunAt(t, ctx, repo, dagID, "scheduled__a", "scheduled", t0)
+	createRunAt(t, ctx, repo, dagID, "manual__a", "manual", t0)
+	step(t, ctx, pastScheduler(store), 3)
+	first := taskStates(t, ctx, repo, dagID, "scheduled__a")["load"]
+	second := taskStates(t, ctx, repo, dagID, "manual__a")["load"]
+	if first != domain.TaskStateQueued || second != domain.TaskStateNone {
+		t.Fatalf("load: first run %s, second run %s; want queued and none", first, second)
+	}
+	setTaskState(t, ctx, pool, dagID, "scheduled__a", "load", domain.TaskStateSuccess)
+	step(t, ctx, pastScheduler(store), 2)
+	if st := taskStates(t, ctx, repo, dagID, "manual__a")["load"]; st != domain.TaskStateQueued {
+		t.Errorf("second run load %s, want queued once the first succeeded", st)
+	}
+}
+
+// TestDependsOnPastBeforeStartDateIntegration: with catchup on, a previous
+// run before the DAG's start_date does not hold the task, as Airflow's rule
+// for a task that was not active back then.
+func TestDependsOnPastBeforeStartDateIntegration(t *testing.T) {
+	repo, store, ctx := openRepo(t)
+	pool := testPool(t, ctx)
+	dagID := fmt.Sprintf("past_start_%d", time.Now().UnixNano())
+	pastSpec(t, ctx, repo, dagID, true, domain.TaskSpec{})
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	createRunAt(t, ctx, repo, dagID, "r0", "scheduled", t0)
+	createRunAt(t, ctx, repo, dagID, "r1", "scheduled", t0.Add(24*time.Hour))
+	step(t, ctx, pastScheduler(store), 1)
+	setTaskState(t, ctx, pool, dagID, "r0", "load", domain.TaskStateFailed)
+	setTaskState(t, ctx, pool, dagID, "r1", "load", domain.TaskStateNone)
+	// With catchup off, Airflow reads any previous run, start_date or not.
+	for _, c := range []struct {
+		start   string
+		catchup bool
+		past    bool
+	}{{"2026-01-01T12:00:00Z", true, false}, {"2025-12-01T00:00:00Z", true, true}, {"2026-01-01T12:00:00Z", false, true}} {
+		pinToVersion(t, ctx, repo, pool, dagID, "r1", domain.DAGSpec{
+			SchemaVersion: "1.0", DagID: dagID, DagVersion: fmt.Sprintf("s%s-%v", c.start, c.catchup), Image: "img:v1",
+			Catchup: c.catchup, StartDate: c.start,
+			Tasks: []domain.TaskSpec{
+				{TaskID: "load", Type: domain.TaskTypePython, Entrypoint: "dag:load", DependsOnPast: true},
+				{TaskID: "report", Type: domain.TaskTypePython, Entrypoint: "dag:report", DependsOn: []string{"load"}},
+			},
+		})
+		if r1 := activeRuns(t, ctx, store, dagID)["r1"]; (r1.Past != nil) != c.past {
+			t.Errorf("start_date %s catchup %v: Past = %+v, want loaded %v", c.start, c.catchup, r1.Past, c.past)
+		}
+	}
+}
+
+// TestDependsOnPastQueuedPreviousRunIntegration: a previous run still
+// queued has no task instances yet; the read says so, so the task waits.
+func TestDependsOnPastQueuedPreviousRunIntegration(t *testing.T) {
+	repo, store, ctx := openRepo(t)
+	pool := testPool(t, ctx)
+	dagID := fmt.Sprintf("past_queued_%d", time.Now().UnixNano())
+	pastSpec(t, ctx, repo, dagID, false, domain.TaskSpec{DependsOnPast: true, IgnoreFirstDependsOnPast: true})
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	createRunAt(t, ctx, repo, dagID, "r2", "scheduled", t0.Add(time.Hour))
+	step(t, ctx, pastScheduler(store), 1)
+	setTaskState(t, ctx, pool, dagID, "r2", "load", domain.TaskStateNone)
+	createRunAt(t, ctx, repo, dagID, "r1", "scheduled", t0)
+	r2 := activeRuns(t, ctx, store, dagID)["r2"]
+	if r2.Past == nil || !r2.Past.Queued {
+		t.Errorf("Past = %+v, want Queued: r1 is queued with no task instances", r2.Past)
+	}
+}
+
+// pinToVersion registers spec as a new version of the DAG and pins the run
+// to it.
+func pinToVersion(t *testing.T, ctx context.Context, repo *storage.Repository, pool *pgxpool.Pool, dagID, runID string, spec domain.DAGSpec) {
+	t.Helper()
+	hash, err := spec.CanonicalHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repo.RegisterDagVersion(ctx, "default", spec, hash); err != nil {
+		t.Fatalf("register %s: %v", spec.DagVersion, err)
+	}
+	tag, err := pool.Exec(ctx, `UPDATE dag_runs r SET dag_version_id = v.id
+		FROM dags d JOIN dag_versions v ON v.dag_id = d.id AND v.version = $3
+		WHERE r.dag_id = d.id AND d.dag_id = $1 AND r.run_id = $2`, dagID, runID, spec.DagVersion)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("pin %s to %s: rows=%d err=%v", runID, spec.DagVersion, tag.RowsAffected(), err)
 	}
 }

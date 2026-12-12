@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"testing"
 
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -213,5 +214,42 @@ func TestPastAllowsStartIgnoresATaskThatDoesNotWait(t *testing.T) {
 	run := pastRun(domain.TaskSpec{}, prevStates(map[string]domain.TaskState{"load": domain.TaskStateFailed}))
 	if !pastAllowsStart(&run, &run.Tasks[0]) {
 		t.Error("pastAllowsStart = false for a task without depends_on_past")
+	}
+}
+
+// A queued previous run has no task instances yet in Dexaflow, where Airflow
+// already has them in none: the task waits, ignore_first_depends_on_past or
+// not, as it would on Airflow.
+func TestDependsOnPastHoldsOnAQueuedPreviousRun(t *testing.T) {
+	prev := &PastRun{States: map[string]domain.TaskState{}, Queued: true}
+	for _, spec := range []domain.TaskSpec{
+		{DependsOnPast: true},
+		{DependsOnPast: true, IgnoreFirstDependsOnPast: true},
+	} {
+		if to, ok := planned(pastRun(spec, prev))["load"]; ok {
+			t.Errorf("%+v: planned %q, want held behind the queued previous run", spec, to)
+		}
+	}
+}
+
+// Eager promotion replans the run in the same tick: a task its upstream just
+// released still waits for its past there.
+func TestEagerPromotionKeepsADependsOnPastTaskHeld(t *testing.T) {
+	run := diamondAfterRoot()
+	run.Tasks[1].DependsOnPast = true
+	run.Past = &PastRun{States: map[string]domain.TaskState{"b": domain.TaskStateFailed}}
+	store := newFakeStore(run)
+	disp := &fakeDispatcher{}
+	s := newScheduler(store)
+	s.SetDispatcher(disp)
+	s.EnableEagerPromotion()
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if hasTransition(store.transitions, "b", domain.TaskStateScheduled) {
+		t.Errorf("b was scheduled, want held: its previous instance failed (%v)", store.transitions)
+	}
+	if !hasTransition(store.transitions, "c", domain.TaskStateQueued) {
+		t.Errorf("c should still be queued in the same tick, got %v", store.transitions)
 	}
 }
