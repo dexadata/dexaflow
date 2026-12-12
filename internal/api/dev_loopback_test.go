@@ -35,6 +35,14 @@ func TestDevLoopbackOnly(t *testing.T) {
 		{"null origin put", http.MethodPut, "localhost:8088", map[string]string{"Origin": "null"}, http.StatusForbidden},
 		{"other local port", http.MethodPost, "localhost:8088", map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "http://localhost:5173"}, http.StatusNoContent},
 		{"cross-site get", http.MethodGet, "localhost:8088", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusNoContent},
+		{"uppercase trailing dot", http.MethodGet, "LOCALHOST.:8088", nil, http.StatusNoContent},
+		{"ipv4-mapped loopback", http.MethodGet, "[::ffff:127.0.0.1]:8088", nil, http.StatusNoContent},
+		{"name ending in localhost", http.MethodGet, "evillocalhost:8088", nil, http.StatusForbidden},
+		{"localhost as a subdomain", http.MethodGet, "localhost.attacker.example:8088", nil, http.StatusForbidden},
+		{"unspecified address", http.MethodGet, "0.0.0.0:8088", nil, http.StatusForbidden},
+		{"foreign origin patch", http.MethodPatch, "localhost:8088", map[string]string{"Origin": "http://localhost.attacker.example"}, http.StatusForbidden},
+		{"foreign origin delete", http.MethodDelete, "localhost:8088", map[string]string{"Origin": "http://evillocalhost"}, http.StatusForbidden},
+		{"head from another site", http.MethodHead, "localhost:8088", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusNoContent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(context.Background(), tc.method, "/x", http.NoBody)
@@ -48,5 +56,25 @@ func TestDevLoopbackOnly(t *testing.T) {
 				t.Fatalf("got %d, want %d (%s)", w.Code, tc.want, w.Body.String())
 			}
 		})
+	}
+}
+
+// TestDevNoAuthServerRefusesARebound: the server built in dev no-auth mode
+// runs the guard, so a request addressed to another name never reaches the
+// bypass that would answer it as an admin.
+func TestDevNoAuthServerRefusesARebound(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv := newTestServer(Dependencies{
+		Observability: ObservabilityDeps{Logger: discardLogger()},
+		Auth:          AuthDeps{Authenticator: credAuthn{}, DevNoAuth: true, TokenTTLSecs: 900},
+	})
+	for host, want := range map[string]int{"attacker.example:8088": http.StatusForbidden, "localhost:8088": http.StatusOK} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", http.NoBody)
+		req.Host = host
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("GET /healthz addressed to %s = %d, want %d (%s)", host, w.Code, want, w.Body.String())
+		}
 	}
 }

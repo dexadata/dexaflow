@@ -96,7 +96,10 @@ services:
     environment:
       DEXAFLOW_DATABASE_URL: postgres://leoflow:leoflow@postgres:5432/leoflow?sslmode=disable
       DEXAFLOW_REDIS_URL: redis://redis:6379/0
-      DEXAFLOW_AUTH_JWT_SECRET: dev-secret-change-me
+      # No default: a secret printed here would sign tokens anyone can forge,
+      # and the server refuses to start without one. Generate it first:
+      #   export DEXAFLOW_AUTH_JWT_SECRET=$(openssl rand -hex 32)
+      DEXAFLOW_AUTH_JWT_SECRET: ${DEXAFLOW_AUTH_JWT_SECRET:-}
       # Seeds admin@dexaflow.local with this password on first boot (dev only); a
       # volume created before the rename keeps its admin@leoflow.local.
       DEXAFLOW_BOOTSTRAP_PASSWORD: admin

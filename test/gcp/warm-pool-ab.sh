@@ -259,7 +259,7 @@ PY
           if arm_is_renderable "$w" "$t" "$l"; then expect=RENDERS; else expect=REFUSED; fi
           if helm template leoflow "$EXP_REPO_ROOT/helm/dexaflow" \
                --set "database.url=postgres://x" --set "redis.url=redis://x" \
-               --set-string auth.jwtSecret=ab-jwt-secret-0123456789abcdef0123 --set-string bootstrap.password=b \
+               --set-string auth.jwtSecret="$(openssl rand -hex 32)" --set-string bootstrap.password=b \
                --set "execution.warmPoolsEnabled=$w" \
                --set "auth.agentTokenTransport=$t" \
                --set "auth.secretLivenessMode=$l" >/dev/null 2>&1; then got=RENDERS; else got=REFUSED; fi

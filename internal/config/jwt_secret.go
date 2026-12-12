@@ -8,27 +8,30 @@ import "fmt"
 // offline; 32 bytes (256 bits, RFC 7518 3.2) puts a random secret out of reach.
 const minClusterJWTSecretBytes = 32
 
-// publicJWTSecrets are secrets printed in this repository's examples. A
-// cluster that runs on one of them signs tokens anyone can forge.
+// publicJWTSecrets are the secrets a user could run on without choosing one:
+// the compose demo's and the one a Lite install without its own falls back
+// to. A server reachable by others that runs on one signs tokens anyone can
+// forge.
 var publicJWTSecrets = map[string]bool{
-	"dev-secret-change-me":                  true,
-	"dev-insecure-jwt-secret-change-me":     true,
-	"e2e-insecure-jwt-secret-please-change": true,
+	"dev-secret-change-me":              true,
+	"dev-insecure-jwt-secret-change-me": true,
 }
 
-// validateJWTSecretStrength refuses, on the cluster edition, a JWT secret
-// shorter than minClusterJWTSecretBytes or one of the public example secrets.
-// Lite signs only for its own machine and the binary's own default, and a
-// server without an edition (the compose demo, tests) is left as it was.
+// validateJWTSecretStrength refuses a JWT secret anyone could know or guess:
+// one of the public example secrets on every server except a Lite one that
+// only its own machine reaches, and, on the cluster edition, one shorter than
+// minClusterJWTSecretBytes. Lite on loopback signs only for its own machine;
+// a server with no edition keeps accepting a short secret its tests use.
 func (c *ServerConfig) validateJWTSecretStrength() error {
 	secret := c.Auth.JWT.Secret
-	if secret == "" || !c.ClusterEdition() {
+	if secret == "" {
 		return nil
 	}
-	if publicJWTSecrets[secret] {
+	localLite := c.UI.Edition == EditionLite && isLoopbackListenAddr(c.Server.HTTPAddr)
+	if publicJWTSecrets[secret] && !localLite {
 		return fmt.Errorf("auth.jwt.secret is an example value printed in the Dexaflow repository: set a random one, for example `openssl rand -hex 32`")
 	}
-	if len(secret) < minClusterJWTSecretBytes {
+	if c.ClusterEdition() && len(secret) < minClusterJWTSecretBytes {
 		return fmt.Errorf("auth.jwt.secret is %d bytes; the cluster edition needs at least %d: set a random one, for example `openssl rand -hex 32`", len(secret), minClusterJWTSecretBytes)
 	}
 	return nil

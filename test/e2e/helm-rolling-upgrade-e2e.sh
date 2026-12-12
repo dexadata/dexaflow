@@ -174,7 +174,7 @@ kubectl -n "$NS" exec deploy/postgres -- pg_isready -U leoflow -d leoflow -t 60 
 COMMON=(
   --set 'database.url=postgres://leoflow:leoflow@postgres:5432/leoflow?sslmode=disable'
   --set 'redis.url=redis://redis:6379/0'
-  --set auth.jwtSecret=e2e-jwt-secret-0123456789abcdef0123
+  --set auth.jwtSecret="$(openssl rand -hex 32)"
   --set 'secretKey=dexaflow-e2e-secret-key-32bytes!'
   --set agentTLS.enabled=true
   --set bootstrap.password=e2e-admin

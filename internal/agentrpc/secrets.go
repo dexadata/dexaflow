@@ -58,12 +58,12 @@ type SecretScopeAuditor interface {
 // read-only task-instance liveness predicate before serving secrets so a token
 // whose task instance is no longer live stops resolving them.
 const (
-	// LivenessObserve logs a structured warn + records a would-have-denied audit
-	// event when the caller's TI is not live, but STILL delivers. It is the
-	// default: no behavior change, the observe half of the warn→enforce arc.
+	// LivenessObserve logs a structured warn and records a would-have-denied
+	// audit event when the caller's TI is not live, but still delivers.
 	LivenessObserve = "observe"
 	// LivenessEnforce denies with codes.PermissionDenied when the caller's TI is
-	// not live. It is the operator's later flip, after an observe period.
+	// not live. The server configuration defaults to it
+	// (auth.secret_liveness_mode).
 	LivenessEnforce = "enforce"
 )
 
@@ -100,13 +100,14 @@ func (s *Server) SetSecrets(store SecretsStore, allowInsecure bool) {
 }
 
 // SetSecretScopeAuditor attaches the sink for secret-scope warning events
-// (optional). Without it, a narrowing declaration still produces the WARN log
-// but no audit row.
+// (optional). Without it, the warning for a task that declared nothing is still
+// logged but no audit row is written.
 func (s *Server) SetSecretScopeAuditor(a SecretScopeAuditor) { s.secretAudit = a }
 
 // SetLivenessGate attaches the read-only task-instance liveness predicate the
 // secret path consults, in the given mode ("observe" | "enforce", ADR 0055 E2).
-// An unrecognized mode falls back to observe — the safe, non-denying default.
+// An unrecognized mode falls back to observe, which never denies; the server
+// configuration validates the mode at boot, so only a test passes another.
 // A nil checker leaves the gate off (delivery unchanged), so the gate is opt-in.
 func (s *Server) SetLivenessGate(checker TaskLivenessChecker, mode string) {
 	s.liveness = checker
@@ -297,9 +298,11 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 
 // deliversDeclaredOnly reports whether the task receives only the secrets it
 // declared: always under enforce, and under permissive when the task declared
-// any of this kind. Only a task that declared nothing gets the whole tenant
-// vault under permissive, so code that runs in a declaring task (a library it
-// imports, a compromised dependency) cannot read the tenant's other secrets.
+// any of this kind. Only a task that declared nothing of a kind gets the whole
+// tenant vault of that kind under permissive, so code that runs in a declaring
+// task (a library it imports, a compromised dependency) cannot read the
+// tenant's other secrets of that kind. The kinds are scoped apart: a task that
+// declares only connections still receives every variable, as before.
 // A spec-load failure under permissive falls back to the whole vault, as
 // permissive always did; enforce fails closed in declaredNames.
 func (s *Server) deliversDeclaredOnly(ctx context.Context, id *auth.AgentIdentity, kind string) bool {

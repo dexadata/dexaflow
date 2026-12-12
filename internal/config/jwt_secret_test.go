@@ -20,10 +20,13 @@ func TestClusterRefusesWeakJWTSecret(t *testing.T) {
 		{"cluster example", EditionCluster, "dev-insecure-jwt-secret-change-me", "example value"},
 		{"cluster strong", EditionCluster, testJWTSecret, ""},
 		{"lite short", EditionLite, "e2e-secret", ""},
-		{"no edition example", "", "dev-secret-change-me", ""},
+		{"local lite example", EditionLite, "dev-insecure-jwt-secret-change-me", ""},
+		{"no edition short", "", "e2e-secret", ""},
+		{"no edition example", "", "dev-secret-change-me", "example value"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := ServerConfig{}
+			c.Server.HTTPAddr = "127.0.0.1:8088"
 			c.UI.Edition = tc.edition
 			c.Auth.JWT.Secret = tc.secret
 			err := c.validateJWTSecretStrength()
@@ -37,5 +40,22 @@ func TestClusterRefusesWeakJWTSecret(t *testing.T) {
 				t.Fatalf("want an error containing %q, got %v", tc.wantErr, err)
 			}
 		})
+	}
+}
+
+// TestExposedLiteRefusesTheExampleJWTSecret: a Lite server reachable from
+// other machines refuses the example secret an install without its own one
+// falls back to, since anyone could sign a token for it.
+func TestExposedLiteRefusesTheExampleJWTSecret(t *testing.T) {
+	c := ServerConfig{}
+	c.UI.Edition = EditionLite
+	c.Server.HTTPAddr = "0.0.0.0:8088"
+	c.Auth.JWT.Secret = "dev-insecure-jwt-secret-change-me"
+	if err := c.validateJWTSecretStrength(); err == nil || !strings.Contains(err.Error(), "example value") {
+		t.Fatalf("an exposed Lite server must refuse the example secret, got %v", err)
+	}
+	c.Auth.JWT.Secret = "e2e-secret"
+	if err := c.validateJWTSecretStrength(); err != nil {
+		t.Fatalf("an exposed Lite server keeps any other secret, got %v", err)
 	}
 }

@@ -217,11 +217,7 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	defer closeReads()
-	authn := auth.NewJWTAuthenticator(repo, cfg.Auth.JWT.Secret, time.Duration(cfg.Auth.JWT.TokenTTLSeconds)*time.Second)
-	if cfg.ClusterEdition() {
-		// Only `dexaflow lite` mints the dev token; on a cluster it is forged.
-		authn.RefuseDevSubject()
-	}
+	authn := newJWTAuthenticator(cfg, repo)
 	execStore := storage.NewExecutionStore(pg)
 	if tel.Metrics != nil {
 		execStore.SetQueueWaitObserver(tel.Metrics.ObserveTaskQueueWait)

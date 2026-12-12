@@ -135,12 +135,12 @@ const (
 
 ```go
 const (
-    // LivenessObserve logs a structured warn + records a would-have-denied audit
-    // event when the caller's TI is not live, but STILL delivers. It is the
-    // default: no behavior change, the observe half of the warn→enforce arc.
+    // LivenessObserve logs a structured warn and records a would-have-denied
+    // audit event when the caller's TI is not live, but still delivers.
     LivenessObserve = "observe"
     // LivenessEnforce denies with codes.PermissionDenied when the caller's TI is
-    // not live. It is the operator's later flip, after an observe period.
+    // not live. The server configuration defaults to it
+    // (auth.secret_liveness_mode).
     LivenessEnforce = "enforce"
 )
 ```
@@ -587,7 +587,7 @@ func (s *Server) FetchXComBatch(ctx context.Context, req *agentv1.FetchXComBatch
 FetchXComBatch returns several upstream values in one call. Every item is authorized like FetchXCom before anything is read: an upstream the task did not declare as an input or dependency denies the whole batch. Keys are built from the caller's token identity, so the batch is scoped to its own tenant, DAG and run exactly like FetchXCom.
 
 <a name="Server.GetConnections"></a>
-### func \(\*Server\) [GetConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L262>)
+### func \(\*Server\) [GetConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L263>)
 
 ```go
 func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRequest) (*agentv1.GetConnectionsResponse, error)
@@ -605,7 +605,7 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 GetTaskSpec returns the execution spec for the calling task instance.
 
 <a name="Server.GetVariables"></a>
-### func \(\*Server\) [GetVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L224>)
+### func \(\*Server\) [GetVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L225>)
 
 ```go
 func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesRequest) (*agentv1.GetVariablesResponse, error)
@@ -668,13 +668,13 @@ func (s *Server) SetLegacyTokenRecorder(r LegacyTokenRecorder)
 SetLegacyTokenRecorder attaches the legacy\-token meter. A nil recorder \(the default\) counts nothing; acceptance is unchanged either way. It is safe to call while the server is already serving: the boot wiring attaches it after the gRPC listener has started.
 
 <a name="Server.SetLivenessGate"></a>
-### func \(\*Server\) [SetLivenessGate](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L111>)
+### func \(\*Server\) [SetLivenessGate](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L112>)
 
 ```go
 func (s *Server) SetLivenessGate(checker TaskLivenessChecker, mode string)
 ```
 
-SetLivenessGate attaches the read\-only task\-instance liveness predicate the secret path consults, in the given mode \("observe" | "enforce", ADR 0055 E2\). An unrecognized mode falls back to observe — the safe, non\-denying default. A nil checker leaves the gate off \(delivery unchanged\), so the gate is opt\-in.
+SetLivenessGate attaches the read\-only task\-instance liveness predicate the secret path consults, in the given mode \("observe" | "enforce", ADR 0055 E2\). An unrecognized mode falls back to observe, which never denies; the server configuration validates the mode at boot, so only a test passes another. A nil checker leaves the gate off \(delivery unchanged\), so the gate is opt\-in.
 
 <a name="Server.SetLogPublisher"></a>
 ### func \(\*Server\) [SetLogPublisher](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L335>)
@@ -704,7 +704,7 @@ func (s *Server) SetPublicURL(u string)
 SetPublicURL sets the UI's public address \(server.public\_url\) the task log links of GetTaskSpec start with \(\#2565\). Empty leaves them unset.
 
 <a name="Server.SetSecretLivenessAuditor"></a>
-### func \(\*Server\) [SetSecretLivenessAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L123>)
+### func \(\*Server\) [SetSecretLivenessAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L124>)
 
 ```go
 func (s *Server) SetSecretLivenessAuditor(a SecretLivenessAuditor)
@@ -719,10 +719,10 @@ SetSecretLivenessAuditor attaches the sink for secret\-path liveness events \(op
 func (s *Server) SetSecretScopeAuditor(a SecretScopeAuditor)
 ```
 
-SetSecretScopeAuditor attaches the sink for secret\-scope warning events \(optional\). Without it, a narrowing declaration still produces the WARN log but no audit row.
+SetSecretScopeAuditor attaches the sink for secret\-scope warning events \(optional\). Without it, the warning for a task that declared nothing is still logged but no audit row is written.
 
 <a name="Server.SetSecretScoping"></a>
-### func \(\*Server\) [SetSecretScoping](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L129>)
+### func \(\*Server\) [SetSecretScoping](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L130>)
 
 ```go
 func (s *Server) SetSecretScoping(policy string)

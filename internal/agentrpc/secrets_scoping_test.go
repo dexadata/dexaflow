@@ -262,3 +262,34 @@ func TestSecretScopingEmptyDeclarationWarnsOncePerDag(t *testing.T) {
 		t.Fatalf("a declaring task receives only its declared set and is not warned, got %d events", len(audit.events))
 	}
 }
+
+// TestSecretScopingPermissiveScopesEachKindApart: under permissive a task
+// that declares only connections receives only those connections, and every
+// variable, since it declared no variable; the kinds never stand in for each
+// other.
+func TestSecretScopingPermissiveScopesEachKindApart(t *testing.T) {
+	store := &fakeStore{spec: TaskSpec{DeclaredConnections: []string{"pg"}}}
+	srv, a := newServer(store)
+	sec := &fakeSecrets{
+		vars:  map[string]string{"FOO": "bar", "BAR": "baz"},
+		conns: map[string]string{"pg": "postgres://u:p@h/db", "redis": "redis://h:6379"},
+	}
+	srv.SetSecrets(sec, true)
+	srv.SetSecretScoping(ScopingPermissive)
+	ctx := ctxWithToken(t, a)
+
+	vresp, err := srv.GetVariables(ctx, &agentv1.GetVariablesRequest{})
+	if err != nil {
+		t.Fatalf("GetVariables: %v", err)
+	}
+	if len(vresp.Variables) != 2 || sec.scopedVar {
+		t.Errorf("no variable declared: want the whole variable vault unscoped, got %v scoped=%v", vresp.Variables, sec.scopedVar)
+	}
+	cresp, err := srv.GetConnections(ctx, &agentv1.GetConnectionsRequest{})
+	if err != nil {
+		t.Fatalf("GetConnections: %v", err)
+	}
+	if len(cresp.ConnectionUris) != 1 || cresp.ConnectionUris["pg"] == "" {
+		t.Errorf("connections declared: want only pg, got %v", cresp.ConnectionUris)
+	}
+}

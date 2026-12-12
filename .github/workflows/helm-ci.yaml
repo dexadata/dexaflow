@@ -168,7 +168,7 @@ jobs:
           helm template leoflow helm/dexaflow \
             --set database.url='postgres://x:x@x/x' \
             --set redis.url='redis://x/0' \
-            --set auth.jwtSecret=ci-jwt-secret-0123456789abcdef0123 \
+            --set auth.jwtSecret="$(openssl rand -hex 32)" \
             --set 'secretKey=leoflow-helm-ci-secret-key-32by!' \
             --set agentTLS.serverCertSecret=leoflow-agent-tls-ci \
             --set agentTLS.caConfigMap=leoflow-agent-ca-ci \
@@ -252,7 +252,7 @@ jobs:
             --set migrations.image.pullPolicy=IfNotPresent \
             --set database.url='postgres://leoflow:leoflow@postgres:5432/leoflow?sslmode=disable' \
             --set redis.url='redis://redis:6379/0' \
-            --set auth.jwtSecret=ci-jwt-secret-0123456789abcdef0123 \
+            --set auth.jwtSecret="$(openssl rand -hex 32)" \
             --set 'secretKey=leoflow-helm-ci-secret-key-32by!' \
             --set agentTLS.enabled=true \
             --set database.caConfigMap=leoflow-db-ca-ci \
@@ -275,7 +275,7 @@ jobs:
           set -euo pipefail
           helm template leoflow helm/dexaflow -n leoflow \
             --set database.url='postgres://x:x@x/x' --set redis.url='redis://x/0' \
-            --set auth.jwtSecret=ci-jwt-secret-0123456789abcdef0123 --set 'secretKey=leoflow-helm-ci-secret-key-32by!' \
+            --set auth.jwtSecret="$(openssl rand -hex 32)" --set 'secretKey=leoflow-helm-ci-secret-key-32by!' \
             --set logs.persistence.enabled=false \
             --set autoscaling.enabled=true --set autoscaling.minReplicas=1 --set autoscaling.maxReplicas=3 \
             -s templates/hpa.yaml > /tmp/hpa.yaml
@@ -435,7 +435,7 @@ jobs:
           helm install leoflow "$repo" --version "${prev}" -n leoflow \
             --set database.url='postgres://leoflow:leoflow@postgres:5432/leoflow?sslmode=disable' \
             --set redis.url='redis://redis:6379/0' \
-            --set auth.jwtSecret=ci-jwt-secret-0123456789abcdef0123 \
+            --set auth.jwtSecret="$(openssl rand -hex 32)" \
             --set 'secretKey=leoflow-helm-ci-secret-key-32by!' \
             --set agentTLS.enabled=true \
             --set database.caConfigMap=leoflow-db-ca-ci \

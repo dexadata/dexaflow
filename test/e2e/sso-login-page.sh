@@ -300,7 +300,7 @@ migrate -path "$ROOT/migrations" -database "$DB" up 2>&1 | tail -3 \
 log "Booting the control plane WITH sso on :${SSO_PORT}"
 env LEOFLOW_UI_EDITION=pro \
     LEOFLOW_AUTH_PROVIDER=oidc \
-    LEOFLOW_AUTH_JWT_SECRET=sso-e2e \
+    LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)" \
     LEOFLOW_CONFIG="$WORK/config.yaml" \
     LEOFLOW_AUTH_OIDC_ISSUER="$ISSUER" \
     LEOFLOW_AUTH_OIDC_CLIENT_ID=leoflow \
