@@ -19,6 +19,8 @@ Package agentrpc implements the control\-plane side of the agent gRPC protocol: 
 - [func RecoveryUnaryInterceptor\(logger \*slog.Logger\) grpc.UnaryServerInterceptor](<#RecoveryUnaryInterceptor>)
 - [type AgentTokenMinter](<#AgentTokenMinter>)
 - [type AgentTokenRenewer](<#AgentTokenRenewer>)
+- [type AttemptOriginMinter](<#AttemptOriginMinter>)
+- [type AttemptOriginResolver](<#AttemptOriginResolver>)
 - [type Authenticator](<#Authenticator>)
 - [type BranchReporter](<#BranchReporter>)
 - [type DecisionRecorder](<#DecisionRecorder>)
@@ -232,6 +234,28 @@ AgentTokenRenewer re\-mints a live attempt's agent token with a fresh short TTL,
 ```go
 type AgentTokenRenewer interface {
     RenewAgentToken(token string, ttl, maxLifetime time.Duration) (string, bool, error)
+}
+```
+
+<a name="AttemptOriginMinter"></a>
+## type [AttemptOriginMinter](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L73-L75>)
+
+AttemptOriginMinter is an AgentTokenMinter that mints with a given attempt origin. \*auth.JWTAuthenticator satisfies it.
+
+```go
+type AttemptOriginMinter interface {
+    IssueAgentTokenSince(id auth.AgentIdentity, ttl time.Duration, since time.Time) (string, error)
+}
+```
+
+<a name="AttemptOriginResolver"></a>
+## type [AttemptOriginResolver](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L67-L69>)
+
+AttemptOriginResolver is a PodTaskResolver that also says when the reviewed pod's attempt began \(the pod's creation time for a task pod, zero when it does not apply\). The exchange mints the token with that origin, so a pod that exchanges again does not restart its credential lifetime ceiling \(\#2688\). A resolver without it keeps the mint time as the origin.
+
+```go
+type AttemptOriginResolver interface {
+    ResolveAgentSince(ctx context.Context, pod ReviewedPod) (auth.AgentIdentity, time.Time, error)
 }
 ```
 
@@ -559,7 +583,7 @@ func (s *Server) EnableWarmPools(onReclaim func(ReclaimEvent))
 EnableWarmPools turns on the warm\-worker assignment transport with a production registry \(ADR 0058 N1b\). onReclaim \(may be nil\) observes reclaim events for the future placement layer to consume. Call only when execution.warm\_pools\_enabled is set — the default leaves the handler inert.
 
 <a name="Server.ExchangeToken"></a>
-### func \(\*Server\) [ExchangeToken](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L87>)
+### func \(\*Server\) [ExchangeToken](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L102>)
 
 ```go
 func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequest) (*agentv1.ExchangeTokenResponse, error)
@@ -777,7 +801,7 @@ func (s *Server) SetTailReplayBudget(maxBytes int64, meter TailReplayMeter)
 SetTailReplayBudget bounds what the on\_demand gates of all streams hold for replay together \(logs.tail.replay\_budget\_bytes, see tailBudget\); 0 bounds nothing. meter, when set, receives the bytes held and the rings dropped.
 
 <a name="Server.SetTokenExchange"></a>
-### func \(\*Server\) [SetTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L69>)
+### func \(\*Server\) [SetTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L84>)
 
 ```go
 func (s *Server) SetTokenExchange(reviewer TokenReviewer, resolver PodTaskResolver, minter AgentTokenMinter, ttl time.Duration, allowInsecure bool)

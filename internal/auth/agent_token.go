@@ -93,6 +93,19 @@ func (a *JWTAuthenticator) IssueAgentToken(id AgentIdentity, ttl time.Duration) 
 	return a.mintAgentToken(id, ttl, a.clock())
 }
 
+// IssueAgentTokenSince mints like IssueAgentToken, with the attempt's origin
+// (oiat) set to since instead of now: the token exchange passes the creation
+// time of the reviewed pod, so exchanging again does not restart the
+// max_attempt_credential_lifetime ceiling (#2688). A zero since, or one after
+// now, is now.
+func (a *JWTAuthenticator) IssueAgentTokenSince(id AgentIdentity, ttl time.Duration, since time.Time) (string, error) {
+	now := a.clock()
+	if since.IsZero() || since.After(now) {
+		since = now
+	}
+	return a.mintAgentToken(id, ttl, since)
+}
+
 // mintAgentToken signs an agent token whose iat/exp are anchored at now and whose
 // preserved dispatch-origin is `origin`. Dispatch passes now as the origin; a
 // renewal passes the incoming token's origin so it never advances.
