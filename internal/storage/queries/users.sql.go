@@ -639,7 +639,9 @@ func (q *Queries) SetUserActive(ctx context.Context, arg SetUserActiveParams) (S
 
 const updateUserPassword = `-- name: UpdateUserPassword :execrows
 UPDATE users
-SET password_hash = $3
+SET password_hash = $3,
+    sessions_valid_after = CASE WHEN password_hash IS DISTINCT FROM $3
+                                THEN now() ELSE sessions_valid_after END
 WHERE email = $2
   AND tenant_id = (SELECT id FROM tenants WHERE name = $1)
 `
@@ -650,6 +652,11 @@ type UpdateUserPasswordParams struct {
 	PasswordHash *string `json:"password_hash"`
 }
 
+// Sets a user's password hash. When the hash actually changes, it also stamps
+// sessions_valid_after, so a session or renewal issued under the old password
+// is refused (#2684): resetting a password after a suspected compromise ends
+// the sessions it may have opened. Writing the same hash again, as a restart
+// that reconciles the bootstrap admin does, leaves the stamp alone.
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateUserPassword, arg.Name, arg.Email, arg.PasswordHash)
 	if err != nil {

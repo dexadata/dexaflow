@@ -510,7 +510,10 @@ settings:
     description: >-
       Plaintext password of the bootstrap admin, used when
       `DEXAFLOW_BOOTSTRAP_PASSWORD_HASH` is empty. Unset, no admin is created.
-      Prefer the hash. Boot fails on a password longer than the 72 bytes bcrypt
+      Like the hash it reconciles on every boot: an existing admin with that
+      email gets this password and the admin role. A changed password ends the
+      admin's existing sessions; the same password ends nothing. Prefer the
+      hash. Boot fails on a password longer than the 72 bytes bcrypt
       accepts. Never logged. Helm: `bootstrap.password` or
       `bootstrap.existingSecret`.
   bootstrap.password_hash:
@@ -519,7 +522,8 @@ settings:
       Bcrypt hash of the bootstrap admin's password, so the plaintext never
       reaches the server. Takes precedence over `DEXAFLOW_BOOTSTRAP_PASSWORD`
       and reconciles: an existing admin with that email gets this password on
-      every boot. Boot fails on a value that is not a bcrypt hash. Never
+      every boot, and a different hash ends the admin's existing sessions. Boot
+      fails on a value that is not a bcrypt hash. Never
       logged. `dexaflow lite` sets it from its config file.
   agent.allow_insecure_secrets:
     edition: dev-only

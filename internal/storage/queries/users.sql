@@ -71,8 +71,15 @@ JOIN tenants t ON t.id = u.tenant_id
 WHERE u.id = $1;
 
 -- name: UpdateUserPassword :execrows
+-- Sets a user's password hash. When the hash actually changes, it also stamps
+-- sessions_valid_after, so a session or renewal issued under the old password
+-- is refused (#2684): resetting a password after a suspected compromise ends
+-- the sessions it may have opened. Writing the same hash again, as a restart
+-- that reconciles the bootstrap admin does, leaves the stamp alone.
 UPDATE users
-SET password_hash = $3
+SET password_hash = $3,
+    sessions_valid_after = CASE WHEN password_hash IS DISTINCT FROM $3
+                                THEN now() ELSE sessions_valid_after END
 WHERE email = $2
   AND tenant_id = (SELECT id FROM tenants WHERE name = $1);
 

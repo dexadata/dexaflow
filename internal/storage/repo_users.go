@@ -282,15 +282,33 @@ func (r *Repository) ReconcileUserRoles(ctx context.Context, userID string, role
 	return nil
 }
 
-// BootstrapAdmin creates a default admin user with the given password when the
-// tenant has no users yet, assigning the seeded admin role. It returns whether
-// a user was created (false when users already exist).
+// BootstrapAdmin provisions the bootstrap admin from a plaintext password with
+// the same reconcile as BootstrapAdminHash. When the admin already exists and
+// the password still matches its stored hash, the stored hash is written back
+// unchanged: a fresh bcrypt salt on every boot would look like a password
+// change and end the admin's sessions on each restart (#2684). It returns
+// whether the admin was newly created.
 func (r *Repository) BootstrapAdmin(ctx context.Context, tenant, email, password string) (bool, error) {
-	hash, err := auth.HashPassword(password)
+	hash, err := r.bootstrapAdminHashFor(ctx, tenant, email, password)
 	if err != nil {
 		return false, err
 	}
 	return r.BootstrapAdminHash(ctx, tenant, email, hash)
+}
+
+// bootstrapAdminHashFor returns the admin's stored hash when password still
+// matches it, and a new bcrypt hash of password otherwise.
+func (r *Repository) bootstrapAdminHashFor(ctx context.Context, tenant, email, password string) (string, error) {
+	row, err := r.q.GetUserByEmail(ctx, queries.GetUserByEmailParams{Name: tenant, Email: email})
+	switch {
+	case err == nil:
+		if stored := strOrEmpty(row.PasswordHash); stored != "" && auth.VerifyPassword(stored, password) {
+			return stored, nil
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return "", fmt.Errorf("loading admin user: %w", err)
+	}
+	return auth.HashPassword(password)
 }
 
 // CreateUser provisions a new account in the tenant and grants it the given set
@@ -457,7 +475,8 @@ func (r *Repository) SetUserActive(ctx context.Context, tenant, actorUserID, use
 }
 
 // SetUserPassword sets a user's bcrypt hash by email, returning whether a user
-// was updated (false when no such user exists). Used by `dexaflow lite
+// was updated (false when no such user exists). A new hash also ends the
+// user's existing sessions (see UpdateUserPassword). Used by `dexaflow lite
 // reset-password`.
 func (r *Repository) SetUserPassword(ctx context.Context, tenant, email, hash string) (bool, error) {
 	n, err := r.q.UpdateUserPassword(ctx, queries.UpdateUserPasswordParams{

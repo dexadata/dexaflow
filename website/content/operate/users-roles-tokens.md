@@ -52,6 +52,13 @@ restores the user with the roles it had, and the user signs in again and
 creates new API tokens. Changing a local user's roles or password through the API is
 not available yet ([#2229](https://github.com/dexadata/dexaflow/issues/2229)).
 
+A password change ends the sessions opened under the old password. When the
+bootstrap admin's password changes (a new `bootstrap.password` or
+`bootstrap.password_hash` at boot, or `dexaflow lite reset-password`), every
+session and renewal the admin had is refused and the admin signs in again.
+A restart with the same password ends nothing. The admin's API tokens are not
+tied to the password: after a suspected compromise, list and revoke them too.
+
 ## Built-in roles
 
 Every tenant has these roles. They are system roles: they cannot be deleted,
