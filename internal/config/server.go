@@ -598,6 +598,7 @@ func (c *ServerConfig) Validate() error {
 	}
 	for _, check := range []func() error{
 		c.validateSecretPolicies,
+		c.validateJWTPreviousSecrets,
 		c.validateExecution,
 		func() error { return c.Retention.ValidateWith(c.Usage.Events.Enabled) },
 		c.validateExecutorPolicies,

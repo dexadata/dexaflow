@@ -1333,6 +1333,12 @@
             "null"
           ]
         },
+        "jwtPreviousSecrets": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "tokenTtlSeconds": {
           "type": [
             "integer",

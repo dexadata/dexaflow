@@ -82,6 +82,9 @@ var serverDefaults = map[string]any{
 	"auth.provider":              "jwt",
 	"auth.jwt.secret":            "",
 	"auth.jwt.token_ttl_seconds": 3600,
+	// Verify-only secrets of a rotation (#2689). The []string binds from one
+	// comma-separated env var, like server.trusted_proxies.
+	"auth.jwt.previous_secrets": []string{},
 	// Ceiling on a transparently-renewed user session's total lifetime (aresta #5).
 	// 24h mirrors auth.max_attempt_credential_lifetime: a normal dev day renews
 	// silently, and a session must re-authenticate at most once per day. The short

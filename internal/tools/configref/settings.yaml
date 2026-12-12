@@ -428,6 +428,18 @@ settings:
       user stops being issued tokens as well as being refused on use. The renew
       endpoint is rate-limited to 60 requests a minute per client IP, on a budget
       separate from login's. Helm: `auth.sessionMaxLifetimeSeconds`.
+  auth.jwt.previous_secrets:
+    edition: both
+    description: >-
+      Secrets that signed tokens before a rotation of `auth.jwt.secret`,
+      comma-separated in the environment. They verify user sessions, task agent
+      tokens and CI sessions and never sign one: a renewal re-signs with the
+      current secret, so sessions and running tasks carry over. At most four;
+      boot fails on an empty or space-padded entry, or one equal to the current
+      secret. Empty outside a rotation. See [rotating the JWT
+      secret](/operate/users-roles-tokens/#rotating-the-jwt-secret). Helm:
+      `auth.jwtPreviousSecrets`, or the `jwtPreviousSecrets` key of
+      `auth.existingSecret`.
   auth.login_rate_limit_per_minute:
     edition: both
     description: >-

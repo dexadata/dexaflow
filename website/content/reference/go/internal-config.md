@@ -344,7 +344,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L664>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L665>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -1299,7 +1299,7 @@ type HomeLinkSection struct {
 ```
 
 <a name="JWTSection"></a>
-## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L218-L231>)
+## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L218-L235>)
 
 JWTSection configures JWT issuance and validation.
 
@@ -1317,6 +1317,10 @@ type JWTSection struct {
     // non-positive value disables the ceiling (renewal never expires the session).
     // Bind via LEOFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS.
     MaxLifetimeSeconds int `mapstructure:"max_lifetime_seconds"`
+    // PreviousSecrets are secrets that signed tokens before a rotation
+    // (#2689). They verify user, agent and CI session tokens and never sign
+    // one; a renewal re-signs with Secret. Empty outside a rotation.
+    PreviousSecrets []string `mapstructure:"previous_secrets"`
 }
 ```
 
@@ -1418,7 +1422,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L242-L339>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L246-L343>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 

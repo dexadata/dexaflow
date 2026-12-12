@@ -187,3 +187,44 @@ tokens. Their scopes (`dexaflow:read`, `dexaflow:run`, `dexaflow:deploy`)
 narrow the user's roles the same way. The
 [configuration reference](/reference/configuration/#trusted-issuer-bearer-tokens)
 lists what each scope grants.
+
+## Rotating the JWT secret
+
+`auth.jwt.secret` signs user sessions, task agent tokens and CI sessions.
+Rotate it without signing everyone out or failing running tasks by listing the
+old secret in `auth.jwt.previous_secrets` for a while: tokens it signed still
+verify, and every new or renewed token is signed with the new secret.
+
+With more than one control plane replica, a rolling update runs old and new
+replicas side by side, so the new secret has to be known everywhere before
+any replica signs with it. Rotate in three rollouts:
+
+1. Generate a new secret (`openssl rand -hex 32`) and add it to
+   `auth.jwt.previous_secrets`, keeping the current secret as it is. Roll out
+   every replica. Nothing signs with the new secret yet, but every replica now
+   accepts it.
+2. Swap them: set the new secret as `auth.jwt.secret` and put the old one in
+   `auth.jwt.previous_secrets` in its place. Roll out again. Tokens either
+   replica signs now verify on both.
+3. Wait `auth.jwt.max_lifetime_seconds` (one day by default), at least the
+   longest a task attempt runs, and, with warm pools, at least
+   `execution.max_worker_lifetime` plus one hour, so every session, task and
+   worker token has been renewed onto the new secret or has lapsed. Then
+   remove the old secret from `auth.jwt.previous_secrets` and roll out a last
+   time.
+
+A single replica, or a `Recreate` rollout, can do steps 1 and 2 in one change.
+With the Helm chart, set `auth.jwtSecret` and `auth.jwtPreviousSecrets`, or,
+with `auth.existingSecret`, the `jwtSecret` and `jwtPreviousSecrets` keys of
+that Secret (several previous secrets comma-separated); the chart refuses
+`auth.jwtPreviousSecrets` next to `auth.existingSecret`. A secret listed as
+previous cannot contain a comma or start or end with whitespace, a trailing
+newline included: one created with `kubectl create secret --from-file` from a
+file that ends in a newline has to be recreated without it.
+
+A token signed with a secret that is in neither setting is refused with `401`.
+Sign-in codes of `dexaflow auth login` and the single sign-on state cookie are
+checked with the current secret only; they live minutes, so a sign-in under
+way during the rollout is started again. If the old secret leaked, skip the
+wait: leave `auth.jwt.previous_secrets` empty, so every session signs in again
+and every running task attempt fails its next call.

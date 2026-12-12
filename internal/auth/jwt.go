@@ -39,7 +39,9 @@ type jwtClaims struct {
 type JWTAuthenticator struct {
 	store  UserStore
 	secret []byte
-	ttl    time.Duration
+	// previous are verify-only secrets of a rotation (AcceptPreviousSecrets).
+	previous [][]byte
+	ttl      time.Duration
 	// now is the clock used when stamping agent-token iat/exp/origin. It defaults
 	// to time.Now and is overridden only in tests, so renewal exp/ceiling math is
 	// deterministic.
@@ -112,9 +114,7 @@ func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (s
 // revocation.
 func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*User, error) {
 	var c jwtClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, func(t *jwt.Token) (any, error) {
-		return a.secret, nil
-	}, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil || !parsed.Valid {
 		return nil, errors.Join(ErrInvalidToken, err)
 	}
@@ -240,9 +240,7 @@ func (a *JWTAuthenticator) mintUserToken(user *User, ttl time.Duration, origin t
 // reflected at once rather than carried forward from the old claims.
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error) {
 	var c jwtClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) {
-		return a.secret, nil
-	}, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
 	if err != nil || !parsed.Valid {
 		return "", false, errors.Join(ErrInvalidToken, err)
 	}
