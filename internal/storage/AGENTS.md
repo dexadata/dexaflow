@@ -46,3 +46,10 @@ discussion issue first.
 - **Errors keep the database out of the response.** Wrap them with context; the
   API maps them to responses that carry no SQL text or SQLSTATE
   (`internal/api/repo_error_leak_test.go`).
+- **Storage reads no server configuration.** Pools and clients take
+  `DatabaseOptions`, `RedisOptions` and `WarmExecution` (`options.go`), which
+  `internal/serverapp` maps from the configuration (`storage_options.go`). A
+  new setting is added to both and to the mapping; `DatabaseOptions` is a plain
+  conversion, so a field in one only fails to compile, and
+  `TestRedisOptionsMapEveryField` checks Redis. The depguard
+  `storage-options` rule refuses `internal/config` here (#2518).
