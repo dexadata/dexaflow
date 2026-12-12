@@ -85,7 +85,7 @@ def _sensor(
             "time",
             "TimeSensorAsync",
             "target_time=datetime.time(23, 0, 5)",
-            {"kind": "time_of_day", "time_of_day": "23:00:05"},
+            {"kind": "time_of_day", "time_of_day": "23:00:05", "no_timeout": True},
         ),
         (
             "date_time",
@@ -98,7 +98,7 @@ def _sensor(
             "date_time",
             "DateTimeSensorAsync",
             "target_time=datetime.datetime(2026, 12, 1, 5)",
-            {"kind": "datetime", "at": "2026-12-01T05:00:00Z"},
+            {"kind": "datetime", "at": "2026-12-01T05:00:00Z", "no_timeout": True},
         ),
     ],
 )
@@ -153,16 +153,100 @@ def test_timeout_from_default_args(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     "module,klass,args,match",
     [
-        ("date_time", "DateTimeSensor", "target_time='{{ data_interval_end }}'", "TimeDeltaSensor"),
-        ("time_delta", "TimeDeltaSensor", "delta='{{ params.minutes }}'", "template"),
         ("date_time", "DateTimeSensor", "target_time='tomorrow'", "target_time"),
         ("time_delta", "WaitSensor", "time_to_wait=timedelta(seconds=-1)", "negative"),
         ("time_delta", "TimeDeltaSensor", "delta=timedelta(hours=1), timeout=-1", "timeout"),
+        ("time", "TimeSensor", "target_time='09:00'", "datetime.time"),
     ],
 )
 def test_refusals_name_the_field(monkeypatch, tmp_path, module, klass, args, match):
     with pytest.raises(ValueError, match=match):
         _sensor(monkeypatch, tmp_path, module, klass, args)
+
+
+@pytest.mark.parametrize(
+    "module,klass,args",
+    [
+        ("date_time", "DateTimeSensor", "target_time='{{ data_interval_end.tomorrow() }}'"),
+        ("time_delta", "TimeDeltaSensor", "delta='{{ params.minutes }}'"),
+    ],
+)
+def test_a_templated_target_keeps_running_in_its_pod(
+    monkeypatch, tmp_path, capsys, module, klass, args
+):
+    # Rendering it in the scheduler would run the author's code there.
+    task = _sensor(monkeypatch, tmp_path, module, klass, args)
+    assert task["type"] == "airflow_operator"
+    assert task["operator_class"] == f"airflow.providers.standard.sensors.{module}.{klass}"
+    assert "runs in its pod" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "module,klass,args",
+    [
+        ("date_time", "DateTimeSensorAsync", "target_time='2026-12-31T00:00:00Z', timeout=60"),
+        (
+            "date_time",
+            "DateTimeSensor",
+            "target_time='2026-12-31T00:00:00Z', deferrable=True, timeout=60",
+        ),
+        ("time", "TimeSensorAsync", "target_time=datetime.time(6), timeout=60"),
+        ("time", "TimeSensor", "target_time=datetime.time(6), deferrable=True"),
+    ],
+)
+def test_a_deferrable_time_or_datetime_sensor_has_no_timeout(
+    monkeypatch, tmp_path, module, klass, args
+):
+    # Airflow defers these without a timeout.
+    spec = _sensor(monkeypatch, tmp_path, module, klass, args)["time_wait"]
+    assert spec["no_timeout"] is True
+    assert "timeout_seconds" not in spec
+
+
+def test_a_deferrable_time_delta_sensor_keeps_its_timeout(monkeypatch, tmp_path):
+    spec = _sensor(
+        monkeypatch, tmp_path, "time_delta", "TimeDeltaSensorAsync", "delta=5, timeout=600"
+    )["time_wait"]
+    assert spec == {"kind": "delta", "seconds": 300, "timeout_seconds": 600}
+
+
+def test_a_zero_timeout_is_kept(monkeypatch, tmp_path):
+    spec = _sensor(monkeypatch, tmp_path, "time_delta", "TimeDeltaSensor", "delta=5, timeout=0")[
+        "time_wait"
+    ]
+    assert spec["timeout_seconds"] == 0
+
+
+def test_time_sensor_reads_the_start_date_zone(monkeypatch, tmp_path):
+    spec = _compile(
+        monkeypatch,
+        tmp_path,
+        """
+        import datetime
+        from zoneinfo import ZoneInfo
+        from airflow.sdk import DAG
+        from airflow.providers.standard.sensors.time import TimeSensor
+        zone = ZoneInfo("America/Sao_Paulo")
+        with DAG("d", start_date=datetime.datetime(2026, 1, 1, tzinfo=zone)):
+            TimeSensor(task_id="wait", target_time=datetime.time(9, 0, 0, 500))
+        """,
+    )
+    assert spec["tasks"][0]["time_wait"] == {
+        "kind": "time_of_day",
+        "time_of_day": "09:00:01",
+        "timezone": "America/Sao_Paulo",
+    }
+
+
+def test_a_fraction_of_a_second_rounds_up_for_an_instant(monkeypatch, tmp_path):
+    spec = _sensor(
+        monkeypatch,
+        tmp_path,
+        "date_time",
+        "DateTimeSensor",
+        "target_time='2026-12-01T05:00:00.250000+00:00'",
+    )["time_wait"]
+    assert spec["at"] == "2026-12-01T05:00:01Z"
 
 
 def test_a_subclass_is_not_a_time_wait(monkeypatch, tmp_path):
@@ -206,7 +290,5 @@ def test_a_naive_datetime_is_utc_whatever_the_parser_zone(monkeypatch, tmp_path)
 
 
 def test_wait_sensor_has_no_timeout(monkeypatch, tmp_path):
-    task = _sensor(
-        monkeypatch, tmp_path, "time_delta", "WaitSensor", "time_to_wait=1, timeout=30"
-    )
+    task = _sensor(monkeypatch, tmp_path, "time_delta", "WaitSensor", "time_to_wait=1, timeout=30")
     assert task["time_wait"] == {"kind": "wait", "seconds": 60}

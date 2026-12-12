@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +19,10 @@ type timeStore struct {
 	settled    map[string]domain.TaskState
 	reasons    map[string]string
 	succeeded  []string
-	// refuse makes DeferTimeWait report that a clear or a mark came first.
-	refuse bool
+	// refuse makes the writes report that a clear or a mark came first;
+	// failWrite makes FailTimeWait return an error.
+	refuse    bool
+	failWrite bool
 }
 
 func newTimeStore(runs ...RunState) *timeStore {
@@ -35,8 +38,11 @@ func (s *timeStore) DeferTimeWait(_ context.Context, runID, taskID string, at ti
 	return true, nil
 }
 
-func (s *timeStore) EndTimeWait(_ context.Context, runID, taskID string, at time.Time, to domain.TaskState, reason string) (bool, error) {
-	if got, ok := s.deferredAt[runID+"/"+taskID]; !ok || !got.Equal(at) {
+func (s *timeStore) FailTimeWait(_ context.Context, runID, taskID string, to domain.TaskState, reason string) (bool, error) {
+	if s.failWrite {
+		return false, errors.New("database down")
+	}
+	if s.refuse {
 		return false, nil
 	}
 	s.settled[runID+"/"+taskID] = to
@@ -79,7 +85,7 @@ func TestStepDefersATimeWaitUntilItsTarget(t *testing.T) {
 	}{
 		"delta from the data interval end": {&domain.TimeWaitSpec{Kind: domain.TimeWaitDelta, Seconds: 1800}, timeWaitNow.Add(30 * time.Minute)},
 		"wait from now":                    {&domain.TimeWaitSpec{Kind: domain.TimeWaitFromStart, Seconds: 60}, timeWaitNow.Add(time.Minute)},
-		"time of day in the DAG's zone":    {&domain.TimeWaitSpec{Kind: domain.TimeWaitTimeOfDay, TimeOfDay: "09:00:00"}, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
+		"time of day in the DAG's zone":    {&domain.TimeWaitSpec{Kind: domain.TimeWaitTimeOfDay, TimeOfDay: "09:00:00", Timezone: "America/Sao_Paulo"}, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
 		"datetime":                         {&domain.TimeWaitSpec{Kind: domain.TimeWaitDateTime, At: "2026-12-02T00:00:00Z"}, time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)},
 	}
 	for name, c := range cases {
@@ -123,13 +129,17 @@ func TestTimeWaitDeltaWithoutADataInterval(t *testing.T) {
 // A target further than the timeout fails the task at once, naming both
 // times; soft_fail skips it instead.
 func TestTimeWaitBeyondItsTimeout(t *testing.T) {
-	far := &domain.TimeWaitSpec{Kind: domain.TimeWaitDateTime, At: "2026-12-20T00:00:00Z", TimeoutSeconds: 3600}
+	hour := int64(3600)
+	far := &domain.TimeWaitSpec{Kind: domain.TimeWaitDateTime, At: "2026-12-20T00:00:00Z", TimeoutSeconds: &hour}
 	store := newTimeStore(timeWaitRun("r", far, domain.TaskStateNone, nil))
 	if err := timeScheduler(store).Step(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if store.settled["r/wait"] != domain.TaskStateFailed {
 		t.Fatalf("settled %q, want failed at once", store.settled["r/wait"])
+	}
+	if _, deferred := store.deferredAt["r/wait"]; deferred {
+		t.Error("a wait beyond its timeout must end without being deferred")
 	}
 	for _, part := range []string{"2026-12-20T00:00:00Z", "1h0m0s"} {
 		if !strings.Contains(store.reasons["r/wait"], part) {
@@ -146,7 +156,8 @@ func TestTimeWaitBeyondItsTimeout(t *testing.T) {
 		t.Errorf("soft_fail settled %q, want skipped", store.settled["r/wait"])
 	}
 	// WaitSensor has no timeout: a long wait is just deferred.
-	long := &domain.TimeWaitSpec{Kind: domain.TimeWaitFromStart, Seconds: 30 * 24 * 3600, TimeoutSeconds: 60}
+	minute := int64(60)
+	long := &domain.TimeWaitSpec{Kind: domain.TimeWaitFromStart, Seconds: 30 * 24 * 3600, TimeoutSeconds: &minute}
 	store = newTimeStore(timeWaitRun("r", long, domain.TaskStateNone, nil))
 	if err := timeScheduler(store).Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -154,12 +165,58 @@ func TestTimeWaitBeyondItsTimeout(t *testing.T) {
 	if len(store.settled) != 0 {
 		t.Errorf("WaitSensor settled %v, want only a deferral", store.settled)
 	}
+	// A deferrable DateTimeSensor has no timeout in Airflow either.
+	async := *far
+	async.NoTimeout = true
+	store = newTimeStore(timeWaitRun("r", &async, domain.TaskStateNone, nil))
+	if err := timeScheduler(store).Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.settled) != 0 || store.deferredAt["r/wait"].IsZero() {
+		t.Errorf("deferrable DateTimeSensor settled %v, want a deferral", store.settled)
+	}
+}
+
+// A wait beyond its timeout whose write fails is not deferred: it stays in
+// none and the next tick decides again, so it can never succeed at a target
+// past its timeout.
+func TestTimeWaitTimeoutWriteErrorDefersNothing(t *testing.T) {
+	zero := int64(0)
+	spec := &domain.TimeWaitSpec{Kind: domain.TimeWaitDelta, Seconds: 3600, TimeoutSeconds: &zero}
+	store := newTimeStore(timeWaitRun("r", spec, domain.TaskStateNone, nil))
+	store.failWrite = true
+	if err := timeScheduler(store).Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.deferredAt) != 0 || len(store.settled) != 0 {
+		t.Errorf("deferred %v settled %v after a failed write, want nothing", store.deferredAt, store.settled)
+	}
+}
+
+// A time_wait a replica of an older release scheduled during a rolling
+// upgrade waits too; it is never dispatched.
+func TestScheduledTimeWaitIsDeferredNotDispatched(t *testing.T) {
+	spec := &domain.TimeWaitSpec{Kind: domain.TimeWaitFromStart, Seconds: 60}
+	store := newTimeStore(timeWaitRun("r", spec, domain.TaskStateScheduled, nil))
+	disp := &fakeDispatcher{}
+	s := timeScheduler(store)
+	s.SetDispatcher(disp)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !store.deferredAt["r/wait"].Equal(timeWaitNow.Add(time.Minute)) {
+		t.Errorf("deferred until %v, want a minute out", store.deferredAt["r/wait"])
+	}
+	if len(disp.dispatched) != 0 {
+		t.Errorf("dispatched %v, want nothing", disp.dispatched)
+	}
 }
 
 // A deferral refused by the guard (a clear or a mark came first) settles
 // nothing.
 func TestTimeWaitRefusedDeferralSettlesNothing(t *testing.T) {
-	far := &domain.TimeWaitSpec{Kind: domain.TimeWaitDateTime, At: "2026-12-20T00:00:00Z", TimeoutSeconds: 60}
+	minute := int64(60)
+	far := &domain.TimeWaitSpec{Kind: domain.TimeWaitDateTime, At: "2026-12-20T00:00:00Z", TimeoutSeconds: &minute}
 	store := newTimeStore(timeWaitRun("r", far, domain.TaskStateNone, nil))
 	store.refuse = true
 	if err := timeScheduler(store).Step(context.Background()); err != nil {

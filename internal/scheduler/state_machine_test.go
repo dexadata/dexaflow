@@ -28,7 +28,7 @@ var allTaskStates = []domain.TaskState{
 // a clear writes removed (ADR 0086), never on a queued or running task.
 var allowedTaskTransitions = map[domain.TaskState][]domain.TaskState{
 	domain.TaskStateNone:            {domain.TaskStateScheduled, domain.TaskStateDeferred, domain.TaskStateSkipped, domain.TaskStateUpstreamFailed, domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateFailed, domain.TaskStateRemoved},
-	domain.TaskStateScheduled:       {domain.TaskStateQueued, domain.TaskStateFailed, domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateSkipped, domain.TaskStateUpForReschedule, domain.TaskStateNone, domain.TaskStateRemoved},
+	domain.TaskStateScheduled:       {domain.TaskStateQueued, domain.TaskStateFailed, domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateSkipped, domain.TaskStateUpForReschedule, domain.TaskStateNone, domain.TaskStateRemoved, domain.TaskStateDeferred},
 	domain.TaskStateQueued:          {domain.TaskStateRunning, domain.TaskStateSuccess, domain.TaskStateFailed, domain.TaskStateSkipped, domain.TaskStateUpForReschedule, domain.TaskStateScheduled, domain.TaskStateNone},
 	domain.TaskStateRunning:         {domain.TaskStateSuccess, domain.TaskStateFailed, domain.TaskStateSkipped, domain.TaskStateUpForReschedule, domain.TaskStateNone},
 	domain.TaskStateUpForRetry:      {domain.TaskStateNone, domain.TaskStateRemoved},
