@@ -49,7 +49,7 @@ const keyLockCheckInterval = 2 * time.Second
 // never-recycled session and returns the pool holding it. It refuses when a
 // migration holds the lock. Only a Lite server (SecretKeyMigrationLock) calls it.
 func acquireKeyLock(ctx context.Context, db config.DatabaseSection) (*pgxpool.Pool, error) {
-	pool, err := storage.NewLeaderPool(ctx, db)
+	pool, err := storage.NewLeaderPool(ctx, dbOptions(db))
 	if err != nil {
 		return nil, fmt.Errorf("opening the key-migration lock session: %w", err)
 	}

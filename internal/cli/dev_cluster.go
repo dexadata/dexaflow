@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/connectors"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -264,7 +265,7 @@ func ensureProjectDockerfile(cmd *cobra.Command, dir string, cfg *domain.Leoflow
 	if src == "" {
 		src = "dag.py"
 	}
-	deps, derr := cfg.EffectiveDependencies()
+	deps, derr := connectors.EffectiveDependencies(cfg)
 	if derr != nil {
 		return fmt.Errorf("resolving dependencies: %w", derr)
 	}

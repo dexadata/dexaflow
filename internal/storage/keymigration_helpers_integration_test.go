@@ -16,7 +16,6 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
 )
@@ -86,7 +85,7 @@ func freshKeyMigrationDB(t *testing.T) (dsn string) {
 // keyMigrationRepo opens a repository on dsn with the given cipher, for seeding.
 func keyMigrationRepo(t *testing.T, dsn string) *storage.Repository {
 	t.Helper()
-	pg, err := storage.NewPostgres(context.Background(), config.DatabaseSection{URL: dsn})
+	pg, err := storage.NewPostgres(context.Background(), storage.DatabaseOptions{URL: dsn})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

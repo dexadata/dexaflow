@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -20,7 +19,7 @@ import (
 // and only the tenant's built-in roles may receive them.
 func TestEnsureTenantLeavesCustomRoleNamedLikeBuiltInAlone(t *testing.T) {
 	repo, _, ctx := openRepo(t)
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: os.Getenv("DATABASE_URL")})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: os.Getenv("DATABASE_URL")})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

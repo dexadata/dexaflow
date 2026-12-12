@@ -2,12 +2,10 @@ package storage
 
 import (
 	"testing"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 func TestPoolConfigAppliesPoolSizes(t *testing.T) {
-	pc, err := poolConfig(config.DatabaseSection{
+	pc, err := poolConfig(DatabaseOptions{
 		URL:          "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable",
 		MaxOpenConns: 25,
 		MaxIdleConns: 5,
@@ -24,7 +22,7 @@ func TestPoolConfigAppliesPoolSizes(t *testing.T) {
 }
 
 func TestPoolConfigInvalidURL(t *testing.T) {
-	if _, err := poolConfig(config.DatabaseSection{URL: "://bad"}); err == nil {
+	if _, err := poolConfig(DatabaseOptions{URL: "://bad"}); err == nil {
 		t.Error("expected error for invalid database url")
 	}
 }

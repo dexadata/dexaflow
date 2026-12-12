@@ -9,7 +9,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
@@ -25,7 +24,7 @@ func TestInstallationIDFollowsTheDatabase(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for the installation id test")
 	}
 	ctx := context.Background()
-	admin, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	admin, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -99,7 +98,7 @@ func TestInstallationIDUncheckedWhenNotConfigured(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for the installation id test")
 	}
 	ctx := context.Background()
-	admin, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	admin, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

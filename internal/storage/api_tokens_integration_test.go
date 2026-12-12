@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/auth"
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
@@ -298,7 +297,7 @@ func openPG(t *testing.T) *storage.Postgres {
 	if url == "" {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
-	pg, err := storage.NewPostgres(context.Background(), config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(context.Background(), storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

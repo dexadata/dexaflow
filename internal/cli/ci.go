@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dexadata/dexaflow/internal/build"
+	"github.com/dexadata/dexaflow/internal/connectors"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/version"
 )
@@ -542,7 +543,7 @@ func ciDaemonReason(dir string, cfg *domain.LeoflowConfig) string {
 	if why := splitBlocker(dir, dockerfile, cfg); why != "" {
 		return why
 	}
-	deps, err := cfg.EffectiveDependencies()
+	deps, err := connectors.EffectiveDependencies(cfg)
 	if err != nil {
 		return ""
 	}

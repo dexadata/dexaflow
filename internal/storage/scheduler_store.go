@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/scheduler"
@@ -30,7 +29,7 @@ type SchedulerStore struct {
 	// warmExec is the operator's warm-pool config, consulted by ActiveWarmTargets
 	// to resolve each active dag_version's effective warm target (ADR 0058 N1b2b).
 	// Zero value = warm pools off, so ActiveWarmTargets reports every target as 0.
-	warmExec config.ExecutionSection
+	warmExec WarmExecution
 	// warmPolicy is the operator's execution allowlist (issue #537 C2).
 	// ActiveWarmTargets drops a version whose image it refuses, so no warm pod
 	// ever starts on an image dispatch would refuse. Nil allows every image.
@@ -335,7 +334,7 @@ func groupByRun(tis []planTaskInstance, runs int) map[pgtype.UUID][]planTaskInst
 // skips a version none of whose tasks dispatch would place on a warm worker
 // (#2065). main.go calls it only when warm pools are enabled; left unset, warm
 // pools read as off (every target 0).
-func (s *SchedulerStore) SetWarmExecution(exec config.ExecutionSection, policy *domain.ExecutionPolicy, placement domain.WarmPolicy) {
+func (s *SchedulerStore) SetWarmExecution(exec WarmExecution, policy *domain.ExecutionPolicy, placement domain.WarmPolicy) {
 	s.warmExec = exec
 	s.warmPolicy = policy
 	s.warmPlacement = placement

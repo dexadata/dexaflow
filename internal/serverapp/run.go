@@ -84,7 +84,7 @@ func loadConfig(opts Options) (*config.ServerConfig, error) {
 // (ADR 0049); the blessed Helm path applies migrations in a
 // pre-install/upgrade Job before any role starts.
 func openVerifiedPostgres(ctx context.Context, cfg *config.ServerConfig, tel *observability.Telemetry) (*storage.Postgres, error) {
-	pg, err := storage.NewPostgres(ctx, cfg.Database)
+	pg, err := storage.NewPostgres(ctx, dbOptions(cfg.Database))
 	if err != nil {
 		return nil, err
 	}
@@ -580,7 +580,7 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 		startXComSweep(ctx, pgBackend, logger)
 		return pgBackend, logs.NewMemoryTailer(), nil, func() {}, nil
 	}
-	rd, err := storage.NewRedis(ctx, cfg.Redis)
+	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("redis: %w", err)
 	}
@@ -710,7 +710,7 @@ func openReadReplica(ctx context.Context, cfg *config.ServerConfig, repo *storag
 	logger := tel.Logger
 	sec := cfg.Database
 	sec.URL = sec.ReadURL
-	replica, err := storage.NewReplicaPostgres(ctx, sec)
+	replica, err := storage.NewReplicaPostgres(ctx, dbOptions(sec))
 	if err != nil {
 		return nil, nil, fmt.Errorf("database.read_url: %w", err)
 	}

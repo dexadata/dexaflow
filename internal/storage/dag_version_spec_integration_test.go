@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -70,7 +69,7 @@ func TestGetDagVersionSpecServesEachVersionsOwnSpec(t *testing.T) {
 	// A second tenant with a DAG of the same id and a single version reads its
 	// own version only.
 	other := uniqueTenant("verspec-b")
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: os.Getenv("DATABASE_URL")})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: os.Getenv("DATABASE_URL")})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

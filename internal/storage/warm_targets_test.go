@@ -3,7 +3,6 @@ package storage
 import (
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -12,7 +11,7 @@ import (
 // target via the operator's clamp/fallback/flag gate, and duplicates (many active
 // runs of one version) collapse to a single target.
 func TestWarmTargets(t *testing.T) {
-	exec := config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}}
 	versions := []activeWarmVersion{
 		{dagVersionID: "dv1", image: "img1", dagMinIdle: 2, tenantID: "tA"},  // author 2 -> 2
 		{dagVersionID: "dv1", image: "img1", dagMinIdle: 2, tenantID: "tA"},  // dup of dv1, collapses
@@ -56,7 +55,7 @@ func TestWarmTargets(t *testing.T) {
 // target is 0, so the reconciler (were it even running) would keep every pool
 // empty.
 func TestWarmTargetsWarmPoolsOff(t *testing.T) {
-	exec := config.ExecutionSection{WarmPoolsEnabled: false, MinIdleWorkers: 5, MaxPoolSize: 8}
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: false, MinIdleWorkers: 5, MaxPoolSize: 8}}
 	got := warmTargets([]activeWarmVersion{{dagVersionID: "dv1", image: "i", dagMinIdle: 4}}, exec, nil)
 	if len(got) != 1 || got[0].EffectiveMinIdle != 0 {
 		t.Errorf("warmTargets with pools off = %+v, want single dv1 with target 0", got)
@@ -67,7 +66,7 @@ func TestWarmTargetsWarmPoolsOff(t *testing.T) {
 // opted into the per-run /staging volume gets no warm target, so the reconciler
 // never creates a warm pod (which lacks the mount) for it.
 func TestWarmTargetsExcludesStagingVersion(t *testing.T) {
-	exec := config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}}
 	versions := []activeWarmVersion{
 		{dagVersionID: "dv1", image: "i", dagMinIdle: 2, tenantID: "tA"},
 		{dagVersionID: "dv2", image: "i", dagMinIdle: 2, tenantID: "tA", staging: true},
@@ -83,8 +82,8 @@ func TestWarmTargetsExcludesStagingVersion(t *testing.T) {
 // since a warm pod is built before its task and carries no dag.py.
 func TestWarmTargetsExcludesSourceModeVersion(t *testing.T) {
 	const rt = "ghcr.io/dexadata/runtime@sha256:abc"
-	exec := config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 8,
-		SourceMode: config.SourceModeSection{Enabled: true, Image: rt}}
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8},
+		SourceRuntimeImage: rt}
 	versions := []activeWarmVersion{
 		{dagVersionID: "src", image: rt, hasSource: true},
 		{dagVersionID: "rt-no-source", image: rt},
@@ -99,14 +98,14 @@ func TestWarmTargetsExcludesSourceModeVersion(t *testing.T) {
 		t.Errorf("warm targets = %+v, want only rt-no-source and own-image", got)
 	}
 
-	exec.SourceMode.Enabled = false
+	exec.SourceRuntimeImage = "" // source mode off
 	if got := warmTargets(versions, exec, nil); len(got) != 3 {
 		t.Errorf("with source mode off every version keeps its target, got %+v", got)
 	}
 
 	// ADR 0095: with the mode's warm pools on, the dag.py goes with each
 	// assignment, so the source-mode version keeps its target too.
-	exec.SourceMode.Enabled, exec.SourceMode.WarmPools = true, true
+	exec.SourceRuntimeImage, exec.SourceWarmPools = rt, true
 	if got := warmTargets(versions, exec, nil); len(got) != 3 {
 		t.Errorf("with source_mode.warm_pools on every version keeps its target, got %+v", got)
 	}
@@ -117,7 +116,7 @@ func TestWarmTargetsExcludesSourceModeVersion(t *testing.T) {
 // dispatch would refuse its tasks, but a warm container would already have run
 // the image under the task ServiceAccount. Allowed images keep their pools.
 func TestWarmTargetsSkipImagesOutsideTheAllowlist(t *testing.T) {
-	exec := config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}}
 	policy, err := domain.ParseExecutionPolicy(domain.ExecutionPolicyConfig{Images: []string{"registry.example.com/team-a/*"}})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +140,7 @@ func TestWarmTargetsSkipImagesOutsideTheAllowlist(t *testing.T) {
 // declares resources or is larger than size 1) gets no warm target, run or
 // prewarm, so no idle warm pod sits next to the dedicated pods its tasks take.
 func TestWarmTargetsSkipsVersionWithNoWarmTask(t *testing.T) {
-	exec := config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}}
 	versions := []activeWarmVersion{
 		{dagVersionID: "warm", image: "i", dagMinIdle: 2},
 		{dagVersionID: "sized", image: "i", dagMinIdle: 2, noWarmTask: true},

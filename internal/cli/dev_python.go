@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/connectors"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/setup"
 )
@@ -36,7 +37,7 @@ func ensureWorkspaceDagVenvs(ctx context.Context, cmd *cobra.Command, ws *Worksp
 		pyVersion := ""
 		if p.Config != nil {
 			var derr error
-			if deps, derr = p.Config.EffectiveDependencies(); derr != nil {
+			if deps, derr = connectors.EffectiveDependencies(p.Config); derr != nil {
 				return "", fmt.Errorf("resolving dependencies for project %q: %w", p.Path, derr)
 			}
 			pyVersion = devEnforcedPythonVersion(cmd, p.Config)

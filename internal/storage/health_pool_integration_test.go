@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -35,7 +34,7 @@ func TestHealthChecksSurviveASaturatedRequestPool(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url, MaxOpenConns: 1})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url, MaxOpenConns: 1})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

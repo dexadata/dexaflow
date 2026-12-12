@@ -8,8 +8,6 @@ import (
 	"os"
 	"testing"
 	"time"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 // TestPoolCollectorSeesAnExhaustedRequestPool pins #1049: once the probe has
@@ -23,7 +21,7 @@ func TestPoolCollectorSeesAnExhaustedRequestPool(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, err := NewPostgres(ctx, config.DatabaseSection{URL: url, MaxOpenConns: 1})
+	pg, err := NewPostgres(ctx, DatabaseOptions{URL: url, MaxOpenConns: 1})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -77,7 +75,7 @@ func TestPoolCollectorFollowsADedicatedSchedulerPool(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	db := config.DatabaseSection{URL: url, MaxOpenConns: 2, SchedulerMaxConns: 3}
+	db := DatabaseOptions{URL: url, MaxOpenConns: 2, SchedulerMaxConns: 3}
 	pg, err := NewPostgres(ctx, db)
 	if err != nil {
 		t.Fatalf("connect: %v", err)

@@ -5,7 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/dexadata/dexaflow/internal/config"
+	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
 
@@ -87,7 +87,7 @@ func TestWarmCandidatesRunOnCurrentVersionIsNotPrewarm(t *testing.T) {
 // alone prewarms nothing, so it never costs a pool per unpaused DAG; a version
 // an active run holds keeps the floor, as before.
 func TestWarmTargetsPrewarmNeedsADeclaredMinIdle(t *testing.T) {
-	floor := config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 2, MaxPoolSize: 8}
+	floor := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 2, MaxPoolSize: 8}}
 	got := warmTargets([]activeWarmVersion{{dagVersionID: "dv1", image: "i", prewarm: true}}, floor, nil)
 	if len(got) != 0 {
 		t.Fatalf("operator floor 2, DAG declares none: targets = %+v, want no prewarm target", got)
@@ -103,7 +103,7 @@ func TestWarmTargetsPrewarmNeedsADeclaredMinIdle(t *testing.T) {
 		t.Fatalf("run version, DAG declares none: targets = %+v, want the operator floor 2", got)
 	}
 
-	off := config.ExecutionSection{WarmPoolsEnabled: false, MaxPoolSize: 8}
+	off := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: false, MaxPoolSize: 8}}
 	got = warmTargets([]activeWarmVersion{{dagVersionID: "dv1", image: "i", dagMinIdle: 3, prewarm: true}}, off, nil)
 	if len(got) != 0 {
 		t.Fatalf("warm pools off: targets = %+v, want no prewarm target", got)
@@ -113,7 +113,7 @@ func TestWarmTargetsPrewarmNeedsADeclaredMinIdle(t *testing.T) {
 // A target carries its DAG's id, which the reconciler orders prewarm targets
 // by when the per-tenant cap cannot cover all of them (ADR 0082).
 func TestWarmTargetsCarryTheDagID(t *testing.T) {
-	exec := config.ExecutionSection{WarmPoolsEnabled: true, MaxPoolSize: 8}
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MaxPoolSize: 8}}
 	got := warmTargets([]activeWarmVersion{{dagVersionID: "dv1", dagID: "orders", image: "i", dagMinIdle: 2, prewarm: true}}, exec, nil)
 	if len(got) != 1 || got[0].DagID != "orders" {
 		t.Fatalf("targets = %+v, want one target with DagID orders", got)

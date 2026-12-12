@@ -6,7 +6,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
@@ -49,13 +48,13 @@ type activeWarmVersion struct {
 
 // warmTargets dedupes the active versions (many runs share one immutable
 // dag_version) and resolves each to its effective warm target through the
-// operator's clamp/fallback/flag gate (config.ExecutionSection.EffectiveMinIdle).
+// operator's clamp/fallback/flag gate (domain.WarmPoolDefaults.EffectiveMinIdle).
 // A version whose image the operator's execution allowlist refuses gets no
 // target (issue #537 C2), nor does a version with no warm-eligible task
 // (#2065), and a prewarm version (current, no active run) gets
 // one only when its DAG declares min_idle_workers (ADR 0082 D3). The result is the
 // execution.WarmTargetSource contract: one entry per distinct dag_version kept.
-func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, policy *domain.ExecutionPolicy) []execution.WarmTarget {
+func warmTargets(versions []activeWarmVersion, exec WarmExecution, policy *domain.ExecutionPolicy) []execution.WarmTarget {
 	seen := make(map[string]bool, len(versions))
 	out := make([]execution.WarmTarget, 0, len(versions))
 	for _, v := range versions {
@@ -67,7 +66,7 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 			// ADR 0058 D5: staging versions never get a warm pool.
 			continue
 		}
-		if !exec.SourceMode.WarmPoolsOn() && domain.SourceModeApplies(exec.SourceMode.RuntimeImage(), v.image, v.hasSource, exec.SourceMode.PreviousRuntimeImages()...) {
+		if !exec.SourceWarmPools && domain.SourceModeApplies(exec.SourceRuntimeImage, v.image, v.hasSource, exec.SourcePreviousRuntimeImages...) {
 			// ADR 0067 §3: source-mode versions run on cold pods unless
 			// execution.source_mode.warm_pools delivers their dag.py to warm
 			// workers (ADR 0095).
@@ -82,7 +81,7 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 			// #2065: dispatch places none of its tasks on a warm worker.
 			continue
 		}
-		minIdle := exec.EffectiveMinIdle(v.dagMinIdle)
+		minIdle := exec.Pools.EffectiveMinIdle(v.dagMinIdle)
 		if v.prewarm && (v.dagMinIdle <= 0 || minIdle == 0) {
 			// ADR 0082 D3: only a DAG that declares min_idle_workers is
 			// prewarmed; the operator floor alone keeps no pool for a DAG
@@ -99,7 +98,7 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 			// MaxPoolSize is the operator's total ceiling of warm workers per
 			// dag_version (model A2, ADR 0058 N1d-b). The reconciler grows the pool
 			// past min_idle under load up to this cap and never beyond it.
-			MaxPoolSize: exec.MaxPoolSize,
+			MaxPoolSize: exec.Pools.MaxPoolSize,
 			// TenantID owns this dag_version; the reconciler sums a tenant's idle
 			// floors and rations its aggregate budget across versions (M4).
 			TenantID: v.tenantID,
@@ -145,7 +144,7 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 		}
 	}
 	currents, err := s.q.ListWarmCurrentVersions(ctx, queries.ListWarmCurrentVersionsParams{
-		Prewarm: s.warmExec.WarmPoolsEnabled, DagIds: dagIDs,
+		Prewarm: s.warmExec.Pools.Enabled, DagIds: dagIDs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listing current dag versions: %w", err)

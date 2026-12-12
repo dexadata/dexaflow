@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dexadata/dexaflow/internal/connectors"
 )
 
 // TestResolveWorkspace_EmptyWorkspaceReturnsNoProjectsButValidRoot asserts that
@@ -136,7 +138,7 @@ func TestResolveWorkspace_ConflictingPinsAcrossProjectsResolve(t *testing.T) {
 		t.Fatalf("Projects: got %d, want %d", len(got.Projects), len(want))
 	}
 	for _, p := range got.Projects {
-		deps, derr := p.Config.EffectiveDependencies()
+		deps, derr := connectors.EffectiveDependencies(p.Config)
 		if derr != nil {
 			t.Fatalf("EffectiveDependencies(%s): %v", p.DagID, derr)
 		}
