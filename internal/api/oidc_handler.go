@@ -211,7 +211,7 @@ func oidcCallbackHandler(deps oidcDeps) gin.HandlerFunc {
 		}
 		// The IdP may redirect back with an error instead of a code.
 		if e := c.Query("error"); e != "" {
-			deps.deny(c, auditOIDCLoginFailure, "", "", "", "idp_error:"+e)
+			deps.deny(c, auditOIDCLoginFailure, "", "", "", "idp_error:"+idpErrorCode(e))
 			return
 		}
 		code := c.Query("code")

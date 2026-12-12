@@ -78,8 +78,18 @@ func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (s
 		// Propagate as-is: the store returns ErrInvalidCredentials for a genuine
 		// not-found/inactive user (→ 401), and a real backend error otherwise (→ the
 		// handler's 5xx). Collapsing everything to ErrInvalidCredentials would report
-		// a DB outage as "invalid credentials" (#843).
+		// a DB outage as "invalid credentials" (#843). A refused address still
+		// spends one password check, so it answers in the time a wrong password
+		// does (#2690).
+		if errors.Is(err, ErrInvalidCredentials) {
+			SpendPasswordCheck(creds.Password)
+		}
 		return "", err
+	}
+	if hash == "" {
+		// A single sign-on user has no password; refuse it in the same time.
+		SpendPasswordCheck(creds.Password)
+		return "", ErrInvalidCredentials
 	}
 	if !VerifyPassword(hash, creds.Password) {
 		return "", ErrInvalidCredentials

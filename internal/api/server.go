@@ -68,6 +68,9 @@ func optionalMiddleware(sd ServerDeps) []gin.HandlerFunc {
 func newServer(deps Dependencies) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
+	// Auth audit records carry the caller's address and User-Agent, recorded by
+	// authRequest on the sign-in routes (#2690).
+	deps.Auth.AuthAudit = withClientAudit(deps.Auth.AuthAudit)
 	// Trust only the explicitly-configured proxies for X-Forwarded-For; the empty
 	// default trusts none, so c.ClientIP() is the direct peer and a spoofed XFF
 	// cannot forge it (audit H1). An invalid CIDR fails SECURE — trust none — not
@@ -90,6 +93,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.RedirectTrailingSlash = false
 	r.Use(gin.Recovery())
 	r.Use(RequestID())
+	r.Use(auditClientContext())
 	r.Use(Observe(deps.Observability.Metrics, deps.Observability.Tracer))
 	r.Use(StructuredLogger(deps.Observability.Logger))
 	r.Use(WarnIgnoredForwardedFor(deps.Observability.Logger, trustedProxies))
@@ -116,7 +120,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	// (all password logins rejected) — not ungated. In JWT mode the credential path
 	// is the primary auth, so newBreakGlass returns nil (unchanged).
 	bg := newBreakGlass(deps.Auth.OIDCSettings.BreakGlassEmails, deps.Auth.AuthAudit, deps.Auth.OIDCEnabled)
-	r.POST("/auth/token", authTokenHandler(deps.Auth.Authenticator, deps.Auth.RateLimiter, deps.Auth.TokenTTLSecs, bg, deps.Auth.AuthAudit, deps.sessionCookie()))
+	r.POST("/auth/token", authRequest(), authTokenHandler(deps.Auth.Authenticator, deps.Auth.RateLimiter, deps.Auth.TokenTTLSecs, bg, deps.Auth.AuthAudit, deps.sessionCookie()))
 	// Transparent renewal (aresta #5): a still-valid bearer is re-minted with a
 	// fresh short TTL, bounded by max_lifetime. Under the public /api/v2/auth/
 	// prefix like login, it is self-gating — only a valid signed bearer can be
@@ -125,7 +129,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	// cannot spend an address's password-login budget.
 	if deps.Auth.TokenRenewer != nil {
 		renewLimiter := deps.rateLimiter(renewRateLimitPerMinute, "renew")
-		r.POST("/api/v2/auth/token/renew", rateLimitByIP(renewLimiter), renewTokenHandler(deps.Auth.TokenRenewer, deps.Auth.TokenTTLSecs, deps.Auth.TokenMaxLifetimeSecs, deps.sessionCookie()))
+		r.POST("/api/v2/auth/token/renew", authRequest(), rateLimitByIP(renewLimiter), renewTokenHandler(deps.Auth.TokenRenewer, deps.Auth.TokenTTLSecs, deps.Auth.TokenMaxLifetimeSecs, deps.sessionCookie()))
 	}
 	// The Airflow UI redirects unauthenticated users to GET /api/v2/auth/login.
 	r.GET("/api/v2/auth/logout", logoutHandler(deps.sessionCookie(), deps.Auth.ExternalSignOutURL, idpLogoutFlow(deps.Auth.OIDCFlow, deps.Auth.OIDCSettings)))
@@ -186,7 +190,7 @@ func newServer(deps Dependencies) *gin.Engine {
 		r.POST(cliConsentPath, rateLimitByIP(oidcLimiter), cliConsentHandler(cliConsentDeps{
 			codes: codes, audit: deps.Auth.AuthAudit, logger: deps.Observability.Logger, insecure: deps.Auth.SessionCookieInsecure,
 		}))
-		r.GET("/api/v2/auth/oidc/callback", rateLimitByIP(oidcLimiter), oidcCallbackHandler(oidcDeps{
+		r.GET("/api/v2/auth/oidc/callback", authRequest(), rateLimitByIP(oidcLimiter), oidcCallbackHandler(oidcDeps{
 			cliCodes:  codes,
 			flow:      deps.Auth.OIDCFlow,
 			users:     deps.Auth.OIDCUsers,
