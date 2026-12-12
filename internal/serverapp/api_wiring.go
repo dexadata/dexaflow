@@ -469,7 +469,7 @@ func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcac
 	if !cfg.Redis.Configured() || cfg.UI.DashboardCacheTTL <= 0 {
 		return aggcache.NewMemoryStore(), func() {}
 	}
-	client, err := storage.NewCacheRedisClient(cfg.Redis)
+	client, err := storage.NewCacheRedisClient(redisOptions(cfg.Redis))
 	if err != nil {
 		logger.Warn("dashboard cache: no Redis client; caching in process", "error", err)
 		return aggcache.NewMemoryStore(), func() {}

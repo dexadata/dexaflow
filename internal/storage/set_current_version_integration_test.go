@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -360,7 +359,7 @@ func TestSetCurrentDagVersionOnAOneConnectionPool(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url, MaxOpenConns: 1})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url, MaxOpenConns: 1})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

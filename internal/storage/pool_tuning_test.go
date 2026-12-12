@@ -5,15 +5,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 const tuningTestURL = "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable"
 
 // With no tuning keys set every pool is configured exactly as before.
 func TestPoolTuningOffKeepsTodaysPools(t *testing.T) {
-	cfg := config.DatabaseSection{URL: tuningTestURL, MaxOpenConns: 25, MaxIdleConns: 5}
+	cfg := DatabaseOptions{URL: tuningTestURL, MaxOpenConns: 25, MaxIdleConns: 5}
 	pc, err := mainPoolConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +33,7 @@ func TestPoolTuningOffKeepsTodaysPools(t *testing.T) {
 // parameter", so a startup parameter would stop the server from connecting
 // through it at all. The integration test checks the value Postgres reports.
 func TestMainPoolAppliesStatementTimeout(t *testing.T) {
-	pc, err := mainPoolConfig(config.DatabaseSection{URL: tuningTestURL, StatementTimeoutMS: 30000})
+	pc, err := mainPoolConfig(DatabaseOptions{URL: tuningTestURL, StatementTimeoutMS: 30000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +48,7 @@ func TestMainPoolAppliesStatementTimeout(t *testing.T) {
 // The timeout never reaches the leader election pool (its advisory lock
 // session must not be cut), the health probes, or the scheduler's own pool.
 func TestStatementTimeoutStaysOffTheOtherPools(t *testing.T) {
-	cfg := config.DatabaseSection{URL: tuningTestURL, StatementTimeoutMS: 30000, SchedulerMaxConns: 4}
+	cfg := DatabaseOptions{URL: tuningTestURL, StatementTimeoutMS: 30000, SchedulerMaxConns: 4}
 	leader, err := leaderPoolConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +80,7 @@ func TestStatementTimeoutStaysOffTheOtherPools(t *testing.T) {
 // Lifetime jitter spreads reconnects of the main, scheduler and health pools;
 // the leader pool keeps its one session for good.
 func TestConnLifetimeJitter(t *testing.T) {
-	cfg := config.DatabaseSection{URL: tuningTestURL, ConnMaxLifetimeJitterMS: 60000, SchedulerMaxConns: 4}
+	cfg := DatabaseOptions{URL: tuningTestURL, ConnMaxLifetimeJitterMS: 60000, SchedulerMaxConns: 4}
 	main, err := mainPoolConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +104,7 @@ func TestConnLifetimeJitter(t *testing.T) {
 // The scheduler pool is sized by its own key and keeps no idle floor, like
 // the other small pools.
 func TestSchedulerPoolConfigSize(t *testing.T) {
-	pc, err := schedulerPoolConfig(config.DatabaseSection{URL: tuningTestURL, MaxOpenConns: 25, MaxIdleConns: 5, SchedulerMaxConns: 4})
+	pc, err := schedulerPoolConfig(DatabaseOptions{URL: tuningTestURL, MaxOpenConns: 25, MaxIdleConns: 5, SchedulerMaxConns: 4})
 	if err != nil {
 		t.Fatal(err)
 	}

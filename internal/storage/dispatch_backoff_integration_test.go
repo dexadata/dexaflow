@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/executor"
 	"github.com/dexadata/dexaflow/internal/scheduler"
@@ -34,7 +33,7 @@ func TestDispatchBackoffPersists(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -129,7 +128,7 @@ func TestDispatchRefusedSpendsTheRetryBudget(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -211,7 +210,7 @@ func TestDispatchFailedDoesNotFallBackToTheRetryBudget(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

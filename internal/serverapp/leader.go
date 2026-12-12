@@ -172,7 +172,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 // a func that releases its pool: execStore itself while database.agent_max_conns
 // is unset, else a store over the dedicated agent pool (#1624).
 func agentExecStore(ctx context.Context, pg *storage.Postgres, execStore *storage.ExecutionStore, db config.DatabaseSection, logger *slog.Logger) (*storage.ExecutionStore, func(), error) {
-	agentPG, release, err := pg.ForAgents(ctx, db)
+	agentPG, release, err := pg.ForAgents(ctx, dbOptions(db))
 	if err != nil {
 		return nil, nil, fmt.Errorf("agent pool: %w", err)
 	}
@@ -260,7 +260,7 @@ func openSchedulerLease(ctx context.Context, cfg *config.ServerConfig, logger *s
 	if !cfg.Scheduler.Enabled {
 		return nil, func() {}, nil
 	}
-	lease, closeLease, err := storage.OpenSchedulerLease(ctx, cfg.Database)
+	lease, closeLease, err := storage.OpenSchedulerLease(ctx, dbOptions(cfg.Database))
 	if err != nil {
 		return nil, nil, fmt.Errorf("leader pool: %w", err)
 	}
@@ -299,11 +299,11 @@ func openSchedulerStorage(ctx context.Context, pg *storage.Postgres, cfg *config
 // ForScheduler's.
 func schedulerPool(ctx context.Context, pg *storage.Postgres, cfg *config.ServerConfig, lease *storage.SchedulerLease, metrics *observability.Metrics) (*storage.Postgres, func(), error) {
 	if lease == nil || !cfg.Scheduler.LeaseFencing {
-		return pg.ForScheduler(ctx, schedulerDatabase(cfg))
+		return pg.ForScheduler(ctx, dbOptions(schedulerDatabase(cfg)))
 	}
 	var onFenced func()
 	if metrics != nil {
 		onFenced = func() { metrics.RecordSchedulerDecision("leader_write_fenced") }
 	}
-	return pg.ForFencedScheduler(ctx, cfg.Database, lease, onFenced)
+	return pg.ForFencedScheduler(ctx, dbOptions(cfg.Database), lease, onFenced)
 }

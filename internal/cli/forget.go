@@ -6,7 +6,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -61,7 +60,7 @@ func newForgetCommand() *cobra.Command {
 // list is either the explicit ids argument or the full registry when --all.
 func runForget(cmd *cobra.Command, ids []string, all, dryRun bool) error {
 	ctx := cmdContext(cmd)
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: devDSNs().database})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: devDSNs().database})
 	if err != nil {
 		return fmt.Errorf("connecting to the Lite database (is Postgres up? start `dexaflow lite`): %w", err)
 	}

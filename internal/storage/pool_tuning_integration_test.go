@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/internal/xcom"
@@ -46,7 +45,7 @@ func showStatementTimeout(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 func TestStatementTimeoutReachesOnlyTheMainPool(t *testing.T) {
 	url := tuningDatabaseURL(t)
 	ctx := context.Background()
-	cfg := config.DatabaseSection{URL: url, StatementTimeoutMS: 1234, SchedulerMaxConns: 2}
+	cfg := storage.DatabaseOptions{URL: url, StatementTimeoutMS: 1234, SchedulerMaxConns: 2}
 
 	pg, err := storage.NewPostgres(ctx, cfg)
 	if err != nil {
@@ -87,7 +86,7 @@ func TestStatementTimeoutReachesOnlyTheMainPool(t *testing.T) {
 func TestSchedulerSharesTheMainPoolByDefault(t *testing.T) {
 	url := tuningDatabaseURL(t)
 	ctx := context.Background()
-	cfg := config.DatabaseSection{URL: url}
+	cfg := storage.DatabaseOptions{URL: url}
 	pg, err := storage.NewPostgres(ctx, cfg)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -116,7 +115,7 @@ func TestSchedulerSharesTheMainPoolByDefault(t *testing.T) {
 func TestHeavyWritesOutliveTheStatementTimeout(t *testing.T) {
 	url := tuningDatabaseURL(t)
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url, StatementTimeoutMS: 200})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url, StatementTimeoutMS: 200})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -207,7 +206,7 @@ func TestHeavyWritesOutliveTheStatementTimeout(t *testing.T) {
 func TestAgentPoolIsItsOwn(t *testing.T) {
 	url := tuningDatabaseURL(t)
 	ctx := context.Background()
-	cfg := config.DatabaseSection{URL: url, MaxOpenConns: 1, StatementTimeoutMS: 1234, SchedulerMaxConns: 2, AgentMaxConns: 3}
+	cfg := storage.DatabaseOptions{URL: url, MaxOpenConns: 1, StatementTimeoutMS: 1234, SchedulerMaxConns: 2, AgentMaxConns: 3}
 	pg, err := storage.NewPostgres(ctx, cfg)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -239,7 +238,7 @@ func TestAgentPoolIsItsOwn(t *testing.T) {
 		t.Errorf("agent pool blocked behind a saturated main pool: %v", err)
 	}
 
-	shared, releaseShared, err := pg.ForAgents(ctx, config.DatabaseSection{URL: url})
+	shared, releaseShared, err := pg.ForAgents(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil || shared != pg {
 		t.Fatalf("unset agent_max_conns must share the main pool: %v", err)
 	}

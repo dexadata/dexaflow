@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
@@ -248,7 +247,7 @@ func TestAttemptEpochMigrationUpDownUp(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a Postgres server for integration tests")
 	}
 	ctx := context.Background()
-	admin, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	admin, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -285,7 +284,7 @@ func TestAttemptEpochMigrationUpDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("version: %v", err)
 	}
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: scratchURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: scratchURL})
 	if err != nil {
 		t.Fatalf("connect scratch: %v", err)
 	}

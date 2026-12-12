@@ -21,7 +21,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -223,7 +222,7 @@ func newCollector(ctx context.Context, o options) (*collector, error) {
 	// A second, product-owned handle: the tick probe must go through the real
 	// SchedulerStore, not a hand-written copy of its query, or it measures
 	// something the scheduler does not do.
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: o.dbURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: o.dbURL})
 	if err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("opening the product storage handle: %w", err)

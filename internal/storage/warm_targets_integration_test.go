@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -47,7 +46,7 @@ func registerWarmTasks(t *testing.T, repo *storage.Repository, ctx context.Conte
 // effective count is resolved through the operator's clamp (min_idle 20, cap 8 => 8).
 func TestActiveWarmTargetsIntegration(t *testing.T) {
 	repo, sched, ctx := openRepo(t)
-	sched.SetWarmExecution(config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}, nil, domain.WarmPolicy{})
+	sched.SetWarmExecution(storage.WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}}, nil, domain.WarmPolicy{})
 
 	dagID := fmt.Sprintf("warm_tgt_%d", time.Now().UnixNano())
 	image := fmt.Sprintf("warm-img-%d:v1", time.Now().UnixNano())
@@ -80,7 +79,7 @@ func TestActiveWarmTargetsIntegration(t *testing.T) {
 	}
 
 	// With warm pools off the same active version reports a zero target (the gate).
-	sched.SetWarmExecution(config.ExecutionSection{WarmPoolsEnabled: false, MinIdleWorkers: 5, MaxPoolSize: 8}, nil, domain.WarmPolicy{})
+	sched.SetWarmExecution(storage.WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: false, MinIdleWorkers: 5, MaxPoolSize: 8}}, nil, domain.WarmPolicy{})
 	offTargets, err := sched.ActiveWarmTargets(ctx)
 	if err != nil {
 		t.Fatalf("ActiveWarmTargets (off): %v", err)
@@ -101,7 +100,7 @@ func TestActiveWarmTargetsSkipsDisallowedImageIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sched.SetWarmExecution(config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}, policy, domain.WarmPolicy{})
+	sched.SetWarmExecution(storage.WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}}, policy, domain.WarmPolicy{})
 
 	suffix := time.Now().UnixNano()
 	rogueDag, rogueImage := fmt.Sprintf("warm_rogue_%d", suffix), fmt.Sprintf("ghcr.io/someone/tool-%d:latest", suffix)
@@ -144,7 +143,7 @@ func TestActiveWarmTargetsSkipsVersionWithNoWarmTaskIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sched.SetWarmExecution(config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}, nil,
+	sched.SetWarmExecution(storage.WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}}, nil,
 		domain.WarmPolicy{Enabled: true, Unit: unit})
 
 	suffix := time.Now().UnixNano()

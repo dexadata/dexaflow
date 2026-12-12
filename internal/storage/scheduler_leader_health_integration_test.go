@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -27,7 +26,7 @@ func TestLeaderHealthReaderReflectsLockPresence(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	cfg := config.DatabaseSection{URL: url}
+	cfg := storage.DatabaseOptions{URL: url}
 
 	pg, err := storage.NewPostgres(ctx, cfg)
 	if err != nil {
@@ -80,7 +79,7 @@ func TestLeaderHealthReaderIgnoresLockInAnotherDatabase(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("reader pool: %v", err)
 	}

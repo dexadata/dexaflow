@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -38,7 +37,7 @@ func TestLeaderPoolKeepsItsSessionAndItsLock(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	pool, err := storage.NewLeaderPool(ctx, config.DatabaseSection{URL: url})
+	pool, err := storage.NewLeaderPool(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("leader pool: %v", err)
 	}

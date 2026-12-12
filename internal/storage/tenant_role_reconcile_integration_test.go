@@ -9,7 +9,6 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
@@ -27,7 +26,7 @@ const reconcileMigration = "037_reconcile_tenant_system_roles.up.sql"
 // drift by hand and then runs the migration body again; it is idempotent.
 func TestReconcileMigrationAlignsEveryTenantsBuiltInRoles(t *testing.T) {
 	repo, _, ctx := openRepo(t)
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: os.Getenv("DATABASE_URL")})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: os.Getenv("DATABASE_URL")})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

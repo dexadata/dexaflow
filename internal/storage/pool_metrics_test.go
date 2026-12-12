@@ -8,8 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 // lazyPool opens a pool that never dials: pgxpool connects on first acquire,
@@ -99,7 +97,7 @@ func TestPoolCollectorFollowsTheSchedulerPool(t *testing.T) {
 	c := NewPoolCollector(pg)
 
 	// Unset, the scheduler shares the main pool and adds no series.
-	sched, release, err := pg.ForScheduler(context.Background(), config.DatabaseSection{})
+	sched, release, err := pg.ForScheduler(context.Background(), DatabaseOptions{})
 	if err != nil || sched != pg {
 		t.Fatalf("unset scheduler_max_conns must share the main pool: %v", err)
 	}

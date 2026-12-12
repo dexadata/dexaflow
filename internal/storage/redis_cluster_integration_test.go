@@ -15,7 +15,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/internal/xcom"
@@ -28,7 +27,7 @@ func TestRedisClusterXComAcrossSlots(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	rd, err := storage.NewRedis(ctx, config.RedisSection{Cluster: config.RedisClusterSection{Addrs: []string{addr}}})
+	rd, err := storage.NewRedis(ctx, storage.RedisOptions{Cluster: storage.RedisClusterOptions{Addrs: []string{addr}}})
 	if err != nil {
 		t.Fatalf("NewRedis as a Cluster: %v", err)
 	}
@@ -118,7 +117,7 @@ func TestRedisClusterLogTailSeesEverySubscriber(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	rd, err := storage.NewRedis(ctx, config.RedisSection{Cluster: config.RedisClusterSection{Addrs: []string{addr}}})
+	rd, err := storage.NewRedis(ctx, storage.RedisOptions{Cluster: storage.RedisClusterOptions{Addrs: []string{addr}}})
 	if err != nil {
 		t.Fatalf("NewRedis as a Cluster: %v", err)
 	}
@@ -170,7 +169,7 @@ func TestRedisClusterMemoryInfoReadsEveryMaster(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	rd, err := storage.NewRedis(ctx, config.RedisSection{Cluster: config.RedisClusterSection{Addrs: []string{addr}}})
+	rd, err := storage.NewRedis(ctx, storage.RedisOptions{Cluster: storage.RedisClusterOptions{Addrs: []string{addr}}})
 	if err != nil {
 		t.Fatalf("NewRedis as a Cluster: %v", err)
 	}

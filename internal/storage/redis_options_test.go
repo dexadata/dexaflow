@@ -8,14 +8,12 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 // A URL alone is a single node, as before #2358, with the URL's
 // credentials, database and the client's default timeouts.
 func TestRedisOptionsSingleNodeFromTheURL(t *testing.T) {
-	u, err := redisUniversalOptions(config.RedisSection{URL: "redis://user:pw@cache:6380/2"})
+	u, err := redisUniversalOptions(RedisOptions{URL: "redis://user:pw@cache:6380/2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,9 +31,9 @@ func TestRedisOptionsSingleNodeFromTheURL(t *testing.T) {
 // Sentinel takes the sentinels' addresses and the master's name; the URL
 // still gives the master's password and database.
 func TestRedisOptionsSentinel(t *testing.T) {
-	u, err := redisUniversalOptions(config.RedisSection{
+	u, err := redisUniversalOptions(RedisOptions{
 		URL:      "redis://:masterpw@ignored:6379/1",
-		Sentinel: config.RedisSentinelSection{Master: "mymaster", Addrs: []string{"s1:26379", "s2:26379"}, Password: "sentpw"},
+		Sentinel: RedisSentinelOptions{Master: "mymaster", Addrs: []string{"s1:26379", "s2:26379"}, Password: "sentpw"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -53,9 +51,9 @@ func TestRedisOptionsSentinel(t *testing.T) {
 // Cluster takes the seed nodes, even a single configuration endpoint, and
 // refuses a database other than 0.
 func TestRedisOptionsCluster(t *testing.T) {
-	u, err := redisUniversalOptions(config.RedisSection{
+	u, err := redisUniversalOptions(RedisOptions{
 		URL:     "rediss://:pw@ignored:6379/0",
-		Cluster: config.RedisClusterSection{Addrs: []string{"cfg.cache.example:6379"}},
+		Cluster: RedisClusterOptions{Addrs: []string{"cfg.cache.example:6379"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +66,7 @@ func TestRedisOptionsCluster(t *testing.T) {
 	if _, ok := c.(*redis.ClusterClient); !ok {
 		t.Errorf("cluster addresses build a cluster client, got %T", c)
 	}
-	if _, err := redisUniversalOptions(config.RedisSection{URL: "redis://x:6379/3", Cluster: config.RedisClusterSection{Addrs: []string{"a:1"}}}); err == nil {
+	if _, err := redisUniversalOptions(RedisOptions{URL: "redis://x:6379/3", Cluster: RedisClusterOptions{Addrs: []string{"a:1"}}}); err == nil {
 		t.Error("a Cluster with database 3 was accepted")
 	}
 }
@@ -76,7 +74,7 @@ func TestRedisOptionsCluster(t *testing.T) {
 // The explicit timeouts and pool size win over the URL and the client's
 // defaults; zero keeps them.
 func TestRedisOptionsTimeouts(t *testing.T) {
-	u, err := redisUniversalOptions(config.RedisSection{
+	u, err := redisUniversalOptions(RedisOptions{
 		URL:         "redis://cache:6379/0?read_timeout=4s",
 		DialTimeout: 2 * time.Second, WriteTimeout: 500 * time.Millisecond, PoolSize: 7,
 	})
@@ -86,7 +84,7 @@ func TestRedisOptionsTimeouts(t *testing.T) {
 	if u.DialTimeout != 2*time.Second || u.ReadTimeout != 4*time.Second || u.WriteTimeout != 500*time.Millisecond || u.PoolSize != 7 {
 		t.Errorf("options = dial %s read %s write %s pool %d", u.DialTimeout, u.ReadTimeout, u.WriteTimeout, u.PoolSize)
 	}
-	u, err = redisUniversalOptions(config.RedisSection{URL: "redis://cache:6379/0", ReadTimeout: time.Second})
+	u, err = redisUniversalOptions(RedisOptions{URL: "redis://cache:6379/0", ReadTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,9 +101,9 @@ func TestRedisOptionsTopologyTLSVerifiesTheDialedNode(t *testing.T) {
 	if err := os.WriteFile(ca, freshCAPEM(t), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cluster := config.RedisClusterSection{Addrs: []string{"node:6379"}}
-	sentinel := config.RedisSentinelSection{Master: "m", Addrs: []string{"s:26379"}}
-	for name, cfg := range map[string]config.RedisSection{
+	cluster := RedisClusterOptions{Addrs: []string{"node:6379"}}
+	sentinel := RedisSentinelOptions{Master: "m", Addrs: []string{"s:26379"}}
+	for name, cfg := range map[string]RedisOptions{
 		"cluster with a url":     {URL: "rediss://:pw@ignored:6379", Cluster: cluster},
 		"cluster with a ca only": {CAFile: ca, Cluster: cluster},
 		"sentinel with a url":    {URL: "rediss://:pw@ignored:6379", CAFile: ca, Sentinel: sentinel},
@@ -118,7 +116,7 @@ func TestRedisOptionsTopologyTLSVerifiesTheDialedNode(t *testing.T) {
 			t.Errorf("%s: TLS server name pinned to %q", name, u.TLSConfig.ServerName)
 		}
 	}
-	u, err := redisUniversalOptions(config.RedisSection{URL: "rediss://cache.example:6379"})
+	u, err := redisUniversalOptions(RedisOptions{URL: "rediss://cache.example:6379"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,6 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
 )
@@ -47,7 +46,7 @@ func TestMigrationsRoundTripIntegration(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a Postgres server for integration tests")
 	}
 	ctx := context.Background()
-	admin, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	admin, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

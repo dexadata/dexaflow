@@ -17,7 +17,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/dexadata/dexaflow/internal/auth"
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/secrets"
@@ -169,7 +168,7 @@ func newRouteWalkFixture(t *testing.T) *routeWalkFixture {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dbURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: dbURL})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
 
@@ -87,7 +86,7 @@ func (p *Postgres) probePool() *pgxpool.Pool {
 }
 
 // poolConfig builds a pgxpool.Config from the database section.
-func poolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
+func poolConfig(cfg DatabaseOptions) (*pgxpool.Config, error) {
 	pc, err := pgxpool.ParseConfig(cfg.URL)
 	if err != nil {
 		return nil, fmt.Errorf("parsing database url: %w", err)
@@ -117,7 +116,7 @@ func poolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
 // A session SET holds for a direct connection and for PgBouncer in session
 // mode; in transaction mode use a per role setting (ALTER ROLE ... SET
 // statement_timeout) instead and leave the key at 0.
-func mainPoolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
+func mainPoolConfig(cfg DatabaseOptions) (*pgxpool.Config, error) {
 	pc, err := poolConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -164,7 +163,7 @@ func withoutStatementTimeout(ctx context.Context, pool txBeginner, q *queries.Qu
 // schedulerPoolConfig builds the config of the scheduler's dedicated pool,
 // sized by database.scheduler_max_conns. Like the other small pools it keeps
 // no idle floor, and it never carries the API statement timeout.
-func schedulerPoolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
+func schedulerPoolConfig(cfg DatabaseOptions) (*pgxpool.Config, error) {
 	n := cfg.SchedulerMaxConns
 	if n <= 0 || n > math.MaxInt32 {
 		return nil, fmt.Errorf("database.scheduler_max_conns must be between 1 and %d, got %d", math.MaxInt32, n)
@@ -175,7 +174,7 @@ func schedulerPoolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
 // agentPoolConfig builds the config of the agent RPC handlers' dedicated
 // pool, sized by database.agent_max_conns (#1624). Like the scheduler pool it
 // keeps no idle floor and never carries the API statement timeout.
-func agentPoolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
+func agentPoolConfig(cfg DatabaseOptions) (*pgxpool.Config, error) {
 	n := cfg.AgentMaxConns
 	if n <= 0 || n > math.MaxInt32 {
 		return nil, fmt.Errorf("database.agent_max_conns must be between 1 and %d, got %d", math.MaxInt32, n)
@@ -190,7 +189,7 @@ func agentPoolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
 // boot ergonomic and Pro startup resilient under realistic upstream-PG
 // dynamics. A truly broken setup (wrong DSN, bad auth) still surfaces
 // quickly because the underlying error is wrapped into the final error.
-func NewPostgres(ctx context.Context, cfg config.DatabaseSection) (*Postgres, error) {
+func NewPostgres(ctx context.Context, cfg DatabaseOptions) (*Postgres, error) {
 	pc, err := mainPoolConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -236,7 +235,7 @@ const replicaConnectTimeout = 2 * time.Second
 // health pool: the replica is optional, every read routed to it falls back to
 // the primary, and a replica that is down at boot must not keep the API from
 // starting. A first ping is tried once and only logged by the caller.
-func NewReplicaPostgres(ctx context.Context, cfg config.DatabaseSection) (*Postgres, error) {
+func NewReplicaPostgres(ctx context.Context, cfg DatabaseOptions) (*Postgres, error) {
 	pc, err := mainPoolConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -274,7 +273,7 @@ func NewReplicaPostgres(ctx context.Context, cfg config.DatabaseSection) (*Postg
 // otherwise ungated, so any logged-in viewer can drive it. A second connection
 // keeps a dashboard refresh off the kubelet's path. Same reasoning as
 // NewLeaderPool, one layer over.
-func newHealthPool(ctx context.Context, cfg config.DatabaseSection) (*pgxpool.Pool, error) {
+func newHealthPool(ctx context.Context, cfg DatabaseOptions) (*pgxpool.Pool, error) {
 	pc, err := smallPoolConfig(cfg, healthPoolConns)
 	if err != nil {
 		return nil, err
@@ -316,7 +315,7 @@ const healthPoolConns = 2
 // wrong. Replacing the connection is exactly the harm for the leader pool,
 // because the advisory lock is session-scoped and dies with it (#1199).
 // NewLeaderPool therefore sets its own lifetimes; see leaderConnLifetime.
-func smallPoolConfig(cfg config.DatabaseSection, n int32) (*pgxpool.Config, error) {
+func smallPoolConfig(cfg DatabaseOptions, n int32) (*pgxpool.Config, error) {
 	pc, err := poolConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -397,7 +396,7 @@ const leaderConnLifetime = 100 * 365 * 24 * time.Hour
 // Recycling buys this pool nothing anyway. watchLeadership queries every 5s, so
 // a connection that really dies is caught within a tick and the step-down that
 // follows is a true one.
-func NewLeaderPool(ctx context.Context, cfg config.DatabaseSection) (*pgxpool.Pool, error) {
+func NewLeaderPool(ctx context.Context, cfg DatabaseOptions) (*pgxpool.Pool, error) {
 	pc, err := leaderPoolConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -412,7 +411,7 @@ func NewLeaderPool(ctx context.Context, cfg config.DatabaseSection) (*pgxpool.Po
 // leaderPoolConfig builds the leader pool's config: one connection that is
 // never recycled (see NewLeaderPool), with no lifetime jitter, and none of the
 // main pool's statement timeout, which would cut the lock holder's queries.
-func leaderPoolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
+func leaderPoolConfig(cfg DatabaseOptions) (*pgxpool.Config, error) {
 	pc, err := smallPoolConfig(cfg, 1)
 	if err != nil {
 		return nil, err
@@ -467,7 +466,7 @@ func setLeaderKeepalives(ctx context.Context, conn *pgx.Conn) error {
 // so a burst of API traffic holding every main pool connection cannot stall a
 // scheduler tick or a reaper behind it. The dedicated handle shares p's spec
 // cache, so the scheduler and the agent path still decode each version once.
-func (p *Postgres) ForScheduler(ctx context.Context, cfg config.DatabaseSection) (*Postgres, func(), error) {
+func (p *Postgres) ForScheduler(ctx context.Context, cfg DatabaseOptions) (*Postgres, func(), error) {
 	if cfg.SchedulerMaxConns <= 0 {
 		return p, func() {}, nil
 	}
@@ -488,7 +487,7 @@ func (p *Postgres) ForScheduler(ctx context.Context, cfg config.DatabaseSection)
 // connection cannot block a heartbeat write while the reapers, on the
 // scheduler pool, read last_heartbeat_at and judge the agent silent. The
 // dedicated handle shares p's spec cache.
-func (p *Postgres) ForAgents(ctx context.Context, cfg config.DatabaseSection) (*Postgres, func(), error) {
+func (p *Postgres) ForAgents(ctx context.Context, cfg DatabaseOptions) (*Postgres, func(), error) {
 	if cfg.AgentMaxConns <= 0 {
 		return p, func() {}, nil
 	}

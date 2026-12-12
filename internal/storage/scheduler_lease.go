@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/scheduler"
 )
 
@@ -194,7 +193,7 @@ func (l *SchedulerLease) renew(ctx context.Context) error {
 // OpenSchedulerLease opens the leader pool (NewLeaderPool) and the lease over
 // it. The func it returns closes the pool, which ends the session and gives
 // the advisory lock back.
-func OpenSchedulerLease(ctx context.Context, cfg config.DatabaseSection) (*SchedulerLease, func(), error) {
+func OpenSchedulerLease(ctx context.Context, cfg DatabaseOptions) (*SchedulerLease, func(), error) {
 	pool, err := NewLeaderPool(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
