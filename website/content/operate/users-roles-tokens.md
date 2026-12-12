@@ -76,6 +76,15 @@ that lives `auth.jwt.token_ttl_seconds` (one hour by default). The UI renews
 it while it is open, up to `auth.jwt.max_lifetime_seconds` (one day by default)
 after the first sign-in; then the user signs in again.
 
+Signing out (`GET /api/v2/auth/logout`, the UI's sign-out) clears the session
+cookie in that browser and, with single sign-on, ends the identity provider's
+session too. It does not revoke the token on the server: a copy of it made
+before still works until it expires, within `auth.jwt.token_ttl_seconds`. To
+end every session of a user at once, deactivate the user. The UI reads its
+token back from the session cookie through `POST /ui/auth/token`, the
+endpoint the Airflow UI calls for it; that endpoint answers only a request
+that already carries the session, and a cross-site page cannot read its answer.
+
 `dexaflow auth login` saves the session for the server it signed in to, and
 the other commands use it. With single sign-on it opens the browser, or prints
 a code to confirm on another device with `--device`. To sign in with a

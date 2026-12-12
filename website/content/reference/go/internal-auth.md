@@ -24,6 +24,7 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
 - [func MintCISession\(secret string, ttl time.Duration, now time.Time, s CISession\) \(string, time.Time, error\)](<#MintCISession>)
 - [func MintUserToken\(secret string, ttl time.Duration, user User\) \(string, error\)](<#MintUserToken>)
 - [func NewAPIToken\(\) \(token, hash string, err error\)](<#NewAPIToken>)
+- [func SpendPasswordCheck\(password string\)](<#SpendPasswordCheck>)
 - [func VerifyPassword\(hash, password string\) bool](<#VerifyPassword>)
 - [type APIToken](<#APIToken>)
 - [type APITokenAuthenticator](<#APITokenAuthenticator>)
@@ -136,6 +137,12 @@ const DevTokenSubject = "leoflow-dev"
 const LegacyAdminEmail = "admin@leoflow.local"
 ```
 
+<a name="MaxPasswordBytes"></a>MaxPasswordBytes is the longest password bcrypt hashes: it refuses a longer one rather than cutting it.
+
+```go
+const MaxPasswordBytes = 72
+```
+
 <a name="ScopeWarmWorker"></a>ScopeWarmWorker marks an agent token that authorizes ONLY the warm\-worker control channel — Register \+ AwaitAssignment — and NOTHING that resolves secrets or a task \(ADR 0058 D2\). It is the value of AgentIdentity.Scope for a warm worker's bootstrap credential; the empty scope is the default task credential, which resolves secrets exactly as before. The control plane gates every secret/task RPC on this value \(see agentrpc.requireAttemptToken\).
 
 ```go
@@ -233,7 +240,7 @@ func HashAPIToken(token string) string
 HashAPIToken returns the hex SHA\-256 of token, the only form of it the server keeps. A fast hash is enough: the secret is 256 random bits, so there is no dictionary to try, and the hash is the lookup key.
 
 <a name="HashPassword"></a>
-## func [HashPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L13>)
+## func [HashPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L18>)
 
 ```go
 func HashPassword(password string) (string, error)
@@ -286,8 +293,17 @@ func NewAPIToken() (token, hash string, err error)
 
 NewAPIToken returns a fresh API token and the hash to store for it. The token is shown to its owner once and never stored.
 
+<a name="SpendPasswordCheck"></a>
+## func [SpendPasswordCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L45>)
+
+```go
+func SpendPasswordCheck(password string)
+```
+
+SpendPasswordCheck runs one password comparison that always fails, against a hash of the same cost as a real one. A login for an address with no usable password calls it, so it takes as long as a wrong password for a real account and the time does not tell which addresses exist \(\#2690\).
+
 <a name="VerifyPassword"></a>
-## func [VerifyPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L22>)
+## func [VerifyPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L27>)
 
 ```go
 func VerifyPassword(hash, password string) bool
@@ -693,7 +709,7 @@ func NewJWTAuthenticator(store UserStore, secret string, ttl time.Duration) *JWT
 NewJWTAuthenticator builds a JWTAuthenticator with the given user store, HS256 secret, and token lifetime.
 
 <a name="JWTAuthenticator.Authenticate"></a>
-### func \(\*JWTAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L103>)
+### func \(\*JWTAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L113>)
 
 ```go
 func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*User, error)
@@ -746,7 +762,7 @@ The attempt's original dispatch time is preserved across every renewal \(the oia
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
 <a name="JWTAuthenticator.RenewUserToken"></a>
-### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L231>)
+### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L241>)
 
 ```go
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error)

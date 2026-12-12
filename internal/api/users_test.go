@@ -147,6 +147,16 @@ func TestCreateUserReturnsCreatedUserWithoutSecret(t *testing.T) {
 	}
 }
 
+// TestCreateUserAcceptsTheLongestPassword: 72 bytes, the most bcrypt takes, is
+// accepted (#2690).
+func TestCreateUserAcceptsTheLongestPassword(t *testing.T) {
+	store := &fakeUserStore{}
+	rec := authGet(userServer(store, adminUser()), http.MethodPost, "/api/v2/users", `{"email":"a@example.com","password":"`+strings.Repeat("p", 72)+`"}`)
+	if rec.Code != http.StatusCreated || !store.called {
+		t.Errorf("72-byte password = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCreateUserDuplicateEmailConflict(t *testing.T) {
 	store := &fakeUserStore{err: domain.ErrConflict}
 	rec := authGet(userServer(store, adminUser()), http.MethodPost, "/api/v2/users",
@@ -185,6 +195,7 @@ func TestCreateUserValidatesRequiredFields(t *testing.T) {
 		"missing email":    `{"password":"pw-12345678"}`,
 		"missing password": `{"email":"a@example.com"}`,
 		"short password":   `{"email":"a@example.com","password":"short"}`,
+		"long password":    `{"email":"a@example.com","password":"` + strings.Repeat("p", 73) + `"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -1544,7 +1544,7 @@ type UserActivator interface {
 ```
 
 <a name="UserAuditWriter"></a>
-## type [UserAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L49-L51>)
+## type [UserAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L50-L52>)
 
 UserAuditWriter records account\-creation events for the Audit Log. It is a separate, narrow interface \(not the task\-shaped AuditWriter\) so account management writes a "user" resource entry with the acting admin as owner. The granted roles are passed as a single joined string so the record captures the full set.
 
@@ -1555,7 +1555,7 @@ type UserAuditWriter interface {
 ```
 
 <a name="UserStore"></a>
-## type [UserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L39-L42>)
+## type [UserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L40-L43>)
 
 UserStore creates control\-plane accounts for the admin create\-user API. The store hashes the plaintext password \(reusing the bootstrap admin's bcrypt scheme\) and returns the created user without any secret. A duplicate email must surface as domain.ErrConflict and an unknown role as domain.ErrValidation.
 
