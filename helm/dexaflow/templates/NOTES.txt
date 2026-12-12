@@ -18,6 +18,22 @@ Dexaflow control plane "{{ include "leoflow.fullname" . }}" is installing into n
 3. Reach the API:
 {{- if .Values.ingress.enabled }}
      via the configured Ingress host(s).
+{{- $proxiesFromEnv := false }}
+{{- range .Values.extraEnv }}
+{{- if eq .name "DEXAFLOW_SERVER_TRUSTED_PROXIES" "LEOFLOW_SERVER_TRUSTED_PROXIES" }}
+{{- $proxiesFromEnv = true }}
+{{- end }}
+{{- end }}
+{{- if not (or .Values.config.trustedProxies $proxiesFromEnv) }}
+
+WARNING: ingress.enabled=true with config.trustedProxies empty. The server
+ignores X-Forwarded-For from a proxy it does not trust, so every client shares
+the ingress controller's address, and the per-address login and SSO limits
+then lock everyone out, break-glass accounts included. Set
+config.trustedProxies to the addresses of the ingress controller's own pods or
+nodes only, not the whole cluster range: every address listed there may set
+the client address the server sees.
+{{- end }}
 {{- else }}
      kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "leoflow.roleName" (dict "ctx" . "role" (ternary "api" "all" .Values.split.enabled)) }} {{ .Values.ports.http }}:{{ .Values.ports.http }}
      # then open {{ ternary "https" "http" ((.Values.httpTLS | default dict).enabled | default false) }}://localhost:{{ .Values.ports.http }}
