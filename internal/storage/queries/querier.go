@@ -417,6 +417,14 @@ type Querier interface {
 	GetDagWithVersion(ctx context.Context, arg GetDagWithVersionParams) (GetDagWithVersionRow, error)
 	GetDbtManifestBody(ctx context.Context, arg GetDbtManifestBodyParams) ([]byte, error)
 	GetDefaultTenant(ctx context.Context) (GetDefaultTenantRow, error)
+	// Every account of the tenant holding this address, compared
+	// case-insensitively, locked for the link that follows in the same
+	// transaction. The caller refuses unless exactly one row comes back, and
+	// reads the rest to name the refusal: an inactive account, one that already
+	// has an OIDC identity, one with an administrative permission.
+	// users_email_per_tenant compares exact text, so two spellings of one address
+	// can both exist; that is ambiguous, never a pick.
+	GetOIDCLinkCandidates(ctx context.Context, arg GetOIDCLinkCandidatesParams) ([]GetOIDCLinkCandidatesRow, error)
 	GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, error)
 	GetRoleByName(ctx context.Context, arg GetRoleByNameParams) (pgtype.UUID, error)
 	// Resolve a role name to its id within the user's OWN tenant, so an OIDC login
@@ -510,6 +518,13 @@ type Querier interface {
 	// compiled from the manifest with this sha256. Zero rows: no such DAG or
 	// version, or the project already has a manifest (see DbtManifestSha).
 	LinkDbtManifest(ctx context.Context, arg LinkDbtManifestParams) (int64, error)
+	// Bind an OIDC identity to one existing account and remove its local
+	// password, so the identity provider becomes its only sign-in. Guarded so it
+	// writes nothing unless the row is still in the tenant, active and unlinked:
+	// a concurrent link or deactivation makes it a no-op the caller reports. A
+	// subject already bound elsewhere fails the (oidc_provider, oidc_subject)
+	// unique and surfaces as a conflict.
+	LinkOIDCIdentity(ctx context.Context, arg LinkOIDCIdentityParams) (int64, error)
 	// The tenant's unrevoked tokens, newest first; owner_id NULL lists every
 	// owner's. Never selects token_hash.
 	ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([]ListAPITokensRow, error)

@@ -154,3 +154,40 @@ SELECT COUNT(*)
 FROM users u
 JOIN tenants t ON t.id = u.tenant_id
 WHERE t.name = $1 AND lower(u.email) = lower($2) AND u.password_hash IS NOT NULL AND u.is_active;
+
+-- name: GetOIDCLinkCandidates :many
+-- Every account of the tenant holding this address, compared
+-- case-insensitively, locked for the link that follows in the same
+-- transaction. The caller refuses unless exactly one row comes back, and
+-- reads the rest to name the refusal: an inactive account, one that already
+-- has an OIDC identity, one with an administrative permission.
+-- users_email_per_tenant compares exact text, so two spellings of one address
+-- can both exist; that is ambiguous, never a pick.
+SELECT u.id, u.email, u.is_active,
+       (u.oidc_provider IS NOT NULL OR u.oidc_subject IS NOT NULL)::boolean AS linked,
+       (u.password_hash IS NOT NULL)::boolean AS has_password,
+       EXISTS (
+           SELECT 1
+           FROM user_roles ur
+           JOIN role_permissions rp ON rp.role_id = ur.role_id
+           JOIN permissions p ON p.id = rp.permission_id
+           WHERE ur.user_id = u.id AND p.action = 'admin'
+       )::boolean AS privileged
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+WHERE t.name = $1 AND lower(u.email) = lower($2)
+ORDER BY u.id
+FOR UPDATE OF u;
+
+-- name: LinkOIDCIdentity :execrows
+-- Bind an OIDC identity to one existing account and remove its local
+-- password, so the identity provider becomes its only sign-in. Guarded so it
+-- writes nothing unless the row is still in the tenant, active and unlinked:
+-- a concurrent link or deactivation makes it a no-op the caller reports. A
+-- subject already bound elsewhere fails the (oidc_provider, oidc_subject)
+-- unique and surfaces as a conflict.
+UPDATE users
+SET oidc_provider = $3, oidc_subject = $4, password_hash = NULL
+WHERE id = $1 AND tenant_id = $2
+  AND is_active
+  AND oidc_provider IS NULL AND oidc_subject IS NULL;
