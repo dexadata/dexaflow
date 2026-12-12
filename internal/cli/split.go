@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/dexadata/dexaflow/internal/build"
+	"github.com/dexadata/dexaflow/internal/connectors"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -70,7 +71,7 @@ func splitFor(ctx context.Context, dir, dockerfile string, o compileOptions, cfg
 	if why := splitBlocker(dir, dockerfile, cfg); why != "" {
 		return nil, why
 	}
-	deps, err := cfg.EffectiveDependencies()
+	deps, err := connectors.EffectiveDependencies(cfg)
 	if err != nil || cfg.ValidateDockerfileValues() != nil {
 		return nil, ""
 	}
@@ -216,7 +217,7 @@ func dependencyDockerfile(cfg *domain.LeoflowConfig, from string) (string, error
 	if err := cfg.ValidateDockerfileValues(); err != nil {
 		return "", err
 	}
-	deps, err := cfg.EffectiveDependencies()
+	deps, err := connectors.EffectiveDependencies(cfg)
 	if err != nil {
 		return "", err
 	}

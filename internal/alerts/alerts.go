@@ -16,6 +16,8 @@ import (
 	"net/http"
 	neturl "net/url"
 	"strings"
+
+	"github.com/dexadata/dexaflow/internal/domain"
 )
 
 // Event carries the DagRun context exposed to an alert message template and to
@@ -49,11 +51,11 @@ func Render(tmpl string, ev Event) string {
 	return strings.NewReplacer(pairs...).Replace(tmpl)
 }
 
-// Placeholders names every substitution Render performs, in the order it
-// documents them. Template validation reads this list, so a placeholder added to
-// value() and here is supported everywhere at once — and one added to only one of
-// them fails the round-trip test rather than silently half-working.
-var Placeholders = []string{"dag", "run_id", "logical_date", "task", "tasks"}
+// Placeholders names every substitution Render performs. It is the list
+// dexaflow.yaml templates are validated against (domain.AlertPlaceholders),
+// kept in internal/domain so that package stays a leaf (#2518); a placeholder
+// added there but not to value() fails the round-trip test.
+var Placeholders = domain.AlertPlaceholders
 
 // absent is what a placeholder renders when the run carries no value for it. A
 // literal marker beats an empty string: "failed for logical date " reads as a

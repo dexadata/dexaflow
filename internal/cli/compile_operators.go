@@ -48,7 +48,7 @@ var bundledProviderModulePrefixes = []string{
 // the task pod to compile time, with the exact dexaflow.yaml line to add — ADR 0040
 // A5, the import-scan promised by ADR 0038 #2 now that operators are top-level.
 func validateOperatorProviders(spec *domain.DAGSpec, cfg *domain.LeoflowConfig) error {
-	deps, err := cfg.EffectiveDependencies()
+	deps, err := connectors.EffectiveDependencies(cfg)
 	if err != nil {
 		// An unknown connector is already reported by EffectiveDependencies with a
 		// better message; surface it rather than masking it.

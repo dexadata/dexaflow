@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dexadata/dexaflow/internal/build"
+	"github.com/dexadata/dexaflow/internal/connectors"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/version"
 )
@@ -323,7 +324,7 @@ func generatedDockerfile(cfg *domain.LeoflowConfig, dagSource string) (string, e
 	if err := cfg.ValidateDockerfileValues(); err != nil {
 		return "", err
 	}
-	deps, err := cfg.EffectiveDependencies()
+	deps, err := connectors.EffectiveDependencies(cfg)
 	if err != nil {
 		return "", err
 	}
