@@ -340,7 +340,8 @@ const friendlyHost = "leoflow.local"
 
 // friendlyResolves reports whether leoflow.local resolves on this machine, so the
 // ready banner only offers it when it actually works (a hosts entry or mDNS).
-func friendlyResolves() bool {
+// A variable so tests can pin the answer.
+var friendlyResolves = func() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupHost(ctx, friendlyHost)
