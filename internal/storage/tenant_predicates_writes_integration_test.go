@@ -257,3 +257,28 @@ func TestCLIDeviceApprovalNeedsTheUsersTenantIntegration(t *testing.T) {
 		t.Errorf("ApproveCLIDevice naming the user's tenant = %d rows, %v; want 1", n, err)
 	}
 }
+
+// TestOIDCLinkNeedsTheUsersTenantIntegration (#1166): binding an OIDC identity
+// to a user's id, sent with another tenant's id, binds nothing; the candidate
+// lookup naming another tenant finds nothing; the owner's link applies.
+func TestOIDCLinkNeedsTheUsersTenantIntegration(t *testing.T) {
+	f, repo, ctx := newTenantPredicateFixture(t)
+	userID, email := apiTokenOwner(t, ctx, repo, "default", "viewer")
+	var uid pgtype.UUID
+	if err := uid.Scan(userID); err != nil {
+		t.Fatal(err)
+	}
+	provider, subject := "https://idp.example", "pred-"+userID
+	link := func(tenant pgtype.UUID) (int64, error) {
+		return f.q.LinkOIDCIdentity(ctx, queries.LinkOIDCIdentityParams{ID: uid, TenantID: tenant, OidcProvider: &provider, OidcSubject: &subject})
+	}
+	if rows, err := f.q.GetOIDCLinkCandidates(ctx, queries.GetOIDCLinkCandidatesParams{Name: f.otherNm, Lower: email}); err != nil || len(rows) != 0 {
+		t.Errorf("GetOIDCLinkCandidates naming another tenant = %d rows, %v; want none", len(rows), err)
+	}
+	if n, err := link(f.other); err != nil || n != 0 {
+		t.Errorf("LinkOIDCIdentity as another tenant = %d rows, %v; want 0", n, err)
+	}
+	if n, err := link(f.owner); err != nil || n != 1 {
+		t.Errorf("LinkOIDCIdentity as the owner = %d rows, %v; want 1", n, err)
+	}
+}

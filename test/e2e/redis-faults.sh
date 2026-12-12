@@ -28,7 +28,7 @@
 # from Docker Hub's official library (redis, haproxy), through mirror.gcr.io
 # on CI.
 #
-# NOT a `go test`; destructive; runs weekly in .github/workflows/e2e-redis-faults.yaml
+# NOT a `go test`; destructive; runs on the first rc of every minor in .github/workflows/e2e-redis-faults.yaml
 # and on pull requests that change it. Select scenarios with REDIS_FAULTS_ONLY
 # (for example "R3" or "R1R2").
 #

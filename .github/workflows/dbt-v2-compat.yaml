@@ -6,11 +6,13 @@
 # test/e2e/dbt-v2-compat.sh has the detail and runs the same check locally.
 #
 # Not a required check: dbt v2 moves on its own schedule, so a break here opens
-# work, it does not block a merge. Weekly, and on the files that decide the
-# outcome.
+# work, it does not block a merge. On rc tags, by hand, and on the files that
+# decide the outcome.
 name: dbt v2 compatibility
 
 on:
+  push:
+    tags: ["v*-rc.*"]
   pull_request:
     branches: [main, "release-*"]
     paths:
@@ -19,8 +21,6 @@ on:
       - "runtime/python/leoflow_runtime/dbt*.py"
       - "test/e2e/dbt-v2-compat.sh"
       - ".github/workflows/dbt-v2-compat.yaml"
-  schedule:
-    - cron: "41 5 * * 2"
   workflow_dispatch: {}
 
 permissions:
