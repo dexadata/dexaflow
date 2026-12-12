@@ -330,3 +330,134 @@ func TestDrainingVersionDropsItsStartBackoff(t *testing.T) {
 		t.Errorf("the draining version old still holds backoff state")
 	}
 }
+
+// TestTerminatingPodDoesNotBlockItsReplacementUnderTightLimits: a pod stuck
+// Terminating on a lost node used to count toward MaxPoolSize and the tenant
+// cap in the ration, so with no headroom left it blocked its own replacement.
+func TestTerminatingPodDoesNotBlockItsReplacementUnderTightLimits(t *testing.T) {
+	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
+	up := clock.t.Add(-time.Hour).Unix()
+	pods := &fakeWarmPods{existing: []WarmPodInfo{
+		{Name: "going", DagVersionID: "dv1", TenantID: "t1", CreatedUnix: up, StartedUnix: up, Deleting: true},
+	}}
+	r := NewWarmPoolReconciler(
+		&fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "dv1", TenantID: "t1", EffectiveMinIdle: 1, MaxPoolSize: 1}}},
+		pods, busySet(), 1, nil, nil)
+	r.now = clock.now
+	if err := r.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if len(pods.created) != 1 {
+		t.Errorf("created %d with MaxPoolSize 1 and a tenant cap of 1, want 1 replacement", len(pods.created))
+	}
+}
+
+// TestBusyHealthyWorkerClearsTheBackoff: on a pool whose healthy workers are
+// all busy, the image is proven too, so the backoff clears.
+func TestBusyHealthyWorkerClearsTheBackoff(t *testing.T) {
+	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
+	pods := &fakeWarmPods{existing: []WarmPodInfo{{Name: "dead", DagVersionID: "dv1", Terminal: true, FailedOnStart: true}}}
+	r := NewWarmPoolReconciler(
+		&fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "dv1", EffectiveMinIdle: 1, MaxPoolSize: 5}}},
+		pods, busySet("busy"), 0, nil, nil)
+	r.now = clock.now
+	_ = r.Reconcile(context.Background())
+	up := clock.t.Add(-time.Hour).Unix()
+	pods.existing = []WarmPodInfo{{Name: "busy", DagVersionID: "dv1", CreatedUnix: up, StartedUnix: up}}
+	_ = r.Reconcile(context.Background())
+	if _, ok := r.starts["dv1"]; ok {
+		t.Errorf("a busy worker running for an hour did not clear the backoff")
+	}
+}
+
+// TestYoungWorkerDoesNotClearTheBackoff: a worker that started seconds ago
+// may still crash; only one that ran for warmStartGrace clears the wait.
+func TestYoungWorkerDoesNotClearTheBackoff(t *testing.T) {
+	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
+	pods := &fakeWarmPods{existing: []WarmPodInfo{{Name: "dead", DagVersionID: "dv1", Terminal: true, FailedOnStart: true}}}
+	r := newStartReconciler(pods, 1, clock)
+	_ = r.Reconcile(context.Background())
+	young := clock.t.Add(-10 * time.Second).Unix()
+	pods.existing = []WarmPodInfo{{Name: "young", DagVersionID: "dv1", CreatedUnix: young, StartedUnix: young}}
+	_ = r.Reconcile(context.Background())
+	if _, ok := r.starts["dv1"]; !ok {
+		t.Errorf("a worker running for 10 s cleared the backoff")
+	}
+}
+
+// TestSamePodCountsOneStartFailure: a lagging cache can show a reaped pod
+// again before it carries its deletion timestamp; it is one failure.
+func TestSamePodCountsOneStartFailure(t *testing.T) {
+	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
+	pods := &fakeWarmPods{existing: []WarmPodInfo{{Name: "dead", DagVersionID: "dv1", Terminal: true, FailedOnStart: true}}}
+	r := newStartReconciler(pods, 1, clock)
+	_ = r.Reconcile(context.Background())
+	_ = r.Reconcile(context.Background())
+	if s := r.starts["dv1"]; s == nil || s.failures != 1 {
+		t.Errorf("start failures = %+v, want 1 for one pod seen twice", s)
+	}
+}
+
+// TestOldFailureStartsANewBackoffRun: a failure long after the previous one
+// waits the base 30 s again, so occasional failures never add up to the
+// longest wait.
+func TestOldFailureStartsANewBackoffRun(t *testing.T) {
+	start := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	clock := &warmStartClock{t: start}
+	pods := &fakeWarmPods{existing: []WarmPodInfo{{Name: "d1", DagVersionID: "dv1", Terminal: true, FailedOnStart: true}}}
+	r := newStartReconciler(pods, 1, clock)
+	_ = r.Reconcile(context.Background())
+	clock.t = start.Add(time.Hour)
+	pods.existing = []WarmPodInfo{{Name: "d2", DagVersionID: "dv1", Terminal: true, FailedOnStart: true}}
+	_ = r.Reconcile(context.Background())
+	if s := r.starts["dv1"]; s == nil || s.failures != 1 || !s.until.Equal(clock.t.Add(warmStartBackoffBase)) {
+		t.Errorf("state after a failure an hour later = %+v, want a new run of 1 waiting 30 s", s)
+	}
+}
+
+// TestNodeLossIsNotAStartFailure: a pod the PodGC failed after its node was
+// lost keeps a stale Running state, and an evicted or disrupted pod failed
+// for the cluster's reasons; neither says anything about the image.
+func TestNodeLossIsNotAStartFailure(t *testing.T) {
+	long := metav1.NewTime(time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC))
+	running := []corev1.ContainerStatus{{Name: warmContainerName, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: long}}}}
+	for name, pod := range map[string]*corev1.Pod{
+		"stale running": {Status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: running}},
+		"evicted":       {Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"}},
+		"disrupted": {Status: corev1.PodStatus{Phase: corev1.PodFailed,
+			Conditions: []corev1.PodCondition{{Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue}}}},
+	} {
+		if warmFailedOnStart(pod) {
+			t.Errorf("%s: flagged as a start failure", name)
+		}
+	}
+	never := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed,
+		ContainerStatuses: []corev1.ContainerStatus{{Name: warmContainerName, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CreateContainerError"}}}}}}
+	if !warmFailedOnStart(never) {
+		t.Errorf("a Failed pod whose worker never ran is not a start failure")
+	}
+}
+
+// TestWarmWaitingReasons maps each waiting reason the deadline tells apart,
+// an init container's included.
+func TestWarmWaitingReasons(t *testing.T) {
+	waiting := func(r string) corev1.ContainerState {
+		return corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: r}}
+	}
+	for _, r := range []string{"ErrImagePull", "ImagePullBackOff", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError"} {
+		p := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{Name: warmContainerName, State: waiting(r)}}}}
+		if got := warmWaiting(p); got != WarmWaitFailing {
+			t.Errorf("%s: %v, want failing", r, got)
+		}
+	}
+	initFails := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending,
+		InitContainerStatuses: []corev1.ContainerStatus{{Name: "init", State: waiting("ImagePullBackOff")}},
+		ContainerStatuses:     []corev1.ContainerStatus{{Name: warmContainerName, State: waiting("PodInitializing")}}}}
+	if got := warmWaiting(initFails); got != WarmWaitFailing {
+		t.Errorf("an init container in ImagePullBackOff: %v, want failing", got)
+	}
+	creating := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{Name: warmContainerName, State: waiting("ContainerCreating")}}}}
+	if got := warmWaiting(creating); got != WarmWaitStarting {
+		t.Errorf("ContainerCreating: %v, want starting", got)
+	}
+}

@@ -569,19 +569,24 @@ pull does not make the pool create a second worker for the same slot. A pod
 whose worker has not started is deleted and replaced **5 minutes** after its
 creation when its container waits on an error the kubelet only retries
 (`ErrImagePull`, `ImagePullBackOff`, `InvalidImageName`,
-`CreateContainerConfigError`, `CreateContainerError`), and **20 minutes**
+`CreateContainerConfigError`, `CreateContainerError`, in the worker or in an
+init container), and **20 minutes**
 after it otherwise (unschedulable, or still creating its container on a node
 the autoscaler adds). A pod being deleted (for example `Terminating` on a lost
-node) no longer counts as idle. Before 0.6.2
+node) no longer counts as idle, nor toward `maxPoolSize` or the per-tenant
+cap, so it never blocks its own replacement. Before 0.6.2
 such a pod counted as idle forever: the pool looked full, and every task went
 to a dedicated pod.
 
 A worker that fails within a minute of starting, or a pod deleted for not
-starting, is a **start failure**. After one, the pool waits 30 seconds before
+starting, is a **start failure**. A pod the cluster took away (evicted, its
+node lost or drained) is not one. After one, the pool waits 30 seconds before
 it creates the next worker of that DAG version, and the wait doubles with each
 consecutive failure up to 10 minutes, so an image that crashes on start is no
 longer recreated on every reconcile. A worker of the version that runs for a
-minute clears the wait. Each failure logs a `WARN` line
+minute, idle or busy, clears the wait, and a failure more than 10 minutes
+after the previous one starts again at 30 seconds. The count is kept by the
+leader, so a leader change starts it over. Each failure logs a `WARN` line
 `warm worker failed to start` with the pod and the reason
 (`ImageOrConfigError`, `Unschedulable`, `Starting`, or the container's
 terminated reason), and

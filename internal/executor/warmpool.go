@@ -117,8 +117,12 @@ func warmStartBackoff(n int) time.Duration {
 // warmStartState is one version's run of consecutive start failures.
 type warmStartState struct {
 	failures int
+	last     time.Time
 	until    time.Time
 	noted    bool
+	// pods are the pods already counted, so a pod a lagging cache shows
+	// again is not counted twice.
+	pods map[string]bool
 }
 
 // stuck reports whether a live pod has not started its worker within
@@ -737,12 +741,16 @@ func (r *WarmPoolReconciler) countLiveByTenant(existing []WarmPodInfo, busy map[
 	now := r.now()
 	for i := range existing {
 		p := &existing[i]
-		if p.Terminal {
+		// A pod being deleted or stuck before its worker started is not
+		// counted toward the pool or the tenant: on a lost node it can stay
+		// Terminating for a long time, and counting it would block its own
+		// replacement (#1622). A busy pod always counts.
+		if p.Terminal || (!busy[p.Name] && !p.canServe(now)) {
 			continue
 		}
 		s := stat[p.DagVersionID]
 		s.live++
-		if !busy[p.Name] && p.canServe(now) {
+		if !busy[p.Name] {
 			s.idle++
 		}
 		stat[p.DagVersionID] = s
@@ -1076,6 +1084,9 @@ func (r *WarmPoolReconciler) classifyWarmPods(ctx context.Context, t WarmTarget,
 			}
 			continue
 		}
+		if r.starts != nil && p.healthy(now) {
+			r.clearStartFailures(t.DagVersionID) // a busy worker proves the image too
+		}
 		if busy[p.Name] {
 			busyCount++
 			continue
@@ -1091,9 +1102,6 @@ func (r *WarmPoolReconciler) classifyWarmPods(ctx context.Context, t WarmTarget,
 				r.noteStartFailure(ctx, t, p, now, p.Waiting.String())
 			}
 			continue
-		}
-		if r.starts != nil && p.healthy(now) {
-			r.clearStartFailures(t.DagVersionID)
 		}
 		idle++
 	}
@@ -1273,11 +1281,18 @@ func (r *WarmPoolReconciler) noteStartFailure(ctx context.Context, t WarmTarget,
 		r.starts = map[string]*warmStartState{}
 	}
 	s := r.starts[t.DagVersionID]
-	if s == nil {
-		s = &warmStartState{}
+	if s == nil || now.Sub(s.last) > warmStartBackoffMax {
+		// A failure long after the last one starts a new run: occasional
+		// failures do not add up to the longest wait.
+		s = &warmStartState{pods: map[string]bool{}}
 		r.starts[t.DagVersionID] = s
 	}
+	if s.pods[p.Name] {
+		return
+	}
+	s.pods[p.Name] = true
 	s.failures++
+	s.last = now
 	wait := warmStartBackoff(s.failures)
 	s.until = now.Add(wait)
 	s.noted = false
