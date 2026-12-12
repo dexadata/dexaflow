@@ -433,7 +433,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L163>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L166>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -503,6 +503,9 @@ type AuthDeps struct {
     // AuthAudit records authentication events (login, tenant-pin rejection, JIT,
     // break-glass, logout) to the audit sink.
     AuthAudit AuthAuditWriter
+    // APITokenMaxTTL is the longest lifetime an API token may be created
+    // with (auth.api_tokens.max_ttl, #2683). Zero means 90 days.
+    APITokenMaxTTL time.Duration
 }
 ```
 
@@ -735,7 +738,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L362>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L365>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -744,7 +747,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L257-L311>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L260-L314>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -880,7 +883,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L168-L212>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L171-L215>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1230,7 +1233,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L315-L351>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L318-L354>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1343,7 +1346,7 @@ type TokenRenewer interface {
 ```
 
 <a name="TokenStore"></a>
-## type [TokenStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/api_tokens.go#L39-L43>)
+## type [TokenStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/api_tokens.go#L40-L44>)
 
 TokenStore keeps the API tokens of a tenant \(ADR 0074\). The store sees only the hash of a token. A user outside the tenant, or one holding too many live tokens, is domain.ErrValidation; a live token of the same owner and name is domain.ErrConflict; a token not found under the owner limit is domain.ErrNotFound.
 
@@ -1391,7 +1394,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L215-L253>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L218-L256>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
