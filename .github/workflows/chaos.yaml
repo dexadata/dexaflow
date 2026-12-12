@@ -1,24 +1,25 @@
-name: Chaos weekly
+name: Chaos
 
 # The runtime chaos scenarios of test/e2e/chaos-runtime.sh (#2306): A kills the
 # scheduler mid-run, B deletes a running task pod, C and D kill the agent or the
 # control plane between the durable outcome record and the report. They need a
 # k3d cluster, which a GitHub-hosted runner has and a patch review host does
-# not, so they run here every week against main, on demand, and on pull
-# requests that change the scenarios. A failed run on main is reported by the
-# branch red watch (branch-red.yaml): it opens or updates the one issue "CI is
-# red on main" and closes it on the next green run, and cut-release.sh then
-# asks for --allow-red with a reason before it cuts over it. Patch reviews cite
-# the last green run for the checklist rows E5 and E8.
+# not, so they run here on the first rc of every minor (vX.Y.0-rc.N), on
+# demand, and on pull requests that change the scenarios. They no longer run
+# every week: the faults the 0.6.0 validation found are fixed tests of the
+# normal CI (test/release/perf-reliability-checklist.md, rows E12 to E15), and
+# a patch cut never waits on this workflow. A failed run dispatched on main is
+# reported by the branch red watch (branch-red.yaml). The minor's rc review
+# cites the run on its tag for the checklist rows E5 and E8.
 on:
-  schedule:
-    - cron: "15 5 * * 1"
+  push:
+    tags: ["v*.*.0-rc.*"]
   workflow_dispatch: {}
   pull_request:
     branches: [main, "release-*"]
     paths:
       - "test/e2e/chaos-runtime.sh"
-      - ".github/workflows/chaos-weekly.yaml"
+      - ".github/workflows/chaos.yaml"
 
 permissions:
   contents: read

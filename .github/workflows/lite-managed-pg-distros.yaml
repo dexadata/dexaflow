@@ -8,8 +8,8 @@
 # same check locally.
 #
 # Path-filtered to what can change the outcome, because the Actions queue is
-# small (AGENTS.md, CI hygiene). Weekly as well, since an image tag moves under
-# the same name.
+# small (AGENTS.md, CI hygiene). An image tag moves under the same name, so
+# the minor's release thread starts it by hand before the rc.
 name: Lite managed Postgres on Ubuntu
 
 on:
@@ -31,8 +31,6 @@ on:
       - "internal/cli/managed_postgres*.go"
       - "test/e2e/lite-managed-pg-distros.sh"
       - ".github/workflows/lite-managed-pg-distros.yaml"
-  schedule:
-    - cron: "17 5 * * 1"
   workflow_dispatch: {}
 
 permissions:
