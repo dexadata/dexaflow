@@ -127,7 +127,7 @@ func CampaignAndRun(ctx context.Context, leader Lease, sched *Scheduler, logger 
 CampaignAndRun acquires scheduler leadership \(polling every leaderCheckInterval\) and runs the loop only while leader, so a single replica schedules at a time \(ADR 0009\). If leadership is lost mid\-run \(the advisory lock dropped because the connection blipped, was idle\-reaped, or recycled\), it steps down and re\-campaigns rather than scheduling alongside the new leader. It returns when ctx is done.
 
 <a name="CanTransition"></a>
-## func [CanTransition](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L102>)
+## func [CanTransition](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L104>)
 
 ```go
 func CanTransition(from, to domain.TaskState) bool
@@ -136,7 +136,7 @@ func CanTransition(from, to domain.TaskState) bool
 CanTransition reports whether a task instance may move from one state to another under the Dexaflow state machine.
 
 <a name="CanTransitionDagRun"></a>
-## func [CanTransitionDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L107>)
+## func [CanTransitionDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L109>)
 
 ```go
 func CanTransitionDagRun(from, to domain.DagRunState) bool
@@ -145,7 +145,7 @@ func CanTransitionDagRun(from, to domain.DagRunState) bool
 CanTransitionDagRun reports whether a dag run may move from one state to another.
 
 <a name="DagRunTransitions"></a>
-## func [DagRunTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L319>)
+## func [DagRunTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L322>)
 
 ```go
 func DagRunTransitions() [][2]domain.DagRunState
@@ -154,7 +154,7 @@ func DagRunTransitions() [][2]domain.DagRunState
 DagRunTransitions lists every legal dag run state transition as \(from, to\) pairs, sorted.
 
 <a name="FinalizeRun"></a>
-## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L561>)
+## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L567>)
 
 ```go
 func FinalizeRun(run RunState) (domain.DagRunState, bool)
@@ -172,7 +172,7 @@ func InfraReplaceMaxDelay() time.Duration
 InfraReplaceMaxDelay is the longest the planner may park an infra\-failed task before re\-placing it: the backoff before the last permitted re\-place \(attempt infraMaxAttempts\) plus the full de\-synchronizing jitter window. It is the upper bound on how long a run whose only live task is infra\-parked shows no activity, so the executor's orphan\-run threshold must sit above it or the orphan reaper fails a run that is still recovering. The two values live in packages that depend in one direction only \(the scheduler imports the executor\), so this is exported for the server to hand to the executor's boot\-time resilience ladder rather than read from there.
 
 <a name="PlannerTransitions"></a>
-## func [PlannerTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L307>)
+## func [PlannerTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L310>)
 
 ```go
 func PlannerTransitions() [][2]domain.TaskState
@@ -181,7 +181,7 @@ func PlannerTransitions() [][2]domain.TaskState
 PlannerTransitions lists the task state transitions the planner can ask for, as \(from, to\) pairs, sorted.
 
 <a name="PoolKey"></a>
-## func [PoolKey](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L192>)
+## func [PoolKey](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L198>)
 
 ```go
 func PoolKey(tenant, pool string) string
@@ -190,7 +190,7 @@ func PoolKey(tenant, pool string) string
 PoolKey composes the cross\-DAG admission\-budget key for a \(tenant, pool\) pair. Pools are tenant\-scoped, so a pool name is only meaningful within its tenant; the key namespaces the pool budget and occupancy maps by tenant. The NUL separator cannot occur in a tenant UUID or an Airflow pool name, so the join is unambiguous. The scheduler store builds its budget map with the same key.
 
 <a name="RetryDelay"></a>
-## func [RetryDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L396>)
+## func [RetryDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L402>)
 
 ```go
 func RetryDelay(run RunState, taskID string) time.Duration
@@ -201,7 +201,7 @@ RetryDelay is how long a task waits in up\_for\_retry after its failed try, comp
 Without a backoff multiplier \(0, 1 or unset\) it is retry\_delay\_seconds. With one, the floor is retry\_delay times multiplier to the power of the failed try minus one, at least one second; the delay is that floor plus a deterministic jitter below it, so tasks that failed together do not all come back in the same tick. It is capped by MaxRetryDelay, then by the task's max\_retry\_delay. As in Airflow, max\_retry\_delay applies only with a multiplier.
 
 <a name="TaskTransitions"></a>
-## func [TaskTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L313>)
+## func [TaskTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L316>)
 
 ```go
 func TaskTransitions() [][2]domain.TaskState
@@ -473,7 +473,7 @@ func PlanRun(run RunState) []PlannedTransition
 PlanRun computes the task transitions for one dag run. It first handles retries — a failed task with retry budget moves to up\_for\_retry, and an up\_for\_retry task resets \(none, try\_number\+1\) — then plans the rest off the resulting effective states: none \-\> scheduled \(or skipped / upstream\_failed per the trigger rule\) and scheduled \-\> queued. A failed task that can still recover — app\-retriable, or infra\-failed with re\-place budget left \(even while parked in its re\-place backoff\) — is treated as still active, so downstream tasks wait rather than seeing a failure; a downstream is condemned to upstream\_failed only once its upstream is terminally failed. The result is deterministic: identical inputs yield identical output.
 
 <a name="PoolReservation"></a>
-## type [PoolReservation](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L153-L156>)
+## type [PoolReservation](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L159-L162>)
 
 PoolReservation names the task a pool is reserved for \(ADR 0066 §4\).
 
@@ -1215,13 +1215,13 @@ TimeWaitStore is the store side of time\_wait tasks \(ADR 0103 item 8, \#2345\).
 
 ```go
 type TimeWaitStore interface {
-    // DeferTimeWait moves a none task of a run to deferred until at. It
-    // reports false when the task is no longer in none.
+    // DeferTimeWait moves a none (or scheduled) task of a run to deferred
+    // until at. It reports false when the task is in neither state.
     DeferTimeWait(ctx context.Context, runID, taskID string, at time.Time) (bool, error)
-    // EndTimeWait ends the deferred wait whose target is at in state to,
-    // spending the retry budget (a timeout no retry can change). It reports
-    // false when a clear or a mark came first.
-    EndTimeWait(ctx context.Context, runID, taskID string, at time.Time, to domain.TaskState, reason string) (bool, error)
+    // FailTimeWait ends a none (or scheduled) task at once in state to,
+    // spending the retry budget: a target beyond the timeout, which no retry
+    // can change. It reports false when the task is in neither state.
+    FailTimeWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string) (bool, error)
     // SucceedTimeWaits ends, in one write, the listed deferred waits of a run
     // whose target has passed on the database's clock, and returns the ids
     // that moved.
@@ -1254,7 +1254,7 @@ const (
 ```
 
 <a name="EvaluateTriggerRule"></a>
-### func [EvaluateTriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L150>)
+### func [EvaluateTriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L152>)
 
 ```go
 func EvaluateTriggerRule(rule domain.TriggerRule, upstreams []domain.TaskState) TriggerDecision

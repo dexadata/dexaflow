@@ -157,7 +157,10 @@ Take **B**.
    > time already past that day ends the wait at once), not its next
    > occurrence. An `int` `delta` or `time_to_wait` is minutes, as in the
    > provider. With `soft_fail=True` a timeout skips the task instead of
-   > failing it. See [Operators and sensors](/author-dags/operators-sensors/).
+   > failing it, and a deferrable `TimeSensor` or `DateTimeSensor` has no
+   > timeout, as in Airflow. A templated `target_time` or `delta` is not
+   > refused: the sensor keeps running in its pod, as before. See
+   > [Operators and sensors](/author-dags/operators-sensors/).
 
    When the task's dependencies are met, the scheduler computes the target
    once, defers the task with `reschedule_at` set to it, and marks it

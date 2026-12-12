@@ -194,7 +194,9 @@ type Querier interface {
 	DeferExternalWaits(ctx context.Context, arg DeferExternalWaitsParams) ([]string, error)
 	// A time_wait task whose own dependencies are met enters deferred until its
 	// target (ADR 0103 item 8, #2345): no pod, no slot, no try. started_at marks
-	// the start of the wait. Guarded on none, the state the tick read.
+	// the start of the wait. Guarded on the state the tick read: none, or
+	// scheduled when a replica of an older release scheduled it during a rolling
+	// upgrade.
 	DeferTimeWait(ctx context.Context, arg DeferTimeWaitParams) (int64, error)
 	// Ends a sign-in once its outcome was answered: redeemed or denied. The
 	// poll answers that outcome only when this deleted the row, so a sign-in is
@@ -265,12 +267,6 @@ type Querier interface {
 	// The consecutive dispatch-failure count of a task still waiting to run
 	// (scheduled or queued); no row means it has moved on.
 	DispatchAttemptsForActive(ctx context.Context, arg DispatchAttemptsForActiveParams) (int32, error)
-	// A time wait whose target lies beyond the sensor's timeout ends at once,
-	// failed or skipped (soft_fail), spending the retry budget as
-	// AirflowSensorTimeout does. Guarded on deferred and on the target the tick
-	// deferred it with, so a clear and a new deferral are never ended by an older
-	// decision.
-	EndTimeWait(ctx context.Context, arg EndTimeWaitParams) (int64, error)
 	// Creates the dags row of a DAG registered for the first time, with the
 	// metadata of the spec that will become its first version. An existing row is
 	// left untouched (no write, no lock): RegisterDagVersion then locks it with
@@ -363,6 +359,11 @@ type Querier interface {
 	// FailTaskInstanceIfActive on id, try_number, attempt_epoch and the active
 	// states.
 	FailTaskInstanceInfraIfActive(ctx context.Context, arg FailTaskInstanceInfraIfActiveParams) error
+	// A time wait whose target lies beyond the sensor's timeout ends at once,
+	// in one write and without waiting: failed, or skipped under soft_fail,
+	// spending the retry budget as AirflowSensorTimeout does. Guarded like
+	// DeferTimeWait.
+	FailTimeWait(ctx context.Context, arg FailTimeWaitParams) (int64, error)
 	// The sign-in a person typed the user code of, while it can still be
 	// approved.
 	FindPendingCLIDeviceByUserCode(ctx context.Context, userCodeHash string) (FindPendingCLIDeviceByUserCodeRow, error)

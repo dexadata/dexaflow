@@ -8,6 +8,6 @@ body: |-
   first tick past it: no pod, no polling, no try consumed. A target further
   than the sensor's `timeout` from the start of the wait fails the task at
   once (or skips it with `soft_fail=True`) instead of after the timeout.
-  Recompile a DAG to get the new task type; a Jinja `target_time` or `delta`
-  is refused at compile.
+  Recompile a DAG to get the new task type. A sensor with a Jinja
+  `target_time` or `delta` keeps running in its pod.
 time: 2026-12-12T12:00:00.000000000+00:00

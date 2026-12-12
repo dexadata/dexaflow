@@ -177,7 +177,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(s TenantSuspension\) Validate\(\) error](<#TenantSuspension.Validate>)
 - [type TimeWaitKind](<#TimeWaitKind>)
 - [type TimeWaitSpec](<#TimeWaitSpec>)
-  - [func \(w \*TimeWaitSpec\) Target\(start, base time.Time, loc \*time.Location\) \(time.Time, error\)](<#TimeWaitSpec.Target>)
+  - [func \(w \*TimeWaitSpec\) Target\(start, base time.Time\) \(time.Time, error\)](<#TimeWaitSpec.Target>)
   - [func \(w \*TimeWaitSpec\) Timeout\(\) \(time.Duration, bool\)](<#TimeWaitSpec.Timeout>)
 - [type TriggerRule](<#TriggerRule>)
 - [type UnitMisfitError](<#UnitMisfitError>)
@@ -2986,7 +2986,7 @@ const (
 ```
 
 <a name="TimeWaitSpec"></a>
-## type [TimeWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L43-L56>)
+## type [TimeWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L43-L62>)
 
 TimeWaitSpec is what a time\_wait task waits for \(ADR 0103 item 8\). Only the field its Kind reads is set.
 
@@ -2998,32 +2998,38 @@ type TimeWaitSpec struct {
     Seconds int64 `json:"seconds,omitempty"`
     // TimeOfDay is TimeSensor's target_time as HH:MM:SS.
     TimeOfDay string `json:"time_of_day,omitempty"`
+    // Timezone is the DAG's timezone (its start_date's), in which TimeOfDay
+    // and the date are read: an IANA name or a +HH:MM offset, empty for UTC.
+    Timezone string `json:"timezone,omitempty"`
     // At is DateTimeSensor's target_time in RFC 3339.
     At  string `json:"at,omitempty"`
-    // TimeoutSeconds is the sensor's timeout; zero takes the default.
-    TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`
+    // TimeoutSeconds is the sensor's timeout; absent takes the default.
+    TimeoutSeconds *int64 `json:"timeout_seconds,omitempty"`
+    // NoTimeout marks a sensor that waits with no timeout: a deferrable
+    // TimeSensor or DateTimeSensor defers without one in Airflow.
+    NoTimeout bool `json:"no_timeout,omitempty"`
     // SoftFail skips the task instead of failing it on a timeout.
     SoftFail bool `json:"soft_fail,omitempty"`
 }
 ```
 
 <a name="TimeWaitSpec.Target"></a>
-### func \(\*TimeWaitSpec\) [Target](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L60>)
+### func \(\*TimeWaitSpec\) [Target](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L66>)
 
 ```go
-func (w *TimeWaitSpec) Target(start, base time.Time, loc *time.Location) (time.Time, error)
+func (w *TimeWaitSpec) Target(start, base time.Time) (time.Time, error)
 ```
 
-Target is the instant the wait ends. start is when the wait starts, base the run's data interval end \(or its logical date\), loc the DAG's timezone.
+Target is the instant the wait ends. start is when the wait starts, base the run's data interval end \(or its logical date\).
 
 <a name="TimeWaitSpec.Timeout"></a>
-### func \(\*TimeWaitSpec\) [Timeout](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L111>)
+### func \(\*TimeWaitSpec\) [Timeout](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L120>)
 
 ```go
 func (w *TimeWaitSpec) Timeout() (time.Duration, bool)
 ```
 
-Timeout is how far past the start of the wait its target may lie. WaitSensor has none: it waits for exactly its time\_to\_wait, as in Airflow.
+Timeout is how far past the start of the wait its target may lie. WaitSensor and a deferrable TimeSensor or DateTimeSensor have none, as in Airflow. A timeout of zero ends any wait whose target is still ahead, as the sensor's first poke would.
 
 <a name="TriggerRule"></a>
 ## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L54>)

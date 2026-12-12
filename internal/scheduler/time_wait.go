@@ -11,13 +11,13 @@ import (
 // TimeWaitStore is the store side of time_wait tasks (ADR 0103 item 8,
 // #2345). A store without it never defers such a task, so it stays in none.
 type TimeWaitStore interface {
-	// DeferTimeWait moves a none task of a run to deferred until at. It
-	// reports false when the task is no longer in none.
+	// DeferTimeWait moves a none (or scheduled) task of a run to deferred
+	// until at. It reports false when the task is in neither state.
 	DeferTimeWait(ctx context.Context, runID, taskID string, at time.Time) (bool, error)
-	// EndTimeWait ends the deferred wait whose target is at in state to,
-	// spending the retry budget (a timeout no retry can change). It reports
-	// false when a clear or a mark came first.
-	EndTimeWait(ctx context.Context, runID, taskID string, at time.Time, to domain.TaskState, reason string) (bool, error)
+	// FailTimeWait ends a none (or scheduled) task at once in state to,
+	// spending the retry budget: a target beyond the timeout, which no retry
+	// can change. It reports false when the task is in neither state.
+	FailTimeWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string) (bool, error)
 	// SucceedTimeWaits ends, in one write, the listed deferred waits of a run
 	// whose target has passed on the database's clock, and returns the ids
 	// that moved.
@@ -48,7 +48,8 @@ func timeWaitBase(run RunState) time.Time {
 
 // deferTimeWait starts a time wait: its target is computed once, from this
 // tick's clock, and the task sits in deferred until then. A target further
-// than the sensor's timeout ends the task at once (ADR 0103 item 8).
+// than the sensor's timeout ends the task at once instead, in the same single
+// write (ADR 0103 item 8).
 func (s *Scheduler) deferTimeWait(ctx context.Context, run RunState, taskID string) error {
 	store, ok := s.store.(TimeWaitStore)
 	spec := timeWaitSpec(run, taskID)
@@ -56,17 +57,15 @@ func (s *Scheduler) deferTimeWait(ctx context.Context, run RunState, taskID stri
 		return nil
 	}
 	start := s.clock()
-	loc, err := domain.ScheduleLocation(run.ScheduleTimezone)
-	if err != nil {
-		loc = time.UTC
-	}
-	target, err := spec.Target(start, timeWaitBase(run), loc)
+	target, err := spec.Target(start, timeWaitBase(run))
 	if err != nil {
 		return fmt.Errorf("computing the target of %s: %w", taskID, err)
 	}
-	// The database keeps microseconds; the guard of EndTimeWait compares it.
-	target = target.UTC().Truncate(time.Microsecond)
-	moved, err := store.DeferTimeWait(ctx, run.RunID, taskID, target)
+	if timeout, has := spec.Timeout(); has && target.Sub(start) > timeout {
+		s.failTimeWait(ctx, store, run, taskID, spec, timeoutReason(target, timeout, start))
+		return nil
+	}
+	moved, err := store.DeferTimeWait(ctx, run.RunID, taskID, target.UTC())
 	if err != nil {
 		return fmt.Errorf("deferring %s: %w", taskID, err)
 	}
@@ -78,22 +77,26 @@ func (s *Scheduler) deferTimeWait(ctx context.Context, run RunState, taskID stri
 	if s.recorder != nil {
 		s.recorder.RecordTaskTransition(string(domain.TaskStateNone), string(domain.TaskStateDeferred), run.DagID)
 	}
-	if timeout, has := spec.Timeout(); has && target.Sub(start) > timeout {
-		to := domain.TaskStateFailed
-		if spec.SoftFail {
-			to = domain.TaskStateSkipped
-		}
-		reason := fmt.Sprintf("the wait ends at %s, beyond the sensor's timeout of %s from its start at %s",
-			target.Format(time.RFC3339), timeout, start.UTC().Truncate(time.Second).Format(time.RFC3339))
-		s.endTimeWait(ctx, store, run, taskID, target, to, reason)
-	}
 	return nil
 }
 
-func (s *Scheduler) endTimeWait(ctx context.Context, store TimeWaitStore, run RunState, taskID string, at time.Time, to domain.TaskState, reason string) {
-	ended, err := store.EndTimeWait(ctx, run.RunID, taskID, at, to, reason)
+func timeoutReason(target time.Time, timeout time.Duration, start time.Time) string {
+	return fmt.Sprintf("the wait ends at %s, beyond the sensor's timeout of %s from its start at %s",
+		target.UTC().Format(time.RFC3339), timeout, start.UTC().Truncate(time.Second).Format(time.RFC3339))
+}
+
+// failTimeWait ends a wait beyond its timeout: failed, or skipped under
+// soft_fail. A write error leaves the task in none, so the next tick decides
+// again; it never defers a wait that is past its timeout.
+func (s *Scheduler) failTimeWait(ctx context.Context, store TimeWaitStore, run RunState, taskID string, spec *domain.TimeWaitSpec, reason string) {
+	to := domain.TaskStateFailed
+	if spec.SoftFail {
+		to = domain.TaskStateSkipped
+	}
+	ended, err := store.FailTimeWait(ctx, run.RunID, taskID, to, reason)
 	if err != nil {
-		s.logger.Warn("could not end a time wait; it ends when its target passes", "run", run.RunID, "task", taskID, "error", err)
+		s.logger.Warn("could not end a time wait beyond its timeout; retrying next tick", "run", run.RunID, "task", taskID, "error", err)
+		s.record("time_wait_error")
 		return
 	}
 	if !ended {
@@ -102,7 +105,7 @@ func (s *Scheduler) endTimeWait(ctx context.Context, store TimeWaitStore, run Ru
 	}
 	s.record("time_wait_" + string(to))
 	if s.recorder != nil {
-		s.recorder.RecordTaskTransition(string(domain.TaskStateDeferred), string(to), run.DagID)
+		s.recorder.RecordTaskTransition(string(run.States[taskID]), string(to), run.DagID)
 	}
 }
 

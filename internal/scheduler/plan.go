@@ -102,6 +102,12 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 				out = append(out, settleLatestOnlyTransition(run, g, s, t.TaskID))
 				continue
 			}
+			if t.Type == domain.TaskTypeTimeWait {
+				// Scheduled by a replica of an older release during a rolling
+				// upgrade: wait here too, never dispatch it (#2345).
+				out = append(out, PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateDeferred})
+				continue
+			}
 			// A previous dispatch may have failed; hold off re-dispatch until the
 			// backoff elapses (ADR 0031 Amendment A), mirroring the reschedule gate.
 			if !readyToDispatch(run, t.TaskID) {

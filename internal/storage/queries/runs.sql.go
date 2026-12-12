@@ -808,7 +808,7 @@ SET state = 'deferred'::task_state,
     first_reschedule_at = COALESCE(first_reschedule_at, now()),
     reschedule_at = $1::timestamptz
 WHERE dag_run_id = $2 AND task_id = $3
-  AND state = 'none'
+  AND state IN ('none', 'scheduled')
 `
 
 type DeferTimeWaitParams struct {
@@ -819,7 +819,9 @@ type DeferTimeWaitParams struct {
 
 // A time_wait task whose own dependencies are met enters deferred until its
 // target (ADR 0103 item 8, #2345): no pod, no slot, no try. started_at marks
-// the start of the wait. Guarded on none, the state the tick read.
+// the start of the wait. Guarded on the state the tick read: none, or
+// scheduled when a replica of an older release scheduled it during a rolling
+// upgrade.
 func (q *Queries) DeferTimeWait(ctx context.Context, arg DeferTimeWaitParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deferTimeWait, arg.RescheduleAt, arg.DagRunID, arg.TaskID)
 	if err != nil {
@@ -875,45 +877,6 @@ func (q *Queries) DispatchAttemptsForActive(ctx context.Context, arg DispatchAtt
 	var dispatch_attempts int32
 	err := row.Scan(&dispatch_attempts)
 	return dispatch_attempts, err
-}
-
-const endTimeWait = `-- name: EndTimeWait :execrows
-UPDATE task_instances
-SET state = $1::task_state,
-    ended_at = now(),
-    duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
-    reschedule_at = NULL,
-    error_message = $2,
-    max_tries = LEAST(max_tries, try_number)
-WHERE dag_run_id = $3 AND task_id = $4
-  AND state = 'deferred' AND reschedule_at = $5::timestamptz
-`
-
-type EndTimeWaitParams struct {
-	State        TaskState          `json:"state"`
-	ErrorMessage *string            `json:"error_message"`
-	DagRunID     pgtype.UUID        `json:"dag_run_id"`
-	TaskID       string             `json:"task_id"`
-	RescheduleAt pgtype.Timestamptz `json:"reschedule_at"`
-}
-
-// A time wait whose target lies beyond the sensor's timeout ends at once,
-// failed or skipped (soft_fail), spending the retry budget as
-// AirflowSensorTimeout does. Guarded on deferred and on the target the tick
-// deferred it with, so a clear and a new deferral are never ended by an older
-// decision.
-func (q *Queries) EndTimeWait(ctx context.Context, arg EndTimeWaitParams) (int64, error) {
-	result, err := q.db.Exec(ctx, endTimeWait,
-		arg.State,
-		arg.ErrorMessage,
-		arg.DagRunID,
-		arg.TaskID,
-		arg.RescheduleAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const externalWaitTargets = `-- name: ExternalWaitTargets :many
@@ -1227,6 +1190,43 @@ func (q *Queries) FailTaskInstanceInfraIfActive(ctx context.Context, arg FailTas
 		arg.AttemptEpoch,
 	)
 	return err
+}
+
+const failTimeWait = `-- name: FailTimeWait :execrows
+UPDATE task_instances
+SET state = $1::task_state,
+    started_at = COALESCE(started_at, now()),
+    ended_at = now(),
+    duration_seconds = 0,
+    reschedule_at = NULL,
+    error_message = $2,
+    max_tries = LEAST(max_tries, try_number)
+WHERE dag_run_id = $3 AND task_id = $4
+  AND state IN ('none', 'scheduled')
+`
+
+type FailTimeWaitParams struct {
+	State        TaskState   `json:"state"`
+	ErrorMessage *string     `json:"error_message"`
+	DagRunID     pgtype.UUID `json:"dag_run_id"`
+	TaskID       string      `json:"task_id"`
+}
+
+// A time wait whose target lies beyond the sensor's timeout ends at once,
+// in one write and without waiting: failed, or skipped under soft_fail,
+// spending the retry budget as AirflowSensorTimeout does. Guarded like
+// DeferTimeWait.
+func (q *Queries) FailTimeWait(ctx context.Context, arg FailTimeWaitParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failTimeWait,
+		arg.State,
+		arg.ErrorMessage,
+		arg.DagRunID,
+		arg.TaskID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getDagRun = `-- name: GetDagRun :one

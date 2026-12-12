@@ -47,17 +47,23 @@ type TimeWaitSpec struct {
 	Seconds int64 `json:"seconds,omitempty"`
 	// TimeOfDay is TimeSensor's target_time as HH:MM:SS.
 	TimeOfDay string `json:"time_of_day,omitempty"`
+	// Timezone is the DAG's timezone (its start_date's), in which TimeOfDay
+	// and the date are read: an IANA name or a +HH:MM offset, empty for UTC.
+	Timezone string `json:"timezone,omitempty"`
 	// At is DateTimeSensor's target_time in RFC 3339.
 	At string `json:"at,omitempty"`
-	// TimeoutSeconds is the sensor's timeout; zero takes the default.
-	TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`
+	// TimeoutSeconds is the sensor's timeout; absent takes the default.
+	TimeoutSeconds *int64 `json:"timeout_seconds,omitempty"`
+	// NoTimeout marks a sensor that waits with no timeout: a deferrable
+	// TimeSensor or DateTimeSensor defers without one in Airflow.
+	NoTimeout bool `json:"no_timeout,omitempty"`
 	// SoftFail skips the task instead of failing it on a timeout.
 	SoftFail bool `json:"soft_fail,omitempty"`
 }
 
 // Target is the instant the wait ends. start is when the wait starts, base
-// the run's data interval end (or its logical date), loc the DAG's timezone.
-func (w *TimeWaitSpec) Target(start, base time.Time, loc *time.Location) (time.Time, error) {
+// the run's data interval end (or its logical date).
+func (w *TimeWaitSpec) Target(start, base time.Time) (time.Time, error) {
 	seconds := time.Duration(max(min(w.Seconds, MaxTimeWaitSeconds), -MaxTimeWaitSeconds)) * time.Second
 	switch w.Kind {
 	case TimeWaitDelta:
@@ -69,8 +75,9 @@ func (w *TimeWaitSpec) Target(start, base time.Time, loc *time.Location) (time.T
 		if err != nil {
 			return time.Time{}, fmt.Errorf("time_of_day %q: %w", w.TimeOfDay, err)
 		}
-		if loc == nil {
-			loc = time.UTC
+		loc, err := ScheduleLocation(w.Timezone)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("timezone %q: %w", w.Timezone, err)
 		}
 		day := start.In(loc)
 		wall := time.Date(day.Year(), day.Month(), day.Day(), tod.Hour(), tod.Minute(), tod.Second(), 0, time.UTC)
@@ -95,11 +102,11 @@ func wallClockFold0(wall time.Time, loc *time.Location) time.Time {
 		_, off := t.In(loc).Zone()
 		return time.Duration(off) * time.Second
 	}
-	before := offsetAt(wall.Add(-12 * time.Hour))
+	before := offsetAt(wall.Add(-24 * time.Hour))
 	if t := wall.Add(-before); offsetAt(t) == before {
 		return t.In(loc)
 	}
-	after := offsetAt(wall.Add(12 * time.Hour))
+	after := offsetAt(wall.Add(24 * time.Hour))
 	if t := wall.Add(-after); offsetAt(t) == after {
 		return t.In(loc)
 	}
@@ -107,15 +114,17 @@ func wallClockFold0(wall time.Time, loc *time.Location) time.Time {
 }
 
 // Timeout is how far past the start of the wait its target may lie. WaitSensor
-// has none: it waits for exactly its time_to_wait, as in Airflow.
+// and a deferrable TimeSensor or DateTimeSensor have none, as in Airflow. A
+// timeout of zero ends any wait whose target is still ahead, as the sensor's
+// first poke would.
 func (w *TimeWaitSpec) Timeout() (time.Duration, bool) {
-	if w.Kind == TimeWaitFromStart {
+	if w.Kind == TimeWaitFromStart || w.NoTimeout {
 		return 0, false
 	}
-	if w.TimeoutSeconds <= 0 {
+	if w.TimeoutSeconds == nil {
 		return DefaultTimeWaitTimeout, true
 	}
-	return time.Duration(min(w.TimeoutSeconds, MaxTimeWaitSeconds)) * time.Second, true
+	return time.Duration(max(min(*w.TimeoutSeconds, MaxTimeWaitSeconds), 0)) * time.Second, true
 }
 
 // validateTimeWaits checks each time_wait task: a known kind with the field
@@ -139,7 +148,7 @@ func (d *DAGSpec) validateTimeWaits() error {
 }
 
 func (w *TimeWaitSpec) validate() error {
-	if w.TimeoutSeconds < 0 || w.TimeoutSeconds > MaxTimeWaitSeconds {
+	if t := w.TimeoutSeconds; t != nil && (*t < 0 || *t > MaxTimeWaitSeconds) {
 		return fmt.Errorf("timeout must be between 0 and ten years (%d seconds)", MaxTimeWaitSeconds)
 	}
 	if w.Seconds > MaxTimeWaitSeconds || w.Seconds < -MaxTimeWaitSeconds {
@@ -152,7 +161,7 @@ func (w *TimeWaitSpec) validate() error {
 			return fmt.Errorf("time_to_wait must not be negative")
 		}
 	case TimeWaitTimeOfDay, TimeWaitDateTime:
-		if _, err := w.Target(time.Time{}, time.Time{}, time.UTC); err != nil {
+		if _, err := w.Target(time.Time{}, time.Time{}); err != nil {
 			return err
 		}
 	default:

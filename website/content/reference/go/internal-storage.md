@@ -283,11 +283,11 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(s \*SchedulerStore\) DeferExternalWaits\(ctx context.Context, runID string, taskIDs \[\]string\) \(\[\]string, error\)](<#SchedulerStore.DeferExternalWaits>)
   - [func \(s \*SchedulerStore\) DeferTimeWait\(ctx context.Context, runID, taskID string, at time.Time\) \(bool, error\)](<#SchedulerStore.DeferTimeWait>)
   - [func \(s \*SchedulerStore\) DispatchAttempts\(ctx context.Context, runID, taskID string\) \(attempts int, active bool, err error\)](<#SchedulerStore.DispatchAttempts>)
-  - [func \(s \*SchedulerStore\) EndTimeWait\(ctx context.Context, runID, taskID string, at time.Time, to domain.TaskState, reason string\) \(bool, error\)](<#SchedulerStore.EndTimeWait>)
   - [func \(s \*SchedulerStore\) ExternalWaitTargets\(ctx context.Context, waiters \[\]scheduler.ExternalWaiter\) \(\[\]scheduler.ExternalTarget, error\)](<#SchedulerStore.ExternalWaitTargets>)
   - [func \(s \*SchedulerStore\) FailDispatchExhausted\(ctx context.Context, runID, taskID, reason string\) error](<#SchedulerStore.FailDispatchExhausted>)
   - [func \(s \*SchedulerStore\) FailDispatchRefused\(ctx context.Context, runID, taskID, reason string\) error](<#SchedulerStore.FailDispatchRefused>)
   - [func \(s \*SchedulerStore\) FailStoppedTenantTaskInstances\(ctx context.Context, tenantID string\) \(int64, error\)](<#SchedulerStore.FailStoppedTenantTaskInstances>)
+  - [func \(s \*SchedulerStore\) FailTimeWait\(ctx context.Context, runID, taskID string, to domain.TaskState, reason string\) \(bool, error\)](<#SchedulerStore.FailTimeWait>)
   - [func \(s \*SchedulerStore\) ListActiveStagingVolumes\(ctx context.Context\) \(\[\]domain.StagingVolumeState, error\)](<#SchedulerStore.ListActiveStagingVolumes>)
   - [func \(s \*SchedulerStore\) ListAgentLostCandidates\(ctx context.Context\) \(\[\]execution.AgentLostCandidate, error\)](<#SchedulerStore.ListAgentLostCandidates>)
   - [func \(s \*SchedulerStore\) ListBusyWarmWorkerPods\(ctx context.Context\) \(map\[string\]bool, error\)](<#SchedulerStore.ListBusyWarmWorkerPods>)
@@ -3055,15 +3055,6 @@ func (s *SchedulerStore) DispatchAttempts(ctx context.Context, runID, taskID str
 
 DispatchAttempts returns the consecutive dispatch\-failure count of a task still scheduled or queued; active is false when it has moved on.
 
-<a name="SchedulerStore.EndTimeWait"></a>
-### func \(\*SchedulerStore\) [EndTimeWait](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_time_wait.go#L29>)
-
-```go
-func (s *SchedulerStore) EndTimeWait(ctx context.Context, runID, taskID string, at time.Time, to domain.TaskState, reason string) (bool, error)
-```
-
-EndTimeWait ends the deferred wait whose target is at, spending the retry budget.
-
 <a name="SchedulerStore.ExternalWaitTargets"></a>
 ### func \(\*SchedulerStore\) [ExternalWaitTargets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_external_wait.go#L26>)
 
@@ -3099,6 +3090,15 @@ func (s *SchedulerStore) FailStoppedTenantTaskInstances(ctx context.Context, ten
 ```
 
 FailStoppedTenantTaskInstances fails the queued and running task instances of the tenant while it is suspended in stop mode, and returns how many it failed \(scheduler.TenantStopper, \#2181\). Once the suspension is lifted or changed to another mode it fails nothing.
+
+<a name="SchedulerStore.FailTimeWait"></a>
+### func \(\*SchedulerStore\) [FailTimeWait](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_time_wait.go#L29>)
+
+```go
+func (s *SchedulerStore) FailTimeWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string) (bool, error)
+```
+
+FailTimeWait ends a time wait beyond its timeout at once, in state to, spending the retry budget.
 
 <a name="SchedulerStore.ListActiveStagingVolumes"></a>
 ### func \(\*SchedulerStore\) [ListActiveStagingVolumes](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1404>)
@@ -3452,7 +3452,7 @@ func (s *SchedulerStore) StartQueuedRun(ctx context.Context, runID, tenantID str
 StartQueuedRun moves a queued run of the tenant to running, guarded on the run still being queued \(\#1766\). It reports false when no row moved: a user marked or deleted the run after the tick read it, so it must not start.
 
 <a name="SchedulerStore.SucceedTimeWaits"></a>
-### func \(\*SchedulerStore\) [SucceedTimeWaits](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_time_wait.go#L46>)
+### func \(\*SchedulerStore\) [SucceedTimeWaits](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_time_wait.go#L45>)
 
 ```go
 func (s *SchedulerStore) SucceedTimeWaits(ctx context.Context, runID string, taskIDs []string) ([]string, error)

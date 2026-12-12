@@ -24,9 +24,9 @@ func (s *SchedulerStore) DeferTimeWait(ctx context.Context, runID, taskID string
 	return n > 0, err
 }
 
-// EndTimeWait ends the deferred wait whose target is at, spending the retry
-// budget.
-func (s *SchedulerStore) EndTimeWait(ctx context.Context, runID, taskID string, at time.Time, to domain.TaskState, reason string) (bool, error) {
+// FailTimeWait ends a time wait beyond its timeout at once, in state to,
+// spending the retry budget.
+func (s *SchedulerStore) FailTimeWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string) (bool, error) {
 	rid, err := parseUUID(runID)
 	if err != nil {
 		return false, err
@@ -35,9 +35,8 @@ func (s *SchedulerStore) EndTimeWait(ctx context.Context, runID, taskID string, 
 	if reason != "" {
 		msg = &reason
 	}
-	n, err := s.q.EndTimeWait(ctx, queries.EndTimeWaitParams{
-		State: queries.TaskState(to), ErrorMessage: msg, DagRunID: rid, TaskID: taskID,
-		RescheduleAt: pgtype.Timestamptz{Time: at, Valid: true}})
+	n, err := s.q.FailTimeWait(ctx, queries.FailTimeWaitParams{
+		State: queries.TaskState(to), ErrorMessage: msg, DagRunID: rid, TaskID: taskID})
 	return n > 0, err
 }
 

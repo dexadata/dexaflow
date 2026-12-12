@@ -448,7 +448,7 @@ tick past the target:
 | --- | --- |
 | `time_delta.TimeDeltaSensor(delta=...)` | the run's data interval end (its logical date when it has none) plus `delta` |
 | `time_delta.WaitSensor(time_to_wait=...)` | the start of the wait plus `time_to_wait` |
-| `time.TimeSensor(target_time=...)` | `target_time` on the date the wait starts, in the DAG's timezone |
+| `time.TimeSensor(target_time=...)` | `target_time` on the date the wait starts, in the DAG's timezone (its `start_date`'s) |
 | `date_time.DateTimeSensor(target_time=...)` | that instant; a naive one is UTC |
 
 - The `...Async` variants and `deferrable=True` take the same path, and
@@ -457,11 +457,14 @@ tick past the target:
   fraction of a second rounds up.
 - A target further than the sensor's `timeout` (seven days by default) from
   the start of the wait fails the task at once, naming both times, with no
-  retry left; with `soft_fail=True` the task is skipped instead. `WaitSensor`
-  has no timeout, as in Airflow.
-- A `target_time` or `delta` written as a Jinja template is refused at
-  compile: rendering it would run your code in the scheduler. For a time
-  relative to the run, use `TimeDeltaSensor`.
+  retry left; with `soft_fail=True` the task is skipped instead. As in
+  Airflow, `WaitSensor` has no timeout, and neither do a deferrable
+  `TimeSensor` or `DateTimeSensor` (the `...Async` classes or
+  `deferrable=True`). `execution_timeout` does not apply to the wait.
+- A `target_time` or `delta` written as a Jinja template keeps running in
+  its pod, as before, since rendering it in the scheduler would run your
+  code there; the compiler says so on stderr. For a time relative to the
+  run, `TimeDeltaSensor` with a literal `delta` waits without a pod.
 - A subclass of these sensors is refused like any provider subclass, since
   its own `poke` would never run.
 
