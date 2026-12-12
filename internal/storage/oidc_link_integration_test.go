@@ -123,3 +123,95 @@ func TestLinkOIDCIdentityByEmailRefusalsIntegration(t *testing.T) {
 		t.Errorf("free account lost its password after a refused link (has=%v, err=%v)", has, err)
 	}
 }
+
+// TestLinkOIDCIdentityRefusesUserAdminsIntegration: a custom role that can
+// write users can create accounts and grant any role, so it reaches admin and
+// the link refuses it, as it refuses the admin role itself.
+func TestLinkOIDCIdentityRefusesUserAdminsIntegration(t *testing.T) {
+	f, repo, ctx := newTenantPredicateFixture(t)
+	stamp := time.Now().UnixNano()
+	email := fmt.Sprintf("link-useradmin-%d@example.com", stamp)
+	u, err := repo.CreateUser(ctx, "default", email, "s3cret-password", nil)
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	f.exec(t, `WITH r AS (
+	    INSERT INTO roles (tenant_id, name) VALUES ($1, $2) RETURNING id
+	), g AS (
+	    INSERT INTO role_permissions (role_id, permission_id)
+	    SELECT r.id, p.id FROM r, permissions p WHERE p.action = 'write' AND p.resource = 'user'
+	)
+	INSERT INTO user_roles (user_id, role_id) SELECT $3::uuid, r.id FROM r`,
+		f.owner, fmt.Sprintf("useradmin-%d", stamp), u.ID)
+
+	_, err = repo.LinkOIDCIdentityByEmail(ctx, "default", email, "https://idp.example", fmt.Sprintf("sub-ua-%d", stamp))
+	if !errors.Is(err, auth.ErrLinkPrivileged) {
+		t.Fatalf("err = %v, want ErrLinkPrivileged", err)
+	}
+}
+
+// TestLinkOIDCIdentitySeesAGrantItWaitedForIntegration: an admin grant still
+// uncommitted when the link starts makes the link wait on the user row; once
+// the grant commits, the link must see it and refuse, not decide on the
+// snapshot it took before waiting.
+func TestLinkOIDCIdentitySeesAGrantItWaitedForIntegration(t *testing.T) {
+	f, repo, ctx := newTenantPredicateFixture(t)
+	stamp := time.Now().UnixNano()
+	email := fmt.Sprintf("link-race-%d@example.com", stamp)
+	u, err := repo.CreateUser(ctx, "default", email, "s3cret-password", []string{"viewer"})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	grant, err := f.pg.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = grant.Rollback(ctx) }() //nolint:errcheck // committed below on the success path
+	if _, err := grant.Exec(ctx, `INSERT INTO user_roles (user_id, role_id)
+	    SELECT $1::uuid, id FROM roles WHERE tenant_id = $2 AND name = 'admin'`, u.ID, f.owner); err != nil {
+		t.Fatalf("grant admin: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, lerr := repo.LinkOIDCIdentityByEmail(ctx, "default", email, "https://idp.example", fmt.Sprintf("sub-race-%d", stamp))
+		done <- lerr
+	}()
+	select {
+	case lerr := <-done:
+		t.Fatalf("the link finished (err = %v) while an uncommitted grant held the user row", lerr)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := grant.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case lerr := <-done:
+		if !errors.Is(lerr, auth.ErrLinkPrivileged) {
+			t.Fatalf("err = %v, want ErrLinkPrivileged: the grant committed while the link waited", lerr)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the link did not finish after the grant committed")
+	}
+}
+
+// TestLinkOIDCIdentityNeedsProviderAndSubjectIntegration: an empty provider
+// or subject is refused before anything is read or written (an empty provider
+// would otherwise leave a row with a subject and no provider, outside the
+// identity's unique constraint).
+func TestLinkOIDCIdentityNeedsProviderAndSubjectIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	email := fmt.Sprintf("link-empty-%d@example.com", time.Now().UnixNano())
+	if _, err := repo.CreateUser(ctx, "default", email, "s3cret-password", []string{"viewer"}); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	for _, tc := range [][2]string{{"", "sub"}, {"https://idp.example", ""}} {
+		if _, err := repo.LinkOIDCIdentityByEmail(ctx, "default", email, tc[0], tc[1]); !errors.Is(err, domain.ErrValidation) {
+			t.Errorf("provider %q subject %q: err = %v, want ErrValidation", tc[0], tc[1], err)
+		}
+	}
+	has, err := repo.LocalPasswordUserExists(ctx, "default", email)
+	if err != nil || !has {
+		t.Errorf("a refused link touched the account (has password=%v, err=%v)", has, err)
+	}
+}

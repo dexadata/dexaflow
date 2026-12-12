@@ -39,6 +39,33 @@ func (q *Queries) CountLocalPasswordUser(ctx context.Context, arg CountLocalPass
 	return count, err
 }
 
+const countUserAdminGrants = `-- name: CountUserAdminGrants :one
+SELECT COUNT(*)
+FROM user_roles ur
+JOIN roles r ON r.id = ur.role_id
+WHERE ur.user_id = $1
+  AND (r.name = 'admin' OR EXISTS (
+      SELECT 1
+      FROM role_permissions rp
+      JOIN permissions p ON p.id = rp.permission_id
+      WHERE rp.role_id = r.id
+        AND (p.action = 'admin' OR (p.action = 'write' AND p.resource IN ('user', '*')))
+  ))
+`
+
+// How many of the user's roles make it an administrator, the way the
+// authorizer decides it (pkg/authn): a role named admin, a permission with the
+// admin action, or a write on users (which can create users and grant any
+// role, so it reaches admin). An OIDC link refuses such an account. Asked
+// after GetOIDCLinkCandidates locked the user row: a grant needs a key-share
+// lock on that row, so none can land between this read and the link.
+func (q *Queries) CountUserAdminGrants(ctx context.Context, userID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserAdminGrants, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteUserRoles = `-- name: DeleteUserRoles :exec
 DELETE FROM user_roles WHERE user_id = $1
 `
@@ -69,14 +96,7 @@ func (q *Queries) GetDefaultTenant(ctx context.Context) (GetDefaultTenantRow, er
 const getOIDCLinkCandidates = `-- name: GetOIDCLinkCandidates :many
 SELECT u.id, u.email, u.is_active,
        (u.oidc_provider IS NOT NULL OR u.oidc_subject IS NOT NULL)::boolean AS linked,
-       (u.password_hash IS NOT NULL)::boolean AS has_password,
-       EXISTS (
-           SELECT 1
-           FROM user_roles ur
-           JOIN role_permissions rp ON rp.role_id = ur.role_id
-           JOIN permissions p ON p.id = rp.permission_id
-           WHERE ur.user_id = u.id AND p.action = 'admin'
-       )::boolean AS privileged
+       (u.password_hash IS NOT NULL)::boolean AS has_password
 FROM users u
 JOIN tenants t ON t.id = u.tenant_id
 WHERE t.name = $1 AND lower(u.email) = lower($2)
@@ -95,16 +115,17 @@ type GetOIDCLinkCandidatesRow struct {
 	IsActive    bool        `json:"is_active"`
 	Linked      bool        `json:"linked"`
 	HasPassword bool        `json:"has_password"`
-	Privileged  bool        `json:"privileged"`
 }
 
 // Every account of the tenant holding this address, compared
 // case-insensitively, locked for the link that follows in the same
 // transaction. The caller refuses unless exactly one row comes back, and
-// reads the rest to name the refusal: an inactive account, one that already
-// has an OIDC identity, one with an administrative permission.
-// users_email_per_tenant compares exact text, so two spellings of one address
-// can both exist; that is ambiguous, never a pick.
+// reads the rest to name the refusal: an inactive account or one that already
+// has an OIDC identity. users_email_per_tenant compares exact text, so two
+// spellings of one address can both exist; that is ambiguous, never a pick.
+// Whether the account is privileged is asked by CountUserAdminGrants after
+// this lock, not here: a role grant committed while this statement waited for
+// the lock would not be seen by a subquery of the same statement.
 func (q *Queries) GetOIDCLinkCandidates(ctx context.Context, arg GetOIDCLinkCandidatesParams) ([]GetOIDCLinkCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, getOIDCLinkCandidates, arg.Name, arg.Lower)
 	if err != nil {
@@ -120,7 +141,6 @@ func (q *Queries) GetOIDCLinkCandidates(ctx context.Context, arg GetOIDCLinkCand
 			&i.IsActive,
 			&i.Linked,
 			&i.HasPassword,
-			&i.Privileged,
 		); err != nil {
 			return nil, err
 		}

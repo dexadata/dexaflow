@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dexadata/dexaflow/internal/auth"
+	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
 
@@ -18,8 +19,9 @@ import (
 // (auth.ErrLinkAlreadyLinked) or holds an administrative permission
 // (auth.ErrLinkPrivileged). A subject already bound to another account surfaces
 // as domain.ErrConflict. The candidates are locked and the update is guarded on
-// the same conditions, in one transaction, so a concurrent link, deactivation
-// or role grant cannot slip between the check and the write.
+// the same conditions, in one transaction. The privilege check runs after the
+// lock, so a role grant committed while the link waited is seen, and a grant
+// that starts after it waits for the link to commit.
 //
 // Whether a login may link at all (an opt-in setting, the break-glass list,
 // the trust in the identity provider's email_verified) is the caller's
@@ -27,6 +29,9 @@ import (
 // returned user carries its roles as they were before the link: the login's
 // role reconciliation replaces them right after.
 func (r *Repository) LinkOIDCIdentityByEmail(ctx context.Context, tenant, email, provider, subject string) (auth.OIDCLinkResult, error) {
+	if provider == "" || subject == "" {
+		return auth.OIDCLinkResult{}, domain.Safef(domain.ErrValidation, "an OIDC link needs both a provider and a subject")
+	}
 	tid, err := r.tenantID(ctx, tenant)
 	if err != nil {
 		return auth.OIDCLinkResult{}, err
@@ -45,6 +50,13 @@ func (r *Repository) LinkOIDCIdentityByEmail(ctx context.Context, tenant, email,
 	target, err := linkTarget(rows)
 	if err != nil {
 		return auth.OIDCLinkResult{}, err
+	}
+	admin, err := qtx.CountUserAdminGrants(ctx, target.ID)
+	if err != nil {
+		return auth.OIDCLinkResult{}, fmt.Errorf("checking privileges before oidc link: %w", err)
+	}
+	if admin > 0 {
+		return auth.OIDCLinkResult{}, auth.ErrLinkPrivileged
 	}
 	roles, err := qtx.GetUserRoles(ctx, target.ID)
 	if err != nil {
@@ -84,8 +96,6 @@ func linkTarget(rows []queries.GetOIDCLinkCandidatesRow) (queries.GetOIDCLinkCan
 		return row, auth.ErrLinkInactive
 	case row.Linked:
 		return row, auth.ErrLinkAlreadyLinked
-	case row.Privileged:
-		return row, auth.ErrLinkPrivileged
 	}
 	return row, nil
 }

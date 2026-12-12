@@ -136,6 +136,13 @@ type Querier interface {
 	CountTaskInstancesFiltered(ctx context.Context, arg CountTaskInstancesFilteredParams) (int64, error)
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
+	// How many of the user's roles make it an administrator, the way the
+	// authorizer decides it (pkg/authn): a role named admin, a permission with the
+	// admin action, or a write on users (which can create users and grant any
+	// role, so it reaches admin). An OIDC link refuses such an account. Asked
+	// after GetOIDCLinkCandidates locked the user row: a grant needs a key-share
+	// lock on that row, so none can land between this read and the link.
+	CountUserAdminGrants(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CountUsers(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountVariables(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountVariablesFiltered(ctx context.Context, arg CountVariablesFilteredParams) (int64, error)
@@ -420,10 +427,12 @@ type Querier interface {
 	// Every account of the tenant holding this address, compared
 	// case-insensitively, locked for the link that follows in the same
 	// transaction. The caller refuses unless exactly one row comes back, and
-	// reads the rest to name the refusal: an inactive account, one that already
-	// has an OIDC identity, one with an administrative permission.
-	// users_email_per_tenant compares exact text, so two spellings of one address
-	// can both exist; that is ambiguous, never a pick.
+	// reads the rest to name the refusal: an inactive account or one that already
+	// has an OIDC identity. users_email_per_tenant compares exact text, so two
+	// spellings of one address can both exist; that is ambiguous, never a pick.
+	// Whether the account is privileged is asked by CountUserAdminGrants after
+	// this lock, not here: a role grant committed while this statement waited for
+	// the lock would not be seen by a subquery of the same statement.
 	GetOIDCLinkCandidates(ctx context.Context, arg GetOIDCLinkCandidatesParams) ([]GetOIDCLinkCandidatesRow, error)
 	GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, error)
 	GetRoleByName(ctx context.Context, arg GetRoleByNameParams) (pgtype.UUID, error)

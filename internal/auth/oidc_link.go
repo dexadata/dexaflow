@@ -16,9 +16,9 @@ var (
 	// ErrLinkAlreadyLinked is returned when the account already carries an OIDC
 	// identity. Only that identity signs in to it; a second one never replaces it.
 	ErrLinkAlreadyLinked = errors.New("the account holding this address already has an OIDC identity")
-	// ErrLinkPrivileged is returned when the account holds an administrative
-	// permission. Such accounts stay local (break-glass) and are never claimed
-	// by an address match.
+	// ErrLinkPrivileged is returned when the account is an administrator: a role
+	// named admin, the admin action, or a write on users. Such accounts stay
+	// local (break-glass) and are never claimed by an address match.
 	ErrLinkPrivileged = errors.New("the account holding this address has administrative permissions")
 )
 
