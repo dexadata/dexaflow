@@ -4,12 +4,15 @@ name: E2E Redis faults
 # restarts the Redis primary with AOF on, fails over to a promoted replica
 # behind the same endpoint, and flushes it, each while an XCom value waits to
 # be read, and records what each fault cost the run. operate/redis.md cites
-# those measured outcomes (#2378). It needs a k3d cluster, so it runs here:
-# every week against main, on demand, and on pull requests that change it. A
-# failed run on main is reported by the branch red watch (branch-red.yaml).
+# those measured outcomes (#2378). It needs a k3d cluster, so it runs here on
+# the first rc of every minor (vX.Y.0-rc.N), on demand, and on pull requests
+# that change it, not every week: the integration suite of every pull request
+# covers Redis going away and coming back (TestRedisBackendRecoversAfterAnOutage
+# in internal/xcom). A failed run dispatched on main is reported by the branch
+# red watch (branch-red.yaml).
 on:
-  schedule:
-    - cron: "45 5 * * 2"
+  push:
+    tags: ["v*.*.0-rc.*"]
   workflow_dispatch: {}
   pull_request:
     branches: [main, "release-*"]

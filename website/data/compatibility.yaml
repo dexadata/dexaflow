@@ -13,7 +13,7 @@ lines:
   - platform: Kubernetes
     version: the node image of the pinned kind release
     status: Tested in CI
-    evidence: "[`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) (chart install on kind), [`e2e-daemonless-deploy.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/e2e-daemonless-deploy.yaml), [`chaos-weekly.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/chaos-weekly.yaml) (k3d)"
+    evidence: "[`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) (chart install on kind), [`e2e-daemonless-deploy.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/e2e-daemonless-deploy.yaml), [`chaos.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/chaos.yaml) (k3d)"
   - platform: Kubernetes
     version: 1.27 to 1.31
     status: Tested in CI

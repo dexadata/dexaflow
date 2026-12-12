@@ -5,11 +5,9 @@ name: Skip-version upgrade
 # between in one step (#2311): every migration under its bound, no INVALID
 # index, the schema equal to a fresh install, the control plane ready and a
 # DAG run to success on it. test/upgrade/skip-version.sh does the work; its
-# OLDEST_SUPPORTED names the release it starts from. Weekly, on every release
+# OLDEST_SUPPORTED names the release it starts from. On every release
 # candidate tag, and by hand (with another starting tag if needed).
 on:
-  schedule:
-    - cron: "0 5 * * 0"
   push:
     tags: ["v*-rc.*"]
   workflow_dispatch:
