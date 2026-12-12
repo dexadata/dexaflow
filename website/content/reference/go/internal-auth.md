@@ -55,6 +55,7 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
   - [func \(a \*JWTAuthenticator\) Authenticate\(ctx context.Context, token string\) \(\*User, error\)](<#JWTAuthenticator.Authenticate>)
   - [func \(a \*JWTAuthenticator\) AuthenticateAgent\(token string\) \(\*AgentIdentity, error\)](<#JWTAuthenticator.AuthenticateAgent>)
   - [func \(a \*JWTAuthenticator\) IssueAgentToken\(id AgentIdentity, ttl time.Duration\) \(string, error\)](<#JWTAuthenticator.IssueAgentToken>)
+  - [func \(a \*JWTAuthenticator\) IssueAgentTokenSince\(id AgentIdentity, ttl time.Duration, since time.Time\) \(string, error\)](<#JWTAuthenticator.IssueAgentTokenSince>)
   - [func \(a \*JWTAuthenticator\) IssueToken\(ctx context.Context, creds Credentials\) \(string, error\)](<#JWTAuthenticator.IssueToken>)
   - [func \(a \*JWTAuthenticator\) RenewAgentToken\(token string, ttl, maxLifetime time.Duration\) \(renewed string, ok bool, err error\)](<#JWTAuthenticator.RenewAgentToken>)
   - [func \(a \*JWTAuthenticator\) RenewUserToken\(ctx context.Context, token string, ttl, maxLifetime time.Duration\) \(renewed string, ok bool, err error\)](<#JWTAuthenticator.RenewUserToken>)
@@ -704,7 +705,7 @@ Authenticate validates a bearer token and resolves the current principal. After 
 Two cases fall back to the signed claims instead of the reload: a nil store \(no data plane bound, the trusted in\-process minting context\) and a subject with no backing row \(a directly\-minted token, e.g. \`dexaflow lite\`\). Any other store failure fails closed, so a flaky database cannot silently disable revocation.
 
 <a name="JWTAuthenticator.AuthenticateAgent"></a>
-### func \(\*JWTAuthenticator\) [AuthenticateAgent](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L180>)
+### func \(\*JWTAuthenticator\) [AuthenticateAgent](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L193>)
 
 ```go
 func (a *JWTAuthenticator) AuthenticateAgent(token string) (*AgentIdentity, error)
@@ -723,6 +724,15 @@ IssueAgentToken mints a signed token that identifies a single task instance, val
 
 The token's origin \(oiat\) is set to the mint time — this is a fresh dispatch. Renewal \(RenewAgentToken\) preserves that origin instead of resetting it.
 
+<a name="JWTAuthenticator.IssueAgentTokenSince"></a>
+### func \(\*JWTAuthenticator\) [IssueAgentTokenSince](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L101>)
+
+```go
+func (a *JWTAuthenticator) IssueAgentTokenSince(id AgentIdentity, ttl time.Duration, since time.Time) (string, error)
+```
+
+IssueAgentTokenSince mints like IssueAgentToken, with the attempt's origin \(oiat\) set to since instead of now: the token exchange passes the creation time of the reviewed pod, so exchanging again does not restart the max\_attempt\_credential\_lifetime ceiling \(\#2688\). A zero since, or one after now, is now.
+
 <a name="JWTAuthenticator.IssueToken"></a>
 ### func \(\*JWTAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L75>)
 
@@ -733,7 +743,7 @@ func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (s
 IssueToken validates the credentials against the store and returns a signed JWT.
 
 <a name="JWTAuthenticator.RenewAgentToken"></a>
-### func \(\*JWTAuthenticator\) [RenewAgentToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L151>)
+### func \(\*JWTAuthenticator\) [RenewAgentToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L164>)
 
 ```go
 func (a *JWTAuthenticator) RenewAgentToken(token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error)

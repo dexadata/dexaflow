@@ -2,6 +2,7 @@ package kubeexchange
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	authv1 "k8s.io/api/authentication/v1"
@@ -92,7 +93,7 @@ func TestPodResolverRejectsStaleUID(t *testing.T) {
 	}}
 	cs := fake.NewClientset(pod)
 	r := NewPodResolver(cs, "leoflow")
-	if _, err := r.ResolveTaskInstance(context.Background(), agentrpc.ReviewedPod{PodName: "leoflow-etl-extract-1-abcd", PodUID: "stale-uid"}); err == nil {
+	if _, err := r.ResolveTaskInstance(context.Background(), agentrpc.ReviewedPod{Namespace: "leoflow", PodName: "leoflow-etl-extract-1-abcd", PodUID: "stale-uid"}); err == nil || !strings.Contains(err.Error(), "uid mismatch") {
 		t.Error("a UID mismatch must be an error")
 	}
 }

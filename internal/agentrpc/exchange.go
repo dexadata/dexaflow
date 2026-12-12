@@ -59,6 +59,21 @@ type AgentTokenMinter interface {
 	IssueAgentToken(id auth.AgentIdentity, ttl time.Duration) (string, error)
 }
 
+// AttemptOriginResolver is a PodTaskResolver that also says when the reviewed
+// pod's attempt began (the pod's creation time for a task pod, zero when it
+// does not apply). The exchange mints the token with that origin, so a pod
+// that exchanges again does not restart its credential lifetime ceiling
+// (#2688). A resolver without it keeps the mint time as the origin.
+type AttemptOriginResolver interface {
+	ResolveAgentSince(ctx context.Context, pod ReviewedPod) (auth.AgentIdentity, time.Time, error)
+}
+
+// AttemptOriginMinter is an AgentTokenMinter that mints with a given attempt
+// origin. *auth.JWTAuthenticator satisfies it.
+type AttemptOriginMinter interface {
+	IssueAgentTokenSince(id auth.AgentIdentity, ttl time.Duration, since time.Time) (string, error)
+}
+
 // SetTokenExchange wires the projected-SA-token exchange (ADR 0055 Fix #3): the
 // TokenReview client, the pod→task-instance resolver, the JWT minter, and the TTL
 // of the minted task-scoped token. allowInsecure permits running the exchange
@@ -106,7 +121,7 @@ func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequ
 	// A warm-worker pod (by LABEL, DP1) resolves to a worker-scoped identity that
 	// authorizes ONLY the control channel; any other pod resolves to its task
 	// instance exactly as before. IssueAgentToken mints whichever flavor.
-	id, err := s.podResolver.ResolveAgent(ctx, pod)
+	id, since, err := s.resolveAgent(ctx, pod)
 	if err != nil {
 		// The resolver reads the control plane's own state, so its error can carry
 		// SQLSTATE and schema names. The agent is told which step failed and the
@@ -114,7 +129,7 @@ func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequ
 		return nil, internalStatus("resolving pod to agent identity", err,
 			"namespace", pod.Namespace, "pod", pod.PodName, "pod_uid", pod.PodUID)
 	}
-	minted, err := s.tokenMinter.IssueAgentToken(id, s.exchangeTTL)
+	minted, err := s.mintExchanged(id, since)
 	if err != nil {
 		return nil, internalStatus("minting agent token", err,
 			"scope", id.Scope, "ti", id.TaskInstanceID, "worker", id.WorkerID)
@@ -131,6 +146,25 @@ func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequ
 			"run", id.RunID, "task", id.TaskID, "try", id.TryNumber, "namespace", pod.Namespace, "pod", pod.PodName)
 	}
 	return &agentv1.ExchangeTokenResponse{AgentToken: minted}, nil
+}
+
+// resolveAgent resolves pod to its identity and, when the resolver knows it,
+// when its attempt began.
+func (s *Server) resolveAgent(ctx context.Context, pod ReviewedPod) (auth.AgentIdentity, time.Time, error) {
+	if r, ok := s.podResolver.(AttemptOriginResolver); ok {
+		return r.ResolveAgentSince(ctx, pod)
+	}
+	id, err := s.podResolver.ResolveAgent(ctx, pod)
+	return id, time.Time{}, err
+}
+
+// mintExchanged mints the exchanged token, anchored at since when both since
+// and a minter that takes it are there.
+func (s *Server) mintExchanged(id auth.AgentIdentity, since time.Time) (string, error) {
+	if m, ok := s.tokenMinter.(AttemptOriginMinter); ok && !since.IsZero() {
+		return m.IssueAgentTokenSince(id, s.exchangeTTL, since)
+	}
+	return s.tokenMinter.IssueAgentToken(id, s.exchangeTTL)
 }
 
 // guardExchangeChannel refuses to run the exchange over a plaintext channel
