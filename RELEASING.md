@@ -257,14 +257,18 @@ before upgrading (#1557, #2671), then the per kind lists:
    Each down file from migration 064 on declares its class with a line
    `-- rollback: lossless` or `-- rollback: restore`
    (`migrations/rollback_marker_test.go` requires it), and a down without one
-   counts as restore. An `Upgrade` entry for a change no migration carries (a
-   format written to object storage, say) raises the class with a
-   `Rollback: schema step` or `Rollback: restore` line. When the script
-   cannot tell (no previous GA in the checkout), it says Restore, never
-   something milder.
-5. **Known issues**, the open issues labeled `regression`, or "None known.".
-   Add the label when behavior that worked in an earlier GA broke, and name
-   the first version it broke in. When the lookup fails, the section links
+   counts as restore. Every `Upgrade` entry ends with a line
+   `Rollback: binary swap`, `Rollback: schema step` or `Rollback: restore`
+   saying what undoing that change takes; an entry without one counts as
+   restore. When the script cannot tell (no previous GA in the checkout), it
+   says Restore, never something milder, and prints a `::warning::`. Before
+   the tag exists, the class is computed from `HEAD`, so the rehearsal below
+   shows it.
+5. **Known issues**, the issues labeled `regression` that are open when the
+   release is built, or "None known.". Add the label when behavior that
+   worked in an earlier GA broke, and name the first version it broke in;
+   close it, or remove the label, once no supported version carries it.
+   Titles are printed as plain text. When the lookup fails, the section links
    the label search instead of saying "None known.".
    `RELEASE_NOTES_REGRESSIONS` (one `number<TAB>title` per line, or `none`)
    stands in for the lookup in a rehearsal.

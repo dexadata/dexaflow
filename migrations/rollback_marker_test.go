@@ -10,8 +10,8 @@ import (
 // firstMarkedVersion is the first migration whose down file must say how a
 // rollback over it goes. The migrations before it shipped before the release
 // body named a rollback class (#2671); scripts/release-notes.sh counts an
-// unmarked down as restore, so they would only make a release look harsher.
-const firstMarkedVersion = 64
+// unmarked down as restore. 060 is the first migration after v0.5.12.
+const firstMarkedVersion = 60
 
 // rollbackMarker matches the line scripts/release-notes.sh reads: a SQL
 // comment `-- rollback: lossless` or `-- rollback: restore`.

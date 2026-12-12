@@ -135,9 +135,9 @@ opening() { # <body> [<rollback class>] [<known issues>]
 #
 # A migration says which it is in its down file, with a line
 # `-- rollback: lossless` (schema) or `-- rollback: restore`; a down file
-# without one counts as restore. An Upgrade changelog entry for a change no
-# migration carries (a format written to object storage, say) raises the
-# class with a `Rollback: schema step` or `Rollback: restore` line.
+# without one counts as restore. An Upgrade changelog entry says it in a line
+# `Rollback: binary swap`, `Rollback: schema step` or `Rollback: restore`; an
+# Upgrade entry without one counts as restore, as the script cannot tell.
 
 # class_rank <class>: 0 binary, 1 schema, 2 restore.
 class_rank() { case "$1" in binary) echo 0 ;; schema) echo 1 ;; *) echo 2 ;; esac; }
@@ -155,16 +155,33 @@ down_class() {
 	esac
 }
 
-# upgrade_class <upgrade block>: the class Upgrade entries declare, binary when
-# none does.
+# entry_class <entry>: the class one Upgrade entry declares, restore when it
+# declares none. Case, spacing, a hyphen and a full stop do not matter.
+entry_class() { # <entry>
+	local norm
+	norm="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' \t-' '   ')"
+	case "$norm" in
+		*"rollback: restore"*) echo restore ;;
+		*"rollback: schema step"*) echo schema ;;
+		*"rollback: binary swap"*) echo binary ;;
+		*) echo restore ;;
+	esac
+}
+
+# upgrade_class <upgrade block>: the most severe class of the Upgrade entries,
+# binary when there are none. An entry starts at a line `- `; the lines under
+# it are its paragraphs.
 upgrade_class() { # <upgrade entries>
-	local cls=binary line
+	local cls=binary entry="" line
 	while IFS= read -r line; do
-		case "$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')" in
-			*"rollback: restore"*) cls="$(worse "$cls" restore)" ;;
-			*"rollback: schema step"*) cls="$(worse "$cls" schema)" ;;
-		esac
+		if [[ "$line" == "- "* ]]; then
+			[ -z "$entry" ] || cls="$(worse "$cls" "$(entry_class "$entry")")"
+			entry="$line"
+		elif [ -n "$entry" ]; then
+			entry="$entry $line"
+		fi
 	done <<<"$1"
+	[ -z "$entry" ] || cls="$(worse "$cls" "$(entry_class "$entry")")"
 	echo "$cls"
 }
 
@@ -172,7 +189,7 @@ upgrade_class() { # <upgrade entries>
 rollback_text() { # <class>
 	case "$1" in
 		binary) printf '**Binary swap.** This release adds no migration: rolling back is installing the previous version (`helm rollback`, or the previous Lite binary).' ;;
-		schema) printf '**Schema step.** Every migration this release adds can be undone without losing data: run the down migrations back to the previous release'"'"'s schema, then `helm rollback` (Lite restores its pre-upgrade snapshot instead). The [version notes](%s) list the migrations of each version.' "$UPGRADES_URL" ;;
+		schema) printf '**Schema step.** This release can be undone without losing data the previous version had: run the down migrations back to the previous release'"'"'s schema, and any step the Action required entries name, then `helm rollback` (Lite restores its pre-upgrade snapshot instead). The [version notes](%s) list the migrations of each version.' "$UPGRADES_URL" ;;
 		*) printf '**Restore.** This release carries a change the previous version cannot run on, or whose undo loses data: rolling back is restoring the backup taken before the upgrade ([backup and restore](%s)). Take one before you upgrade.' "$BACKUP_URL" ;;
 	esac
 }
@@ -189,18 +206,29 @@ previous_ga() { # <tag>
 # previous GA or the tag cannot be read (a shallow checkout), since nothing
 # then says the release is milder.
 release_class() { # <tag> <body>
-	local tag="$1" prev cls f added
+	local tag="$1" ref="$1" prev cls f added
 	cls="$(upgrade_class "$(kind_block "$2" Upgrade)")"
-	prev="$(previous_ga "$tag")"
-	if [ -z "$prev" ] || ! git -C "$ROOT" rev-parse -q --verify "${tag}^{commit}" >/dev/null 2>&1; then
+	if ! git -C "$ROOT" rev-parse -q --verify "${tag}^{commit}" >/dev/null 2>&1; then
+		# A rehearsal before the tag (RELEASING.md): classify what HEAD holds.
+		if git -C "$ROOT" rev-parse -q --verify "HEAD^{commit}" >/dev/null 2>&1; then
+			echo "release-notes: no tag ${tag} yet; the rollback class is computed from HEAD" >&2
+			ref=HEAD
+		else
+			echo "::warning::release-notes: cannot read ${tag} or HEAD; the rollback class says Restore" >&2
+			echo restore; return
+		fi
+	fi
+	prev="$(previous_ga "$ref")"
+	if [ -z "$prev" ]; then
+		echo "::warning::release-notes: no GA tag before ${tag} in this checkout (shallow?); the rollback class says Restore" >&2
 		echo restore; return
 	fi
-	added="$(git -C "$ROOT" diff --name-only --diff-filter=A "$prev" "$tag" -- 'migrations/*.down.sql')" || { echo restore; return; }
+	added="$(git -C "$ROOT" diff --no-renames --name-only --diff-filter=A "$prev" "$ref" -- 'migrations/*.down.sql')" || { echo restore; return; }
 	if [ -z "$added" ]; then echo "$cls"; return; fi
 	cls="$(worse "$cls" schema)"
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
-		cls="$(worse "$cls" "$(git -C "$ROOT" show "${tag}:${f}" | down_class)")"
+		cls="$(worse "$cls" "$(git -C "$ROOT" show "${ref}:${f}" | down_class)")"
 	done <<<"$added"
 	echo "$cls"
 }
@@ -222,8 +250,15 @@ known_issues_text() { # <tsv> <ok>
 	local n t
 	while IFS=$'\t' read -r n t; do
 		[ -n "$n" ] || continue
-		printf -- '- %s ([#%s](%s/issues/%s))\n' "$t" "$n" "$REPO_URL" "$n"
+		printf -- '- %s ([#%s](%s/issues/%s))\n' "$(md_escape "$t")" "$n" "$REPO_URL" "$n"
 	done <<<"$1"
+}
+
+# md_escape <text>: an issue title as plain text in the release body. Markdown
+# and HTML characters are escaped, and @ becomes an entity so a title never
+# mentions anyone from the release page.
+md_escape() { # <text>
+	printf '%s' "$1" | sed -e 's/[][\\`*_{}<>#|!~]/\\&/g' -e 's/@/\&#64;/g'
 }
 
 # regression_issues: "number<TAB>title" for each open regression issue.
@@ -233,7 +268,7 @@ regression_issues() {
 		return 0
 	fi
 	command -v gh >/dev/null 2>&1 || return 1
-	gh api -X GET "repos/dexadata/dexaflow/issues" -f state=open -f labels=regression -f per_page=100 \
+	gh api -X GET --paginate "repos/dexadata/dexaflow/issues" -f state=open -f labels=regression -f per_page=100 \
 		--jq '.[] | select(.pull_request | not) | "\(.number)\t\(.title)"' 2>/dev/null
 }
 
@@ -292,9 +327,12 @@ self_test() {
 	_eq "$(printf '%s\n' '-- Rollback: Lossless.' | down_class)" "schema" "the marker ignores case and a full stop"
 	_eq "$(printf '%s\n' '-- rollback: restore' | down_class)" "restore" "a down marked restore is a restore"
 	_eq "$(printf '%s\n' 'DROP TABLE x;' | down_class)" "restore" "a down without a marker counts as restore"
-	_eq "$(upgrade_class '- set the new key')" "binary" "an Upgrade entry without a Rollback line raises nothing"
-	_eq "$(upgrade_class "$(printf '%s\n' '- a' '  Rollback: schema step.')")" "schema" "an Upgrade entry can raise to schema step"
-	_eq "$(upgrade_class "$(printf '%s\n' '- a Rollback: restore' '- b Rollback: schema step')")" "restore" "the most severe Upgrade line wins"
+	_eq "$(upgrade_class '')" "binary" "no Upgrade entry raises nothing"
+	_eq "$(upgrade_class '- set the new key')" "restore" "an Upgrade entry without a Rollback line counts as restore"
+	_eq "$(upgrade_class '- set the new key. Rollback: binary swap.')" "binary" "an Upgrade entry can declare a binary swap"
+	_eq "$(upgrade_class "$(printf '%s\n' '- a' '' '  Rollback:  Schema-Step.')")" "schema" "a Rollback line in a later paragraph, any spacing or hyphen"
+	_eq "$(upgrade_class "$(printf '%s\n' '- a Rollback: binary swap' '- b Rollback: schema step')")" "schema" "the most severe entry wins"
+	_eq "$(upgrade_class "$(printf '%s\n' '- a Rollback: binary swap' '- b')")" "restore" "one undeclared entry among declared ones counts as restore"
 
 	# The class of a tagged release, on a fixture repository. A git hook exports
 	# the repository variables, which would point these commands at ours.
@@ -302,7 +340,7 @@ self_test() {
 		unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX
 		ROOT="$tmp/repo"
 		mkdir -p "$ROOT/migrations"
-		g() { git -C "$ROOT" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false "$@" >/dev/null; }
+		g() { git -C "$ROOT" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false "$@" >/dev/null; }
 		g init -q
 		echo a > "$ROOT/migrations/001_a.down.sql"; g add -A; g commit -qm one; g tag v1.0.0
 		echo doc > "$ROOT/README"; g add -A; g commit -qm two; g tag v1.0.1
@@ -310,10 +348,19 @@ self_test() {
 		printf '%s\n' 'DROP TABLE c;' > "$ROOT/migrations/003_c.down.sql"; g add -A; g commit -qm four; g tag v1.1.0
 		_eq "$(release_class v1.0.1 "")" "binary" "no new migration since the previous GA is a binary swap"
 		_eq "$(release_class v1.0.1 "$(printf '%s\n' '### Upgrade' '' '- x Rollback: restore')")" "restore" "an Upgrade entry raises a binary release"
+		_eq "$(release_class v1.0.1 "$(printf '%s\n' '### Upgrade' '' '- x Rollback: binary swap')")" "binary" "a declared binary Upgrade entry keeps a binary release"
 		_eq "$(release_class v1.1.0-rc.1 "")" "schema" "an rc whose new migrations are lossless is a schema step"
 		_eq "$(release_class v1.1.0 "")" "restore" "a GA counts every migration since the previous GA, unmarked ones as restore"
-		_eq "$(release_class v1.0.0 "")" "restore" "no previous GA to compare with says restore"
-		_eq "$(release_class v9.9.9 "")" "restore" "a tag the checkout does not have says restore"
+		_eq "$(release_class v1.0.0 "" 2>/dev/null)" "restore" "no previous GA to compare with says restore"
+		_eq "$(release_class v1.0.0 "" 2>&1 >/dev/null | grep -c '::warning::')" "1" "the restore fallback warns"
+		# A rehearsal before the tag classifies HEAD: v1.1.0 is HEAD here, and
+		# against v1.0.1 it holds an unmarked down.
+		_eq "$(release_class v1.2.0 "" 2>/dev/null)" "restore" "a rehearsal before the tag classifies HEAD"
+		# Renumbering: 003 deleted and 004 added with the same body is a
+		# rename to git, and the added file must still count.
+		mv "$ROOT/migrations/003_c.down.sql" "$ROOT/migrations/004_c.down.sql"
+		g add -A; g commit -qm five; g tag v1.1.1
+		_eq "$(release_class v1.1.1 "")" "restore" "a new file git would see as a rename still counts"
 		[ "$fail" -eq 0 ]
 	) || fail=1
 	_eq "$(rollback_text binary | grep -c '^\*\*Binary swap')" "1" "the binary class names itself"
@@ -324,6 +371,7 @@ self_test() {
 	_eq "$(known_issues_text "" 0)" "None known." "no open regression says None known."
 	_eq "$(known_issues_text "$(printf '12\tsomething broke\n13\tanother')" 0 | grep -c '^- ')" "2" "each open regression is listed"
 	_eq "$(known_issues_text "$(printf '12\tsomething broke')" 0)" "- something broke ([#12]($REPO_URL/issues/12))" "an entry links its issue"
+	_eq "$(known_issues_text "$(printf '12\tping @someone in <b>*bold*</b>')" 0)" "- ping &#64;someone in \\<b\\>\\*bold\\*\\</b\\> ([#12]($REPO_URL/issues/12))" "a title mentions no one and renders as text"
 	_eq "$(known_issues_text "" 1 | grep -c 'label%3Aregression')" "1" "a failed lookup links the search instead of saying None known."
 	_eq "$(RELEASE_NOTES_REGRESSIONS=none regression_issues; echo "rc=$?")" "rc=0" "the override none is an empty list"
 	_eq "$(RELEASE_NOTES_REGRESSIONS=$'7\tx' regression_issues)" $'7\tx' "the override stands in for the lookup"
