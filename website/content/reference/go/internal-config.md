@@ -344,7 +344,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L664>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L665>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -353,7 +353,7 @@ func ValidOrigins(list []string) bool
 ValidOrigins reports whether list holds at least one origin and every entry is an http or https scheme://host\[:port\] with nothing after it: the rule auth.trusted\_issuer.allowed\_origins follows, for origins that come from elsewhere than the configuration.
 
 <a name="APITokensSection"></a>
-## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L200-L210>)
+## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L200-L215>)
 
 APITokensSection configures the API tokens of ADR 0074 \(\#2056\).
 
@@ -368,6 +368,11 @@ type APITokensSection struct {
     // zero value, serves them, so a configuration that never mentions it
     // keeps them.
     Disabled bool `mapstructure:"disabled"`
+    // MaxTTL is the longest lifetime a user may give an API token they
+    // create (#2683): a stolen session of an hour cannot then become access
+    // for a year. One hour to 365 days; 90 days by default, the lifetime a
+    // token gets when none is asked for. Zero means that default.
+    MaxTTL time.Duration `mapstructure:"max_ttl"`
 }
 ```
 
@@ -1294,7 +1299,7 @@ type HomeLinkSection struct {
 ```
 
 <a name="JWTSection"></a>
-## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L213-L230>)
+## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L218-L235>)
 
 JWTSection configures JWT issuance and validation.
 
@@ -1417,7 +1422,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L241-L338>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L246-L343>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 

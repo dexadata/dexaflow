@@ -1302,6 +1302,15 @@
                 "null"
               ],
               "pattern": "^(true|false)$"
+            },
+            "maxTtl": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "null"
+              ]
             }
           },
           "additionalProperties": false

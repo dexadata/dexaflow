@@ -140,6 +140,18 @@ JOIN role_permissions rp ON rp.role_id = ur.role_id
 JOIN permissions p ON p.id = rp.permission_id
 WHERE ur.user_id = $1;
 
+-- name: CountUsersByEmailFold :one
+-- Does any user of the tenant hold this address, compared case-insensitively?
+-- OIDC just-in-time provisioning asks before it inserts. The table's
+-- users_email_per_tenant UNIQUE compares exact text, so without this check an
+-- address the IdP sends in another case than the stored one would create a
+-- second account for the same person, and one in the same case would fail as an
+-- unexplained conflict. Local and OIDC users count alike.
+SELECT COUNT(*)
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+WHERE t.name = $1 AND lower(u.email) = lower($2);
+
 -- name: CountLocalPasswordUser :one
 -- Does this address have a usable LOCAL password login in the tenant? The boot
 -- check on auth.oidc.break_glass_emails asks it: an address on that allowlist

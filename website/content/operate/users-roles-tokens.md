@@ -113,8 +113,9 @@ or with `POST /api/v2/apiTokens` and
 `{"name": "github-my-dags", "scope": "deploy", "expires_in_seconds": 7776000}`.
 The owner's roles must allow what the scope does, or the create answers `403`.
 
-- **Lifetime.** 90 days by default, from one hour to 365 days. An expired
-  token answers `401`.
+- **Lifetime.** 90 days by default, from one hour up to
+  `auth.api_tokens.max_ttl` (90 days unless the operator changes it, at most
+  365 days). A longer lifetime answers `400`. An expired token answers `401`.
 - **Listing.** `dexaflow auth tokens list`, `GET /api/v2/apiTokens`, or
   **User > API tokens** in the UI show the name, scope, owner, expiry and last
   use, never the token. A user sees its own tokens; an admin sees every token

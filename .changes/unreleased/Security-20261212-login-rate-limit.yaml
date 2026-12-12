@@ -1,0 +1,3 @@
+kind: Security
+body: '**Password sign-in attempts are counted before the password check** (#2681): concurrent failed logins from one address can no longer exceed `auth.login_rate_limit_per_minute` by arriving together, an IPv6 client is limited by its /64, and at most two password checks per CPU run at once, so a burst of sign-ins cannot take every core of the API. The CI token exchange and the SSO endpoints count the same way.'
+time: 2026-12-12T02:20:00.000000+00:00

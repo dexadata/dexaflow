@@ -43,6 +43,9 @@ type OIDCUserStore interface {
 	// subject) pair, returning the user, whether it is active, and
 	// auth.ErrUserNotFound when no row matches.
 	FindUserByOIDCSubject(ctx context.Context, provider, subject string) (*auth.User, bool, error)
+	// UserEmailInUse reports whether any user of the tenant holds the address,
+	// compared case-insensitively. JIT asks it before inserting.
+	UserEmailInUse(ctx context.Context, tenant, email string) (bool, error)
 	// CreateOIDCUser JIT-provisions an OIDC-only user with the given roles.
 	CreateOIDCUser(ctx context.Context, tenant, email, provider, subject string, roles []string) (*auth.User, error)
 	// RoleExists reports whether a role name exists for the tenant, used to fail
@@ -381,23 +384,38 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 
 // jitProvision handles the no-matching-row case per D4: reject when JIT is off,
 // create the user with the mapped roles when it is on.
+//
+// The address is stored lowercased and trimmed, as the user API stores it, and
+// an address some user of the tenant already holds (in any case) is refused as
+// email_in_use. The table's (tenant, email) unique compares exact text, so
+// without the check a pre-created account either collided as an unexplained
+// conflict or, in another case, gained a silent second account (#1166).
+// Attaching the identity to that account is a separate, opt-in decision.
 func (d oidcDeps) jitProvision(c *gin.Context, id *oidc.VerifiedIdentity, loginRoles []string) (*auth.User, error) {
 	ctx := c.Request.Context()
 	if !d.cfg.JITProvisioning {
 		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "no_user_jit_off")
 		return nil, errRejected
 	}
-	created, err := d.users.CreateOIDCUser(ctx, id.Tenant, id.Email, id.Provider, id.Subject, loginRoles)
+	email := normalizeEmail(id.Email)
+	inUse, err := d.users.UserEmailInUse(ctx, id.Tenant, email)
+	if err != nil {
+		d.logger.Error("oidc: checking email in use", "error", err)
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "user_lookup_failed")
+		return nil, errRejected
+	}
+	if inUse {
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonEmailInUse)
+		return nil, errRejected
+	}
+	created, err := d.users.CreateOIDCUser(ctx, id.Tenant, email, id.Provider, id.Subject, loginRoles)
 	if err != nil {
 		if errors.Is(err, domain.ErrValidation) {
 			d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "unknown_role")
 			return nil, errRejected
 		}
-		// A concurrent login may have provisioned the same identity first.
 		if errors.Is(err, domain.ErrConflict) {
-			if u, active, ferr := d.users.FindUserByOIDCSubject(ctx, id.Provider, id.Subject); ferr == nil && active {
-				return &auth.User{ID: u.ID, TenantID: id.Tenant, Email: id.Email, Roles: loginRoles}, nil
-			}
+			return d.resolveProvisionConflict(c, id, loginRoles)
 		}
 		d.logger.Error("oidc: jit provisioning", "error", err)
 		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "jit_failed")
@@ -405,7 +423,34 @@ func (d oidcDeps) jitProvision(c *gin.Context, id *oidc.VerifiedIdentity, loginR
 	}
 	d.recordCtx(ctx, auditOIDCJITProvision, id.Tenant, created.ID, id.Email, "success",
 		map[string]string{"subject": id.Subject, "roles": strings.Join(loginRoles, ",")})
-	return &auth.User{ID: created.ID, TenantID: id.Tenant, Email: id.Email, Roles: loginRoles}, nil
+	return &auth.User{ID: created.ID, TenantID: id.Tenant, Email: created.Email, Roles: loginRoles}, nil
+}
+
+// reasonEmailInUse is the audited reason for a first login whose verified
+// address already belongs to another account of the tenant.
+const reasonEmailInUse = "email_in_use"
+
+// resolveProvisionConflict handles a unique violation on the JIT insert. The
+// only case it may resolve is a concurrent login of the same identity that
+// committed first; that row passes the same checks as a returning user
+// (active, same tenant) before a session is bound to it. No row for the
+// identity means another account took the address after the check.
+func (d oidcDeps) resolveProvisionConflict(c *gin.Context, id *oidc.VerifiedIdentity, loginRoles []string) (*auth.User, error) {
+	u, active, err := d.users.FindUserByOIDCSubject(c.Request.Context(), id.Provider, id.Subject)
+	switch {
+	case err == nil && !active:
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, u.ID, id.Email, "inactive")
+	case err == nil && u.TenantID != id.Tenant:
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, u.ID, id.Email, "tenant_mismatch")
+	case err == nil:
+		return &auth.User{ID: u.ID, TenantID: u.TenantID, Email: u.Email, Roles: loginRoles}, nil
+	case errors.Is(err, auth.ErrUserNotFound):
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonEmailInUse)
+	default:
+		d.logger.Error("oidc: jit provisioning conflict lookup", "error", err)
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "jit_failed")
+	}
+	return nil, errRejected
 }
 
 // errRejected is a sentinel signaling that a helper already answered the

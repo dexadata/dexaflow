@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,9 +29,17 @@ var ciAPISecret = "ci-api-test-" + strings.Repeat("0", 28)
 type fakeCIVerifier struct {
 	id  *cioidc.Identity
 	err error
+	// gate, when set, holds every verification until it is closed; calls
+	// counts the verifications that started.
+	gate  chan struct{}
+	calls atomic.Int32
 }
 
 func (f *fakeCIVerifier) Verify(context.Context, string) (*cioidc.Identity, error) {
+	f.calls.Add(1)
+	if f.gate != nil {
+		<-f.gate
+	}
 	return f.id, f.err
 }
 
@@ -274,6 +283,41 @@ func TestCITokenRateLimitsFailures(t *testing.T) {
 		if rec := postCIToken(ok.srv, `{"token":"x"}`); rec.Code != http.StatusOK {
 			t.Fatalf("success %d = %d, want 200: successes spend no budget", i+1, rec.Code)
 		}
+	}
+}
+
+// TestCITokenConcurrentRefusalsStayWithinTheBudget: refusals sent at once
+// from one address reach the verifier at most the budget's number of times;
+// the rest are answered 429 without a verification (#2681).
+func TestCITokenConcurrentRefusalsStayWithinTheBudget(t *testing.T) {
+	v := &fakeCIVerifier{err: &cioidc.Error{Err: cioidc.ErrUnknownIssuer}, gate: make(chan struct{})}
+	s := newCIServer(v, fakeCIRoles{})
+	attempts := ciTokenFailuresPerMinute + 6
+	codes := make(chan int, attempts)
+	var wg sync.WaitGroup
+	for range attempts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes <- postCIToken(s.srv, `{"token":"x"}`).Code
+		}()
+	}
+	deadline := time.After(10 * time.Second)
+	for refused := 0; refused < attempts-ciTokenFailuresPerMinute; {
+		select {
+		case code := <-codes:
+			if code != http.StatusTooManyRequests {
+				t.Fatalf("an exchange returned %d before the gate opened, want 429", code)
+			}
+			refused++
+		case <-deadline:
+			t.Fatalf("only %d exchanges over the budget were refused up front; %d reached the verifier", refused, v.calls.Load())
+		}
+	}
+	close(v.gate)
+	wg.Wait()
+	if n := int(v.calls.Load()); n != ciTokenFailuresPerMinute {
+		t.Errorf("%d verifications ran, want the budget of %d", n, ciTokenFailuresPerMinute)
 	}
 }
 

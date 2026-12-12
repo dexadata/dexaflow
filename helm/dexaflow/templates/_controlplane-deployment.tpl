@@ -285,6 +285,13 @@ spec:
             - name: DEXAFLOW_AUTH_API_TOKENS_DISABLED
               value: "true"
             {{- end }}
+            {{- with (dig "apiTokens" "maxTtl" "" .ctx.Values.auth) }}
+            # Longest lifetime a new API token may ask for
+            # (auth.api_tokens.max_ttl). Omitted when empty, which keeps the
+            # server default (90 days).
+            - name: DEXAFLOW_AUTH_API_TOKENS_MAX_TTL
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .ctx.Values.config.poolsReadOnly }}
             # Tenant-facing pool API serves reads only (server.pools_read_only):
             # no tenant role, admin included, can create, resize or delete a pool.
