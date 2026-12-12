@@ -231,10 +231,7 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 				continue
 			}
 			if err == nil {
-				if user.Scoped && !scopeGated(c) {
-					// ADR 0067: scopes are checked by the route's permission gate,
-					// so a route without one is closed to scoped tokens.
-					AbortProblem(c, http.StatusForbidden, "forbidden", scopedRouteRefusal)
+				if refuseAuthenticated(c, user, header) {
 					return
 				}
 				c.Set(contextKeyUser, user)
@@ -250,6 +247,42 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 		}
 		refuseCandidates(c, session, unavailable, tenantless, wrongHost)
 	}
+}
+
+// refuseAuthenticated answers 403, and reports true, for an authenticated
+// request the route must still refuse: a change the session cookie authorized
+// from another origin (#2680), or a scoped token on a route without a
+// permission gate (ADR 0067: scopes are checked by the route's gate, so a
+// route without one is closed to scoped tokens).
+func refuseAuthenticated(c *gin.Context, user *auth.User, fromHeader bool) bool {
+	if !fromHeader && cookieChangeFromAnotherOrigin(c) {
+		AbortProblem(c, http.StatusForbidden, "forbidden", cookieCrossOriginRefusal)
+		return true
+	}
+	if user.Scoped && !scopeGated(c) {
+		AbortProblem(c, http.StatusForbidden, "forbidden", scopedRouteRefusal)
+		return true
+	}
+	return false
+}
+
+// cookieCrossOriginRefusal is what a change authorized only by the session
+// cookie, sent from another origin, is told.
+const cookieCrossOriginRefusal = "a change from another origin cannot be authorized by the session cookie; send the token in the Authorization header"
+
+// cookieChangeFromAnotherOrigin reports whether a request the session cookie
+// authorized changes state (any method but GET, HEAD and OPTIONS) and the
+// browser says it came from another origin (#2680). SameSite=Lax does not
+// cover same-site subdomains. Fetch metadata draws the line where browserMaySetSession does:
+// same-origin, a user's own navigation (none) and a client that sends no
+// Sec-Fetch-Site pass; same-site and cross-site are refused. A request with an
+// Authorization header is not this: no other origin can make a browser add it.
+func cookieChangeFromAnotherOrigin(c *gin.Context) bool {
+	switch c.Request.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return !browserMaySetSession(c)
 }
 
 // refuseCandidates answers a request none of whose candidate tokens
