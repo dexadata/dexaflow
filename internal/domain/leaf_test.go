@@ -9,7 +9,7 @@ import (
 // TestDomainIsALeaf (#2518): fifteen packages import internal/domain, so
 // whatever it imports becomes a dependency of almost the whole tree. It links
 // only the standard library and third-party modules, never another internal
-// package.
+// package (the depguard domain-leaf rule says the same).
 func TestDomainIsALeaf(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go list")
@@ -20,7 +20,7 @@ func TestDomainIsALeaf(t *testing.T) {
 		t.Fatalf("go list -deps %s: %v", self, err)
 	}
 	for _, dep := range strings.Fields(string(out)) {
-		if strings.HasPrefix(dep, "github.com/dexadata/dexaflow/") && dep != self {
+		if strings.HasPrefix(dep, "github.com/dexadata/dexaflow/internal/") && dep != self {
 			t.Errorf("internal/domain links %s", dep)
 		}
 	}

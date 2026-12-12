@@ -34,7 +34,7 @@ func TestRedisOptionsMapEveryField(t *testing.T) {
 // mode switch reaches both.
 func TestWarmExecutionMapsTheSourceMode(t *testing.T) {
 	in := config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 2, MaxPoolSize: 9,
-		SourceMode: config.SourceModeSection{Enabled: true, Image: "rt:1", WarmPools: true}}
+		SourceMode: config.SourceModeSection{Enabled: true, Image: "rt:1", WarmPools: true, PreviousImages: []string{"rt:0"}}}
 	got := warmExecution(in)
 	want := storage.WarmExecution{
 		Pools:                       domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 2, MaxPoolSize: 9},
@@ -46,7 +46,10 @@ func TestWarmExecutionMapsTheSourceMode(t *testing.T) {
 		t.Errorf("warmExecution = %+v, want %+v", got, want)
 	}
 	in.SourceMode.Enabled = false
-	if off := warmExecution(in); off.SourceRuntimeImage != "" || off.SourceWarmPools {
+	if len(got.SourcePreviousRuntimeImages) == 0 {
+		t.Errorf("previous runtime images were not mapped: %+v", got)
+	}
+	if off := warmExecution(in); off.SourceRuntimeImage != "" || off.SourceWarmPools || off.SourcePreviousRuntimeImages != nil {
 		t.Errorf("with source mode off: %+v, want no runtime image and no warm pools", off)
 	}
 }
