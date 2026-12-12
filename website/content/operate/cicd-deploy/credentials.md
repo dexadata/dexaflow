@@ -224,7 +224,17 @@ A rule has `claims`, a `role` and optional `scopes`:
   on GitHub, `project_path`, `project_id`, `namespace_path` or `namespace_id`
   on GitLab, `email` or `sub` on Cloud Build. Pin the branch (`ref`) and, on
   GitHub, the `environment` too, so a pull request or a feature branch cannot
-  deploy.
+  deploy. Prefer the id claims (`repository_id`, `repository_owner_id`,
+  `project_id`, `namespace_id`) to the names: a repository deleted and then
+  created again under the same name by someone else gets a new id.
+- **Loose rules are logged.** The server starts with them, but logs a
+  `WARN` at boot for each problem it finds, naming the entry and the rule: a
+  GitHub rule that pins neither `ref` nor `environment` to an exact value, a
+  GitLab rule that pins neither an exact `ref` nor `ref_protected: "true"` (an
+  exact `sub` that names a ref or an environment counts as either), a rule
+  whose only identity claims are name patterns with a wildcard, such as
+  `repository_owner: "a*"`, and no id claim, and a Cloud Build rule whose
+  `email` is a pattern and whose `sub` (the service account id) is not pinned.
 - **`role`** is a role of the entry's tenant, `deployer` for most pipelines.
   `admin` is refused. The role must exist when the token is exchanged (the
   exchange answers `403` otherwise), and its permissions are read again on
