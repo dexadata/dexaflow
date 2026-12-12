@@ -4,24 +4,19 @@ name: CI
 # cherry-pick PR to it gets the same CI as a PR to main, and so does the push
 # that merges it, because cut-release.sh tags only a merge commit that is green.
 #
-# A push to main is different: protect-main only merges through the merge
-# queue, and the queue fast-forwards main to the very commit its merge_group
-# run already tested, so that commit's checks are green before the push
-# arrives. Running every job again on the push tested the same tree twice and
-# took a third of the runner time a change costs. On a push to main only
-# `test` (whose coverage artifact the next delta reads) and the coverage badge
-# run; every other job carries the `if:` that skips it there. If main ever
-# merges outside the queue again, drop those conditions in the same change.
+# A push to main runs every job too: main merges pull requests directly, with
+# no merge queue since 2026-12-12 (one maintainer, so the queue only made each
+# merge wait for a second full run). The push run tests the merged tree, and
+# cut-release.sh tags only a main commit whose run is green. A pull request
+# waits on one run instead of two; the run on main comes after the merge.
 on:
   push:
     branches: [main, "release-*"]
   pull_request:
     branches: [main, "release-*"]
-  # The merge queue (#1569) tests each pull request on top of the queue
-  # before it merges, and a required check has to report there too, or the
-  # queue waits on it forever. No job in this file reads the pull_request
-  # payload unguarded: tdd-check is pull_request only, and the heavy k3d gate
-  # treats every event other than pull_request as "run".
+  # Kept so the merge queue (#1569) can be switched back on in the ruleset
+  # without a workflow change: a required check has to report on merge_group
+  # too. No job reads the pull_request payload unguarded.
   merge_group:
     types: [checks_requested]
 
@@ -54,7 +49,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   lint:
     name: Lint (golangci-lint A+ enforcement)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -91,7 +85,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   proto-drift:
     name: Proto generated code is in sync
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -135,7 +128,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   pkg-client-drift:
     name: pkg/client is in sync with the OpenAPI spec
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -163,7 +155,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   mcp-e2e:
     name: MCP server e2e (real binary over stdio + http)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -184,7 +175,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   workflow-lint:
     name: Lint workflows (actionlint)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -333,7 +323,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   shellcheck:
     name: shellcheck
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -353,7 +342,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   hadolint:
     name: hadolint
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # One job with a step per Dockerfile, not a matrix: the runners are
@@ -413,20 +401,20 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   #
   # Postgres 18 is the version every job tests (#2572). 16 stays supported
-  # until its end of life (November 2028), so the merge queue also runs this
-  # job on 16: once per merged change instead of on every push to a pull
-  # request, which keeps the 16 leg off the runners a pull request waits on.
+  # until its end of life (November 2028), so the run on main (and in the
+  # merge queue, when it is on) also runs this job on 16: once per merged change
+  # instead of on every push to a pull request, which keeps the 16 leg off the
+  # runners a pull request waits on.
   # The 18 leg keeps the plain name the ruleset requires.
   integration:
     name: ${{ matrix.postgres == 'mirror.gcr.io/library/postgres:18' && 'Integration tests' || 'Integration tests (Postgres 16)' }}
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         postgres: [mirror.gcr.io/library/postgres:18, mirror.gcr.io/library/postgres:16]
-        exclude: ${{ fromJSON(github.event_name == 'merge_group' && '[]' || '[{"postgres":"mirror.gcr.io/library/postgres:16"}]') }}
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"postgres":"mirror.gcr.io/library/postgres:16"}]' || '[]') }}
     services:
       postgres:
         image: ${{ matrix.postgres }}
@@ -544,7 +532,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   e2e-db-outage:
     name: E2E Lite (database outage → 503, not 401)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     services:
@@ -585,7 +572,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   e2e-lite:
     name: E2E Lite (setup → login)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     services:
@@ -624,7 +610,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   binary-only-install:
     name: Binary-only install (no repo, no PYTHONPATH)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -639,48 +624,26 @@ jobs:
         run: bash test/e2e/binary-only-install.sh
 
   # ─────────────────────────────────────────────────────────────────────
-  # Multi-DAG materialization gate (ADR 0033).
-  # Asserts the contract `dag.json.source` carries dag.py byte-for-byte for
-  # subdir projects, the parser→spec property the subprocess executor depends
-  # on to materialize per-task-instance work dirs. Catches the regression that
-  # shipped in v0.0.1-prealpha.21 where multi-DAG workspaces failed every task
-  # with `ModuleNotFoundError: No module named 'dag'`. No Postgres needed —
-  # the contract is in the compiled artifact, not in any runtime state. ~5 s.
+  # Lite feature gates, one job: each step is a script that resets leoflow_dev
+  # and boots its own Lite session, so they run one after another on one
+  # runner instead of six runners that each spend their first minute on the
+  # same checkout and Go setup. Every step runs even when an earlier one
+  # failed, so one red gate does not hide the others.
+  #
+  # - Multi-DAG materialization (ADR 0033): dag.json.source carries dag.py
+  #   byte-for-byte for subdir projects (prealpha.21 ModuleNotFoundError).
+  # - Boot self-heal (#404): a second Lite session deregisters a DAG whose
+  #   files were removed and clears its orphan import error.
+  # - Native on-failure alerting and Airflow on_failure_callback (#424),
+  #   ExternalTaskSensor without a pod (#2342), branching (#2347) and task
+  #   groups built by a helper (#2338).
+  # - Admission webhook (#2177).
+  # - dbt on duckdb (#573).
   # ─────────────────────────────────────────────────────────────────────
-  e2e-lite-multidag:
-    name: E2E Lite (multi-DAG materialization gate)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+  e2e-lite-gates:
+    name: E2E Lite (feature gates)
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    env:
-      # The script runs `dexaflow compile`, which spawns the parser via
-      # `python3 -m leoflow_parser`. The repo ships the parser source under
-      # parser/leoflow_parser; export PYTHONPATH so the import resolves on a
-      # bare runner (no pip install, no venv, no extra setup-python action).
-      PYTHONPATH: parser
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - name: Multi-DAG materialization contract
-        run: bash test/e2e/lite-multidag.sh
-
-  # ─────────────────────────────────────────────────────────────────────
-  # Lite boot self-heal gate (#404). Two `dexaflow lite` sessions share one
-  # external Postgres; the second's boot reconcile must deregister a DAG whose
-  # files were removed and clear its orphan import error, while keeping a valid
-  # DAG. Catches the regression where the watcher seeded its set-diff from the
-  # workspace instead of the control plane, leaving un-removable ghosts.
-  # ─────────────────────────────────────────────────────────────────────
-  e2e-lite-selfheal:
-    name: E2E Lite (boot self-heal gate)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:18
@@ -692,160 +655,9 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      # leoflow lite spawns the parser via `python3 -m leoflow_parser`; ship its
-      # source on PYTHONPATH so the import resolves on a bare runner.
-      PYTHONPATH: parser
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - name: Lite boot self-heal (#404)
-        run: bash test/e2e/lite-selfheal.sh
-
-  # ─────────────────────────────────────────────────────────────────────
-  # Native on-failure alerting gate (#424). A DAG with an `alerts:` block and a
-  # single @task that raises is triggered; the scheduler must fire a
-  # real webhook POST — resolved from an encrypted managed connection, rendered
-  # from the message template — to a local receiver. Exercises the whole Go
-  # control-plane chain (compile → dag.json → scheduler → dispatcher → notifier)
-  # against a real DB and real connection encryption, which the unit tests can't.
-  # ─────────────────────────────────────────────────────────────────────
-  e2e-lite-alerts:
-    name: E2E Lite (on-failure alerting gate)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:18
-        env:
-          POSTGRES_USER: leoflow
-          POSTGRES_PASSWORD: leoflow
-          POSTGRES_DB: leoflow_dev
-        ports: [5432:5432]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
-    env:
-      # leoflow lite spawns the parser via `python3 -m leoflow_parser`; ship its
-      # source on PYTHONPATH so the import resolves on a bare runner.
-      PYTHONPATH: parser
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - name: Native on-failure alerting (#424)
-        run: bash test/e2e/lite-alerts.sh
-
-  # ─────────────────────────────────────────────────────────────────────
-  # Airflow on_failure_callback gate (#424). A @task that raises must run its
-  # native on_failure_callback in the task process, once, on the terminal failure —
-  # resolved off the loaded task object (works for an unbound `with DAG():`) and
-  # called even though Airflow normalises it to a list. The callback POSTs the real
-  # Airflow context to a local receiver; asserts it fired exactly once. Guards the
-  # two integration bugs the unit tests (fake resolver/callback) missed.
-  # ─────────────────────────────────────────────────────────────────────
-  e2e-lite-callback:
-    name: E2E Lite (on_failure_callback gate)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:18
-        env:
-          POSTGRES_USER: leoflow
-          POSTGRES_PASSWORD: leoflow
-          POSTGRES_DB: leoflow_dev
-        ports: [5432:5432]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
-    env:
-      # leoflow lite spawns the parser via `python3 -m leoflow_parser`; ship its
-      # source on PYTHONPATH so the import resolves on a bare runner.
-      PYTHONPATH: parser
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - name: Airflow on_failure_callback (#424)
-        run: bash test/e2e/lite-callback.sh
-      - name: ExternalTaskSensor without a pod (#2342)
-        run: bash test/e2e/lite-external-wait.sh
-      # Branching (#2347, ADR 0064 D7 item 8) rides this job instead of a job
-      # of its own: same Postgres service and parser path, no extra runner.
-      - name: Branching and short-circuit (#2347)
-        run: bash test/e2e/lite-branch.sh
-      - name: Task groups built by a helper (#2338)
-        run: bash test/e2e/lite-task-groups.sh
-
-  # Admission webhook gate (ADR 0100, #2177): with
-  # execution.admission.webhook.url set, a refused attempt fails at once with
-  # the endpoint's reason and never runs, an admitted one runs as before, and
-  # the endpoint never sees the task's environment, source or token.
-  e2e-lite-admission:
-    name: E2E Lite (admission webhook gate)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:18
-        env:
-          POSTGRES_USER: leoflow
-          POSTGRES_PASSWORD: leoflow
-          POSTGRES_DB: leoflow_dev
-        ports: [5432:5432]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
-    env:
-      # leoflow lite spawns the parser via `python3 -m leoflow_parser`; ship its
-      # source on PYTHONPATH so the import resolves on a bare runner.
-      PYTHONPATH: parser
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - name: Admission webhook (#2177)
-        run: bash test/e2e/lite-admission.sh
-
-  # Lite dbt gate (#573): a duckdb dbt project — the credential-free focus adapter
-  # — must compile with the zero-config profile step (#575), run through the
-  # subprocess executor, and materialize its models. Pro dbt is covered by e2e-dbt
-  # (k3d); this is the Lite half, which had no e2e at all.
-  e2e-lite-dbt:
-    name: E2E Lite (dbt duckdb)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:18
-        env:
-          POSTGRES_USER: leoflow
-          POSTGRES_PASSWORD: leoflow
-          POSTGRES_DB: leoflow_dev
-        ports: [5432:5432]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
-    env:
-      # leoflow lite spawns the parser via `python3 -m leoflow_parser`; ship its
-      # source on PYTHONPATH so the import resolves on a bare runner.
+      # leoflow lite and `dexaflow compile` spawn the parser via
+      # `python3 -m leoflow_parser`; ship its source on PYTHONPATH so the import
+      # resolves on a bare runner.
       PYTHONPATH: parser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -858,7 +670,32 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+      - name: Multi-DAG materialization contract
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-multidag.sh
+      - name: Lite boot self-heal (#404)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-selfheal.sh
+      - name: Native on-failure alerting (#424)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-alerts.sh
+      - name: Airflow on_failure_callback (#424)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-callback.sh
+      - name: ExternalTaskSensor without a pod (#2342)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-external-wait.sh
+      - name: Branching and short-circuit (#2347)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-branch.sh
+      - name: Task groups built by a helper (#2338)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-task-groups.sh
+      - name: Admission webhook (#2177)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-admission.sh
       - name: Lite dbt (duckdb) e2e (#573)
+        if: ${{ !cancelled() }}
         run: bash test/e2e/lite-dbt.sh
 
   # ─────────────────────────────────────────────────────────────────────
@@ -890,7 +727,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   e2e-sso-login:
     name: SSO login page (real IdP handshake)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
@@ -941,7 +777,6 @@ jobs:
 
   ui-smoke:
     name: UI smoke (headless SPA crash check)
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     # 15 until the UI contract checks joined the job (#1932), which add about
     # two minutes to a job that used about nine.
@@ -1090,7 +925,6 @@ jobs:
     # Cheap gates first: a lint or repository-gate failure is a red PR
     # anyway, so the k3d cluster for it would only hold runner slots.
     needs: [lint, repo-gates]
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     services:
@@ -1194,7 +1028,6 @@ jobs:
     # Cheap gates first: a lint or repository-gate failure is a red PR
     # anyway, so the k3d cluster for it would only hold runner slots.
     needs: [lint, repo-gates]
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     services:
@@ -1277,7 +1110,6 @@ jobs:
     # Cheap gates first: a lint or repository-gate failure is a red PR
     # anyway, so the k3d cluster for it would only hold runner slots.
     needs: [lint, repo-gates]
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     services:
@@ -1378,7 +1210,6 @@ jobs:
   # A live-query gate needs real warehouse secrets and is maintainer-owned.
   dbt-adapter-contracts:
     name: dbt adapter contracts (${{ matrix.adapter }})
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
@@ -1418,7 +1249,6 @@ jobs:
     # Cheap gates first: a lint or repository-gate failure is a red PR
     # anyway, so the k3d cluster for it would only hold runner slots.
     needs: [lint, repo-gates]
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -1577,7 +1407,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   build:
     name: Build binaries
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     needs: [lint, test]
@@ -1614,7 +1443,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   openapi-lint:
     name: OpenAPI spec lint
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -1643,7 +1471,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   repo-gates:
     name: Repository gates
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -1821,7 +1648,6 @@ jobs:
   # scripts/check-python-runtime-matrix.sh). #1031 read the two as one.
   python-parser:
     name: Python parser tests (py${{ matrix.python-version }})
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
@@ -1871,7 +1697,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   om-contract:
     name: OpenMetadata REST contract
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -1908,7 +1733,6 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   python-runtime:
     name: Python runtime tests
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
@@ -1950,7 +1774,6 @@ jobs:
   # green by skipping everything, which is the one way a contract leg lies.
   runtime-authoring-contract:
     name: Runtime authoring contract
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
