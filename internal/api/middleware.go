@@ -272,10 +272,8 @@ const cookieCrossOriginRefusal = "a change from another origin cannot be authori
 
 // cookieChangeFromAnotherOrigin reports whether a request the session cookie
 // authorized changes state (any method but GET, HEAD and OPTIONS) and the
-// browser says it came from another origin (#2680). SameSite=Lax keeps the
-// cookie off cross-site requests but not off a sibling subdomain's, which is
-// same-site, and a JSON handler also binds a text/plain body that needs no
-// preflight. Fetch metadata draws the line where browserMaySetSession does:
+// browser says it came from another origin (#2680). SameSite=Lax does not
+// cover same-site subdomains. Fetch metadata draws the line where browserMaySetSession does:
 // same-origin, a user's own navigation (none) and a client that sends no
 // Sec-Fetch-Site pass; same-site and cross-site are refused. A request with an
 // Authorization header is not this: no other origin can make a browser add it.

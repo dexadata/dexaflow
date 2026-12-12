@@ -57,3 +57,41 @@ func TestCookieChangeFromAnotherOriginIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// onlyTokenAuthn accepts one token and refuses any other.
+type onlyTokenAuthn struct {
+	token string
+	user  *auth.User
+}
+
+func (o onlyTokenAuthn) IssueToken(context.Context, auth.Credentials) (string, error) {
+	return o.token, nil
+}
+
+func (o onlyTokenAuthn) Authenticate(_ context.Context, token string) (*auth.User, error) {
+	if token != o.token {
+		return nil, auth.ErrInvalidToken
+	}
+	return o.user, nil
+}
+
+// TestCookieChangeWithAnInvalidBearerIsRefused: an Authorization header that
+// does not validate does not make the cookie that does a header credential,
+// so a change from a sibling subdomain is still refused (#2680).
+func TestCookieChangeWithAnInvalidBearerIsRefused(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(JWTAuth(onlyTokenAuthn{token: "good", user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}}))
+	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodPatch} {
+		r.Handle(m, "/api/v2/x", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		req := httptest.NewRequestWithContext(context.Background(), m, "/api/v2/x", http.NoBody)
+		req.Header.Set("Authorization", "Bearer junk")
+		req.AddCookie(&http.Cookie{Name: authTokenCookie, Value: "good"})
+		req.Header.Set("Sec-Fetch-Site", "same-site")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s with an invalid bearer and a valid cookie from a sibling subdomain = %d, want 403", m, w.Code)
+		}
+	}
+}
