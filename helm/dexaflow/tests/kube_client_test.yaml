@@ -40,6 +40,11 @@ tests:
           content:
             name: DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST
           any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS
+          any: true
 
   - it: executor.kubeClient renders the dispatch and maintenance limits
     template: deployment.yaml
@@ -48,7 +53,19 @@ tests:
       executor.kubeClient.burst: 100
       executor.kubeClient.maintenanceQps: 20
       executor.kubeClient.maintenanceBurst: 40
+      executor.kubeClient.exchangeQps: 30
+      executor.kubeClient.exchangeBurst: 60
     asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS
+            value: "30"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_BURST
+            value: "60"
       - contains:
           path: spec.template.spec.containers[0].env
           content:

@@ -190,6 +190,8 @@ var serverDefaults = map[string]any{
 	"executor.kube_client.burst":             10,
 	"executor.kube_client.maintenance_qps":   0.0,
 	"executor.kube_client.maintenance_burst": 0,
+	"executor.kube_client.exchange_qps":      0.0,
+	"executor.kube_client.exchange_burst":    0,
 
 	// Alert egress guard: an alert's URL is tenant data (#424). The []string
 	// binds from one comma-separated env var, like server.trusted_proxies.

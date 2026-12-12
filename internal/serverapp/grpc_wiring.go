@@ -202,6 +202,43 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 type tokenExchange struct {
 	reviewer agentrpc.TokenReviewer
 	resolver agentrpc.PodTaskResolver
+	// addPodCache hands the resolver an informer cache to read reviewed pods
+	// from before it asks the apiserver (#1623). The informers start after
+	// the exchange is wired, so they are added once they exist.
+	addPodCache podCacheSink
+}
+
+// podCacheSink receives the pod caches the exchange may read from. A nil sink
+// (no exchange) drops them.
+type podCacheSink func(kubeexchange.PodLookup)
+
+// add hands l to the sink when there is one.
+func (s podCacheSink) add(l kubeexchange.PodLookup) {
+	if s != nil {
+		s(l)
+	}
+}
+
+// addTaskPods hands the task pod informer to the sink when it was built.
+func (s podCacheSink) addTaskPods(pi *executor.PodInformer) {
+	if pi != nil {
+		s.add(pi.CachedPod)
+	}
+}
+
+// addWarmPods hands the warm pod informer to the sink when it was built.
+func (s podCacheSink) addWarmPods(wi *executor.WarmPodInformer) {
+	if wi != nil {
+		s.add(wi.CachedPod)
+	}
+}
+
+// podCaches returns the exchange's sink, nil when the exchange is not wired.
+func (x *tokenExchange) podCaches() podCacheSink {
+	if x == nil {
+		return nil
+	}
+	return x.addPodCache
 }
 
 // buildTokenExchange constructs the exchange dependencies when the operator
@@ -226,9 +263,11 @@ func buildTokenExchange(cfg *config.ServerConfig, newK8sClient func() (kubernete
 	if err != nil {
 		return nil, fmt.Errorf("agent token transport %q requires a Kubernetes client, but none is available (no in-cluster config or kubeconfig): %w", config.AgentTokenTransportExchange, err)
 	}
+	resolver := kubeexchange.NewPodResolver(cs, cfg.Executor.TaskNamespace)
 	return &tokenExchange{
-		reviewer: kubeexchange.NewTokenReviewer(cs, executor.DefaultAgentTokenAudience),
-		resolver: kubeexchange.NewPodResolver(cs, cfg.Executor.TaskNamespace),
+		reviewer:    kubeexchange.NewTokenReviewer(cs, executor.DefaultAgentTokenAudience),
+		resolver:    resolver,
+		addPodCache: resolver.AddPodCache,
 	}, nil
 }
 
