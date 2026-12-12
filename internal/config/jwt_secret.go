@@ -22,17 +22,33 @@ var publicJWTSecrets = map[string]bool{
 // only its own machine reaches, and one shorter than minClusterJWTSecretBytes
 // on every server that is not Lite, a server with no edition included, since
 // it may listen on any address. Lite makes its own random secret.
+//
+// The same rules hold for every auth.jwt.previous_secrets entry: a previous
+// secret still verifies tokens, so a weak one keeps forged tokens working for
+// the whole rotation.
 func (c *ServerConfig) validateJWTSecretStrength() error {
-	secret := c.Auth.JWT.Secret
+	if err := c.checkJWTSecretStrength("auth.jwt.secret", c.Auth.JWT.Secret); err != nil {
+		return err
+	}
+	for i, prev := range c.Auth.JWT.PreviousSecrets {
+		if err := c.checkJWTSecretStrength(fmt.Sprintf("auth.jwt.previous_secrets[%d]", i), prev); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkJWTSecretStrength applies the rules above to one secret named key.
+func (c *ServerConfig) checkJWTSecretStrength(key, secret string) error {
 	if secret == "" {
 		return nil
 	}
 	localLite := c.UI.Edition == EditionLite && isLoopbackListenAddr(c.Server.HTTPAddr)
 	if publicJWTSecrets[secret] && !localLite {
-		return fmt.Errorf("auth.jwt.secret is an example value printed in the Dexaflow repository: set a random one, for example `openssl rand -hex 32`")
+		return fmt.Errorf("%s is an example value printed in the Dexaflow repository: set a random one, for example `openssl rand -hex 32`", key)
 	}
 	if c.UI.Edition != EditionLite && len(secret) < minClusterJWTSecretBytes {
-		return fmt.Errorf("auth.jwt.secret is %d bytes; a server that is not Lite needs at least %d: set a random one, for example `openssl rand -hex 32`", len(secret), minClusterJWTSecretBytes)
+		return fmt.Errorf("%s is %d bytes; a server that is not Lite needs at least %d: set a random one, for example `openssl rand -hex 32`", key, len(secret), minClusterJWTSecretBytes)
 	}
 	return nil
 }

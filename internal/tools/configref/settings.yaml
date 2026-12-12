@@ -437,8 +437,9 @@ settings:
       comma-separated in the environment. They verify user sessions, task agent
       tokens and CI sessions and never sign one: a renewal re-signs with the
       current secret, so sessions and running tasks carry over. At most four;
-      boot fails on an empty or space-padded entry, or one equal to the current
-      secret. Empty outside a rotation. See [rotating the JWT
+      boot fails on an empty or space-padded entry, one equal to the current
+      secret, or one `auth.jwt.secret` itself would be refused as (an example
+      value, or under 32 bytes on a server that is not Lite). Empty outside a rotation. See [rotating the JWT
       secret](/operate/users-roles-tokens/#rotating-the-jwt-secret). Helm:
       `auth.jwtPreviousSecrets`, or the `jwtPreviousSecrets` key of
       `auth.existingSecret`.
