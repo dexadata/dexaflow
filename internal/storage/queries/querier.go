@@ -137,6 +137,13 @@ type Querier interface {
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountUsers(ctx context.Context, tenantID pgtype.UUID) (int64, error)
+	// Does any user of the tenant hold this address, compared case-insensitively?
+	// OIDC just-in-time provisioning asks before it inserts. The table's
+	// users_email_per_tenant UNIQUE compares exact text, so without this check an
+	// address the IdP sends in another case than the stored one would create a
+	// second account for the same person, and one in the same case would fail as an
+	// unexplained conflict. Local and OIDC users count alike.
+	CountUsersByEmailFold(ctx context.Context, arg CountUsersByEmailFoldParams) (int64, error)
 	CountVariables(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountVariablesFiltered(ctx context.Context, arg CountVariablesFilteredParams) (int64, error)
 	CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) error

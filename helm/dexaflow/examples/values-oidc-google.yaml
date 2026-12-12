@@ -94,9 +94,9 @@ auth:
     # nothing while looking configured.
     #
     # Keep it OFF the domain your users sign in with: an address that has a local
-    # password account cannot also be JIT-provisioned from Google. It collides on
-    # the users table's unique (tenant, email) and the SSO login is denied
-    # jit_failed.
+    # password account cannot also be JIT-provisioned from Google. Provisioning
+    # refuses to create a second account for it and the SSO login is denied
+    # email_in_use.
     breakGlassEmails:
       - "admin@dexaflow.local"
 
