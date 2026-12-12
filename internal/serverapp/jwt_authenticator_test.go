@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
 )
@@ -42,5 +44,41 @@ func TestServerTrustsTheDevTokenOnlyInLite(t *testing.T) {
 		if !trusted && !errors.Is(err, auth.ErrInvalidToken) {
 			t.Errorf("edition %q: a dev token with no user row must be refused, got %v", edition, err)
 		}
+	}
+}
+
+// oneUser is a user store holding one active user with password "pw".
+type oneUser struct{ hash string }
+
+func (s oneUser) FindUserByLogin(context.Context, string, string) (found *auth.User, passwordHash string, err error) {
+	return &auth.User{ID: "u1", TenantID: "acme", Roles: []string{"viewer"}}, s.hash, nil
+}
+
+func (oneUser) FindUserByID(context.Context, string) (found *auth.User, active bool, err error) {
+	return &auth.User{ID: "u1", TenantID: "acme", Roles: []string{"viewer"}}, true, nil
+}
+
+// TestServerSessionsLiveTheConfiguredTTL: a sign-in on the authenticator the
+// server builds expires auth.jwt.token_ttl_seconds later.
+func TestServerSessionsLiveTheConfiguredTTL(t *testing.T) {
+	hash, err := auth.HashPassword("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.ServerConfig{}
+	cfg.UI.Edition = config.EditionCluster
+	cfg.Auth.JWT.Secret = "jwt-authenticator-test-secret-0123456789"
+	cfg.Auth.JWT.TokenTTLSeconds = 900
+	before := time.Now()
+	tok, err := newJWTAuthenticator(cfg, oneUser{hash: hash}).IssueToken(context.Background(), auth.Credentials{Tenant: "acme", Username: "u", Password: "pw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claims jwt.RegisteredClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(tok, &claims); err != nil {
+		t.Fatal(err)
+	}
+	if got := claims.ExpiresAt.Sub(before); got < 899*time.Second || got > 901*time.Second {
+		t.Errorf("session lives %v, want 15m", got)
 	}
 }

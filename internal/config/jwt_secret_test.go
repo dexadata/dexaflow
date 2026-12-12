@@ -19,6 +19,8 @@ func TestClusterRefusesWeakJWTSecret(t *testing.T) {
 		{"pro alias short", EditionProAlias, "x", "at least 32"},
 		{"cluster example", EditionCluster, "dev-insecure-jwt-secret-change-me", "example value"},
 		{"cluster strong", EditionCluster, testJWTSecret, ""},
+		{"cluster exactly 32 bytes", EditionCluster, strings.Repeat("k", 32), ""},
+		{"cluster 31 bytes", EditionCluster, strings.Repeat("k", 31), "is 31 bytes"},
 		{"lite short", EditionLite, "e2e-secret", ""},
 		{"local lite example", EditionLite, "dev-insecure-jwt-secret-change-me", ""},
 		{"no edition short", "", "e2e-secret", ""},
