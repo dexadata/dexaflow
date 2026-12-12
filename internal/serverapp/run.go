@@ -224,6 +224,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	xcomSvc := xcom.NewService(xcomBackend, storage.NewXComIndex(pg), xcom.DefaultTTL)
 	xcomReader := storage.NewXComReader(pg, xcomBackend)
+	// A secret rotation (#2689): tokens signed with a previous secret still
+	// verify until they lapse; every new or renewed token uses the current one.
+	authn.AcceptPreviousSecrets(cfg.Auth.JWT.PreviousSecrets)
 
 	if err := bootstrapAdmin(ctx, repo, cfg.Bootstrap, tel.Logger); err != nil {
 		return err

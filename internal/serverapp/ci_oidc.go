@@ -19,7 +19,9 @@ func withCIOIDC(deps api.Dependencies, cfg *config.ServerConfig, roles auth.Role
 		return deps
 	}
 	v := cioidc.New(cfg.Auth.CIOIDC.CIIssuers())
-	deps.Auth.Authenticator = auth.NewCISessionAuthenticator(deps.Auth.Authenticator, cfg.Auth.JWT.Secret, v, roles)
+	ci := auth.NewCISessionAuthenticator(deps.Auth.Authenticator, cfg.Auth.JWT.Secret, v, roles)
+	ci.AcceptPreviousSecrets(cfg.Auth.JWT.PreviousSecrets)
+	deps.Auth.Authenticator = ci
 	deps.Issuers.CIOIDC = v
 	deps.Issuers.CIOIDCRoles = roles
 	deps.Issuers.CIOIDCSessionTTL = cfg.Auth.CIOIDC.SessionTTL()

@@ -143,3 +143,29 @@ tokens. Their scopes (`dexaflow:read`, `dexaflow:run`, `dexaflow:deploy`)
 narrow the user's roles the same way. The
 [configuration reference](/reference/configuration/#trusted-issuer-bearer-tokens)
 lists what each scope grants.
+
+## Rotating the JWT secret
+
+`auth.jwt.secret` signs user sessions, task agent tokens and CI sessions.
+Rotate it without signing everyone out or failing running tasks by listing the
+old secret in `auth.jwt.previous_secrets` for a while: tokens it signed still
+verify, and every new or renewed token is signed with the new secret.
+
+1. Generate a new secret (`openssl rand -hex 32`).
+2. Set it as `auth.jwt.secret` and move the old one to
+   `auth.jwt.previous_secrets`, in one change. With the Helm chart, set
+   `auth.jwtSecret` and `auth.jwtPreviousSecrets`, or, with
+   `auth.existingSecret`, the `jwtSecret` and `jwtPreviousSecrets` keys of that
+   Secret (several previous secrets comma-separated). Roll out every control
+   plane replica.
+3. Wait `auth.jwt.max_lifetime_seconds` (one day by default), and at least
+   the longest a task attempt runs, so every session and task token has been
+   renewed onto the new secret or has lapsed.
+4. Remove the old secret from `auth.jwt.previous_secrets` and roll out again.
+
+A token signed with a secret that is in neither setting is refused with `401`.
+Sign-in codes of `dexaflow auth login` and the single sign-on state cookie are
+checked with the current secret only; they live minutes, so a sign-in under
+way during the rollout is started again. If the old secret leaked, skip the
+wait: leave `auth.jwt.previous_secrets` empty, so every session signs in again
+and every running task attempt fails its next call.
