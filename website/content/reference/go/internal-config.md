@@ -235,16 +235,18 @@ const (
 
 ```go
 const (
-    // SecretScopingPermissive delivers the whole tenant vault (today's behavior),
-    // scoping only where a DAG declared; the default.
+    // SecretScopingPermissive delivers the whole tenant vault to a task that
+    // declared nothing and only the declared subset to one that declared some;
+    // the default.
     SecretScopingPermissive = "permissive"
     // SecretScopingEnforce delivers only the declared subset.
     SecretScopingEnforce = "enforce"
     // SecretScopingOff disables scope-by-declaration entirely.
     SecretScopingOff = "off"
-    // SecretLivenessObserve logs a would-have-denied without denying; the default.
+    // SecretLivenessObserve logs a would-have-denied without denying.
     SecretLivenessObserve = "observe"
-    // SecretLivenessEnforce denies secret delivery when the caller's TI is not live.
+    // SecretLivenessEnforce denies secret delivery when the caller's TI is not
+    // live; the default.
     SecretLivenessEnforce = "enforce"
     // AgentTokenTransportEnvVar sets the agent token as a plaintext env var on the
     // pod spec (today's behavior); the default.
@@ -344,7 +346,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L663>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L666>)
 
 ```go
 func ValidOrigins(list []string) bool

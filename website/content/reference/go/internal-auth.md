@@ -56,6 +56,7 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
   - [func \(a \*JWTAuthenticator\) AuthenticateAgent\(token string\) \(\*AgentIdentity, error\)](<#JWTAuthenticator.AuthenticateAgent>)
   - [func \(a \*JWTAuthenticator\) IssueAgentToken\(id AgentIdentity, ttl time.Duration\) \(string, error\)](<#JWTAuthenticator.IssueAgentToken>)
   - [func \(a \*JWTAuthenticator\) IssueToken\(ctx context.Context, creds Credentials\) \(string, error\)](<#JWTAuthenticator.IssueToken>)
+  - [func \(a \*JWTAuthenticator\) RefuseDevSubject\(\)](<#JWTAuthenticator.RefuseDevSubject>)
   - [func \(a \*JWTAuthenticator\) RenewAgentToken\(token string, ttl, maxLifetime time.Duration\) \(renewed string, ok bool, err error\)](<#JWTAuthenticator.RenewAgentToken>)
   - [func \(a \*JWTAuthenticator\) RenewUserToken\(ctx context.Context, token string, ttl, maxLifetime time.Duration\) \(renewed string, ok bool, err error\)](<#JWTAuthenticator.RenewUserToken>)
 - [type Permission](<#Permission>)
@@ -269,7 +270,7 @@ func MintCISession(secret string, ttl time.Duration, now time.Time, s CISession)
 MintCISession signs a CI session valid for ttl from now with the engine secret, and returns it with its expiry \(whole seconds, as in the token\).
 
 <a name="MintUserToken"></a>
-## func [MintUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L69>)
+## func [MintUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L84>)
 
 ```go
 func MintUserToken(secret string, ttl time.Duration, user User) (string, error)
@@ -673,7 +674,7 @@ const (
 ```
 
 <a name="JWTAuthenticator"></a>
-## type [JWTAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L39-L47>)
+## type [JWTAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L39-L50>)
 
 JWTAuthenticator issues and validates HS256 JWTs against a UserStore.
 
@@ -684,7 +685,7 @@ type JWTAuthenticator struct {
 ```
 
 <a name="NewJWTAuthenticator"></a>
-### func [NewJWTAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L51>)
+### func [NewJWTAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L66>)
 
 ```go
 func NewJWTAuthenticator(store UserStore, secret string, ttl time.Duration) *JWTAuthenticator
@@ -693,7 +694,7 @@ func NewJWTAuthenticator(store UserStore, secret string, ttl time.Duration) *JWT
 NewJWTAuthenticator builds a JWTAuthenticator with the given user store, HS256 secret, and token lifetime.
 
 <a name="JWTAuthenticator.Authenticate"></a>
-### func \(\*JWTAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L103>)
+### func \(\*JWTAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L118>)
 
 ```go
 func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*User, error)
@@ -724,13 +725,22 @@ IssueAgentToken mints a signed token that identifies a single task instance, val
 The token's origin \(oiat\) is set to the mint time — this is a fresh dispatch. Renewal \(RenewAgentToken\) preserves that origin instead of resetting it.
 
 <a name="JWTAuthenticator.IssueToken"></a>
-### func \(\*JWTAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L75>)
+### func \(\*JWTAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L90>)
 
 ```go
 func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (string, error)
 ```
 
 IssueToken validates the credentials against the store and returns a signed JWT.
+
+<a name="JWTAuthenticator.RefuseDevSubject"></a>
+### func \(\*JWTAuthenticator\) [RefuseDevSubject](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L56>)
+
+```go
+func (a *JWTAuthenticator) RefuseDevSubject()
+```
+
+RefuseDevSubject stops trusting the signed claims of a DevTokenSubject token that has no user row. The cluster edition calls it: only \`dexaflow lite\` mints that token, so on a cluster it can only be forged, and trusting it would hand whoever forges it any tenant and role it claims.
 
 <a name="JWTAuthenticator.RenewAgentToken"></a>
 ### func \(\*JWTAuthenticator\) [RenewAgentToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L151>)
@@ -746,7 +756,7 @@ The attempt's original dispatch time is preserved across every renewal \(the oia
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
 <a name="JWTAuthenticator.RenewUserToken"></a>
-### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L231>)
+### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L246>)
 
 ```go
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error)

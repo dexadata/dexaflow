@@ -119,10 +119,9 @@ const (
 
 ```go
 const (
-    // ScopingPermissive delivers the whole tenant vault when a DAG declares
-    // nothing (today's behavior) and warns — but still delivers the whole vault —
-    // when a DAG declares a narrower set. Subsetting is reserved for enforce, so no
-    // already-declaring pipeline loses access. It is the default for this shipment.
+    // ScopingPermissive delivers the whole tenant vault, with a warning, when a
+    // task declares nothing of a kind, and only the declared subset when it
+    // declares some. It is the default.
     ScopingPermissive = "permissive"
     // ScopingEnforce delivers ONLY the declared subset (empty declaration →
     // nothing), resolved server-side and filtered in the query.
@@ -454,7 +453,7 @@ type ReviewedPod struct {
 ```
 
 <a name="SecretLivenessAuditor"></a>
-## type [SecretLivenessAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L90-L94>)
+## type [SecretLivenessAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L89-L93>)
 
 SecretLivenessAuditor records a structured audit event when the secret\-path liveness gate fires: a would\-have\-denied in observe mode, or a denial in enforce mode \(ADR 0055\). It carries identity \+ kind \+ mode only, never secret names or values. Optional and best\-effort: a nil auditor or a write error only skips the row; it never changes the gate's decision.
 
@@ -467,7 +466,7 @@ type SecretLivenessAuditor interface {
 ```
 
 <a name="SecretScopeAuditor"></a>
-## type [SecretScopeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L52-L56>)
+## type [SecretScopeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L51-L55>)
 
 SecretScopeAuditor records a structured audit event when a task receives the full tenant secret set despite declaring only a subset of it — the visibility half of the warn\-before\-enforce arc \(ADR 0045 §Settled \#3, ADR 0055\). It carries counts only, never secret names or values. It is optional and best\-effort: a nil auditor or a write error only skips the audit row; it never changes what is delivered.
 
@@ -588,7 +587,7 @@ func (s *Server) FetchXComBatch(ctx context.Context, req *agentv1.FetchXComBatch
 FetchXComBatch returns several upstream values in one call. Every item is authorized like FetchXCom before anything is read: an upstream the task did not declare as an input or dependency denies the whole batch. Keys are built from the caller's token identity, so the batch is scoped to its own tenant, DAG and run exactly like FetchXCom.
 
 <a name="Server.GetConnections"></a>
-### func \(\*Server\) [GetConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L263>)
+### func \(\*Server\) [GetConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L262>)
 
 ```go
 func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRequest) (*agentv1.GetConnectionsResponse, error)
@@ -606,7 +605,7 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 GetTaskSpec returns the execution spec for the calling task instance.
 
 <a name="Server.GetVariables"></a>
-### func \(\*Server\) [GetVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L225>)
+### func \(\*Server\) [GetVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L224>)
 
 ```go
 func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesRequest) (*agentv1.GetVariablesResponse, error)
@@ -669,7 +668,7 @@ func (s *Server) SetLegacyTokenRecorder(r LegacyTokenRecorder)
 SetLegacyTokenRecorder attaches the legacy\-token meter. A nil recorder \(the default\) counts nothing; acceptance is unchanged either way. It is safe to call while the server is already serving: the boot wiring attaches it after the gRPC listener has started.
 
 <a name="Server.SetLivenessGate"></a>
-### func \(\*Server\) [SetLivenessGate](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L112>)
+### func \(\*Server\) [SetLivenessGate](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L111>)
 
 ```go
 func (s *Server) SetLivenessGate(checker TaskLivenessChecker, mode string)
@@ -705,7 +704,7 @@ func (s *Server) SetPublicURL(u string)
 SetPublicURL sets the UI's public address \(server.public\_url\) the task log links of GetTaskSpec start with \(\#2565\). Empty leaves them unset.
 
 <a name="Server.SetSecretLivenessAuditor"></a>
-### func \(\*Server\) [SetSecretLivenessAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L124>)
+### func \(\*Server\) [SetSecretLivenessAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L123>)
 
 ```go
 func (s *Server) SetSecretLivenessAuditor(a SecretLivenessAuditor)
@@ -714,7 +713,7 @@ func (s *Server) SetSecretLivenessAuditor(a SecretLivenessAuditor)
 SetSecretLivenessAuditor attaches the sink for secret\-path liveness events \(optional\). Without it, a would\-have\-denied / denial still produces the WARN log but no audit row.
 
 <a name="Server.SetSecretScopeAuditor"></a>
-### func \(\*Server\) [SetSecretScopeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L106>)
+### func \(\*Server\) [SetSecretScopeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L105>)
 
 ```go
 func (s *Server) SetSecretScopeAuditor(a SecretScopeAuditor)
@@ -723,7 +722,7 @@ func (s *Server) SetSecretScopeAuditor(a SecretScopeAuditor)
 SetSecretScopeAuditor attaches the sink for secret\-scope warning events \(optional\). Without it, a narrowing declaration still produces the WARN log but no audit row.
 
 <a name="Server.SetSecretScoping"></a>
-### func \(\*Server\) [SetSecretScoping](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L130>)
+### func \(\*Server\) [SetSecretScoping](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L129>)
 
 ```go
 func (s *Server) SetSecretScoping(policy string)
@@ -732,7 +731,7 @@ func (s *Server) SetSecretScoping(policy string)
 SetSecretScoping sets the operator scope\-by\-declaration policy \(ADR 0055 D9\): "enforce" | "permissive" | "off". An unrecognized value falls back to permissive — the safe, non\-denying default — so a misconfiguration never silently denies. The policy is operator\-scoped, never author\-settable.
 
 <a name="Server.SetSecrets"></a>
-### func \(\*Server\) [SetSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L99>)
+### func \(\*Server\) [SetSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L98>)
 
 ```go
 func (s *Server) SetSecrets(store SecretsStore, allowInsecure bool)
@@ -897,7 +896,7 @@ type TailReplayMeter interface {
 ```
 
 <a name="TaskLivenessChecker"></a>
-## type [TaskLivenessChecker](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L81-L83>)
+## type [TaskLivenessChecker](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L80-L82>)
 
 TaskLivenessChecker reports whether a task\-instance attempt is still live — present and in an active \(non\-terminal\) state for the given \(run, task, try\). It is the read\-only revocation signal the secret path consults \(ADR 0055 D3\): a terminal, superseded, or reaped attempt is not live, so its token stops resolving secrets. The predicate derives ONLY from \(run, task, try\) \+ active state — never run recency — so a clear\-and\-rerun of an old run stays live.
 
