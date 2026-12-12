@@ -56,6 +56,9 @@ type RunState struct {
 	// run. Carried here so an alert can say which interval failed without a
 	// second query.
 	LogicalDate string
+	// DataIntervalEnd is the run's data interval end in RFC3339, empty when
+	// it has none. A TimeDeltaSensor counts from it (#2345).
+	DataIntervalEnd string
 	// Trigger is the run's dag_runs.trigger (scheduled, manual, backfill or
 	// dataset). With Schedule and ScheduleTimezone, the DAG version's schedule,
 	// it is what a latest_only task decides on (#2348).
@@ -949,6 +952,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	// deferred this tick has reschedule_at now and is not in this snapshot as
 	// deferred, so it is first looked at on the next tick.
 	s.evaluateExternalWaits(ctx, runs)
+	s.evaluateTimeWaits(ctx, runs)
 	return spanError(ctx, createErr)
 }
 

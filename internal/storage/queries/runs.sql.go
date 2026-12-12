@@ -801,6 +801,33 @@ func (q *Queries) DeferExternalWaits(ctx context.Context, arg DeferExternalWaits
 	return items, nil
 }
 
+const deferTimeWait = `-- name: DeferTimeWait :execrows
+UPDATE task_instances
+SET state = 'deferred'::task_state,
+    started_at = COALESCE(started_at, now()),
+    first_reschedule_at = COALESCE(first_reschedule_at, now()),
+    reschedule_at = $1::timestamptz
+WHERE dag_run_id = $2 AND task_id = $3
+  AND state = 'none'
+`
+
+type DeferTimeWaitParams struct {
+	RescheduleAt pgtype.Timestamptz `json:"reschedule_at"`
+	DagRunID     pgtype.UUID        `json:"dag_run_id"`
+	TaskID       string             `json:"task_id"`
+}
+
+// A time_wait task whose own dependencies are met enters deferred until its
+// target (ADR 0103 item 8, #2345): no pod, no slot, no try. started_at marks
+// the start of the wait. Guarded on none, the state the tick read.
+func (q *Queries) DeferTimeWait(ctx context.Context, arg DeferTimeWaitParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deferTimeWait, arg.RescheduleAt, arg.DagRunID, arg.TaskID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteDagRun = `-- name: DeleteDagRun :execrows
 WITH invalidate AS (
   UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1, schedule_tracked_since = now()
@@ -848,6 +875,45 @@ func (q *Queries) DispatchAttemptsForActive(ctx context.Context, arg DispatchAtt
 	var dispatch_attempts int32
 	err := row.Scan(&dispatch_attempts)
 	return dispatch_attempts, err
+}
+
+const endTimeWait = `-- name: EndTimeWait :execrows
+UPDATE task_instances
+SET state = $1::task_state,
+    ended_at = now(),
+    duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
+    reschedule_at = NULL,
+    error_message = $2,
+    max_tries = LEAST(max_tries, try_number)
+WHERE dag_run_id = $3 AND task_id = $4
+  AND state = 'deferred' AND reschedule_at = $5::timestamptz
+`
+
+type EndTimeWaitParams struct {
+	State        TaskState          `json:"state"`
+	ErrorMessage *string            `json:"error_message"`
+	DagRunID     pgtype.UUID        `json:"dag_run_id"`
+	TaskID       string             `json:"task_id"`
+	RescheduleAt pgtype.Timestamptz `json:"reschedule_at"`
+}
+
+// A time wait whose target lies beyond the sensor's timeout ends at once,
+// failed or skipped (soft_fail), spending the retry budget as
+// AirflowSensorTimeout does. Guarded on deferred and on the target the tick
+// deferred it with, so a clear and a new deferral are never ended by an older
+// decision.
+func (q *Queries) EndTimeWait(ctx context.Context, arg EndTimeWaitParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endTimeWait,
+		arg.State,
+		arg.ErrorMessage,
+		arg.DagRunID,
+		arg.TaskID,
+		arg.RescheduleAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const externalWaitTargets = `-- name: ExternalWaitTargets :many
@@ -5049,6 +5115,46 @@ func (q *Queries) SucceedTaskInstanceOverInfraMark(ctx context.Context, arg Succ
 		&i.TaskID,
 	)
 	return i, err
+}
+
+const succeedTimeWaits = `-- name: SucceedTimeWaits :many
+UPDATE task_instances
+SET state = 'success'::task_state,
+    ended_at = now(),
+    duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
+    reschedule_at = NULL,
+    error_message = NULL
+WHERE dag_run_id = $1 AND task_id = ANY($2::text[])
+  AND state = 'deferred' AND reschedule_at <= now()
+RETURNING task_id
+`
+
+type SucceedTimeWaitsParams struct {
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskIds  []string    `json:"task_ids"`
+}
+
+// The deferred time waits of a run whose target has passed on the database's
+// clock succeed (ADR 0103 item 8). A wait cleared or marked in between is no
+// longer deferred, and one deferred again has a later reschedule_at.
+func (q *Queries) SucceedTimeWaits(ctx context.Context, arg SucceedTimeWaitsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, succeedTimeWaits, arg.DagRunID, arg.TaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var task_id string
+		if err := rows.Scan(&task_id); err != nil {
+			return nil, err
+		}
+		items = append(items, task_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const taskAttempts = `-- name: TaskAttempts :many

@@ -152,6 +152,13 @@ Take **B**.
    | `TimeSensor(target_time=...)` | a time of day | its next occurrence in the DAG's timezone |
    | `WaitSensor(time_to_wait=...)` | seconds | task start plus the wait |
 
+   > **Note (2026-12, #2345).** `TimeSensor` takes `target_time` on the date
+   > the wait starts, in the DAG's timezone, as the provider builds it (a
+   > time already past that day ends the wait at once), not its next
+   > occurrence. An `int` `delta` or `time_to_wait` is minutes, as in the
+   > provider. With `soft_fail=True` a timeout skips the task instead of
+   > failing it. See [Operators and sensors](/author-dags/operators-sensors/).
+
    When the task's dependencies are met, the scheduler computes the target
    once, defers the task with `reschedule_at` set to it, and marks it
    `success` on the first tick past it: one wake, no polling, no try

@@ -2313,6 +2313,48 @@ SET state = sqlc.arg(state)::task_state,
 WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
   AND attempt_epoch = sqlc.arg(attempt_epoch) AND state = 'deferred';
 
+-- name: DeferTimeWait :execrows
+-- A time_wait task whose own dependencies are met enters deferred until its
+-- target (ADR 0103 item 8, #2345): no pod, no slot, no try. started_at marks
+-- the start of the wait. Guarded on none, the state the tick read.
+UPDATE task_instances
+SET state = 'deferred'::task_state,
+    started_at = COALESCE(started_at, now()),
+    first_reschedule_at = COALESCE(first_reschedule_at, now()),
+    reschedule_at = sqlc.arg(reschedule_at)::timestamptz
+WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
+  AND state = 'none';
+
+-- name: EndTimeWait :execrows
+-- A time wait whose target lies beyond the sensor's timeout ends at once,
+-- failed or skipped (soft_fail), spending the retry budget as
+-- AirflowSensorTimeout does. Guarded on deferred and on the target the tick
+-- deferred it with, so a clear and a new deferral are never ended by an older
+-- decision.
+UPDATE task_instances
+SET state = sqlc.arg(state)::task_state,
+    ended_at = now(),
+    duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
+    reschedule_at = NULL,
+    error_message = sqlc.narg(error_message),
+    max_tries = LEAST(max_tries, try_number)
+WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
+  AND state = 'deferred' AND reschedule_at = sqlc.arg(reschedule_at)::timestamptz;
+
+-- name: SucceedTimeWaits :many
+-- The deferred time waits of a run whose target has passed on the database's
+-- clock succeed (ADR 0103 item 8). A wait cleared or marked in between is no
+-- longer deferred, and one deferred again has a later reschedule_at.
+UPDATE task_instances
+SET state = 'success'::task_state,
+    ended_at = now(),
+    duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
+    reschedule_at = NULL,
+    error_message = NULL
+WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = ANY(sqlc.arg(task_ids)::text[])
+  AND state = 'deferred' AND reschedule_at <= now()
+RETURNING task_id;
+
 -- name: DatabaseNow :one
 -- The database's clock, which writes last_heartbeat_at, started_at and
 -- queued_at. A reaper that compares those columns measures elapsed time on

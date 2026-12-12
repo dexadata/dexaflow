@@ -589,9 +589,10 @@ func FinalizeRun(run RunState) (domain.DagRunState, bool) {
 }
 
 // withoutDispatch turns the scheduled of a task the scheduler evaluates itself
-// into deferred: an external wait is never dispatched (ADR 0103).
+// into deferred: an external wait or a time wait is never dispatched (ADR
+// 0103).
 func withoutDispatch(t domain.TaskSpec, to domain.TaskState) domain.TaskState {
-	if to == domain.TaskStateScheduled && t.Type == domain.TaskTypeExternalWait {
+	if to == domain.TaskStateScheduled && (t.Type == domain.TaskTypeExternalWait || t.Type == domain.TaskTypeTimeWait) {
 		return domain.TaskStateDeferred
 	}
 	return to
