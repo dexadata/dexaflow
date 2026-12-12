@@ -109,7 +109,7 @@ func warmPodInfoOf(p *corev1.Pod) WarmPodInfo {
 		TerminationReason: warmTerminationReason(p),
 		CreatedUnix:       unixOrZero(p.CreationTimestamp.Time),
 		StartedUnix:       unixOrZero(warmStartedAt(p)),
-		WaitingReason:     warmWaitingReason(p),
+		Waiting:           warmWaiting(p),
 		Deleting:          p.DeletionTimestamp != nil,
 		FailedOnStart:     warmFailedOnStart(p),
 	}
@@ -143,18 +143,25 @@ func warmStartedAt(p *corev1.Pod) time.Time {
 	return time.Time{}
 }
 
-// warmWaitingReason says why a pod has not started its worker: the container's
+// warmWaiting says why a pod has not started its worker: the container's
 // waiting reason, or the scheduler's when the pod is not scheduled.
-func warmWaitingReason(p *corev1.Pod) string {
-	if cs := warmContainerStatus(p); cs != nil && cs.State.Waiting != nil && cs.State.Waiting.Reason != "" {
-		return cs.State.Waiting.Reason
+func warmWaiting(p *corev1.Pod) WarmWaitReason {
+	if cs := warmContainerStatus(p); cs != nil && cs.State.Waiting != nil {
+		switch cs.State.Waiting.Reason {
+		case "ErrImagePull", "ImagePullBackOff", "InvalidImageName", "CreateContainerConfigError", "CreateContainerError":
+			return WarmWaitFailing
+		}
+		return WarmWaitStarting
 	}
 	for _, c := range p.Status.Conditions {
 		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse {
-			return c.Reason
+			return WarmWaitUnschedulable
 		}
 	}
-	return ""
+	if p.Status.Phase == corev1.PodPending {
+		return WarmWaitStarting
+	}
+	return WarmWaitNone
 }
 
 // warmFailedOnStart reports a Failed pod whose worker never ran or ran less

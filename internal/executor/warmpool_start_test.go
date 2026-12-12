@@ -31,7 +31,7 @@ func TestPendingWarmPodPastStartDeadlineIsReplaced(t *testing.T) {
 	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
 	pods := &fakeWarmPods{existing: []WarmPodInfo{{
 		Name: "stuck", DagVersionID: "dv1",
-		CreatedUnix: clock.t.Add(-6 * time.Hour).Unix(), WaitingReason: "ImagePullBackOff",
+		CreatedUnix: clock.t.Add(-6 * time.Hour).Unix(), Waiting: WarmWaitFailing,
 	}}}
 	r := newStartReconciler(pods, 1, clock)
 	if err := r.Reconcile(context.Background()); err != nil {
@@ -48,7 +48,7 @@ func TestPendingWarmPodPastStartDeadlineIsReplaced(t *testing.T) {
 func TestPendingWarmPodWithinStartDeadlineCountsAsIdle(t *testing.T) {
 	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
 	pods := &fakeWarmPods{existing: []WarmPodInfo{{
-		Name: "pulling", DagVersionID: "dv1", CreatedUnix: clock.t.Add(-time.Minute).Unix(), WaitingReason: "ContainerCreating",
+		Name: "pulling", DagVersionID: "dv1", CreatedUnix: clock.t.Add(-time.Minute).Unix(), Waiting: WarmWaitStarting,
 	}}}
 	r := newStartReconciler(pods, 1, clock)
 	if err := r.Reconcile(context.Background()); err != nil {
@@ -204,14 +204,14 @@ func TestKubernetesWarmPodsListReadsStartState(t *testing.T) {
 	for _, p := range got {
 		by[p.Name] = p
 	}
-	if p := by["running"]; p.CreatedUnix != created.Unix() || p.StartedUnix != ran.Unix() || p.WaitingReason != "" {
+	if p := by["running"]; p.CreatedUnix != created.Unix() || p.StartedUnix != ran.Unix() || p.Waiting != WarmWaitNone {
 		t.Errorf("running = %+v, want created %v, started %v, no waiting reason", p, created, ran)
 	}
-	if p := by["pull"]; p.StartedUnix != 0 || p.WaitingReason != "ImagePullBackOff" {
+	if p := by["pull"]; p.StartedUnix != 0 || p.Waiting != WarmWaitFailing {
 		t.Errorf("pull = %+v, want not started, waiting ImagePullBackOff", p)
 	}
-	if p := by["unsched"]; p.WaitingReason != "Unschedulable" {
-		t.Errorf("unsched waiting reason = %q, want Unschedulable", p.WaitingReason)
+	if p := by["unsched"]; p.Waiting != WarmWaitUnschedulable {
+		t.Errorf("unsched waiting = %v, want Unschedulable", p.Waiting)
 	}
 	if !by["deleting"].Deleting || by["running"].Deleting {
 		t.Errorf("Deleting: deleting=%v running=%v, want true and false", by["deleting"].Deleting, by["running"].Deleting)
@@ -224,5 +224,109 @@ func TestKubernetesWarmPodsListReadsStartState(t *testing.T) {
 	}
 	if by["done"].FailedOnStart {
 		t.Errorf("a Succeeded worker is flagged FailedOnStart")
+	}
+}
+
+// TestStartDeadlineDependsOnWhyThePodWaits: a pod whose image cannot be pulled
+// is replaced after warmFailingDeadline, while one still creating its
+// container (a node the autoscaler adds, a large image) gets
+// warmStartDeadline.
+func TestStartDeadlineDependsOnWhyThePodWaits(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	age := func(d time.Duration, w WarmWaitReason) WarmPodInfo {
+		return WarmPodInfo{Name: "p", CreatedUnix: now.Add(-d).Unix(), Waiting: w}
+	}
+	for _, tc := range []struct {
+		p    WarmPodInfo
+		want bool
+	}{
+		{age(6*time.Minute, WarmWaitFailing), true},
+		{age(4*time.Minute, WarmWaitFailing), false},
+		{age(15*time.Minute, WarmWaitStarting), false},
+		{age(15*time.Minute, WarmWaitUnschedulable), false},
+		{age(21*time.Minute, WarmWaitUnschedulable), true},
+		{WarmPodInfo{Name: "unknown-age", Waiting: WarmWaitFailing}, false},
+		{WarmPodInfo{Name: "started", CreatedUnix: now.Add(-time.Hour).Unix(), StartedUnix: now.Add(-time.Hour).Unix()}, false},
+	} {
+		if got := tc.p.stuck(now); got != tc.want {
+			t.Errorf("%+v stuck = %v, want %v", tc.p, got, tc.want)
+		}
+	}
+}
+
+// TestTrimKeepsServingWorkersOverTerminatingOnes: with more pods than the
+// idle target, the trim deletes from the workers that can serve by the same
+// rule the count used, so a Terminating pod never stands in for a deleted
+// healthy one.
+func TestTrimKeepsServingWorkersOverTerminatingOnes(t *testing.T) {
+	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
+	up := clock.t.Add(-time.Hour).Unix()
+	pods := &fakeWarmPods{existing: []WarmPodInfo{
+		{Name: "going", DagVersionID: "dv1", CreatedUnix: up, StartedUnix: up, Deleting: true},
+		{Name: "a", DagVersionID: "dv1", CreatedUnix: up, StartedUnix: up},
+		{Name: "b", DagVersionID: "dv1", CreatedUnix: up, StartedUnix: up},
+	}}
+	r := newStartReconciler(pods, 1, clock)
+	if err := r.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if len(pods.deleted) != 1 || pods.deleted[0] != "b" || len(pods.created) != 0 {
+		t.Errorf("deleted %v, created %d; want only b deleted (a stays idle, going is left to finish)", pods.deleted, len(pods.created))
+	}
+}
+
+// TestTerminalPodBeingDeletedCountsOneFailure: a Failed pod the informer still
+// shows on the next tick, or one stuck Terminating on a lost node, carries a
+// deletion timestamp; it is neither deleted nor counted again, so one crash
+// is one failure.
+func TestTerminalPodBeingDeletedCountsOneFailure(t *testing.T) {
+	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
+	dead := WarmPodInfo{Name: "dead", DagVersionID: "dv1", Terminal: true, FailedOnStart: true}
+	pods := &fakeWarmPods{existing: []WarmPodInfo{dead}}
+	r := newStartReconciler(pods, 1, clock)
+	_ = r.Reconcile(context.Background())
+	dead.Deleting = true
+	pods.existing = []WarmPodInfo{dead}
+	for i := 0; i < 3; i++ {
+		_ = r.Reconcile(context.Background())
+	}
+	if len(pods.deleted) != 1 {
+		t.Errorf("deleted %v, want one delete of the dead pod", pods.deleted)
+	}
+	if s := r.starts["dv1"]; s == nil || s.failures != 1 {
+		t.Errorf("start failures = %+v, want 1", s)
+	}
+}
+
+// TestTenantCapDoesNotCountTerminatingPodsAsIdle: under a per-tenant cap the
+// allowance is rationed from the idle count, which must leave out a pod being
+// deleted, or the version gets no allowance for its replacement.
+func TestTenantCapDoesNotCountTerminatingPodsAsIdle(t *testing.T) {
+	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
+	up := clock.t.Add(-time.Hour).Unix()
+	pods := &fakeWarmPods{existing: []WarmPodInfo{
+		{Name: "going", DagVersionID: "dv1", TenantID: "t1", CreatedUnix: up, StartedUnix: up, Deleting: true},
+	}}
+	r := NewWarmPoolReconciler(
+		&fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "dv1", TenantID: "t1", EffectiveMinIdle: 1, MaxPoolSize: 5}}},
+		pods, busySet(), 10, nil, nil)
+	r.now = clock.now
+	if err := r.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if len(pods.created) != 1 {
+		t.Errorf("created %d, want 1 replacement under the tenant cap", len(pods.created))
+	}
+}
+
+// TestDrainingVersionDropsItsStartBackoff: a version that is no longer kept
+// creates nothing, so its backoff state is dropped instead of kept forever.
+func TestDrainingVersionDropsItsStartBackoff(t *testing.T) {
+	clock := &warmStartClock{t: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)}
+	pods := &fakeWarmPods{existing: []WarmPodInfo{{Name: "dead", DagVersionID: "old", Terminal: true, FailedOnStart: true}}}
+	r := newStartReconciler(pods, 1, clock)
+	_ = r.Reconcile(context.Background())
+	if _, ok := r.starts["old"]; ok {
+		t.Errorf("the draining version old still holds backoff state")
 	}
 }

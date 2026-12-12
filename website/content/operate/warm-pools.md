@@ -566,9 +566,13 @@ index cannot drive incorrect reaps. A double-run is bounded to wasted compute by
 
 A warm pod counts toward `min_idle_workers` while it starts, so a normal image
 pull does not make the pool create a second worker for the same slot. A pod
-whose worker has not started **10 minutes** after its creation (unschedulable,
-an image it cannot pull) is deleted and replaced, and a pod being deleted (for
-example `Terminating` on a lost node) no longer counts as idle. Before 0.6.2
+whose worker has not started is deleted and replaced **5 minutes** after its
+creation when its container waits on an error the kubelet only retries
+(`ErrImagePull`, `ImagePullBackOff`, `InvalidImageName`,
+`CreateContainerConfigError`, `CreateContainerError`), and **20 minutes**
+after it otherwise (unschedulable, or still creating its container on a node
+the autoscaler adds). A pod being deleted (for example `Terminating` on a lost
+node) no longer counts as idle. Before 0.6.2
 such a pod counted as idle forever: the pool looked full, and every task went
 to a dedicated pod.
 
@@ -578,11 +582,19 @@ it creates the next worker of that DAG version, and the wait doubles with each
 consecutive failure up to 10 minutes, so an image that crashes on start is no
 longer recreated on every reconcile. A worker of the version that runs for a
 minute clears the wait. Each failure logs a `WARN` line
-`warm worker failed to start` with the pod and the reason (`ImagePullBackOff`,
-`Unschedulable`, `StartTimeout`, or the container's terminated reason), and
+`warm worker failed to start` with the pod and the reason
+(`ImageOrConfigError`, `Unschedulable`, `Starting`, or the container's
+terminated reason), and
 counts in
 `dexaflow_scheduler_decisions_total{decision_type="warm_pool_start_failure"}`;
 each tick that holds a create counts in `decision_type="warm_pool_start_backoff"`.
+
+"Started" means the worker container is running. A worker whose container
+runs but whose agent never registers with the control plane is not caught by
+this deadline; dispatch never places an attempt on an unregistered worker, so
+such a pod only holds a slot of the pool until its idle TTL. The deadlines are
+measured against the control plane's clock from the pod's creation time, so
+the cluster's clocks need to be in sync (NTP).
 
 ## Per-tenant cap
 
