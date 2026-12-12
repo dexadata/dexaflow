@@ -230,9 +230,21 @@ type TaskSpec struct {
 	// this task's instances active at once within one run. Each task has one
 	// instance per run until dynamic task mapping lands (#376), so it is carried
 	// and never binds yet. Zero means unlimited.
-	MaxActiveTisPerDagrun int  `json:"max_active_tis_per_dagrun,omitempty"`
-	Retries               *int `json:"retries,omitempty"`
-	RetryDelaySeconds     *int `json:"retry_delay_seconds,omitempty"`
+	MaxActiveTisPerDagrun int `json:"max_active_tis_per_dagrun,omitempty"`
+	// DependsOnPast is Airflow's depends_on_past (#2350): the task starts only
+	// once its instance in the previous run of the DAG succeeded or was
+	// skipped. The scheduler holds it in none until then; a skip or
+	// upstream_failed decision does not wait.
+	DependsOnPast bool `json:"depends_on_past,omitempty"`
+	// WaitForDownstream is Airflow's wait_for_downstream: DependsOnPast that
+	// also waits for the task's direct downstream tasks in the previous run.
+	// It implies DependsOnPast.
+	WaitForDownstream bool `json:"wait_for_downstream,omitempty"`
+	// IgnoreFirstDependsOnPast is Airflow's ignore_first_depends_on_past: a
+	// task with no instance in any earlier run starts without waiting.
+	IgnoreFirstDependsOnPast bool `json:"ignore_first_depends_on_past,omitempty"`
+	Retries                  *int `json:"retries,omitempty"`
+	RetryDelaySeconds        *int `json:"retry_delay_seconds,omitempty"`
 	// RetryExponentialBackoff is Airflow's retry_exponential_backoff, the
 	// multiplier of the retry delay per earlier try (#2454). The parser writes
 	// True as 2 and leaves out 0; 0 and 1 keep the delay constant.
@@ -371,6 +383,13 @@ func (t TaskSpec) EffectivePoolSlots() int {
 		return 1
 	}
 	return t.PoolSlots
+}
+
+// WaitsOnPast reports whether the task waits on its instance in the previous
+// run (#2350): it sets depends_on_past, or wait_for_downstream, which implies
+// it.
+func (t TaskSpec) WaitsOnPast() bool {
+	return t.DependsOnPast || t.WaitForDownstream
 }
 
 // Validate checks the DAGSpec against the canonical dag.json schema and

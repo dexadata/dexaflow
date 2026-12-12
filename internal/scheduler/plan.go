@@ -92,7 +92,7 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 		switch effective[s] {
 		case domain.TaskStateNone:
 			upstreamStates = g.upstreamStates(run, s, effective, upstreamStates[:0])
-			if to, ok := decideNone(t, skips.has(s), upstreamStates); ok {
+			if to, ok := decideNone(t, skips.has(s), upstreamStates); ok && pastAllows(&run, &run.Tasks[i], to) {
 				out = append(out, settleWithoutDispatch(run, g, s, PlannedTransition{TaskID: t.TaskID, To: withoutDispatch(t, to)}))
 			}
 		case domain.TaskStateScheduled:
@@ -470,6 +470,13 @@ func decideNone(t domain.TaskSpec, branchSkipped bool, upstreamStates []domain.T
 		return domain.TaskStateSkipped, true
 	}
 	return decideStart(t, upstreamStates)
+}
+
+// pastAllows reports whether a none task may take the state its trigger rule
+// decided: only a start waits for depends_on_past (#2350), a skip or
+// upstream_failed does not. Kept small so it inlines into the planner loop.
+func pastAllows(run *RunState, t *domain.TaskSpec, to domain.TaskState) bool {
+	return to != domain.TaskStateScheduled || !t.WaitsOnPast() || pastAllowsStart(run, t)
 }
 
 func decideStart(t domain.TaskSpec, upstreamStates []domain.TaskState) (domain.TaskState, bool) {

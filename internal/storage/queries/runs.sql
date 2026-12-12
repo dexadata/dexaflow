@@ -2319,3 +2319,67 @@ WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
 -- this clock, so a scheduler node whose own clock drifts cannot age every
 -- heartbeat past the threshold at once.
 SELECT now()::timestamptz AS now;
+
+-- name: ListPreviousDagRuns :many
+-- The previous run of each given run (#2350), as Airflow's PrevDagrunDep
+-- finds it: the run of the same DAG and tenant before it in logical date.
+-- With catchup set for a run, manual runs are passed over
+-- (get_previous_scheduled_dagrun); otherwise any run counts
+-- (get_previous_dagrun). Airflow has one run per logical date; Dexaflow can
+-- have two (a manual run next to a scheduled one), so runs on one date are
+-- ordered by id, which is time ordered (uuidv7), and the later one waits on
+-- the earlier. A settled run with no task instances is a slot a DAG with
+-- catchup off skipped (#2631), where Airflow has no run, so it is passed
+-- over; a queued run has none yet and still counts. A run with no previous
+-- run is absent. The arrays run in parallel: each run comes with its tenant,
+-- which the run must belong to. The previous run shares the run's dag_id, a
+-- dags row of that one tenant, so it needs no tenant predicate of its own:
+-- one made the planner AND idx_dag_runs_tenant into a bitmap scan of the
+-- whole history (10 s for 500 runs over 20000 past runs, against 5 ms for
+-- the backward walk of idx_dag_runs_dag_logical it takes without it).
+SELECT cur.id AS run_id, prev.id AS previous_id, prev.tenant_id AS tenant_id,
+  prev.state AS previous_state, prev.logical_date AS previous_logical_date
+FROM (SELECT unnest(sqlc.arg(run_ids)::uuid[]) AS run_id,
+             unnest(sqlc.arg(tenant_ids)::uuid[]) AS tenant_id,
+             unnest(sqlc.arg(catchup)::boolean[]) AS catchup) a
+JOIN dag_runs cur ON cur.id = a.run_id AND cur.tenant_id = a.tenant_id
+JOIN LATERAL (
+  SELECT p.id, p.tenant_id, p.state, p.logical_date FROM dag_runs p
+  WHERE p.dag_id = cur.dag_id
+    AND p.logical_date <= cur.logical_date
+    AND (p.logical_date, p.id) < (cur.logical_date, cur.id)
+    AND (NOT a.catchup OR p.trigger <> 'manual')
+    AND (p.state IN ('queued', 'running') OR EXISTS (
+      SELECT 1 FROM task_instances ti WHERE ti.dag_run_id = p.id AND ti.tenant_id = p.tenant_id))
+  ORDER BY p.logical_date DESC, p.id DESC
+  LIMIT 1
+) prev ON true;
+
+-- name: ListPastTaskStates :many
+-- The states of the given tasks' instances in the given runs (#2350): what
+-- depends_on_past and wait_for_downstream read of a previous run. run_ids
+-- and tenant_ids run in parallel, each run with its tenant.
+SELECT ti.dag_run_id, ti.task_id, ti.state
+FROM (SELECT unnest(sqlc.arg(run_ids)::uuid[]) AS run_id,
+             unnest(sqlc.arg(tenant_ids)::uuid[]) AS tenant_id) a
+JOIN task_instances ti ON ti.dag_run_id = a.run_id AND ti.tenant_id = a.tenant_id
+WHERE ti.task_id = ANY(sqlc.arg(task_ids)::text[]);
+
+-- name: ListTasksWithEarlierInstance :many
+-- Which (run, task) pairs have an instance of the task in a run of the run's
+-- DAG with an earlier logical date (#2350): Airflow's _has_any_prior_tis,
+-- read by ignore_first_depends_on_past when the previous run has no
+-- instance. The arrays run in parallel, one pair per entry, each run with its
+-- tenant. EXISTS stops at the first instance found.
+SELECT a.run_id::uuid AS run_id, a.task_id::text AS task_id
+FROM (SELECT unnest(sqlc.arg(run_ids)::uuid[]) AS run_id,
+             unnest(sqlc.arg(tenant_ids)::uuid[]) AS tenant_id,
+             unnest(sqlc.arg(task_ids)::text[]) AS task_id) a
+JOIN dag_runs cur ON cur.id = a.run_id AND cur.tenant_id = a.tenant_id
+WHERE EXISTS (
+  SELECT 1 FROM dag_runs r
+  JOIN task_instances ti ON ti.dag_run_id = r.id AND ti.task_id = a.task_id
+  WHERE r.dag_id = cur.dag_id AND r.tenant_id = cur.tenant_id
+    AND ti.tenant_id = cur.tenant_id
+    AND r.logical_date < cur.logical_date
+);

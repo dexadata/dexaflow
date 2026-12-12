@@ -151,6 +151,10 @@ type RunState struct {
 	// parent did not follow (D2). Absent entries mean no decision: a branch
 	// task marked success by hand filters nothing, as in Airflow.
 	BranchDecision map[string]*domain.BranchDecision
+	// Past is the previous run of the DAG as a task that depends on its past
+	// reads it (#2350). Nil means there is no previous run, or no task of
+	// this run waits on it, so nothing is held.
+	Past *PastRun
 	// Now is the wall-clock value the planner compares against EndedAt. Zero
 	// means "skip the cooldown gate" so legacy callers + tests that don't set
 	// retry_delay get the previous (immediate-retry) behavior.
