@@ -215,7 +215,7 @@ kubectl create namespace leoflow >/dev/null
 k3d_wait_host_entry 60 || fatal "the cluster cannot resolve host.k3d.internal"
 
 log "Starting the control plane (one process, both roles) on redis://localhost:${REDIS_PORT}"
-export LEOFLOW_AUTH_JWT_SECRET="redis-faults-secret"
+export LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_SECRET_KEY="redis-faults-secret-key-32bytes!"
 export LEOFLOW_AGENT_ALLOW_INSECURE_SECRETS=true

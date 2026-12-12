@@ -326,7 +326,7 @@ log "Booting a control plane WITHOUT sso on :${PLAIN_PORT}"
 # database, and BootstrapAdmin only seeds a tenant that has no users, so racing
 # them with different accounts would make whichever booted first decide what the
 # password is. Here the race has one outcome.
-env LEOFLOW_AUTH_JWT_SECRET=plain-e2e \
+env LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)" \
     LEOFLOW_BOOTSTRAP_EMAIL="$BREAK_GLASS_EMAIL" \
     LEOFLOW_BOOTSTRAP_PASSWORD="$BREAK_GLASS_PASSWORD" \
     LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${PLAIN_PORT}" \

@@ -33,7 +33,7 @@ kubectl create namespace dexaflow
 helm install lf oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> -n dexaflow \
   --set database.url='postgres://user:pass@postgres:5432/dexaflow?sslmode=disable' \
   --set redis.url='redis://redis:6379/0' \
-  --set auth.jwtSecret='change-me' \
+  --set auth.jwtSecret="$(openssl rand -hex 32)" \
   --set bootstrap.password='admin'
 ```
 
@@ -49,7 +49,7 @@ Helm at the chart directory:
 helm install lf ./helm/dexaflow -n dexaflow \
   --set database.url='postgres://user:pass@postgres:5432/dexaflow?sslmode=disable' \
   --set redis.url='redis://redis:6379/0' \
-  --set auth.jwtSecret='change-me' \
+  --set auth.jwtSecret="$(openssl rand -hex 32)" \
   --set bootstrap.password='admin'
 ```
 

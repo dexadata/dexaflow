@@ -165,7 +165,7 @@ done
 kubectl get serviceaccount default -n leoflow >/dev/null || fail "the default ServiceAccount of namespace leoflow did not appear within 60s"
 
 log "Starting the control plane (agents dial ${HOST_ADDR}:${GRPC_PORT})"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-secret"
+export LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${HTTP_PORT}"
 export LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="${HOST_ADDR}:${GRPC_PORT}"

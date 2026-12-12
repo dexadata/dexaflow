@@ -1,7 +1,11 @@
 package agentrpc
 
 import (
+	"errors"
 	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
@@ -291,5 +295,27 @@ func TestSecretScopingPermissiveScopesEachKindApart(t *testing.T) {
 	}
 	if len(cresp.ConnectionUris) != 1 || cresp.ConnectionUris["pg"] == "" {
 		t.Errorf("connections declared: want only pg, got %v", cresp.ConnectionUris)
+	}
+}
+
+// TestSecretScopingPermissiveSpecFailureFailsClosed: under permissive, when the
+// task spec cannot be loaded the server cannot tell whether the task declared
+// anything, so it refuses with Unavailable (the agent retries) rather than hand
+// a possibly declaring task the whole vault.
+func TestSecretScopingPermissiveSpecFailureFailsClosed(t *testing.T) {
+	store := &fakeStore{specErr: errors.New("db down")}
+	srv, a := newServer(store)
+	sec := &fakeSecrets{
+		vars:  map[string]string{"FOO": "bar"},
+		conns: map[string]string{"pg": "postgres://x"},
+	}
+	srv.SetSecrets(sec, true)
+	srv.SetSecretScoping(ScopingPermissive)
+
+	if _, err := srv.GetVariables(ctxWithToken(t, a), &agentv1.GetVariablesRequest{}); status.Code(err) != codes.Unavailable {
+		t.Errorf("GetVariables with an unloadable spec = %v, want Unavailable", err)
+	}
+	if _, err := srv.GetConnections(ctxWithToken(t, a), &agentv1.GetConnectionsRequest{}); status.Code(err) != codes.Unavailable {
+		t.Errorf("GetConnections with an unloadable spec = %v, want Unavailable", err)
 	}
 }

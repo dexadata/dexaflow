@@ -52,6 +52,7 @@ services:
   # The two services below form the full single-host demo stack and are gated
   # behind the "demo" profile, so `make dev-up` still brings up only Postgres +
   # Redis. Run the whole stack (UI included) with:
+  #   export DEXAFLOW_AUTH_JWT_SECRET=$(openssl rand -hex 32)
   #   docker compose --profile demo up --build
   # then open http://localhost:8080 and log in as admin@dexaflow.local / admin
   # (admin@leoflow.local on a volume created before the rename).

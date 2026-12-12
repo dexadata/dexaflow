@@ -473,3 +473,18 @@ scope-enforce and liveness-enforce flips), gated on the owed e2e below.
   the pod's identity annotation resolves the attempt → the minted task-scoped JWT
   authenticates the steady-state RPCs, and a wrong-audience / expired projected
   token is rejected. Until this runs, `exchange` must not be the default.
+
+## Amendment (2026-12-12): defaults in 0.6.1
+
+Two defaults move towards the end state this ADR describes, without removing
+the warn phase:
+
+- **`permissive` scopes a declaring task.** A task whose DAG declares at least
+  one name of a kind (Variables or Connections) now receives only its declared
+  names of that kind, exactly as under `enforce`. Only a task that declares
+  nothing of a kind still receives the whole tenant vault of that kind, with the
+  `declared=0` warning. When the task spec cannot be loaded, `permissive` now
+  refuses the delivery with a retryable error instead of falling back to the
+  whole vault.
+- **`secret_liveness_mode` defaults to `enforce`.** The token of a finished or
+  superseded attempt reads no secrets. `observe` stays available as an opt-out.

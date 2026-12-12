@@ -375,7 +375,7 @@ k3d cluster create "$CLUSTER" --wait >/dev/null || fail "k3d cluster create fail
 kubectl create namespace "$NS" >/dev/null || fail "creating the $NS namespace failed"
 
 log "Starting the control plane (agents dial ${HOST_ADDR}:${GRPC_PORT})"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-secret"
+export LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="${HOST_ADDR}:${GRPC_PORT}"
 export LEOFLOW_LOGS_DIR="${WORKDIR}/logs"

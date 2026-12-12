@@ -8,9 +8,9 @@ import (
 // testJWTSecret is long enough for the cluster edition's minimum.
 const testJWTSecret = "test-jwt-secret-0123456789abcdef0123"
 
-// TestClusterRefusesWeakJWTSecret: the cluster edition refuses a short JWT
-// secret and the example secrets from the repository; Lite and a server with
-// no edition keep accepting them.
+// TestClusterRefusesWeakJWTSecret: every server that is not Lite refuses a
+// short JWT secret and the example secrets from the repository; a local Lite
+// keeps accepting them.
 func TestClusterRefusesWeakJWTSecret(t *testing.T) {
 	for _, tc := range []struct {
 		name, edition, secret, wantErr string
@@ -23,7 +23,7 @@ func TestClusterRefusesWeakJWTSecret(t *testing.T) {
 		{"cluster 31 bytes", EditionCluster, strings.Repeat("k", 31), "is 31 bytes"},
 		{"lite short", EditionLite, "e2e-secret", ""},
 		{"local lite example", EditionLite, "dev-insecure-jwt-secret-change-me", ""},
-		{"no edition short", "", "e2e-secret", ""},
+		{"no edition short", "", "e2e-secret", "at least 32"},
 		{"no edition example", "", "dev-secret-change-me", "example value"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -59,5 +59,21 @@ func TestExposedLiteRefusesTheExampleJWTSecret(t *testing.T) {
 	c.Auth.JWT.Secret = "e2e-secret"
 	if err := c.validateJWTSecretStrength(); err != nil {
 		t.Fatalf("an exposed Lite server keeps any other secret, got %v", err)
+	}
+}
+
+// TestValidateRefusesAWeakJWTSecret: Validate itself runs the check, so a
+// server cannot boot on a short secret whatever loads its configuration.
+func TestValidateRefusesAWeakJWTSecret(t *testing.T) {
+	for _, edition := range []string{EditionCluster, ""} {
+		t.Setenv("DEXAFLOW_AUTH_JWT_SECRET", strings.Repeat("k", 31))
+		t.Setenv("DEXAFLOW_UI_EDITION", edition)
+		c, err := LoadServer("", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "at least 32") {
+			t.Errorf("edition %q with a 31-byte secret: Validate = %v, want refused", edition, err)
+		}
 	}
 }

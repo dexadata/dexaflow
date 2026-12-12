@@ -207,7 +207,7 @@ kubectl label namespace leoflow pod-security.kubernetes.io/enforce=restricted \
   pod-security.kubernetes.io/enforce-version=latest >/dev/null
 
 log "Starting the control plane"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-secret"
+export LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="${HOST_ADDR}:${GRPC_PORT}"
 export LEOFLOW_EXECUTOR_DEFAULTS_READ_ONLY_TASK_ROOT_FILESYSTEM=true

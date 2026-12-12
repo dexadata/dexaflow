@@ -150,8 +150,8 @@ func TestServerConfigValidateProviderAllowlist(t *testing.T) {
 		secret   string
 		wantErr  bool
 	}{
-		{"unset defaults to jwt", "", "set", false},
-		{"jwt with secret", "jwt", "set", false},
+		{"unset defaults to jwt", "", strongTestSecret, false},
+		{"jwt with secret", "jwt", strongTestSecret, false},
 		{"jwt without secret", "jwt", "", true},
 		{"oidc without pro edition or fields", "oidc", "set", true},
 		{"garbage unknown provider", "garbage", "set", true},
@@ -1121,3 +1121,6 @@ func TestLoadServerTailReplayBudget(t *testing.T) {
 		t.Error("Validate() = nil with logs.tail.replay_budget_bytes -1, want error")
 	}
 }
+
+// strongTestSecret passes the length check a server that is not Lite applies.
+const strongTestSecret = "0123456789abcdef0123456789abcdef"

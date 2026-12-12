@@ -436,10 +436,15 @@ func (s *ExecutionStore) BindWarmAttempt(ctx context.Context, runID, taskID stri
 // heartbeat predicate does. It must never gain a run-recency / logical_date clause: a
 // recency term would deny a legitimate clear-and-rerun of an old run, binding
 // credential lifetime to the run's age rather than to the attempt.
+//
+// A token whose tenant or run id does not parse names no attempt at all, so it
+// is reported not live rather than as an error: the secret path treats an
+// error as inconclusive and delivers, which must stay reserved for a read
+// that failed.
 func (s *ExecutionStore) IsTaskInstanceLive(ctx context.Context, id auth.AgentIdentity) (bool, error) {
 	tid, rid, err := agentAttemptRef(id)
 	if err != nil {
-		return false, err
+		return false, nil //nolint:nilerr // an unparsable token names no attempt: not live, not an inconclusive read
 	}
 	return s.q.IsTaskInstanceLive(ctx, queries.IsTaskInstanceLiveParams{
 		TenantID:     tid,

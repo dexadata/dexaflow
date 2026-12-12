@@ -236,7 +236,11 @@ func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesReques
 	if lerr := s.checkLiveness(ctx, id, "variables"); lerr != nil {
 		return nil, lerr
 	}
-	if s.deliversDeclaredOnly(ctx, id, "variables") {
+	declaredOnly, serr := s.deliversDeclaredOnly(ctx, id, "variables")
+	if serr != nil {
+		return nil, serr
+	}
+	if declaredOnly {
 		declared, derr := s.declaredNames(ctx, id, "variables")
 		if derr != nil {
 			return nil, derr
@@ -274,7 +278,11 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 	if lerr := s.checkLiveness(ctx, id, "connections"); lerr != nil {
 		return nil, lerr
 	}
-	if s.deliversDeclaredOnly(ctx, id, "connections") {
+	declaredOnly, serr := s.deliversDeclaredOnly(ctx, id, "connections")
+	if serr != nil {
+		return nil, serr
+	}
+	if declaredOnly {
 		declared, derr := s.declaredNames(ctx, id, "connections")
 		if derr != nil {
 			return nil, derr
@@ -303,25 +311,26 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 // task (a library it imports, a compromised dependency) cannot read the
 // tenant's other secrets of that kind. The kinds are scoped apart: a task that
 // declares only connections still receives every variable, as before.
-// A spec-load failure under permissive falls back to the whole vault, as
-// permissive always did; enforce fails closed in declaredNames.
-func (s *Server) deliversDeclaredOnly(ctx context.Context, id *auth.AgentIdentity, kind string) bool {
+// A spec-load failure under permissive fails closed with Unavailable, which
+// the agent retries, rather than hand a declaring task the whole vault;
+// enforce fails closed in declaredNames.
+func (s *Server) deliversDeclaredOnly(ctx context.Context, id *auth.AgentIdentity, kind string) (bool, error) {
 	switch s.scopingPolicy() {
 	case ScopingEnforce:
-		return true
+		return true, nil
 	case ScopingPermissive:
 		spec, err := s.store.TaskSpec(ctx, *id)
 		if err != nil {
-			slog.Warn("loading task spec for secret scoping; delivering the whole vault",
-				"ti", id.TaskInstanceID, "kind", kind, "error", err)
-			return false
+			slog.Warn("loading task spec for secret scoping; refusing delivery until it loads",
+				append(attemptAttrs(id), "kind", kind, "error", err)...)
+			return false, status.Error(codes.Unavailable, "loading task spec for secret scoping")
 		}
 		if kind == "connections" {
-			return len(spec.DeclaredConnections) > 0
+			return len(spec.DeclaredConnections) > 0, nil
 		}
-		return len(spec.DeclaredVariables) > 0
+		return len(spec.DeclaredVariables) > 0, nil
 	default:
-		return false
+		return false, nil
 	}
 }
 
@@ -343,14 +352,15 @@ func (s *Server) declaredNames(ctx context.Context, id *auth.AgentIdentity, kind
 }
 
 // warnIfNarrowerScope emits a structured WARN log and a best-effort audit event
-// when the calling task declared a non-empty secret set that is a strict subset
-// of the full tenant set it is about to receive (ADR 0045 §Settled #3, ADR 0055).
-// It never changes what is delivered — delivery stays fetch-all in the warn phase
-// — and it records counts only, never secret names or values. kind is
-// "variables" or "connections". A task that declared nothing is warned too
-// (#800), since enforce would deliver it nothing, but only once per DAG version
-// and kind in this process: that is every DAG that never declared, and a warning
-// per attempt would write an audit row on every delivery under the default.
+// when a task that declared no secrets of this kind receives the whole tenant
+// vault of that kind under permissive (ADR 0045 §Settled #3, ADR 0055, #800):
+// under enforce it would receive nothing. A task that declares any name of a
+// kind is delivered only its declared set (deliversDeclaredOnly) and never gets
+// here. It never changes what is delivered and records counts only, never
+// secret names or values. kind is "variables" or "connections". It warns once
+// per DAG version and kind in this process: that is every DAG that never
+// declared, and a warning per attempt would write an audit row on every
+// delivery under the default.
 func (s *Server) warnIfNarrowerScope(ctx context.Context, id *auth.AgentIdentity, kind string, delivered map[string]string) {
 	// The declared set lives on the task spec (ADR 0045). Loading it is only for
 	// the warning; a load failure must never affect delivery, which already
@@ -372,11 +382,7 @@ func (s *Server) warnIfNarrowerScope(ctx context.Context, id *auth.AgentIdentity
 	if len(declared) == 0 && !s.emptyScopeWarned.first(id.TenantID, id.DagID, id.DagVersionID, kind) {
 		return
 	}
-	msg := "task received the full secret vault but declared a narrower set; under secret_scoping: enforce it would receive only its declared set"
-	if declaredCount == 0 {
-		msg = "task received the full secret vault but declared no secrets; under secret_scoping: enforce it would receive zero secrets"
-	}
-	slog.Warn(msg,
+	slog.Warn("task received the full secret vault but declared no secrets of this kind; under secret_scoping: enforce it would receive zero secrets",
 		"ti", id.TaskInstanceID, "tenant", id.TenantID, "dag", id.DagID, "run", id.RunID,
 		"task", id.TaskID, "kind", kind, "declared", declaredCount, "delivered", deliveredCount)
 	if s.secretAudit == nil {

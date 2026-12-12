@@ -149,7 +149,7 @@ kubectl create namespace leoflow
 # Shared env for BOTH processes — same DB/Redis/secrets so they are one logical
 # control plane split across two processes (mirrors the shared datastores + RWX
 # logs PVC of the Helm split).
-export LEOFLOW_AUTH_JWT_SECRET="split-e2e-secret"
+export LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_SECRET_KEY="split-e2e-key-32-bytes-padding!!"
 export LEOFLOW_AGENT_ALLOW_INSECURE_SECRETS=true

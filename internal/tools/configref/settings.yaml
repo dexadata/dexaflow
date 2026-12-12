@@ -409,7 +409,7 @@ settings:
     default_note: required
     description: >-
       Signs API/agent tokens. Required for both `jwt` and `oidc` (both mint the
-      app's own HS256 token). The cluster edition refuses a secret under 32 bytes,
+      app's own HS256 token). Every server except Lite refuses a secret under 32 bytes,
       and every server except a loopback Lite refuses an example value printed in
       this repository; generate one with `openssl rand -hex 32`.
   auth.jwt.token_ttl_seconds:
