@@ -286,6 +286,7 @@ var serverDefaults = map[string]any{
 	"auth.ci_oidc.issuers":                            "",
 	"auth.ci_oidc.session_ttl_seconds":                3600,
 	"auth.api_tokens.disabled":                        false,
+	"auth.api_tokens.max_ttl":                         "2160h",
 	"auth.external_signin_url":                        "",
 	"auth.external_signout_url":                       "",
 	// Registered so LEOFLOW_AUTH_SESSION_COOKIE_INSECURE binds at all (viper's

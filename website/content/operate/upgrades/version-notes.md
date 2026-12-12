@@ -1619,3 +1619,18 @@ the upgrade is ever recorded as missed. The column is additive: 0.6.0 neither
 reads nor writes it, so a rollback keeps working, and a DAG unpaused by 0.6.0
 during the rollout keeps the time it had (a slot of that pause can then be
 recorded once the upgrade completes).
+
+## Upgrading to 0.6.1: API tokens live 90 days at most
+
+A signed-in user could create an [API token](/operate/users-roles-tokens/#api-tokens)
+that lived up to 365 days, so a session of one hour could turn into access for
+a year. From 0.6.1 the longest lifetime a new token may ask for is
+`auth.api_tokens.max_ttl`, 90 days unless you change it (#2683). A create above
+it answers `400` and names the limit. A create that asks for no lifetime still
+gets 90 days, or the limit when that is shorter.
+
+Tokens created before the upgrade keep their expiry. A CI job or script that
+asks for more than 90 days (`dexaflow auth create-token --ttl 180d`, or
+`expires_in_seconds` above `7776000`) is refused after the upgrade: ask for 90
+days or less, or raise the limit with Helm `auth.apiTokens.maxTtl` (a duration
+from `1h` to `8760h`, such as `4320h` for 180 days).

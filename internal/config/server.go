@@ -605,6 +605,7 @@ func (c *ServerConfig) Validate() error {
 		c.validateDeployDefaults,
 		c.validateRequireDigest,
 		c.validateCIOIDC,
+		c.validateAPITokenMaxTTL,
 		c.validateMigrateOnBoot,
 		c.validateBootstrap,
 		c.validatePublicURL,

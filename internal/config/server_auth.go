@@ -207,6 +207,11 @@ type APITokensSection struct {
 	// zero value, serves them, so a configuration that never mentions it
 	// keeps them.
 	Disabled bool `mapstructure:"disabled"`
+	// MaxTTL is the longest lifetime a user may give an API token they
+	// create (#2683): a stolen session of an hour cannot then become access
+	// for a year. One hour to 365 days; 90 days by default, the lifetime a
+	// token gets when none is asked for. Zero means that default.
+	MaxTTL time.Duration `mapstructure:"max_ttl"`
 }
 
 // JWTSection configures JWT issuance and validation.

@@ -74,7 +74,8 @@ What a deploy token can do, and how it ends:
   its owner can read, so do not give one to CI. `deploy --trigger` needs to
   trigger a run, which a deploy token cannot do.
 - **Lifetime.** `--ttl` takes days (`90d`) or a duration (`12h`), from one hour
-  to 365 days; the default is 90 days. An expired token answers `401`.
+  up to the server's `auth.api_tokens.max_ttl`, 90 days unless the operator
+  changes it; the default is 90 days. An expired token answers `401`.
 - **Listing.** `dexaflow auth tokens list` shows your tokens with their id,
   name, scopes, expiry and when each was last used (recorded at most once every
   five minutes). An admin (whoever holds `write:user`) sees every token of the
