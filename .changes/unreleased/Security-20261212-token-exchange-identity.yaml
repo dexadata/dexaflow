@@ -4,5 +4,6 @@ body: |-
   Under `auth.agent_token_transport: exchange`, a token whose ServiceAccount is
   outside the task namespace is refused before any pod is read, and the
   exchanged token's attempt origin is the pod's creation time, so exchanging
-  again no longer restarts the `auth.max_attempt_credential_lifetime` ceiling.
+  again no longer restarts the `auth.max_attempt_credential_lifetime` ceiling,
+  and an exchange for an attempt already past that ceiling is refused.
 time: 2026-12-12T05:00:00.000000000+00:00

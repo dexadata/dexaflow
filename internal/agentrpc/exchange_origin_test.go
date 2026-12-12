@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
@@ -86,5 +88,32 @@ func TestExchangeOriginFallsBackToNow(t *testing.T) {
 		if d := time.Since(oiat); d < -time.Second || d > time.Minute {
 			t.Errorf("%s: oiat = %v, want now", name, oiat)
 		}
+	}
+}
+
+// TestExchangeRefusedPastTheCeiling (#2688): exchanging again cannot extend an
+// attempt past auth.max_attempt_credential_lifetime, since the projected token
+// the pod presents keeps refreshing; under the ceiling, or with it disabled, the
+// exchange still mints.
+func TestExchangeRefusedPastTheCeiling(t *testing.T) {
+	created := time.Now().Add(-3 * time.Hour)
+	for _, tc := range []struct {
+		name    string
+		ceiling time.Duration
+		want    codes.Code
+	}{
+		{"past the ceiling", 2 * time.Hour, codes.PermissionDenied},
+		{"under the ceiling", 4 * time.Hour, codes.OK},
+		{"ceiling disabled", 0, codes.OK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, a := newServer(&fakeStore{})
+			srv.SetTokenExchange(&fakeReviewer{pod: reviewedPod()}, &originResolver{fakeResolver: fakeResolver{id: testIdentity()}, since: created}, a, time.Hour, true)
+			srv.SetTokenRenewal(a, time.Hour, tc.ceiling)
+			_, err := srv.ExchangeToken(ctxWithBootstrap("projected"), &agentv1.ExchangeTokenRequest{})
+			if got := status.Code(err); got != tc.want {
+				t.Errorf("ExchangeToken = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }

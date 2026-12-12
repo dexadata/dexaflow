@@ -120,6 +120,10 @@ type PodResolver struct {
 
 var _ agentrpc.PodTaskResolver = (*PodResolver)(nil)
 
+// PodResolver must keep reporting the attempt origin: ExchangeToken finds the
+// method by type assertion, so a signature drift would silently mint from now.
+var _ agentrpc.AttemptOriginResolver = (*PodResolver)(nil)
+
 // NewPodResolver builds a resolver that reads pods from the task namespace and
 // refuses a reviewed pod from any other.
 func NewPodResolver(client kubernetes.Interface, namespace string) *PodResolver {

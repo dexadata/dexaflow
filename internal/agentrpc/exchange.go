@@ -129,6 +129,12 @@ func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequ
 		return nil, internalStatus("resolving pod to agent identity", err,
 			"namespace", pod.Namespace, "pod", pod.PodName, "pod_uid", pod.PodUID)
 	}
+	if s.pastCredentialCeiling(since) {
+		slog.Warn("refusing agent token exchange: the attempt is past its credential lifetime ceiling",
+			"ti", id.TaskInstanceID, "run", id.RunID, "task", id.TaskID, "try", id.TryNumber,
+			"namespace", pod.Namespace, "pod", pod.PodName, "max_attempt_credential_lifetime", s.maxAttemptLifetime)
+		return nil, status.Error(codes.PermissionDenied, "attempt is past its credential lifetime")
+	}
 	minted, err := s.mintExchanged(id, since)
 	if err != nil {
 		return nil, internalStatus("minting agent token", err,
@@ -156,6 +162,20 @@ func (s *Server) resolveAgent(ctx context.Context, pod ReviewedPod) (auth.AgentI
 	}
 	id, err := s.podResolver.ResolveAgent(ctx, pod)
 	return id, time.Time{}, err
+}
+
+// The JWT authenticator wired as the minter must keep taking the attempt
+// origin: mintExchanged finds the method by type assertion, so a signature
+// drift would silently mint from now.
+var _ AttemptOriginMinter = (*auth.JWTAuthenticator)(nil)
+
+// pastCredentialCeiling reports whether an attempt that began at since is
+// already older than auth.max_attempt_credential_lifetime. Renewal enforces the
+// same ceiling; checking it here too keeps a pod whose projected token keeps
+// refreshing from exchanging its way past it. A zero since (a warm worker, or a
+// resolver that cannot tell) and a disabled ceiling never refuse.
+func (s *Server) pastCredentialCeiling(since time.Time) bool {
+	return !since.IsZero() && s.maxAttemptLifetime > 0 && s.now().Sub(since) > s.maxAttemptLifetime
 }
 
 // mintExchanged mints the exchanged token, anchored at since when both since

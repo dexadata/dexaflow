@@ -96,7 +96,8 @@ flowchart LR
    — the identity that secret scoping filters on and that liveness enforcement checks.
    Its attempt origin is the pod's creation time, so a pod that exchanges again
    keeps the `auth.max_attempt_credential_lifetime` ceiling of its attempt instead
-   of starting a new one. A warm worker serves many attempts and is minted from
+   of starting a new one, and an exchange for an attempt already past that
+   ceiling is refused. A warm worker serves many attempts and is minted from
    the exchange time.
 5. **Apiserver-free steady state.** Every steady-state RPC (secrets, XCom, heartbeat)
    authenticates with **that JWT**. The projected SA token was a bootstrap credential
