@@ -425,6 +425,7 @@ func TestStaticHonoursGzipQualityZero(t *testing.T) {
 		{"x-gzip", true},
 		{"*", true},
 		{"gzip;q=0", false},
+		{"gzip;q=", true},
 		{"gzip; q=0.000", false},
 		{"deflate, gzip;q=0", false},
 		{"gzip;q=0, *", false},
