@@ -102,6 +102,12 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 				out = append(out, settleLatestOnlyTransition(run, g, s, t.TaskID))
 				continue
 			}
+			if t.Type == domain.TaskTypeTimeWait {
+				// Scheduled by a replica of an older release during a rolling
+				// upgrade: wait here too, never dispatch it (#2345).
+				out = append(out, PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateDeferred})
+				continue
+			}
 			// A previous dispatch may have failed; hold off re-dispatch until the
 			// backoff elapses (ADR 0031 Amendment A), mirroring the reschedule gate.
 			if !readyToDispatch(run, t.TaskID) {
@@ -589,9 +595,10 @@ func FinalizeRun(run RunState) (domain.DagRunState, bool) {
 }
 
 // withoutDispatch turns the scheduled of a task the scheduler evaluates itself
-// into deferred: an external wait is never dispatched (ADR 0103).
+// into deferred: an external wait or a time wait is never dispatched (ADR
+// 0103).
 func withoutDispatch(t domain.TaskSpec, to domain.TaskState) domain.TaskState {
-	if to == domain.TaskStateScheduled && t.Type == domain.TaskTypeExternalWait {
+	if to == domain.TaskStateScheduled && (t.Type == domain.TaskTypeExternalWait || t.Type == domain.TaskTypeTimeWait) {
 		return domain.TaskStateDeferred
 	}
 	return to

@@ -248,6 +248,7 @@ func projectRunState(row queries.ListActiveDagRunsRow, cached domain.DAGSpec, gr
 		RunID:                uuidToString(run.ID),
 		DisplayRunID:         run.RunID,
 		LogicalDate:          rfc3339OrEmpty(run.LogicalDate),
+		DataIntervalEnd:      rfc3339OrEmpty(run.DataIntervalEnd),
 		Trigger:              string(run.Trigger),
 		Schedule:             strOrEmpty(spec.Schedule),
 		ScheduleTimezone:     spec.ScheduleTZ,

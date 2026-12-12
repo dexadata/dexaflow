@@ -207,6 +207,9 @@ type TaskSpec struct {
 	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
 	// set only on that type.
 	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+	// TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
+	// set only on that type.
+	TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -412,6 +415,9 @@ func (d *DAGSpec) Validate() error {
 		return err
 	}
 	if err := d.validateExternalWaits(); err != nil {
+		return err
+	}
+	if err := d.validateTimeWaits(); err != nil {
 		return err
 	}
 	if err := d.validateTaskGroups(); err != nil {

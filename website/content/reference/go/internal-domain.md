@@ -175,6 +175,10 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(s TenantSuspension\) Active\(\) bool](<#TenantSuspension.Active>)
   - [func \(s TenantSuspension\) RefusalError\(\) error](<#TenantSuspension.RefusalError>)
   - [func \(s TenantSuspension\) Validate\(\) error](<#TenantSuspension.Validate>)
+- [type TimeWaitKind](<#TimeWaitKind>)
+- [type TimeWaitSpec](<#TimeWaitSpec>)
+  - [func \(w \*TimeWaitSpec\) Target\(start, base time.Time\) \(time.Time, error\)](<#TimeWaitSpec.Target>)
+  - [func \(w \*TimeWaitSpec\) Timeout\(\) \(time.Duration, bool\)](<#TimeWaitSpec.Timeout>)
 - [type TriggerRule](<#TriggerRule>)
 - [type UnitMisfitError](<#UnitMisfitError>)
   - [func \(e \*UnitMisfitError\) Error\(\) string](<#UnitMisfitError.Error>)
@@ -249,6 +253,18 @@ const (
     // logging and counting it, so an operator can roll a unit out without
     // failing tasks first.
     UnitEnforceWarn = "warn"
+)
+```
+
+<a name="DefaultTimeWaitTimeout"></a>
+
+```go
+const (
+    // DefaultTimeWaitTimeout is BaseSensorOperator's timeout (seven days).
+    DefaultTimeWaitTimeout = 7 * 24 * time.Hour
+    // MaxTimeWaitSeconds bounds Seconds and TimeoutSeconds (ten years), far
+    // from a time.Duration overflow.
+    MaxTimeWaitSeconds = 10 * 365 * 24 * 60 * 60
 )
 ```
 
@@ -557,7 +573,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L363>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L366>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -1246,7 +1262,7 @@ RunParams returns the params a task of this DAG runs with, as the JSON object th
 When neither the DAG nor the task declares params, conf is returned unchanged. A conf that is not a JSON object \(or null\) is an error.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L378>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L381>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1776,7 +1792,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L315-L352>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L318-L355>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2303,7 +2319,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L302-L310>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L305-L313>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2406,7 +2422,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L288-L298>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L291-L301>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -2645,7 +2661,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L285>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L288>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -2661,6 +2677,9 @@ type TaskSpec struct {
     // ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
     // set only on that type.
     ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+    // TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
+    // set only on that type.
+    TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`
     // TaskGroup is the GroupID of the innermost task group the task was
     // declared in (#2338), empty outside any group. Display only.
     TaskGroup string `json:"task_group,omitempty"`
@@ -2740,7 +2759,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L369>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L372>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -2847,6 +2866,12 @@ const (
 const TaskTypeExternalWait TaskType = "external_wait"
 ```
 
+<a name="TaskTypeTimeWait"></a>TaskTypeTimeWait is one of Airflow's standard time sensors compiled to a wait the scheduler evaluates on its own clock \(ADR 0103 item 8, \#2345\). It starts no pod and runs no user code: the task sits in deferred until its target time passes.
+
+```go
+const TaskTypeTimeWait TaskType = "time_wait"
+```
+
 <a name="TenantLimits"></a>
 ## type [TenantLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenant_limits.go#L13-L26>)
 
@@ -2933,6 +2958,78 @@ func (s TenantSuspension) Validate() error
 ```
 
 Validate refuses a suspension the engine cannot apply: a mode other than hold, drain or stop, or a reason longer than MaxSuspensionReasonLength.
+
+<a name="TimeWaitKind"></a>
+## type [TimeWaitKind](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L16>)
+
+TimeWaitKind says which sensor a time\_wait came from, which decides how its target time is computed.
+
+```go
+type TimeWaitKind string
+```
+
+<a name="TimeWaitDelta"></a>The time sensors a time\_wait stands for.
+
+```go
+const (
+    // TimeWaitDelta is TimeDeltaSensor: the run's data interval end plus
+    // Seconds (the logical date when the run has no data interval).
+    TimeWaitDelta TimeWaitKind = "delta"
+    // TimeWaitFromStart is WaitSensor: the start of the wait plus Seconds.
+    TimeWaitFromStart TimeWaitKind = "wait"
+    // TimeWaitTimeOfDay is TimeSensor: TimeOfDay on the date the wait starts,
+    // both read in the DAG's timezone.
+    TimeWaitTimeOfDay TimeWaitKind = "time_of_day"
+    // TimeWaitDateTime is DateTimeSensor: the literal instant At.
+    TimeWaitDateTime TimeWaitKind = "datetime"
+)
+```
+
+<a name="TimeWaitSpec"></a>
+## type [TimeWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L43-L62>)
+
+TimeWaitSpec is what a time\_wait task waits for \(ADR 0103 item 8\). Only the field its Kind reads is set.
+
+```go
+type TimeWaitSpec struct {
+    Kind TimeWaitKind `json:"kind"`
+    // Seconds is the delta of TimeDeltaSensor or the time_to_wait of
+    // WaitSensor.
+    Seconds int64 `json:"seconds,omitempty"`
+    // TimeOfDay is TimeSensor's target_time as HH:MM:SS.
+    TimeOfDay string `json:"time_of_day,omitempty"`
+    // Timezone is the DAG's timezone (its start_date's), in which TimeOfDay
+    // and the date are read: an IANA name or a +HH:MM offset, empty for UTC.
+    Timezone string `json:"timezone,omitempty"`
+    // At is DateTimeSensor's target_time in RFC 3339.
+    At  string `json:"at,omitempty"`
+    // TimeoutSeconds is the sensor's timeout; absent takes the default.
+    TimeoutSeconds *int64 `json:"timeout_seconds,omitempty"`
+    // NoTimeout marks a sensor that waits with no timeout: a deferrable
+    // TimeSensor or DateTimeSensor defers without one in Airflow.
+    NoTimeout bool `json:"no_timeout,omitempty"`
+    // SoftFail skips the task instead of failing it on a timeout.
+    SoftFail bool `json:"soft_fail,omitempty"`
+}
+```
+
+<a name="TimeWaitSpec.Target"></a>
+### func \(\*TimeWaitSpec\) [Target](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L66>)
+
+```go
+func (w *TimeWaitSpec) Target(start, base time.Time) (time.Time, error)
+```
+
+Target is the instant the wait ends. start is when the wait starts, base the run's data interval end \(or its logical date\).
+
+<a name="TimeWaitSpec.Timeout"></a>
+### func \(\*TimeWaitSpec\) [Timeout](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L120>)
+
+```go
+func (w *TimeWaitSpec) Timeout() (time.Duration, bool)
+```
+
+Timeout is how far past the start of the wait its target may lie. WaitSensor and a deferrable TimeSensor or DateTimeSensor have none, as in Airflow. A timeout of zero ends any wait whose target is still ahead, as the sensor's first poke would.
 
 <a name="TriggerRule"></a>
 ## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L54>)

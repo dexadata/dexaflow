@@ -69,15 +69,17 @@ def test_a_lambda_is_carried_the_same_way(monkeypatch, tmp_path):
     assert _task(spec, "wait")["operator_args"] == {"python_callable": _CALLABLE}
 
 
-def test_time_delta_sensor_carries_its_delta(monkeypatch, tmp_path):
+def test_a_sensor_carries_its_timedelta(monkeypatch, tmp_path):
+    # The standard time sensors compile to time_wait (#2345); any other
+    # sensor keeps its timedelta tagged in operator_args.
     spec = _compile(monkeypatch, tmp_path, """
         from datetime import timedelta
         from airflow.sdk import DAG
-        from airflow.providers.standard.sensors.time_delta import TimeDeltaSensor
+        from airflow.providers.acme.sensors.acme import AcmeSensor
         with DAG("g"):
-            TimeDeltaSensor(task_id="settle", delta=timedelta(minutes=5, milliseconds=500))
+            AcmeSensor(task_id="settle", window=timedelta(minutes=5, milliseconds=500))
     """)
-    assert _task(spec, "settle")["operator_args"] == {"delta": _seconds(300.5)}
+    assert _task(spec, "settle")["operator_args"] == {"window": _seconds(300.5)}
 
 
 def test_timedeltas_nested_in_lists_and_dicts_are_tagged(monkeypatch, tmp_path):

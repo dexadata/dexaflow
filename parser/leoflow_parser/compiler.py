@@ -9,12 +9,13 @@ from __future__ import annotations
 import functools
 import inspect
 import json
+import math
 import os
 import runpy
 import sys
 import types
 import warnings
-from datetime import timedelta
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -686,6 +687,131 @@ def _whole_seconds(where: str, field: str, value) -> int:
     return int(seconds)
 
 
+# The standard time sensors compile to a time_wait the scheduler waits on its
+# own clock, with no pod (ADR 0103 item 8, #2345). Only the provider's own
+# classes: a subclass may override poke(), so it stays refused below.
+_TIME_SENSORS = {
+    "airflow.providers.standard.sensors.time_delta.TimeDeltaSensor": ("delta", "delta"),
+    "airflow.providers.standard.sensors.time_delta.TimeDeltaSensorAsync": ("delta", "delta"),
+    "airflow.providers.standard.sensors.time_delta.WaitSensor": ("wait", "time_to_wait"),
+    "airflow.providers.standard.sensors.time.TimeSensor": ("time_of_day", "target_time"),
+    "airflow.providers.standard.sensors.time.TimeSensorAsync": ("time_of_day", "target_time"),
+    "airflow.providers.standard.sensors.date_time.DateTimeSensor": ("datetime", "target_time"),
+    "airflow.providers.standard.sensors.date_time.DateTimeSensorAsync": ("datetime", "target_time"),
+}
+
+
+def _time_sensor(task) -> tuple[str, str] | None:
+    """(kind, field) of a standard time sensor, from the shim's capture of the
+    exact class; a subclass carries no capture of its own."""
+    return _TIME_SENSORS.get(type(task).__dict__.get("__leoflow_operator_class__", ""))
+
+
+def _sensor_args(task, dag) -> dict[str, Any]:
+    args = dict(getattr(dag, "default_args", None) or {})
+    args.update(getattr(task, "__leoflow_args__", None) or {})
+    return args
+
+
+def _is_template(value) -> bool:
+    return isinstance(value, str) and ("{{" in value or "{%" in value)
+
+
+def _waits_in_scheduler(task, dag) -> bool:
+    """A standard time sensor whose target is a literal. A Jinja target keeps
+    running in its pod, as before #2345: rendering it in the scheduler would
+    run the author's code there (ADR 0103 item 8)."""
+    found = _time_sensor(task)
+    if found is None:
+        return False
+    if _is_template(_sensor_args(task, dag).get(found[1])):
+        print(f"task {task.task_id!r}: {type(task).__name__} has a templated {found[1]}, "
+              "so it runs in its pod instead of waiting in the scheduler", file=sys.stderr)
+        return False
+    return True
+
+
+def _time_wait_spec(task, dag, kind: str, field: str) -> dict[str, Any]:
+    """Capture a time sensor as JSON literals (ADR 0103 item 8). The target
+    must be a literal: rendering a template would make the scheduler run the
+    author's code, so it is refused naming the field."""
+    args = _sensor_args(task, dag)
+    where = f"{type(task).__name__} on task {task.task_id!r}"
+
+    def refuse(why: str):
+        raise ValueError(f"{where}: {why} (ADR 0103).")
+
+    value = args.get(field)
+    spec: dict[str, Any] = {"kind": kind}
+    if kind in ("delta", "wait"):
+        seconds = _sensor_seconds(value, refuse, field)
+        if kind == "wait" and seconds < 0:
+            refuse(f"{field} is negative")
+        spec["seconds"] = seconds
+    elif kind == "time_of_day":
+        if not isinstance(value, time):
+            refuse(f"{field} is {value!r}; give a datetime.time")
+        # A fraction of a second rounds up, so the wait never ends early.
+        whole = min(value.hour * 3600 + value.minute * 60 + value.second
+                    + (1 if value.microsecond else 0), 86399)
+        spec["time_of_day"] = f"{whole // 3600:02d}:{whole // 60 % 60:02d}:{whole % 60:02d}"
+        zone = _start_date_zone(dag)
+        if zone:
+            spec["timezone"] = zone
+    else:
+        spec["at"] = _sensor_instant(value, refuse, field)
+    # A deferrable TimeSensor or DateTimeSensor defers with no timeout in
+    # Airflow; TimeDeltaSensor passes its timeout, WaitSensor has none.
+    no_timeout = kind in ("time_of_day", "datetime") and (
+        type(task).__name__.endswith("Async") or bool(args.get("deferrable")))
+    if no_timeout:
+        spec["no_timeout"] = True
+    timeout = args.get("timeout")
+    if timeout is not None and kind != "wait" and not no_timeout:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float, timedelta)):
+            refuse(f"timeout is {timeout!r}; give a timedelta or seconds")
+        seconds = timeout.total_seconds() if isinstance(timeout, timedelta) else float(timeout)
+        if seconds < 0:
+            refuse("timeout is negative")
+        spec["timeout_seconds"] = math.ceil(seconds)
+    if args.get("soft_fail"):
+        spec["soft_fail"] = True
+    return spec
+
+
+def _sensor_seconds(value, refuse, field: str) -> int:
+    """A delta as the provider reads it: a timedelta, or an int (or an int
+    string) of minutes. A fraction of a second rounds up."""
+    if isinstance(value, timedelta):
+        return math.ceil(value.total_seconds())
+    if isinstance(value, bool) or value is None:
+        refuse(f"{field} is {value!r}; give a timedelta or minutes")
+    try:
+        return int(value) * 60
+    except (TypeError, ValueError):
+        refuse(f"{field} is {value!r}; give a timedelta or minutes")
+    raise AssertionError("unreachable")
+
+
+def _sensor_instant(value, refuse, field: str) -> str:
+    """A DateTimeSensor target as UTC RFC 3339; a naive one is UTC, Airflow's
+    default timezone."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            refuse(f"{field} is {value!r}, which is not an ISO 8601 datetime")
+    if not isinstance(value, datetime):
+        refuse(f"{field} is {value!r}; give a datetime or an ISO 8601 string")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    value = value.astimezone(timezone.utc)
+    if value.microsecond:
+        # A fraction of a second rounds up, so the wait never ends early.
+        value = value.replace(microsecond=0) + timedelta(seconds=1)
+    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 # LatestOnlyOperator compiles to a latest_only task the scheduler answers from
 # the run and the DAG's schedule, with no pod (#2348). Only the standard
 # provider's own class: a subclass may override choose_branch, which nothing
@@ -1029,6 +1155,10 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         # The scheduler answers it with no pod (#2348), so the metadata
         # database refusal does not apply to this class.
         task_type = "latest_only"
+    elif _waits_in_scheduler(task, dag):
+        # The scheduler waits on its own clock with no pod (ADR 0103 item 8,
+        # #2345), so deferrable=True is honored as is.
+        task_type = "time_wait"
     else:
         _reject_metadata_db_operator(task)
         _reject_unrunnable_operator(task)
@@ -1082,6 +1212,8 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
             _downgrade_deferrable(task, entry)
     elif task_type == "external_wait":
         entry["external_wait"] = _external_wait_spec(task, dag)
+    elif task_type == "time_wait":
+        entry["time_wait"] = _time_wait_spec(task, dag, *_time_sensor(task))
     _check_callbacks(task, task_type, entry, dag)
     if task_type == "airflow_operator" and entry.get(_ON_FAILURE_CALLBACK):
         # The callable cannot travel in operator_args, so the runtime imports
@@ -1839,6 +1971,12 @@ def _schedule_timezone(dag) -> str | None:
     trigger = _cron_trigger(dag)
     if trigger is not None:
         return _cron_trigger_zone(trigger)
+    return _start_date_zone(dag)
+
+
+def _start_date_zone(dag) -> str | None:
+    """The DAG's own timezone, Airflow's dag.timezone: the tzinfo of its
+    start_date, as _schedule_timezone describes; None for UTC."""
     value = _start_date_value(dag)
     tzinfo = getattr(value, "tzinfo", None)
     if tzinfo is None:

@@ -47,7 +47,7 @@ const (
 var taskTransitions = map[domain.TaskState]map[domain.TaskState]bool{
 	domain.TaskStateNone: {
 		domain.TaskStateScheduled: true, domain.TaskStateSkipped: true, domain.TaskStateUpstreamFailed: true, // planner
-		domain.TaskStateDeferred: true,                                                              // planner: an external_wait starts waiting (ADR 0103)
+		domain.TaskStateDeferred: true,                                                              // planner: an external_wait or a time_wait starts waiting (ADR 0103)
 		domain.TaskStateRunning:  true, domain.TaskStateSuccess: true, domain.TaskStateFailed: true, // agent report
 		domain.TaskStateRemoved: true,
 	},
@@ -56,6 +56,7 @@ var taskTransitions = map[domain.TaskState]map[domain.TaskState]bool{
 		domain.TaskStateFailed:  true,                                                                                                      // dispatch failed, refused or exhausted; orphaned run
 		domain.TaskStateRunning: true, domain.TaskStateSuccess: true, domain.TaskStateSkipped: true, domain.TaskStateUpForReschedule: true, // agent report
 		domain.TaskStateNone: true, domain.TaskStateRemoved: true, // clear
+		domain.TaskStateDeferred: true, // a time_wait an older replica scheduled (#2345)
 	},
 	domain.TaskStateQueued: {
 		domain.TaskStateRunning: true, domain.TaskStateSuccess: true, domain.TaskStateFailed: true, domain.TaskStateSkipped: true, domain.TaskStateUpForReschedule: true,
@@ -67,7 +68,8 @@ var taskTransitions = map[domain.TaskState]map[domain.TaskState]bool{
 		domain.TaskStateNone: true, // clear
 	},
 	// An external_wait settles from deferred when its target is met, failed or
-	// skipped (ADR 0103 item 2); a clear resets it.
+	// skipped (ADR 0103 item 2), a time_wait when its target passes; a clear
+	// resets either.
 	domain.TaskStateDeferred: {
 		domain.TaskStateSuccess: true, domain.TaskStateFailed: true, domain.TaskStateSkipped: true,
 		domain.TaskStateNone: true, domain.TaskStateRemoved: true,
@@ -297,7 +299,8 @@ var plannerTransitions = [][2]domain.TaskState{
 	{domain.TaskStateNone, domain.TaskStateSuccess}, // a latest_only task, settled by the scheduler (#2348)
 	{domain.TaskStateNone, domain.TaskStateUpstreamFailed},
 	{domain.TaskStateScheduled, domain.TaskStateQueued},
-	{domain.TaskStateScheduled, domain.TaskStateSuccess}, // a latest_only an older replica scheduled (#2348)
+	{domain.TaskStateScheduled, domain.TaskStateSuccess},  // a latest_only an older replica scheduled (#2348)
+	{domain.TaskStateScheduled, domain.TaskStateDeferred}, // a time_wait an older replica scheduled (#2345)
 	{domain.TaskStateUpForReschedule, domain.TaskStateNone},
 	{domain.TaskStateUpForRetry, domain.TaskStateNone},
 }

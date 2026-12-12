@@ -241,9 +241,10 @@
             "bash",
             "airflow_operator",
             "external_wait",
-            "latest_only"
+            "latest_only",
+            "time_wait"
           ],
-          "description": "latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one."
+          "description": "latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one. time_wait is one of the standard time sensors, waited by the scheduler with no pod (ADR 0103 item 8, #2345)."
         },
         "external_wait": {
           "type": "object",
@@ -260,6 +261,22 @@
             "check_existence": { "type": "boolean", "description": "Checked on the wait's first look only." },
             "poke_interval_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 60; values under 30 wait 30 seconds." },
             "timeout_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 604800 (seven days), counted from the first deferral. At most ten years." }
+          }
+        },
+        "time_wait": {
+          "type": "object",
+          "description": "For type=time_wait: TimeDeltaSensor (delta), WaitSensor (wait), TimeSensor (time_of_day) or DateTimeSensor (datetime), waited by the scheduler on its own clock with no pod (ADR 0103 item 8, #2345).",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "type": "string", "enum": ["delta", "wait", "time_of_day", "datetime"] },
+            "seconds": { "type": "integer", "minimum": -315360000, "maximum": 315360000, "description": "delta: added to the run's data interval end (its logical date when it has none). wait: added to the start of the wait, never negative." },
+            "time_of_day": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$", "description": "time_of_day: HH:MM:SS on the date the wait starts, in the DAG's timezone." },
+            "timezone": { "type": "string", "description": "time_of_day: the DAG's timezone (its start_date's), an IANA name or a +HH:MM offset; absent means UTC." },
+            "at": { "type": "string", "format": "date-time", "description": "datetime: the instant the wait ends." },
+            "timeout_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 604800 (seven days). A target further than this from the start of the wait fails the task at once. Not used by wait." },
+            "no_timeout": { "type": "boolean", "description": "The sensor waits with no timeout: a deferrable TimeSensor or DateTimeSensor, as in Airflow." },
+            "soft_fail": { "type": "boolean", "description": "Skip the task instead of failing it on a timeout." }
           }
         },
         "operator_class": {
@@ -554,6 +571,20 @@
           "then": {
             "required": [
               "external_wait"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "time_wait"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "time_wait"
             ]
           }
         }
