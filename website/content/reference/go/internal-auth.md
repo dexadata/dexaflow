@@ -59,6 +59,7 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
   - [func \(a \*JWTAuthenticator\) IssueToken\(ctx context.Context, creds Credentials\) \(string, error\)](<#JWTAuthenticator.IssueToken>)
   - [func \(a \*JWTAuthenticator\) RenewAgentToken\(token string, ttl, maxLifetime time.Duration\) \(renewed string, ok bool, err error\)](<#JWTAuthenticator.RenewAgentToken>)
   - [func \(a \*JWTAuthenticator\) RenewUserToken\(ctx context.Context, token string, ttl, maxLifetime time.Duration\) \(renewed string, ok bool, err error\)](<#JWTAuthenticator.RenewUserToken>)
+- [type OIDCLinkResult](<#OIDCLinkResult>)
 - [type Permission](<#Permission>)
 - [type RateLimiter](<#RateLimiter>)
   - [func NewRateLimiter\(limit int, window time.Duration\) \*RateLimiter](<#NewRateLimiter>)
@@ -158,6 +159,26 @@ var (
     // ErrDeviceStartsBusy: the start could not take its turn among
     // concurrent starts in time, so it was not recorded.
     ErrDeviceStartsBusy = errors.New("device sign-in starts are busy")
+)
+```
+
+<a name="ErrLinkAmbiguous"></a>The reasons a link of an OIDC identity to an existing account by verified email is refused \(\#1166\). The account is found by address alone, so each of them is a case where binding the identity would hand an IdP account more than a fresh login of its own would get.
+
+```go
+var (
+    // ErrLinkAmbiguous is returned when more than one account of the tenant
+    // holds the address in some spelling: the link cannot know which is meant.
+    ErrLinkAmbiguous = errors.New("more than one account holds this address")
+    // ErrLinkInactive is returned when the account holding the address is
+    // deactivated; a login must not bring it back.
+    ErrLinkInactive = errors.New("the account holding this address is inactive")
+    // ErrLinkAlreadyLinked is returned when the account already carries an OIDC
+    // identity. Only that identity signs in to it; a second one never replaces it.
+    ErrLinkAlreadyLinked = errors.New("the account holding this address already has an OIDC identity")
+    // ErrLinkPrivileged is returned when the account is an administrator: a role
+    // named admin, the admin action, or a write on users. Such accounts stay
+    // local (break-glass) and are never claimed by an address match.
+    ErrLinkPrivileged = errors.New("the account holding this address has administrative permissions")
 )
 ```
 
@@ -769,6 +790,22 @@ The session's original login time is preserved across every renewal \(the oiat c
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
 Renewal RE\-PROVES the principal: after the claims check and the ceiling check it reloads the user from the store, exactly as Authenticate does, and refuses \(ErrInvalidToken\) when the account is inactive or its row is gone. Issuing a credential is not weaker than using one, so a deactivated user must stop receiving fresh tokens, not merely stop being able to spend them. The same two carve\-outs Authenticate makes apply verbatim: a nil store \(no data plane bound, the trusted in\-process minting context\) and the dev\-token subject, which has no backing row by design. Any other store failure fails closed; that adds no failure mode, because a database blip that refuses this renewal would refuse the following request anyway, and the client's refresh is best\-effort. Roles on the re\-minted token come from the reload, so a role revoked mid\-session is reflected at once rather than carried forward from the old claims.
+
+<a name="OIDCLinkResult"></a>
+## type [OIDCLinkResult](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/oidc_link.go#L26-L33>)
+
+OIDCLinkResult describes an identity bound to an existing account.
+
+```go
+type OIDCLinkResult struct {
+    // User is the linked account, with the tenant name and its roles before the
+    // login's role reconciliation replaces them.
+    User *User
+    // PasswordCleared reports whether the account had a local password, which
+    // the link removed: from then on the identity provider is its only sign-in.
+    PasswordCleared bool
+}
+```
 
 <a name="Permission"></a>
 ## type [Permission](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/auth.go#L33>)

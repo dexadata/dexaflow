@@ -168,6 +168,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) HistoricalMetrics\(ctx context.Context, tenant string, since, until time.Time\) \(domain.HistoricalMetrics, error\)](<#Repository.HistoricalMetrics>)
   - [func \(r \*Repository\) InvalidateTenant\(name string\)](<#Repository.InvalidateTenant>)
   - [func \(r \*Repository\) LatestRunsForDags\(ctx context.Context, tenant string, dagIDs \[\]string, perDag int\) \(map\[string\]\[\]domain.DagRun, error\)](<#Repository.LatestRunsForDags>)
+  - [func \(r \*Repository\) LinkOIDCIdentityByEmail\(ctx context.Context, tenant, email, provider, subject string\) \(auth.OIDCLinkResult, error\)](<#Repository.LinkOIDCIdentityByEmail>)
   - [func \(r \*Repository\) ListAPITokens\(ctx context.Context, tenant, ownerID string, limit, offset int\) \(\[\]auth.APIToken, int, error\)](<#Repository.ListAPITokens>)
   - [func \(r \*Repository\) ListAuditLogs\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogs>)
   - [func \(r \*Repository\) ListAuditLogsAfter\(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogsAfter>)
@@ -1965,6 +1966,19 @@ func (r *Repository) LatestRunsForDags(ctx context.Context, tenant string, dagID
 ```
 
 LatestRunsForDags returns up to perDag most\-recent runs for each named DAG, keyed by dag\_id, in a single windowed query \(no per\-DAG round trips\).
+
+<a name="Repository.LinkOIDCIdentityByEmail"></a>
+### func \(\*Repository\) [LinkOIDCIdentityByEmail](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_oidc_link.go#L31>)
+
+```go
+func (r *Repository) LinkOIDCIdentityByEmail(ctx context.Context, tenant, email, provider, subject string) (auth.OIDCLinkResult, error)
+```
+
+LinkOIDCIdentityByEmail binds an OIDC identity \(provider, subject\) to the one existing account of the tenant that holds the verified address, compared case\-insensitively, and removes that account's local password \(\#1166\).
+
+It refuses, writing nothing, when no account holds the address \(auth.ErrUserNotFound\), when several do \(auth.ErrLinkAmbiguous\), when the account is inactive \(auth.ErrLinkInactive\), already has an OIDC identity \(auth.ErrLinkAlreadyLinked\) or holds an administrative permission \(auth.ErrLinkPrivileged\). A subject already bound to another account surfaces as domain.ErrConflict. The candidates are locked and the update is guarded on the same conditions, in one transaction. The privilege check runs after the lock, so a role grant committed while the link waited is seen, and a grant that starts after it waits for the link to commit.
+
+Whether a login may link at all \(an opt\-in setting, the break\-glass list, the trust in the identity provider's email\_verified\) is the caller's decision; this method only enforces what the rows themselves rule out. The returned user carries its roles as they were before the link: the login's role reconciliation replaces them right after.
 
 <a name="Repository.ListAPITokens"></a>
 ### func \(\*Repository\) [ListAPITokens](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/api_tokens.go#L167>)
