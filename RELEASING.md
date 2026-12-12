@@ -461,8 +461,7 @@ looked.
 `required_status_checks` rule, read from the API each time, so the gate and
 the merge queue agree) whose newest run that was not skipped did not pass:
 failure, cancelled, timed out, or never ran. A check still running is waited
-for, not judged. On `main` the push run skips the heavy jobs the merge queue
-already ran, so a skipped run is not a verdict. A check the base does not
+for, not judged. A skipped run is not a verdict. A check the base does not
 require (the coverage badge, an E2E job outside the required set) is reported
 as a warning by the gate and judged by the merge commit wait, where transient
 failures are rerun first.
@@ -476,8 +475,8 @@ failures are rerun first.
 | `cut-release.sh` before the tag | every required check passed on the merge commit | none |
 | `release.yaml`, job `ci-gate` | every required check passed on the tagged commit, so a tag pushed by hand is judged too | none |
 
-A required check has no override: it is the line the merge queue holds every
-change to. `--allow-red=<reason>` is for a check the base does not require
+A required check has no override: it is the line every change to the branch
+is held to. `--allow-red=<reason>` is for a check the base does not require
 that is red for a reason that does not touch the release (an external API
 outage in the badge job); the reason goes into the tag annotation as
 `Red-CI-override: <reason>` and into `.release-<tag>.log` as

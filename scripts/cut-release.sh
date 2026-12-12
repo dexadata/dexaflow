@@ -1159,8 +1159,8 @@ promote_docs_pr() { # <tag>
   # exports CUT_WAIT_DEADLINE overrides this default and gets their own value,
   # whether it is larger or smaller.
   if [ "$(CUT_WAIT_DEADLINE="${CUT_DOCS_WAIT_DEADLINE:-${CUT_WAIT_DEADLINE:-1800}}" wait_sha_green "$sha")" = GREEN ]; then
-    # main merges only through the merge queue, and gh refuses --delete-branch
-    # whenever the queue is on, so the PR is enqueued and left to the queue.
+    # Auto-merge: the PR merges once its required checks pass (through the
+    # merge queue when the ruleset has it on; gh refuses --delete-branch then).
     gh pr merge "$pr" --repo "$REPO" --squash --auto >/dev/null 2>&1 &&
       log "docs promotion PR #$pr enqueued; the docs root serves $tag once it merges" || warn "docs promotion PR #$pr is green but could not be enqueued; enqueue it by hand"
   else
@@ -1615,16 +1615,16 @@ main() {
   [ "$(wait_sha_green "$(git rev-parse "$branch")")" = GREEN ] || die "PR #$pr CI red (non-flake) — inspect and retry"
 
   if [ "$base" = main ]; then
-    # main merges only through the merge queue (protect-main), which refuses a
-    # direct merge and builds its own squash commit, so the prepare PR is
-    # enqueued and the cut waits for the commit the queue lands. With patches
+    # main merges only through pull requests (protect-main), so the prepare PR
+    # gets auto-merge and the cut waits for the commit it lands. With patches
     # cut from main (ADR 0102) this is the path of most cuts, not only X.Y.0.
+    # The merge queue is off since 2026-12-12; this path works with it on too.
     #
     # No --delete-branch: gh refuses it while the merge queue is on ("Cannot
     # use -d or --delete-branch when merge queue enabled"), which stopped the
     # v0.5.9-rc.1 cut here. The branch is deleted after the merge instead.
     gh pr merge "$pr" --repo "$REPO" --squash --auto >/dev/null || die "could not enqueue PR #$pr"
-    log "PR #$pr enqueued; waiting for the merge queue"
+    log "PR #$pr set to auto-merge; waiting for it to merge"
     sha="$(wait_pr_merged "$pr")" || die "PR #$pr did not merge (dequeued, closed or timed out): inspect it, then re-run with --resume once it merged"
     git push origin --delete "$branch" -q 2>/dev/null || warn "PR #$pr merged but $branch could not be deleted on origin; delete it by hand"
   else
