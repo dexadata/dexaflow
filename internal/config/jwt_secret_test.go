@@ -6,7 +6,7 @@ import (
 )
 
 // testJWTSecret is long enough for the cluster edition's minimum.
-const testJWTSecret = "test-jwt-secret-0123456789abcdef0123"
+const testJWTSecret = "test-jwt-secret-0123456789abcdef0123" // gitleaks:allow: test fixture, not a credential
 
 // TestClusterRefusesWeakJWTSecret: every server that is not Lite refuses a
 // short JWT secret and the example secrets from the repository; a local Lite

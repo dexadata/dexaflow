@@ -1123,4 +1123,4 @@ func TestLoadServerTailReplayBudget(t *testing.T) {
 }
 
 // strongTestSecret passes the length check a server that is not Lite applies.
-const strongTestSecret = "0123456789abcdef0123456789abcdef"
+const strongTestSecret = "0123456789abcdef0123456789abcdef" // gitleaks:allow: test fixture, not a credential
