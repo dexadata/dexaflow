@@ -6,6 +6,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
 ### Breaking
 
 - **A weak JWT secret stops the server from starting, and declared secrets now limit what a task receives.** Before upgrading a Helm install, check that `auth.jwtSecret` (or the `jwtSecret` key of `auth.existingSecret`) is at least 32 bytes; generate one with `openssl rand -hex 32` (changing it signs every user out; the short secret cannot be kept in `auth.jwt.previous_secrets`, which is held to the same minimum). Every server except a loopback Lite refuses the example secrets `dev-secret-change-me` and `dev-insecure-jwt-secret-change-me`, so the compose demo now needs `DEXAFLOW_AUTH_JWT_SECRET` exported. Under the default `auth.secret_scoping: permissive`, a task whose DAG declares some Variables receives only those Variables, and likewise for Connections: reading a name of that kind it did not declare now returns nothing. A task that declares nothing of a kind still receives every secret of that kind, and the `secret.scope_warning` audit events name those DAGs. `auth.secret_liveness_mode` defaults to `enforce`; set it back to `observe` only if a task must read secrets after its attempt ended. A `helm upgrade --reuse-values` keeps the values of the previous release, so it keeps `observe` until you set `auth.secretLivenessMode` yourself.
