@@ -36,6 +36,7 @@ auth:
   # SSO does NOT replace the JWT signing secret: OIDC is the login flow, and the
   # token it mints for the browser (and every agent token) is still signed with
   # this key. An SSO-only install needs it exactly as much as a password install.
+  # At least 32 bytes or the server refuses to start: `openssl rand -hex 32`.
   jwtSecret: "CHANGEME-jwt-signing-secret"
 
   oidc:

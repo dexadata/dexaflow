@@ -106,7 +106,8 @@ for tool in k3d kubectl docker jq curl; do
 done
 
 # ── shared control-plane env (one logical control plane, two role processes) ──
-export LEOFLOW_AUTH_JWT_SECRET="chaos-secret"
+LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
+export LEOFLOW_AUTH_JWT_SECRET
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_SECRET_KEY="chaos-secret-key-32-bytes-padd!!"
 export LEOFLOW_AGENT_ALLOW_INSECURE_SECRETS=true

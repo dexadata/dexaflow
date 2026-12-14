@@ -92,12 +92,13 @@ var serverDefaults = map[string]any{
 	// age. A non-positive value disables the ceiling.
 	"auth.jwt.max_lifetime_seconds":    86400,
 	"auth.login_rate_limit_per_minute": 5,
-	// Secret scope-by-declaration and token-liveness policies (ADR 0055). Both
-	// ship SAFE by default: permissive delivers the whole tenant vault (today's
-	// behavior) and observe logs a would-have-denied without denying. The go-live
-	// flips (enforce) are separate operator decisions after an observe period.
+	// Secret scope-by-declaration and token-liveness policies (ADR 0055).
+	// permissive delivers the whole tenant vault to a task that declared
+	// nothing and only its declared set to one that declared some. enforce
+	// liveness stops a finished or superseded attempt's token from reading
+	// secrets; observe only logs that it would have.
 	"auth.secret_scoping":       "permissive",
-	"auth.secret_liveness_mode": "observe",
+	"auth.secret_liveness_mode": "enforce",
 	// Agent-token transport (ADR 0055 Fix #3). Ships SAFE by default: envvar keeps
 	// the plaintext LEOFLOW_AGENT_TOKEN env var (today's behavior, byte-identical).
 	// The projected-SA-token exchange is opt-in ("exchange") and Pro/K8s-only; the

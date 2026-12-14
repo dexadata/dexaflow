@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"reflect"
 	"runtime"
 	"slices"
@@ -177,6 +179,70 @@ func DevBypassAuth() gin.HandlerFunc {
 		c.Request = c.Request.WithContext(tenantctx.With(c.Request.Context(), devUser.TenantID))
 		c.Next()
 	}
+}
+
+// DevLoopbackOnly guards the dev no-auth mode (DevBypassAuth). Binding to
+// loopback keeps other machines out, but a web page the developer opens can
+// still reach a loopback port: by DNS rebinding, a hostname the page controls
+// that resolves to 127.0.0.1, or by a cross-site form or text/plain POST that
+// needs no preflight. With no credential to check, the request itself must
+// show it came from this machine's own pages, so it refuses with 403:
+//   - a Host that is not localhost, a loopback IP or empty (a rebound name);
+//   - a state-changing method from another site (Sec-Fetch-Site cross-site,
+//     or an Origin that is not a loopback origin).
+func DevLoopbackOnly() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !loopbackHost(c.Request.Host) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "dev no-auth mode accepts only localhost requests"})
+			return
+		}
+		if !safeMethod(c.Request.Method) && crossSiteRequest(c.Request) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "dev no-auth mode refuses cross-site requests"})
+			return
+		}
+		c.Next()
+	}
+}
+
+// loopbackHost reports whether a Host header names this machine: localhost
+// (or a name under .localhost, RFC 6761) or a loopback IP, with or without a
+// port. An empty Host (HTTP/1.0) is accepted: the listener is loopback-bound.
+func loopbackHost(host string) bool {
+	if host == "" {
+		return true
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// safeMethod reports whether an HTTP method changes nothing (RFC 9110 9.2.1).
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}
+
+// crossSiteRequest reports whether a browser says the request came from
+// another site: Sec-Fetch-Site cross-site, or an Origin whose host is not
+// loopback. A page on another local port is same-site and passes on its
+// loopback Origin. A request with neither header (curl, the CLI) is not.
+func crossSiteRequest(r *http.Request) bool {
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	// "null" (a sandboxed frame, a file: page) has no host and is foreign.
+	u, err := url.Parse(origin)
+	return err != nil || u.Host == "" || !loopbackHost(u.Host)
 }
 
 // JWTAuth validates the bearer token on protected routes and stores the user.

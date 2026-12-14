@@ -274,7 +274,7 @@ wait_host_dns
 # ─────────────────────────────────────────────────────────────────────────────
 log "Starting the control plane with warm pools on"
 env \
-  LEOFLOW_AUTH_JWT_SECRET="e2e-secret" \
+  LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)" \
   LEOFLOW_BOOTSTRAP_PASSWORD="admin" \
   LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="${HOST_ADDR}:${GRPC_PORT}" \
   LEOFLOW_LOGS_DIR="${WORKDIR}/logs" \

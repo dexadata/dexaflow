@@ -220,7 +220,11 @@ that Secret (several previous secrets comma-separated); the chart refuses
 `auth.jwtPreviousSecrets` next to `auth.existingSecret`. A secret listed as
 previous cannot contain a comma or start or end with whitespace, a trailing
 newline included: one created with `kubectl create secret --from-file` from a
-file that ends in a newline has to be recreated without it.
+file that ends in a newline has to be recreated without it. A previous secret
+is held to the same strength as the current one: a server that is not Lite
+refuses one under 32 bytes or one of the example secrets, since it would keep
+verifying tokens anyone could forge. Replacing a short secret therefore signs
+everyone out once.
 
 A token signed with a secret that is in neither setting is refused with `401`.
 Sign-in codes of `dexaflow auth login` and the single sign-on state cookie are

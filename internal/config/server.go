@@ -624,6 +624,9 @@ func (c *ServerConfig) Validate() error {
 	if (c.Auth.Provider == AuthProviderJWT || c.Auth.Provider == AuthProviderOIDC) && c.Auth.JWT.Secret == "" {
 		return errors.New("auth.jwt.secret is required (set DEXAFLOW_AUTH_JWT_SECRET)")
 	}
+	if err := c.validateJWTSecretStrength(); err != nil {
+		return err
+	}
 	// auth.dev_no_auth disables authentication entirely; permit it only when the
 	// HTTP API binds to loopback, so a misconfigured (or accidental) dev bypass can
 	// never expose an unauthenticated API off-host. Fail closed otherwise.

@@ -447,7 +447,7 @@ auth:
     disabled: false
     # -- Longest lifetime a new API token may ask for, as a Go duration such as `720h` (`auth.api_tokens.max_ttl`). From `1h` to `8760h`; a create above it answers `400`. Empty (the default) renders nothing and keeps the server default of `2160h` (90 days).
     maxTtl: ""
-  # -- HMAC secret signing API + agent JWTs. Set inline OR reference an existing Secret via `existingSecret`. Generate with `openssl rand -base64 64`.
+  # -- HMAC secret signing API + agent JWTs. Set inline OR reference an existing Secret via `existingSecret`. Generate with `openssl rand -base64 64`. The server refuses one under 32 bytes.
   jwtSecret: ""
   # -- Name of a Secret with key `jwtSecret` (takes precedence over `jwtSecret`).
   existingSecret: ""
@@ -469,8 +469,7 @@ auth:
   sessionCookieName: ""
   # How the in-pod agent obtains its control-plane credential, whether secret
   # delivery is bound to task-instance liveness, and what a task is allowed to
-  # fetch (ADR 0055). All three ship on the value that is byte-for-byte today's
-  # behavior, and all three are stamped into the pod env even at their defaults,
+  # fetch (ADR 0055). All three are stamped into the pod env even at their defaults,
   # so the chart, not an out-of-band `kubectl set env` that a `helm upgrade`
   # would never notice, is their source of truth. For the first two that is a
   # security coupling (ADR 0058 D2 rests on them); for `secretScoping` it is
@@ -478,9 +477,9 @@ auth:
   # so the file an operator reads has to show it and its default (#803).
   # -- Agent credential transport: `envvar` (default) puts the task-scoped bearer in a plaintext `LEOFLOW_AGENT_TOKEN` env var on the Pod object; `exchange` mounts a projected ServiceAccount token that the agent trades once, via a control-plane TokenReview, for the task-scoped JWT, so no bearer sits in plaintext on the pod spec. `exchange` needs the cluster-scoped TokenReview grant the chart renders with it (`rbac.create`), and is a hard prerequisite of `execution.warmPoolsEnabled` (ADR 0058 D2). Server-wide: switching it changes how EVERY task pod authenticates, warm or dedicated.
   agentTokenTransport: envvar
-  # -- Secret-delivery liveness gate: `observe` (default) logs and audits a would-have-denied when the calling task instance is no longer live but still delivers the secrets; `enforce` denies. Required at `enforce` by `execution.warmPoolsEnabled` (ADR 0058 D2), a reused pod's superseded attempt would otherwise still resolve secrets. Run `observe` first and read the audit trail before flipping.
-  secretLivenessMode: observe
-  # -- Scope-by-declaration policy for secret delivery: `permissive` (default) delivers the WHOLE tenant vault to every task regardless of what its `leoflow.yaml` declares, and only logs + audits a warning when a task declared a narrower set, an empty one included; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. `enforce` denies secrets to a DAG that declares NONE, which is most DAGs while the declaration schema is new, so run `permissive` first and read the scope-warning trail before flipping. The trail records a DAG that declares nothing, or whose declared names were since deleted from the vault, with `declared=0` (#800); it only covers DAGs that ran while you watched. Operator-scoped, never DAG-author-settable.
+  # -- Secret-delivery liveness gate: `enforce` (default) denies secrets to a task instance that is no longer live, so the token of a finished or superseded attempt reads nothing; `observe` logs and audits a would-have-denied but still delivers the secrets. Required at `enforce` by `execution.warmPoolsEnabled` (ADR 0058 D2), a reused pod's superseded attempt would otherwise still resolve secrets.
+  secretLivenessMode: enforce
+  # -- Scope-by-declaration policy for secret delivery: `permissive` (default) delivers the WHOLE tenant vault to a task whose `leoflow.yaml` declares nothing of a kind, with a logged and audited warning, and only the declared names to a task that declares some; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. `enforce` denies secrets to a DAG that declares NONE, which is most DAGs while the declaration schema is new, so run `permissive` first and read the scope-warning trail before flipping. The trail records each DAG that declares nothing of a kind, with `declared=0` (#800); it only covers DAGs that ran while you watched. Operator-scoped, never DAG-author-settable.
   secretScoping: permissive
   # -- Ceiling on how long one attempt's agent credential may be renewed by heartbeats (ADR 0055), as a Go duration such as `24h` or `90m`. It is also the `activeDeadlineSeconds` floor of a task pod with no `execution_timeout` and the per-attempt watchdog of a warm worker. An attempt still running past it fails with `credential_ceiling`, subject to its retries. A non-positive value such as `0s` disables all three, leaves a wedged task with no wall-clock bound of its own, and logs a `WARN` at boot. Always stamped; an `extraEnv` entry for the same variable still wins. Sets `auth.max_attempt_credential_lifetime`.
   maxAttemptCredentialLifetime: 24h

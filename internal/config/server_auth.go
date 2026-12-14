@@ -120,17 +120,17 @@ type AuthSection struct {
 	// it is a local single-user tool where lockouts are pure friction.
 	LoginRateLimitPerMinute int `mapstructure:"login_rate_limit_per_minute"`
 	// SecretScoping is the operator scope-by-declaration policy (ADR 0055 D9):
-	// "permissive" | "enforce" | "off". permissive (the default) delivers the
-	// whole tenant vault and warns when a DAG declares a narrower set, an
-	// empty set included (#800); enforce
-	// delivers only the declared subset (empty declaration → nothing); off
-	// disables scoping. It is operator-scoped, NEVER author-settable. Empty = the
+	// "permissive" | "enforce" | "off". permissive (the default) delivers only
+	// the declared names of a kind to a task that declares any of that kind, and
+	// the whole tenant vault of a kind, with a warning, to a task that declares
+	// none (#800); enforce delivers only the declared subset (empty declaration
+	// → nothing); off disables scoping. It is operator-scoped, NEVER author-settable. Empty = the
 	// permissive default.
 	SecretScoping string `mapstructure:"secret_scoping"`
 	// SecretLivenessMode gates secret delivery on task-instance liveness (ADR 0055
-	// E2): "observe" | "enforce". observe (the default) logs + audits a
-	// would-have-denied when the caller's TI is not live but still delivers;
-	// enforce denies with PermissionDenied. Empty = the observe default.
+	// E2): "observe" | "enforce". enforce (the default) denies with
+	// PermissionDenied when the caller's TI is not live; observe logs + audits a
+	// would-have-denied but still delivers. Empty = the enforce default.
 	SecretLivenessMode string `mapstructure:"secret_liveness_mode"`
 	// MaxAttemptCredentialLifetime is the hard ceiling on how long a single task
 	// attempt's agent credential may be kept alive by heartbeat renewal (ADR 0055

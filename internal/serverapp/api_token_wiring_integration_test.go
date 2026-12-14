@@ -49,7 +49,7 @@ func TestAPITokenWiringAgainstPostgres(t *testing.T) {
 	}
 
 	cfg := &config.ServerConfig{}
-	cfg.Auth.JWT.Secret = "wiring-secret"
+	cfg.Auth.JWT.Secret = "wiring-secret-0123456789abcdef-0123"
 	cfg.Auth.JWT.TokenTTLSeconds = 3600
 	// Below the 90-day default, so a create the default would accept proves
 	// the configured limit reaches the handler.

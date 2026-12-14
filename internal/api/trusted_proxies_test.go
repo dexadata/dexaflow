@@ -36,6 +36,7 @@ func clientIP(t *testing.T, r *gin.Engine, remoteAddr, xff string) string {
 	t.Helper()
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/_clientip", http.NoBody)
 	req.RemoteAddr = remoteAddr
+	req.Host = "localhost" // the server runs in dev no-auth mode, which takes only localhost
 	if xff != "" {
 		req.Header.Set("X-Forwarded-For", xff)
 	}

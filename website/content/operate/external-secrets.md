@@ -326,8 +326,10 @@ How a credential is isolated to the right task depends on the path it takes:
   specific task attempt, over TLS. Whether a pod receives *only the names it
   declared* is an operator policy: under `secret_scoping: enforce` (with
   `secret_liveness_mode: enforce`) a task gets only its declared names and only
-  while the attempt is live; under the **default** (`permissive` / `observe`) a
-  task receives its whole tenant's vault and delivery is not gated on liveness. See
+  while the attempt is live; under the **default** (`permissive` / `enforce`) a
+  task that declares names of a kind gets only those, a task that declares none
+  of a kind receives that kind from its whole tenant's vault, and delivery stops
+  once the attempt is no longer live. See
   [ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/). The **native
   resolver (section 4, ADR 0060)** extends the *declaration* model to external
   secrets — a task resolves only the names it declared — so the cluster-wide mount

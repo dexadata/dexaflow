@@ -46,6 +46,21 @@ type JWTAuthenticator struct {
 	// to time.Now and is overridden only in tests, so renewal exp/ceiling math is
 	// deterministic.
 	now func() time.Time
+	// refuseDevSubject makes DevTokenSubject an ordinary subject, refused
+	// when it has no user row (RefuseDevSubject).
+	refuseDevSubject bool
+}
+
+// RefuseDevSubject stops trusting the signed claims of a DevTokenSubject token
+// that has no user row. The cluster edition calls it: only `dexaflow lite`
+// mints that token, so on a cluster it can only be forged, and trusting it
+// would hand whoever forges it any tenant and role it claims.
+func (a *JWTAuthenticator) RefuseDevSubject() { a.refuseDevSubject = true }
+
+// trustsDevSubject reports whether subject is the dev token's and this
+// authenticator still trusts it without a user row.
+func (a *JWTAuthenticator) trustsDevSubject(subject string) bool {
+	return subject == DevTokenSubject && !a.refuseDevSubject
 }
 
 // NewJWTAuthenticator builds a JWTAuthenticator with the given user store,
@@ -130,7 +145,7 @@ func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*Use
 			// missing subject fails closed, so a hard-deleted user cannot keep
 			// claimed roles until the token expires — deletion revokes at once, like
 			// is_active=false.
-			if c.Subject == DevTokenSubject {
+			if a.trustsDevSubject(c.Subject) {
 				return claimed, cerr
 			}
 			return nil, errors.Join(ErrInvalidToken, err)
@@ -287,7 +302,7 @@ func (a *JWTAuthenticator) reloadForRenewal(ctx context.Context, c *jwtClaims) (
 	user, active, err := a.store.FindUserByID(ctx, c.Subject)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
-			if c.Subject == DevTokenSubject {
+			if a.trustsDevSubject(c.Subject) {
 				return claimed, cerr
 			}
 			return nil, errors.Join(ErrInvalidToken, err)

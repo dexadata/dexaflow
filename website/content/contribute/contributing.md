@@ -33,6 +33,7 @@ needed for this step, just Docker.
 ```bash
 git clone https://github.com/dexadata/dexaflow.git
 cd dexaflow
+export DEXAFLOW_AUTH_JWT_SECRET=$(openssl rand -hex 32)
 docker compose --profile demo up --build
 ```
 

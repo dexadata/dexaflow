@@ -146,8 +146,8 @@ The task-scoped token is what "dies with the attempt": because it is minted per
 attempt, short-lived, and gated on task-instance liveness, a finished or superseded
 attempt's token stops resolving secrets **regardless of the clock**. On a reused pod
 that is exactly what stops one attempt's credential from bleeding into the next.
-This blast-radius argument holds **only** when `secret_liveness_mode=enforce`; under
-the `observe` default a superseded attempt's token would still resolve secrets. That
+This blast-radius argument holds **only** when `secret_liveness_mode=enforce`, the
+default; under `observe` a superseded attempt's token would still resolve secrets. That
 is why warm pools require **both** `agent_token_transport=exchange` **and**
 `secret_liveness_mode=enforce`, validated fail-closed at boot — see
 [Warm worker pools → How to enable](/operate/warm-pools/#how-to-enable).
@@ -174,8 +174,8 @@ dimensions of the same credential and are configured independently:
 | Knob | Controls | Default | Notes |
 |---|---|---|---|
 | `agent_token_transport` | **how** the credential reaches the pod | `envvar` | `exchange` keeps it off the plaintext pod spec and enables per-attempt identity. |
-| `secret_liveness_mode` | **when** a token stops resolving secrets | `observe` | `enforce` denies a not-live token's secret reads. Always-on liveness renewal underlies both modes. |
-| `secret_scoping` | **what** a task may fetch | `permissive` | `enforce` delivers only the DAG's declared subset; `off` disables scoping. |
+| `secret_liveness_mode` | **when** a token stops resolving secrets | `enforce` | `enforce` denies a not-live token's secret reads; `observe` only logs and audits them. Always-on liveness renewal underlies both modes. |
+| `secret_scoping` | **what** a task may fetch | `permissive` | `permissive` delivers the whole vault only to a DAG that declares nothing; `enforce` delivers only the declared subset, nothing when none is declared; `off` disables scoping. |
 | `max_attempt_credential_lifetime` | **how long** an attempt's renewed credential may live, also the `activeDeadlineSeconds` floor of a task pod with no declared `execution_timeout`, and the warm-pool per-attempt watchdog | `24h` | A runaway-task backstop for the credential, the pod and the warm slot; the short per-attempt TTL is what bounds a stolen token. An attempt still running past it fails as a task failure with `credential_ceiling` (subject to its retries), not re-placed as `agent_lost`. In Lite, which has no pod deadline, the reaper stops such an attempt's task at the ceiling ([#1511](https://github.com/dexadata/dexaflow/issues/1511)). Non-positive disables all of these (a wedged task then has no wall-clock bound of its own) and boot logs a `WARN`. |
 
 Warm pools require `agent_token_transport=exchange` **and**
