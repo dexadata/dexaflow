@@ -6,6 +6,283 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- **A weak JWT secret stops the server from starting, and declared secrets now limit what a task receives.** Before upgrading a Helm install, check that `auth.jwtSecret` (or the `jwtSecret` key of `auth.existingSecret`) is at least 32 bytes; generate one with `openssl rand -hex 32` (changing it signs every user out; the short secret cannot be kept in `auth.jwt.previous_secrets`, which is held to the same minimum). Every server except a loopback Lite refuses the example secrets `dev-secret-change-me` and `dev-insecure-jwt-secret-change-me`, so the compose demo now needs `DEXAFLOW_AUTH_JWT_SECRET` exported. Under the default `auth.secret_scoping: permissive`, a task whose DAG declares some Variables receives only those Variables, and likewise for Connections: reading a name of that kind it did not declare now returns nothing. A task that declares nothing of a kind still receives every secret of that kind, and the `secret.scope_warning` audit events name those DAGs. `auth.secret_liveness_mode` defaults to `enforce`; set it back to `observe` only if a task must read secrets after its attempt ended. A `helm upgrade --reuse-values` keeps the values of the previous release, so it keeps `observe` until you set `auth.secretLivenessMode` yourself.
+- **A new API token lives 90 days at most by default** (#2683), down from 365
+  days, so a short session cannot mint year-long access. A script or CI job
+  that asks for a longer token, such as `--ttl 180d`, now gets `400` until
+  you raise the limit.
+  `auth.api_tokens.max_ttl` (Helm `auth.apiTokens.maxTtl`, from `1h` to
+  `8760h`) sets the limit, and a create above it answers `400`. Tokens created
+  before keep their expiry. See [Upgrading to 0.6.1: API tokens live 90 days at
+  most](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-061-api-tokens-live-90-days-at-most).
+
+### Upgrade
+
+- **The live log tail is published on demand by default** (#2356): a server
+  with Redis defaults `logs.tail.publish` to `on_demand`, as the chart's
+  `cluster` profile has since 0.5.10, so a log line costs a Redis `PUBLISH`
+  only while someone follows the attempt. `logs.tail.replay_budget_bytes` now
+  defaults to 64 MiB per process. Lite and the chart under `legacy` keep
+  `always`. Set `logs.tail.publish:
+  always` to keep publishing every line. See [Upgrading to 0.6.1: the live log
+  tail is published on demand by
+  default](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-061-the-live-log-tail-is-published-on-demand-by-default).
+
+### Added
+
+- Branching: `@task.branch`, `BranchPythonOperator`, `@task.short_circuit` and `ShortCircuitOperator` compile and run as in Airflow, skipping the downstream tasks the branch did not follow ([#2347](https://github.com/dexadata/dexaflow/issues/2347), ADR 0064). Other branch operators and subclasses stay refused at compile. Upgrade to 0.6.0 before 0.6.1; see [Upgrading to 0.6.1: branching is accepted](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-061-branching-is-accepted).
+- `max_active_tis_per_dag` caps how many instances of a task are queued or running at once across the DAG's runs, on a task or in `default_args`, and `max_active_tis_per_dagrun` is accepted ([#2428](https://github.com/dexadata/dexaflow/issues/2428)). Both were refused at compile since 0.5.10.
+- A provider hook imported at the top of the DAG file compiles when it is used only inside a task's callable, as Airflow code for Composer and MWAA does; using it while the file is compiled is refused with the hook's name ([#2567](https://github.com/dexadata/dexaflow/issues/2567)).
+- **Task groups compile.** `TaskGroup` and `@task_group` were refused at
+  compile (#2338). A task in a group now gets the group id as a prefix
+  (`sales.load`), a group on either side of `>>` or `chain()` stands for its
+  first or last tasks, and a group's `default_args` apply to its tasks.
+  Groups built by a helper function, nested groups and tasks declared inside
+  that function compile and run. `dag.json` carries each task's group and the
+  DAG's `task_groups`; a group changes nothing in how its tasks run.
+- **`ExternalTaskSensor` waits without a pod.** It was refused at compile
+  (#2342). It now compiles to an `external_wait` task that the scheduler
+  evaluates against its own tables in the same tenant (ADR 0103): the task sits
+  in `deferred` with no pod and no slot, honors `external_task_id(s)` (or the
+  whole run), `allowed_states`, `failed_states`, `skipped_states`,
+  `execution_delta`, `check_existence`, `poke_interval` and `timeout`, and ends
+  on the tick after its target settles. `mode` and `deferrable` are accepted.
+  `execution_date_fn`, templates, `external_task_group_id` and `soft_fail` are
+  refused at compile, naming the field. A `poke_interval` under 30 seconds
+  waits 30, and durations are capped at ten years.
+- **Compile a DAG that sets `deferrable=True` without editing it.**
+  `compat: {deferrable: synchronous}` in `dexaflow.yaml` compiles each task
+  that sets `deferrable=True` with `deferrable=False`, and a sensor also with
+  `mode="reschedule"`, so the wait runs in the task's pod (a sensor frees the
+  pod between pokes) instead of in a triggerer, which Dexaflow does not have.
+  `dexaflow compile` prints one line per task it changed, and the compiled
+  task records it. The default, `refuse`, keeps the compile error, which now
+  names this setting (#2444).
+- **`ti.log_url` and a visible failing callback** (#2565): an `on_failure_callback` can link its alert to the failed try's log with `context["ti"].log_url`, built from the new `server.public_url` setting (`DEXAFLOW_SERVER_PUBLIC_URL`, Helm `config.publicUrl`); it is an empty string while the setting is unset, where it used to raise and stop the alert. The task instance also carries `hostname`, `operator`, `start_date`, `end_date`, `duration` and `state`. A callback that raises now logs its traceback at error level, and the task's failure reason names it ("its alert was not sent") instead of a single ignored log line.
+- **`CronTriggerTimetable` compiles** (#2351): `schedule=CronTriggerTimetable("0 3 * * *", timezone="Europe/Lisbon")`, imported from `airflow.sdk`, becomes the DAG's cron schedule read in that zone, which wins over the `start_date`'s zone as in Airflow. Its `interval` and `run_immediately` arguments are refused, since Dexaflow runs have no data interval; every other timetable stays refused, now with a message naming the supported forms. An import from `airflow.timetables`, which is not in the task image, is refused with the `airflow.sdk` spelling.
+- **`PythonSensor`, `@task.sensor` and `timedelta` operator arguments compile** (#2339). The sensor's function runs as the standard provider's `PythonSensor` in the task pod, read off the task in `dag.py`, so `poke_interval`, `timeout` and `mode="reschedule"` behave as on Airflow, and a `PokeReturnValue` sets the return value. A `timedelta` argument of any operator, at any depth, is carried as seconds, so `TimeDeltaSensor` and `WaitSensor` compile. Before, each was refused with `cannot carry in dag.json`.
+- **`dexaflow lite postgres upgrade` moves a Lite datastore from PostgreSQL 16 to 18** (#2571), on the managed and the Docker backend. It refuses while a Lite server runs, dumps the Lite database with the 16 tools, restores it into a new 18 cluster or volume, and switches only after the schema version and the row count of every table match. The 16 data is kept (`~/.dexaflow/pgdata-pg16`, or the `leoflow_pgdata` volume), and an interrupted run finishes when run again. `dexaflow lite` says on every start when it still runs 16.
+- `LatestOnlyOperator` compiles and runs as in Airflow: the scheduler answers it from the run and the DAG's schedule, with no pod, and skips its direct downstream on every run but the latest ([#2348](https://github.com/dexadata/dexaflow/issues/2348)). A subclass stays refused at compile. Register DAGs that use it once every replica runs 0.6.1; see [LatestOnlyOperator is a new task type](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#latestonlyoperator-is-a-new-task-type).
+- **Scheduler traces link each dispatch to the tick that decided it.** With
+  OpenTelemetry export on, the scheduler leader starts a `scheduler.tick` trace
+  for each tick that has active runs. With the buffered dispatcher, each task's
+  dispatch is a `scheduler.dispatch` span under it, although the pod is created
+  after the tick has ended (#2517); on Lite the dispatch runs inside the tick
+  span. A failed dispatch records its error and disposition on the span. An idle tick starts no trace, and
+  `observability.otel.sample_ratio` applies to these traces as to requests.
+- **A retried dbt group resumes where it failed.** A fused dbt group
+  (`granularity: level` or `folder`) keeps dbt's run results on the run's
+  staging volume (or, in Lite, a directory per run), and its retry runs
+  `dbt retry`, so only the nodes that failed or were skipped run again.
+  `resume_retries: false` restores the full rebuild (#569, ADR 0112). See
+  [Retrying a fused
+  group](https://dexaflow.dexadata.ai/author-dags/dbt/#retrying-a-fused-group-resumes-it).
+- **The MCP server reads dbt.** For a failed dbt task, `diagnose_run` names the
+  dbt nodes its log reports as failed and the models they held back, from the
+  manifest stored with the run's DAG version, and reads the spec of that version
+  rather than the current one. The new `dbt_lineage` tool returns what a dbt model
+  reads and feeds and the task that runs it (#576). See
+  [dbt](https://dexaflow.dexadata.ai/mcp/#dbt).
+- **XCom values can be stored in Redis without base64.** The new
+  `redis.xcom_format: binary` (Helm `redis.xcomFormat`) stores each value as is
+  in a compact envelope, so a 200 KiB value takes about 200 KiB in Redis
+  instead of about 273 KB, and pushes and pulls skip the base64 step (#2360).
+  The default stays `json`, the envelope every earlier release reads; turn on
+  `binary` once no replica, and no release a rollback would return to, is
+  older than this one. Both formats are always read, so no migration is
+  needed.
+- **The dashboard's aggregates are shared across requests and replicas.** The
+  home dashboard's DAG counters and state counts, the slowest read the API
+  makes on a large install, are kept for `ui.dashboard_cache_ttl` (2 seconds by
+  default) in Redis, or in process on Lite, and concurrent polls on one replica
+  share one query (#2359). Fifty open tabs now cost the primary one query per
+  key every two seconds instead of one per tab. A Redis that fails is skipped.
+  `0` turns the cache off; `dexaflow_aggregate_cache_lookups_total` counts
+  hits and misses.
+- **A read replica for the list pages and the dashboard.** With
+  `database.read_url` (Helm `database.readUrl`) the API reads the DAG and run
+  lists, the task instance lists of the grid and the dashboard, the audit log
+  and the dashboard counts from a replica of the primary (#2331). Every write,
+  the reads of a request that writes or of a browser that wrote in the last 5
+  seconds, and every read of one resource stay on the primary. A replica that
+  cannot be reached, at boot or later, does not stop the API: its reads go to
+  the primary, and `dexaflow_db_replica_fallbacks_total` counts them. Unset,
+  nothing changes. See [A read replica for the list
+  pages](https://dexaflow.dexadata.ai/operate/control-plane-ha/#a-read-replica-for-the-list-pages).
+- **A cap on how many runs of one tenant a scheduler tick advances.** With
+  `scheduler.max_runs_per_tenant_per_tick` the scheduler plans, writes and
+  dispatches at most that many active runs of each tenant per tick and takes
+  the rest in turns over the next ticks, so a tenant with thousands of active
+  runs no longer makes every tick slower for the others (#2327). Runs whose
+  tasks have all finished still end on time. Off by default. With a cap, the
+  counters `dexaflow_scheduler_tenant_plan_seconds_total` and
+  `dexaflow_scheduler_tenant_task_instances_planned_total` show which tenant
+  the tick time goes to. See [Per-tenant
+  limits](https://dexaflow.dexadata.ai/operate/multitenancy/#per-tenant-limits).
+- **The deployed dbt manifest can be exported.** `dexaflow push` and
+  `dexaflow deploy` store the `manifest.json` each dbt project was compiled from
+  with the DAG version, and `dexaflow dags dbt-manifest <dag_id>` (or
+  `GET /api/v2/dags/{dag_id}/dbtManifest`) exports it, the state dbt's Slim CI
+  compares against (#570, ADR 0112). The compile keeps it next to `dag.json` as
+  `dag.dbt-manifest.json.gz`. Migration 062 adds the tables that hold it, each
+  distinct manifest once per tenant. A version keeps the manifest it was pushed
+  with. An upload is at most 64 MiB compressed; a proxy such as ingress-nginx
+  (1 MiB by default) may need a higher body limit. A version pushed before has
+  no manifest; push it again. An older server warns and registers the version
+  without it.
+- **Slim CI for dbt DAGs.** `dbt.state` (and each `dbt_groups` entry's) names a
+  directory in the project with the deployed `manifest.json`, which
+  `dexaflow dags dbt-manifest` exports. The compile then renders only the nodes
+  `dbt.select` picks against it (`state:modified+` by default) and runs every
+  task with `--defer --state`, so a model that was not rendered is read from the
+  deployed relation (#570, ADR 0112). See [Slim
+  CI](https://dexaflow.dexadata.ai/author-dags/dbt/#slim-ci).
+- **UI plugins.** A directory set in `ui.plugins_dir` declares plugins for the
+  bundled Airflow UI, one `plugin.yaml` per plugin: `react_apps` (JavaScript
+  modules the UI renders as a page or as a tab on a DAG, run, task or task
+  instance) and `external_views` (links and framed pages). The server lists them
+  at `GET /api/v2/plugins`, where the UI discovers them, serves their files to
+  signed-in users at `/ui/plugins/<plugin>/`, and lists a plugin that does not
+  validate at `GET /api/v2/plugins/importErrors`. The Helm chart mounts any
+  volume as the directory with `ui.plugins.volume` (#1456).
+- **A skipped schedule slot shows as a failed run.** A DAG with `catchup=False`
+  runs only its latest due slot when the scheduler falls behind (a restart, a
+  leader change, `max_active_runs`, a tenant limit). Each older slot it skipped
+  is now recorded as a failed run with a note saying why, the DAG's on-failure
+  alerts fire once for the gap, and clearing the run runs its slot. Slots while
+  the DAG was paused, before a schedule change, or before a run was deleted by
+  hand are not recorded. Late is acceptable, silently skipped is not (#2631).
+  See [missed schedule
+  slots](https://dexaflow.dexadata.ai/concepts/core-concepts/#late-runs-and-missed-schedule-slots).
+- **A task can skip itself with `AirflowSkipException`.** A task, or an
+  operator's `execute`, that raises it (or a subclass, such as a sensor's
+  `soft_fail` timeout) now ends `skipped` instead of `failed`, as on Airflow,
+  and its downstream tasks follow their trigger rules (#2347). No
+  `on_failure_callback` runs and no return value is delivered. A skip whose
+  report was lost is recovered from the pod's outcome record. Rebuild the
+  DAG's image on 0.6.1 to get it; an older image keeps failing the task.
+- **A warning when an ingress is not a trusted proxy** (#2682): `helm install` notes warn when `ingress.enabled` is on and `config.trustedProxies` is empty, and the server logs one WARN the first time a private-address peer sends an `X-Forwarded-For` it ignores. Behind such an ingress every client shares its address, and the per-address login limits lock everyone out after a few failed logins.
+- **The server warns at boot about a CI OIDC rule that admits more jobs than it
+  likely means to** (#2685): a GitHub rule that pins neither `ref` nor
+  `environment` to an exact value, a GitLab rule that pins neither an exact
+  `ref` nor `ref_protected: "true"`, a rule that names its repository only with
+  a wildcard pattern and no id claim, and a Cloud Build rule whose `email` is a
+  pattern with no exact `sub`. Each problem logs a `WARN` naming the entry and
+  the rule; the server still starts. The credentials page recommends the id claims over the names.
+- **The JWT secret can be rotated without signing everyone out** (#2689).
+  `auth.jwt.previous_secrets` (Helm `auth.jwtPreviousSecrets`, or the
+  `jwtPreviousSecrets` key of `auth.existingSecret`) lists secrets that only
+  verify: user sessions, task agent tokens and CI sessions they signed keep
+  working, and every new or renewed token is signed with `auth.jwt.secret`.
+  The users, roles and tokens page has the rotation steps.
+
+### Changed
+
+- **PostgreSQL 18 is the tested version for Cluster installs.** CI runs every
+  integration and end-to-end job on PostgreSQL 18, and the integration tests
+  also on 16 in the merge queue, so both are tested; 17 is supported between
+  them (#2572). Nothing changes for a database on 16. The chart README, the
+  compatibility page, the production profile, the GKE scripts and the examples
+  name 18, and the upgrade notes cover moving a database to 18 (MD5 passwords
+  deprecated, data checksums on by default). Lite keeps PostgreSQL 16.
+- **`ti.xcom_pull` reads any ancestor in the same run** (#2566): a task can pull the return value of every task it depends on, directly or through others, as in Airflow, not only its direct upstreams. In `run >> check >> report`, `report` now reads what `run` returned instead of raising `XComNotDeliveredError`. A task that is not an ancestor (a sibling branch, which may still be running) is still refused, and the message now says it must be an ancestor. Needs a control plane and an agent of this release; with an older control plane the agent delivers the direct upstreams only.
+- **Dexaflow Lite installs PostgreSQL 18 for new installs** (#2570). The managed backend pins the 18.7.0 self-contained build on macOS and on glibc 2.36 and later, and the 18.3.0 linked build on older glibc and musl; the Docker backend starts `postgres:18` on a new `dexaflow_pgdata` volume. An existing install keeps PostgreSQL 16: the managed backend picks its binaries by the major in `pgdata/PG_VERSION`, and the Docker backend keeps running 16 on the `leoflow_pgdata` volume, stopping the container an earlier binary left running. `dexaflow uninstall --purge` removes either volume.
+- **The agent ships task logs in batches.** A chatty task cost the control
+  plane one gRPC message per log line. The agent now sends up to 100 lines or
+  256 KiB per message on the new `StreamLogBatches` RPC, and a line waits at
+  most 200 ms before it is sent, so a live tail still follows within that
+  (#2328). Stored lines are also encoded without reflection, which helps
+  older agents too. In an in-process benchmark of a chatty task a line costs
+  1.1 us instead of 3.9 us: 2.9 us from the encoder alone, the rest from the
+  batches. An agent
+  against a control plane older than this release, and an older agent against
+  this one, keep shipping line by line on `StreamLogs`, and a stream that ends
+  mid-task resumes on either RPC.
+- **The data image ships dbt-core 1.12.8**, the latest 1.12 patch (was
+  1.12.6). A new weekly CI job checks what Dexaflow relies on from dbt against
+  dbt v2 (`dbt-oss`) with DuckDB, and the dbt page and the compatibility page
+  now say which dbt versions are supported and what to know before bringing
+  dbt v2 (#2616).
+
+### Fixed
+
+- A file beside the DAG named like a standard library module (`email.py`, `queue.py`, `logging.py`) no longer replaces that module, in the compile and in the task pod: the standard library comes first, as in Airflow, and the compile warns about the file ([#2564](https://github.com/dexadata/dexaflow/issues/2564)).
+- **Deleting a run deletes its XCom values.** Deleting a run, and purging it
+  with `retention.dag_runs_days`, removed its XCom index rows but left the
+  stored values in Redis until their 7 day TTL (#2360). They now go with the
+  run. A run delete is refused, and can be retried, when Redis cannot delete
+  the values; retention purges the rows anyway and leaves those values to
+  their TTL.
+- A reschedule-mode sensor on a node whose clock is off from the control plane's no longer counts that offset as run time: the agent measures the node's offset when it registers and hands the sensor its first reschedule time on the node's clock, so a node clock minutes ahead no longer fails the sensor's `timeout` early ([#2649](https://github.com/dexadata/dexaflow/issues/2649)).
+- **A tenant whose pool slots exceed the namespace quota no longer starves the
+  others.** When the task namespace's ResourceQuota refused pods, every
+  refused task was re-offered with no regard to its tenant, so one tenant with
+  many pool slots kept the namespace full and the others' tasks waited
+  (#2646). For 30 seconds after a refusal, the task pods are now shared evenly
+  between the tenants with active runs, and a tenant at its share waits for
+  its own pods to finish. The docs now say to keep the sum of the tenants'
+  pool slots under the namespace quota.
+- **A Redis outage no longer takes every control-plane replica out of the
+  Service.** `/readyz` failed on Redis, which every replica shares, so an
+  outage made them all not ready at once and stopped work that never touches
+  Redis, such as agents registering (#2637). Redis now degrades readiness:
+  `/readyz` answers 200 with `"status": "degraded"` and names it, and the
+  calls that need Redis (XCom, the live log tail) fail until it is back.
+  Postgres still decides readiness. The Redis page says what an outage does.
+- **A short Redis outage no longer fails a task that is storing its XCom.**
+  The agent retried the output pushes for 2 minutes, so a Redis outage of a
+  few minutes failed every task without retries that finished in it, after its
+  code had already run (#2638). The outputs now wait up to 10 minutes for the
+  control plane and its Redis; the heartbeats keep the attempt alive meanwhile.
+- **SSO provisioning no longer creates a second account for an address that
+  already has one.** With `auth.oidc.jit_provisioning` on, a first SSO login
+  whose verified email matched an existing user of the tenant (for example one
+  created with `dexaflow auth create-user`) failed as `jit_failed` when the case
+  matched, and created a silent duplicate account when the identity provider
+  sent the address in another case (#1166). Both are now refused and audited as
+  `email_in_use`, and provisioned addresses are stored lowercased. A login that
+  loses a provisioning race now gets the same inactive and tenant checks as a
+  returning user.
+
+### Security
+
+- **Binaries and images are built with Go 1.26.12, and `golang.org/x/net` is
+  0.64.0.** They fix GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7039
+  and GO-2026-7037, which govulncheck reaches from Dexaflow code. The standard
+  library fixes cover `net/http` (an HTTPS proxy connection that could be
+  reused for direct requests to the target host, and excessive CPU or memory
+  on crafted hostnames and headers) and `mime/multipart` (header parameters
+  that could hold or allocate memory out of proportion to the request). The
+  API server parses HTTP requests and multipart forms, so the fixes apply.
+  `golang.org/x/crypto` moves to 0.60.0, which `x/net` 0.64.0 requires.
+- **Safer authentication and secret-delivery defaults**: a Lite server running without an admin login (`auth.dev_no_auth`) now answers only requests addressed to `localhost` or a loopback address and refuses a state-changing request sent from another site's page. Every server except Lite refuses an `auth.jwt.secret` under 32 bytes, every server but a loopback Lite refuses the example secrets printed in this repository, and only Lite trusts the claims of a token for its dev subject. Under the default `auth.secret_scoping: permissive` a task whose DAG declares secrets receives only those. `auth.secret_liveness_mode` now defaults to `enforce`, so the token of a finished or superseded attempt reads no secrets. The compose demo publishes its ports on 127.0.0.1 only.
+- **Password sign-in attempts are counted before the password check** (#2681): concurrent failed logins from one address can no longer exceed `auth.login_rate_limit_per_minute` by arriving together, an IPv6 client is limited by its /64, and at most two password checks per CPU run at once, so a burst of sign-ins cannot take every core of the API. The CI token exchange and the SSO endpoints count the same way.
+- **A change sent from another origin is not authorized by the session cookie** (#2680): a POST, PUT, PATCH or DELETE that only the browser session cookie authenticates is refused with 403 when the browser reports it came from another origin (`Sec-Fetch-Site: same-site` or `cross-site`). `SameSite=Lax` already kept the cookie off cross-site requests, but not off those from a sibling subdomain. A request with the token in the `Authorization` header is unaffected.
+- **A password change ends the sessions opened under the old password**
+  (#2684). When the bootstrap admin's password changes at boot, or through
+  `dexaflow lite reset-password`, a session or renewal issued before is
+  refused. A restart with the same password ends nothing. The chart's
+  `bootstrap.password` description now says it is reconciled on every start,
+  not only on the first install.
+- **The projected token exchange checks more of the pod it resolves** (#2688).
+  Under `auth.agent_token_transport: exchange`, a token whose ServiceAccount is
+  outside the task namespace is refused before any pod is read, and the
+  exchanged token's attempt origin is the pod's creation time, so exchanging
+  again no longer restarts the `auth.max_attempt_credential_lifetime` ceiling,
+  and an exchange for an attempt already past that ceiling is refused.
+- **Small sign-in hardening** (#2690). A password sign-in for an address that
+  does not exist, is inactive or has no password now runs the same password
+  check as a wrong password, so the answer time no longer tells which
+  addresses exist. Sign-in
+  and renewal refuse a body over 8 KiB with `413`. Auth audit records carry
+  the client address and the User-Agent, and keep at most 254 bytes of the
+  username; the error code an identity provider sends back is reduced to an
+  OAuth error code before it is logged. Creating a user with a password over 72
+  bytes answers `400` instead of `500`. The operations page now says what
+  signing out does and does not end.
+
 ## [0.6.0] - 2026-12-08
 
 ### Breaking
