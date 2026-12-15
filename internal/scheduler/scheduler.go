@@ -531,6 +531,13 @@ type Scheduler struct {
 	// wake carries Wake requests to the loop. Capacity 1 coalesces a burst of
 	// them into one pending tick; the loop only reads it with eagerPromotion on.
 	wake chan struct{}
+	// callbackStore and callbackGate wire DAG-level callbacks (ADR 0113, see
+	// SetDagCallbacks); nil claims and dispatches none. gateRead and gateOpen
+	// hold the gate's answer for the current tick. Tick goroutine only.
+	callbackStore DagCallbackStore
+	callbackGate  CallbackGate
+	gateRead      bool
+	gateOpen      bool
 }
 
 // NewScheduler builds a Scheduler over the given store, ticking every interval.
@@ -865,6 +872,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		s.forgetPoolWaits()
 		return nil
 	}
+	s.gateRead = false
 	runs, err := s.store.ActiveRuns(ctx)
 	if err != nil {
 		return fmt.Errorf("listing active runs: %w", err)
@@ -950,6 +958,9 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	if tracking {
 		s.recordPoolWaits(s.clock(), runs, waits, poolBudgets, planned)
 	}
+	// Callback attempts of settled runs (ADR 0113) start after the runs
+	// advanced, so a run settled this tick has its callback offered now.
+	s.stepDagCallbacks(ctx)
 	// External waits (ADR 0103) are evaluated after the runs advanced: a wait
 	// deferred this tick has reschedule_at now and is not in this snapshot as
 	// deferred, so it is first looked at on the next tick.
@@ -1249,6 +1260,7 @@ func (s *Scheduler) advance(ctx context.Context, run RunState) (res advanced, er
 	if state, done := FinalizeRun(run); done {
 		finalized, ferr := s.store.SettleRun(ctx, RunSettle{
 			RunID: run.RunID, TenantID: run.TenantID, From: run.State, To: state,
+			ClaimCallback: s.claimsCallback(ctx, run, state),
 		})
 		if ferr != nil {
 			return res, fmt.Errorf("finalizing run: %w", ferr)
