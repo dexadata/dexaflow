@@ -115,10 +115,11 @@ provisioning is the only code path that writes those columns. Nothing else can
 pre-create an account that an SSO login will match, so with it off every first
 login is denied.
 
-One case it cannot serve: an address that already has a **local password
-account** in the same tenant collides on the users table's unique
-`(tenant, email)` and is denied `jit_failed`. Do not create local accounts for
-the addresses your users sign in with.
+One case it cannot serve: an address that **another account of the tenant
+already holds** (a local password account, for example), compared without
+regard to case, is not provisioned a second time. The login is denied
+`email_in_use`. Do not create local accounts for the addresses your users sign
+in with.
 
 If your Google client belongs to another team and adding a redirect URL is a
 ticket, federating Google behind Amazon Cognito is the usual way around it: see
@@ -274,7 +275,8 @@ LIMIT 20;
 |---|---|---|
 | `tenant_not_allowed` | the token's `hd` is absent or not a key in `tenantClaims` | a personal `@gmail.com` account was chosen, or the domain is misspelled. Add the domain, or have the user pick the work account |
 | `no_user_jit_off` | no user matches and provisioning is off | set `jitProvisioning: true`; nothing else can create the account |
-| `jit_failed` | the row could not be created | usually a local password account already holds that address in the tenant |
+| `email_in_use` | another account of the tenant already holds the verified address (compared without case), so provisioning refused to create a second one | usually a local password account created for the same person. Sign in with that account instead. Deactivating it does not help (an inactive account still holds the address), and there is no supported way yet to attach the SSO identity to it: that is tracked in [#1166](https://github.com/dexadata/dexaflow/issues/1166) |
+| `jit_failed` | the row could not be created | read the server log line `oidc: jit provisioning` for the cause |
 | `unknown_role` | `defaultRole` or a `roleMappings` value names a role that does not exist for the tenant | correct the name, or create the role |
 | `email_not_verified` | the token's `email_verified` is not true | rare on Workspace; check the account |
 | `email_domain_not_allowed` | `allowedEmailDomains` is set and the verified email is outside it | this is the extra allowlist, not the tenant pin. Widen or clear it |

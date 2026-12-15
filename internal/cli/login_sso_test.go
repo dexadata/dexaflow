@@ -155,6 +155,10 @@ func (s *ssoUsers) CreateOIDCUser(_ context.Context, tenant, email, _, _ string,
 	return s.user, nil
 }
 
+// UserEmailInUse reports no prior account: the CLI sign-in test provisions one
+// fresh user and never pre-creates its address.
+func (s *ssoUsers) UserEmailInUse(context.Context, string, string) (bool, error) { return false, nil }
+
 func (s *ssoUsers) RoleExists(context.Context, string, string) (bool, error) { return true, nil }
 
 func (s *ssoUsers) ReconcileUserRoles(context.Context, string, []string) error { return nil }

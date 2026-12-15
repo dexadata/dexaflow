@@ -6,8 +6,6 @@ name: Database backup & restore drill
 # restoring the backup into the empty database, and verifying the server boots
 # cleanly and passes /readyz and authentication checks.
 on:
-  schedule:
-    - cron: "0 4 * * 1"
   push:
     tags: ["v*-rc.*"]
   workflow_dispatch:

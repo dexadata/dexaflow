@@ -91,9 +91,9 @@ coexist out of the box.
 
 ```bash
 kubectl create namespace dexaflow
-helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.0 -n dexaflow \
-  --set image.tag=v0.6.0 \
-  --set migrations.image.tag=v0.6.0 \
+helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.1 -n dexaflow \
+  --set image.tag=v0.6.1 \
+  --set migrations.image.tag=v0.6.1 \
   --set database.url='postgres://USER:PASS@HOST:5432/dexaflow?sslmode=verify-full' \
   --set redis.url='rediss://HOST:6380/0' \
   --set auth.jwtSecret="$(openssl rand -base64 64)" \
@@ -350,7 +350,7 @@ example DAGs in `~/dexaflow/examples/`, and hot-reloads every save. Recover the
 admin password any time with `dexaflow lite reset-password`.
 
 > Lite is the primary local path. The legacy Docker-Compose demo profile
-> (`docker compose --profile demo up --build`, login `admin@dexaflow.local` /
+> (`DEXAFLOW_AUTH_JWT_SECRET=$(openssl rand -hex 32) docker compose --profile demo up --build`, login `admin@dexaflow.local` /
 > `admin`) still works for CI / containerized-only environments — see
 > [docs/local-deploy.md](https://dexaflow.dexadata.ai/contribute/local-dev-loop/). The pinned Airflow 3.3 UI is a
 > tactical MVP choice; a purpose-built Dexaflow UI is the long-term direction

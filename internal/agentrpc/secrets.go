@@ -31,10 +31,9 @@ type SecretsStore interface {
 
 // Secret scoping policy (ADR 0055 D9), operator-set, NEVER author-settable.
 const (
-	// ScopingPermissive delivers the whole tenant vault when a DAG declares
-	// nothing (today's behavior) and warns — but still delivers the whole vault —
-	// when a DAG declares a narrower set. Subsetting is reserved for enforce, so no
-	// already-declaring pipeline loses access. It is the default for this shipment.
+	// ScopingPermissive delivers the whole tenant vault, with a warning, when a
+	// task declares nothing of a kind, and only the declared subset when it
+	// declares some. It is the default.
 	ScopingPermissive = "permissive"
 	// ScopingEnforce delivers ONLY the declared subset (empty declaration →
 	// nothing), resolved server-side and filtered in the query.
@@ -59,12 +58,12 @@ type SecretScopeAuditor interface {
 // read-only task-instance liveness predicate before serving secrets so a token
 // whose task instance is no longer live stops resolving them.
 const (
-	// LivenessObserve logs a structured warn + records a would-have-denied audit
-	// event when the caller's TI is not live, but STILL delivers. It is the
-	// default: no behavior change, the observe half of the warn→enforce arc.
+	// LivenessObserve logs a structured warn and records a would-have-denied
+	// audit event when the caller's TI is not live, but still delivers.
 	LivenessObserve = "observe"
 	// LivenessEnforce denies with codes.PermissionDenied when the caller's TI is
-	// not live. It is the operator's later flip, after an observe period.
+	// not live. The server configuration defaults to it
+	// (auth.secret_liveness_mode).
 	LivenessEnforce = "enforce"
 )
 
@@ -101,13 +100,14 @@ func (s *Server) SetSecrets(store SecretsStore, allowInsecure bool) {
 }
 
 // SetSecretScopeAuditor attaches the sink for secret-scope warning events
-// (optional). Without it, a narrowing declaration still produces the WARN log
-// but no audit row.
+// (optional). Without it, the warning for a task that declared nothing is still
+// logged but no audit row is written.
 func (s *Server) SetSecretScopeAuditor(a SecretScopeAuditor) { s.secretAudit = a }
 
 // SetLivenessGate attaches the read-only task-instance liveness predicate the
 // secret path consults, in the given mode ("observe" | "enforce", ADR 0055 E2).
-// An unrecognized mode falls back to observe — the safe, non-denying default.
+// An unrecognized mode falls back to observe, which never denies; the server
+// configuration validates the mode at boot, so only a test passes another.
 // A nil checker leaves the gate off (delivery unchanged), so the gate is opt-in.
 func (s *Server) SetLivenessGate(checker TaskLivenessChecker, mode string) {
 	s.liveness = checker
@@ -236,7 +236,11 @@ func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesReques
 	if lerr := s.checkLiveness(ctx, id, "variables"); lerr != nil {
 		return nil, lerr
 	}
-	if s.scopingPolicy() == ScopingEnforce {
+	declaredOnly, serr := s.deliversDeclaredOnly(ctx, id, "variables")
+	if serr != nil {
+		return nil, serr
+	}
+	if declaredOnly {
 		declared, derr := s.declaredNames(ctx, id, "variables")
 		if derr != nil {
 			return nil, derr
@@ -274,7 +278,11 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 	if lerr := s.checkLiveness(ctx, id, "connections"); lerr != nil {
 		return nil, lerr
 	}
-	if s.scopingPolicy() == ScopingEnforce {
+	declaredOnly, serr := s.deliversDeclaredOnly(ctx, id, "connections")
+	if serr != nil {
+		return nil, serr
+	}
+	if declaredOnly {
 		declared, derr := s.declaredNames(ctx, id, "connections")
 		if derr != nil {
 			return nil, derr
@@ -296,6 +304,36 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 	return &agentv1.GetConnectionsResponse{ConnectionUris: uris}, nil
 }
 
+// deliversDeclaredOnly reports whether the task receives only the secrets it
+// declared: always under enforce, and under permissive when the task declared
+// any of this kind. Only a task that declared nothing of a kind gets the whole
+// tenant vault of that kind under permissive, so code that runs in a declaring
+// task (a library it imports, a compromised dependency) cannot read the
+// tenant's other secrets of that kind. The kinds are scoped apart: a task that
+// declares only connections still receives every variable, as before.
+// A spec-load failure under permissive fails closed with Unavailable, which
+// the agent retries, rather than hand a declaring task the whole vault;
+// enforce fails closed in declaredNames.
+func (s *Server) deliversDeclaredOnly(ctx context.Context, id *auth.AgentIdentity, kind string) (bool, error) {
+	switch s.scopingPolicy() {
+	case ScopingEnforce:
+		return true, nil
+	case ScopingPermissive:
+		spec, err := s.store.TaskSpec(ctx, *id)
+		if err != nil {
+			slog.Warn("loading task spec for secret scoping; refusing delivery until it loads",
+				append(attemptAttrs(id), "kind", kind, "error", err)...)
+			return false, status.Error(codes.Unavailable, "loading task spec for secret scoping")
+		}
+		if kind == "connections" {
+			return len(spec.DeclaredConnections) > 0, nil
+		}
+		return len(spec.DeclaredVariables) > 0, nil
+	default:
+		return false, nil
+	}
+}
+
 // declaredNames resolves the caller's declared secret set for enforce mode from
 // its task spec (E1a threaded it onto the agent-facing spec). kind is
 // "variables" or "connections". A spec-load failure fails the RPC closed
@@ -314,14 +352,15 @@ func (s *Server) declaredNames(ctx context.Context, id *auth.AgentIdentity, kind
 }
 
 // warnIfNarrowerScope emits a structured WARN log and a best-effort audit event
-// when the calling task declared a non-empty secret set that is a strict subset
-// of the full tenant set it is about to receive (ADR 0045 §Settled #3, ADR 0055).
-// It never changes what is delivered — delivery stays fetch-all in the warn phase
-// — and it records counts only, never secret names or values. kind is
-// "variables" or "connections". A task that declared nothing is warned too
-// (#800), since enforce would deliver it nothing, but only once per DAG version
-// and kind in this process: that is every DAG that never declared, and a warning
-// per attempt would write an audit row on every delivery under the default.
+// when a task that declared no secrets of this kind receives the whole tenant
+// vault of that kind under permissive (ADR 0045 §Settled #3, ADR 0055, #800):
+// under enforce it would receive nothing. A task that declares any name of a
+// kind is delivered only its declared set (deliversDeclaredOnly) and never gets
+// here. It never changes what is delivered and records counts only, never
+// secret names or values. kind is "variables" or "connections". It warns once
+// per DAG version and kind in this process: that is every DAG that never
+// declared, and a warning per attempt would write an audit row on every
+// delivery under the default.
 func (s *Server) warnIfNarrowerScope(ctx context.Context, id *auth.AgentIdentity, kind string, delivered map[string]string) {
 	// The declared set lives on the task spec (ADR 0045). Loading it is only for
 	// the warning; a load failure must never affect delivery, which already
@@ -343,11 +382,7 @@ func (s *Server) warnIfNarrowerScope(ctx context.Context, id *auth.AgentIdentity
 	if len(declared) == 0 && !s.emptyScopeWarned.first(id.TenantID, id.DagID, id.DagVersionID, kind) {
 		return
 	}
-	msg := "task received the full secret vault but declared a narrower set; under secret_scoping: enforce it would receive only its declared set"
-	if declaredCount == 0 {
-		msg = "task received the full secret vault but declared no secrets; under secret_scoping: enforce it would receive zero secrets"
-	}
-	slog.Warn(msg,
+	slog.Warn("task received the full secret vault but declared no secrets of this kind; under secret_scoping: enforce it would receive zero secrets",
 		"ti", id.TaskInstanceID, "tenant", id.TenantID, "dag", id.DagID, "run", id.RunID,
 		"task", id.TaskID, "kind", kind, "declared", declaredCount, "delivered", deliveredCount)
 	if s.secretAudit == nil {

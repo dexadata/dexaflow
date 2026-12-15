@@ -285,6 +285,13 @@ spec:
             - name: DEXAFLOW_AUTH_API_TOKENS_DISABLED
               value: "true"
             {{- end }}
+            {{- with (dig "apiTokens" "maxTtl" "" .ctx.Values.auth) }}
+            # Longest lifetime a new API token may ask for
+            # (auth.api_tokens.max_ttl). Omitted when empty, which keeps the
+            # server default (90 days).
+            - name: DEXAFLOW_AUTH_API_TOKENS_MAX_TTL
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .ctx.Values.config.poolsReadOnly }}
             # Tenant-facing pool API serves reads only (server.pools_read_only):
             # no tenant role, admin included, can create, resize or delete a pool.
@@ -939,6 +946,20 @@ spec:
                 secretKeyRef:
                   name: {{ .ctx.Values.auth.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
                   key: jwtSecret
+            {{- if and .ctx.Values.auth.existingSecret .ctx.Values.auth.jwtPreviousSecrets }}
+            {{- fail "auth.jwtPreviousSecrets is ignored when auth.existingSecret is set: put the previous secrets in the jwtPreviousSecrets key of that Secret instead" }}
+            {{- end }}
+            {{- if or .ctx.Values.auth.existingSecret .ctx.Values.auth.jwtPreviousSecrets }}
+            # Verify-only secrets of a rotation (auth.jwt.previous_secrets,
+            # #2689), from the same Secret as jwtSecret. The key is optional:
+            # an existingSecret without it starts with none.
+            - name: DEXAFLOW_AUTH_JWT_PREVIOUS_SECRETS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .ctx.Values.auth.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  key: jwtPreviousSecrets
+                  optional: true
+            {{- end }}
             {{- if or .ctx.Values.auth.serviceToken .ctx.Values.auth.serviceTokenExistingSecret }}
             # Operator service API (#1283): rendered only when a token is given,
             # always through a Secret, never as a plain value.

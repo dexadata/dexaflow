@@ -310,6 +310,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			ExternalSignOutURL: cfg.Auth.ExternalSignOutURL,
 			OIDCUsers:          repo,
 			AuthAudit:          repo,
+			APITokenMaxTTL:     cfg.Auth.APITokens.MaxTTL,
 			JWTSecret:          cfg.Auth.JWT.Secret,
 			// The device sign-in of the CLI (ADR 0081) keeps its pending
 			// sign-ins in the database, shared by every replica.
