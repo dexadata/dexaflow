@@ -20,6 +20,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [func KeyMigrationLockHeld\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#KeyMigrationLockHeld>)
 - [func NewCacheRedisClient\(cfg config.RedisSection\) \(redis.UniversalClient, error\)](<#NewCacheRedisClient>)
 - [func NewLeaderPool\(ctx context.Context, cfg config.DatabaseSection\) \(\*pgxpool.Pool, error\)](<#NewLeaderPool>)
+- [func NewTailReadClient\(cfg config.RedisSection\) \(redis.UniversalClient, error\)](<#NewTailReadClient>)
 - [func TryKeyMigrationLockExclusive\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockExclusive>)
 - [func TryKeyMigrationLockShared\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockShared>)
 - [func WatchRedisMemory\(ctx context.Context, r \*Redis, m RedisMemoryMetrics, logger \*slog.Logger, interval time.Duration\) func\(\)](<#WatchRedisMemory>)
@@ -523,6 +524,15 @@ NewLeaderPool opens a dedicated single\-connection pool for the scheduler adviso
 It is not theoretical. A 15.7\-hour soak recorded 15 step\-downs, one per hour, in a single\-process deployment where nothing was contending for the lock \(\#1199\). On one replica the cost is a pause; on several it moves leadership, and everything the leader was in the middle of, on a timer nobody chose.
 
 Recycling buys this pool nothing anyway. watchLeadership queries every 5s, so a connection that really dies is caught within a tick and the step\-down that follows is a true one.
+
+<a name="NewTailReadClient"></a>
+## func [NewTailReadClient](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L176>)
+
+```go
+func NewTailReadClient(cfg config.RedisSection) (redis.UniversalClient, error)
+```
+
+NewTailReadClient builds the client the live tail's blocking stream reads use, apart from the main client so they never hold the connections XCom and the counters use. It does not dial: the first read does.
 
 <a name="TryKeyMigrationLockExclusive"></a>
 ## func [TryKeyMigrationLockExclusive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keylock.go#L40>)

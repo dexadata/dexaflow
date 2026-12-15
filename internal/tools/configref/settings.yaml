@@ -1461,8 +1461,8 @@ settings:
       When the control plane publishes received task-log lines for live followers.
       `always` publishes every line as it arrives. `on_demand` publishes only while
       someone follows the attempt: each log stream checks for followers at most
-      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`; Lite counts its own
-      subscribers), or once per 512 lines or 512 KiB of output when the task logs
+      once a second (one Redis `ZCOUNT` of the attempt's follower set; Lite
+      counts its own subscribers), or once per 512 lines or 512 KiB of output when the task logs
       faster than that, and replays to a new follower every line received since
       the last check that found none (a single line over 1 MiB is not replayed).
       A new follower of a quiet task sees the replay when the task next logs, at
