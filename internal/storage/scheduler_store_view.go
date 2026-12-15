@@ -37,7 +37,7 @@ func (s *SchedulerStore) snapshotTx(ctx context.Context, fn func(q *queries.Quer
 	if err != nil {
 		return fmt.Errorf("opening the view's snapshot: %w", err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() //nolint:errcheck // best-effort; the commit path returns the meaningful error
 	q := s.q.WithTx(tx)
 	text, err := q.TransactionSnapshot(ctx)
 	if err != nil {

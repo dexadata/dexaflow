@@ -24,8 +24,8 @@ import (
 
 // SchedulerStore is the sqlc-backed implementation of scheduler.Store.
 type SchedulerStore struct {
-	q     *queries.Queries
-	pool  poolBeginner
+	q    *queries.Queries
+	pool poolBeginner
 	// txb opens the incremental tick's snapshot transactions (LoadView,
 	// ReadViewChanges, ADR 0115).
 	txb   viewTxBeginner
