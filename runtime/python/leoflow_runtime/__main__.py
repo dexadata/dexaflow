@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         return _dispatch(sys.argv[1:] if argv is None else argv)
     try:
         return _dispatch(sys.argv[1:] if argv is None else argv)
-    except Exception as exc:  # noqa: BLE001 — every task error ends here
+    except Exception as exc:  # noqa: BLE001 (every task error ends here)
         log_events.task_failed(exc)
         return 1
 

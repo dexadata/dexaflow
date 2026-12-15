@@ -91,7 +91,7 @@ class _EventHandler(logging.Handler):
             if record.exc_info and record.exc_info[1] is not None:
                 event["error_detail"] = error_detail(record.exc_info[1])
             _write(event)
-        except Exception:  # noqa: BLE001 — logging must never fail the task
+        except Exception:  # noqa: BLE001 (logging must never fail the task)
             self.handleError(record)
 
 
