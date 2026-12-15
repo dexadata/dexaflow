@@ -282,3 +282,46 @@ func TestOIDCLinkNeedsTheUsersTenantIntegration(t *testing.T) {
 		t.Errorf("LinkOIDCIdentity as the owner = %d rows, %v; want 1", n, err)
 	}
 }
+
+// TestDagCallbackStatementsNeedTheOwningTenantIntegration covers the
+// statements ADR 0113 adds: the settle that claims a callback, the parking on
+// a re-open, the start deadline and the relevant task instance read, each
+// sent with another tenant's id, change and return nothing.
+func TestDagCallbackStatementsNeedTheOwningTenantIntegration(t *testing.T) {
+	f, _, ctx := newTenantPredicateFixture(t)
+	q := f.q
+	f.exec(t, `UPDATE task_instances SET state = 'failed', ended_at = now() WHERE dag_run_id = $1`, f.runUUID)
+	f.exec(t, `UPDATE dag_runs SET state = 'running' WHERE id = $1`, f.runUUID)
+	settle := queries.StampDagRunStateParams{
+		RunID: f.runUUID, TenantID: f.other, FromState: queries.DagRunStateRunning,
+		State: queries.DagRunStateFailed, ClaimCallback: true,
+	}
+	if n, err := q.StampDagRunState(ctx, settle); err != nil || n != 0 {
+		t.Fatalf("StampDagRunState as another tenant = %d, %v; want 0", n, err)
+	}
+	if _, err := q.RelevantTaskInstance(ctx, queries.RelevantTaskInstanceParams{
+		TenantID: f.other, DagRunID: f.runUUID, State: queries.TaskStateFailed,
+	}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("RelevantTaskInstance as another tenant: err = %v, want no rows", err)
+	}
+	settle.TenantID = f.owner
+	if n, err := q.StampDagRunState(ctx, settle); err != nil || n != 1 {
+		t.Fatalf("StampDagRunState as the owner = %d, %v; want 1", n, err)
+	}
+	if n, err := q.ParkDagCallback(ctx, queries.ParkDagCallbackParams{TenantID: f.other, DagRunID: f.runUUID}); err != nil || n != 0 {
+		t.Errorf("ParkDagCallback as another tenant = %d, %v; want 0", n, err)
+	}
+	if n, err := q.FailDagCallbackNotStarted(ctx, queries.FailDagCallbackNotStartedParams{
+		TenantID: f.other, DagRunID: f.runUUID, TryNumber: 1, Reason: "x",
+	}); err != nil || n != 0 {
+		t.Errorf("FailDagCallbackNotStarted as another tenant = %d, %v; want 0", n, err)
+	}
+	if ti, err := q.RelevantTaskInstance(ctx, queries.RelevantTaskInstanceParams{
+		TenantID: f.owner, DagRunID: f.runUUID, State: queries.TaskStateFailed,
+	}); err != nil || ti.TaskID != f.taskID {
+		t.Errorf("RelevantTaskInstance as the owner = %+v, %v; want %s", ti, err, f.taskID)
+	}
+	if n, err := q.ParkDagCallback(ctx, queries.ParkDagCallbackParams{TenantID: f.owner, DagRunID: f.runUUID}); err != nil || n != 1 {
+		t.Errorf("ParkDagCallback as the owner = %d, %v; want 1", n, err)
+	}
+}
