@@ -215,3 +215,37 @@ func perturb(v reflect.Value) bool {
 	}
 	return true
 }
+
+// TestViewReloadsReadWhatTheTickReads keeps the incremental tick's reloads
+// (ListActiveDagRunsByKeys, ListActiveDagRunsPage) on the columns and probes
+// of ListActiveDagRuns, the read the feed's triggers are built from, so a
+// reloaded run is projected as the full tick projects it.
+func TestViewReloadsReadWhatTheTickReads(t *testing.T) {
+	runsSQL, err := os.ReadFile("queries/runs.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	feedSQL, err := os.ReadFile("queries/plan_feed.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := func(block string) string {
+		from := strings.Index(block, "SELECT sqlc.embed(dag_runs)")
+		to := strings.Index(block, "WHERE dag_runs.state IN ('queued', 'running')")
+		if from < 0 || to < from {
+			t.Fatalf("no select list in %q", block)
+		}
+		return block[from:to]
+	}
+	want := head(queryBlock(t, string(runsSQL), "ListActiveDagRuns"))
+	for _, name := range []string{"ListActiveDagRunsByKeys", "ListActiveDagRunsPage"} {
+		if got := head(queryBlock(t, string(feedSQL), name)); got != want {
+			t.Errorf("%s reads\n%s\nwant ListActiveDagRuns'\n%s", name, got, want)
+		}
+	}
+	for _, typ := range []reflect.Type{reflect.TypeOf(queries.ListActiveDagRunsByKeysRow{}), reflect.TypeOf(queries.ListActiveDagRunsPageRow{})} {
+		if !slices.Equal(jsonColumns(typ), jsonColumns(reflect.TypeOf(queries.ListActiveDagRunsRow{}))) {
+			t.Errorf("%s does not have the columns of ListActiveDagRunsRow", typ.Name())
+		}
+	}
+}
