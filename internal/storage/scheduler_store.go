@@ -290,6 +290,7 @@ func projectRunState(row queries.ListActiveDagRunsRow, cached domain.DAGSpec, gr
 		Now:                  now,
 		Alerts:               spec.Alerts,
 		MaxActiveTasks:       spec.MaxActiveTasks,
+		DagCallbacks:         spec.DagCallbacks,
 	}
 }
 
@@ -803,18 +804,26 @@ func (s *SchedulerStore) RedispatchReschedule(ctx context.Context, runID, taskID
 	})
 }
 
-// SetRunState moves a run from the state the caller read to another one. It
-// reports false when no row moved: the run is no longer in from (a clear
-// re-opened it, a user marked it), so it is left as it is (#2047).
-func (s *SchedulerStore) SetRunState(ctx context.Context, runID string, from, to domain.DagRunState) (bool, error) {
-	rid, err := parseUUID(runID)
+// SettleRun moves a run of the tenant from the state the caller read to
+// another one. It reports false when no row moved: the run is no longer in
+// from (a clear re-opened it, a user marked it), so it is left as it is
+// (#2047). With ClaimCallback the same statement claims the run's DAG-level
+// callback and writes its callback attempt (ADR 0113).
+func (s *SchedulerStore) SettleRun(ctx context.Context, settle scheduler.RunSettle) (bool, error) {
+	rid, err := parseUUID(settle.RunID)
+	if err != nil {
+		return false, err
+	}
+	tid, err := parseUUID(settle.TenantID)
 	if err != nil {
 		return false, err
 	}
 	n, err := s.q.StampDagRunState(ctx, queries.StampDagRunStateParams{
-		ID:        rid,
-		State:     queries.DagRunState(to),
-		FromState: queries.DagRunState(from),
+		RunID:         rid,
+		TenantID:      tid,
+		State:         queries.DagRunState(settle.To),
+		FromState:     queries.DagRunState(settle.From),
+		ClaimCallback: settle.ClaimCallback,
 	})
 	return n > 0, err
 }

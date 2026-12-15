@@ -56,6 +56,7 @@ def compile_dag(
     config = _load_config(config_path)
     dag = _load_dag(source, config.get("dag_id"))
     _reject_unhonored_dag_args(dag)
+    _reject_reserved_task_ids(dag)
 
     spec: dict[str, Any] = {
         "schema_version": "1.0",
@@ -68,6 +69,12 @@ def compile_dag(
     groups = _task_groups(dag)
     if groups:
         spec["task_groups"] = groups
+    callbacks = _dag_callbacks(dag)
+    if callbacks:
+        # The callables cannot travel in dag.json: the runtime imports this
+        # module and reads them off the DAG (ADR 0113).
+        spec["dag_callbacks"] = callbacks
+        spec["dag_module"] = Path(source).stem
 
     schedule = _schedule(dag)
     if schedule is not None:
@@ -120,6 +127,31 @@ def compile_dag(
     if isinstance(paused, bool):
         spec["is_paused_upon_creation"] = paused
     return spec
+
+
+# DAG_CALLBACK_TASK_ID is the task id of the attempt that runs a DAG's
+# on_failure_callback or on_success_callback once its run settles (ADR 0113).
+# It is reserved: a user task with this id would share its row, its token and
+# its XCom key with that attempt.
+DAG_CALLBACK_TASK_ID = "__dag_callback__"
+
+# The DAG-level callbacks Dexaflow runs, in the order dag_callbacks lists them.
+_DAG_CALLBACKS = (("on_failure_callback", "on_failure"),
+                  ("on_success_callback", "on_success"))
+
+
+def _dag_callbacks(dag) -> list[str]:
+    """Which DAG-level callbacks the DAG declares (ADR 0113): a callable, a
+    Notifier or a non-empty list of them counts; None and an empty list do not."""
+    return [name for attr, name in _DAG_CALLBACKS if _is_callback(getattr(dag, attr, None))]
+
+
+def _reject_reserved_task_ids(dag) -> None:
+    if DAG_CALLBACK_TASK_ID in (getattr(dag, "task_dict", None) or {}):
+        raise ValueError(
+            f"task id {DAG_CALLBACK_TASK_ID!r} in DAG {dag.dag_id!r} is reserved: "
+            "Dexaflow runs the DAG's on_failure_callback and on_success_callback "
+            "as a task instance with this id. Rename the task.")
 
 
 _MAX_ACTIVE_TASKS_DOCS = (
@@ -909,16 +941,11 @@ _REFUSED_TASK_CALLBACKS = (
 
 # DAG arguments Dexaflow does not honor, refused for the same reason (#2336,
 # #2449). Same shape as the task table.
-_DAG_CALLBACK_ADVICE = (
-    "Use an alerts: block in dexaflow.yaml, or put on_failure_callback in the DAG's "
-    "default_args so every task runs it on its final failure.")
 _TEMPLATE_ADVICE = "Templates render with Airflow's default Jinja environment."
 _UNHONORED_DAG_ARGS = {
     "dagrun_timeout": ((None,), None, None),
     "max_consecutive_failed_dag_runs": ((0,), None, None),
     "end_date": ((None,), None, "Pause the DAG when it should stop."),
-    "on_failure_callback": ((None, ()), None, _DAG_CALLBACK_ADVICE),
-    "on_success_callback": ((None, ()), None, _DAG_CALLBACK_ADVICE),
     "sla_miss_callback": ((None,), None, "Airflow 3 removed SLAs; use an alerts: "
                           "block in dexaflow.yaml."),
     "fail_fast": ((False,), None, "Every task runs to its own end state."),
@@ -938,7 +965,7 @@ _UNHONORED_DAG_ARGS = {
 _MAPPED_DAG_ARGS = frozenset({
     "dag_id", "schedule", "tags", "default_args", "params", "description",
     "start_date", "max_active_runs", "max_active_tasks", "catchup",
-    "is_paused_upon_creation",
+    "is_paused_upon_creation", "on_failure_callback", "on_success_callback",
 })
 _COSMETIC_DAG_ARGS = frozenset({
     "doc_md", "dag_display_name", "owner_links", "auto_register",
@@ -991,8 +1018,6 @@ def _reject_unhonored_dag_args(dag) -> None:
         value = getattr(dag, name, None)
         if _accepted(value, defaults):
             continue
-        if getattr(value, "__leoflow_notifier__", False) and advice is _DAG_CALLBACK_ADVICE:
-            advice = f"A Notifier is a callback too. {advice}"
         raise ValueError(_unhonored_message(
             f"{name}={value!r} on DAG {dag.dag_id!r}", "", defaults, issue, advice))
 

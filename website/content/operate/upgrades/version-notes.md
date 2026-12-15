@@ -262,6 +262,8 @@ holds, then re-run.
 | 062 (dbt manifests) | 62 | nothing: one transaction, rolled back, so neither table is there yet | 61 |
 | 063 (`schedule_tracked_since`) | 63 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 62; retry when `dags` is quiet |
 | 064 (index build) | 64 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_logical_run;` | 63 |
+| 065 (DAG callbacks) | 65 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 64; retry when `dag_runs` and `task_instances` are quiet |
+| 066 (`idx_ti_dag_callback_waiting`) | 66 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 65 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1652,6 +1654,78 @@ over-broad credentials. Check these before the upgrade:
 
 All of these are configuration checks: no migration is involved, and rolling
 back to 0.6.0 restores the old defaults.
+
+## Upgrading to 0.6.2: DAG-level callbacks
+
+A DAG's own `on_failure_callback` and `on_success_callback`, refused at compile
+before, now run once per settled run as the run's callback attempt (#2568; see
+[DAG-level callbacks](/author-dags/alerting/#dag-level-on_failure_callback-and-on_success_callback)).
+Migrations 065 and 066 add what it needs: `callback_claimed_at` on
+`dag_runs`, a `type` column on `task_instances` (every existing row is a
+`task`), the `control_plane_replicas` table and a partial index that holds only
+callback attempts, so it is empty on upgrade.
+
+**Callbacks start once the rollout is over.** The leader runs a callback only
+while the whole control plane handles them, and it checks two things before
+each claim:
+
+- every scheduler and API replica records its release in
+  `control_plane_replicas`, and every replica seen in the last minute must
+  report the `dag_callbacks` capability;
+- every connection of 0.6.2 names its session
+  `dexaflow/<release>;caps=dag_callbacks` (a fenced leader's,
+  `dexaflow-leader/<term>;caps=dag_callbacks`; an `application_name` set in
+  the database URL is kept after it as `;app=<name>`), and no other session of
+  the same database and database role may be connected. Replicas of 0.6.1 and
+  earlier never write the registry, so their sessions, which carry no such
+  name, are what keep the gate closed while they run.
+
+Runs that settle while a replica of the previous release is still connected
+get no callback, and none is run later for them. Sessions named by `psql`,
+`pg_dump`, `pg_restore`, `pg_basebackup`, `pgcli`, pgAdmin, DBeaver, DataGrip,
+TablePlus or Navicat are not counted, so an operator's session does not hold
+callbacks back; any other client that connects as the control plane's role (a
+script, a migration run, a connection pooler's server connection) does, for as
+long as it stays connected. To see what holds the gate closed, run, as that
+role:
+
+```sql
+SELECT pid, application_name, backend_start FROM pg_stat_activity
+WHERE datname = current_database() AND usename = current_user
+  AND application_name NOT LIKE '%;caps=%dag_callbacks%';
+```
+
+A role reads the `application_name` of its own sessions in `pg_stat_activity`
+on every Postgres, managed ones (RDS, Cloud SQL, Azure) included, with no
+grant. Behind PgBouncer in transaction mode, a server connection keeps the
+name of the last client that used it, so the check is only as precise as the
+pooler's tracking of `application_name`; the replica registry still applies.
+A 0.6.1 leader that takes the lease back during a rollback does not end the
+sessions of an older term that 0.6.2 named, since it does not recognise the
+new name; the lease fence (ADR 0106) still refuses their writes.
+
+**Rebuild the DAG's image.** The callback attempt runs the agent and runtime
+of the DAG's image. An image built on an earlier base image fails it with
+`unsupported operator "dag_callback"`, and only the callback attempt fails:
+the run keeps its state.
+
+**Rolling back to 0.6.1 needs the down migrations first.** 0.6.1 does not know
+callback attempts: its clear would reset one like a task, and its task lists
+would show it. Before rolling the binaries back, run the down migrations with
+the 0.6.2 migrate image or CLI:
+
+```sh
+migrate -path migrations -database "$DATABASE_URL" goto 63
+```
+
+066's down deletes every callback attempt (with its history rows), resets
+the runs' callback claims and drops the partial index, in one transaction, so
+a callback that was pending or running does not run: its pod is told to stop
+at its next heartbeat. It reads `task_instances` once, as there is no index on
+`type` alone. 065's down drops `control_plane_replicas`. The `type` and
+`callback_claimed_at` columns stay: 0.6.1 never reads them, and every row it
+inserts is a `task` by the column's default. The rows of every task instance
+are kept.
 
 ## Upgrading to 0.6.2: a new index on dag_runs
 

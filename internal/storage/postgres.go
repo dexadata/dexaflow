@@ -101,6 +101,9 @@ func poolConfig(cfg config.DatabaseSection) (*pgxpool.Config, error) {
 	if cfg.ConnMaxLifetimeJitterMS > 0 {
 		pc.MaxConnLifetimeJitter = time.Duration(cfg.ConnMaxLifetimeJitterMS) * time.Millisecond
 	}
+	// Every pool names its sessions with this release's capabilities, for the
+	// DAG callback gate (ADR 0113, section 6; see application_name.go).
+	nameSessions(pc)
 	return pc, nil
 }
 

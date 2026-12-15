@@ -412,6 +412,7 @@ func runContextEnv(spec *agentv1.TaskSpec, clockOffset time.Duration) []string {
 		env = append(env, "LEOFLOW_PARAMS="+v)
 	}
 	env = append(env, dagRunEnv(spec)...)
+	env = append(env, dagCallbackEnv(spec)...)
 	if v := spec.GetFirstRescheduleAt(); v != "" {
 		// Delivered to a re-dispatched reschedule-mode sensor so its
 		// get_first_reschedule_date returns the real first time and `timeout` is
