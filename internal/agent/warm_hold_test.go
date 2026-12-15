@@ -536,3 +536,36 @@ func TestWarmAcceptanceOfAnOldStreamDoesNotMarkTheNewOne(t *testing.T) {
 		t.Fatal("the old stream's header marked the new stream as accepted")
 	}
 }
+
+// TestWarmWorkerKeepsAnOutcomeWhileTheLeaderCannotWriteIt: under a mass
+// silence hold the leader sees the outcome but cannot write it, and answers
+// NOT_SETTLED on every heartbeat. Each notice restarts the relative clock,
+// so the worker keeps the outcome for many relative waits, for a mark the
+// reaper writes once the hold ends; once the notices stop it drops the
+// outcome after one relative wait.
+func TestWarmWorkerKeepsAnOutcomeWhileTheLeaderCannotWriteIt(t *testing.T) {
+	s := newHoldStream()
+	w, _ := holdWorker(t, s)
+	w.holdWait = 40 * time.Millisecond
+	done := runAsync(w)
+	s.recv <- recvResult{a: holdAssignment()}
+	waitFor(t, "the held outcome", func() bool { return carriesOutcome(s) })
+	until := time.Now().Add(10 * w.holdWait)
+	for time.Now().Before(until) {
+		s.recv <- recvResult{a: ackMessage(agentv1.OutcomeAckKind_OUTCOME_ACK_KIND_NOT_SETTLED)}
+		time.Sleep(5 * time.Millisecond)
+		if !w.outcomes().holding() {
+			t.Fatal("the outcome was dropped while the leader kept answering NOT_SETTLED")
+		}
+	}
+	waitFor(t, "the outcome to drop once the notices stop", func() bool { return !w.outcomes().holding() })
+	s.recv <- recvResult{err: io.EOF}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run = %v, want nil", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the worker did not exit")
+	}
+}

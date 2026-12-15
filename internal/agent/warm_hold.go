@@ -65,6 +65,8 @@ type outcomeHold struct {
 	// (maxHeldOutcomes, smaller in tests).
 	absCap time.Duration
 	limit  int
+	// relWait is the relative wait: holdRelativeWait, shorter in tests.
+	relWait time.Duration
 }
 
 // newOutcomeHold builds the hold of a worker whose MaxLifetime is
@@ -75,7 +77,7 @@ func newOutcomeHold(maxLifetime time.Duration) *outcomeHold {
 	if maxLifetime > absCap {
 		absCap = maxLifetime
 	}
-	return &outcomeHold{absCap: absCap, limit: maxHeldOutcomes}
+	return &outcomeHold{absCap: absCap, limit: maxHeldOutcomes, relWait: holdRelativeWait}
 }
 
 // keep holds o, whose attempt is set, from now. A copy of an outcome already
@@ -172,7 +174,7 @@ func (h *outcomeHold) expire(now time.Time) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.dropLocked(func(it *heldOutcome) bool {
-		relative := !it.clockFrom.IsZero() && now.Sub(it.clockFrom) > holdRelativeWait
+		relative := !it.clockFrom.IsZero() && now.Sub(it.clockFrom) > h.relWait
 		return relative || now.Sub(it.keptAt) > h.absCap
 	})
 }

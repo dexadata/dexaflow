@@ -179,6 +179,8 @@ type WarmRunner struct {
 	hold      *outcomeHold
 	holdOnce  sync.Once
 	holdLimit int
+	// holdWait, when set, replaces the hold's relative wait (tests).
+	holdWait time.Duration
 	// sequence numbers every WorkerRegister this process sends, from 0.
 	sequence atomic.Uint64
 	// streamAccepted is set once the current stream's response header
@@ -200,6 +202,9 @@ func (w *WarmRunner) outcomes() *outcomeHold {
 		w.hold = newOutcomeHold(w.MaxLifetime)
 		if w.holdLimit > 0 {
 			w.hold.limit = w.holdLimit
+		}
+		if w.holdWait > 0 {
+			w.hold.relWait = w.holdWait
 		}
 	})
 	return w.hold
