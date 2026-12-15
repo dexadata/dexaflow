@@ -1,0 +1,20 @@
+-- Index dag_runs by (dag_id, logical_date DESC, run_id DESC) (#1620, M-14).
+-- Two runs of a DAG can share a logical date, so every newest-run lookup now
+-- breaks the tie by run_id. With idx_dag_runs_dag_logical alone a LIMIT 1
+-- lookup had to read and sort every run of the newest date; this index
+-- returns the rows already in that order, one probe per DAG again.
+-- idx_dag_runs_dag_logical is a prefix of it and stays until a later contract
+-- step (ADR 0090): the previous release still reads through it.
+--
+-- CONCURRENTLY so the build does not block writes to dag_runs. It cannot run
+-- inside a transaction, so this file holds this one statement and no
+-- BEGIN/COMMIT, like 054.
+--
+-- No IF NOT EXISTS, on purpose: if the build is interrupted, Postgres leaves
+-- an INVALID index behind and golang-migrate marks version 64 dirty, and a
+-- retry must fail loudly instead of keeping the invalid index. Drop it first:
+--
+--   DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_logical_run;
+--   migrate -path migrations -database "$DATABASE_URL" force 63
+--   migrate -path migrations -database "$DATABASE_URL" up
+CREATE INDEX CONCURRENTLY idx_dag_runs_dag_logical_run ON dag_runs (dag_id, logical_date DESC, run_id DESC);
