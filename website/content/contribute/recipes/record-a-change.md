@@ -17,7 +17,11 @@ description: Write the changelog fragment and the docs a pull request needs to p
      do about it (an intended API break needs it, or `Changed` or `Removed`);
    - `Upgrade` for what an operator must do before or after upgrading: a
      migration and how long it takes, a new required setting, a removed flag,
-     with a link to its section of [upgrades](/operate/upgrades/).
+     with a link to its section of [upgrades](/operate/upgrades/). End it
+     with a line `Rollback: binary swap`, `Rollback: schema step` or
+     `Rollback: restore` saying what undoing the change takes; the release
+     body's Rollback section reads it, and an entry without one counts as
+     restore.
 
    A change can need two fragments: the `Changed` entry that says what is
    different, and the `Upgrade` entry that says what to do. `Breaking` and
