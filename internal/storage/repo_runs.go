@@ -497,12 +497,23 @@ func (r *Repository) clearInTx(ctx context.Context, q *queries.Queries, dag quer
 
 // reopenClearedRun re-opens a cleared run so the scheduler looks at it again,
 // re-binding it to the DAG's current version when moves is set.
+//
+// The re-opened run settles again through the scheduler, which claims its
+// next callback; the one it has is parked (ADR 0113, section 7). The run is
+// written first and the callback parked after: the write waits for a settle
+// of the run still in flight, so the park then sees the callback attempt
+// that settle committed, and a settle that comes later finds the run
+// re-opened and claims nothing.
 func reopenClearedRun(ctx context.Context, q *queries.Queries, dag queries.Dag, run queries.DagRun, moves bool) error {
-	// The re-opened run settles again through the scheduler, which claims
-	// its next callback; the one it has is parked (ADR 0113, section 7).
-	if err := parkDagCallback(ctx, q, run); err != nil {
+	if err := reopenRun(ctx, q, dag, run, moves); err != nil {
 		return err
 	}
+	return parkDagCallback(ctx, q, run)
+}
+
+// reopenRun moves a cleared run back to queued, re-binding it to the DAG's
+// current version when moves is set.
+func reopenRun(ctx context.Context, q *queries.Queries, dag queries.Dag, run queries.DagRun, moves bool) error {
 	if moves {
 		// Re-bind the run to the DAG's current version so a clear after a
 		// code/yaml fix re-runs against the newest image + config (ADR 0020).
