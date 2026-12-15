@@ -641,6 +641,9 @@ type TaskSpec struct {
 	DownstreamTaskIds       []string                  `protobuf:"bytes,34,rep,name=downstream_task_ids,json=downstreamTaskIds,proto3" json:"downstream_task_ids,omitempty"`     // For a branch task: its direct children. Stamped as LEOFLOW_BRANCH_DOWNSTREAM for the skipmixin_key XCom and the not-a-child warning. Empty for every other task.
 	XcomAncestors           []string                  `protobuf:"bytes,35,rep,name=xcom_ancestors,json=xcomAncestors,proto3" json:"xcom_ancestors,omitempty"`                   // Every task the task transitively depends on, excluding depends_on, in the DAG's task order (#2566). The agent also delivers their return values, so ti.xcom_pull reads any ancestor in the same run, as in Airflow. Empty from a control plane that predates the field; the agent then delivers depends_on only.
 	LogUrl                  string                    `protobuf:"bytes,36,opt,name=log_url,json=logUrl,proto3" json:"log_url,omitempty"`                                        // The URL of this try's log page in the UI, built from the control plane's server.public_url (#2565). Stamped as LEOFLOW_LOG_URL -> ti.log_url, which failure callbacks format into their alerts. Empty when no public URL is configured.
+	DagCallback             string                    `protobuf:"bytes,37,opt,name=dag_callback,json=dagCallback,proto3" json:"dag_callback,omitempty"`                         // Set only for a run's callback attempt (ADR 0113): "on_failure" or "on_success". The agent runs the runtime's --dag-callback mode with it on the DAG module (entrypoint) and stamps LEOFLOW_DAG_CALLBACK.
+	DagCallbackTiJson       string                    `protobuf:"bytes,38,opt,name=dag_callback_ti_json,json=dagCallbackTiJson,proto3" json:"dag_callback_ti_json,omitempty"`   // For a callback attempt: the relevant task instance, JSON (task_id, map_index, try_number, max_tries, state, start_date, end_date). Stamped as LEOFLOW_DAG_CALLBACK_TI. Empty when the run has none: the context is then dag, run_id and reason only.
+	RunEndDate              string                    `protobuf:"bytes,39,opt,name=run_end_date,json=runEndDate,proto3" json:"run_end_date,omitempty"`                          // For a callback attempt: when the settled run ended, RFC3339. Stamped as LEOFLOW_RUN_END_DATE -> context dag_run.end_date.
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -923,6 +926,27 @@ func (x *TaskSpec) GetXcomAncestors() []string {
 func (x *TaskSpec) GetLogUrl() string {
 	if x != nil {
 		return x.LogUrl
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetDagCallback() string {
+	if x != nil {
+		return x.DagCallback
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetDagCallbackTiJson() string {
+	if x != nil {
+		return x.DagCallbackTiJson
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetRunEndDate() string {
+	if x != nil {
+		return x.RunEndDate
 	}
 	return ""
 }
@@ -2647,7 +2671,7 @@ const file_agent_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12;\n" +
 	"\vserver_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\"\x14\n" +
-	"\x12GetTaskSpecRequest\"\xcf\f\n" +
+	"\x12GetTaskSpecRequest\"\xc5\r\n" +
 	"\bTaskSpec\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x15\n" +
 	"\x06dag_id\x18\x02 \x01(\tR\x05dagId\x12\x1f\n" +
@@ -2692,7 +2716,11 @@ const file_agent_proto_rawDesc = "" +
 	"dagTaskIds\x12.\n" +
 	"\x13downstream_task_ids\x18\" \x03(\tR\x11downstreamTaskIds\x12%\n" +
 	"\x0excom_ancestors\x18# \x03(\tR\rxcomAncestors\x12\x17\n" +
-	"\alog_url\x18$ \x01(\tR\x06logUrl\x1a>\n" +
+	"\alog_url\x18$ \x01(\tR\x06logUrl\x12!\n" +
+	"\fdag_callback\x18% \x01(\tR\vdagCallback\x12/\n" +
+	"\x14dag_callback_ti_json\x18& \x01(\tR\x11dagCallbackTiJson\x12 \n" +
+	"\frun_end_date\x18' \x01(\tR\n" +
+	"runEndDate\x1a>\n" +
 	"\x10EnvironmentEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1ad\n" +

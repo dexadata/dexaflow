@@ -164,6 +164,9 @@ message TaskSpec {
     repeated string downstream_task_ids = 34;         // For a branch task: its direct children. Stamped as LEOFLOW_BRANCH_DOWNSTREAM for the skipmixin_key XCom and the not-a-child warning. Empty for every other task.
     repeated string xcom_ancestors = 35;              // Every task the task transitively depends on, excluding depends_on, in the DAG's task order (#2566). The agent also delivers their return values, so ti.xcom_pull reads any ancestor in the same run, as in Airflow. Empty from a control plane that predates the field; the agent then delivers depends_on only.
     string log_url = 36;                              // The URL of this try's log page in the UI, built from the control plane's server.public_url (#2565). Stamped as LEOFLOW_LOG_URL -> ti.log_url, which failure callbacks format into their alerts. Empty when no public URL is configured.
+    string dag_callback = 37;                         // Set only for a run's callback attempt (ADR 0113): "on_failure" or "on_success". The agent runs the runtime's --dag-callback mode with it on the DAG module (entrypoint) and stamps LEOFLOW_DAG_CALLBACK.
+    string dag_callback_ti_json = 38;                 // For a callback attempt: the relevant task instance, JSON (task_id, map_index, try_number, max_tries, state, start_date, end_date). Stamped as LEOFLOW_DAG_CALLBACK_TI. Empty when the run has none: the context is then dag, run_id and reason only.
+    string run_end_date = 39;                         // For a callback attempt: when the settled run ended, RFC3339. Stamped as LEOFLOW_RUN_END_DATE -> context dag_run.end_date.
 }
 
 // BranchSpec is a branch task's dag.json `branch` property (ADR 0064 D3).

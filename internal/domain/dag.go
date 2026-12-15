@@ -35,6 +35,11 @@ const (
 	// DAG (ADR 0043). The compiler expands it into one task per dbt node and the
 	// type never appears in a finished dag.json.
 	TaskTypeDbtGroup TaskType = "dbt_group"
+	// TaskTypeDagCallback is the callback attempt of a settled run (ADR 0113):
+	// the task instance __dag_callback__, which imports the DAG module and calls
+	// its on_failure_callback or on_success_callback. The control plane builds
+	// its spec (DAGSpec.CallbackTask); the type never appears in a dag.json.
+	TaskTypeDagCallback TaskType = "dag_callback"
 )
 
 // ExecutionMode is a reserved field. Since the inline http_api task type was
@@ -147,7 +152,17 @@ type DAGSpec struct {
 	// edges were expanded into the tasks' DependsOn at compile time, so the
 	// scheduler never reads it. Absent means the DAG has no groups.
 	TaskGroups []TaskGroupSpec `json:"task_groups,omitempty"`
-	Tasks      []TaskSpec      `json:"tasks"`
+	// DagCallbacks lists the DAG-level callbacks the DAG declares,
+	// DagCallbackOnFailure and DagCallbackOnSuccess (ADR 0113). The callables
+	// stay in the DAG module, DagModule, which the callback attempt imports.
+	// Absent declares none.
+	DagCallbacks []string `json:"dag_callbacks,omitempty"`
+	DagModule    string   `json:"dag_module,omitempty"`
+	// Callbacks is the callback attempt's secret scope and deadlines, from the
+	// callbacks: block of dexaflow.yaml (ADR 0113). Nil takes the DAG-level
+	// secret declaration and the default deadlines.
+	Callbacks *DagCallbackScope `json:"callbacks,omitempty"`
+	Tasks     []TaskSpec        `json:"tasks"`
 	// Source is the original dag.py text, captured at compile time so the UI's
 	// Code tab can show the Python a human wrote (not the compiled spec). It is
 	// part of the artifact: changing it produces a new version.
@@ -425,6 +440,9 @@ func (d *DAGSpec) Validate() error {
 		return err
 	}
 	if err := validateAgainst(s.dag, d); err != nil {
+		return err
+	}
+	if err := d.validateDagCallbacks(); err != nil {
 		return err
 	}
 	if err := d.validateGraph(); err != nil {

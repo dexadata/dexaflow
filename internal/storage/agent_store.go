@@ -68,27 +68,10 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 	if err != nil {
 		return agentrpc.TaskSpec{}, err
 	}
-	// The DagRun's logical date, RFC3339, for the runtime's ds/ts (ADR 0040). Empty
-	// when unset so the agent leaves LEOFLOW_TS/DS unset rather than stamping a zero.
-	var logicalDate string
-	if run.LogicalDate.Valid {
-		logicalDate = run.LogicalDate.Time.UTC().Format(time.RFC3339)
+	if task.Type == domain.TaskTypeDagCallback {
+		return s.dagCallbackSpec(ctx, run, task, spec)
 	}
-	// The DagRun's data interval, RFC3339, for the runtime's data_interval_start/end
-	// context (ADR 0040). Empty when unset so the agent leaves them unset.
-	// A run created before #2446 has no stored interval: it falls back
-	// to the logical date at both ends, which is what such a run now stores.
-	var dataIntervalStart, dataIntervalEnd string
-	if run.DataIntervalStart.Valid {
-		dataIntervalStart = run.DataIntervalStart.Time.UTC().Format(time.RFC3339)
-	} else {
-		dataIntervalStart = logicalDate
-	}
-	if run.DataIntervalEnd.Valid {
-		dataIntervalEnd = run.DataIntervalEnd.Time.UTC().Format(time.RFC3339)
-	} else {
-		dataIntervalEnd = logicalDate
-	}
+	logicalDate, dataIntervalStart, dataIntervalEnd := runDates(run)
 	// The task's params for the runtime's context['params'] (#148): the DAG's param
 	// defaults, then the task's own params, then the run conf (#1841). Layered here,
 	// not at trigger time, so a run created without conf (a scheduled run) still
@@ -176,6 +159,25 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		DagTaskIDs:          branchTaskIDs(task, spec),
 		DownstreamTaskIDs:   branchChildren(task, spec),
 	}, nil
+}
+
+// runDates is the DagRun's logical date and data interval, RFC3339, for the
+// runtime's ds/ts and data_interval_start/end (ADR 0040). The logical date is
+// empty when unset so the agent leaves LEOFLOW_TS/DS unset rather than stamping
+// a zero. A run created before #2446 has no stored interval: it falls back to
+// the logical date at both ends, which is what such a run now stores.
+func runDates(run queries.DagRun) (logicalDate, dataIntervalStart, dataIntervalEnd string) {
+	if run.LogicalDate.Valid {
+		logicalDate = run.LogicalDate.Time.UTC().Format(time.RFC3339)
+	}
+	dataIntervalStart, dataIntervalEnd = logicalDate, logicalDate
+	if run.DataIntervalStart.Valid {
+		dataIntervalStart = run.DataIntervalStart.Time.UTC().Format(time.RFC3339)
+	}
+	if run.DataIntervalEnd.Valid {
+		dataIntervalEnd = run.DataIntervalEnd.Time.UTC().Format(time.RFC3339)
+	}
+	return logicalDate, dataIntervalStart, dataIntervalEnd
 }
 
 // branchTaskIDs is every task id of the DAG, for a branch task only (ADR 0064
@@ -797,6 +799,7 @@ func (s *ExecutionStore) ResolveTask(ctx context.Context, runID, taskID string) 
 	return dispatch.Resolved{
 		TaskInstanceID:  uuidToString(ti.ID),
 		TenantID:        uuidToString(ti.TenantID),
+		TenantName:      ti.TenantName,
 		Image:           image,
 		ImagePullPolicy: pullPolicy,
 		TryNumber:       int(ti.TryNumber),
@@ -840,6 +843,12 @@ func (s *ExecutionStore) taskOfRun(ctx context.Context, run queries.DagRun, runI
 		if t.TaskID == taskID {
 			return t, spec, ver, nil
 		}
+	}
+	// The run's callback attempt (ADR 0113) has no task in the spec: it runs
+	// the synthetic one, when the version declares a DAG-level callback.
+	if taskID == domain.DagCallbackTaskID && len(spec.DagCallbacks) > 0 {
+		task := spec.CallbackTask()
+		return task, spec, ver, nil
 	}
 	// The one failure on this path an agent can act on, so it is composed as a
 	// SafeError and reaches the task pod verbatim while every driver error behind

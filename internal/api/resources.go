@@ -914,6 +914,9 @@ func patchTaskInstanceHandler(repo TaskInstanceRepository, runs DagRunRepository
 			return
 		}
 		dagID, runID, taskID := c.Param("dag_id"), c.Param("dag_run_id"), c.Param("task_id")
+		if refuseDagCallbackTaskID(c, taskID) {
+			return
+		}
 		if !dryRun {
 			if err := repo.SetTaskInstanceState(c.Request.Context(), tenantOf(c), dagID, runID, taskID, body.NewState); err != nil {
 				handleRepoError(c, err)

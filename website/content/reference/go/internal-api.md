@@ -49,6 +49,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type CLIDeviceStore](<#CLIDeviceStore>)
 - [type ConnectionStore](<#ConnectionStore>)
 - [type ConnectionTester](<#ConnectionTester>)
+- [type DagCallbackReader](<#DagCallbackReader>)
 - [type DagLatestRunsReader](<#DagLatestRunsReader>)
 - [type DagRepository](<#DagRepository>)
 - [type DagRunPageReader](<#DagRunPageReader>)
@@ -607,6 +608,20 @@ type ConnectionTester interface {
 }
 ```
 
+<a name="DagCallbackReader"></a>
+## type [DagCallbackReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dag_callbacks.go#L17-L22>)
+
+DagCallbackReader reads the tries of a run's callback attempt \(ADR 0113, section 3\).
+
+```go
+type DagCallbackReader interface {
+    // ListDagCallbackTries lists every try of the run's callback attempt,
+    // oldest first, inside tenant; domain.ErrNotFound for a run the tenant
+    // does not have.
+    ListDagCallbackTries(ctx context.Context, tenant, dagID, runID string) ([]domain.DagCallbackTry, error)
+}
+```
+
 <a name="DagLatestRunsReader"></a>
 ## type [DagLatestRunsReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dags.go#L23-L25>)
 
@@ -761,7 +776,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L365>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L368>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -1259,7 +1274,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L318-L354>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L318-L357>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1300,6 +1315,9 @@ type StoreDeps struct {
     // DbtManifests keeps the dbt manifests stored with DAG versions (ADR
     // 0112, #570). Nil leaves the dbt manifest routes unregistered.
     DbtManifests DbtManifestStore
+    // DagCallbacks reads the tries of a run's callback attempt (ADR 0113).
+    // Nil leaves the run's callbacks route unregistered.
+    DagCallbacks DagCallbackReader
 }
 ```
 

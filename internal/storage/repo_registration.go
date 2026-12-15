@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -436,7 +437,12 @@ func (r *Repository) validateDeclaredSecrets(ctx context.Context, tid pgtype.UUI
 		coveredVar = r.extCoverage.CoversVariable
 		coveredConn = r.extCoverage.CoversConnection
 	}
-	varNames := declaredSecretNames(spec.Variables, spec.Tasks, func(t domain.TaskSpec) []string { return t.Variables })
+	// The callback attempt's scope (ADR 0113) narrows like a task's does.
+	var cbVars, cbConns []string
+	if spec.Callbacks != nil {
+		cbVars, cbConns = spec.Callbacks.Variables, spec.Callbacks.Connections
+	}
+	varNames := declaredSecretNames(append(slices.Clone(spec.Variables), cbVars...), spec.Tasks, func(t domain.TaskSpec) []string { return t.Variables })
 	if len(varNames) > 0 {
 		existing, err := r.q.ExistingVariableKeys(ctx, queries.ExistingVariableKeysParams{TenantID: tid, Keys: varNames})
 		if err != nil {
@@ -448,7 +454,7 @@ func (r *Repository) validateDeclaredSecrets(ctx context.Context, tid pgtype.UUI
 				spec.DagID, strings.Join(unknown, ", "))
 		}
 	}
-	connNames := declaredSecretNames(spec.Connections, spec.Tasks, func(t domain.TaskSpec) []string { return t.Connections })
+	connNames := declaredSecretNames(append(slices.Clone(spec.Connections), cbConns...), spec.Tasks, func(t domain.TaskSpec) []string { return t.Connections })
 	if len(connNames) > 0 {
 		existing, err := r.q.ExistingConnectionIDs(ctx, queries.ExistingConnectionIDsParams{TenantID: tid, ConnIds: connNames})
 		if err != nil {

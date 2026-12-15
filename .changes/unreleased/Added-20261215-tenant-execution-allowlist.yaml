@@ -1,0 +1,3 @@
+kind: Added
+body: '**Per-tenant ServiceAccount and image allowlist** (#2686): `executor.defaults.execution_allowlist.tenants` maps a tenant name to the `service_accounts` and `images` its DAGs may use, with `"*"` for every tenant without an entry, on top of the global lists. A DAG of one tenant can no longer name another tenant''s ServiceAccount (and with it the cloud identity that account carries) when tenants share an install, and so one task namespace. It is checked at push and at dispatch, including a ServiceAccount an admission hook sets. Read only from a YAML or JSON config file (`DEXAFLOW_CONFIG`) for now; the Helm value is a follow-up.'
+time: 2026-12-15T01:00:00.000000+00:00
