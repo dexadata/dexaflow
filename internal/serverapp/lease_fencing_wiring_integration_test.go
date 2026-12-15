@@ -62,7 +62,7 @@ func TestLeaseFencingWiring(t *testing.T) {
 				if schedPG == pg {
 					t.Fatal("fencing on, but the scheduler shares the main pool")
 				}
-				if want := fmt.Sprint(lease.Term()); tag != want || app != "dexaflow-leader/"+want {
+				if want := fmt.Sprint(lease.Term()); tag != want || app != "dexaflow-leader/"+want+";caps=dag_callbacks" {
 					t.Fatalf("scheduler session tag=%q app=%q, want term %s", tag, app, want)
 				}
 				return
