@@ -404,25 +404,63 @@ type CreatedAPIToken struct {
 	Token string `json:"token"`
 }
 
-// DAG defines model for DAG.
+// DAG Airflow 3.3's DAGResponse, plus is_active, schedule_interval and catchup, which older clients still read.
 type DAG struct {
-	Catchup                  *bool                   `json:"catchup,omitempty"`
-	DagDisplayName           *string                 `json:"dag_display_name,omitempty"`
-	DagId                    *string                 `json:"dag_id,omitempty"`
-	Description              *string                 `json:"description,omitempty"`
-	Fileloc                  *string                 `json:"fileloc,omitempty"`
-	HasTaskConcurrencyLimits *bool                   `json:"has_task_concurrency_limits,omitempty"`
-	IsActive                 *bool                   `json:"is_active,omitempty"`
-	IsPaused                 *bool                   `json:"is_paused,omitempty"`
-	LastParsedTime           *time.Time              `json:"last_parsed_time,omitempty"`
-	MaxActiveRuns            *int                    `json:"max_active_runs,omitempty"`
-	NextDagrun               *time.Time              `json:"next_dagrun,omitempty"`
-	Owners                   *[]string               `json:"owners,omitempty"`
-	ScheduleInterval         *map[string]interface{} `json:"schedule_interval,omitempty"`
-	Tags                     *[]struct {
+	AllowedRunTypes *[]string `json:"allowed_run_types,omitempty"`
+	BundleName      *string   `json:"bundle_name,omitempty"`
+	BundleVersion   *string   `json:"bundle_version,omitempty"`
+	Catchup         *bool     `json:"catchup,omitempty"`
+	DagDisplayName  *string   `json:"dag_display_name,omitempty"`
+	DagId           *string   `json:"dag_id,omitempty"`
+
+	// Description The DAG's description, an empty string when it has none.
+	Description              *string    `json:"description,omitempty"`
+	FileToken                *string    `json:"file_token,omitempty"`
+	Fileloc                  *string    `json:"fileloc,omitempty"`
+	HasImportErrors          *bool      `json:"has_import_errors,omitempty"`
+	HasTaskConcurrencyLimits *bool      `json:"has_task_concurrency_limits,omitempty"`
+	IsActive                 *bool      `json:"is_active,omitempty"`
+	IsBackfillable           *bool      `json:"is_backfillable,omitempty"`
+	IsPaused                 *bool      `json:"is_paused,omitempty"`
+	IsStale                  *bool      `json:"is_stale,omitempty"`
+	LastExpired              *time.Time `json:"last_expired,omitempty"`
+	LastParseDuration        *float32   `json:"last_parse_duration,omitempty"`
+	LastParsedTime           *time.Time `json:"last_parsed_time,omitempty"`
+	MaxActiveRuns            *int       `json:"max_active_runs,omitempty"`
+
+	// MaxActiveTasks Dexaflow. Null when the DAG declares no cap per run.
+	MaxActiveTasks              *int `json:"max_active_tasks,omitempty"`
+	MaxConsecutiveFailedDagRuns *int `json:"max_consecutive_failed_dag_runs,omitempty"`
+
+	// NextDagrun Never served. Read next_dagrun_run_after.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	NextDagrun                  *time.Time `json:"next_dagrun,omitempty"`
+	NextDagrunDataIntervalEnd   *time.Time `json:"next_dagrun_data_interval_end,omitempty"`
+	NextDagrunDataIntervalStart *time.Time `json:"next_dagrun_data_interval_start,omitempty"`
+
+	// NextDagrunLogicalDate The next schedule slot at or after now, never before start_date; null without a repeating cron schedule. Dexaflow's scheduled data intervals are zero width, so the four next_dagrun fields hold the same instant.
+	NextDagrunLogicalDate *time.Time `json:"next_dagrun_logical_date,omitempty"`
+	NextDagrunRunAfter    *time.Time `json:"next_dagrun_run_after,omitempty"`
+
+	// Owners The DAG's owner, "airflow" when it declares none.
+	Owners           *[]string               `json:"owners,omitempty"`
+	RelativeFileloc  *string                 `json:"relative_fileloc,omitempty"`
+	ScheduleInterval *map[string]interface{} `json:"schedule_interval,omitempty"`
+
+	// Tags The DAG's tags. Each also carries dag_id and dag_display_name, as Airflow 3.3's DagTagResponse does.
+	Tags *[]struct {
 		Name *string `json:"name,omitempty"`
 	} `json:"tags,omitempty"`
+
+	// TimetableDescription The schedule in words; "Never, external triggers only" for a DAG with no schedule.
 	TimetableDescription *string `json:"timetable_description,omitempty"`
+	TimetablePartitioned *bool   `json:"timetable_partitioned,omitempty"`
+
+	// TimetablePeriodic Whether the schedule repeats on a cron (false for no schedule, @once and @continuous).
+	TimetablePeriodic *bool `json:"timetable_periodic,omitempty"`
+
+	// TimetableSummary The raw schedule; null for a DAG with no schedule.
+	TimetableSummary *string `json:"timetable_summary,omitempty"`
 }
 
 // DAGCollection defines model for DAGCollection.
@@ -695,6 +733,9 @@ type TaskInstanceCollection struct {
 // TaskInstanceStateUpdate defines model for TaskInstanceStateUpdate.
 type TaskInstanceStateUpdate struct {
 	NewState TaskInstanceStateUpdateNewState `json:"new_state"`
+
+	// Note The task instance note; null or an empty string clears it.
+	Note *string `json:"note,omitempty"`
 }
 
 // TaskInstanceStateUpdateNewState defines model for TaskInstanceStateUpdate.NewState.
@@ -1494,18 +1535,18 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id} (the `GetTaskInstance` operationId).
 	GetTaskInstance(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PatchTaskInstanceWithBody Mark a task instance as success, failed or skipped
+	// PatchTaskInstanceWithBody Mark a task instance or set its note
 	//
-	// Sets the task instance's state, as the UI's Mark as action does. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
+	// Sets the task instance's state, as the UI's Mark as action does, its note, as the UI's note editor does, or both. A body with a note may leave new_state out, as the UI's note editor does. The map_index query parameter names the map index the note is written to (every map index when absent), and update_mask (new_state, note) limits the write to the fields it names. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with PATCH /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id} (the `PatchTaskInstance` operationId).
 	PatchTaskInstanceWithBody(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PatchTaskInstance Mark a task instance as success, failed or skipped
+	// PatchTaskInstance Mark a task instance or set its note
 	//
-	// Sets the task instance's state, as the UI's Mark as action does. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
+	// Sets the task instance's state, as the UI's Mark as action does, its note, as the UI's note editor does, or both. A body with a note may leave new_state out, as the UI's note editor does. The map_index query parameter names the map index the note is written to (every map index when absent), and update_mask (new_state, note) limits the write to the fields it names. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2242,9 +2283,9 @@ func (c *Client) GetTaskInstance(ctx context.Context, dagId DagID, dagRunId DagR
 	return c.Client.Do(req)
 }
 
-// PatchTaskInstanceWithBody Mark a task instance as success, failed or skipped
+// PatchTaskInstanceWithBody Mark a task instance or set its note
 //
-// Sets the task instance's state, as the UI's Mark as action does. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
+// Sets the task instance's state, as the UI's Mark as action does, its note, as the UI's note editor does, or both. A body with a note may leave new_state out, as the UI's note editor does. The map_index query parameter names the map index the note is written to (every map index when absent), and update_mask (new_state, note) limits the write to the fields it names. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2261,9 +2302,9 @@ func (c *Client) PatchTaskInstanceWithBody(ctx context.Context, dagId DagID, dag
 	return c.Client.Do(req)
 }
 
-// PatchTaskInstance Mark a task instance as success, failed or skipped
+// PatchTaskInstance Mark a task instance or set its note
 //
-// Sets the task instance's state, as the UI's Mark as action does. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
+// Sets the task instance's state, as the UI's Mark as action does, its note, as the UI's note editor does, or both. A body with a note may leave new_state out, as the UI's note editor does. The map_index query parameter names the map index the note is written to (every map index when absent), and update_mask (new_state, note) limits the write to the fields it names. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5122,18 +5163,18 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id} (the `GetTaskInstance` operationId).
 	GetTaskInstanceWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, reqEditors ...RequestEditorFn) (*GetTaskInstanceResponse, error)
 
-	// PatchTaskInstanceWithBodyWithResponse Mark a task instance as success, failed or skipped
+	// PatchTaskInstanceWithBodyWithResponse Mark a task instance or set its note
 	//
-	// Sets the task instance's state, as the UI's Mark as action does. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
+	// Sets the task instance's state, as the UI's Mark as action does, its note, as the UI's note editor does, or both. A body with a note may leave new_state out, as the UI's note editor does. The map_index query parameter names the map index the note is written to (every map index when absent), and update_mask (new_state, note) limits the write to the fields it names. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PATCH /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id} (the `PatchTaskInstance` operationId).
 	PatchTaskInstanceWithBodyWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchTaskInstanceResponse, error)
 
-	// PatchTaskInstanceWithResponse Mark a task instance as success, failed or skipped
+	// PatchTaskInstanceWithResponse Mark a task instance or set its note
 	//
-	// Sets the task instance's state, as the UI's Mark as action does. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
+	// Sets the task instance's state, as the UI's Mark as action does, its note, as the UI's note editor does, or both. A body with a note may leave new_state out, as the UI's note editor does. The map_index query parameter names the map index the note is written to (every map index when absent), and update_mask (new_state, note) limits the write to the fields it names. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8548,9 +8589,9 @@ func (c *ClientWithResponses) GetTaskInstanceWithResponse(ctx context.Context, d
 	return ParseGetTaskInstanceResponse(rsp)
 }
 
-// PatchTaskInstanceWithBodyWithResponse Mark a task instance as success, failed or skipped
+// PatchTaskInstanceWithBodyWithResponse Mark a task instance or set its note
 //
-// Sets the task instance's state, as the UI's Mark as action does. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
+// Sets the task instance's state, as the UI's Mark as action does, its note, as the UI's note editor does, or both. A body with a note may leave new_state out, as the UI's note editor does. The map_index query parameter names the map index the note is written to (every map index when absent), and update_mask (new_state, note) limits the write to the fields it names. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8563,9 +8604,9 @@ func (c *ClientWithResponses) PatchTaskInstanceWithBodyWithResponse(ctx context.
 	return ParsePatchTaskInstanceResponse(rsp)
 }
 
-// PatchTaskInstanceWithResponse Mark a task instance as success, failed or skipped
+// PatchTaskInstanceWithResponse Mark a task instance or set its note
 //
-// Sets the task instance's state, as the UI's Mark as action does. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
+// Sets the task instance's state, as the UI's Mark as action does, its note, as the UI's note editor does, or both. A body with a note may leave new_state out, as the UI's note editor does. The map_index query parameter names the map index the note is written to (every map index when absent), and update_mask (new_state, note) limits the write to the fields it names. The answer is the affected set, a collection holding the updated task instance, as Apache Airflow declares it.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

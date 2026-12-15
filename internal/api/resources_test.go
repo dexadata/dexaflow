@@ -168,8 +168,9 @@ func (f *fakeDagRepo) ClearDagHistory(_ context.Context, _, dagID string) error 
 
 type fakeRunRepo struct {
 	runs []domain.DagRun
-	// setCalls counts SetDagRunState writes.
+	// setCalls counts SetDagRunState writes; noteSet records a SetDagRunNote.
 	setCalls int
+	noteSet  bool
 }
 
 func (f *fakeRunRepo) ListDagRuns(context.Context, string, string, int, int) ([]domain.DagRun, int, error) {
@@ -242,6 +243,19 @@ func (f *fakeRunRepo) SetDagRunState(_ context.Context, _, _, runID, state strin
 	}
 	return nil
 }
+func (f *fakeRunRepo) SetDagRunNote(_ context.Context, _, _, runID string, note *string) error {
+	f.noteSet = true
+	for i := range f.runs {
+		if f.runs[i].RunID == runID {
+			f.runs[i].Note = ""
+			if note != nil {
+				f.runs[i].Note = *note
+			}
+			return nil
+		}
+	}
+	return ErrNotFound
+}
 func (f *fakeRunRepo) DeleteDagRun(_ context.Context, _, _, runID string) error {
 	for i := range f.runs {
 		if f.runs[i].RunID == runID {
@@ -263,6 +277,9 @@ type fakeTaskRepo struct {
 	gotOnlyFailed bool
 	setState      string
 	setTaskID     string
+	// noteTaskID and noteMapIndex record the last SetTaskInstanceNote.
+	noteTaskID   string
+	noteMapIndex *int
 	// kept is what RunsKeepingVersion answers, filtered to the runs asked
 	// about, and checkErr its error; checkCalls counts the calls and
 	// checkedRuns records the runs asked about, in order.
@@ -347,6 +364,19 @@ func (f *fakeTaskRepo) RunsKeepingVersion(_ context.Context, _, _ string, runIDs
 }
 func (f *fakeTaskRepo) SetTaskInstanceState(_ context.Context, _, _, _, taskID, state string) error {
 	f.setTaskID, f.setState = taskID, state
+	return nil
+}
+
+func (f *fakeTaskRepo) SetTaskInstanceNote(_ context.Context, _, _, _, taskID string, mapIndex *int, note *string) error {
+	f.noteTaskID, f.noteMapIndex = taskID, mapIndex
+	for i := range f.tis {
+		if f.tis[i].TaskID == taskID {
+			f.tis[i].Note = ""
+			if note != nil {
+				f.tis[i].Note = *note
+			}
+		}
+	}
 	return nil
 }
 

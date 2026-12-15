@@ -1,0 +1,44 @@
+"""The DAG the UI parity steps of ui-smoke.js drive (#2753 to #2758).
+
+A branch picks two tasks of the "work" group, one of which fails, and passes
+over the "idle" group, so the grid has a failed group and a skipped group to
+aggregate. The DAG has no schedule, so the trigger dialog must not offer a data
+interval for it.
+"""
+
+from airflow.sdk import DAG, TaskGroup, task
+
+
+@task.branch
+def route():
+    return ["work.ok", "work.boom"]
+
+
+@task
+def ok():
+    return "ok"
+
+
+@task(retries=0)
+def boom():
+    raise RuntimeError("expected failure for the UI parity check")
+
+
+@task
+def never():
+    return "never"
+
+
+@task(trigger_rule="all_done")
+def wrap_up():
+    return "done"
+
+
+with DAG("ui_parity", schedule=None, catchup=False, tags=["e2e"]):
+    picked = route()
+    with TaskGroup("work", tooltip="the branch picks both") as work:
+        ok()
+        boom()
+    with TaskGroup("idle") as idle:
+        never()
+    picked >> [work, idle] >> wrap_up()

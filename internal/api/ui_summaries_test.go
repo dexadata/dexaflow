@@ -173,7 +173,7 @@ func TestTISummariesNotModifiedSkipsAggregation(t *testing.T) {
 	for i := range tis {
 		tis[i] = domain.TaskInstance{RunID: "r1", TaskID: fmt.Sprintf("t%04d", i), TryNumber: 1, State: domain.TaskStateSuccess, StartedAt: &start}
 	}
-	h := tiSummariesHandler(&fakeTaskSummary{tis: tis}, nil, nil, false)
+	h := tiSummariesHandler(&fakeTaskSummary{tis: tis}, nil, nil, nil, false)
 	serve := func(match string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
