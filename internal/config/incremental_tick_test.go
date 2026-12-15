@@ -95,10 +95,11 @@ func TestResyncIntervalEnvBindsUnderBothPrefixes(t *testing.T) {
 	}
 }
 
-// A resync interval under one second fails boot: the resync reads every
-// active run, so a shorter one would cost more than the full tick it bounds.
+// A negative resync interval or one under one second fails boot: the resync
+// reads every active run, so a shorter one would cost more than the full
+// tick it bounds. 0 reads as the default.
 func TestResyncIntervalRefusesLessThanASecond(t *testing.T) {
-	for _, d := range []time.Duration{0, -time.Second, 500 * time.Millisecond} {
+	for _, d := range []time.Duration{-time.Second, 500 * time.Millisecond} {
 		c := validServerConfig(t)
 		c.Scheduler.ResyncInterval = d
 		err := c.Validate()
@@ -106,9 +107,11 @@ func TestResyncIntervalRefusesLessThanASecond(t *testing.T) {
 			t.Errorf("resync_interval %s: Validate() = %v, want an error naming scheduler.resync_interval", d, err)
 		}
 	}
-	c := validServerConfig(t)
-	c.Scheduler.ResyncInterval = time.Second
-	if err := c.Validate(); err != nil {
-		t.Errorf("resync_interval 1s: Validate() = %v, want nil", err)
+	for _, d := range []time.Duration{0, time.Second} {
+		c := validServerConfig(t)
+		c.Scheduler.ResyncInterval = d
+		if err := c.Validate(); err != nil {
+			t.Errorf("resync_interval %s: Validate() = %v, want nil", d, err)
+		}
 	}
 }

@@ -385,6 +385,12 @@ type SchedulerSection struct {
 	// applying the full tick's decisions. Anything but off requires
 	// LeaseFencing, since only a term-tagged session is fenced in SQL.
 	IncrementalTick string `mapstructure:"incremental_tick"`
+	// ResyncInterval is how often a leader in incremental_tick on compares
+	// its kept view with a fresh read of every active run and replaces what
+	// differs (ADR 0115 section 3). One minute by default, and 0 reads as
+	// the default; a negative value or one under a second fails boot. Shadow re-reads every run each tick and off keeps
+	// no view, so neither uses it.
+	ResyncInterval time.Duration `mapstructure:"resync_interval"`
 	// MaxRunsPerTenantPerTick caps the runs of one tenant a tick advances
 	// (#2327), so a tenant with many active runs cannot make every other
 	// tenant's tasks start later. A tenant over the cap is taken in turns:
@@ -671,11 +677,19 @@ func (s SchedulerSection) IncrementalTickMode() string {
 	return s.IncrementalTick
 }
 
+// minResyncInterval is the shortest scheduler.resync_interval: the resync
+// reads every active run, so a shorter interval would cost more than the
+// full tick it bounds.
+const minResyncInterval = time.Second
+
 // validateIncrementalTick refuses an unknown scheduler.incremental_tick and
 // any mode but off without scheduler.lease_fencing: the feed's prune and
 // every write planned from a kept view rely on the fence of migration 060,
 // which only a term-tagged session gets (ADR 0115 section 2).
 func (c *ServerConfig) validateIncrementalTick() error {
+	if d := c.Scheduler.ResyncInterval; d < 0 || (d > 0 && d < minResyncInterval) {
+		return fmt.Errorf("scheduler.resync_interval must be at least %s (got %s)", minResyncInterval, c.Scheduler.ResyncInterval)
+	}
 	switch c.Scheduler.IncrementalTick {
 	case IncrementalTickOff, "":
 		return nil

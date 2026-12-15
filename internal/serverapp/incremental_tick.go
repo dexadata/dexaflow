@@ -31,6 +31,7 @@ func wireIncrementalTick(sec config.SchedulerSection, sched *scheduler.Scheduler
 	feed.OnFailover(sched.DatabaseFailover)
 	src := planfeed.NewSource(feed, store)
 	sched.SetIncrementalTick(mode, src)
+	sched.SetResyncInterval(sec.ResyncInterval)
 	logger.Info("the scheduler reads active runs through the plan_changes feed (scheduler.incremental_tick, ADR 0115)",
 		"config_key", "scheduler.incremental_tick", "value", mode)
 	return src

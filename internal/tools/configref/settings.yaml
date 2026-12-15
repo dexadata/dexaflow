@@ -925,9 +925,24 @@ settings:
       keep the leader's view of active runs between ticks and read only the runs a
       change feed or a due timer names, `shadow` comparing that with the full tick
       and applying the full tick's decisions. Any value but `off` requires
-      `scheduler.lease_fencing`, and boot fails without it. This release accepts
-      the setting but does not ship the incremental tick yet: `shadow` and `on`
-      run the full tick, and the server warns at start.
+      `scheduler.lease_fencing`, and boot fails without it. In `shadow` the leader
+      reads through the feed and its view next to the full read, counts every run
+      the two plan differently in `dexaflow_scheduler_shadow_drift_total`, and
+      applies the full tick's decisions; turn `on` only after shadow has run with
+      that counter at zero. In `on` the leader plans from its view and the feed,
+      with a full resync every `scheduler.resync_interval`. A leader that finds the
+      database failed over or the feed not yet readable runs the full tick.
+  scheduler.resync_interval:
+    edition: Cluster
+    description: >-
+      How often a leader in `scheduler.incremental_tick: on` re-reads every active
+      run and compares it with its kept view
+      ([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/)). A
+      difference on a run the change feed did not name is drift: it is logged,
+      counted in `dexaflow_scheduler_resync_drift_total` by field, and the fresh
+      value replaces the kept one, so drift lasts at most one interval. `0` reads
+      as the default; a negative value or one under `1s` fails boot. `shadow`
+      re-reads every run each tick and `off` keeps no view, so neither uses it.
   scheduler.eager_promotion:
     edition: both
     description: >-

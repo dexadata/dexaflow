@@ -61,6 +61,12 @@ func (s *Scheduler) SetResyncInterval(d time.Duration) {
 	s.view.resyncEvery = d
 }
 
+// ResyncInterval reports how often the tick in incremental_tick on resyncs
+// its kept view, DefaultResyncInterval when unset.
+func (s *Scheduler) ResyncInterval() time.Duration {
+	return s.view.resyncInterval()
+}
+
 func (v *incrementalView) resyncInterval() time.Duration {
 	if v.resyncEvery <= 0 {
 		return DefaultResyncInterval

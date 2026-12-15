@@ -159,6 +159,7 @@ var serverDefaults = map[string]any{
 	"scheduler.lease_fencing": false,
 	// ADR 0115: off keeps today's tick; shadow and on need lease_fencing.
 	"scheduler.incremental_tick": "off",
+	"scheduler.resync_interval":  "60s",
 	// Default: synchronous dispatch (BufferSize=0). Safe and zero-overhead for
 	// Lite. Pro deployments should set buffer_size>=1 + workers>=1 in their
 	// values.yaml so K8s API latency does not stretch the tick (#127, ADR 0031).
