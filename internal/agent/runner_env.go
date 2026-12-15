@@ -21,6 +21,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// logEventsEnv asks the Python runtime to write structured log events (#2754).
+const logEventsEnv = "DEXAFLOW_LOG_EVENTS"
+
 func (r *Runner) buildEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string, error) {
 	// The batched prefetch is not retried (a failure falls back to the
 	// per-value reads, which are), but it runs inside the start phase's budget.
@@ -77,7 +80,13 @@ func (r *Runner) buildEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string
 	// var also flows to children. Without it, a user's print() bytes may sit
 	// in Python's block buffer when the process is killed (SIGKILL/OOM/evict)
 	// and never reach the agent's pipe.
-	env = append(env, "PYTHONUNBUFFERED=1", "PYTHONIOENCODING=UTF-8")
+	//
+	// logEventsEnv makes the runtime write each Python logging record and the
+	// task's error as one structured event line, which the control plane
+	// stores with its own level, logger and traceback (#2754). Without it a
+	// record is plain text at its stream's level and a traceback is one error
+	// line per frame.
+	env = append(env, "PYTHONUNBUFFERED=1", "PYTHONIOENCODING=UTF-8", logEventsEnv+"=1")
 	env = append(env, runContextEnv(spec, r.clockOffset)...)
 	byTaskEnv, err := xcomByTaskEnv(ctx, fetcher, spec, r.XComDir)
 	if err != nil {

@@ -395,6 +395,12 @@ these differences:
   schedule, and `timetable_description` reads "Never, external triggers only"
   for it, so the Trigger dialog no longer offers a data interval to an
   unscheduled DAG (#2757).
+- **Task logs.** Each Python logging record keeps its level, logger and
+  source (`filename`, `lineno`), and a task that fails ends with one error
+  entry whose `error_detail` the log viewer folds into a traceback of the
+  user's code. The agent sets `DEXAFLOW_LOG_EVENTS=1` and the runtime writes
+  these as structured lines; `print()` output stays plain text, and the plain
+  text log view prints the traceback as Python does (#2754).
 - **Next run.** `next_dagrun_logical_date`, `next_dagrun_run_after` and the
   next data interval bounds hold the DAG's next schedule slot, never before its
   `start_date`, in the schedule's time zone; `null` with no repeating cron

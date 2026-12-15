@@ -920,18 +920,15 @@ func writeLine(w logs.LogWriter, line *agentv1.LogLine, publish func(string), at
 			return status.Error(codes.InvalidArgument, "log line time is outside the range a timestamp can hold")
 		}
 	}
-	msg := line.GetMessage()
 	// The agent derives the wire level from the source stream (stdout=info,
 	// stderr=error), which mis-colors an error printed to stdout or an info
-	// line written to stderr (e.g. Python logging). Refine it from the line's
-	// own text when that carries a clear level token; otherwise the
-	// stream-derived level stands. The Event shape and stream are unchanged.
-	ev := logs.Event{
-		Time:    line.GetTime().AsTime(),
-		Level:   logs.RefineLevel(msg, logLevelString(line.GetLevel())),
-		Stream:  line.GetStream(),
-		Message: msg,
-	}
+	// line written to stderr. A runtime event (a Python logging record or the
+	// task's error, #2754) carries its own level, logger, source location and
+	// error detail; any other line has its level refined from its own text
+	// when that carries a clear level token, else the stream-derived level
+	// stands.
+	ev := logs.TaskLine(line.GetMessage(), line.GetStream(), logLevelString(line.GetLevel()))
+	ev.Time = line.GetTime().AsTime()
 	// Encode once: the same JSON line is stored and published. The full event
 	// (level/stream/ts), not just the text, so a live NDJSON follower can color
 	// lines exactly like the stored drill-down.

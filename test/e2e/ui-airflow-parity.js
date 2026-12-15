@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 //
-// UI parity with Airflow 3.3.2, driven in a real browser (#2753 to #2758).
+// UI parity with Airflow 3.3.2, driven in a real browser (#2753 to #2758,
+// and #2754 for the task logs).
 //
 // A side by side run of the same DAGs on Dexaflow and on Airflow 3.3.2 found
 // the grid and graph flattening task groups, notes typed in the UI dropped,
@@ -130,6 +131,38 @@ function paritySteps({ page, url, token }) {
         await page.goto(`${url}/dags/${PARITY_DAG}/runs/${encodeURIComponent(rid)}/tasks/work.boom`, { waitUntil: 'networkidle' });
         await page.getByText(tiNote).first().waitFor({ timeout: 8000 })
           .catch(() => { throw new Error('the task instance page does not show the task note'); });
+      },
+    },
+    {
+      name: 'parity: task logs keep levels, sources and the folded traceback (#2754)',
+      run: async () => {
+        const rid = await finishedRun();
+        const logs = async (task) => {
+          const res = await page.request.get(
+            `${url}/api/v2/dags/${PARITY_DAG}/dagRuns/${encodeURIComponent(rid)}/taskInstances/${task}/logs/1`,
+            { headers: { Authorization: 'Bearer ' + (await token()), Accept: 'application/x-ndjson' } });
+          if (!res.ok()) throw new Error(`${task} logs answered ${res.status()}`);
+          return (await res.text()).trim().split('\n').map((l) => JSON.parse(l));
+        };
+        const warn = (await logs('work.ok')).find((e) => e.event === 'parity warning from ok');
+        if (!warn || warn.level !== 'warning' || warn.logger !== 'ui_parity' || !String(warn.filename).endsWith('dag.py')) {
+          throw new Error(`warning record = ${JSON.stringify(warn)}`);
+        }
+        const boom = await logs('work.boom');
+        const err = boom.find((e) => Array.isArray(e.error_detail));
+        const detail = err?.error_detail?.[0];
+        if (!detail || detail.exc_type !== 'RuntimeError' || !detail.frames.at(-1)?.filename.endsWith('dag.py')) {
+          throw new Error(`error event = ${JSON.stringify(err)}`);
+        }
+        if (detail.frames.some((f) => f.filename.includes('leoflow_runtime'))) {
+          throw new Error('the traceback still shows runtime frames');
+        }
+        if (boom.some((e) => e.level === 'error' && /^\s+File "/.test(e.event || ''))) {
+          throw new Error('the traceback is still split into one error line per frame');
+        }
+        await page.goto(`${url}/dags/${PARITY_DAG}/runs/${encodeURIComponent(rid)}/tasks/work.boom`, { waitUntil: 'networkidle' });
+        await page.getByTestId('summary-RuntimeError').first().waitFor({ timeout: 10000 })
+          .catch(() => { throw new Error('the log viewer shows no folded RuntimeError traceback'); });
       },
     },
     {

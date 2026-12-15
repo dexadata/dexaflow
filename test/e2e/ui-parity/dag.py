@@ -3,8 +3,11 @@
 A branch picks two tasks of the "work" group, one of which fails, and passes
 over the "idle" group, so the grid has a failed group and a skipped group to
 aggregate. The DAG has no schedule, so the trigger dialog must not offer a data
-interval for it.
+interval for it. work.ok logs a warning and work.boom raises, for the log
+viewer's levels, sources and folded traceback.
 """
+
+import logging
 
 from airflow.sdk import DAG, TaskGroup, task
 
@@ -16,6 +19,8 @@ def route():
 
 @task
 def ok():
+    # A logging record the task log must keep as a warning from this logger (#2754).
+    logging.getLogger("ui_parity").warning("parity warning from ok")
     return "ok"
 
 
