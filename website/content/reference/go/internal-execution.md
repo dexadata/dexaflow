@@ -165,7 +165,7 @@ type BranchOutcomeReporter interface {
 ```
 
 <a name="BusyWarmWorkerSource"></a>
-## type [BusyWarmWorkerSource](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/warm.go#L96-L98>)
+## type [BusyWarmWorkerSource](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/warm.go#L99-L101>)
 
 BusyWarmWorkerSource yields the set of warm\-worker pod names currently serving a \`running\` attempt \(ADR 0058 N1d\-b\): a warm worker is BUSY iff some \`running\` task\_instance is durably bound to it \(warm\_worker\_id = the pod's own name; the binding landed in N1d\-a1/a2\). Returned as a set keyed by pod name so the reconciler classifies each live pod in O\(1\).
 
@@ -757,7 +757,7 @@ type WarmBoundTI struct {
 ```
 
 <a name="WarmTarget"></a>
-## type [WarmTarget](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/warm.go#L58-L71>)
+## type [WarmTarget](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/warm.go#L58-L74>)
 
 WarmTarget is one active dag\_version the warm\-pool reconciler keeps warm workers ready for \(model A2, ADR 0058 N1d\-b\). Image is the DAG's image the warm worker runs the agent from.
 
@@ -777,7 +777,10 @@ type WarmTarget struct {
     EffectiveMinIdle int
     MaxPoolSize      int
     TenantID         string
-    Prewarm          bool
+    // TenantName is the owning tenant's name, which the per-tenant execution
+    // allowlist is keyed by (#2686). Empty when no tenant entry is configured.
+    TenantName string
+    Prewarm    bool
     // Rationed marks a prewarm target whose floor boundPrewarm lowered to
     // its share of the tenant cap. Its idle workers above the share are not
     // deleted: it only stops creating, and the excess retires with the worker
@@ -787,7 +790,7 @@ type WarmTarget struct {
 ```
 
 <a name="WarmTargetSource"></a>
-## type [WarmTargetSource](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/warm.go#L82-L84>)
+## type [WarmTargetSource](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/warm.go#L85-L87>)
 
 WarmTargetSource yields the dag\_versions to keep warm and their effective warm target: the current version of each unpaused DAG that declares min\_idle\_workers, and the versions of active runs that are still current \(ADR 0082\). A version absent from it drains. It is implemented on the storage/scheduler side \(it reads active runs, the DAGs' current versions and their cached specs and applies the operator's clamp/fallback\), and is defined HERE so the executor's reconciler depends on a narrow capability rather than importing the scheduler or storage package \(which would be a dependency cycle: storage already imports executor\).
 

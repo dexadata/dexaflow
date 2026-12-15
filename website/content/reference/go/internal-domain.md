@@ -59,6 +59,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type BuildSecret](<#BuildSecret>)
 - [type CIOIDCDefaults](<#CIOIDCDefaults>)
 - [type CIOIDCIssuer](<#CIOIDCIssuer>)
+- [type CallbacksConfig](<#CallbacksConfig>)
+  - [func \(c \*CallbacksConfig\) Scope\(\) \(\*DagCallbackScope, error\)](<#CallbacksConfig.Scope>)
 - [type ClearOptions](<#ClearOptions>)
 - [type ClearVersionKept](<#ClearVersionKept>)
 - [type CloudBuildConfig](<#CloudBuildConfig>)
@@ -70,10 +72,16 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type CurrentVersionChange](<#CurrentVersionChange>)
 - [type DAG](<#DAG>)
 - [type DAGSpec](<#DAGSpec>)
+  - [func \(d \*DAGSpec\) CallbackStartWithin\(\) time.Duration](<#DAGSpec.CallbackStartWithin>)
+  - [func \(d \*DAGSpec\) CallbackTask\(\) TaskSpec](<#DAGSpec.CallbackTask>)
+  - [func \(d \*DAGSpec\) CallbackTimeoutSeconds\(\) int](<#DAGSpec.CallbackTimeoutSeconds>)
   - [func \(d \*DAGSpec\) CanonicalHash\(\) \(string, error\)](<#DAGSpec.CanonicalHash>)
+  - [func \(d \*DAGSpec\) DeclaresCallback\(kind string\) bool](<#DAGSpec.DeclaresCallback>)
   - [func \(d DAGSpec\) RunParams\(task TaskSpec, conf json.RawMessage\) \(json.RawMessage, error\)](<#DAGSpec.RunParams>)
   - [func \(d \*DAGSpec\) Validate\(\) error](<#DAGSpec.Validate>)
   - [func \(d \*DAGSpec\) ValidateSchedule\(\) error](<#DAGSpec.ValidateSchedule>)
+- [type DagCallbackScope](<#DagCallbackScope>)
+- [type DagCallbackTry](<#DagCallbackTry>)
 - [type DagFilter](<#DagFilter>)
 - [type DagPromotion](<#DagPromotion>)
 - [type DagRegistered](<#DagRegistered>)
@@ -116,6 +124,9 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(p \*ExecutionPolicy\) CheckServiceAccount\(sa string\) error](<#ExecutionPolicy.CheckServiceAccount>)
   - [func \(p \*ExecutionPolicy\) CheckSpec\(spec \*DAGSpec\) error](<#ExecutionPolicy.CheckSpec>)
   - [func \(p \*ExecutionPolicy\) CheckTask\(t TaskSpec\) error](<#ExecutionPolicy.CheckTask>)
+  - [func \(p \*ExecutionPolicy\) ForTenant\(tenant string\) \*ExecutionPolicy](<#ExecutionPolicy.ForTenant>)
+  - [func \(p \*ExecutionPolicy\) HasTenants\(\) bool](<#ExecutionPolicy.HasTenants>)
+  - [func \(p \*ExecutionPolicy\) TenantKeys\(\) \[\]string](<#ExecutionPolicy.TenantKeys>)
 - [type ExecutionPolicyConfig](<#ExecutionPolicyConfig>)
 - [type ExternalWaitSpec](<#ExternalWaitSpec>)
   - [func \(w \*ExternalWaitSpec\) Allowed\(\) \[\]string](<#ExternalWaitSpec.Allowed>)
@@ -171,6 +182,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskState](<#TaskState>)
   - [func \(s TaskState\) IsTerminal\(\) bool](<#TaskState.IsTerminal>)
 - [type TaskType](<#TaskType>)
+- [type TenantExecutionAllowlist](<#TenantExecutionAllowlist>)
 - [type TenantLimits](<#TenantLimits>)
 - [type TenantLimitsUpdate](<#TenantLimitsUpdate>)
   - [func \(u TenantLimitsUpdate\) IsZero\(\) bool](<#TenantLimitsUpdate.IsZero>)
@@ -209,6 +221,17 @@ const (
     // CompatDeferrableSynchronous compiles deferrable=True as the synchronous
     // form: deferrable=False in the pod, and mode="reschedule" for a sensor.
     CompatDeferrableSynchronous = "synchronous"
+)
+```
+
+<a name="DagCallbackOnFailure"></a>The DAG\-level callbacks a spec may declare in dag\_callbacks \(ADR 0113\).
+
+```go
+const (
+    // DagCallbackOnFailure is Airflow's DAG-level on_failure_callback.
+    DagCallbackOnFailure = "on_failure"
+    // DagCallbackOnSuccess is Airflow's DAG-level on_success_callback.
+    DagCallbackOnSuccess = "on_success"
 )
 ```
 
@@ -281,10 +304,28 @@ const (
 )
 ```
 
+<a name="DagCallbackTaskID"></a>DagCallbackTaskID is the task id of the callback attempt: the task instance that runs a DAG's on\_failure\_callback or on\_success\_callback once its run settles \(ADR 0113\). It is reserved, so no task of a DAG may use it.
+
+```go
+const DagCallbackTaskID = "__dag_callback__"
+```
+
 <a name="DefaultBuildKitPodSelector"></a>DefaultBuildKitPodSelector selects the pod of the chart's builder when BuildKitConfig.PodSelector is empty.
 
 ```go
 const DefaultBuildKitPodSelector = "app.kubernetes.io/component=builder"
+```
+
+<a name="DefaultCallbackStartWithin"></a>DefaultCallbackStartWithin is how long a callback attempt may wait to start after its claim before it is failed, when callbacks.start\_within is unset.
+
+```go
+const DefaultCallbackStartWithin = 30 * time.Minute
+```
+
+<a name="DefaultCallbackTimeout"></a>DefaultCallbackTimeout is the callback attempt's execution timeout when callbacks.timeout is unset.
+
+```go
+const DefaultCallbackTimeout = 10 * time.Minute
 ```
 
 <a name="DefaultPoolName"></a>DefaultPoolName is the implicit pool a task with no declared pool draws from, so the admission gate is always well\-defined. Matches Airflow's default\_pool.
@@ -297,6 +338,18 @@ const DefaultPoolName = "default_pool"
 
 ```go
 const DefaultUnitMaxSize = 64
+```
+
+<a name="ExecutionPolicyNoServiceAccounts"></a>ExecutionPolicyNoServiceAccounts is the keyword that, as the only entry of a tenant's ServiceAccounts, allows none: the tenant's tasks run only as the operator's default task ServiceAccount.
+
+```go
+const ExecutionPolicyNoServiceAccounts = "none"
+```
+
+<a name="ExecutionPolicyTenantFallback"></a>ExecutionPolicyTenantFallback is the Tenants key that applies to every tenant without an entry of its own.
+
+```go
+const ExecutionPolicyTenantFallback = "*"
 ```
 
 <a name="IndexSecretID"></a>IndexSecretID is the id of the build secret that carries the package index URL, credentials included, to a Dockerfile build: the generated Dockerfile mounts it for its pip install, and a project's own Dockerfile may mount it too. A project cannot declare a secret of its own under it.
@@ -560,7 +613,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L375>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L390>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -671,7 +724,7 @@ The sink refuses such a value independently; this exists so the request fails as
 Separators are banned, punctuation is not: Airflow\-generated ids embed an RFC3339 timestamp \("manual\_\_2026\-07\-30T12:00:00\+00:00"\), so rejecting ':' or '\+' would reject every run the scheduler creates.
 
 <a name="AlertRule"></a>
-## type [AlertRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L108-L117>)
+## type [AlertRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L113-L122>)
 
 AlertRule is one channel to notify on an alert event. The endpoint and its secret always come from a managed connection \(Conn\), never a literal URL or token in dexaflow.yaml: that keeps credentials out of the compiled dag.json and mirrors the env\-ref secret discipline.
 
@@ -689,7 +742,7 @@ type AlertRule struct {
 ```
 
 <a name="AlertsConfig"></a>
-## type [AlertsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L99-L102>)
+## type [AlertsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L104-L107>)
 
 AlertsConfig groups alert rules by the lifecycle event that fires them. Only on\_failure is wired today \(\#424\); on\_success/on\_retry are reserved for a later increment so the surface can grow without a breaking change.
 
@@ -798,7 +851,7 @@ func (b BranchSpec) IgnoresDownstreamTriggerRules() bool
 IgnoresDownstreamTriggerRules reports whether a falsy short\-circuit skips every downstream task rather than only its direct children.
 
 <a name="BuildConfig"></a>
-## type [BuildConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L184-L203>)
+## type [BuildConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L189-L208>)
 
 BuildConfig controls how the container image is built from the project.
 
@@ -952,6 +1005,29 @@ type CIOIDCIssuer struct {
 }
 ```
 
+<a name="CallbacksConfig"></a>
+## type [CallbacksConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L45-L50>)
+
+CallbacksConfig is the callbacks: block of dexaflow.yaml \(ADR 0113\). The deadlines are durations in seconds, minutes or hours \("90s", "30m", "1h"\).
+
+```go
+type CallbacksConfig struct {
+    Connections []string `json:"connections,omitempty" yaml:"connections,omitempty"`
+    Variables   []string `json:"variables,omitempty" yaml:"variables,omitempty"`
+    StartWithin string   `json:"start_within,omitempty" yaml:"start_within,omitempty"`
+    Timeout     string   `json:"timeout,omitempty" yaml:"timeout,omitempty"`
+}
+```
+
+<a name="CallbacksConfig.Scope"></a>
+### func \(\*CallbacksConfig\) [Scope](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L80>)
+
+```go
+func (c *CallbacksConfig) Scope() (*DagCallbackScope, error)
+```
+
+Scope compiles the block into the spec's DagCallbackScope.
+
 <a name="ClearOptions"></a>
 ## type [ClearOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/clear.go#L18-L21>)
 
@@ -1004,7 +1080,7 @@ type CloudBuildConfig struct {
 ```
 
 <a name="CompatConfig"></a>
-## type [CompatConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L92-L94>)
+## type [CompatConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L97-L99>)
 
 CompatConfig is dexaflow.yaml's compat block \(\#2444\). The parser reads it from the project config the CLI hands it; Go only validates and carries it.
 
@@ -1015,7 +1091,7 @@ type CompatConfig struct {
 ```
 
 <a name="ConfigDefaults"></a>
-## type [ConfigDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L218-L231>)
+## type [ConfigDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L223-L236>)
 
 ConfigDefaults holds task defaults applied to every task generated from the project at compile time.
 
@@ -1149,7 +1225,7 @@ type DAG struct {
 ```
 
 <a name="DAGSpec"></a>
-## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L84-L155>)
+## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L170>)
 
 DAGSpec is the canonical serialized representation of a DAG consumed by the control plane. It mirrors docs/api/dag\-schema.json.
 
@@ -1220,13 +1296,50 @@ type DAGSpec struct {
     // edges were expanded into the tasks' DependsOn at compile time, so the
     // scheduler never reads it. Absent means the DAG has no groups.
     TaskGroups []TaskGroupSpec `json:"task_groups,omitempty"`
-    Tasks      []TaskSpec      `json:"tasks"`
+    // DagCallbacks lists the DAG-level callbacks the DAG declares,
+    // DagCallbackOnFailure and DagCallbackOnSuccess (ADR 0113). The callables
+    // stay in the DAG module, DagModule, which the callback attempt imports.
+    // Absent declares none.
+    DagCallbacks []string `json:"dag_callbacks,omitempty"`
+    DagModule    string   `json:"dag_module,omitempty"`
+    // Callbacks is the callback attempt's secret scope and deadlines, from the
+    // callbacks: block of dexaflow.yaml (ADR 0113). Nil takes the DAG-level
+    // secret declaration and the default deadlines.
+    Callbacks *DagCallbackScope `json:"callbacks,omitempty"`
+    Tasks     []TaskSpec        `json:"tasks"`
     // Source is the original dag.py text, captured at compile time so the UI's
     // Code tab can show the Python a human wrote (not the compiled spec). It is
     // part of the artifact: changing it produces a new version.
     Source string `json:"source,omitempty"`
 }
 ```
+
+<a name="DAGSpec.CallbackStartWithin"></a>
+### func \(\*DAGSpec\) [CallbackStartWithin](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L114>)
+
+```go
+func (d *DAGSpec) CallbackStartWithin() time.Duration
+```
+
+CallbackStartWithin is how long the callback attempt may wait to start after its claim \(callbacks.start\_within, 30 minutes by default\).
+
+<a name="DAGSpec.CallbackTask"></a>
+### func \(\*DAGSpec\) [CallbackTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L149>)
+
+```go
+func (d *DAGSpec) CallbackTask() TaskSpec
+```
+
+CallbackTask is the synthetic task spec of the run's callback attempt \(ADR 0113\): the reserved task id, the DAG module as its entrypoint, the callback timeout as its execution timeout, its secret scope and no retries. It takes the platform's executor defaults, as no task of the DAG owns it.
+
+<a name="DAGSpec.CallbackTimeoutSeconds"></a>
+### func \(\*DAGSpec\) [CallbackTimeoutSeconds](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L123>)
+
+```go
+func (d *DAGSpec) CallbackTimeoutSeconds() int
+```
+
+CallbackTimeoutSeconds is the callback attempt's execution timeout \(callbacks.timeout, 10 minutes by default\).
 
 <a name="DAGSpec.CanonicalHash"></a>
 ### func \(\*DAGSpec\) [CanonicalHash](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/hash.go#L13>)
@@ -1236,6 +1349,15 @@ func (d *DAGSpec) CanonicalHash() (string, error)
 ```
 
 CanonicalHash returns the SHA\-256 of the spec's canonical JSON encoding. Go's struct marshaling is deterministic \(fixed field order, sorted map keys\), so identical specs hash identically — used to deduplicate DAG versions.
+
+<a name="DAGSpec.DeclaresCallback"></a>
+### func \(\*DAGSpec\) [DeclaresCallback](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L108>)
+
+```go
+func (d *DAGSpec) DeclaresCallback(kind string) bool
+```
+
+DeclaresCallback reports whether the DAG declares the DAG\-level callback kind \(DagCallbackOnFailure or DagCallbackOnSuccess\).
 
 <a name="DAGSpec.RunParams"></a>
 ### func \(DAGSpec\) [RunParams](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run_params.go#L18>)
@@ -1249,7 +1371,7 @@ RunParams returns the params a task of this DAG runs with, as the JSON object th
 When neither the DAG nor the task declares params, conf is returned unchanged. A conf that is not a JSON object \(or null\) is an error.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L397>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L412>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1267,6 +1389,40 @@ func (d *DAGSpec) ValidateSchedule() error
 ValidateSchedule checks that a DAG's cron schedule is parseable. An empty or absent schedule \(manual\-only\) and the recognized non\-cron Airflow schedules \(@once, @continuous\) are valid. A malformed cron expression, a 4\-field cron, a typo, is rejected here so it fails loudly at compile time; otherwise the scheduler silently can't parse it and the DAG simply never runs, with no error surfaced anywhere \(the worst failure mode\). The parser is robfig/cron's ParseStandard \(through ParseCron\), the same one the scheduler uses, so what validates here is exactly what the scheduler can run \(see scheduler/cron.go\).
 
 The schedule\_timezone the cron fields are read in must be a zone the server knows \(ScheduleLocation\), checked even for a manual\-only DAG.
+
+<a name="DagCallbackScope"></a>
+## type [DagCallbackScope](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L36-L41>)
+
+DagCallbackScope is the compiled callbacks: block of dexaflow.yaml \(ADR 0113\): the secrets the callback attempt may read and its two deadlines, in seconds. Empty secret lists fall back to the DAG\-level declaration, as for a task, and a zero deadline takes its default.
+
+```go
+type DagCallbackScope struct {
+    Connections        []string `json:"connections,omitempty"`
+    Variables          []string `json:"variables,omitempty"`
+    StartWithinSeconds int      `json:"start_within_seconds,omitempty"`
+    TimeoutSeconds     int      `json:"timeout_seconds,omitempty"`
+}
+```
+
+<a name="DagCallbackTry"></a>
+## type [DagCallbackTry](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L168-L179>)
+
+DagCallbackTry is one try of a run's callback attempt \(ADR 0113, section 3\), as the run's callbacks endpoint lists it. Kind is the callback the settle claimed \(on\_failure or on\_success\); it is known for the current try only and empty on a try a clear archived.
+
+```go
+type DagCallbackTry struct {
+    TryNumber       int
+    MaxTries        int
+    State           TaskState
+    Kind            string
+    ScheduledAt     *time.Time
+    QueuedAt        *time.Time
+    StartedAt       *time.Time
+    EndedAt         *time.Time
+    DurationSeconds *float64
+    ErrorMessage    string
+}
+```
 
 <a name="DagFilter"></a>
 ## type [DagFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L34-L49>)
@@ -1504,7 +1660,7 @@ type DagVersionSelector struct {
 ```
 
 <a name="DbtConfig"></a>
-## type [DbtConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L122-L156>)
+## type [DbtConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L127-L161>)
 
 DbtConfig declares a dbt project as the DAG source \(ADR 0042\). The compiler reads the project's manifest.json and renders one task per dbt node \(or per group\), so a dbt project becomes a Dexaflow DAG with no Cosmos or Airflow.
 
@@ -1547,7 +1703,7 @@ type DbtConfig struct {
 ```
 
 <a name="DbtConfig.ResumesRetries"></a>
-### func \(DbtConfig\) [ResumesRetries](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L160>)
+### func \(DbtConfig\) [ResumesRetries](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L165>)
 
 ```go
 func (c DbtConfig) ResumesRetries() bool
@@ -1574,7 +1730,7 @@ type DbtManifestInfo struct {
 ```
 
 <a name="DefaultArgs"></a>
-## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L180-L184>)
+## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L195-L199>)
 
 DefaultArgs holds retry and timeout defaults applied to every task in a DAG.
 
@@ -1634,7 +1790,7 @@ func (l *DefaultLimits) WarmResources() *Resources
 WarmResources is what a warm pod \(ADR 0058\) gets from the default limits when no executor.unit is set: the limits of a task that declares nothing, with Kubernetes setting the requests to them. A warm pod is created before any task is known, so this is the only way the default limits reach a task placed on a warm worker. Nil without default limits, leaving warm pods unsized as before.
 
 <a name="DefaultResources"></a>
-## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L234-L237>)
+## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L239-L242>)
 
 DefaultResources expresses default CPU and memory for generated tasks.
 
@@ -1646,7 +1802,7 @@ type DefaultResources struct {
 ```
 
 <a name="DefaultResources.AsResources"></a>
-### func \(\*DefaultResources\) [AsResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L249>)
+### func \(\*DefaultResources\) [AsResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L254>)
 
 ```go
 func (d *DefaultResources) AsResources() *Resources
@@ -1779,7 +1935,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L327-L364>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L342-L379>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -1825,7 +1981,7 @@ type Execution struct {
 ```
 
 <a name="ExecutionMode"></a>
-## type [ExecutionMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L45>)
+## type [ExecutionMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L50>)
 
 ExecutionMode is a reserved field. Since the inline http\_api task type was removed every task runs inside a worker pod, so "pod" is its only value and nothing reads it. It stays in the schema because dag.json is closed \(additionalProperties: false\) and artifacts that carry it must keep validating \(\#521\).
 
@@ -1843,7 +1999,7 @@ const (
 ```
 
 <a name="ExecutionPolicy"></a>
-## type [ExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L61-L73>)
+## type [ExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L87-L108>)
 
 ExecutionPolicy is the operator's allowlist of task execution fields, service accounts and images \(issues \#629 and \#537 C2\). A nil \*ExecutionPolicy allows everything, so callers need not branch on it.
 
@@ -1854,7 +2010,7 @@ type ExecutionPolicy struct {
 ```
 
 <a name="DenyAllExecutionPolicy"></a>
-### func [DenyAllExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L120>)
+### func [DenyAllExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L263>)
 
 ```go
 func DenyAllExecutionPolicy() *ExecutionPolicy
@@ -1863,7 +2019,7 @@ func DenyAllExecutionPolicy() *ExecutionPolicy
 DenyAllExecutionPolicy allows no governed field. It is the safe reading of a configuration that failed to parse.
 
 <a name="ParseExecutionPolicy"></a>
-### func [ParseExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L77>)
+### func [ParseExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L112>)
 
 ```go
 func ParseExecutionPolicy(c ExecutionPolicyConfig) (*ExecutionPolicy, error)
@@ -1872,7 +2028,7 @@ func ParseExecutionPolicy(c ExecutionPolicyConfig) (*ExecutionPolicy, error)
 ParseExecutionPolicy validates the configured allowlist. It returns nil \(allow everything\) when nothing is restricted, which is the default.
 
 <a name="ExecutionPolicy.CheckImage"></a>
-### func \(\*ExecutionPolicy\) [CheckImage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L271>)
+### func \(\*ExecutionPolicy\) [CheckImage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L432>)
 
 ```go
 func (p *ExecutionPolicy) CheckImage(image string) error
@@ -1881,7 +2037,7 @@ func (p *ExecutionPolicy) CheckImage(image string) error
 CheckImage returns why the DAG image may not run under the policy, or nil. An empty image is not checked: it is refused elsewhere.
 
 <a name="ExecutionPolicy.CheckPriorityClass"></a>
-### func \(\*ExecutionPolicy\) [CheckPriorityClass](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L244>)
+### func \(\*ExecutionPolicy\) [CheckPriorityClass](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L405>)
 
 ```go
 func (p *ExecutionPolicy) CheckPriorityClass(pc string) error
@@ -1890,7 +2046,7 @@ func (p *ExecutionPolicy) CheckPriorityClass(pc string) error
 CheckPriorityClass returns why pc may not be used under the policy, or nil. Like CheckServiceAccount, it is for a value that did not come from the DAG.
 
 <a name="ExecutionPolicy.CheckServiceAccount"></a>
-### func \(\*ExecutionPolicy\) [CheckServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L234>)
+### func \(\*ExecutionPolicy\) [CheckServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L379>)
 
 ```go
 func (p *ExecutionPolicy) CheckServiceAccount(sa string) error
@@ -1899,7 +2055,7 @@ func (p *ExecutionPolicy) CheckServiceAccount(sa string) error
 CheckServiceAccount returns why sa may not be used under the policy, or nil. It is the service account rule of CheckTask on its own, for a value that did not come from the DAG \(an admission hook's change, ADR 0100 §4\).
 
 <a name="ExecutionPolicy.CheckSpec"></a>
-### func \(\*ExecutionPolicy\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L253>)
+### func \(\*ExecutionPolicy\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L414>)
 
 ```go
 func (p *ExecutionPolicy) CheckSpec(spec *DAGSpec) error
@@ -1908,7 +2064,7 @@ func (p *ExecutionPolicy) CheckSpec(spec *DAGSpec) error
 CheckSpec returns every refusal across the DAG's tasks, or nil.
 
 <a name="ExecutionPolicy.CheckTask"></a>
-### func \(\*ExecutionPolicy\) [CheckTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L207>)
+### func \(\*ExecutionPolicy\) [CheckTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L350>)
 
 ```go
 func (p *ExecutionPolicy) CheckTask(t TaskSpec) error
@@ -1916,8 +2072,35 @@ func (p *ExecutionPolicy) CheckTask(t TaskSpec) error
 
 CheckTask returns why the task may not run under the policy, or nil.
 
+<a name="ExecutionPolicy.ForTenant"></a>
+### func \(\*ExecutionPolicy\) [ForTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L224>)
+
+```go
+func (p *ExecutionPolicy) ForTenant(tenant string) *ExecutionPolicy
+```
+
+ForTenant returns the policy for a task of the named tenant: the tenant's entry, else the "\*" entry, else the global policy itself. It allocates nothing, so the dispatcher calls it per attempt.
+
+<a name="ExecutionPolicy.HasTenants"></a>
+### func \(\*ExecutionPolicy\) [HasTenants](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L204>)
+
+```go
+func (p *ExecutionPolicy) HasTenants() bool
+```
+
+HasTenants reports whether any per\-tenant entry is configured, so a caller that must look tenant names up does so only then.
+
+<a name="ExecutionPolicy.TenantKeys"></a>
+### func \(\*ExecutionPolicy\) [TenantKeys](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L209>)
+
+```go
+func (p *ExecutionPolicy) TenantKeys() []string
+```
+
+TenantKeys returns the configured tenant entries' keys, "\*" included.
+
 <a name="ExecutionPolicyConfig"></a>
-## type [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L41-L56>)
+## type [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L42-L62>)
 
 ExecutionPolicyConfig is executor.defaults.execution\_allowlist as configured.
 
@@ -1937,6 +2120,11 @@ type ExecutionPolicyConfig struct {
     // C2): an exact image reference, or a prefix ending in "*" (for example
     // "registry.example.com/team-a/*"). A lone "*" allows any image.
     Images []string
+    // Tenants narrows ServiceAccounts and Images per tenant, by tenant name
+    // (issue #2686). A task must pass both the global lists and its tenant's.
+    // The key "*" applies to every tenant without an entry of its own; with no
+    // "*", such a tenant gets only the global lists.
+    Tenants map[string]TenantExecutionAllowlist
 }
 ```
 
@@ -2028,7 +2216,7 @@ type ImportError struct {
 ```
 
 <a name="LeoflowConfig"></a>
-## type [LeoflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L13-L79>)
+## type [LeoflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L13-L84>)
 
 LeoflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/leoflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
 
@@ -2089,6 +2277,11 @@ type LeoflowConfig struct {
     // Airflow DAG attribute), so it lives in dexaflow.yaml and the compiler overlays
     // it onto the produced dag.json.
     Alerts *AlertsConfig `json:"alerts,omitempty" yaml:"alerts,omitempty"`
+    // Callbacks scopes the secrets of the attempt that runs the DAG's
+    // on_failure_callback and on_success_callback and sets its deadlines
+    // (ADR 0113). The compiler overlays it onto dag.json. Nil takes the
+    // DAG-level connections: and variables: and the default deadlines.
+    Callbacks *CallbacksConfig `json:"callbacks,omitempty" yaml:"callbacks,omitempty"`
     // MinIdleWorkers is the number of idle warm workers the DAG asks to keep
     // for its current version (ADR 0058, ADR 0082): with warm pools on, an
     // unpaused DAG that declares it is prewarmed from the moment a version
@@ -2103,7 +2296,7 @@ type LeoflowConfig struct {
 ```
 
 <a name="LeoflowConfig.ApplyDefaults"></a>
-### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L269>)
+### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L274>)
 
 ```go
 func (c *LeoflowConfig) ApplyDefaults()
@@ -2123,7 +2316,7 @@ func (c *LeoflowConfig) BakedFileAllowed(rel string) bool
 BakedFileAllowed reports whether rel, a context\-relative slash path as the secret warnings print it, is listed in allow\_baked\_files. An entry matches after cleaning \("./.env" and ".aws/" name .env and .aws\); a bare name only matches at the project root.
 
 <a name="LeoflowConfig.EffectiveDependencies"></a>
-### func \(\*LeoflowConfig\) [EffectiveDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L316>)
+### func \(\*LeoflowConfig\) [EffectiveDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L321>)
 
 ```go
 func (c *LeoflowConfig) EffectiveDependencies() ([]string, error)
@@ -2134,7 +2327,7 @@ EffectiveDependencies resolves the full pip install list the image/venv needs: t
 An unknown connector name is a compile error, not a silent drop: a typo that slipped through would otherwise surface as a ModuleNotFoundError inside the task pod, far from its cause. The message names the offender, lists the known types, and points at the dependencies: escape hatch.
 
 <a name="LeoflowConfig.Validate"></a>
-### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L337>)
+### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L342>)
 
 ```go
 func (c *LeoflowConfig) Validate() error
@@ -2203,7 +2396,7 @@ type PageCursor struct {
 ```
 
 <a name="ParamSpec"></a>
-## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L162-L168>)
+## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L177-L183>)
 
 ParamSpec is one author\-declared DAG\-run parameter: a default value and the JSON Schema its trigger\-time conf value is validated against. Both are carried as raw JSON so an arbitrary default and an arbitrary schema round\-trip verbatim. Schema is \{\} \(or absent\) when the author declared a bare default with no constraints, in which case any conf value for that key is accepted.
 
@@ -2288,7 +2481,7 @@ func RetiredPythonVersion(v string) (PythonDeprecation, bool)
 RetiredPythonVersion reports the record of a Python line that is no longer published, if the schema carries one. Such a line is not in the enum, so Validate refuses it; the record is what lets the refusal name the replacement.
 
 <a name="RegistryConfig"></a>
-## type [RegistryConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L206-L214>)
+## type [RegistryConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L211-L219>)
 
 RegistryConfig describes where the built image is pushed and how it is tagged.
 
@@ -2329,7 +2522,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L314-L322>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L329-L337>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2432,7 +2625,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L300-L310>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L315-L325>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -2499,7 +2692,7 @@ func (e *SafeError) Unwrap() error
 Unwrap returns the sentinel class so errors.Is keeps working.
 
 <a name="StagingConfig"></a>
-## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L173-L177>)
+## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L188-L192>)
 
 StagingConfig is the opt\-in per\-DAG\-run shared staging volume \(ADR 0022\). Size is a Kubernetes quantity \(e.g. "5Gi"\); StorageClass empty uses the cluster default RWX class.
 
@@ -2569,7 +2762,7 @@ func (m SuspensionMode) HoldsDispatch() bool
 HoldsDispatch reports whether the mode dispatches nothing of the tenant: drain and stop.
 
 <a name="TaskConfig"></a>
-## type [TaskConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L166-L181>)
+## type [TaskConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L171-L186>)
 
 TaskConfig holds the dexaflow.yaml per\-task overrides bound by task\_id \(ADR 0023\). Every field is optional; a set field overrides the value compiled from the DAG \(most specific wins: task override \> DAG default\_args\). These are Dexaflow deployment concerns, not Airflow operator attributes.
 
@@ -2593,7 +2786,7 @@ type TaskConfig struct {
 ```
 
 <a name="TaskGroupSpec"></a>
-## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L190-L196>)
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L205-L211>)
 
 TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
 
@@ -2671,7 +2864,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L297>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L214-L312>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -2778,7 +2971,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L381>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L396>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -2787,7 +2980,7 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L391>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L406>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -2885,6 +3078,11 @@ const (
     // DAG (ADR 0043). The compiler expands it into one task per dbt node and the
     // type never appears in a finished dag.json.
     TaskTypeDbtGroup TaskType = "dbt_group"
+    // TaskTypeDagCallback is the callback attempt of a settled run (ADR 0113):
+    // the task instance __dag_callback__, which imports the DAG module and calls
+    // its on_failure_callback or on_success_callback. The control plane builds
+    // its spec (DAGSpec.CallbackTask); the type never appears in a dag.json.
+    TaskTypeDagCallback TaskType = "dag_callback"
 )
 ```
 
@@ -2892,6 +3090,21 @@ const (
 
 ```go
 const TaskTypeExternalWait TaskType = "external_wait"
+```
+
+<a name="TenantExecutionAllowlist"></a>
+## type [TenantExecutionAllowlist](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L76-L82>)
+
+TenantExecutionAllowlist is one tenant's entry of executor.defaults.execution\_allowlist.tenants. An empty list leaves that kind to the global list.
+
+```go
+type TenantExecutionAllowlist struct {
+    // ServiceAccounts lists the execution.service_account values the tenant's
+    // DAGs may name; "none" allows none.
+    ServiceAccounts []string `yaml:"service_accounts"`
+    // Images lists the DAG images the tenant may run, as the global Images.
+    Images []string `yaml:"images"`
+}
 ```
 
 <a name="TenantLimits"></a>
@@ -2982,7 +3195,7 @@ func (s TenantSuspension) Validate() error
 Validate refuses a suspension the engine cannot apply: a mode other than hold, drain or stop, or a reason longer than MaxSuspensionReasonLength.
 
 <a name="TriggerRule"></a>
-## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L54>)
+## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L59>)
 
 TriggerRule decides whether a task runs based on its upstreams' states.
 

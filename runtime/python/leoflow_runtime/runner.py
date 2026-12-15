@@ -663,6 +663,9 @@ class _StandaloneTaskInstance(_ContextObject):
         self._omitted = (set() if os.environ.get(UPSTREAM_XCOM_FILE_ENV)
                          else set(_load_id_list(UPSTREAM_XCOM_OMITTED_ENV) or []))
         self.pushed: dict = {}
+        # The task whose own pushes are not delivered, so a pull of it reads
+        # the default. A DAG callback's task instance reads every task (ADR 0113).
+        self._reader_id = self.task_id
 
     @property
     def stats_tags(self) -> dict[str, str]:
@@ -715,7 +718,7 @@ class _StandaloneTaskInstance(_ContextObject):
                 f"ti.xcom_pull(dag_id={dag_id!r}) on task {self.task_id!r}: Dexaflow "
                 "delivers only the return values of this task's own upstream tasks, not "
                 "another DAG's. Pass the value through storage the two DAGs share.")
-        if task_id == self.task_id:
+        if task_id == self._reader_id:
             return default
         if task_id not in self._upstream_ids:
             raise XComNotDeliveredError(
@@ -746,7 +749,7 @@ class _StandaloneTaskInstance(_ContextObject):
         return _parse_dt(os.environ.get("LEOFLOW_FIRST_RESCHEDULE_AT"))
 
 
-def _operator_context(task=None) -> dict:
+def _operator_context(task=None, ti=None) -> dict:
     """The Airflow execution context the runtime hands an operator, a ``@task``
     function and a bash command alike (ADR 0040), built from the agent's env.
 
@@ -757,11 +760,13 @@ def _operator_context(task=None) -> dict:
     :class:`_StandaloneTaskInstance` (not None) so the near-universal operator-link
     ``ti.xcom_push`` pattern does not crash. The keys the Task SDK derives from the
     logical date (``ds_nodash``, ``ts_nodash``, ``ts_nodash_with_tz``) are set only
-    when the run has one, as on Airflow."""
+    when the run has one, as on Airflow. A DAG callback passes the task instance
+    it builds for the relevant task (ADR 0113)."""
     # Coerce non-object conf (e.g. "null") to {} so context["params"].get(...) works.
     params = _json_object(os.environ.get("LEOFLOW_PARAMS"))
     ds = os.environ.get("LEOFLOW_DS", "")
-    ti = _StandaloneTaskInstance(task)
+    if ti is None:
+        ti = _StandaloneTaskInstance(task)
     run_id = os.environ.get("LEOFLOW_RUN_ID", "")
     # The logical date the agent delivers as LEOFLOW_TS; None on a run without
     # one, where Airflow also has none (#1843).

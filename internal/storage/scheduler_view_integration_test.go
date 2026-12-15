@@ -107,11 +107,13 @@ func TestReadViewChangesExpandsDagRowsAndListsFinishedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := viewRun(asked.Set.Runs, runUUID); !ok {
-		t.Error("a run asked for was not reloaded")
+	reloaded, ok := viewRun(asked.Set.Runs, runUUID)
+	if !ok {
+		t.Fatal("a run asked for was not reloaded")
 	}
-	if moved, err := sched.SetRunState(ctx, runUUID, domain.DagRunStateRunning, domain.DagRunStateSuccess); err != nil || !moved {
-		t.Fatalf("SetRunState: %v %v", moved, err)
+	settle := scheduler.RunSettle{RunID: runUUID, TenantID: reloaded.TenantID, From: domain.DagRunStateRunning, To: domain.DagRunStateSuccess}
+	if moved, err := sched.SettleRun(ctx, settle); err != nil || !moved {
+		t.Fatalf("SettleRun: %v %v", moved, err)
 	}
 	done, err := sched.ReadViewChanges(ctx, asked.Snapshot, scheduler.ChangeRequest{})
 	if err != nil {
@@ -149,8 +151,15 @@ func TestReadViewChangesReadsARunNamedTwiceOnce(t *testing.T) {
 	if n != 1 {
 		t.Errorf("the run named by id and by its DAG was read %d times, want once", n)
 	}
-	if moved, err := sched.SetRunState(ctx, runUUID, domain.DagRunStateRunning, domain.DagRunStateSuccess); err != nil || !moved {
-		t.Fatalf("SetRunState: %v %v", moved, err)
+	tenantID := ""
+	for _, r := range got.Set.Runs {
+		if r.RunID == runUUID {
+			tenantID = r.TenantID
+		}
+	}
+	settle := scheduler.RunSettle{RunID: runUUID, TenantID: tenantID, From: domain.DagRunStateRunning, To: domain.DagRunStateSuccess}
+	if moved, err := sched.SettleRun(ctx, settle); err != nil || !moved {
+		t.Fatalf("SettleRun: %v %v", moved, err)
 	}
 	if _, err := pg.Pool.Exec(ctx, `UPDATE dags SET max_active_runs = max_active_runs + 1 WHERE dag_id = $1`, dagID); err != nil {
 		t.Fatal(err)

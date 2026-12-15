@@ -262,7 +262,8 @@ func (w *simWorld) FailDispatchRefused(ctx context.Context, runID, taskID, reaso
 	return w.FailDispatchExhausted(ctx, runID, taskID, reason)
 }
 
-func (w *simWorld) SetRunState(_ context.Context, runID string, from, to domain.DagRunState) (bool, error) {
+func (w *simWorld) SettleRun(_ context.Context, settle RunSettle) (bool, error) {
+	runID, from, to := settle.RunID, settle.From, settle.To
 	r := w.runs[runID]
 	if r.State != from {
 		return false, nil

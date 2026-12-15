@@ -40,7 +40,10 @@ const (
 // clears running tasks as well), and only a clear writes removed (ADR 0086):
 // when it moves a run to a version that dropped a task, the task instance goes
 // to removed from any state but queued and running, and a removed one whose
-// task the version declares again goes back to none.
+// task the version declares again goes back to none. The one exception is a
+// run's callback attempt (ADR 0113): every re-open of the run parks it as
+// removed from any state, a live one included, and the next settle that
+// claims a callback revives it as scheduled.
 //
 // A user's mark (SetTaskInstanceStateByUser) is a verdict, not a transition of
 // this machine: it sets whatever state the API accepts, from any state.
@@ -61,10 +64,12 @@ var taskTransitions = map[domain.TaskState]map[domain.TaskState]bool{
 		domain.TaskStateRunning: true, domain.TaskStateSuccess: true, domain.TaskStateFailed: true, domain.TaskStateSkipped: true, domain.TaskStateUpForReschedule: true,
 		domain.TaskStateScheduled: true, // dispatch requeued
 		domain.TaskStateNone:      true, // clear
+		domain.TaskStateRemoved:   true, // a re-open parks the run's callback attempt (ADR 0113)
 	},
 	domain.TaskStateRunning: {
 		domain.TaskStateSuccess: true, domain.TaskStateFailed: true, domain.TaskStateSkipped: true, domain.TaskStateUpForReschedule: true,
-		domain.TaskStateNone: true, // clear
+		domain.TaskStateNone:    true, // clear
+		domain.TaskStateRemoved: true, // a re-open parks the run's callback attempt (ADR 0113)
 	},
 	// An external_wait settles from deferred when its target is met, failed or
 	// skipped (ADR 0103 item 2); a clear resets it.
@@ -83,7 +88,9 @@ var taskTransitions = map[domain.TaskState]map[domain.TaskState]bool{
 	},
 	domain.TaskStateSkipped:        {domain.TaskStateNone: true, domain.TaskStateRemoved: true},
 	domain.TaskStateUpstreamFailed: {domain.TaskStateNone: true, domain.TaskStateRemoved: true},
-	domain.TaskStateRemoved:        {domain.TaskStateNone: true},
+	// A settle that claims a callback revives the attempt a re-open parked
+	// (ADR 0113).
+	domain.TaskStateRemoved: {domain.TaskStateNone: true, domain.TaskStateScheduled: true},
 }
 
 // dagRunTransitions is the authoritative set of legal dag run state

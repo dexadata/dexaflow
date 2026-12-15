@@ -231,6 +231,9 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		metrics,
 		logger,
 	))
+	// DAG-level callbacks (ADR 0113): a settle claims one, and the tick
+	// dispatches it, only while every replica handles callback attempts.
+	sched.SetDagCallbacks(store, storage.NewControlPlaneReplicas(pg))
 	// scheduler.incremental_tick (ADR 0115): read the active runs through the
 	// plan_changes feed on this primary pool, fenced by the lease term.
 	wireIncrementalTick(cfg.Scheduler, sched, pg, store, logger, metrics)

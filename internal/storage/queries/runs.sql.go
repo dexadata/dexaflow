@@ -112,7 +112,10 @@ WHERE id = (
     LIMIT 1
 )
   AND state IN ('none', 'scheduled', 'queued')
-RETURNING id, tenant_id, try_number, attempt_epoch
+RETURNING id, tenant_id, try_number, attempt_epoch,
+    -- The tenant's name keys the per-tenant execution allowlist (#2686); a
+    -- primary-key lookup on the claim the dispatcher already makes.
+    (SELECT t.name FROM tenants t WHERE t.id = task_instances.tenant_id)::text AS tenant_name
 `
 
 type ClaimAttemptEpochParams struct {
@@ -125,6 +128,7 @@ type ClaimAttemptEpochRow struct {
 	TenantID     pgtype.UUID `json:"tenant_id"`
 	TryNumber    int32       `json:"try_number"`
 	AttemptEpoch int32       `json:"attempt_epoch"`
+	TenantName   string      `json:"tenant_name"`
 }
 
 // The dispatcher's claim of a new execution attempt (ADR 0051 amendment, A1).
@@ -148,6 +152,7 @@ func (q *Queries) ClaimAttemptEpoch(ctx context.Context, arg ClaimAttemptEpochPa
 		&i.TenantID,
 		&i.TryNumber,
 		&i.AttemptEpoch,
+		&i.TenantName,
 	)
 	return i, err
 }
@@ -376,7 +381,7 @@ SELECT ti.state AS state, count(*) AS n
 FROM task_instances ti
 JOIN dag_runs r ON r.id = ti.dag_run_id
 JOIN dags d ON d.id = r.dag_id
-WHERE d.tenant_id = $1 AND r.logical_date >= $2 AND r.logical_date <= $3
+WHERE d.tenant_id = $1 AND r.logical_date >= $2 AND r.logical_date <= $3 AND ti.type = 'task'
 GROUP BY ti.state
 `
 
@@ -413,7 +418,7 @@ func (q *Queries) CountTaskInstanceStatesInWindow(ctx context.Context, arg Count
 
 const countTaskInstancesFiltered = `-- name: CountTaskInstancesFiltered :one
 SELECT count(*) FROM task_instances
-WHERE tenant_id = $1 AND dag_run_id = $2
+WHERE tenant_id = $1 AND dag_run_id = $2 AND type = 'task'
   AND (cardinality($3::text[]) = 0 OR state::text = ANY($3::text[]))
   AND ($4::text IS NULL OR task_id ILIKE '%' || $4 || '%')
   AND ($5::text IS NULL OR task_id ILIKE $5 || '%')
@@ -446,7 +451,7 @@ func (q *Queries) CountTaskInstancesFiltered(ctx context.Context, arg CountTaskI
 const createDagRun = `-- name: CreateDagRun :one
 INSERT INTO dag_runs (tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, note, conf)
 VALUES ($1, $2, $3, $4, $5, $5, $5, $6, $7, $8, $9)
-RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at
+RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at
 `
 
 type CreateDagRunParams struct {
@@ -497,6 +502,7 @@ func (q *Queries) CreateDagRun(ctx context.Context, arg CreateDagRunParams) (Dag
 		&i.AlertedAt,
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
 	)
 	return i, err
 }
@@ -597,7 +603,7 @@ func (q *Queries) CreateScheduledRunByDagID(ctx context.Context, arg CreateSched
 const createTaskInstance = `-- name: CreateTaskInstance :one
 INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries, state, pool, try_number, pool_slots)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8)
-RETURNING id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision
+RETURNING id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type
 `
 
 type CreateTaskInstanceParams struct {
@@ -663,6 +669,7 @@ func (q *Queries) CreateTaskInstance(ctx context.Context, arg CreateTaskInstance
 		&i.PoolSlots,
 		&i.DispatchUnavailableSince,
 		&i.BranchDecision,
+		&i.Type,
 	)
 	return i, err
 }
@@ -677,6 +684,27 @@ type CreateTaskInstancesParams struct {
 	Pool      *string     `json:"pool"`
 	TryNumber int32       `json:"try_number"`
 	PoolSlots int32       `json:"pool_slots"`
+}
+
+const dagCallbackKind = `-- name: DagCallbackKind :one
+SELECT operator FROM task_instances
+WHERE tenant_id = $1 AND dag_run_id = $2
+  AND type = 'dag_callback' AND state <> 'removed'
+`
+
+type DagCallbackKindParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+}
+
+// The callback the run's callback attempt was claimed for (ADR 0113):
+// on_failure or on_success, as the settle recorded it in the operator. No row
+// when the run has no live callback attempt.
+func (q *Queries) DagCallbackKind(ctx context.Context, arg DagCallbackKindParams) (string, error) {
+	row := q.db.QueryRow(ctx, dagCallbackKind, arg.TenantID, arg.DagRunID)
+	var operator string
+	err := row.Scan(&operator)
+	return operator, err
 }
 
 const dagRunExistsByDagID = `-- name: DagRunExistsByDagID :one
@@ -947,6 +975,40 @@ func (q *Queries) ExternalWaitTargets(ctx context.Context, arg ExternalWaitTarge
 	return items, nil
 }
 
+const failDagCallbackNotStarted = `-- name: FailDagCallbackNotStarted :execrows
+UPDATE task_instances
+SET state = 'failed', ended_at = now(), error_message = $1::text,
+    next_dispatch_at = NULL, last_failure_kind = NULL, infra_confirmed_at = now()
+WHERE tenant_id = $2 AND dag_run_id = $3
+  AND type = 'dag_callback' AND try_number = $4
+  AND state IN ('none', 'scheduled', 'queued')
+`
+
+type FailDagCallbackNotStartedParams struct {
+	Reason    string      `json:"reason"`
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	DagRunID  pgtype.UUID `json:"dag_run_id"`
+	TryNumber int32       `json:"try_number"`
+}
+
+// Fails a callback attempt that did not start within its start deadline
+// (callbacks.start_within, ADR 0113): one that can never be placed would
+// otherwise keep its run out of the settled set forever. Guarded to the
+// states before a start and to the try the step read, inside the tenant. The
+// verdict is final: a callback attempt is never retried.
+func (q *Queries) FailDagCallbackNotStarted(ctx context.Context, arg FailDagCallbackNotStartedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failDagCallbackNotStarted,
+		arg.Reason,
+		arg.TenantID,
+		arg.DagRunID,
+		arg.TryNumber,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const failDispatchExhausted = `-- name: FailDispatchExhausted :exec
 UPDATE task_instances
 SET state = 'failed', ended_at = now(), error_message = $3,
@@ -1164,7 +1226,7 @@ func (q *Queries) FailTaskInstanceInfraIfActive(ctx context.Context, arg FailTas
 }
 
 const getDagRun = `-- name: GetDagRun :one
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at FROM dag_runs WHERE tenant_id = $1 AND dag_id = $2 AND run_id = $3
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs WHERE tenant_id = $1 AND dag_id = $2 AND run_id = $3
 `
 
 type GetDagRunParams struct {
@@ -1198,12 +1260,13 @@ func (q *Queries) GetDagRun(ctx context.Context, arg GetDagRunParams) (DagRun, e
 		&i.AlertedAt,
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
 	)
 	return i, err
 }
 
 const getDagRunByID = `-- name: GetDagRunByID :one
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at FROM dag_runs WHERE id = $1
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs WHERE id = $1
 `
 
 // Unscoped: for the scheduler and the dispatcher, which hold run ids from
@@ -1232,12 +1295,13 @@ func (q *Queries) GetDagRunByID(ctx context.Context, id pgtype.UUID) (DagRun, er
 		&i.AlertedAt,
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
 	)
 	return i, err
 }
 
 const getDagRunForUpdate = `-- name: GetDagRunForUpdate :one
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at FROM dag_runs
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs
  WHERE id = $1 AND tenant_id = $2 AND state IN ('success', 'failed')
    FOR NO KEY UPDATE
 `
@@ -1283,12 +1347,13 @@ func (q *Queries) GetDagRunForUpdate(ctx context.Context, arg GetDagRunForUpdate
 		&i.AlertedAt,
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
 	)
 	return i, err
 }
 
 const getDagRunInTenant = `-- name: GetDagRunInTenant :one
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at FROM dag_runs WHERE tenant_id = $1 AND id = $2
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs WHERE tenant_id = $1 AND id = $2
 `
 
 type GetDagRunInTenantParams struct {
@@ -1322,12 +1387,13 @@ func (q *Queries) GetDagRunInTenant(ctx context.Context, arg GetDagRunInTenantPa
 		&i.AlertedAt,
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
 	)
 	return i, err
 }
 
 const getDagRunWithVersion = `-- name: GetDagRunWithVersion :one
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, v.version AS dag_version_label
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label
 FROM dag_runs r
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
 WHERE r.tenant_id = $1 AND r.dag_id = $2 AND r.run_id = $3
@@ -1359,6 +1425,7 @@ type GetDagRunWithVersionRow struct {
 	AlertedAt          pgtype.Timestamptz `json:"alerted_at"`
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
+	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
@@ -1396,6 +1463,7 @@ func (q *Queries) GetDagRunWithVersion(ctx context.Context, arg GetDagRunWithVer
 		&i.AlertedAt,
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
 		&i.DagVersionLabel,
 	)
 	return i, err
@@ -1610,7 +1678,7 @@ func (q *Queries) LatestRunsForDags(ctx context.Context, arg LatestRunsForDagsPa
 }
 
 const listActiveDagRuns = `-- name: ListActiveDagRuns :many
-SELECT dag_runs.id, dag_runs.tenant_id, dag_runs.dag_id, dag_runs.dag_version_id, dag_runs.run_id, dag_runs.logical_date, dag_runs.data_interval_start, dag_runs.data_interval_end, dag_runs.state, dag_runs.trigger, dag_runs.conf, dag_runs.triggered_by, dag_runs.queued_at, dag_runs.started_at, dag_runs.ended_at, dag_runs.note, dag_runs.alerted_at, dag_runs.alert_attempts, dag_runs.next_alert_attempt_at,
+SELECT dag_runs.id, dag_runs.tenant_id, dag_runs.dag_id, dag_runs.dag_version_id, dag_runs.run_id, dag_runs.logical_date, dag_runs.data_interval_start, dag_runs.data_interval_end, dag_runs.state, dag_runs.trigger, dag_runs.conf, dag_runs.triggered_by, dag_runs.queued_at, dag_runs.started_at, dag_runs.ended_at, dag_runs.note, dag_runs.alerted_at, dag_runs.alert_attempts, dag_runs.next_alert_attempt_at, dag_runs.callback_claimed_at,
   COALESCE(d.is_paused, false)::boolean AS dag_paused,
   COALESCE(d.max_active_runs, 0)::integer AS dag_max_active_runs,
   COALESCE(tn.suspension_mode, '')::text AS tenant_suspension_mode
@@ -1683,6 +1751,7 @@ func (q *Queries) ListActiveDagRuns(ctx context.Context) ([]ListActiveDagRunsRow
 			&i.DagRun.AlertedAt,
 			&i.DagRun.AlertAttempts,
 			&i.DagRun.NextAlertAttemptAt,
+			&i.DagRun.CallbackClaimedAt,
 			&i.DagPaused,
 			&i.DagMaxActiveRuns,
 			&i.TenantSuspensionMode,
@@ -1817,8 +1886,207 @@ func (q *Queries) ListBusyWarmWorkerPods(ctx context.Context) ([]*string, error)
 	return items, nil
 }
 
+const listClaimedRunsWithoutCallback = `-- name: ListClaimedRunsWithoutCallback :many
+SELECT r.id, r.tenant_id
+FROM tenants tn
+CROSS JOIN LATERAL (
+    SELECT dr.id, dr.tenant_id
+    FROM dag_runs dr
+    WHERE dr.tenant_id = tn.id AND dr.state IN ('success', 'failed')
+      AND dr.ended_at > now() - make_interval(secs => $1::double precision)
+      AND dr.callback_claimed_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM task_instances ti
+        WHERE ti.dag_run_id = dr.id AND ti.task_id = '__dag_callback__'
+          AND ti.tenant_id = dr.tenant_id AND ti.type = 'dag_callback' AND ti.state <> 'removed')
+) r
+LIMIT $2
+`
+
+type ListClaimedRunsWithoutCallbackParams struct {
+	WindowSeconds float64 `json:"window_seconds"`
+	RowLimit      int32   `json:"row_limit"`
+}
+
+type ListClaimedRunsWithoutCallbackRow struct {
+	ID       pgtype.UUID `json:"id"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+}
+
+// The dispatch step's invariant check (ADR 0113, section 2): runs settled
+// within the window whose callback is claimed but that have no live callback
+// attempt. The settle writes both in one statement, so this list is empty
+// unless something else broke the pair. Read per tenant through
+// idx_dag_runs_tenant_settled_ended, so its cost is the runs settled in the
+// window, and the attempt is looked up by the run's unique key.
+func (q *Queries) ListClaimedRunsWithoutCallback(ctx context.Context, arg ListClaimedRunsWithoutCallbackParams) ([]ListClaimedRunsWithoutCallbackRow, error) {
+	rows, err := q.db.Query(ctx, listClaimedRunsWithoutCallback, arg.WindowSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClaimedRunsWithoutCallbackRow{}
+	for rows.Next() {
+		var i ListClaimedRunsWithoutCallbackRow
+		if err := rows.Scan(&i.ID, &i.TenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDagCallbackTries = `-- name: ListDagCallbackTries :many
+SELECT t.try_number, t.state, t.kind, t.max_tries, t.scheduled_at, t.queued_at,
+       t.started_at, t.ended_at, t.duration_seconds, t.error_message
+FROM (
+    SELECT h.try_number, h.state, ''::text AS kind, ti.max_tries, h.scheduled_at, h.queued_at,
+           h.started_at, h.ended_at, h.duration_seconds, h.error_message
+    FROM task_instance_history h
+    JOIN task_instances ti ON ti.id = h.task_instance_id
+    WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2
+      AND ti.type = 'dag_callback' AND h.try_number <> ti.try_number
+    UNION ALL
+    SELECT ti.try_number, ti.state, ti.operator AS kind, ti.max_tries, ti.scheduled_at, ti.queued_at,
+           ti.started_at, ti.ended_at, ti.duration_seconds, ti.error_message
+    FROM task_instances ti
+    WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2
+      AND ti.type = 'dag_callback'
+) t
+ORDER BY t.try_number
+`
+
+type ListDagCallbackTriesParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+}
+
+type ListDagCallbackTriesRow struct {
+	TryNumber       int32              `json:"try_number"`
+	State           TaskState          `json:"state"`
+	Kind            string             `json:"kind"`
+	MaxTries        int32              `json:"max_tries"`
+	ScheduledAt     pgtype.Timestamptz `json:"scheduled_at"`
+	QueuedAt        pgtype.Timestamptz `json:"queued_at"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	EndedAt         pgtype.Timestamptz `json:"ended_at"`
+	DurationSeconds *float64           `json:"duration_seconds"`
+	ErrorMessage    *string            `json:"error_message"`
+}
+
+// Every try of a run's callback attempt (ADR 0113, section 3), oldest first,
+// for the run's callbacks endpoint: the tries a clear archived into
+// task_instance_history, then the current row, which alone carries the
+// callback its settle claimed (kind, empty on an archived try). An archived
+// row of the current try is left out, as in ListTaskInstanceAttempts. Inside
+// the run's tenant.
+func (q *Queries) ListDagCallbackTries(ctx context.Context, arg ListDagCallbackTriesParams) ([]ListDagCallbackTriesRow, error) {
+	rows, err := q.db.Query(ctx, listDagCallbackTries, arg.TenantID, arg.DagRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDagCallbackTriesRow{}
+	for rows.Next() {
+		var i ListDagCallbackTriesRow
+		if err := rows.Scan(
+			&i.TryNumber,
+			&i.State,
+			&i.Kind,
+			&i.MaxTries,
+			&i.ScheduledAt,
+			&i.QueuedAt,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.ErrorMessage,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDagCallbacksPastStartDeadline = `-- name: ListDagCallbacksPastStartDeadline :many
+SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, r.dag_version_id,
+       r.callback_claimed_at, d.dag_id, w.start_within_seconds
+FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id AND r.tenant_id = ti.tenant_id
+JOIN dags d ON d.id = r.dag_id AND d.tenant_id = r.tenant_id
+JOIN dag_versions dv ON dv.id = r.dag_version_id AND dv.dag_id = d.id
+CROSS JOIN LATERAL (
+    SELECT COALESCE(NULLIF((dv.spec #>> '{callbacks,start_within_seconds}')::int, 0),
+                    $1::int)::int AS start_within_seconds
+) w
+WHERE ti.type = 'dag_callback' AND ti.state IN ('none', 'scheduled', 'queued')
+  AND r.callback_claimed_at IS NOT NULL
+  AND r.callback_claimed_at + make_interval(secs => w.start_within_seconds) < now()
+ORDER BY r.callback_claimed_at
+LIMIT $2
+`
+
+type ListDagCallbacksPastStartDeadlineParams struct {
+	DefaultStartWithinSeconds int32 `json:"default_start_within_seconds"`
+	RowLimit                  int32 `json:"row_limit"`
+}
+
+type ListDagCallbacksPastStartDeadlineRow struct {
+	TenantID           pgtype.UUID        `json:"tenant_id"`
+	DagRunID           pgtype.UUID        `json:"dag_run_id"`
+	State              TaskState          `json:"state"`
+	TryNumber          int32              `json:"try_number"`
+	DagVersionID       pgtype.UUID        `json:"dag_version_id"`
+	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
+	DagID              string             `json:"dag_id"`
+	StartWithinSeconds int32              `json:"start_within_seconds"`
+}
+
+// The start deadline sweep (ADR 0113): the callback attempts still waiting
+// (none, scheduled or queued) longer after their claim than their DAG's
+// callbacks.start_within, measured by the database's clock, whatever their
+// tenant's suspension. Every row returned is past its deadline, so the page
+// never stalls on one that is not. A run with no claim time has no deadline
+// to pass. start_within_seconds is the version's, or the default the caller
+// passes when the version sets none. Every join is keyed by the row's own
+// tenant.
+func (q *Queries) ListDagCallbacksPastStartDeadline(ctx context.Context, arg ListDagCallbacksPastStartDeadlineParams) ([]ListDagCallbacksPastStartDeadlineRow, error) {
+	rows, err := q.db.Query(ctx, listDagCallbacksPastStartDeadline, arg.DefaultStartWithinSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDagCallbacksPastStartDeadlineRow{}
+	for rows.Next() {
+		var i ListDagCallbacksPastStartDeadlineRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.DagRunID,
+			&i.State,
+			&i.TryNumber,
+			&i.DagVersionID,
+			&i.CallbackClaimedAt,
+			&i.DagID,
+			&i.StartWithinSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDagRunsByDag = `-- name: ListDagRunsByDag :many
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at FROM dag_runs
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs
 WHERE tenant_id = $1 AND dag_id = $2
 ORDER BY logical_date DESC, run_id DESC
 LIMIT $3 OFFSET $4
@@ -1865,6 +2133,7 @@ func (q *Queries) ListDagRunsByDag(ctx context.Context, arg ListDagRunsByDagPara
 			&i.AlertedAt,
 			&i.AlertAttempts,
 			&i.NextAlertAttemptAt,
+			&i.CallbackClaimedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1877,7 +2146,7 @@ func (q *Queries) ListDagRunsByDag(ctx context.Context, arg ListDagRunsByDagPara
 }
 
 const listDagRunsByDagAfter = `-- name: ListDagRunsByDagAfter :many
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, v.version AS dag_version_label
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label
 FROM dag_runs r
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
 WHERE r.tenant_id = $1 AND r.dag_id = $2
@@ -1916,6 +2185,7 @@ type ListDagRunsByDagAfterRow struct {
 	AlertedAt          pgtype.Timestamptz `json:"alerted_at"`
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
+	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
@@ -1959,6 +2229,7 @@ func (q *Queries) ListDagRunsByDagAfter(ctx context.Context, arg ListDagRunsByDa
 			&i.AlertedAt,
 			&i.AlertAttempts,
 			&i.NextAlertAttemptAt,
+			&i.CallbackClaimedAt,
 			&i.DagVersionLabel,
 		); err != nil {
 			return nil, err
@@ -1972,7 +2243,7 @@ func (q *Queries) ListDagRunsByDagAfter(ctx context.Context, arg ListDagRunsByDa
 }
 
 const listDagRunsByDagWithVersion = `-- name: ListDagRunsByDagWithVersion :many
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, v.version AS dag_version_label
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label
 FROM dag_runs r
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
 WHERE r.tenant_id = $1 AND r.dag_id = $2
@@ -2007,6 +2278,7 @@ type ListDagRunsByDagWithVersionRow struct {
 	AlertedAt          pgtype.Timestamptz `json:"alerted_at"`
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
+	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
@@ -2045,6 +2317,7 @@ func (q *Queries) ListDagRunsByDagWithVersion(ctx context.Context, arg ListDagRu
 			&i.AlertedAt,
 			&i.AlertAttempts,
 			&i.NextAlertAttemptAt,
+			&i.CallbackClaimedAt,
 			&i.DagVersionLabel,
 		); err != nil {
 			return nil, err
@@ -2058,7 +2331,7 @@ func (q *Queries) ListDagRunsByDagWithVersion(ctx context.Context, arg ListDagRu
 }
 
 const listDagRunsFiltered = `-- name: ListDagRunsFiltered :many
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, v.version AS dag_version_label
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label
 FROM dag_runs r
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
 WHERE r.tenant_id = $1 AND r.dag_id = $2
@@ -2109,6 +2382,7 @@ type ListDagRunsFilteredRow struct {
 	AlertedAt          pgtype.Timestamptz `json:"alerted_at"`
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
+	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
@@ -2154,7 +2428,72 @@ func (q *Queries) ListDagRunsFiltered(ctx context.Context, arg ListDagRunsFilter
 			&i.AlertedAt,
 			&i.AlertAttempts,
 			&i.NextAlertAttemptAt,
+			&i.CallbackClaimedAt,
 			&i.DagVersionLabel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDispatchableDagCallbacks = `-- name: ListDispatchableDagCallbacks :many
+SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, ti.dispatch_attempts,
+       ti.next_dispatch_at, r.dag_version_id, r.callback_claimed_at, d.dag_id
+FROM task_instances ti
+JOIN tenants tn ON tn.id = ti.tenant_id
+JOIN dag_runs r ON r.id = ti.dag_run_id AND r.tenant_id = ti.tenant_id
+JOIN dags d ON d.id = r.dag_id AND d.tenant_id = r.tenant_id
+WHERE ti.type = 'dag_callback' AND ti.state = 'scheduled'
+  AND tn.suspension_mode IS NULL
+  AND (ti.next_dispatch_at IS NULL OR ti.next_dispatch_at <= now())
+ORDER BY r.callback_claimed_at NULLS LAST
+LIMIT $1
+`
+
+type ListDispatchableDagCallbacksRow struct {
+	TenantID          pgtype.UUID        `json:"tenant_id"`
+	DagRunID          pgtype.UUID        `json:"dag_run_id"`
+	State             TaskState          `json:"state"`
+	TryNumber         int32              `json:"try_number"`
+	DispatchAttempts  int32              `json:"dispatch_attempts"`
+	NextDispatchAt    pgtype.Timestamptz `json:"next_dispatch_at"`
+	DagVersionID      pgtype.UUID        `json:"dag_version_id"`
+	CallbackClaimedAt pgtype.Timestamptz `json:"callback_claimed_at"`
+	DagID             string             `json:"dag_id"`
+}
+
+// The settled-run dispatch step's page (ADR 0113): the callback attempts that
+// can start now, oldest claim first. Only scheduled rows of a tenant that is
+// not suspended and past their dispatch backoff, by the database's clock, so
+// callbacks that cannot start (a suspended tenant's, a backed off one, a
+// queued one) never fill the page and hold back the ones that can. The
+// partial index idx_ti_dag_callback_waiting answers the scan. Every join is
+// keyed by the row's own tenant. The start deadline is the separate sweep
+// ListDagCallbacksPastStartDeadline.
+func (q *Queries) ListDispatchableDagCallbacks(ctx context.Context, rowLimit int32) ([]ListDispatchableDagCallbacksRow, error) {
+	rows, err := q.db.Query(ctx, listDispatchableDagCallbacks, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDispatchableDagCallbacksRow{}
+	for rows.Next() {
+		var i ListDispatchableDagCallbacksRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.DagRunID,
+			&i.State,
+			&i.TryNumber,
+			&i.DispatchAttempts,
+			&i.NextDispatchAt,
+			&i.DagVersionID,
+			&i.CallbackClaimedAt,
+			&i.DagID,
 		); err != nil {
 			return nil, err
 		}
@@ -2862,7 +3201,7 @@ SELECT dag_run_id, task_id, state, try_number, max_tries, ended_at,
        reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind,
        infra_confirmed_at, infra_attempts, branch_decision
 FROM task_instances
-WHERE dag_run_id = ANY($1::uuid[])
+WHERE dag_run_id = ANY($1::uuid[]) AND type = 'task'
 `
 
 type ListTaskInstancePlanStateByRunsRow struct {
@@ -2922,8 +3261,8 @@ func (q *Queries) ListTaskInstancePlanStateByRuns(ctx context.Context, dagRunIds
 }
 
 const listTaskInstancesByRun = `-- name: ListTaskInstancesByRun :many
-SELECT id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision FROM task_instances
-WHERE tenant_id = $1 AND dag_run_id = $2
+SELECT id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type FROM task_instances
+WHERE tenant_id = $1 AND dag_run_id = $2 AND type = 'task'
 ORDER BY task_id
 `
 
@@ -2932,6 +3271,8 @@ type ListTaskInstancesByRunParams struct {
 	DagRunID pgtype.UUID `json:"dag_run_id"`
 }
 
+// The run's task instances, not its callback attempt (ADR 0113): the API, the
+// grid and a clear's version decision see only the tasks the DAG declares.
 func (q *Queries) ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstancesByRunParams) ([]TaskInstance, error) {
 	rows, err := q.db.Query(ctx, listTaskInstancesByRun, arg.TenantID, arg.DagRunID)
 	if err != nil {
@@ -2978,6 +3319,7 @@ func (q *Queries) ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstan
 			&i.PoolSlots,
 			&i.DispatchUnavailableSince,
 			&i.BranchDecision,
+			&i.Type,
 		); err != nil {
 			return nil, err
 		}
@@ -2990,8 +3332,8 @@ func (q *Queries) ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstan
 }
 
 const listTaskInstancesFiltered = `-- name: ListTaskInstancesFiltered :many
-SELECT id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision FROM task_instances
-WHERE tenant_id = $1 AND dag_run_id = $2
+SELECT id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type FROM task_instances
+WHERE tenant_id = $1 AND dag_run_id = $2 AND type = 'task'
   AND (cardinality($3::text[]) = 0 OR state::text = ANY($3::text[]))
   AND ($4::text IS NULL OR task_id ILIKE '%' || $4 || '%')
   AND ($5::text IS NULL OR task_id ILIKE $5 || '%')
@@ -3066,6 +3408,7 @@ func (q *Queries) ListTaskInstancesFiltered(ctx context.Context, arg ListTaskIns
 			&i.PoolSlots,
 			&i.DispatchUnavailableSince,
 			&i.BranchDecision,
+			&i.Type,
 		); err != nil {
 			return nil, err
 		}
@@ -3486,7 +3829,7 @@ const markTaskInstancesRemoved = `-- name: MarkTaskInstancesRemoved :exec
 UPDATE task_instances
 SET state = 'removed'
 WHERE tenant_id = $1 AND dag_run_id = $2
-  AND task_id = ANY($3::text[])
+  AND task_id = ANY($3::text[]) AND type = 'task'
   AND state NOT IN ('queued', 'running', 'removed')
 `
 
@@ -3600,7 +3943,7 @@ SELECT t.name::text AS tenant,
            CASE WHEN ti.state = 'queued' THEN ti.queued_at ELSE ti.scheduled_at END))), 0), 0)::float8 AS age_seconds
 FROM task_instances ti
 JOIN tenants t ON t.id = ti.tenant_id
-WHERE ti.state IN ('scheduled', 'queued')
+WHERE ti.state IN ('scheduled', 'queued') AND ti.type = 'task'
 GROUP BY t.name, ti.state
 `
 
@@ -3615,6 +3958,8 @@ type OldestWaitingTaskAgesRow struct {
 // waits from scheduled_at (a free pool slot), a queued one from queued_at (its
 // pod or worker). The state filter matches the partial index idx_ti_state, so
 // the read touches only active rows. A tenant with nothing waiting has no row.
+// A DAG callback attempt (ADR 0113) is not a task waiting for a slot: it is
+// left out.
 func (q *Queries) OldestWaitingTaskAges(ctx context.Context) ([]OldestWaitingTaskAgesRow, error) {
 	rows, err := q.db.Query(ctx, oldestWaitingTaskAges)
 	if err != nil {
@@ -3633,6 +3978,89 @@ func (q *Queries) OldestWaitingTaskAges(ctx context.Context) ([]OldestWaitingTas
 		return nil, err
 	}
 	return items, nil
+}
+
+const parkDagCallback = `-- name: ParkDagCallback :execrows
+WITH archived AS (
+    INSERT INTO task_instance_history (
+        task_instance_id, try_number, state,
+        queued_at, scheduled_at, started_at, ended_at, duration_seconds,
+        exit_code, error_message, hostname, pod_name, node_name, note, attempt_epoch
+    )
+    SELECT
+        src.id, src.try_number, src.state,
+        src.queued_at, src.scheduled_at, src.started_at, src.ended_at, src.duration_seconds,
+        src.exit_code, src.error_message, src.hostname, src.pod_name, src.node_name, src.note, src.attempt_epoch
+    FROM task_instances src
+    WHERE src.tenant_id = $1 AND src.dag_run_id = $2
+      AND src.type = 'dag_callback' AND src.state <> 'removed'
+      AND (src.started_at IS NOT NULL OR src.error_message IS NOT NULL)
+    ON CONFLICT (task_instance_id, try_number) DO UPDATE
+    SET state = EXCLUDED.state,
+        queued_at = EXCLUDED.queued_at,
+        scheduled_at = EXCLUDED.scheduled_at,
+        started_at = EXCLUDED.started_at,
+        ended_at = EXCLUDED.ended_at,
+        duration_seconds = EXCLUDED.duration_seconds,
+        exit_code = EXCLUDED.exit_code,
+        error_message = EXCLUDED.error_message,
+        hostname = EXCLUDED.hostname,
+        pod_name = EXCLUDED.pod_name,
+        node_name = EXCLUDED.node_name,
+        note = EXCLUDED.note,
+        attempt_epoch = EXCLUDED.attempt_epoch
+    WHERE task_instance_history.attempt_epoch < EXCLUDED.attempt_epoch
+    RETURNING task_instance_id
+)
+UPDATE task_instances ti
+SET state = 'removed',
+    released_at = now(),
+    started_at = NULL,
+    ended_at = NULL,
+    queued_at = NULL,
+    scheduled_at = NULL,
+    duration_seconds = NULL,
+    exit_code = NULL,
+    error_message = NULL,
+    pod_name = NULL,
+    node_name = NULL,
+    hostname = NULL,
+    dispatch_attempts = 0,
+    next_dispatch_at = NULL,
+    dispatch_unavailable_since = NULL,
+    last_failure_kind = NULL,
+    infra_confirmed_at = NULL,
+    warm_worker_id = NULL,
+    last_heartbeat_at = NULL,
+    attempt_epoch = ti.attempt_epoch + 1,
+    try_number = ti.try_number + 1
+WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2
+  AND ti.type = 'dag_callback' AND ti.state <> 'removed'
+`
+
+type ParkDagCallbackParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+}
+
+// Parks a run's callback attempt when a path re-opens the run (ADR 0113,
+// section 7): the attempt is archived into task_instance_history under its
+// current try, set to removed (settled, so it blocks nothing and is never
+// dispatched), and its try_number and attempt_epoch are bumped. The next
+// settle that claims a callback revives it as scheduled, so the unique key
+// never collides, each episode keeps its try and its log, and the epoch bump
+// fences a callback pod still running from the previous episode: its next
+// heartbeat or report matches no live row. A row already parked is left as it
+// is. An attempt that never started and carries no failure reason (still
+// scheduled or queued) is not archived: that try has no log and no outcome
+// to show. One that failed before it started (its start deadline, a refused
+// dispatch) keeps its reason in the history. The caller resets dag_runs.callback_claimed_at in the same transaction.
+func (q *Queries) ParkDagCallback(ctx context.Context, arg ParkDagCallbackParams) (int64, error) {
+	result, err := q.db.Exec(ctx, parkDagCallback, arg.TenantID, arg.DagRunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const pollExternalWait = `-- name: PollExternalWait :exec
@@ -3883,10 +4311,59 @@ func (q *Queries) RedispatchRescheduledTaskInstance(ctx context.Context, arg Red
 	return err
 }
 
+const relevantTaskInstance = `-- name: RelevantTaskInstance :one
+SELECT task_id, map_index, try_number, max_tries, state, started_at, ended_at
+FROM task_instances
+WHERE tenant_id = $1 AND dag_run_id = $2
+  AND type = 'task' AND state = $3::task_state
+ORDER BY ended_at DESC NULLS LAST, id
+LIMIT 1
+`
+
+type RelevantTaskInstanceParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	State    TaskState   `json:"state"`
+}
+
+type RelevantTaskInstanceRow struct {
+	TaskID    string             `json:"task_id"`
+	MapIndex  int32              `json:"map_index"`
+	TryNumber int32              `json:"try_number"`
+	MaxTries  int32              `json:"max_tries"`
+	State     TaskState          `json:"state"`
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+	EndedAt   pgtype.Timestamptz `json:"ended_at"`
+}
+
+// The task instance a DAG-level callback's context is built from (ADR 0113,
+// section 4), as Airflow's DagRun.update_state picks it: of the run's task
+// instances in the given state (failed for on_failure, success for
+// on_success), the one that ended last. No row when there is none. Airflow
+// takes max() over the task instances in the order it read them, so a tie
+// on the end goes to the first one read, which is the first created; the
+// UUIDv7 key (migration 057) orders the rows by creation to the millisecond.
+// Rows created in the same millisecond, or before 057 (random keys), tie in
+// key order instead, which may differ from Airflow's.
+func (q *Queries) RelevantTaskInstance(ctx context.Context, arg RelevantTaskInstanceParams) (RelevantTaskInstanceRow, error) {
+	row := q.db.QueryRow(ctx, relevantTaskInstance, arg.TenantID, arg.DagRunID, arg.State)
+	var i RelevantTaskInstanceRow
+	err := row.Scan(
+		&i.TaskID,
+		&i.MapIndex,
+		&i.TryNumber,
+		&i.MaxTries,
+		&i.State,
+		&i.StartedAt,
+		&i.EndedAt,
+	)
+	return i, err
+}
+
 const reopenDagRunKeepingVersion = `-- name: ReopenDagRunKeepingVersion :exec
 UPDATE dag_runs
 SET state = 'queued', started_at = NULL, ended_at = NULL, alerted_at = NULL,
-    alert_attempts = 0, next_alert_attempt_at = NULL
+    alert_attempts = 0, next_alert_attempt_at = NULL, callback_claimed_at = NULL
 WHERE id = $1 AND tenant_id = $2
 `
 
@@ -4244,7 +4721,7 @@ WITH archived AS (
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = $5 AND src.dag_run_id = $6
-      AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
+      AND src.type = 'task' AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -4309,7 +4786,7 @@ SET state = 'none',
     END,
     try_number = ti.try_number + 1
 WHERE ti.tenant_id = $5 AND ti.dag_run_id = $6
-  AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry')
+  AND ti.type = 'task' AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry')
 RETURNING ti.task_id
 `
 
@@ -4355,7 +4832,7 @@ func (q *Queries) ResetAllFailedTaskInstances(ctx context.Context, arg ResetAllF
 const resetDagRunToVersion = `-- name: ResetDagRunToVersion :exec
 UPDATE dag_runs
 SET state = 'queued', started_at = NULL, ended_at = NULL, alerted_at = NULL,
-    alert_attempts = 0, next_alert_attempt_at = NULL,
+    alert_attempts = 0, next_alert_attempt_at = NULL, callback_claimed_at = NULL,
     dag_version_id = $2
 WHERE id = $1 AND tenant_id = $3
 `
@@ -4397,7 +4874,7 @@ WITH archived AS (
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = $5 AND src.dag_run_id = $6 AND src.task_id = $7
-      AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
+      AND src.type = 'task' AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -4462,7 +4939,7 @@ SET state = 'none',
     END,
     try_number = ti.try_number + 1
 WHERE ti.tenant_id = $5 AND ti.dag_run_id = $6 AND ti.task_id = $7
-  AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry')
+  AND ti.type = 'task' AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry')
 `
 
 type ResetFailedTaskInstanceParams struct {
@@ -4507,7 +4984,7 @@ WITH archived AS (
         src.exit_code, src.error_message, src.hostname, src.pod_name, src.node_name, src.note, src.attempt_epoch,
         src.branch_decision
     FROM task_instances src
-    WHERE src.dag_run_id = $1 AND src.task_id = $2 AND src.state = 'up_for_retry'
+    WHERE src.dag_run_id = $1 AND src.task_id = $2 AND src.state = 'up_for_retry' AND src.type = 'task'
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -4545,7 +5022,7 @@ SET state = 'none',
     last_heartbeat_at = NULL,
     attempt_epoch = ti.attempt_epoch + 1,
     try_number = ti.try_number + 1
-WHERE ti.dag_run_id = $1 AND ti.task_id = $2 AND ti.state = 'up_for_retry'
+WHERE ti.dag_run_id = $1 AND ti.task_id = $2 AND ti.state = 'up_for_retry' AND ti.type = 'task'
 `
 
 type ResetTaskInstanceForRetryParams struct {
@@ -4583,7 +5060,7 @@ WITH archived AS (
         src.branch_decision
     FROM task_instances src
     WHERE src.dag_run_id = $1 AND src.task_id = $2
-      AND src.state = 'failed' AND src.last_failure_kind = 'infra'
+      AND src.type = 'task' AND src.state = 'failed' AND src.last_failure_kind = 'infra'
       AND (src.infra_confirmed_at IS NOT NULL OR src.ended_at IS NULL
            OR src.ended_at <= now() - make_interval(secs => $3::float8))
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
@@ -4624,7 +5101,7 @@ SET state = 'none',
     attempt_epoch = ti.attempt_epoch + 1,
     infra_attempts = ti.infra_attempts + 1
 WHERE ti.dag_run_id = $1 AND ti.task_id = $2
-  AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
+  AND ti.type = 'task' AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
   AND (ti.infra_confirmed_at IS NOT NULL OR ti.ended_at IS NULL
        OR ti.ended_at <= now() - make_interval(secs => $3::float8))
 `
@@ -4675,6 +5152,7 @@ WITH archived AS (
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = $5 AND src.dag_run_id = $6 AND src.task_id = $7
+      AND src.type = 'task'
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -4741,6 +5219,7 @@ SET state = 'none',
     END,
     try_number = ti.try_number + 1
 WHERE ti.tenant_id = $5 AND ti.dag_run_id = $6 AND ti.task_id = $7
+  AND ti.type = 'task'
 `
 
 type ResetTaskInstanceToNoneParams struct {
@@ -4878,6 +5357,7 @@ SET state = $1::task_state,
     last_failure_kind = NULL,
     infra_confirmed_at = now()
 WHERE tenant_id = $2 AND dag_run_id = $3 AND task_id = $4
+  AND type = 'task'
 `
 
 type SetTaskInstanceStateByUserParams struct {
@@ -4991,6 +5471,7 @@ SET state = CASE
     infra_confirmed_at = now()
 WHERE tenant_id = $2
   AND dag_run_id = $3
+  AND type = 'task'
   AND state IN ('none', 'scheduled', 'queued', 'running', 'up_for_retry', 'up_for_reschedule', 'deferred')
 `
 
@@ -5047,17 +5528,47 @@ func (q *Queries) SkipTaskInstanceIfActive(ctx context.Context, arg SkipTaskInst
 }
 
 const stampDagRunState = `-- name: StampDagRunState :execrows
-UPDATE dag_runs
-SET state = $1::dag_run_state,
-    started_at = CASE WHEN $1::dag_run_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
-    ended_at = CASE WHEN $1::dag_run_state IN ('success', 'failed') THEN now() ELSE ended_at END
-WHERE id = $2 AND state = $3::dag_run_state
+WITH settled AS (
+    UPDATE dag_runs
+    SET state = $1::dag_run_state,
+        started_at = CASE WHEN $1::dag_run_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
+        ended_at = CASE WHEN $1::dag_run_state IN ('success', 'failed') THEN now() ELSE ended_at END,
+        callback_claimed_at = CASE WHEN $2::boolean THEN now() ELSE callback_claimed_at END
+    WHERE dag_runs.id = $3 AND dag_runs.tenant_id = $4
+      AND dag_runs.state = $5::dag_run_state
+    RETURNING dag_runs.id, dag_runs.tenant_id
+),
+revived AS (
+    UPDATE task_instances ti
+    SET state = 'scheduled', scheduled_at = now(), max_tries = ti.try_number,
+        operator = CASE WHEN $1::dag_run_state = 'success' THEN 'on_success' ELSE 'on_failure' END
+    FROM settled
+    WHERE $2::boolean
+      AND ti.tenant_id = settled.tenant_id AND ti.dag_run_id = settled.id
+      AND ti.type = 'dag_callback' AND ti.state = 'removed'
+    RETURNING ti.id
+),
+inserted AS (
+    INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries, state, try_number, pool_slots, scheduled_at, type)
+    SELECT settled.tenant_id, settled.id, '__dag_callback__',
+           CASE WHEN $1::dag_run_state = 'success' THEN 'on_success' ELSE 'on_failure' END,
+           1, 'scheduled', 1, 1, now(), 'dag_callback'
+    FROM settled
+    WHERE $2::boolean
+      AND NOT EXISTS (
+        SELECT 1 FROM task_instances cb
+        WHERE cb.tenant_id = settled.tenant_id AND cb.dag_run_id = settled.id AND cb.type = 'dag_callback')
+    RETURNING id
+)
+SELECT settled.id FROM settled
 `
 
 type StampDagRunStateParams struct {
-	State     DagRunState `json:"state"`
-	ID        pgtype.UUID `json:"id"`
-	FromState DagRunState `json:"from_state"`
+	State         DagRunState `json:"state"`
+	ClaimCallback bool        `json:"claim_callback"`
+	RunID         pgtype.UUID `json:"run_id"`
+	TenantID      pgtype.UUID `json:"tenant_id"`
+	FromState     DagRunState `json:"from_state"`
 }
 
 // Transitions a run's state and stamps the run's own timestamps so the UI can
@@ -5065,9 +5576,29 @@ type StampDagRunStateParams struct {
 // terminal state. Other timestamps are preserved (the scheduler may re-run).
 // Guarded on the state the caller read (from_state), as the tick's task-level
 // writes are (#1605): a run a clear re-opened or a user marked after the tick's
-// snapshot is left alone, and no row is affected (#2047).
+// snapshot is left alone, and no row is affected (#2047). The run is matched
+// inside its tenant.
+//
+// With claim_callback the same statement claims the run's DAG-level callback
+// (ADR 0113): it stamps callback_claimed_at and, only when the UPDATE returned
+// the run, inserts its callback attempt (task id __dag_callback__, type
+// 'dag_callback', one try, scheduled for the settled-run dispatch step) or
+// revives the one a clear parked as removed, which already carries its new
+// try and epoch. The attempt's operator records the callback the settle
+// claimed (on_failure or on_success), so a later mark of the run cannot
+// change which callable it calls. One statement means one commit: either the run is settled
+// with its callback attempt, or it is not settled. The insert checks that the
+// run has no callback row yet, so the unique key never collides. The
+// data-modifying CTEs run whether or not the final SELECT reads them, and its
+// row count is the number of runs settled.
 func (q *Queries) StampDagRunState(ctx context.Context, arg StampDagRunStateParams) (int64, error) {
-	result, err := q.db.Exec(ctx, stampDagRunState, arg.State, arg.ID, arg.FromState)
+	result, err := q.db.Exec(ctx, stampDagRunState,
+		arg.State,
+		arg.ClaimCallback,
+		arg.RunID,
+		arg.TenantID,
+		arg.FromState,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -5300,7 +5831,7 @@ SELECT dr.run_id, ti.task_id, ti.try_number, ti.state,
 FROM task_instances ti
 JOIN dag_runs dr ON dr.id = ti.dag_run_id
 JOIN dags d ON d.id = dr.dag_id
-WHERE d.tenant_id = $1 AND d.dag_id = $2 AND dr.run_id = ANY($3::text[])
+WHERE d.tenant_id = $1 AND d.dag_id = $2 AND dr.run_id = ANY($3::text[]) AND ti.type = 'task'
 ORDER BY dr.run_id, ti.task_id, ti.try_number
 `
 
@@ -5435,9 +5966,10 @@ func (q *Queries) TryAttemptEpochBounds(ctx context.Context, arg TryAttemptEpoch
 
 const updateDagRunState = `-- name: UpdateDagRunState :one
 UPDATE dag_runs
-SET state = $2, started_at = $3, ended_at = $4
+SET state = $2, started_at = $3, ended_at = $4,
+    callback_claimed_at = CASE WHEN $2::dag_run_state IN ('success', 'failed') THEN callback_claimed_at ELSE NULL END
 WHERE id = $1 AND tenant_id = $5
-RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at
+RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at
 `
 
 type UpdateDagRunStateParams struct {
@@ -5448,6 +5980,10 @@ type UpdateDagRunStateParams struct {
 	TenantID  pgtype.UUID        `json:"tenant_id"`
 }
 
+// A user's mark of the run. A mark to success or failed claims no DAG-level
+// callback and keeps one the scheduler's settle claimed (ADR 0113); a mark
+// back to queued or running re-opens the run, so the claim is reset with the
+// callback attempt the caller parks.
 func (q *Queries) UpdateDagRunState(ctx context.Context, arg UpdateDagRunStateParams) (DagRun, error) {
 	row := q.db.QueryRow(ctx, updateDagRunState,
 		arg.ID,
@@ -5477,6 +6013,7 @@ func (q *Queries) UpdateDagRunState(ctx context.Context, arg UpdateDagRunStatePa
 		&i.AlertedAt,
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
 	)
 	return i, err
 }
@@ -5485,7 +6022,7 @@ const updateTaskInstanceState = `-- name: UpdateTaskInstanceState :one
 UPDATE task_instances
 SET state = $2, started_at = $3, ended_at = $4
 WHERE id = $1
-RETURNING id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision
+RETURNING id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type
 `
 
 type UpdateTaskInstanceStateParams struct {
@@ -5540,6 +6077,7 @@ func (q *Queries) UpdateTaskInstanceState(ctx context.Context, arg UpdateTaskIns
 		&i.PoolSlots,
 		&i.DispatchUnavailableSince,
 		&i.BranchDecision,
+		&i.Type,
 	)
 	return i, err
 }

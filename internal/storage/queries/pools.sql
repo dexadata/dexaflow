@@ -41,5 +41,5 @@ SELECT tenant_id, name, slots FROM pools;
 -- occupied slots.
 SELECT COALESCE(pool, 'default_pool') AS pool, state, sum(pool_slots)::bigint AS n
 FROM task_instances
-WHERE tenant_id = $1 AND state IN ('scheduled', 'queued', 'running', 'deferred')
+WHERE tenant_id = $1 AND state IN ('scheduled', 'queued', 'running', 'deferred') AND type = 'task'
 GROUP BY COALESCE(pool, 'default_pool'), state;

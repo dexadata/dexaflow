@@ -96,7 +96,10 @@ type RunState struct {
 	// date first, as Airflow's _start_queued_dagruns does (#1766). Zero or
 	// negative means unlimited.
 	MaxActiveRuns int
-	Tasks         []domain.TaskSpec
+	// DagCallbacks is the version's dag_callbacks (ADR 0113): the DAG-level
+	// callbacks a settle of the run may claim.
+	DagCallbacks []string
+	Tasks        []domain.TaskSpec
 	// Graph is the task index for Tasks, built once per dag_version by the store
 	// and shared read-only by every run of that version. Nil means "build it
 	// when needed", so callers that construct a RunState by hand need not set it.
@@ -326,11 +329,13 @@ type Store interface {
 	// 0066 section 3) and spends its retry budget: the refusal is permanent, so
 	// the planner must not retry it.
 	FailDispatchRefused(ctx context.Context, runID, taskID, reason string) error
-	// SetRunState moves a run from the state the tick's snapshot read to
-	// another one, and reports whether it moved. False means the run moved on
-	// after the tick read it (a clear re-opened it, a user marked it), so the
-	// tick leaves it alone (#2047).
-	SetRunState(ctx context.Context, runID string, from, to domain.DagRunState) (bool, error)
+	// SettleRun moves a run from the state the tick's snapshot read to
+	// another one, inside its tenant, and reports whether it moved. False
+	// means the run moved on after the tick read it (a clear re-opened it, a
+	// user marked it), so the tick leaves it alone (#2047). With
+	// ClaimCallback the same write claims the run's DAG-level callback and
+	// creates its callback attempt (ADR 0113).
+	SettleRun(ctx context.Context, settle RunSettle) (bool, error)
 	// StartQueuedRun moves a queued run to running, guarded on the run still
 	// being queued, and reports whether it moved. False means the run moved on
 	// after the tick read it (a user marked or deleted it), so the tick leaves
@@ -540,6 +545,16 @@ type Scheduler struct {
 	// failover holds what a database failover must clear
 	// (OnDatabaseFailover).
 	failover failoverHooks
+	// callbackStore and callbackGate wire DAG-level callbacks (ADR 0113, see
+	// SetDagCallbacks); nil claims and dispatches none. gateRead and gateOpen
+	// hold the gate's answer for the current tick. Tick goroutine only.
+	callbackStore DagCallbackStore
+	callbackGate  CallbackGate
+	gateRead      bool
+	gateOpen      bool
+	// invariantCheckedAt is when the dispatch step last checked that every
+	// claimed run has its callback attempt (checkClaimedRuns).
+	invariantCheckedAt time.Time
 }
 
 // NewScheduler builds a Scheduler over the given store, ticking every interval.
@@ -875,6 +890,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		s.forgetView()
 		return nil
 	}
+	s.gateRead = false
 	if s.view.on() {
 		return s.stepIncremental(ctx)
 	}
@@ -956,6 +972,9 @@ func (s *Scheduler) stepRuns(ctx context.Context, in *tickRuns) error {
 	if tracking {
 		s.recordPoolWaits(s.clock(), runs, waits, caps.budgets, planned)
 	}
+	// Callback attempts of settled runs (ADR 0113) start after the runs
+	// advanced, so a run settled this tick has its callback offered now.
+	s.stepDagCallbacks(ctx)
 	// External waits (ADR 0103) are evaluated after the runs advanced: a wait
 	// deferred this tick has reschedule_at now and is not in this snapshot as
 	// deferred, so it is first looked at on the next tick.
@@ -1360,7 +1379,10 @@ func (s *Scheduler) advance(ctx context.Context, run RunState) (res advanced, er
 		}
 	}
 	if state, done := FinalizeRun(run); done {
-		finalized, ferr := s.store.SetRunState(ctx, run.RunID, run.State, state)
+		finalized, ferr := s.store.SettleRun(ctx, RunSettle{
+			RunID: run.RunID, TenantID: run.TenantID, From: run.State, To: state,
+			ClaimCallback: s.claimsCallback(ctx, run, state),
+		})
 		if ferr != nil {
 			return res, fmt.Errorf("finalizing run: %w", ferr)
 		}

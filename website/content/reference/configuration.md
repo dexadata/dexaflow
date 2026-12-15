@@ -48,6 +48,7 @@ chart's own values (image, replicas, ingress, Postgres/Redis wiring), see the
 | `dbt` | object | _(none)_ | A dbt project as the DAG source, instead of `dag.py` (ADR 0042); see [dbt](/author-dags/dbt/). |
 | `dbt_groups` | object | _(none)_ | dbt projects embedded as task groups in a `dag.py` (ADR 0043), each key the name passed to `dbt_group(name)`; see [dbt](/author-dags/dbt/). |
 | `alerts` | object | _(none)_ | On-failure alerts the scheduler sends when a run fails, with no task pod; see [Alerting](/author-dags/alerting/). |
+| `callbacks` | object | _(none)_ | The attempt that runs the DAG's on_failure_callback and on_success_callback once a run settles (ADR 0113): the secrets it may read and its deadlines. Without this block it gets the DAG-level connections and variables. |
 | `compat` | object | _(none)_ | Opt-ins that relax an Airflow compatibility refusal for the whole project (#2444). |
 | `tasks` | object, keyed by task_id | _(none)_ | Per-task overrides (ADR 0023): `retries`, `retry_delay_seconds`, `execution_timeout_seconds`, `size`, `env`, `resources`, `execution`, `connections`, `variables`. An unknown task id fails the compile. `size` is the task's pool slots, 1 to 1024 (ADR 0066, see [Task size](/author-dags/dag-authoring/#task-size-size-adr-0066)). |
 
@@ -876,6 +877,7 @@ across clusters.
 | `DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_PRIORITY_CLASSES` | `executor.defaults.execution_allowlist.priority_classes` | list | _(empty)_ | Cluster | When set (comma-separated), the only `execution.priority_class_name` values a DAG may use; refused like a disallowed field. Empty (default) allows any priority class. Helm: `executor.defaults.executionAllowlist.priorityClasses`. |
 | `DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_SERVICE_ACCOUNTS` | `executor.defaults.execution_allowlist.service_accounts` | list | _(empty)_ | Cluster | When set (comma-separated), the only `execution.service_account` values a DAG may name. A task that names none runs as `DEXAFLOW_EXECUTOR_TASK_SERVICE_ACCOUNT`, which is not checked. Refused at registration and at dispatch like a disallowed field. Empty (default) allows any. Helm: `executor.defaults.executionAllowlist.serviceAccounts`. |
 | `DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_IMAGES` | `executor.defaults.execution_allowlist.images` | list | _(empty)_ | Cluster | When set (comma-separated), the only DAG images that may run: an exact reference (`busybox:1.36`) or a prefix ending in `*` (`registry.example.com/team-a/*`); `*` is allowed only at the end. A DAG with another image is refused at registration (400 naming the image) and at dispatch, and gets no warm workers. Empty (default) allows any. Helm: `executor.defaults.executionAllowlist.images`. |
+| _(config file only)_ | `executor.defaults.execution_allowlist.tenants` | map | _(empty)_ | both | Tenants narrows ServiceAccounts and Images per tenant, keyed by tenant name, with "*" for every tenant without an entry (issue #2686). Read only from a YAML or JSON config file, verbatim: viper would lowercase a tenant name and split one with a dot. |
 
 <!-- END GENERATED configref -->
 
