@@ -1665,7 +1665,10 @@ WHERE id = (
     LIMIT 1
 )
   AND state IN ('none', 'scheduled', 'queued')
-RETURNING id, tenant_id, try_number, attempt_epoch;
+RETURNING id, tenant_id, try_number, attempt_epoch,
+    -- The tenant's name keys the per-tenant execution allowlist (#2686); a
+    -- primary-key lookup on the claim the dispatcher already makes.
+    (SELECT t.name FROM tenants t WHERE t.id = task_instances.tenant_id)::text AS tenant_name;
 
 -- name: BindWarmAttempt :execrows
 -- Records the durable warm-attempt binding (ADR 0058 N1d-a1): the warm worker

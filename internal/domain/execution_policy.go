@@ -53,6 +53,31 @@ type ExecutionPolicyConfig struct {
 	// C2): an exact image reference, or a prefix ending in "*" (for example
 	// "registry.example.com/team-a/*"). A lone "*" allows any image.
 	Images []string
+	// Tenants narrows ServiceAccounts and Images per tenant, by tenant name
+	// (issue #2686). A task must pass both the global lists and its tenant's.
+	// The key "*" applies to every tenant without an entry of its own; with no
+	// "*", such a tenant gets only the global lists.
+	Tenants map[string]TenantExecutionAllowlist
+}
+
+// ExecutionPolicyTenantFallback is the Tenants key that applies to every
+// tenant without an entry of its own.
+const ExecutionPolicyTenantFallback = "*"
+
+// ExecutionPolicyNoServiceAccounts is the keyword that, as the only entry of
+// a tenant's ServiceAccounts, allows none: the tenant's tasks run only as the operator's
+// default task ServiceAccount.
+const ExecutionPolicyNoServiceAccounts = "none"
+
+// TenantExecutionAllowlist is one tenant's entry of
+// executor.defaults.execution_allowlist.tenants. An empty list leaves that
+// kind to the global list.
+type TenantExecutionAllowlist struct {
+	// ServiceAccounts lists the execution.service_account values the tenant's
+	// DAGs may name; "none" allows none.
+	ServiceAccounts []string `yaml:"service_accounts"`
+	// Images lists the DAG images the tenant may run, as the global Images.
+	Images []string `yaml:"images"`
 }
 
 // ExecutionPolicy is the operator's allowlist of task execution fields, service
@@ -70,6 +95,15 @@ type ExecutionPolicy struct {
 	// images is the list of allowed image references and "*"-terminated
 	// prefixes; nil allows any.
 	images []string
+	// tenants holds each configured tenant's narrowed policy, by tenant name,
+	// built once at parse so ForTenant allocates nothing on the dispatch path.
+	tenants map[string]*ExecutionPolicy
+	// tenant, tenantServiceAccounts and tenantImages are set on a narrowed
+	// policy only: the tenant's own lists, checked after the global ones. A
+	// non-nil empty tenantServiceAccounts allows none.
+	tenant                string
+	tenantServiceAccounts []string
+	tenantImages          []string
 }
 
 // ParseExecutionPolicy validates the configured allowlist. It returns nil (allow
@@ -91,10 +125,78 @@ func ParseExecutionPolicy(c ExecutionPolicyConfig) (*ExecutionPolicy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if fields == nil && classes == nil && sas == nil && images == nil {
+	if fields == nil && classes == nil && sas == nil && images == nil && len(c.Tenants) == 0 {
 		return nil, nil //nolint:nilnil // no restriction is the default, not an error; nil is the allow-all policy
 	}
-	return &ExecutionPolicy{fields: fields, priorityClasses: classes, serviceAccounts: sas, images: images}, nil
+	p := &ExecutionPolicy{fields: fields, priorityClasses: classes, serviceAccounts: sas, images: images}
+	if p.tenants, err = p.parseTenants(c.Tenants); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// parseTenants builds the narrowed policy of each tenant entry.
+func (p *ExecutionPolicy) parseTenants(entries map[string]TenantExecutionAllowlist) (map[string]*ExecutionPolicy, error) {
+	if len(entries) == 0 {
+		return nil, nil //nolint:nilnil // no tenant entries is the default; nil makes ForTenant return the global policy
+	}
+	out := make(map[string]*ExecutionPolicy, len(entries))
+	for name, entry := range entries {
+		key := strings.TrimSpace(name)
+		if key == "" {
+			return nil, fmt.Errorf("executor.defaults.execution_allowlist.tenants: empty tenant name")
+		}
+		narrowed, err := p.narrow(key, entry)
+		if err != nil {
+			return nil, err
+		}
+		out[key] = narrowed
+	}
+	return out, nil
+}
+
+// narrow returns a copy of the global policy that also holds the tenant's
+// lists.
+func (p *ExecutionPolicy) narrow(tenant string, entry TenantExecutionAllowlist) (*ExecutionPolicy, error) {
+	prefix := "tenants." + tenant + "."
+	sas, err := allowedValues(prefix+"service_accounts", entry.ServiceAccounts)
+	if err != nil {
+		return nil, err
+	}
+	if slices.Contains(sas, ExecutionPolicyNoServiceAccounts) {
+		if len(sas) > 1 {
+			return nil, fmt.Errorf("executor.defaults.execution_allowlist.%sservice_accounts: %q must be the only entry (got %v)",
+				prefix, ExecutionPolicyNoServiceAccounts, entry.ServiceAccounts)
+		}
+		sas = []string{}
+	}
+	images, err := allowedValues(prefix+"images", entry.Images)
+	if err != nil {
+		return nil, err
+	}
+	if images, err = checkImagePatterns(prefix+"images", images); err != nil {
+		return nil, err
+	}
+	return &ExecutionPolicy{
+		fields: p.fields, priorityClasses: p.priorityClasses, serviceAccounts: p.serviceAccounts, images: p.images,
+		tenant: tenant, tenantServiceAccounts: sas, tenantImages: images,
+	}, nil
+}
+
+// ForTenant returns the policy for a task of the named tenant: the tenant's
+// entry, else the "*" entry, else the global policy itself. It allocates
+// nothing, so the dispatcher calls it per attempt.
+func (p *ExecutionPolicy) ForTenant(tenant string) *ExecutionPolicy {
+	if p == nil || p.tenants == nil {
+		return p
+	}
+	if narrowed, ok := p.tenants[tenant]; ok {
+		return narrowed
+	}
+	if narrowed, ok := p.tenants[ExecutionPolicyTenantFallback]; ok {
+		return narrowed
+	}
+	return p
 }
 
 // parseAllowedImages returns the allowed image references and prefixes, nil
@@ -104,9 +206,15 @@ func parseAllowedImages(configured []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return checkImagePatterns("images", images)
+}
+
+// checkImagePatterns refuses a "*" anywhere but last and reads a lone "*" as
+// "any image" (nil).
+func checkImagePatterns(key string, images []string) ([]string, error) {
 	for _, img := range images {
 		if strings.Contains(strings.TrimSuffix(img, "*"), "*") {
-			return nil, fmt.Errorf("executor.defaults.execution_allowlist.images: %q may use \"*\" only as its last character", img)
+			return nil, fmt.Errorf("executor.defaults.execution_allowlist.%s: %q may use \"*\" only as its last character", key, img)
 		}
 	}
 	if slices.Contains(images, "*") {
@@ -224,6 +332,8 @@ func (p *ExecutionPolicy) CheckTask(t TaskSpec) error {
 	if sa := t.Execution.ServiceAccount; sa != "" && p.serviceAccounts != nil && !slices.Contains(p.serviceAccounts, sa) {
 		errs = append(errs, fmt.Errorf("task %q sets execution.service_account %q, which is not in executor.defaults.execution_allowlist.service_accounts (%s)",
 			t.TaskID, sa, strings.Join(p.serviceAccounts, ", ")))
+	} else if err := p.checkTenantServiceAccount(sa); err != nil {
+		errs = append(errs, fmt.Errorf("task %q sets execution.service_account: %w", t.TaskID, err))
 	}
 	return errors.Join(errs...)
 }
@@ -232,11 +342,27 @@ func (p *ExecutionPolicy) CheckTask(t TaskSpec) error {
 // It is the service account rule of CheckTask on its own, for a value that
 // did not come from the DAG (an admission hook's change, ADR 0100 §4).
 func (p *ExecutionPolicy) CheckServiceAccount(sa string) error {
-	if p == nil || sa == "" || p.serviceAccounts == nil || slices.Contains(p.serviceAccounts, sa) {
+	if p == nil || sa == "" {
 		return nil
 	}
-	return fmt.Errorf("service account %q is not in executor.defaults.execution_allowlist.service_accounts (%s)",
-		sa, strings.Join(p.serviceAccounts, ", "))
+	if p.serviceAccounts != nil && !slices.Contains(p.serviceAccounts, sa) {
+		return fmt.Errorf("service account %q is not in executor.defaults.execution_allowlist.service_accounts (%s)",
+			sa, strings.Join(p.serviceAccounts, ", "))
+	}
+	return p.checkTenantServiceAccount(sa)
+}
+
+// checkTenantServiceAccount applies a narrowed policy's tenant list.
+func (p *ExecutionPolicy) checkTenantServiceAccount(sa string) error {
+	if sa == "" || p.tenantServiceAccounts == nil || slices.Contains(p.tenantServiceAccounts, sa) {
+		return nil
+	}
+	allowed := strings.Join(p.tenantServiceAccounts, ", ")
+	if allowed == "" {
+		allowed = ExecutionPolicyNoServiceAccounts
+	}
+	return fmt.Errorf("service account %q is not allowed for tenant %q (executor.defaults.execution_allowlist.tenants allows: %s)",
+		sa, p.tenant, allowed)
 }
 
 // CheckPriorityClass returns why pc may not be used under the policy, or nil.
@@ -269,20 +395,33 @@ func (p *ExecutionPolicy) CheckSpec(spec *DAGSpec) error {
 // CheckImage returns why the DAG image may not run under the policy, or nil.
 // An empty image is not checked: it is refused elsewhere.
 func (p *ExecutionPolicy) CheckImage(image string) error {
-	if p == nil || p.images == nil || image == "" {
+	if p == nil || image == "" {
 		return nil
 	}
-	for _, allowed := range p.images {
+	if p.images != nil && !imageAllowed(p.images, image) {
+		return fmt.Errorf("image %q is not in executor.defaults.execution_allowlist.images (%s)",
+			image, strings.Join(p.images, ", "))
+	}
+	if p.tenantImages != nil && !imageAllowed(p.tenantImages, image) {
+		return fmt.Errorf("image %q is not allowed for tenant %q (executor.defaults.execution_allowlist.tenants allows: %s)",
+			image, p.tenant, strings.Join(p.tenantImages, ", "))
+	}
+	return nil
+}
+
+// imageAllowed reports whether image matches an exact reference or a
+// "*"-terminated prefix of the list.
+func imageAllowed(list []string, image string) bool {
+	for _, allowed := range list {
 		if prefix, ok := strings.CutSuffix(allowed, "*"); ok {
 			if strings.HasPrefix(image, prefix) {
-				return nil
+				return true
 			}
 		} else if image == allowed {
-			return nil
+			return true
 		}
 	}
-	return fmt.Errorf("image %q is not in executor.defaults.execution_allowlist.images (%s)",
-		image, strings.Join(p.images, ", "))
+	return false
 }
 
 func (p *ExecutionPolicy) allowedFieldsText() string {
