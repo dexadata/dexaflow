@@ -122,6 +122,48 @@ func TestReadViewChangesExpandsDagRowsAndListsFinishedRuns(t *testing.T) {
 	}
 }
 
+// A run named both by id and through its DAG, or its tenant, is reloaded
+// once, and a settled run of a named DAG is not reloaded.
+func TestReadViewChangesReadsARunNamedTwiceOnce(t *testing.T) {
+	pg, repo, sched, _, ctx := openExecPG(t)
+	recordPlanChanges(t, pg, ctx)
+	dagID := fmt.Sprintf("view_twice_%d", time.Now().UnixNano())
+	runUUID := seedRunningTask(t, repo, sched, ctx, dagID, "load")
+	_, snap, err := sched.LoadView(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool.Exec(ctx, `UPDATE dags SET max_active_runs = max_active_runs + 1 WHERE dag_id = $1`, dagID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := sched.ReadViewChanges(ctx, snap, scheduler.ChangeRequest{Reload: []string{runUUID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, r := range got.Set.Runs {
+		if r.RunID == runUUID {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the run named by id and by its DAG was read %d times, want once", n)
+	}
+	if moved, err := sched.SetRunState(ctx, runUUID, domain.DagRunStateRunning, domain.DagRunStateSuccess); err != nil || !moved {
+		t.Fatalf("SetRunState: %v %v", moved, err)
+	}
+	if _, err := pg.Pool.Exec(ctx, `UPDATE dags SET max_active_runs = max_active_runs + 1 WHERE dag_id = $1`, dagID); err != nil {
+		t.Fatal(err)
+	}
+	settled, err := sched.ReadViewChanges(ctx, got.Snapshot, scheduler.ChangeRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := viewRun(settled.Set.Runs, runUUID); ok {
+		t.Error("a settled run of a named DAG was reloaded as active")
+	}
+}
+
 // The full read of shadow mode and the resync's pages see the snapshot the
 // feed was read in: a write committed after it shows in none of them, and is
 // read by the next call.
