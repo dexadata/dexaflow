@@ -14,7 +14,9 @@ package planfeed
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -48,6 +50,7 @@ type Store interface {
 	Prune(ctx context.Context, watermark storage.FeedSnapshot, limit int) (int64, error)
 	PruneLapsed(ctx context.Context, limit int) (int64, error)
 	Size(ctx context.Context, limit int) (int64, error)
+	ServerIdentity(ctx context.Context) (storage.ServerIdentity, error)
 }
 
 // Recorder receives the feed's health: the age of the watermark's xmin
@@ -70,11 +73,26 @@ type Feed struct {
 	renewedAt  time.Time
 	onFailover func()
 	mu         sync.Mutex
+	// identity is the server's system identifier and timeline at Start,
+	// compared on every read while the role may call pg_control_system and
+	// pg_control_checkpoint (control). refusedLogged keeps the log of a
+	// refusal to one line per process.
+	identity      storage.ServerIdentity
+	control       bool
+	refusedLogged bool
+	logger        *slog.Logger
 }
 
 // New builds a feed on store; a nil rec records nothing.
 func New(store Store, rec Recorder) *Feed {
-	return &Feed{store: store, rec: rec, now: time.Now, sleep: sleepCtx}
+	return &Feed{store: store, rec: rec, now: time.Now, sleep: sleepCtx, logger: slog.Default()}
+}
+
+// SetLogger sets where the feed logs a refused failover check.
+func (f *Feed) SetLogger(l *slog.Logger) {
+	if l != nil {
+		f.logger = l
+	}
 }
 
 // OnFailover sets the hook run when Next detects a failover, which clears
@@ -87,8 +105,10 @@ func (f *Feed) OnFailover(fn func()) {
 
 // Start sets the switch on becoming leader and waits until the horizon has
 // passed the transaction that set it, so no transaction that read the
-// switch as off is still running. The caller then loads its full view and
-// hands its snapshot to Reset.
+// switch as off is still running. It then reads the server's identity, the
+// failover check beside the transaction counter; a role refused it logs that
+// once and relies on the counter alone. The caller then loads its full view
+// and hands its snapshot to Reset.
 func (f *Feed) Start(ctx context.Context) error {
 	f.ready = false
 	_, xid, err := f.store.EnableRecording(ctx, f.now().Add(SwitchLease))
@@ -102,12 +122,32 @@ func (f *Feed) Start(ctx context.Context) error {
 			return err
 		}
 		if passed {
-			return nil
+			return f.probeIdentity(ctx)
 		}
 		if err := f.sleep(ctx, HorizonPoll); err != nil {
 			return err
 		}
 	}
+}
+
+// probeIdentity records the server's identity, or turns the check off when
+// the role may not read it.
+func (f *Feed) probeIdentity(ctx context.Context) error {
+	id, err := f.store.ServerIdentity(ctx)
+	switch {
+	case errors.Is(err, storage.ErrControlRefused):
+		f.control = false
+		if !f.refusedLogged {
+			f.refusedLogged = true
+			f.logger.Warn("the database role may not read pg_control_system or pg_control_checkpoint; the scheduler detects a failover by the transaction counter alone",
+				"error", err)
+		}
+		return nil
+	case err != nil:
+		return err
+	}
+	f.identity, f.control = id, true
+	return nil
 }
 
 // Reset makes snap, the snapshot of the full view's load, the watermark.
@@ -121,30 +161,74 @@ func (f *Feed) Reset(snap storage.FeedSnapshot) {
 // watermark, which moves to the read's snapshot. reload is true when the
 // changes cannot be trusted to be complete and the caller must load its full
 // view again (Start, then Reset): no watermark yet, a switch that had lapsed
-// (its gap lost feed rows), or a failover (the xid counter went backwards).
+// (its gap lost feed rows), or a failover (the xid counter went backwards, or
+// the server's identity changed).
 func (f *Feed) Next(ctx context.Context) (changes []storage.PlanChange, reload bool, err error) {
-	if !f.ready {
-		return nil, true, nil
-	}
-	lapsed, err := f.renew(ctx)
-	if err != nil || lapsed {
-		return nil, lapsed, err
+	if reload, err := f.Prepare(ctx); err != nil || reload {
+		return nil, reload, err
 	}
 	changes, snap, err := f.store.Read(ctx, f.wm.Snapshot())
 	if err != nil {
 		return nil, false, err
 	}
-	if f.wm.Advance(snap, f.now()) {
-		f.ready = false
-		f.mu.Lock()
-		hook := f.onFailover
-		f.mu.Unlock()
-		if hook != nil {
-			hook()
-		}
+	if f.Accept(snap) {
 		return nil, true, nil
 	}
 	return changes, false, nil
+}
+
+// Prepare is the first half of a read: it renews the switch when due and
+// checks the server's identity. reload is true when the caller must load its
+// full view again before reading: no watermark yet, a lapsed switch, or a
+// failover, for which it has run the failover hook.
+func (f *Feed) Prepare(ctx context.Context) (reload bool, err error) {
+	if !f.ready {
+		return true, nil
+	}
+	lapsed, err := f.renew(ctx)
+	if err != nil || lapsed {
+		return lapsed, err
+	}
+	if !f.control {
+		return false, nil
+	}
+	id, err := f.store.ServerIdentity(ctx)
+	if err != nil {
+		return false, err
+	}
+	if id != f.identity {
+		f.logger.Warn("the database server changed under the scheduler (a failover); reloading its view",
+			"system_identifier", id.SystemIdentifier, "timeline", id.Timeline,
+			"was_system_identifier", f.identity.SystemIdentifier, "was_timeline", f.identity.Timeline)
+		f.failover()
+		return true, nil
+	}
+	return false, nil
+}
+
+// Watermark is the snapshot the next read starts from.
+func (f *Feed) Watermark() storage.FeedSnapshot { return f.wm.Snapshot() }
+
+// Accept is the second half of a read: snap, the read's snapshot, becomes the
+// watermark. It reports a failover, the xid counter gone backwards, after
+// running the failover hook; the caller then loads its full view again.
+func (f *Feed) Accept(snap storage.FeedSnapshot) (failover bool) {
+	if f.wm.Advance(snap, f.now()) {
+		f.failover()
+		return true
+	}
+	return false
+}
+
+// failover drops the watermark and runs the failover hook.
+func (f *Feed) failover() {
+	f.ready = false
+	f.mu.Lock()
+	hook := f.onFailover
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 }
 
 // renew sets the switch SwitchLease ahead when RenewEvery has passed since
