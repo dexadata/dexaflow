@@ -70,7 +70,7 @@ func TestDeployDefaultsWiringAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadServer: %v", err)
 	}
-	cfg.Auth.JWT.Secret = "wiring-secret"
+	cfg.Auth.JWT.Secret = "wiring-secret-0123456789abcdef-0123"
 	cfg.Auth.JWT.TokenTTLSeconds = 3600
 	reg := prometheus.NewRegistry()
 	tel := &observability.Telemetry{

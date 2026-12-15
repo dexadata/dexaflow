@@ -36,16 +36,18 @@ type SecretsSection struct {
 // auth.secret_liveness_mode are validated against these; an unknown value fails
 // boot closed. Empty is valid, serverDefaults sets the safe default for each.
 const (
-	// SecretScopingPermissive delivers the whole tenant vault (today's behavior),
-	// scoping only where a DAG declared; the default.
+	// SecretScopingPermissive delivers the whole tenant vault to a task that
+	// declared nothing and only the declared subset to one that declared some;
+	// the default.
 	SecretScopingPermissive = "permissive"
 	// SecretScopingEnforce delivers only the declared subset.
 	SecretScopingEnforce = "enforce"
 	// SecretScopingOff disables scope-by-declaration entirely.
 	SecretScopingOff = "off"
-	// SecretLivenessObserve logs a would-have-denied without denying; the default.
+	// SecretLivenessObserve logs a would-have-denied without denying.
 	SecretLivenessObserve = "observe"
-	// SecretLivenessEnforce denies secret delivery when the caller's TI is not live.
+	// SecretLivenessEnforce denies secret delivery when the caller's TI is not
+	// live; the default.
 	SecretLivenessEnforce = "enforce"
 	// AgentTokenTransportEnvVar sets the agent token as a plaintext env var on the
 	// pod spec (today's behavior); the default.
@@ -59,7 +61,7 @@ const (
 // validateSecretPolicies rejects an unknown auth.secret_scoping or
 // auth.secret_liveness_mode, failing closed at boot rather than letting main.go
 // wire an unrecognized policy (ADR 0055). Empty is valid: serverDefaults sets
-// the safe default (permissive / observe) for each.
+// the default (permissive / enforce) for each.
 func (c *ServerConfig) validateSecretPolicies() error {
 	switch c.Auth.SecretScoping {
 	case "", SecretScopingPermissive, SecretScopingEnforce, SecretScopingOff:

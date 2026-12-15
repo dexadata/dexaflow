@@ -96,7 +96,7 @@ type RolePermissionStore interface {
 // narrowed to its scopes.
 type CISessionAuthenticator struct {
 	next    Authenticator
-	secret  []byte
+	keys    hmacKeys
 	issuers CIIssuerFingerprints
 	roles   RolePermissionStore
 	now     func() time.Time
@@ -105,7 +105,14 @@ type CISessionAuthenticator struct {
 // NewCISessionAuthenticator wraps next so that CI sessions signed with
 // secret are checked against the configured issuers and the tenant's roles.
 func NewCISessionAuthenticator(next Authenticator, secret string, issuers CIIssuerFingerprints, roles RolePermissionStore) *CISessionAuthenticator {
-	return &CISessionAuthenticator{next: next, secret: []byte(secret), issuers: issuers, roles: roles, now: time.Now}
+	return &CISessionAuthenticator{next: next, keys: newHMACKeys(secret, nil), issuers: issuers, roles: roles, now: time.Now}
+}
+
+// AcceptPreviousSecrets lets the authenticator verify CI sessions signed with
+// any of secrets during a rotation (auth.jwt.previous_secrets). Call it before
+// it serves.
+func (a *CISessionAuthenticator) AcceptPreviousSecrets(secrets []string) {
+	a.keys = newHMACKeys(string(a.keys.current), secrets)
 }
 
 // IssueToken delegates to the next authenticator: a CI session comes only
@@ -123,9 +130,7 @@ func (a *CISessionAuthenticator) Authenticate(ctx context.Context, token string)
 		return a.next.Authenticate(ctx, token)
 	}
 	var c ciClaims
-	parsed, err := jwt.ParseWithClaims(strings.TrimPrefix(token, CISessionPrefix), &c, func(*jwt.Token) (any, error) {
-		return a.secret, nil
-	}, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceCI), jwt.WithValidMethods([]string{"HS256"}),
+	parsed, err := jwt.ParseWithClaims(strings.TrimPrefix(token, CISessionPrefix), &c, a.keys.keyfunc, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceCI), jwt.WithValidMethods([]string{"HS256"}),
 		jwt.WithExpirationRequired(), jwt.WithTimeFunc(a.now))
 	if err != nil || !parsed.Valid {
 		return nil, errors.Join(ErrInvalidToken, err)

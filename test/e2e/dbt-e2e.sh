@@ -175,7 +175,8 @@ k3d cluster create "$CLUSTER" --wait >/dev/null
 kubectl create namespace leoflow >/dev/null
 
 log "Starting the control plane (agents dial ${HOST_ADDR}:${GRPC_PORT})"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-secret"
+LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
+export LEOFLOW_AUTH_JWT_SECRET
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="${HOST_ADDR}:${GRPC_PORT}"
 export LEOFLOW_LOGS_DIR="${WORKDIR}/logs"

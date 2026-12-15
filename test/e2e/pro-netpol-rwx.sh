@@ -107,7 +107,7 @@ helm install leoflow helm/dexaflow -n "$NS" --set nameOverride=leoflow \
   --set migrations.image.repository=leoflow-migrate --set migrations.image.tag=ci --set migrations.image.pullPolicy=IfNotPresent \
   --set database.url='postgres://leoflow:leoflow@postgres:5432/leoflow?sslmode=disable' \
   --set redis.url='redis://redis:6379/0' \
-  --set auth.jwtSecret=ci-jwt --set "secretKey=${SECRET_KEY}" \
+  --set auth.jwtSecret="$(openssl rand -hex 32)" --set "secretKey=${SECRET_KEY}" \
   --set agentTLS.enabled=true --set agentTLS.serverCertSecret=leoflow-agent-tls --set agentTLS.caConfigMap=leoflow-agent-ca \
   --set bootstrap.password=ci-admin \
   --set split.enabled=true \

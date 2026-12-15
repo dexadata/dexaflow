@@ -260,11 +260,10 @@ and applied by golang-migrate on start and by the chart's pre-upgrade Job.
 - **Renumbering is the author's job.** Numbers must be contiguous
   (`migrations/sequence_test.go`), so when another pull request merges a
   migration with your number first, merge `main` into your branch and rename
-  yours to the next free number before the pull request enters the merge
-  queue. Once the merge queue is on for `main`, it tests each pull request on
-  top of the ones ahead of it, so two pull requests with the same number
-  cannot both merge: the second fails `Test + Coverage` in the queue and is
-  removed from it.
+  yours to the next free number before it merges. `main` has no merge queue
+  (since 2026-12-12), so two pull requests with the same number can both
+  merge; the run on `main` then fails `Test + Coverage`, the branch red watch
+  opens "CI is red on main", and the second one is renumbered in a fix.
 
 ## Development Environment
 

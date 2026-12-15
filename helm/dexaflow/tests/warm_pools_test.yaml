@@ -18,8 +18,8 @@ set:
   agentTLS.serverCertSecret: leoflow-tls
   agentTLS.caConfigMap: leoflow-ca
 tests:
-  # The default install must stay today's behavior: dedicated pod-per-task, the
-  # plaintext env-var agent credential, and liveness in observe. These three are
+  # The default install: dedicated pod-per-task, the plaintext env-var agent
+  # credential, and secret liveness enforced. These three are
   # stamped even at their defaults so a `helm upgrade` reasserts them over any
   # out-of-band `kubectl set env` — the chart is the source of truth for the
   # knobs a warm pool's security depends on.
@@ -40,7 +40,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: DEXAFLOW_AUTH_SECRET_LIVENESS_MODE
-            value: "observe"
+            value: "enforce"
 
   # The D6/D9 tuning caps are inert while the flag is off (the server's
   # validateExecution returns before reading them), so an OFF install carries
@@ -211,6 +211,7 @@ tests:
     set:
       execution.warmPoolsEnabled: true
       auth.agentTokenTransport: exchange
+      auth.secretLivenessMode: observe
     asserts:
       - failedTemplate:
           errorMessage: "execution.warmPoolsEnabled requires auth.agentTokenTransport=exchange AND auth.secretLivenessMode=enforce: a warm pod reuses one pod across many attempts, and only a per-attempt token that dies with its attempt keeps a superseded attempt from still resolving secrets (ADR 0058 D2). The server enforces the same coupling at boot, so this install would CrashLoopBackOff instead of running warm pools."

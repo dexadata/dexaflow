@@ -598,6 +598,7 @@ func (c *ServerConfig) Validate() error {
 	}
 	for _, check := range []func() error{
 		c.validateSecretPolicies,
+		c.validateJWTPreviousSecrets,
 		c.validateExecution,
 		func() error { return c.Retention.ValidateWith(c.Usage.Events.Enabled) },
 		c.validateExecutorPolicies,
@@ -605,6 +606,7 @@ func (c *ServerConfig) Validate() error {
 		c.validateDeployDefaults,
 		c.validateRequireDigest,
 		c.validateCIOIDC,
+		c.validateAPITokenMaxTTL,
 		c.validateMigrateOnBoot,
 		c.validateBootstrap,
 		c.validatePublicURL,
@@ -621,6 +623,9 @@ func (c *ServerConfig) Validate() error {
 	// verify), so the JWT secret is required for either.
 	if (c.Auth.Provider == AuthProviderJWT || c.Auth.Provider == AuthProviderOIDC) && c.Auth.JWT.Secret == "" {
 		return errors.New("auth.jwt.secret is required (set DEXAFLOW_AUTH_JWT_SECRET)")
+	}
+	if err := c.validateJWTSecretStrength(); err != nil {
+		return err
 	}
 	// auth.dev_no_auth disables authentication entirely; permit it only when the
 	// HTTP API binds to loopback, so a misconfigured (or accidental) dev bypass can
