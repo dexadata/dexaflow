@@ -192,7 +192,7 @@ func retentionConfig(sec config.RetentionSection) retention.Config {
 // never the primary path. Each phase runs under its own one-interval budget
 // (maintenancePhaseTimeout). Lite/subprocess never calls this: no pods, no
 // reaping.
-func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace string, reporter executor.OutcomeReporter, confirmer executor.InfraConfirmer, overrides overrideObservers, reaper *executor.Reaper, leading func() bool, logger *slog.Logger, podInformer *executor.PodInformer, podEvents bool, settled executor.SettledRunChecker, abandoned abandonedPods, pendingTimeout time.Duration) {
+func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace string, reporter executor.OutcomeReporter, confirmer executor.InfraConfirmer, overrides overrideObservers, reaper *executor.Reaper, leading func() bool, logger *slog.Logger, podInformer *executor.PodInformer, podEvents bool, settled executor.SettledRunChecker, abandoned abandonedPods, pendingTimeout time.Duration, warmMarks warmMarkEvidence) {
 	rec := executor.NewReconciler(cs, namespace, reporter)
 	// Stop the live pods of attempts a verdict ended (a run or task instance
 	// marked through the API, a stopped tenant) whose agent did not stop them,
@@ -204,6 +204,9 @@ func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace st
 	// The reconciler confirms the reapers' provisional infra marks (ADR 0052
 	// amendment, part 2); the caller makes the marks provisional in step.
 	rec.SetInfraConfirmer(confirmer)
+	// A warm-bound mark waits for its worker's evidence: a worker that keeps
+	// the outcome of a report that did not land re-sends it (ADR 0116).
+	warmMarks.wire(rec)
 	// A durable SUCCESS settled over an infra mark is metered and noted in the
 	// attempt's log (ADR 0052 amendment, part 1).
 	overrides.wire(rec)
