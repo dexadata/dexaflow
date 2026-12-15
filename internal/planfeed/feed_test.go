@@ -83,7 +83,7 @@ func (f *fakeStore) ServerIdentity(context.Context) (storage.ServerIdentity, err
 		return storage.ServerIdentity{}, f.identityErr
 	}
 	if len(f.identities) == 0 {
-		return storage.ServerIdentity{SystemIdentifier: "7", Timeline: 1}, nil
+		return baseIdentity, nil
 	}
 	id := f.identities[0]
 	if len(f.identities) > 1 {
@@ -91,6 +91,9 @@ func (f *fakeStore) ServerIdentity(context.Context) (storage.ServerIdentity, err
 	}
 	return id, nil
 }
+
+// baseIdentity is the fake server's identity unless a test sets another.
+var baseIdentity = storage.ServerIdentity{SystemIdentifier: "7", Timeline: 1, StartedAt: time.Unix(500, 0)}
 
 // gauges records the feed's metrics.
 type gauges struct {

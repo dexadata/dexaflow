@@ -122,16 +122,25 @@ func TestSourceReloadsAfterALapsedSwitch(t *testing.T) {
 	}
 }
 
-// A changed system identifier or timeline is a failover even when the
-// transaction counter did not move back (ADR 0115 section 2).
+// A promotion moves the server to a new timeline, a restart changes its
+// start time, and another cluster has another system identifier: each is a
+// failover even when the transaction counter did not move back (ADR 0115
+// section 2). The system identifier alone never changes on a promotion.
 func TestFeedDetectsAChangedServerIdentity(t *testing.T) {
+	timeline, restarted, other, standby := baseIdentity, baseIdentity, baseIdentity, baseIdentity
+	timeline.Timeline = 2
+	restarted.StartedAt = baseIdentity.StartedAt.Add(time.Minute)
+	other.SystemIdentifier = "8"
+	standby.Timeline = 0
 	for name, next := range map[string]storage.ServerIdentity{
-		"timeline":          {SystemIdentifier: "7", Timeline: 2},
-		"system identifier": {SystemIdentifier: "8", Timeline: 1},
+		"promoted to a new timeline": timeline,
+		"server restarted":           restarted,
+		"another cluster":            other,
+		"now a standby":              standby,
 	} {
 		t.Run(name, func(t *testing.T) {
 			now := time.Unix(1000, 0)
-			store := &fakeStore{wasOn: true, identities: []storage.ServerIdentity{{SystemIdentifier: "7", Timeline: 1}, next}}
+			store := &fakeStore{wasOn: true, identities: []storage.ServerIdentity{baseIdentity, next}}
 			f, _ := newTestFeed(store, &now)
 			hooked := 0
 			f.OnFailover(func() { hooked++ })
@@ -147,7 +156,34 @@ func TestFeedDetectsAChangedServerIdentity(t *testing.T) {
 	}
 }
 
-// A role refused the pg_control functions logs it once and relies on the
+// A role refused pg_control_system still has the timeline and the start
+// time: the feed logs the refusal once and keeps comparing them.
+func TestFeedWithoutTheSystemIdentifierStillComparesTheTimeline(t *testing.T) {
+	now := time.Unix(1000, 0)
+	noSys := baseIdentity
+	noSys.SystemIdentifier = ""
+	promoted := noSys
+	promoted.Timeline = 2
+	store := &fakeStore{wasOn: true, identities: []storage.ServerIdentity{noSys, noSys, promoted}}
+	f, _ := newTestFeed(store, &now)
+	var logs bytes.Buffer
+	f.SetLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	if err := begin(t, f); err != nil {
+		t.Fatal(err)
+	}
+	f.Reset(storage.FeedSnapshot{Xmin: 1, Xmax: 2})
+	if reload, err := f.Prepare(context.Background()); err != nil || reload {
+		t.Fatalf("Prepare on the same server = %v, %v; want no reload", reload, err)
+	}
+	if reload, err := f.Prepare(context.Background()); err != nil || !reload {
+		t.Fatalf("Prepare after a promotion = %v, %v; want a reload", reload, err)
+	}
+	if n := strings.Count(logs.String(), "pg_control_system"); n != 1 {
+		t.Errorf("the refused system identifier was logged %d times, want once:\n%s", n, logs.String())
+	}
+}
+
+// A role refused every identity read logs it once and relies on the
 // transaction counter alone: no further identity read, no reload.
 func TestFeedRefusedServerIdentityFallsBackToTheCounter(t *testing.T) {
 	now := time.Unix(1000, 0)

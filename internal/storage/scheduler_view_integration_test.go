@@ -200,19 +200,28 @@ func TestReadViewChangesResyncPagesEveryActiveRunOnce(t *testing.T) {
 	}
 }
 
-// ServerIdentity reads the system identifier and the timeline the leader
-// compares across ticks to see a failover.
+// ServerIdentity reads the system identifier, the current timeline (from
+// the WAL file name of the current WAL position, which a promotion moves at
+// once, unlike pg_control_checkpoint's) and the server's start time, which
+// the leader compares across ticks to see a failover or a restart.
 func TestPlanFeedServerIdentity(t *testing.T) {
 	pg, _, _, _, ctx := openExecPG(t)
 	id, err := storage.NewPlanFeedStore(pg).ServerIdentity(ctx)
 	if err != nil {
 		t.Fatalf("ServerIdentity: %v", err)
 	}
-	if id.SystemIdentifier == "" || id.Timeline < 1 {
-		t.Errorf("identity = %+v, want a system identifier and a timeline", id)
+	if id.SystemIdentifier == "" || id.Timeline < 1 || id.StartedAt.IsZero() {
+		t.Errorf("identity = %+v, want a system identifier, a timeline and a start time", id)
+	}
+	var walTimeline string
+	if err := pg.Pool.QueryRow(ctx, `SELECT substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8)`).Scan(&walTimeline); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("%08X", id.Timeline); want != walTimeline {
+		t.Errorf("timeline %s, want the current WAL file's %s", want, walTimeline)
 	}
 	again, err := storage.NewPlanFeedStore(pg).ServerIdentity(context.Background())
-	if err != nil || again != id {
+	if err != nil || !again.Equal(id) {
 		t.Errorf("a second read = %+v, %v; want %+v", again, err, id)
 	}
 }
