@@ -64,6 +64,9 @@ type Querier interface {
 	// duplicate dispatch cannot move the epoch of the live attempt. The row is the
 	// task's latest try, matching how the dispatcher has always resolved it.
 	ClaimAttemptEpoch(ctx context.Context, arg ClaimAttemptEpochParams) (ClaimAttemptEpochRow, error)
+	// Records that the task's attempt epoch now owns the run: after a reset, or
+	// when a new attempt of the same task reuses the run it created before.
+	ClaimTriggeredDagRun(ctx context.Context, arg ClaimTriggeredDagRunParams) error
 	// The DAG's stored next due time goes with its runs (#2175), and the slots of
 	// the deleted runs are never recorded as missed (#2631).
 	ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error)
@@ -181,6 +184,10 @@ type Querier interface {
 	// take their table defaults, so the rows are byte-identical to the loop: only
 	// the statement count changes (T INSERTs → 1 COPY).
 	CreateTaskInstances(ctx context.Context, arg []CreateTaskInstancesParams) (int64, error)
+	// A run created by a trigger_dag_run task (ADR 0103 item 4, #2343): queued and
+	// manual like an API trigger, plus the task that created it. The data
+	// interval is the logical date at both ends, as in CreateDagRun.
+	CreateTriggeredDagRun(ctx context.Context, arg CreateTriggeredDagRunParams) (DagRun, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.UUID, error)
 	// Whether run_id of the DAG dag_id in tenant tenant_id exists: the read behind
 	// a refused daily run cap charge, so a run that already exists keeps its usual
@@ -1485,6 +1492,9 @@ type Querier interface {
 	// The five-minute throttle is this predicate, so concurrent requests write
 	// once and an older time never moves the last use back.
 	TouchAPIToken(ctx context.Context, arg TouchAPITokenParams) (int64, error)
+	// The trigger_dag_run task as it is now: its attempt epoch fences the writes
+	// that follow, and only a deferred task triggers anything.
+	TriggerSourceTask(ctx context.Context, arg TriggerSourceTaskParams) (TriggerSourceTaskRow, error)
 	// The range of attempt epochs one try's executions can have, for the log
 	// reader (ADR 0051 amendment, #863). Epochs grow monotonically per row and the
 	// try only grows, so every execution of try N has an epoch above the latest

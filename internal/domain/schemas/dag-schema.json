@@ -241,6 +241,7 @@
             "bash",
             "airflow_operator",
             "external_wait",
+            "trigger_dag_run",
             "latest_only"
           ],
           "description": "latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one."
@@ -260,6 +261,26 @@
             "check_existence": { "type": "boolean", "description": "Checked on the wait's first look only." },
             "poke_interval_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 60; values under 30 wait 30 seconds." },
             "timeout_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 604800 (seven days), counted from the first deferral. At most ten years." }
+          }
+        },
+        "trigger_dag_run": {
+          "type": "object",
+          "description": "For type=trigger_dag_run: Airflow's TriggerDagRunOperator. The scheduler creates the run of trigger_dag_id in the same tenant, with no pod, and with wait_for_completion waits for it to end (ADR 0103, #2343).",
+          "required": ["trigger_dag_id"],
+          "additionalProperties": false,
+          "properties": {
+            "trigger_dag_id": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$" },
+            "trigger_run_id": { "type": "string", "minLength": 1, "maxLength": 255, "description": "Absent: an id derived from the source run and task, so a retry finds the run it created." },
+            "conf": { "type": "object", "description": "The created run's conf. At most 64 KiB." },
+            "logical_date": { "type": "string", "format": "date-time", "description": "Absent: the time of the trigger, or the source run's logical date with logical_date_from_run." },
+            "logical_date_from_run": { "type": "boolean", "description": "The created run takes the source run's logical date (the template {{ logical_date }} and its spellings)." },
+            "reset_dag_run": { "type": "boolean", "description": "Clear the existing run with the id instead of failing; a new attempt of the task clears the run it created before." },
+            "wait_for_completion": { "type": "boolean" },
+            "skip_when_already_exists": { "type": "boolean" },
+            "fail_when_dag_is_paused": { "type": "boolean" },
+            "allowed_states": { "type": "array", "maxItems": 4, "items": { "type": "string" }, "description": "Run states; default [\"success\"]. Read with wait_for_completion." },
+            "failed_states": { "type": "array", "maxItems": 4, "items": { "type": "string" }, "description": "Run states; default [\"failed\"]. Read with wait_for_completion." },
+            "poke_interval_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 60; values under 30 wait 30 seconds. The run's end also wakes the task." }
           }
         },
         "operator_class": {
@@ -566,6 +587,20 @@
           "then": {
             "required": [
               "external_wait"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "trigger_dag_run"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "trigger_dag_run"
             ]
           }
         }

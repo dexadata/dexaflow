@@ -262,6 +262,7 @@ holds, then re-run.
 | 062 (dbt manifests) | 62 | nothing: one transaction, rolled back, so neither table is there yet | 61 |
 | 063 (`schedule_tracked_since`) | 63 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 62; retry when `dags` is quiet |
 | 064 (index build) | 64 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_logical_run;` | 63 |
+| 065 (`triggered_by`) | 65 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 64; retry when `dag_runs` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1666,4 +1667,17 @@ name the same run
 ([#1620](https://github.com/dexadata/dexaflow/issues/1620)). The index is
 additive: 0.6.1 reads through `idx_dag_runs_dag_logical`, which stays, so a
 rollback keeps working. If the build is interrupted, follow the 064 row of
+[An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 0.6.3: TriggerDagRunOperator runs in the scheduler
+
+Migration `065_dag_runs_triggered_by` adds three nullable columns to
+`dag_runs` (`triggered_by_run_id`, `triggered_by_task_id`,
+`triggered_by_epoch`) in one short transaction; nothing is rewritten. They
+record which `TriggerDagRunOperator` task created a run
+([#2343](https://github.com/dexadata/dexaflow/issues/2343)). 0.6.2 neither
+reads nor writes them, so a rollback keeps working; the runs a trigger task
+created stay. Upgrade every replica before deploying a DAG that uses the
+operator: an older version does not know the `trigger_dag_run` task type. If
+the migration is interrupted, follow the 065 row of
 [An interrupted migration](#an-interrupted-migration).

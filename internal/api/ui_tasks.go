@@ -97,6 +97,8 @@ func classRef(t domain.TaskSpec) classRefDTO {
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.bash"), ClassName: "BashOperator"}
 	case domain.TaskTypeExternalWait:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskSensor"}
+	case domain.TaskTypeTriggerDagRun:
+		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.trigger_dagrun"), ClassName: "TriggerDagRunOperator"}
 	case domain.TaskTypeLatestOnly:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.latest_only"), ClassName: "LatestOnlyOperator"}
 	default:
@@ -131,6 +133,8 @@ func operatorName(t domain.TaskSpec) string {
 		return "BashOperator"
 	case domain.TaskTypeExternalWait:
 		return "ExternalTaskSensor"
+	case domain.TaskTypeTriggerDagRun:
+		return "TriggerDagRunOperator"
 	case domain.TaskTypeLatestOnly:
 		return "LatestOnlyOperator"
 	default:

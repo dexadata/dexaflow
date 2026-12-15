@@ -207,6 +207,9 @@ type TaskSpec struct {
 	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
 	// set only on that type.
 	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+	// TriggerDagRun is the run a trigger_dag_run task creates (ADR 0103 item
+	// 4, #2343); set only on that type.
+	TriggerDagRun *TriggerDagRunSpec `json:"trigger_dag_run,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -431,6 +434,9 @@ func (d *DAGSpec) Validate() error {
 		return err
 	}
 	if err := d.validateExternalWaits(); err != nil {
+		return err
+	}
+	if err := d.validateTriggerDagRuns(); err != nil {
 		return err
 	}
 	if err := d.validateTaskGroups(); err != nil {

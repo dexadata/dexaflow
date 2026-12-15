@@ -419,6 +419,10 @@ const defaultAlertConcurrency = 8
 
 // Scheduler advances dag runs by applying the planning rules each tick.
 type Scheduler struct {
+	// triggerer creates the runs of trigger_dag_run tasks (ADR 0103 item 4);
+	// nil leaves such a task deferred.
+	triggerer RunTriggerer
+
 	// leaseTerms, leaseGate and termCacheTTL back LeaderTerm, TermCurrent
 	// and FencedLeading (ADR 0106); unset, the term is 0 and the gate open.
 	leaseTerms   LeaseTerms
@@ -953,6 +957,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	// deferred this tick has reschedule_at now and is not in this snapshot as
 	// deferred, so it is first looked at on the next tick.
 	s.evaluateExternalWaits(ctx, runs)
+	s.evaluateTriggers(ctx, runs)
 	return spanError(ctx, createErr)
 }
 

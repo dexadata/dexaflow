@@ -178,6 +178,11 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(s TenantSuspension\) Active\(\) bool](<#TenantSuspension.Active>)
   - [func \(s TenantSuspension\) RefusalError\(\) error](<#TenantSuspension.RefusalError>)
   - [func \(s TenantSuspension\) Validate\(\) error](<#TenantSuspension.Validate>)
+- [type TriggerDagRunSpec](<#TriggerDagRunSpec>)
+  - [func \(s \*TriggerDagRunSpec\) Allowed\(\) \[\]string](<#TriggerDagRunSpec.Allowed>)
+  - [func \(s \*TriggerDagRunSpec\) Failed\(\) \[\]string](<#TriggerDagRunSpec.Failed>)
+  - [func \(s \*TriggerDagRunSpec\) FixedLogicalDate\(\) \(t time.Time, ok bool\)](<#TriggerDagRunSpec.FixedLogicalDate>)
+  - [func \(s \*TriggerDagRunSpec\) PokeInterval\(\) time.Duration](<#TriggerDagRunSpec.PokeInterval>)
 - [type TriggerRule](<#TriggerRule>)
 - [type UnitMisfitError](<#UnitMisfitError>)
   - [func \(e \*UnitMisfitError\) Error\(\) string](<#UnitMisfitError.Error>)
@@ -252,6 +257,17 @@ const (
     // logging and counting it, so an operator can roll a unit out without
     // failing tasks first.
     UnitEnforceWarn = "warn"
+)
+```
+
+<a name="DefaultTriggerPokeInterval"></a>Defaults and bounds of a trigger\_dag\_run task.
+
+```go
+const (
+    // DefaultTriggerPokeInterval is TriggerDagRunOperator's poke_interval.
+    DefaultTriggerPokeInterval = 60 * time.Second
+    // MaxTriggerConfBytes bounds the conf a task passes to the run it creates.
+    MaxTriggerConfBytes = 64 << 10
 )
 ```
 
@@ -560,7 +576,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L375>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L378>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -1249,7 +1265,7 @@ RunParams returns the params a task of this DAG runs with, as the JSON object th
 When neither the DAG nor the task declares params, conf is returned unchanged. A conf that is not a JSON object \(or null\) is an error.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L397>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L400>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1779,7 +1795,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L327-L364>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L330-L367>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2329,7 +2345,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L314-L322>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L317-L325>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2432,7 +2448,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L300-L310>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L303-L313>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -2671,7 +2687,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L297>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L300>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -2687,6 +2703,9 @@ type TaskSpec struct {
     // ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
     // set only on that type.
     ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+    // TriggerDagRun is the run a trigger_dag_run task creates (ADR 0103 item
+    // 4, #2343); set only on that type.
+    TriggerDagRun *TriggerDagRunSpec `json:"trigger_dag_run,omitempty"`
     // TaskGroup is the GroupID of the innermost task group the task was
     // declared in (#2338), empty outside any group. Display only.
     TaskGroup string `json:"task_group,omitempty"`
@@ -2778,7 +2797,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L381>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L384>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -2787,7 +2806,7 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L391>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L394>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -2894,6 +2913,12 @@ const (
 const TaskTypeExternalWait TaskType = "external_wait"
 ```
 
+<a name="TaskTypeTriggerDagRun"></a>TaskTypeTriggerDagRun is Airflow's TriggerDagRunOperator compiled to a run the scheduler creates itself \(ADR 0103 item 4, \#2343\). It starts no pod and runs no user code: the scheduler creates the run of the target DAG in the same tenant and, with wait\_for\_completion, waits in deferred until it ends.
+
+```go
+const TaskTypeTriggerDagRun TaskType = "trigger_dag_run"
+```
+
 <a name="TenantLimits"></a>
 ## type [TenantLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenant_limits.go#L13-L26>)
 
@@ -2980,6 +3005,76 @@ func (s TenantSuspension) Validate() error
 ```
 
 Validate refuses a suspension the engine cannot apply: a mode other than hold, drain or stop, or a reason longer than MaxSuspensionReasonLength.
+
+<a name="TriggerDagRunSpec"></a>
+## type [TriggerDagRunSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/trigger_dag_run.go#L26-L51>)
+
+TriggerDagRunSpec is what a trigger\_dag\_run task creates and waits for \(ADR 0103 item 1\). Every value is a literal the compiler captured.
+
+```go
+type TriggerDagRunSpec struct {
+    TriggerDagID string `json:"trigger_dag_id"`
+    // TriggerRunID is the run id to create; empty means one derived from the
+    // source run and task, so a retry finds the run it created.
+    TriggerRunID string `json:"trigger_run_id,omitempty"`
+    // Conf is the created run's conf, a JSON object.
+    Conf json.RawMessage `json:"conf,omitempty"`
+    // LogicalDate is an RFC 3339 literal. Empty means the time of the
+    // trigger, unless LogicalDateFromRun asks for the source run's own logical
+    // date (the template "{{ logical_date }}" and its spellings).
+    LogicalDate        string `json:"logical_date,omitempty"`
+    LogicalDateFromRun bool   `json:"logical_date_from_run,omitempty"`
+    ResetDagRun        bool   `json:"reset_dag_run,omitempty"`
+    WaitForCompletion  bool   `json:"wait_for_completion,omitempty"`
+    // SkipWhenAlreadyExists skips the task when a run with the id exists that
+    // this task did not create; otherwise that is a failure.
+    SkipWhenAlreadyExists bool `json:"skip_when_already_exists,omitempty"`
+    // FailWhenDagIsPaused fails the task when the target DAG is paused;
+    // otherwise the run is created and waits for the unpause.
+    FailWhenDagIsPaused bool `json:"fail_when_dag_is_paused,omitempty"`
+    // AllowedStates and FailedStates are run states, read only with
+    // WaitForCompletion; defaults success and failed.
+    AllowedStates       []string `json:"allowed_states,omitempty"`
+    FailedStates        []string `json:"failed_states,omitempty"`
+    PokeIntervalSeconds int64    `json:"poke_interval_seconds,omitempty"`
+}
+```
+
+<a name="TriggerDagRunSpec.Allowed"></a>
+### func \(\*TriggerDagRunSpec\) [Allowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/trigger_dag_run.go#L54>)
+
+```go
+func (s *TriggerDagRunSpec) Allowed() []string
+```
+
+Allowed returns the run states that end the wait in success.
+
+<a name="TriggerDagRunSpec.Failed"></a>
+### func \(\*TriggerDagRunSpec\) [Failed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/trigger_dag_run.go#L62>)
+
+```go
+func (s *TriggerDagRunSpec) Failed() []string
+```
+
+Failed returns the run states that end the wait in failure.
+
+<a name="TriggerDagRunSpec.FixedLogicalDate"></a>
+### func \(\*TriggerDagRunSpec\) [FixedLogicalDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/trigger_dag_run.go#L80>)
+
+```go
+func (s *TriggerDagRunSpec) FixedLogicalDate() (t time.Time, ok bool)
+```
+
+FixedLogicalDate parses LogicalDate; ok is false when it is empty.
+
+<a name="TriggerDagRunSpec.PokeInterval"></a>
+### func \(\*TriggerDagRunSpec\) [PokeInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/trigger_dag_run.go#L72>)
+
+```go
+func (s *TriggerDagRunSpec) PokeInterval() time.Duration
+```
+
+PokeInterval is how long a waiting task sleeps between looks at the run it created, when the run's end does not wake it first. Never under MinExternalWaitPokeInterval, as for external\_wait.
 
 <a name="TriggerRule"></a>
 ## type [TriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L54>)
