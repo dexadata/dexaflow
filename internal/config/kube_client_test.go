@@ -6,11 +6,12 @@ import (
 	"github.com/dexadata/dexaflow/internal/config"
 )
 
-// The Kubernetes client limits default to client-go's own (QPS 5, burst 10) on
-// one shared client, so an install that sets nothing keeps today's effective
-// apiserver budget exactly. A zero maintenance QPS means "share the dispatch
+// The dispatch client keeps client-go's limits (QPS 5, burst 10), and
+// maintenance gets its own client of 100 QPS and a burst of 200 by default
+// (ADR 0115 section 6), so the sweep's deletes never take a token pod
+// creation needs. A zero maintenance QPS still means "share the dispatch
 // client".
-func TestKubeClientDefaultsKeepClientGoLimits(t *testing.T) {
+func TestKubeClientDefaults(t *testing.T) {
 	c, err := config.LoadServer("", nil)
 	if err != nil {
 		t.Fatalf("LoadServer: %v", err)
@@ -19,11 +20,30 @@ func TestKubeClientDefaultsKeepClientGoLimits(t *testing.T) {
 	if k.QPS != 5 || k.Burst != 10 {
 		t.Errorf("dispatch client limits = qps %v burst %d, want client-go's 5/10", k.QPS, k.Burst)
 	}
-	if k.MaintenanceQPS != 0 || k.MaintenanceBurst != 0 {
-		t.Errorf("maintenance limits = qps %v burst %d, want 0/0 (share the dispatch client)", k.MaintenanceQPS, k.MaintenanceBurst)
+	if k.MaintenanceQPS != 100 || k.MaintenanceBurst != 200 {
+		t.Errorf("maintenance limits = qps %v burst %d, want a separate client at 100/200", k.MaintenanceQPS, k.MaintenanceBurst)
 	}
 	if k.ExchangeQPS != 0 || k.ExchangeBurst != 0 {
 		t.Errorf("exchange limits = qps %v burst %d, want 0/0 (the dispatch limits)", k.ExchangeQPS, k.ExchangeBurst)
+	}
+}
+
+// MaintenanceRate is the refill rate of the bucket the maintenance work
+// spends: its own client's QPS when set, the dispatch client's when shared,
+// and client-go's 5 for a non-positive dispatch QPS.
+func TestKubeClientMaintenanceRate(t *testing.T) {
+	cases := []struct {
+		k    config.KubeClientSection
+		want float64
+	}{
+		{config.KubeClientSection{QPS: 5, MaintenanceQPS: 100}, 100},
+		{config.KubeClientSection{QPS: 50, MaintenanceQPS: 0}, 50},
+		{config.KubeClientSection{QPS: 0, MaintenanceQPS: 0}, 5},
+	}
+	for _, c := range cases {
+		if got := c.k.MaintenanceRate(); got != c.want {
+			t.Errorf("MaintenanceRate(%+v) = %v, want %v", c.k, got, c.want)
+		}
 	}
 }
 
