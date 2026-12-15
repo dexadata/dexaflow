@@ -125,7 +125,7 @@ of one tenant name a ServiceAccount meant for another. With GKE Workload
 Identity or IRSA that ServiceAccount carries a cloud identity, and
 `automountServiceAccountToken: false` does not help: the cloud identity webhook
 works from the ServiceAccount itself. `tenants` narrows both lists per tenant,
-keyed by tenant name:
+keyed by tenant name, in the server config file:
 
 ```yaml
 executor:
