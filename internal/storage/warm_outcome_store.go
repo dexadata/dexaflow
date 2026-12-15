@@ -53,10 +53,8 @@ func overMarkTargetOf(id auth.AgentIdentity, tenant pgtype.UUID) (overMarkTarget
 // FailTaskInstanceOverInfraMark, which only a warm-bound attempt admits. It
 // reports whether the row changed and, when it did, the mark it overrode.
 // Any other state changes nothing.
-func (s *ExecutionStore) applyOverInfraMark(ctx context.Context, t overMarkTarget, state domain.TaskState, exitCode int, errMsg string, branch []byte) (string, bool, error) {
+func (s *ExecutionStore) applyOverInfraMark(ctx context.Context, t overMarkTarget, state domain.TaskState, exitCode int, errMsg string, branch []byte) (mark string, applied bool, err error) {
 	wait := scheduler.InfraConfirmMaxWait.Seconds()
-	var mark string
-	var err error
 	switch {
 	case state == domain.TaskStateSuccess && branch != nil:
 		var row queries.SucceedBranchTaskInstanceOverInfraMarkRow

@@ -276,13 +276,8 @@ func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error {
 		// count against MaxReconnects. The hold's absolute cap bounds it.
 		if w.reconnectToDeliver(ctx, err) {
 			holdReconnects++
-			slog.Warn("warm worker holds outcomes the control plane has not taken; reconnecting",
-				"reconnect", holdReconnects, "error", err)
-			if serr := w.backoffSleep(ctx, base, maxBackoff, holdReconnects); serr != nil {
-				return nil
-			}
-			if rerr := w.redialStream(); rerr != nil {
-				return fmt.Errorf("redialing control plane to deliver held outcomes: %w", rerr)
+			if stop, rerr := w.reconnectHolding(ctx, base, maxBackoff, holdReconnects, err); stop {
+				return rerr
 			}
 			continue
 		}
@@ -317,6 +312,22 @@ func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error {
 			return fmt.Errorf("redialing control plane after not-leader rejection: %w", rerr)
 		}
 	}
+}
+
+// reconnectHolding waits out reconnect n of a worker that holds outcomes and
+// re-dials (ADR 0116, section 4). stop is true when Run must return err: the
+// worker was canceled during the backoff (nil, a clean exit), or the re-dial
+// failed.
+func (w *WarmRunner) reconnectHolding(ctx context.Context, base, maxBackoff time.Duration, n int, cause error) (stop bool, err error) {
+	slog.Warn("warm worker holds outcomes the control plane has not taken; reconnecting",
+		"reconnect", n, "error", cause)
+	if w.backoffSleep(ctx, base, maxBackoff, n) != nil {
+		return true, nil //nolint:nilerr // canceled during the backoff (SIGTERM, parent shutdown): a clean exit
+	}
+	if rerr := w.redialStream(); rerr != nil {
+		return true, fmt.Errorf("redialing control plane to deliver held outcomes: %w", rerr)
+	}
+	return false, nil
 }
 
 // serve runs one connection's worth of the warm lifecycle: register the worker,
@@ -354,45 +365,7 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 	for {
 		assignment, rerr := w.recvWork(streamCtx, stream, msgs)
 		if rerr != nil {
-			// D6 idle-recycle: no assignment arrived within IdleTTL, so recycle this
-			// worker for freshness / scale-down. A closed / drained stream (EOF), a
-			// parent shutdown (SIGTERM, surfaced on the stream as codes.Canceled), and
-			// the control plane ending the stream at ITS shutdown (Unavailable) also
-			// mean "stop serving" — all exit cleanly. Anything else is a real transport
-			// failure worth surfacing.
-			//
-			// Unavailable is accepted HERE ONLY. This branch is the idle worker: it has
-			// nothing in flight, so a control plane that went away is a clean recycle
-			// and the reconciler brings the pod back against whichever replica
-			// survives. Treated as an error it cost one Failed pod and one ERROR line
-			// per warm worker per control-plane restart, which is the same signal-
-			// burning the shutdown fix set out to remove, relocated from the server's
-			// warnings to the workers' exit codes. It is deliberately NOT accepted in
-			// serveAssignment's branch below, nor at Run's top level: an attempt dying
-			// mid-flight, and a real outage, must both still surface as failures. The
-			// consequence an operator sees is a busy worker that completes its attempt,
-			// fails its slot-free send on the dead stream, and exits non-zero — one
-			// Failed warm pod per busy worker per control-plane restart, which is what
-			// the warm-worker-lost reaper keys on (#918, landed in #927).
-			if errors.Is(rerr, errIdleRecycle) {
-				slog.Info("warm worker idle-recycle: no assignment within idle TTL", "idle_ttl", w.IdleTTL)
-				return nil
-			}
-			if errors.Is(rerr, errHoldDrained) {
-				slog.Info("warm worker draining: its held outcomes are settled")
-				return nil
-			}
-			if errors.Is(rerr, io.EOF) || status.Code(rerr) == codes.Canceled || ctx.Err() != nil {
-				return nil
-			}
-			if status.Code(rerr) == codes.Unavailable {
-				slog.Info("warm worker recycling: the control plane ended the assignment stream while this worker was idle", "error", rerr)
-				return nil
-			}
-			if acceptedByHeader(stream) {
-				w.leaderAccepted = true
-			}
-			return fmt.Errorf("receiving assignment: %w", rerr)
+			return w.endOfStream(ctx, stream, rerr)
 		}
 		// Only a leader hands out assignments, so this stream was accepted.
 		w.leaderAccepted = true
@@ -427,6 +400,50 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 			return nil
 		}
 	}
+}
+
+// endOfStream is what serve returns when waiting for work ended with rerr.
+func (w *WarmRunner) endOfStream(ctx context.Context, stream agentv1.AgentService_AwaitAssignmentClient, rerr error) error {
+	// D6 idle-recycle: no assignment arrived within IdleTTL, so recycle this
+	// worker for freshness / scale-down. A closed / drained stream (EOF), a
+	// parent shutdown (SIGTERM, surfaced on the stream as codes.Canceled), and
+	// the control plane ending the stream at ITS shutdown (Unavailable) also
+	// mean "stop serving": all exit cleanly. A worker that holds outcomes
+	// reconnects on these instead (Run, ADR 0116). Anything else is a real transport
+	// failure worth surfacing.
+	//
+	// Unavailable is accepted HERE ONLY. This branch is the idle worker: it has
+	// nothing in flight, so a control plane that went away is a clean recycle
+	// and the reconciler brings the pod back against whichever replica
+	// survives. Treated as an error it cost one Failed pod and one ERROR line
+	// per warm worker per control-plane restart, which is the same signal-
+	// burning the shutdown fix set out to remove, relocated from the server's
+	// warnings to the workers' exit codes. It is deliberately NOT accepted in
+	// serveAssignment's branch below, nor at Run's top level: an attempt dying
+	// mid-flight, and a real outage, must both still surface as failures. The
+	// consequence an operator sees is a busy worker that completes its attempt,
+	// fails its slot-free send on the dead stream, and exits non-zero: one
+	// Failed warm pod per busy worker per control-plane restart, which is what
+	// the warm-worker-lost reaper keys on (#918, landed in #927).
+	if errors.Is(rerr, errIdleRecycle) {
+		slog.Info("warm worker idle-recycle: no assignment within idle TTL", "idle_ttl", w.IdleTTL)
+		return nil
+	}
+	if errors.Is(rerr, errHoldDrained) {
+		slog.Info("warm worker draining: its held outcomes are settled")
+		return nil
+	}
+	if errors.Is(rerr, io.EOF) || status.Code(rerr) == codes.Canceled || errors.Is(rerr, context.Canceled) {
+		return nil
+	}
+	if status.Code(rerr) == codes.Unavailable {
+		slog.Info("warm worker recycling: the control plane ended the assignment stream while this worker was idle", "error", rerr)
+		return nil
+	}
+	if acceptedByHeader(stream) {
+		w.leaderAccepted = true
+	}
+	return fmt.Errorf("receiving assignment: %w", rerr)
 }
 
 // drainDue reports, and logs, whether a drain bound (D9/D10) has passed.
