@@ -313,7 +313,7 @@ CROSS JOIN LATERAL (
     SELECT r.state
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) lr
 WHERE d.tenant_id = $1
@@ -1556,11 +1556,11 @@ JOIN LATERAL (
     SELECT dr.run_id, dr.logical_date, dr.state, dr.trigger, dr.queued_at, dr.started_at, dr.ended_at
     FROM dag_runs dr
     WHERE dr.dag_id = d.id
-    ORDER BY dr.logical_date DESC
+    ORDER BY dr.logical_date DESC, dr.run_id DESC
     LIMIT $3
 ) r ON true
 WHERE d.tenant_id = $1 AND d.dag_id = ANY($2::text[])
-ORDER BY d.dag_id, r.logical_date DESC
+ORDER BY d.dag_id, r.logical_date DESC, r.run_id DESC
 `
 
 type LatestRunsForDagsParams struct {
@@ -1820,7 +1820,7 @@ func (q *Queries) ListBusyWarmWorkerPods(ctx context.Context) ([]*string, error)
 const listDagRunsByDag = `-- name: ListDagRunsByDag :many
 SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at FROM dag_runs
 WHERE tenant_id = $1 AND dag_id = $2
-ORDER BY logical_date DESC
+ORDER BY logical_date DESC, run_id DESC
 LIMIT $3 OFFSET $4
 `
 

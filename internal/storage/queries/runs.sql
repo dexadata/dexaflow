@@ -110,7 +110,7 @@ WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id) AND r.ru
 -- name: ListDagRunsByDag :many
 SELECT * FROM dag_runs
 WHERE tenant_id = $1 AND dag_id = $2
-ORDER BY logical_date DESC
+ORDER BY logical_date DESC, run_id DESC
 LIMIT $3 OFFSET $4;
 
 -- name: CountDagRunsByDag :one
@@ -1295,11 +1295,11 @@ JOIN LATERAL (
     SELECT dr.run_id, dr.logical_date, dr.state, dr.trigger, dr.queued_at, dr.started_at, dr.ended_at
     FROM dag_runs dr
     WHERE dr.dag_id = d.id
-    ORDER BY dr.logical_date DESC
+    ORDER BY dr.logical_date DESC, dr.run_id DESC
     LIMIT $3
 ) r ON true
 WHERE d.tenant_id = $1 AND d.dag_id = ANY($2::text[])
-ORDER BY d.dag_id, r.logical_date DESC;
+ORDER BY d.dag_id, r.logical_date DESC, r.run_id DESC;
 
 -- name: TaskInstancesForDagRuns :many
 SELECT dr.run_id, ti.task_id, ti.try_number, ti.state,
@@ -1319,7 +1319,7 @@ CROSS JOIN LATERAL (
     SELECT r.state
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) lr
 WHERE d.tenant_id = $1
