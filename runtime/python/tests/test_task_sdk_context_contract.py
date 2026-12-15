@@ -276,7 +276,10 @@ def _callback_context(tmp_path, monkeypatch, relevant_ti):
 
 def test_dag_callback_context_is_the_task_context_and_reason(tmp_path, monkeypatch):
     context = _callback_context(tmp_path, monkeypatch, _RELEVANT_TI)
-    expected = _sdk_context_keys() - (set(CONTEXT_KEYS_NOT_PROVIDED) - {"reason"})
+    # A DAG-level callback answers a settled run, not a raised error, so like
+    # Airflow it gets no "exception" (ADR 0113); a Task SDK that annotates the
+    # key must not make it expected here.
+    expected = _sdk_context_keys() - (set(CONTEXT_KEYS_NOT_PROVIDED) - {"reason"}) - {"exception"}
     assert set(context) == expected
     assert context["reason"] == "task_failure"
     assert context["ti"].task_id == "build" and context["ti"].state == "failed"
