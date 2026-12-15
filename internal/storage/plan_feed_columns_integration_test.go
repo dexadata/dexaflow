@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
@@ -31,7 +30,7 @@ func TestPlanChangeTriggersWatchTheProjection(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, err := NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := NewPostgres(ctx, DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatal(err)
 	}

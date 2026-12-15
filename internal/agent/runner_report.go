@@ -168,6 +168,44 @@ func jitterDelay(d time.Duration) time.Duration {
 // on the warm pod's own liveness, so a live worker retrying is never falsely
 // reaped for it.
 func (r *Runner) reportRequest(ctx context.Context, req *agentv1.ReportStateRequest) error {
+	r.lastReportLanded = false
+	err := r.deliverReport(ctx, req)
+	if err != nil && !r.lastReportLanded {
+		r.keepUnlanded(req)
+	}
+	return err
+}
+
+// maxHeldReasonBytes caps the failure reason a kept outcome carries (ADR
+// 0116, section 2).
+const maxHeldReasonBytes = 4 << 10
+
+// keepUnlanded keeps the outcome of a terminal report that did not land, for
+// a warm worker to re-send on its stream (ADR 0116): only a warm attempt's
+// SUCCESS or FAILED that the caller marked holdable. It holds no return
+// value: the report carries none, and a SUCCESS is holdable only after the
+// XCom pushes landed.
+func (r *Runner) keepUnlanded(req *agentv1.ReportStateRequest) {
+	state := req.GetState()
+	if !r.warmAttempt || !r.holdable ||
+		(state != agentv1.TaskState_TASK_STATE_SUCCESS && state != agentv1.TaskState_TASK_STATE_FAILED) {
+		return
+	}
+	reason := req.GetErrorMessage()
+	if len(reason) > maxHeldReasonBytes {
+		reason = reason[:maxHeldReasonBytes]
+	}
+	r.unlanded = &agentv1.PendingOutcome{
+		State: state, ExitCode: req.GetExitCode(), ErrorMessage: reason, Branch: req.GetBranch(),
+	}
+}
+
+// unlandedOutcome is the outcome this attempt kept because its terminal
+// report did not land, nil when it kept none.
+func (r *Runner) unlandedOutcome() *agentv1.PendingOutcome { return r.unlanded }
+
+// deliverReport is reportRequest's delivery loop.
+func (r *Runner) deliverReport(ctx context.Context, req *agentv1.ReportStateRequest) error {
 	// internalSpent is the backoff spent on Internal answers, which (unlike the
 	// codes retryable names) are retried only within transientRetryBudget:
 	// Internal is what the control plane answered for a store error before it
@@ -182,6 +220,7 @@ func (r *Runner) reportRequest(ctx context.Context, req *agentv1.ReportStateRequ
 		resp, err := r.Client.ReportState(ctx, req)
 		if err == nil {
 			r.reportLanded = true
+			r.lastReportLanded = true
 			// should_terminate means the row already moved on, a reaper settled it,
 			// a later attempt superseded it, or (on a retry here) our own earlier
 			// attempt applied but its ack was lost. We cannot tell "superseded" from

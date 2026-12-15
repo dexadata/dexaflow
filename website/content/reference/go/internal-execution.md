@@ -284,7 +284,7 @@ type HeartbeatFleetCounter interface {
 ```
 
 <a name="InfraOverride"></a>
-## type [InfraOverride](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/infra.go#L24-L30>)
+## type [InfraOverride](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/infra.go#L32-L38>)
 
 InfraOverride describes a durable SUCCESS settled over a reaper's infra mark: the mark it overrode \(agent\_lost, pod\_lost or dispatch\_lost\) and the attempt's log location, for the system line that records it.
 
@@ -299,7 +299,7 @@ type InfraOverride struct {
 ```
 
 <a name="InfraOverrideReporter"></a>
-## type [InfraOverrideReporter](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/infra.go#L36-L39>)
+## type [InfraOverrideReporter](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/infra.go#L44-L47>)
 
 InfraOverrideReporter is implemented by an OutcomeReporter that can tell a SUCCESS settle that changed no row apart, and settle a durable SUCCESS over a provisional infra mark of the same attempt \(ADR 0052 amendment, part 1\). The reconciler uses it when the reporter implements it.
 
@@ -442,7 +442,7 @@ type PodSecurity struct {
 ```
 
 <a name="ProvisionalInfraFailure"></a>
-## type [ProvisionalInfraFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/infra.go#L8-L14>)
+## type [ProvisionalInfraFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/infra.go#L8-L22>)
 
 ProvisionalInfraFailure is one infra mark \(agent\_lost, pod\_lost, dispatch\_lost\) the reconciler has not confirmed yet \(ADR 0052 amendment, part 2\), with the attempt it names.
 
@@ -453,11 +453,19 @@ type ProvisionalInfraFailure struct {
     TaskID         string
     TryNumber      int
     AttemptEpoch   int
+    // WarmWorkerID is the pod name of the warm worker the attempt was bound
+    // to, empty for a dedicated attempt. A warm-bound mark waits for that
+    // worker's evidence before it is confirmed (ADR 0116).
+    WarmWorkerID string
+    // WarmWorkerIdentity is the authenticated identity of the stream that
+    // bound the attempt, empty when it was bound without one. Only that
+    // identity's heartbeats on that pod count as the worker's evidence.
+    WarmWorkerIdentity string
 }
 ```
 
 <a name="ProvisionalInfraFailure.Attempt"></a>
-### func \(ProvisionalInfraFailure\) [Attempt](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/infra.go#L17>)
+### func \(ProvisionalInfraFailure\) [Attempt](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/infra.go#L25>)
 
 ```go
 func (p ProvisionalInfraFailure) Attempt() Attempt

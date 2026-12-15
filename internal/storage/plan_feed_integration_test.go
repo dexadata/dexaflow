@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/planfeed"
 	"github.com/dexadata/dexaflow/internal/scheduler"
@@ -193,7 +192,7 @@ func TestPlanChangesRecordDagPoolAndTenantWrites(t *testing.T) {
 // transaction on the test's pool is another session.
 func feedPool(t *testing.T, ctx context.Context) *storage.Postgres {
 	t.Helper()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: os.Getenv("DATABASE_URL")})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: os.Getenv("DATABASE_URL")})
 	if err != nil {
 		t.Fatal(err)
 	}

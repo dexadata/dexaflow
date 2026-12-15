@@ -601,6 +601,43 @@ such a pod only holds a slot of the pool until its idle TTL. The deadlines are
 measured against the control plane's clock from the pod's creation time, so
 the cluster's clocks need to be in sync (NTP).
 
+### A report that does not land
+
+A worker that is alive but cannot deliver an attempt's terminal report (a
+database failover, a long leader change) keeps the attempt's outcome instead
+of letting the attempt run again
+(ADR 0116).
+It keeps a `SUCCESS` once the attempt's XComs landed, and a `FAILED` only when
+the task's code started and exited on its own: a task that never started, a
+watchdog kill or a teardown is re-placed as before. It re-sends what it holds
+with every stream heartbeat until the control plane writes it and acknowledges
+it. The control plane applies an outcome only to the attempt bound to that
+worker's pod, under the worker's own token, on the same try and epoch, while
+the attempt is still running or carries an unconfirmed infra mark of its own;
+a `FAILED` written over such a mark counts the try. A late `SUCCESS` report
+of the attempt itself lands over its own mark the same way; a late `FAILED`
+report does not, since the report alone does not say the code exited on its
+own, and the attempt is re-placed.
+
+Meanwhile:
+
+- The infra mark of an attempt bound to a live worker is not confirmed until a
+  heartbeat sent after the mark leaves the attempt out of what the worker runs
+  and holds, the worker's pod is gone, or the two minute confirmation valve
+  passes.
+- The worker reconnects on `Unavailable`, a broken connection or a refusal
+  because the control plane still holds its previous stream, instead of
+  exiting, without spending its reconnect budget, and holds off its idle
+  recycle and drain until what it holds is taken or dropped.
+- It keeps at most 16 outcomes and 64 KiB. At that cap it takes no new work
+  until one is acknowledged.
+- An outcome is dropped two minutes after the control plane last saw it
+  without being able to write it, and in any case after `maxWorkerLifetime`
+  (at least 12 minutes) from when it was kept.
+
+A worker built on an older runtime keeps nothing, and its attempts' infra
+marks are confirmed as before.
+
 ## Per-tenant cap
 
 On a shared, multi-team cluster one tenant must not pin unlimited idle pods and

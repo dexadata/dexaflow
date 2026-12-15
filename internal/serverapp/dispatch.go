@@ -370,14 +370,15 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 	// confirming at mark time.
 	store.SetProvisionalInfraMarks(true)
 	startMaintenance(ctx, mcs, cfg.Executor.TaskNamespace, execStore, store, overrideObservers{metrics: metrics, sink: markers}, reaper, leading, logger, podInformer, cfg.Executor.PodEventSettle, settledRunCollection(cfg.Executor, execStore),
-		abandonedPods{attempts: store, stopper: reapExec}, cfg.Executor.PendingTimeout(), newSweepOptions(cfg.Executor, sched.LeaderSince, metrics).withFailover(sched.OnDatabaseFailover))
+		abandonedPods{attempts: store, stopper: reapExec}, cfg.Executor.PendingTimeout(), newSweepOptions(cfg.Executor, sched.LeaderSince, metrics).withFailover(sched.OnDatabaseFailover),
+		warmMarkEvidence{reg: warmPools, fleet: warmLister, term: sched.LeaderSince})
 	startStagingGC(ctx, mcs, cfg.Executor.TaskNamespace, store, leading, logger, metrics)
 	// Warm-pool reconciler (ADR 0058 N1b2b, model A2): keeps min_idle warm workers
 	// ready per active dag_version. Started ONLY when warm pools are enabled, with
 	// them off it is never constructed, so no warm pod is ever created and dispatch
 	// stays byte-for-byte today's dedicated pod-per-task.
 	if cfg.Execution.WarmPoolsEnabled {
-		store.SetWarmExecution(cfg.Execution, executionPolicy(cfg.Executor.Defaults), dispatcher.WarmPolicy())
+		store.SetWarmExecution(warmExecution(cfg.Execution), executionPolicy(cfg.Executor.Defaults), dispatcher.WarmPolicy())
 		// The busy set (running attempts durably bound to a warm worker) makes the
 		// reconciler busy-aware (ADR 0058 N1d-b): it scales the IDLE buffer and never
 		// deletes a worker with an in-flight attempt. store implements it.

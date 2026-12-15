@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -30,7 +29,7 @@ func BenchmarkPlanChangesTriggersOffIntegration(b *testing.B) {
 		b.Skip("DATABASE_URL must point at a migrated database")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		b.Fatalf("connect: %v", err)
 	}

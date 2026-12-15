@@ -603,6 +603,14 @@ type Reconciler struct {
 	// confirmer, when set, runs the infra confirmation pass after the settle
 	// loop of every sweep (ADR 0052 amendment, part 2). Nil: no pass.
 	confirmer InfraConfirmer
+	// warmBeats, warmFleet and warmTerm make a warm-bound mark wait for its
+	// worker's evidence (ADR 0116, section 6); warmWaits is the pass's memory
+	// of those marks for the current leader term. Nil warmBeats confirms a
+	// warm-bound mark like any other.
+	warmBeats WarmWorkerBeats
+	warmFleet WarmPodLister
+	warmTerm  func() time.Time
+	warmWaits warmMarkWaits
 	// overrideRecorder and overrideSink make a durable SUCCESS settled over an
 	// infra mark visible (ADR 0052 amendment, part 1); nil leaves them off.
 	overrideRecorder InfraOverrideRecorder

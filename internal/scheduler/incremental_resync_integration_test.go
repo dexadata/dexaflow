@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/planfeed"
 	"github.com/dexadata/dexaflow/internal/scheduler"
@@ -96,7 +95,7 @@ func TestResyncRepairsARunWhoseFeedRowWasDeletedIntegration(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, perr := storage.NewPostgres(ctx, config.DatabaseSection{URL: dsn})
+	pg, perr := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: dsn})
 	if perr != nil {
 		t.Fatal(perr)
 	}

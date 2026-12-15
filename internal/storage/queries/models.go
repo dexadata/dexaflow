@@ -419,6 +419,7 @@ type TaskInstance struct {
 	DispatchUnavailableSince pgtype.Timestamptz `json:"dispatch_unavailable_since"`
 	BranchDecision           []byte             `json:"branch_decision"`
 	Type                     string             `json:"type"`
+	WarmWorkerIdentity       *string            `json:"warm_worker_identity"`
 }
 
 type TaskInstanceHistory struct {

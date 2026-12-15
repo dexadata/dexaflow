@@ -13,20 +13,22 @@ import (
 
 const bindWarmAttempt = `-- name: BindWarmAttempt :execrows
 UPDATE task_instances
-SET warm_worker_id = $4
+SET warm_worker_id = $4,
+    warm_worker_identity = $5
 WHERE dag_run_id = $1
   AND task_id = $2
   AND try_number = $3
-  AND attempt_epoch = COALESCE($5::int, 0)
+  AND attempt_epoch = COALESCE($6::int, 0)
   AND state IN ('scheduled', 'queued', 'running')
 `
 
 type BindWarmAttemptParams struct {
-	DagRunID     pgtype.UUID `json:"dag_run_id"`
-	TaskID       string      `json:"task_id"`
-	TryNumber    int32       `json:"try_number"`
-	WarmWorkerID *string     `json:"warm_worker_id"`
-	AttemptEpoch *int32      `json:"attempt_epoch"`
+	DagRunID           pgtype.UUID `json:"dag_run_id"`
+	TaskID             string      `json:"task_id"`
+	TryNumber          int32       `json:"try_number"`
+	WarmWorkerID       *string     `json:"warm_worker_id"`
+	WarmWorkerIdentity *string     `json:"warm_worker_identity"`
+	AttemptEpoch       *int32      `json:"attempt_epoch"`
 }
 
 // Records the durable warm-attempt binding (ADR 0058 N1d-a1): the warm worker
@@ -46,12 +48,18 @@ type BindWarmAttemptParams struct {
 // attempt_epoch) to match exactly the attempt the assignment named. Returns the
 // affected row count; zero means the attempt already moved on (terminal or
 // superseded), and the caller treats that as a benign no-op, never an error.
+//
+// warm_worker_identity is the binding stream's authenticated identity (the
+// worker token's WorkerID), written in the same statement (ADR 0116): an
+// outcome the worker re-sends on its stream is applied only under that
+// identity, since warm_worker_id is a locator the worker reports itself.
 func (q *Queries) BindWarmAttempt(ctx context.Context, arg BindWarmAttemptParams) (int64, error) {
 	result, err := q.db.Exec(ctx, bindWarmAttempt,
 		arg.DagRunID,
 		arg.TaskID,
 		arg.TryNumber,
 		arg.WarmWorkerID,
+		arg.WarmWorkerIdentity,
 		arg.AttemptEpoch,
 	)
 	if err != nil {
@@ -603,7 +611,7 @@ func (q *Queries) CreateScheduledRunByDagID(ctx context.Context, arg CreateSched
 const createTaskInstance = `-- name: CreateTaskInstance :one
 INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries, state, pool, try_number, pool_slots)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8)
-RETURNING id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type
+RETURNING id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type, warm_worker_identity
 `
 
 type CreateTaskInstanceParams struct {
@@ -670,6 +678,7 @@ func (q *Queries) CreateTaskInstance(ctx context.Context, arg CreateTaskInstance
 		&i.DispatchUnavailableSince,
 		&i.BranchDecision,
 		&i.Type,
+		&i.WarmWorkerIdentity,
 	)
 	return i, err
 }
@@ -1223,6 +1232,60 @@ func (q *Queries) FailTaskInstanceInfraIfActive(ctx context.Context, arg FailTas
 		arg.AttemptEpoch,
 	)
 	return err
+}
+
+const failTaskInstanceOverInfraMark = `-- name: FailTaskInstanceOverInfraMark :one
+UPDATE task_instances ti
+SET ended_at = now(), exit_code = $1,
+    error_message = $2,
+    last_failure_kind = NULL, infra_confirmed_at = NULL
+FROM dag_runs dr,
+     (SELECT p.id, p.error_message FROM task_instances p WHERE p.id = $3) prev
+WHERE ti.id = $3 AND prev.id = ti.id
+  AND ti.try_number = $4
+  AND ti.attempt_epoch = $5
+  AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
+  AND ti.infra_confirmed_at IS NULL
+  AND ti.warm_worker_id IS NOT NULL
+  AND ti.ended_at > now() - make_interval(secs => $6::float8)
+  AND ti.tenant_id = $7
+  AND dr.id = ti.dag_run_id AND dr.state = 'running'
+RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark
+`
+
+type FailTaskInstanceOverInfraMarkParams struct {
+	ExitCode              *int32      `json:"exit_code"`
+	ErrorMessage          *string     `json:"error_message"`
+	ID                    pgtype.UUID `json:"id"`
+	TryNumber             int32       `json:"try_number"`
+	AttemptEpoch          int32       `json:"attempt_epoch"`
+	ConfirmMaxWaitSeconds float64     `json:"confirm_max_wait_seconds"`
+	TenantID              pgtype.UUID `json:"tenant_id"`
+}
+
+// A warm attempt's own held FAILED outcome over a reaper's provisional infra
+// mark of exactly that attempt (ADR 0116, sections 1 and 2): only the held
+// outcome path calls it, never a plain FAILED report. Its code ran and failed, so
+// the mark becomes an application failure (last_failure_kind NULL) and the
+// retry policy counts the try, instead of the planner re-placing it off the
+// budget and running the code again. Only a warm-bound attempt
+// (warm_worker_id set): for a dedicated pod only a SUCCESS overrides the mark
+// (ADR 0052). Same window as SucceedTaskInstanceOverInfraMark: unconfirmed,
+// inside the confirmation valve, on a running run. tenant_id is the caller's
+// token tenant. Returns the overridden mark; no row means nothing changed.
+func (q *Queries) FailTaskInstanceOverInfraMark(ctx context.Context, arg FailTaskInstanceOverInfraMarkParams) (string, error) {
+	row := q.db.QueryRow(ctx, failTaskInstanceOverInfraMark,
+		arg.ExitCode,
+		arg.ErrorMessage,
+		arg.ID,
+		arg.TryNumber,
+		arg.AttemptEpoch,
+		arg.ConfirmMaxWaitSeconds,
+		arg.TenantID,
+	)
+	var mark string
+	err := row.Scan(&mark)
+	return mark, err
 }
 
 const getDagRun = `-- name: GetDagRun :one
@@ -2709,7 +2772,13 @@ SELECT ti.id AS task_instance_id,
        ti.dag_run_id,
        ti.task_id,
        ti.try_number,
-       ti.attempt_epoch
+       ti.attempt_epoch,
+       -- The warm worker the attempt was bound to, empty for a dedicated
+       -- attempt: a warm-bound mark waits for its worker's evidence (ADR 0116).
+       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id,
+       -- The binding stream's authenticated identity: the pass reads the
+       -- heartbeat of that identity on that pod only (ADR 0116).
+       COALESCE(ti.warm_worker_identity, '')::text AS warm_worker_identity
 FROM task_instances ti
 JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.state IN ('queued', 'running')
 WHERE ti.state = 'failed'
@@ -2720,11 +2789,13 @@ LIMIT 100
 `
 
 type ListProvisionalInfraFailuresRow struct {
-	TaskInstanceID pgtype.UUID `json:"task_instance_id"`
-	DagRunID       pgtype.UUID `json:"dag_run_id"`
-	TaskID         string      `json:"task_id"`
-	TryNumber      int32       `json:"try_number"`
-	AttemptEpoch   int32       `json:"attempt_epoch"`
+	TaskInstanceID     pgtype.UUID `json:"task_instance_id"`
+	DagRunID           pgtype.UUID `json:"dag_run_id"`
+	TaskID             string      `json:"task_id"`
+	TryNumber          int32       `json:"try_number"`
+	AttemptEpoch       int32       `json:"attempt_epoch"`
+	WarmWorkerID       string      `json:"warm_worker_id"`
+	WarmWorkerIdentity string      `json:"warm_worker_identity"`
 }
 
 // Provisional infra marks for the reconciler's confirmation pass (ADR 0052
@@ -2750,6 +2821,8 @@ func (q *Queries) ListProvisionalInfraFailures(ctx context.Context) ([]ListProvi
 			&i.TaskID,
 			&i.TryNumber,
 			&i.AttemptEpoch,
+			&i.WarmWorkerID,
+			&i.WarmWorkerIdentity,
 		); err != nil {
 			return nil, err
 		}
@@ -3261,7 +3334,7 @@ func (q *Queries) ListTaskInstancePlanStateByRuns(ctx context.Context, dagRunIds
 }
 
 const listTaskInstancesByRun = `-- name: ListTaskInstancesByRun :many
-SELECT id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type FROM task_instances
+SELECT id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type, warm_worker_identity FROM task_instances
 WHERE tenant_id = $1 AND dag_run_id = $2 AND type = 'task'
 ORDER BY task_id
 `
@@ -3320,6 +3393,7 @@ func (q *Queries) ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstan
 			&i.DispatchUnavailableSince,
 			&i.BranchDecision,
 			&i.Type,
+			&i.WarmWorkerIdentity,
 		); err != nil {
 			return nil, err
 		}
@@ -3332,7 +3406,7 @@ func (q *Queries) ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstan
 }
 
 const listTaskInstancesFiltered = `-- name: ListTaskInstancesFiltered :many
-SELECT id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type FROM task_instances
+SELECT id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type, warm_worker_identity FROM task_instances
 WHERE tenant_id = $1 AND dag_run_id = $2 AND type = 'task'
   AND (cardinality($3::text[]) = 0 OR state::text = ANY($3::text[]))
   AND ($4::text IS NULL OR task_id ILIKE '%' || $4 || '%')
@@ -3409,6 +3483,7 @@ func (q *Queries) ListTaskInstancesFiltered(ctx context.Context, arg ListTaskIns
 			&i.DispatchUnavailableSince,
 			&i.BranchDecision,
 			&i.Type,
+			&i.WarmWorkerIdentity,
 		); err != nil {
 			return nil, err
 		}
@@ -5661,6 +5736,67 @@ func (q *Queries) SucceedBranchTaskInstanceIfActive(ctx context.Context, arg Suc
 	return result.RowsAffected(), nil
 }
 
+const succeedBranchTaskInstanceOverInfraMark = `-- name: SucceedBranchTaskInstanceOverInfraMark :one
+UPDATE task_instances ti
+SET state = 'success', ended_at = now(), error_message = NULL,
+    exit_code = 0, last_failure_kind = NULL,
+    branch_decision = $1::jsonb
+FROM dag_runs dr, dags d,
+     (SELECT p.id, p.error_message FROM task_instances p WHERE p.id = $2) prev
+WHERE ti.id = $2 AND prev.id = ti.id
+  AND ti.try_number = $3
+  AND ti.attempt_epoch = $4
+  AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
+  AND ti.infra_confirmed_at IS NULL
+  AND ti.ended_at > now() - make_interval(secs => $5::float8)
+  AND ti.tenant_id = COALESCE($6::uuid, ti.tenant_id)
+  AND dr.id = ti.dag_run_id AND dr.state = 'running'
+  AND d.id = dr.dag_id
+RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark,
+          ti.tenant_id, d.dag_id AS dag_id_text, ti.dag_run_id, ti.task_id
+`
+
+type SucceedBranchTaskInstanceOverInfraMarkParams struct {
+	BranchDecision        []byte      `json:"branch_decision"`
+	ID                    pgtype.UUID `json:"id"`
+	TryNumber             int32       `json:"try_number"`
+	AttemptEpoch          int32       `json:"attempt_epoch"`
+	ConfirmMaxWaitSeconds float64     `json:"confirm_max_wait_seconds"`
+	TenantID              pgtype.UUID `json:"tenant_id"`
+}
+
+type SucceedBranchTaskInstanceOverInfraMarkRow struct {
+	Mark      string      `json:"mark"`
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	DagIDText string      `json:"dag_id_text"`
+	DagRunID  pgtype.UUID `json:"dag_run_id"`
+	TaskID    string      `json:"task_id"`
+}
+
+// SucceedTaskInstanceOverInfraMark for a branch task (ADR 0116, section 1):
+// the decision the late report or the kept outcome carries is set in the same
+// guarded write, as SucceedBranchTaskInstanceIfActive does, so a branch task
+// never settles success without one. Same guards and return.
+func (q *Queries) SucceedBranchTaskInstanceOverInfraMark(ctx context.Context, arg SucceedBranchTaskInstanceOverInfraMarkParams) (SucceedBranchTaskInstanceOverInfraMarkRow, error) {
+	row := q.db.QueryRow(ctx, succeedBranchTaskInstanceOverInfraMark,
+		arg.BranchDecision,
+		arg.ID,
+		arg.TryNumber,
+		arg.AttemptEpoch,
+		arg.ConfirmMaxWaitSeconds,
+		arg.TenantID,
+	)
+	var i SucceedBranchTaskInstanceOverInfraMarkRow
+	err := row.Scan(
+		&i.Mark,
+		&i.TenantID,
+		&i.DagIDText,
+		&i.DagRunID,
+		&i.TaskID,
+	)
+	return i, err
+}
+
 const succeedTaskInstanceIfActive = `-- name: SucceedTaskInstanceIfActive :execrows
 UPDATE task_instances
 SET state = 'success', ended_at = now(), error_message = NULL
@@ -5704,6 +5840,7 @@ WHERE ti.id = $1 AND prev.id = ti.id
   AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
   AND ti.infra_confirmed_at IS NULL
   AND ti.ended_at > now() - make_interval(secs => $4::float8)
+  AND ti.tenant_id = COALESCE($5::uuid, ti.tenant_id)
   AND dr.id = ti.dag_run_id AND dr.state = 'running'
   AND d.id = dr.dag_id
 RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark,
@@ -5715,6 +5852,7 @@ type SucceedTaskInstanceOverInfraMarkParams struct {
 	TryNumber             int32       `json:"try_number"`
 	AttemptEpoch          int32       `json:"attempt_epoch"`
 	ConfirmMaxWaitSeconds float64     `json:"confirm_max_wait_seconds"`
+	TenantID              pgtype.UUID `json:"tenant_id"`
 }
 
 type SucceedTaskInstanceOverInfraMarkRow struct {
@@ -5734,12 +5872,16 @@ type SucceedTaskInstanceOverInfraMarkRow struct {
 // clears the infra kind) and every other state are left alone. Returns the
 // overridden mark (the reaper's reason prefix) and the attempt's log location;
 // no row means nothing was overridden.
+// tenant_id is NULL for the reconciler, which acts for every tenant, and the
+// token's tenant when a late report of the attempt lands over its own mark
+// (ADR 0116, section 1).
 func (q *Queries) SucceedTaskInstanceOverInfraMark(ctx context.Context, arg SucceedTaskInstanceOverInfraMarkParams) (SucceedTaskInstanceOverInfraMarkRow, error) {
 	row := q.db.QueryRow(ctx, succeedTaskInstanceOverInfraMark,
 		arg.ID,
 		arg.TryNumber,
 		arg.AttemptEpoch,
 		arg.ConfirmMaxWaitSeconds,
+		arg.TenantID,
 	)
 	var i SucceedTaskInstanceOverInfraMarkRow
 	err := row.Scan(
@@ -6022,7 +6164,7 @@ const updateTaskInstanceState = `-- name: UpdateTaskInstanceState :one
 UPDATE task_instances
 SET state = $2, started_at = $3, ended_at = $4
 WHERE id = $1
-RETURNING id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type
+RETURNING id, tenant_id, dag_run_id, task_id, map_index, try_number, max_tries, state, pool, operator, queued_at, started_at, ended_at, duration_seconds, pod_name, node_name, exit_code, error_message, log_url, hostname, note, scheduled_at, last_heartbeat_at, reschedule_at, first_reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind, infra_attempts, warm_worker_id, released_at, attempt_epoch, infra_confirmed_at, pool_slots, dispatch_unavailable_since, branch_decision, type, warm_worker_identity
 `
 
 type UpdateTaskInstanceStateParams struct {
@@ -6078,6 +6220,7 @@ func (q *Queries) UpdateTaskInstanceState(ctx context.Context, arg UpdateTaskIns
 		&i.DispatchUnavailableSince,
 		&i.BranchDecision,
 		&i.Type,
+		&i.WarmWorkerIdentity,
 	)
 	return i, err
 }
@@ -6159,4 +6302,67 @@ func (q *Queries) UpdateTaskInstanceStatesByRunTasks(ctx context.Context, arg Up
 		return nil, err
 	}
 	return items, nil
+}
+
+const warmOutcomeTarget = `-- name: WarmOutcomeTarget :one
+SELECT ti.id,
+       ti.state::text AS state,
+       ti.try_number,
+       ti.attempt_epoch,
+       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id,
+       COALESCE(ti.warm_worker_identity, '')::text AS warm_worker_identity,
+       dr.dag_version_id,
+       COALESCE(ti.last_failure_kind, '')::text AS last_failure_kind,
+       (ti.infra_confirmed_at IS NULL)::boolean AS unconfirmed,
+       ti.exit_code
+FROM task_instances ti
+JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.tenant_id = ti.tenant_id
+WHERE ti.tenant_id = $1
+  AND ti.dag_run_id = $2
+  AND ti.task_id = $3
+`
+
+type WarmOutcomeTargetParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskID   string      `json:"task_id"`
+}
+
+type WarmOutcomeTargetRow struct {
+	ID                 pgtype.UUID `json:"id"`
+	State              string      `json:"state"`
+	TryNumber          int32       `json:"try_number"`
+	AttemptEpoch       int32       `json:"attempt_epoch"`
+	WarmWorkerID       string      `json:"warm_worker_id"`
+	WarmWorkerIdentity string      `json:"warm_worker_identity"`
+	DagVersionID       pgtype.UUID `json:"dag_version_id"`
+	LastFailureKind    string      `json:"last_failure_kind"`
+	Unconfirmed        bool        `json:"unconfirmed"`
+	ExitCode           *int32      `json:"exit_code"`
+}
+
+// The attempt a warm worker's held outcome names (ADR 0116, section 5), read
+// inside the worker token's tenant: the row's state and attempt, its warm
+// binding (the pod name and the binding stream's identity), its run's pool,
+// whether it carries an unconfirmed infra mark, and the exit code a report
+// or an earlier copy of the outcome wrote (a user's mark writes none). The caller checks the
+// guards and then writes through the attempt-guarded report or over-mark
+// statements, so a row that moves between this read and the write is left
+// alone.
+func (q *Queries) WarmOutcomeTarget(ctx context.Context, arg WarmOutcomeTargetParams) (WarmOutcomeTargetRow, error) {
+	row := q.db.QueryRow(ctx, warmOutcomeTarget, arg.TenantID, arg.DagRunID, arg.TaskID)
+	var i WarmOutcomeTargetRow
+	err := row.Scan(
+		&i.ID,
+		&i.State,
+		&i.TryNumber,
+		&i.AttemptEpoch,
+		&i.WarmWorkerID,
+		&i.WarmWorkerIdentity,
+		&i.DagVersionID,
+		&i.LastFailureKind,
+		&i.Unconfirmed,
+		&i.ExitCode,
+	)
+	return i, err
 }
