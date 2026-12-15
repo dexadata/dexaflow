@@ -617,6 +617,11 @@ type Reconciler struct {
 	// unsched starts a pod's unschedulable clock no earlier than this
 	// reconciler's first sight of it (see unschedTracker).
 	unsched unschedTracker
+	// gcBudget bounds the deletes of one sweep (zero: no bound), and
+	// gcWorkers runs the age based ones concurrently (pod_gc_budget.go).
+	gcBudget     int
+	gcWorkers    int
+	finishedPods FinishedPodsRecorder
 	// settled remembers, by UID, the terminal pods already settled, so a
 	// sweep skips their database call (settled_memory.go, #1610).
 	settled settledPods
@@ -624,7 +629,7 @@ type Reconciler struct {
 
 // NewReconciler builds a Reconciler over the given cluster and outcome reporter.
 func NewReconciler(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter) *Reconciler {
-	return &Reconciler{clientset: clientset, namespace: namespace, reporter: reporter, now: time.Now, ttl: podGCGracePeriod}
+	return &Reconciler{clientset: clientset, namespace: namespace, reporter: reporter, now: time.Now, ttl: podGCGracePeriod, gcWorkers: 1}
 }
 
 // SetPodSnapshotter wires a cache-backed pod source so Reconcile reads its
@@ -666,12 +671,15 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 		return err
 	}
 	runs := newRunTracker(r.settledRuns != nil)
+	var aged []*corev1.Pod
+	finished := 0
 	for _, pod := range pods {
 		v := r.classify(pod, r.now())
 		if !v.terminal {
 			runs.block(pod)
 			continue
 		}
+		finished++
 		// A terminal pod must have its outcome durably recorded before it is
 		// collected: while a settle can still be retried, the pod is the only signal,
 		// so deleting it after a failed settle would strand the task instance until
@@ -703,7 +711,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 			}
 		}
 		if r.now().Sub(pod.CreationTimestamp.Time) > r.ttl {
-			r.collect(ctx, pod)
+			aged = append(aged, pod)
 			continue
 		}
 		runs.add(pod)
@@ -713,12 +721,17 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 	r.lastSweepCompleted.Store(started.UnixNano())
 	r.unsched.prune(started)
 	r.settled.retain(pods)
+	r.recordFinished(finished)
 	// Confirm the provisional infra marks against this sweep's pods (ADR 0052
 	// amendment, part 2).
 	r.confirmInfraMarks(ctx, pods)
 	// Stop the pods of attempts a verdict ended whose agent did not (#2430).
 	r.teardownAbandoned(ctx, pods)
-	r.collectSettledRuns(ctx, runs)
+	// Collect the finished pods within the sweep's budget: the age based
+	// deletes first, then the settled runs (pod_gc_budget.go).
+	budget := r.newGCBudget()
+	r.collectAged(ctx, aged, budget)
+	r.collectSettledRuns(ctx, runs, budget)
 	return nil
 }
 
