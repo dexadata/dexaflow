@@ -47,7 +47,9 @@
 -- each wait: past 5 seconds the transaction rolls back, golang-migrate marks
 -- version 68 dirty and nothing changed; force 67 and retry when the tables
 -- are quiet, with the scheduler scaled down or idle. Every statement can be
--- repeated. The previous release never reads the new tables, and with the
+-- repeated: the tables and the switch row are created only when missing,
+-- and the functions and triggers with CREATE OR REPLACE (PostgreSQL 14 and
+-- later; 16 is the oldest supported). The previous release never reads the new tables, and with the
 -- switch null the triggers write nothing, so it keeps running on this schema.
 
 BEGIN;
@@ -168,9 +170,9 @@ BEGIN
 END
 $$;
 
-CREATE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON task_instances
+CREATE OR REPLACE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON task_instances
     FOR EACH ROW EXECUTE FUNCTION record_plan_change_task_instance();
-CREATE TRIGGER plan_changes_update AFTER UPDATE OF branch_decision, dag_run_id, dispatch_attempts, ended_at, infra_attempts, infra_confirmed_at, last_failure_kind, max_tries, next_dispatch_at, reschedule_at, state, task_id, try_number ON task_instances
+CREATE OR REPLACE TRIGGER plan_changes_update AFTER UPDATE OF branch_decision, dag_run_id, dispatch_attempts, ended_at, infra_attempts, infra_confirmed_at, last_failure_kind, max_tries, next_dispatch_at, reschedule_at, state, task_id, try_number ON task_instances
     FOR EACH ROW
     WHEN (OLD.branch_decision IS DISTINCT FROM NEW.branch_decision
         OR OLD.dag_run_id IS DISTINCT FROM NEW.dag_run_id
@@ -187,9 +189,9 @@ CREATE TRIGGER plan_changes_update AFTER UPDATE OF branch_decision, dag_run_id, 
         OR OLD.try_number IS DISTINCT FROM NEW.try_number)
     EXECUTE FUNCTION record_plan_change_task_instance();
 
-CREATE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON dag_runs
+CREATE OR REPLACE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON dag_runs
     FOR EACH ROW EXECUTE FUNCTION record_plan_change_dag_run();
-CREATE TRIGGER plan_changes_update AFTER UPDATE OF dag_version_id, logical_date, queued_at, run_id, state, tenant_id, trigger ON dag_runs
+CREATE OR REPLACE TRIGGER plan_changes_update AFTER UPDATE OF dag_version_id, logical_date, queued_at, run_id, state, tenant_id, trigger ON dag_runs
     FOR EACH ROW
     WHEN (OLD.dag_version_id IS DISTINCT FROM NEW.dag_version_id
         OR OLD.logical_date IS DISTINCT FROM NEW.logical_date
@@ -200,34 +202,34 @@ CREATE TRIGGER plan_changes_update AFTER UPDATE OF dag_version_id, logical_date,
         OR OLD.trigger IS DISTINCT FROM NEW.trigger)
     EXECUTE FUNCTION record_plan_change_dag_run();
 
-CREATE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON dags
+CREATE OR REPLACE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON dags
     FOR EACH ROW EXECUTE FUNCTION record_plan_change_dag();
-CREATE TRIGGER plan_changes_update AFTER UPDATE OF current_version_id, is_paused, max_active_runs ON dags
+CREATE OR REPLACE TRIGGER plan_changes_update AFTER UPDATE OF current_version_id, is_paused, max_active_runs ON dags
     FOR EACH ROW
     WHEN (OLD.current_version_id IS DISTINCT FROM NEW.current_version_id
         OR OLD.is_paused IS DISTINCT FROM NEW.is_paused
         OR OLD.max_active_runs IS DISTINCT FROM NEW.max_active_runs)
     EXECUTE FUNCTION record_plan_change_dag();
 
-CREATE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON pools
+CREATE OR REPLACE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON pools
     FOR EACH ROW EXECUTE FUNCTION record_plan_change_pool();
-CREATE TRIGGER plan_changes_update AFTER UPDATE OF name, slots, tenant_id ON pools
+CREATE OR REPLACE TRIGGER plan_changes_update AFTER UPDATE OF name, slots, tenant_id ON pools
     FOR EACH ROW
     WHEN (OLD.name IS DISTINCT FROM NEW.name
         OR OLD.slots IS DISTINCT FROM NEW.slots
         OR OLD.tenant_id IS DISTINCT FROM NEW.tenant_id)
     EXECUTE FUNCTION record_plan_change_pool();
 
-CREATE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON tenants
+CREATE OR REPLACE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON tenants
     FOR EACH ROW EXECUTE FUNCTION record_plan_change_tenant();
-CREATE TRIGGER plan_changes_update AFTER UPDATE OF suspension_mode ON tenants
+CREATE OR REPLACE TRIGGER plan_changes_update AFTER UPDATE OF suspension_mode ON tenants
     FOR EACH ROW
     WHEN (OLD.suspension_mode IS DISTINCT FROM NEW.suspension_mode)
     EXECUTE FUNCTION record_plan_change_tenant();
 
-CREATE TRIGGER dexaflow_fence_leader_term BEFORE DELETE ON plan_changes
+CREATE OR REPLACE TRIGGER dexaflow_fence_leader_term BEFORE DELETE ON plan_changes
     FOR EACH STATEMENT EXECUTE FUNCTION dexaflow_fence_leader_term();
-CREATE TRIGGER dexaflow_fence_leader_term BEFORE UPDATE ON plan_changes_switch
+CREATE OR REPLACE TRIGGER dexaflow_fence_leader_term BEFORE UPDATE ON plan_changes_switch
     FOR EACH STATEMENT EXECUTE FUNCTION dexaflow_fence_leader_term();
 
 COMMIT;
