@@ -621,6 +621,13 @@ type Querier interface {
 	// worker classifies as idle — byte-for-byte today's dedicated pod-per-task
 	// behavior.
 	ListBusyWarmWorkerPods(ctx context.Context) ([]*string, error)
+	// The dispatch step's invariant check (ADR 0113, section 2): runs settled
+	// within the window whose callback is claimed but that have no live callback
+	// attempt. The settle writes both in one statement, so this list is empty
+	// unless something else broke the pair. Read per tenant through
+	// idx_dag_runs_tenant_settled_ended, so its cost is the runs settled in the
+	// window, and the attempt is looked up by the run's unique key.
+	ListClaimedRunsWithoutCallback(ctx context.Context, arg ListClaimedRunsWithoutCallbackParams) ([]ListClaimedRunsWithoutCallbackRow, error)
 	// All of a tenant's connections WITH the encrypted password, for delivering
 	// credentials to task pods (ADR 0021). Never use this for UI/API responses,
 	// which must mask the password.
@@ -634,6 +641,15 @@ type Querier interface {
 	ListConnectionSecretsScoped(ctx context.Context, arg ListConnectionSecretsScopedParams) ([]ListConnectionSecretsScopedRow, error)
 	ListConnections(ctx context.Context, arg ListConnectionsParams) ([]ListConnectionsRow, error)
 	ListConnectionsFiltered(ctx context.Context, arg ListConnectionsFilteredParams) ([]ListConnectionsFilteredRow, error)
+	// The start deadline sweep (ADR 0113): the callback attempts still waiting
+	// (none, scheduled or queued) longer after their claim than their DAG's
+	// callbacks.start_within, measured by the database's clock, whatever their
+	// tenant's suspension. Every row returned is past its deadline, so the page
+	// never stalls on one that is not. A run with no claim time has no deadline
+	// to pass. start_within_seconds is the version's, or the default the caller
+	// passes when the version sets none. Every join is keyed by the row's own
+	// tenant.
+	ListDagCallbacksPastStartDeadline(ctx context.Context, arg ListDagCallbacksPastStartDeadlineParams) ([]ListDagCallbacksPastStartDeadlineRow, error)
 	ListDagRunsByDag(ctx context.Context, arg ListDagRunsByDagParams) ([]DagRun, error)
 	// Keyset form of ListDagRunsByDagWithVersion: the runs strictly before the
 	// cursor (logical_date, run_id) in the same order, so a deep page costs the
@@ -667,6 +683,15 @@ type Querier interface {
 	// bodies: the version named, or the current one when version is empty. The
 	// version column says which one that was.
 	ListDbtManifests(ctx context.Context, arg ListDbtManifestsParams) ([]ListDbtManifestsRow, error)
+	// The settled-run dispatch step's page (ADR 0113): the callback attempts that
+	// can start now, oldest claim first. Only scheduled rows of a tenant that is
+	// not suspended and past their dispatch backoff, by the database's clock, so
+	// callbacks that cannot start (a suspended tenant's, a backed off one, a
+	// queued one) never fill the page and hold back the ones that can. The
+	// partial index idx_ti_dag_callback_waiting answers the scan. Every join is
+	// keyed by the row's own tenant. The start deadline is the separate sweep
+	// ListDagCallbacksPastStartDeadline.
+	ListDispatchableDagCallbacks(ctx context.Context, rowLimit int32) ([]ListDispatchableDagCallbacksRow, error)
 	// Every connection's ciphertext, across every tenant, for the key-rotation
 	// pass. The id is returned because the rewrite targets a row, not a
 	// (tenant, conn_id) pair, and nothing here decrypts: the caller holds the keys.
@@ -828,13 +853,6 @@ type Querier interface {
 	// Variables it declared. An empty key set never reaches here — the handler
 	// returns nothing without a query.
 	ListVariablesScoped(ctx context.Context, arg ListVariablesScopedParams) ([]ListVariablesScopedRow, error)
-	// The settled-run dispatch step's read (ADR 0113): the callback attempts that
-	// wait to start, oldest claim first, with what the step needs to dispatch one
-	// or to fail it past its start deadline. idx_ti_dag_callback_waiting answers
-	// the scan, so a tick's cost is the number of callbacks waiting. Every join
-	// is keyed by the row's own tenant. suspension_mode is the tenant's, '' when
-	// it is not suspended: a suspended tenant's callbacks wait in scheduled.
-	ListWaitingDagCallbacks(ctx context.Context, rowLimit int32) ([]ListWaitingDagCallbacksRow, error)
 	// Lists every `running` TI that is durably bound to a warm worker (ADR 0058
 	// N1d-a2): warm_worker_id names the warm pod that acked and is serving this
 	// attempt. The failover reaper matches that name against the live warm-pod set;

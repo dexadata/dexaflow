@@ -515,22 +515,72 @@ SET state = 'removed',
 WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = sqlc.arg(dag_run_id)
   AND ti.type = 'dag_callback' AND ti.state <> 'removed';
 
--- name: ListWaitingDagCallbacks :many
--- The settled-run dispatch step's read (ADR 0113): the callback attempts that
--- wait to start, oldest claim first, with what the step needs to dispatch one
--- or to fail it past its start deadline. idx_ti_dag_callback_waiting answers
--- the scan, so a tick's cost is the number of callbacks waiting. Every join
--- is keyed by the row's own tenant. suspension_mode is the tenant's, '' when
--- it is not suspended: a suspended tenant's callbacks wait in scheduled.
+-- name: ListDispatchableDagCallbacks :many
+-- The settled-run dispatch step's page (ADR 0113): the callback attempts that
+-- can start now, oldest claim first. Only scheduled rows of a tenant that is
+-- not suspended and past their dispatch backoff, by the database's clock, so
+-- callbacks that cannot start (a suspended tenant's, a backed off one, a
+-- queued one) never fill the page and hold back the ones that can. The
+-- partial index idx_ti_dag_callback_waiting answers the scan. Every join is
+-- keyed by the row's own tenant. The start deadline is the separate sweep
+-- ListDagCallbacksPastStartDeadline.
 SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, ti.dispatch_attempts,
-       ti.next_dispatch_at, r.dag_version_id, r.callback_claimed_at, d.dag_id,
-       COALESCE(tn.suspension_mode, '')::text AS suspension_mode
+       ti.next_dispatch_at, r.dag_version_id, r.callback_claimed_at, d.dag_id
+FROM task_instances ti
+JOIN tenants tn ON tn.id = ti.tenant_id
+JOIN dag_runs r ON r.id = ti.dag_run_id AND r.tenant_id = ti.tenant_id
+JOIN dags d ON d.id = r.dag_id AND d.tenant_id = r.tenant_id
+WHERE ti.type = 'dag_callback' AND ti.state = 'scheduled'
+  AND tn.suspension_mode IS NULL
+  AND (ti.next_dispatch_at IS NULL OR ti.next_dispatch_at <= now())
+ORDER BY r.callback_claimed_at NULLS LAST
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListDagCallbacksPastStartDeadline :many
+-- The start deadline sweep (ADR 0113): the callback attempts still waiting
+-- (none, scheduled or queued) longer after their claim than their DAG's
+-- callbacks.start_within, measured by the database's clock, whatever their
+-- tenant's suspension. Every row returned is past its deadline, so the page
+-- never stalls on one that is not. A run with no claim time has no deadline
+-- to pass. start_within_seconds is the version's, or the default the caller
+-- passes when the version sets none. Every join is keyed by the row's own
+-- tenant.
+SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, r.dag_version_id,
+       r.callback_claimed_at, d.dag_id, w.start_within_seconds
 FROM task_instances ti
 JOIN dag_runs r ON r.id = ti.dag_run_id AND r.tenant_id = ti.tenant_id
 JOIN dags d ON d.id = r.dag_id AND d.tenant_id = r.tenant_id
-JOIN tenants tn ON tn.id = ti.tenant_id
+JOIN dag_versions dv ON dv.id = r.dag_version_id AND dv.dag_id = d.id
+CROSS JOIN LATERAL (
+    SELECT COALESCE(NULLIF((dv.spec #>> '{callbacks,start_within_seconds}')::int, 0),
+                    sqlc.arg(default_start_within_seconds)::int)::int AS start_within_seconds
+) w
 WHERE ti.type = 'dag_callback' AND ti.state IN ('none', 'scheduled', 'queued')
-ORDER BY r.callback_claimed_at NULLS FIRST
+  AND r.callback_claimed_at IS NOT NULL
+  AND r.callback_claimed_at + make_interval(secs => w.start_within_seconds) < now()
+ORDER BY r.callback_claimed_at
+LIMIT sqlc.arg(row_limit);
+
+-- name: ListClaimedRunsWithoutCallback :many
+-- The dispatch step's invariant check (ADR 0113, section 2): runs settled
+-- within the window whose callback is claimed but that have no live callback
+-- attempt. The settle writes both in one statement, so this list is empty
+-- unless something else broke the pair. Read per tenant through
+-- idx_dag_runs_tenant_settled_ended, so its cost is the runs settled in the
+-- window, and the attempt is looked up by the run's unique key.
+SELECT r.id, r.tenant_id
+FROM tenants tn
+CROSS JOIN LATERAL (
+    SELECT dr.id, dr.tenant_id
+    FROM dag_runs dr
+    WHERE dr.tenant_id = tn.id AND dr.state IN ('success', 'failed')
+      AND dr.ended_at > now() - make_interval(secs => sqlc.arg(window_seconds)::double precision)
+      AND dr.callback_claimed_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM task_instances ti
+        WHERE ti.dag_run_id = dr.id AND ti.task_id = '__dag_callback__'
+          AND ti.tenant_id = dr.tenant_id AND ti.type = 'dag_callback' AND ti.state <> 'removed')
+) r
 LIMIT sqlc.arg(row_limit);
 
 -- name: FailDagCallbackNotStarted :execrows

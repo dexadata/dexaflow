@@ -1881,6 +1881,130 @@ func (q *Queries) ListBusyWarmWorkerPods(ctx context.Context) ([]*string, error)
 	return items, nil
 }
 
+const listClaimedRunsWithoutCallback = `-- name: ListClaimedRunsWithoutCallback :many
+SELECT r.id, r.tenant_id
+FROM tenants tn
+CROSS JOIN LATERAL (
+    SELECT dr.id, dr.tenant_id
+    FROM dag_runs dr
+    WHERE dr.tenant_id = tn.id AND dr.state IN ('success', 'failed')
+      AND dr.ended_at > now() - make_interval(secs => $1::double precision)
+      AND dr.callback_claimed_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM task_instances ti
+        WHERE ti.dag_run_id = dr.id AND ti.task_id = '__dag_callback__'
+          AND ti.tenant_id = dr.tenant_id AND ti.type = 'dag_callback' AND ti.state <> 'removed')
+) r
+LIMIT $2
+`
+
+type ListClaimedRunsWithoutCallbackParams struct {
+	WindowSeconds float64 `json:"window_seconds"`
+	RowLimit      int32   `json:"row_limit"`
+}
+
+type ListClaimedRunsWithoutCallbackRow struct {
+	ID       pgtype.UUID `json:"id"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+}
+
+// The dispatch step's invariant check (ADR 0113, section 2): runs settled
+// within the window whose callback is claimed but that have no live callback
+// attempt. The settle writes both in one statement, so this list is empty
+// unless something else broke the pair. Read per tenant through
+// idx_dag_runs_tenant_settled_ended, so its cost is the runs settled in the
+// window, and the attempt is looked up by the run's unique key.
+func (q *Queries) ListClaimedRunsWithoutCallback(ctx context.Context, arg ListClaimedRunsWithoutCallbackParams) ([]ListClaimedRunsWithoutCallbackRow, error) {
+	rows, err := q.db.Query(ctx, listClaimedRunsWithoutCallback, arg.WindowSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClaimedRunsWithoutCallbackRow{}
+	for rows.Next() {
+		var i ListClaimedRunsWithoutCallbackRow
+		if err := rows.Scan(&i.ID, &i.TenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDagCallbacksPastStartDeadline = `-- name: ListDagCallbacksPastStartDeadline :many
+SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, r.dag_version_id,
+       r.callback_claimed_at, d.dag_id, w.start_within_seconds
+FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id AND r.tenant_id = ti.tenant_id
+JOIN dags d ON d.id = r.dag_id AND d.tenant_id = r.tenant_id
+JOIN dag_versions dv ON dv.id = r.dag_version_id AND dv.dag_id = d.id
+CROSS JOIN LATERAL (
+    SELECT COALESCE(NULLIF((dv.spec #>> '{callbacks,start_within_seconds}')::int, 0),
+                    $1::int)::int AS start_within_seconds
+) w
+WHERE ti.type = 'dag_callback' AND ti.state IN ('none', 'scheduled', 'queued')
+  AND r.callback_claimed_at IS NOT NULL
+  AND r.callback_claimed_at + make_interval(secs => w.start_within_seconds) < now()
+ORDER BY r.callback_claimed_at
+LIMIT $2
+`
+
+type ListDagCallbacksPastStartDeadlineParams struct {
+	DefaultStartWithinSeconds int32 `json:"default_start_within_seconds"`
+	RowLimit                  int32 `json:"row_limit"`
+}
+
+type ListDagCallbacksPastStartDeadlineRow struct {
+	TenantID           pgtype.UUID        `json:"tenant_id"`
+	DagRunID           pgtype.UUID        `json:"dag_run_id"`
+	State              TaskState          `json:"state"`
+	TryNumber          int32              `json:"try_number"`
+	DagVersionID       pgtype.UUID        `json:"dag_version_id"`
+	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
+	DagID              string             `json:"dag_id"`
+	StartWithinSeconds int32              `json:"start_within_seconds"`
+}
+
+// The start deadline sweep (ADR 0113): the callback attempts still waiting
+// (none, scheduled or queued) longer after their claim than their DAG's
+// callbacks.start_within, measured by the database's clock, whatever their
+// tenant's suspension. Every row returned is past its deadline, so the page
+// never stalls on one that is not. A run with no claim time has no deadline
+// to pass. start_within_seconds is the version's, or the default the caller
+// passes when the version sets none. Every join is keyed by the row's own
+// tenant.
+func (q *Queries) ListDagCallbacksPastStartDeadline(ctx context.Context, arg ListDagCallbacksPastStartDeadlineParams) ([]ListDagCallbacksPastStartDeadlineRow, error) {
+	rows, err := q.db.Query(ctx, listDagCallbacksPastStartDeadline, arg.DefaultStartWithinSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDagCallbacksPastStartDeadlineRow{}
+	for rows.Next() {
+		var i ListDagCallbacksPastStartDeadlineRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.DagRunID,
+			&i.State,
+			&i.TryNumber,
+			&i.DagVersionID,
+			&i.CallbackClaimedAt,
+			&i.DagID,
+			&i.StartWithinSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDagRunsByDag = `-- name: ListDagRunsByDag :many
 SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs
 WHERE tenant_id = $1 AND dag_id = $2
@@ -2226,6 +2350,70 @@ func (q *Queries) ListDagRunsFiltered(ctx context.Context, arg ListDagRunsFilter
 			&i.NextAlertAttemptAt,
 			&i.CallbackClaimedAt,
 			&i.DagVersionLabel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDispatchableDagCallbacks = `-- name: ListDispatchableDagCallbacks :many
+SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, ti.dispatch_attempts,
+       ti.next_dispatch_at, r.dag_version_id, r.callback_claimed_at, d.dag_id
+FROM task_instances ti
+JOIN tenants tn ON tn.id = ti.tenant_id
+JOIN dag_runs r ON r.id = ti.dag_run_id AND r.tenant_id = ti.tenant_id
+JOIN dags d ON d.id = r.dag_id AND d.tenant_id = r.tenant_id
+WHERE ti.type = 'dag_callback' AND ti.state = 'scheduled'
+  AND tn.suspension_mode IS NULL
+  AND (ti.next_dispatch_at IS NULL OR ti.next_dispatch_at <= now())
+ORDER BY r.callback_claimed_at NULLS LAST
+LIMIT $1
+`
+
+type ListDispatchableDagCallbacksRow struct {
+	TenantID          pgtype.UUID        `json:"tenant_id"`
+	DagRunID          pgtype.UUID        `json:"dag_run_id"`
+	State             TaskState          `json:"state"`
+	TryNumber         int32              `json:"try_number"`
+	DispatchAttempts  int32              `json:"dispatch_attempts"`
+	NextDispatchAt    pgtype.Timestamptz `json:"next_dispatch_at"`
+	DagVersionID      pgtype.UUID        `json:"dag_version_id"`
+	CallbackClaimedAt pgtype.Timestamptz `json:"callback_claimed_at"`
+	DagID             string             `json:"dag_id"`
+}
+
+// The settled-run dispatch step's page (ADR 0113): the callback attempts that
+// can start now, oldest claim first. Only scheduled rows of a tenant that is
+// not suspended and past their dispatch backoff, by the database's clock, so
+// callbacks that cannot start (a suspended tenant's, a backed off one, a
+// queued one) never fill the page and hold back the ones that can. The
+// partial index idx_ti_dag_callback_waiting answers the scan. Every join is
+// keyed by the row's own tenant. The start deadline is the separate sweep
+// ListDagCallbacksPastStartDeadline.
+func (q *Queries) ListDispatchableDagCallbacks(ctx context.Context, rowLimit int32) ([]ListDispatchableDagCallbacksRow, error) {
+	rows, err := q.db.Query(ctx, listDispatchableDagCallbacks, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDispatchableDagCallbacksRow{}
+	for rows.Next() {
+		var i ListDispatchableDagCallbacksRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.DagRunID,
+			&i.State,
+			&i.TryNumber,
+			&i.DispatchAttempts,
+			&i.NextDispatchAt,
+			&i.DagVersionID,
+			&i.CallbackClaimedAt,
+			&i.DagID,
 		); err != nil {
 			return nil, err
 		}
@@ -3022,69 +3210,6 @@ func (q *Queries) ListTaskInstancesFiltered(ctx context.Context, arg ListTaskIns
 			&i.DispatchUnavailableSince,
 			&i.BranchDecision,
 			&i.Type,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listWaitingDagCallbacks = `-- name: ListWaitingDagCallbacks :many
-SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, ti.dispatch_attempts,
-       ti.next_dispatch_at, r.dag_version_id, r.callback_claimed_at, d.dag_id,
-       COALESCE(tn.suspension_mode, '')::text AS suspension_mode
-FROM task_instances ti
-JOIN dag_runs r ON r.id = ti.dag_run_id AND r.tenant_id = ti.tenant_id
-JOIN dags d ON d.id = r.dag_id AND d.tenant_id = r.tenant_id
-JOIN tenants tn ON tn.id = ti.tenant_id
-WHERE ti.type = 'dag_callback' AND ti.state IN ('none', 'scheduled', 'queued')
-ORDER BY r.callback_claimed_at NULLS FIRST
-LIMIT $1
-`
-
-type ListWaitingDagCallbacksRow struct {
-	TenantID          pgtype.UUID        `json:"tenant_id"`
-	DagRunID          pgtype.UUID        `json:"dag_run_id"`
-	State             TaskState          `json:"state"`
-	TryNumber         int32              `json:"try_number"`
-	DispatchAttempts  int32              `json:"dispatch_attempts"`
-	NextDispatchAt    pgtype.Timestamptz `json:"next_dispatch_at"`
-	DagVersionID      pgtype.UUID        `json:"dag_version_id"`
-	CallbackClaimedAt pgtype.Timestamptz `json:"callback_claimed_at"`
-	DagID             string             `json:"dag_id"`
-	SuspensionMode    string             `json:"suspension_mode"`
-}
-
-// The settled-run dispatch step's read (ADR 0113): the callback attempts that
-// wait to start, oldest claim first, with what the step needs to dispatch one
-// or to fail it past its start deadline. idx_ti_dag_callback_waiting answers
-// the scan, so a tick's cost is the number of callbacks waiting. Every join
-// is keyed by the row's own tenant. suspension_mode is the tenant's, ” when
-// it is not suspended: a suspended tenant's callbacks wait in scheduled.
-func (q *Queries) ListWaitingDagCallbacks(ctx context.Context, rowLimit int32) ([]ListWaitingDagCallbacksRow, error) {
-	rows, err := q.db.Query(ctx, listWaitingDagCallbacks, rowLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListWaitingDagCallbacksRow{}
-	for rows.Next() {
-		var i ListWaitingDagCallbacksRow
-		if err := rows.Scan(
-			&i.TenantID,
-			&i.DagRunID,
-			&i.State,
-			&i.TryNumber,
-			&i.DispatchAttempts,
-			&i.NextDispatchAt,
-			&i.DagVersionID,
-			&i.CallbackClaimedAt,
-			&i.DagID,
-			&i.SuspensionMode,
 		); err != nil {
 			return nil, err
 		}

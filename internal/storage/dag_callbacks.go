@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -15,15 +16,16 @@ import (
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
 
-// WaitingDagCallbacks lists up to limit callback attempts that wait to start
-// (ADR 0113), oldest claim first, each with its version's start deadline and
-// the synthetic spec the dispatcher launches. A version whose spec cannot be
-// read keeps the default deadline and an empty spec, which the dispatcher
-// refuses, so the attempt fails instead of waiting forever.
-func (s *SchedulerStore) WaitingDagCallbacks(ctx context.Context, limit int) ([]scheduler.DagCallbackAttempt, error) {
-	rows, err := s.q.ListWaitingDagCallbacks(ctx, toInt32(limit))
+// DispatchableDagCallbacks lists up to limit callback attempts that can start
+// now (ADR 0113): scheduled, of a tenant that is not suspended, past their
+// dispatch backoff, oldest claim first, each with the synthetic spec the
+// dispatcher launches. A version whose spec cannot be read leaves an empty
+// spec, which the dispatcher refuses, so the attempt fails instead of
+// waiting forever.
+func (s *SchedulerStore) DispatchableDagCallbacks(ctx context.Context, limit int) ([]scheduler.DagCallbackAttempt, error) {
+	rows, err := s.q.ListDispatchableDagCallbacks(ctx, toInt32(limit))
 	if err != nil {
-		return nil, fmt.Errorf("listing waiting callbacks: %w", err)
+		return nil, fmt.Errorf("listing dispatchable callbacks: %w", err)
 	}
 	out := make([]scheduler.DagCallbackAttempt, 0, len(rows))
 	for _, row := range rows {
@@ -38,7 +40,6 @@ func (s *SchedulerStore) WaitingDagCallbacks(ctx context.Context, limit int) ([]
 			NextDispatchAt:   timePtr(row.NextDispatchAt),
 			ClaimedAt:        row.CallbackClaimedAt.Time,
 			StartWithin:      domain.DefaultCallbackStartWithin,
-			Suspension:       domain.SuspensionMode(row.SuspensionMode),
 			Task:             domain.TaskSpec{TaskID: domain.DagCallbackTaskID, Type: domain.TaskTypeDagCallback},
 		}
 		if _, spec, serr := s.specs.get(ctx, s.q, row.DagVersionID); serr == nil {
@@ -46,6 +47,55 @@ func (s *SchedulerStore) WaitingDagCallbacks(ctx context.Context, limit int) ([]
 			cb.Task = spec.CallbackTask()
 		}
 		out = append(out, cb)
+	}
+	return out, nil
+}
+
+// DagCallbacksPastStartDeadline lists up to limit callback attempts still
+// waiting to start past their DAG's callbacks.start_within since their claim,
+// by the database's clock (ADR 0113), oldest claim first.
+func (s *SchedulerStore) DagCallbacksPastStartDeadline(ctx context.Context, limit int) ([]scheduler.DagCallbackAttempt, error) {
+	rows, err := s.q.ListDagCallbacksPastStartDeadline(ctx, queries.ListDagCallbacksPastStartDeadlineParams{
+		DefaultStartWithinSeconds: int32(domain.DefaultCallbackStartWithin / time.Second),
+		RowLimit:                  toInt32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing callbacks past their start deadline: %w", err)
+	}
+	out := make([]scheduler.DagCallbackAttempt, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, scheduler.DagCallbackAttempt{
+			RunID:        uuidToString(row.DagRunID),
+			TenantID:     uuidToString(row.TenantID),
+			DagID:        row.DagID,
+			DagVersionID: uuidToString(row.DagVersionID),
+			State:        domain.TaskState(row.State),
+			TryNumber:    int(row.TryNumber),
+			ClaimedAt:    row.CallbackClaimedAt.Time,
+			StartWithin:  time.Duration(row.StartWithinSeconds) * time.Second,
+		})
+	}
+	return out, nil
+}
+
+// claimedRunWindow is how far back the invariant check looks for settled
+// runs: a few of its intervals, so a run is checked more than once.
+const claimedRunWindow = 3 * scheduler.CallbackInvariantEvery
+
+// ClaimedRunsWithoutCallback lists up to limit runs settled recently whose
+// callback is claimed and that have no live callback attempt (ADR 0113,
+// section 2). The settle writes the two together, so the list is empty
+// unless something broke the pair.
+func (s *SchedulerStore) ClaimedRunsWithoutCallback(ctx context.Context, limit int) ([]scheduler.ClaimedRun, error) {
+	rows, err := s.q.ListClaimedRunsWithoutCallback(ctx, queries.ListClaimedRunsWithoutCallbackParams{
+		WindowSeconds: claimedRunWindow.Seconds(), RowLimit: toInt32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing claimed runs without a callback attempt: %w", err)
+	}
+	out := make([]scheduler.ClaimedRun, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, scheduler.ClaimedRun{RunID: uuidToString(row.ID), TenantID: uuidToString(row.TenantID)})
 	}
 	return out, nil
 }

@@ -538,6 +538,9 @@ type Scheduler struct {
 	callbackGate  CallbackGate
 	gateRead      bool
 	gateOpen      bool
+	// invariantCheckedAt is when the dispatch step last checked that every
+	// claimed run has its callback attempt (checkClaimedRuns).
+	invariantCheckedAt time.Time
 }
 
 // NewScheduler builds a Scheduler over the given store, ticking every interval.
