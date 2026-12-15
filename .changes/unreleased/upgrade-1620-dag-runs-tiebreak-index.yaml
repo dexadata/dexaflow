@@ -1,0 +1,11 @@
+kind: Upgrade
+body: |-
+  **Runs with the same logical date order by run_id** (#1620): the DAG list,
+  its last-run filter, the dashboard counts and the recent runs of each DAG
+  now pick the same newest run when two runs share a logical date. Migration
+  064 builds `idx_dag_runs_dag_logical_run` concurrently, so on a large
+  `dag_runs` table the migration Job runs longer than usual. See [Upgrading to
+  0.6.2: a new index on
+  dag_runs](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-a-new-index-on-dag_runs).
+  Rollback: schema step.
+time: 2026-12-12T02:30:00.000000000+00:00

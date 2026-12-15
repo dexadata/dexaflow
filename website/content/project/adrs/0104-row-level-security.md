@@ -5,10 +5,27 @@ weight: 1040
 description: "ADR 0104: Postgres row level security as a second tenant barrier. A migration creates one policy per tenant table, enforced by none until the operator runs dexaflow-migrate rls on. With database.row_level_security on, the main pool binds each connection an API request uses to the request's tenant, so a query that forgets its tenant predicate still sees only that tenant. Unbound connections, such as the scheduler's, pass every policy."
 ---
 
-**Status:** Proposed
-**Date:** 2026-11-06
+**Status:** Accepted, **implemented** (see "Status update" below)
+**Date:** 2026-11-06 (accepted 2026-12-14)
 **Relates:** ADR 0068 (patch content gated by safety), ADR 0090 (expand and contract migrations), ADR 0102 (patches from main)
 **Issues:** #2180, #2315 (tenant isolation suite)
+
+## Status update (2026-12-14): accepted as implemented
+
+The design shipped as decided in 0.5.10 (#2392, closing #2180): migration
+059, `dexaflow-migrate rls on|off|status` and the
+`database.row_level_security` setting. It stays opt-in. An upgrade enables
+row level security on no table until the operator runs
+`dexaflow-migrate rls on`. This update moves the status from Proposed to
+Accepted.
+
+Three later facts sit beside the Decision. Migration 062 (0.6.1, #2610)
+added `dbt_manifest_blobs` and `dag_version_dbt_manifests` with a
+`tenant_id` column and no policy, because every read reaches them through
+`dags`, so the policed tables are still the sixteen of migration 059, not
+every table with a `tenant_id`. The read replica pool (0.6.1, #2331) serves
+API reads and binds like the main pool. The tenant isolation suite (#2315)
+has no variant with row level security on yet.
 
 ## Context
 

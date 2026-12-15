@@ -138,7 +138,7 @@ DELETE FROM dags
 WHERE tenant_id = $1 AND dag_id = $2;
 
 -- name: ListDagsFiltered :many
--- The newest run is looked up per listed DAG through idx_dag_runs_dag_logical,
+-- The newest run is looked up per listed DAG through idx_dag_runs_dag_logical_run,
 -- one index probe each, instead of a DISTINCT ON over every run in the table.
 -- LEFT JOIN keeps DAGs without runs; they match no run_state filter.
 SELECT d.*
@@ -147,7 +147,7 @@ LEFT JOIN LATERAL (
     SELECT r.state
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) l ON true
 WHERE d.tenant_id = $1 AND d.is_active = true
@@ -164,7 +164,7 @@ LEFT JOIN LATERAL (
     SELECT r.state
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) l ON true
 WHERE d.tenant_id = $1 AND d.is_active = true
@@ -223,7 +223,7 @@ LEFT JOIN LATERAL (
     SELECT r.state, r.started_at
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) l ON true
 WHERE d.tenant_id = $1 AND d.is_active = true
@@ -271,7 +271,7 @@ LEFT JOIN LATERAL (
     SELECT r.state, r.started_at
     FROM dag_runs r
     WHERE r.dag_id = d.id
-    ORDER BY r.logical_date DESC
+    ORDER BY r.logical_date DESC, r.run_id DESC
     LIMIT 1
 ) l ON true
 WHERE d.tenant_id = $1 AND d.is_active = true
