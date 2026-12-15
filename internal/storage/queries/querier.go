@@ -1604,7 +1604,8 @@ type Querier interface {
 	// The attempt a warm worker's held outcome names (ADR 0116, section 5), read
 	// inside the worker token's tenant: the row's state and attempt, its warm
 	// binding (the pod name and the binding stream's identity), its run's pool,
-	// and whether it carries an unconfirmed infra mark. The caller checks the
+	// whether it carries an unconfirmed infra mark, and the exit code a report
+	// or an earlier copy of the outcome wrote (a user's mark writes none). The caller checks the
 	// guards and then writes through the attempt-guarded report or over-mark
 	// statements, so a row that moves between this read and the write is left
 	// alone.

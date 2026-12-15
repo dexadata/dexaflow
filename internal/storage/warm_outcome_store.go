@@ -180,12 +180,17 @@ func provisionallyMarked(row queries.WarmOutcomeTargetRow) bool {
 
 // sameWarmOutcome reports whether row, already on the outcome's attempt,
 // already ended the way the outcome says: an earlier copy, or the report
-// itself, landed. An infra mark is never the same as a FAILED outcome.
+// itself, landed. An infra mark is never the same as a FAILED outcome, and
+// neither is a FAILED row without the outcome's exit code: a user who marked
+// the attempt failed wrote none, so the outcome is dropped and logged.
 func sameWarmOutcome(row queries.WarmOutcomeTargetRow, o agentrpc.WarmOutcome) bool {
 	if row.State != string(o.State) {
 		return false
 	}
-	return o.State == domain.TaskStateSuccess || row.LastFailureKind == ""
+	if o.State == domain.TaskStateSuccess {
+		return true
+	}
+	return row.LastFailureKind == "" && row.ExitCode != nil && int(*row.ExitCode) == o.ExitCode
 }
 
 // dropWarmOutcome logs a held outcome the control plane drops, and answers
