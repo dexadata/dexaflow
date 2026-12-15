@@ -804,7 +804,8 @@ func (s *ExecutionStore) taskOfRun(ctx context.Context, run queries.DagRun, runI
 	// The run's callback attempt (ADR 0113) has no task in the spec: it runs
 	// the synthetic one, when the version declares a DAG-level callback.
 	if taskID == domain.DagCallbackTaskID && len(spec.DagCallbacks) > 0 {
-		return spec.CallbackTask(), spec, ver, nil
+		task := spec.CallbackTask()
+		return task, spec, ver, nil
 	}
 	// The one failure on this path an agent can act on, so it is composed as a
 	// SafeError and reaches the task pod verbatim while every driver error behind

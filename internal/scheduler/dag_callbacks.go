@@ -85,6 +85,8 @@ func callbackKind(state domain.DagRunState) string {
 		return domain.DagCallbackOnFailure
 	case domain.DagRunStateSuccess:
 		return domain.DagCallbackOnSuccess
+	case domain.DagRunStateQueued, domain.DagRunStateRunning:
+		return ""
 	}
 	return ""
 }

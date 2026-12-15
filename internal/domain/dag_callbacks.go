@@ -51,7 +51,7 @@ type CallbacksConfig struct {
 
 // callbackDuration is the shape of a callbacks: deadline: a positive whole
 // number of seconds, minutes or hours.
-var callbackDuration = regexp.MustCompile(`^([1-9][0-9]{0,6})(s|m|h)$`)
+var callbackDuration = regexp.MustCompile(`^([1-9]\d{0,6})([smh])$`)
 
 // parseCallbackDuration returns the seconds of a callbacks: deadline, 0 when
 // it is unset.
@@ -63,7 +63,10 @@ func parseCallbackDuration(field, v string) (int, error) {
 	if m == nil {
 		return 0, fmt.Errorf("callbacks.%s %q: want a positive duration in s, m or h, such as 30m", field, v)
 	}
-	n, _ := strconv.Atoi(m[1]) // the pattern admits only up to seven digits
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0, fmt.Errorf("callbacks.%s %q: %w", field, v, err)
+	}
 	switch m[2] {
 	case "m":
 		n *= 60

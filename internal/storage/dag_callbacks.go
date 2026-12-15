@@ -163,6 +163,8 @@ func dagCallbackOfRun(state queries.DagRunState) (kind string, tiState queries.T
 		return domain.DagCallbackOnFailure, queries.TaskStateFailed
 	case queries.DagRunStateSuccess:
 		return domain.DagCallbackOnSuccess, queries.TaskStateSuccess
+	case queries.DagRunStateQueued, queries.DagRunStateRunning:
+		return "", ""
 	}
 	return "", ""
 }
