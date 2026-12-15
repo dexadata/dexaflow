@@ -127,6 +127,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func \(r \*Reconciler\) SetPendingTimeout\(d time.Duration\)](<#Reconciler.SetPendingTimeout>)
   - [func \(r \*Reconciler\) SetPodSnapshotter\(s PodSnapshotter\)](<#Reconciler.SetPodSnapshotter>)
   - [func \(r \*Reconciler\) SetSettledRunCollection\(c SettledRunChecker\)](<#Reconciler.SetSettledRunCollection>)
+  - [func \(r \*Reconciler\) SetWarmMarkEvidence\(beats WarmWorkerBeats, fleet WarmPodLister, term func\(\) time.Time\)](<#Reconciler.SetWarmMarkEvidence>)
   - [func \(r \*Reconciler\) SettleFromEvent\(ctx context.Context, pod \*corev1.Pod, present bool\) \(bool, error\)](<#Reconciler.SettleFromEvent>)
 - [type Request](<#Request>)
 - [type ResilienceLadder](<#ResilienceLadder>)
@@ -178,6 +179,8 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type WarmTerminationLookup](<#WarmTerminationLookup>)
 - [type WarmWaitReason](<#WarmWaitReason>)
   - [func \(w WarmWaitReason\) String\(\) string](<#WarmWaitReason.String>)
+- [type WarmWorkerBeat](<#WarmWorkerBeat>)
+- [type WarmWorkerBeats](<#WarmWorkerBeats>)
 - [type WarmWorkerLostReapStore](<#WarmWorkerLostReapStore>)
 
 
@@ -1496,7 +1499,7 @@ type ReaperStore interface {
 ```
 
 <a name="Reconciler"></a>
-## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L581-L620>)
+## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L581-L628>)
 
 Reconciler detects task pods whose task instance was never settled by the agent \(a pod killed before or during its report\) and records the true outcome — from the pod's durable outcome record where present, else its phase — so retries and run finalization proceed instead of stranding the task. It also garbage\-collects finished pods once they age out.
 
@@ -1509,7 +1512,7 @@ type Reconciler struct {
 ```
 
 <a name="NewReconciler"></a>
-### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L623>)
+### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L631>)
 
 ```go
 func NewReconciler(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter) *Reconciler
@@ -1518,7 +1521,7 @@ func NewReconciler(clientset kubernetes.Interface, namespace string, reporter Ou
 NewReconciler builds a Reconciler over the given cluster and outcome reporter.
 
 <a name="Reconciler.LastSweepCompletedAt"></a>
-### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L645>)
+### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L653>)
 
 ```go
 func (r *Reconciler) LastSweepCompletedAt() time.Time
@@ -1529,7 +1532,7 @@ LastSweepCompletedAt reports when the last COMPLETED sweep started: the task\-po
 A sweep that could not list pods records nothing. A sweep whose individual settle failed on a DB error still counts: that pod is retried next sweep, and the gate's grace leaves room for the retry before any reaper may act.
 
 <a name="Reconciler.Reconcile"></a>
-### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L656>)
+### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L664>)
 
 ```go
 func (r *Reconciler) Reconcile(ctx context.Context) error
@@ -1583,7 +1586,7 @@ func (r *Reconciler) SetPendingTimeout(d time.Duration)
 SetPendingTimeout sets executor.pending\_timeout\_seconds: a task pod unschedulable for longer than d is deleted and its task failed. Zero or negative \(the default\) leaves such pods waiting, as before.
 
 <a name="Reconciler.SetPodSnapshotter"></a>
-### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L630>)
+### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L638>)
 
 ```go
 func (r *Reconciler) SetPodSnapshotter(s PodSnapshotter)
@@ -1600,8 +1603,17 @@ func (r *Reconciler) SetSettledRunCollection(c SettledRunChecker)
 
 SetSettledRunCollection turns on collecting a settled run's finished pods in one DeleteCollection. Nil \(the default\) keeps the age\-based GC only.
 
+<a name="Reconciler.SetWarmMarkEvidence"></a>
+### func \(\*Reconciler\) [SetWarmMarkEvidence](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L38>)
+
+```go
+func (r *Reconciler) SetWarmMarkEvidence(beats WarmWorkerBeats, fleet WarmPodLister, term func() time.Time)
+```
+
+SetWarmMarkEvidence makes the confirmation pass wait for a warm\-bound mark's worker \(ADR 0116, section 6\): beats is the worker registry, fleet the live warm pod set the warm\-worker\-lost reaper reads, and term the start of this replica's leadership, whose change drops the baselines. Unset, a warm\-bound mark is confirmed like any other.
+
 <a name="Reconciler.SettleFromEvent"></a>
-### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L761>)
+### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L769>)
 
 ```go
 func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, present bool) (bool, error)
@@ -2315,6 +2327,38 @@ func (w WarmWaitReason) String() string
 ```
 
 String names the reason for the log.
+
+<a name="WarmWorkerBeat"></a>
+## type [WarmWorkerBeat](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L11-L22>)
+
+WarmWorkerBeat is what the leader's worker registry last heard from a warm worker's pod, as the confirmation pass reads it \(ADR 0116, section 6\).
+
+```go
+type WarmWorkerBeat struct {
+    // OutcomeHold is the worker's capability flag: it keeps an outcome whose
+    // report did not land and re-sends it until the control plane takes it.
+    OutcomeHold bool
+    // Sequence is the worker's own heartbeat number.
+    Sequence uint64
+    // Received numbers the heartbeat among all the registry received.
+    Received uint64
+    // Names reports whether the heartbeat named the attempt asked about,
+    // still running or with its outcome held.
+    Names bool
+}
+```
+
+<a name="WarmWorkerBeats"></a>
+## type [WarmWorkerBeats](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L28-L31>)
+
+WarmWorkerBeats is the narrow seam onto the leader's warm worker registry, in the same process: the last heartbeat a pod sent under the identity an attempt was bound with, judged for that attempt, and how many heartbeats the registry has received.
+
+```go
+type WarmWorkerBeats interface {
+    WarmWorkerBeat(identity, podName string, a Attempt) (WarmWorkerBeat, bool)
+    WarmBeatsReceived() uint64
+}
+```
 
 <a name="WarmWorkerLostReapStore"></a>
 ## type [WarmWorkerLostReapStore](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_worker_lost_reap.go#L65-L78>)
