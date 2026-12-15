@@ -128,6 +128,7 @@ this page.
 - [ADR 0113: a DAG's on_failure_callback and on_success_callback run once per settled run, as a callback attempt in the DAG's image](/project/adrs/0113-dag-level-callbacks-run-once-per-run/) (Accepted)
 - [ADR 0115: the scheduler tick and the pod sweep cost what changed, not what exists](/project/adrs/0115-control-plane-loops-cost-what-changed/) (Accepted)
 - [ADR 0116: a warm attempt's outcome survives a lost report](/project/adrs/0116-a-warm-attempt-outcome-survives-a-lost-report/) (Accepted)
+- [ADR 0117: Redis is optional in the Cluster edition, and Postgres is the default datastore](/project/adrs/0117-redis-optional-in-the-cluster-edition/) (Accepted)
 
 ## Template
 
