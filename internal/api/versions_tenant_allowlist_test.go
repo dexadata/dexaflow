@@ -41,4 +41,9 @@ func TestRegisterVersionRejectsAServiceAccountOfAnotherTenant(t *testing.T) {
 	if rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", body("team-a-sa")); rec.Code != http.StatusCreated {
 		t.Errorf("the tenant's own ServiceAccount = %d %s, want 201", rec.Code, rec.Body.String())
 	}
+	// The refusal names only the pushing tenant's entry, never another
+	// tenant's accounts.
+	if strings.Contains(rec.Body.String(), "tenants.team-b") {
+		t.Errorf("refusal leaks another tenant's entry: %s", rec.Body.String())
+	}
 }

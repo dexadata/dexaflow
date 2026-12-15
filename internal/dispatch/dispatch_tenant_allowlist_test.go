@@ -52,7 +52,7 @@ func TestDispatchRefusesAServiceAccountNotAllowedForTheRunsTenant(t *testing.T) 
 	if err == nil || disp != executor.Refused {
 		t.Fatalf("Dispatch = %v, %v; want Refused", disp, err)
 	}
-	if !strings.Contains(err.Error(), `tenant "team-a"`) || !strings.Contains(err.Error(), "team-b-sa") {
+	if !strings.Contains(err.Error(), "tenants.team-a") || !strings.Contains(err.Error(), "team-b-sa") {
 		t.Errorf("error %q should name the tenant and the ServiceAccount", err)
 	}
 	if exec.req.TaskID != "" || placer.calls != 0 || iss.id.TaskID != "" {
@@ -79,7 +79,7 @@ func TestDispatchAllowsTheTenantsOwnServiceAccount(t *testing.T) {
 func TestDispatchRefusesAnImageNotAllowedForTheRunsTenant(t *testing.T) {
 	d, exec, _, _ := tenantDispatcher(t, "team-a", "registry.example.com/team-b/etl:1")
 	disp, err := d.Dispatch(context.Background(), "run", "etl", "ver", saPythonTask(""))
-	if err == nil || disp != executor.Refused || !strings.Contains(err.Error(), `tenant "team-a"`) {
+	if err == nil || disp != executor.Refused || !strings.Contains(err.Error(), "tenants.team-a.images") {
 		t.Fatalf("Dispatch = %v, %v; want Refused naming the tenant", disp, err)
 	}
 	if exec.req.TaskID != "" {

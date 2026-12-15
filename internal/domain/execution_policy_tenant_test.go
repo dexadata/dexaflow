@@ -30,7 +30,7 @@ func TestTenantAllowlistRefusesAnotherTenantsServiceAccount(t *testing.T) {
 		t.Errorf("own ServiceAccount refused: %v", err)
 	}
 	err := a.CheckTask(saTask("team-b-sa"))
-	if err == nil || !strings.Contains(err.Error(), `tenant "team-a"`) || !strings.Contains(err.Error(), "team-b-sa") {
+	if err == nil || !strings.Contains(err.Error(), "execution_allowlist.tenants.team-a.service_accounts") || !strings.Contains(err.Error(), "team-b-sa") {
 		t.Errorf("another tenant's ServiceAccount: got %v, want a refusal naming the tenant and the account", err)
 	}
 	if err := a.CheckServiceAccount("team-b-sa"); err == nil {
@@ -101,8 +101,8 @@ func TestTenantAllowlistRestrictsImages(t *testing.T) {
 		t.Errorf("tenant image refused: %v", err)
 	}
 	err := a.CheckImage("registry.example.com/team-b/etl:1")
-	if err == nil || !strings.Contains(err.Error(), `tenant "team-a"`) {
-		t.Errorf("another tenant's image: got %v, want a refusal naming the tenant", err)
+	if err == nil || !strings.Contains(err.Error(), `image "registry.example.com/team-b/etl:1" is not in executor.defaults.execution_allowlist.tenants.team-a.images (`) {
+		t.Errorf("another tenant's image: got %v, want a refusal naming the tenant entry", err)
 	}
 	if err := p.ForTenant("team-b").CheckImage("registry.example.com/team-b/etl:1"); err != nil {
 		t.Errorf("tenant without an entry held to another tenant's list: %v", err)
@@ -113,6 +113,17 @@ func TestTenantAllowlistRestrictsImages(t *testing.T) {
 	spec := &DAGSpec{Image: "registry.example.com/team-b/etl:1", Tasks: []TaskSpec{saTask("")}}
 	if err := a.CheckSpec(spec); err == nil {
 		t.Error("CheckSpec did not apply the tenant image list")
+	}
+}
+
+// An explicitly empty ServiceAccounts list allows none, as "none" does and as
+// an empty fields list does: writing it to lock a tenant down never opens it.
+func TestTenantAllowlistExplicitEmptyServiceAccountsAllowsNone(t *testing.T) {
+	p := tenantPolicy(t, ExecutionPolicyConfig{Tenants: map[string]TenantExecutionAllowlist{
+		"team-a": {ServiceAccounts: []string{}},
+	}})
+	if err := p.ForTenant("team-a").CheckServiceAccount("anything"); err == nil {
+		t.Error("an explicitly empty ServiceAccounts list allowed a named account")
 	}
 }
 
@@ -140,6 +151,11 @@ func TestTenantAllowlistParse(t *testing.T) {
 		"blank account":    {Tenants: map[string]TenantExecutionAllowlist{"a": {ServiceAccounts: []string{""}}}},
 		"none with others": {Tenants: map[string]TenantExecutionAllowlist{"a": {ServiceAccounts: []string{"none", "x"}}}},
 		"bad image":        {Tenants: map[string]TenantExecutionAllowlist{"a": {Images: []string{"a*b"}}}},
+		"not a tenant name": {Tenants: map[string]TenantExecutionAllowlist{"Team-A": {ServiceAccounts: []string{"x"}}}},
+		"duplicate after trim": {Tenants: map[string]TenantExecutionAllowlist{
+			"team-a": {ServiceAccounts: []string{"x"}}, "team-a ": {ServiceAccounts: []string{"y"}},
+		}},
+		"explicit empty images": {Tenants: map[string]TenantExecutionAllowlist{"a": {Images: []string{}}}},
 	} {
 		if _, err := ParseExecutionPolicy(cfg); err == nil {
 			t.Errorf("%s: parsed, want an error", name)
