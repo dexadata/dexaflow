@@ -42,5 +42,8 @@ func (e warmMarkEvidence) wire(rec *executor.Reconciler) {
 	if e.reg == nil || e.fleet == nil {
 		return
 	}
+	if e.term != nil {
+		e.reg.SetLeaderTerm(e.term)
+	}
 	rec.SetWarmMarkEvidence(warmBeats{reg: e.reg}, e.fleet, e.term)
 }

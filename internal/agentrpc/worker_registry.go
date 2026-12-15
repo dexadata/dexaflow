@@ -186,6 +186,11 @@ type WorkerRegistry struct {
 	beats         map[workerPod]heartbeatRecord
 	beatsReceived uint64
 	beatsPruned   time.Time
+	// leaderTerm, when set, is the start of this replica's current
+	// leadership; beatsTerm is the term the heartbeats above belong to. A
+	// new term starts with none, as a new leader's registry does.
+	leaderTerm func() time.Time
+	beatsTerm  time.Time
 }
 
 // DecisionRecorder meters a control-plane decision by type. The production

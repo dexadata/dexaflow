@@ -88,8 +88,10 @@ func (r *WorkerRegistry) RecordHeartbeat(identity, podName string, reg *agentv1.
 		return
 	}
 	hb := heartbeatOf(reg)
+	term := r.currentTerm()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.syncTermLocked(term)
 	now := r.now()
 	if r.beats == nil {
 		r.beats = map[workerPod]heartbeatRecord{}
@@ -111,8 +113,10 @@ func (r *WorkerRegistry) RecordHeartbeat(identity, podName string, reg *agentv1.
 // stream authenticated as identity, also after that stream ended. ok is
 // false when there is none (or none within heartbeatRetention).
 func (r *WorkerRegistry) LastHeartbeat(identity, podName string) (WorkerHeartbeat, bool) {
+	term := r.currentTerm()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.syncTermLocked(term)
 	rec, ok := r.beats[workerPod{identity: identity, pod: podName}]
 	return rec.beat, ok
 }
@@ -120,7 +124,40 @@ func (r *WorkerRegistry) LastHeartbeat(identity, podName string) (WorkerHeartbea
 // HeartbeatsReceived is the Received number the next heartbeat will exceed:
 // a heartbeat with a higher one arrived after this call.
 func (r *WorkerRegistry) HeartbeatsReceived() uint64 {
+	term := r.currentTerm()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.syncTermLocked(term)
 	return r.beatsReceived
+}
+
+// SetLeaderTerm makes the heartbeats belong to a leader term: term returns
+// the start of this replica's current leadership, and a change of it drops
+// every heartbeat and restarts their numbering, so a replica that lost
+// leadership and won it back starts as empty as a new leader (ADR 0116,
+// section 6). Unset, heartbeats are kept across terms.
+func (r *WorkerRegistry) SetLeaderTerm(term func() time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.leaderTerm = term
+}
+
+// currentTerm reads the leader term outside the registry's lock; zero when
+// none is wired.
+func (r *WorkerRegistry) currentTerm() time.Time {
+	r.mu.Lock()
+	term := r.leaderTerm
+	r.mu.Unlock()
+	if term == nil {
+		return time.Time{}
+	}
+	return term()
+}
+
+// syncTermLocked drops the heartbeats of a previous term. Requires r.mu.
+func (r *WorkerRegistry) syncTermLocked(term time.Time) {
+	if term.Equal(r.beatsTerm) {
+		return
+	}
+	r.beats, r.beatsReceived, r.beatsTerm = nil, 0, term
 }
