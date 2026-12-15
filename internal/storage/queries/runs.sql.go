@@ -3568,7 +3568,7 @@ SELECT t.name::text AS tenant,
            CASE WHEN ti.state = 'queued' THEN ti.queued_at ELSE ti.scheduled_at END))), 0), 0)::float8 AS age_seconds
 FROM task_instances ti
 JOIN tenants t ON t.id = ti.tenant_id
-WHERE ti.state IN ('scheduled', 'queued')
+WHERE ti.state IN ('scheduled', 'queued') AND ti.type = 'task'
 GROUP BY t.name, ti.state
 `
 
@@ -3583,6 +3583,8 @@ type OldestWaitingTaskAgesRow struct {
 // waits from scheduled_at (a free pool slot), a queued one from queued_at (its
 // pod or worker). The state filter matches the partial index idx_ti_state, so
 // the read touches only active rows. A tenant with nothing waiting has no row.
+// A DAG callback attempt (ADR 0113) is not a task waiting for a slot: it is
+// left out.
 func (q *Queries) OldestWaitingTaskAges(ctx context.Context) ([]OldestWaitingTaskAgesRow, error) {
 	rows, err := q.db.Query(ctx, oldestWaitingTaskAges)
 	if err != nil {
@@ -3617,6 +3619,7 @@ WITH archived AS (
     FROM task_instances src
     WHERE src.tenant_id = $1 AND src.dag_run_id = $2
       AND src.type = 'dag_callback' AND src.state <> 'removed'
+      AND (src.started_at IS NOT NULL OR src.error_message IS NOT NULL)
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -3673,7 +3676,10 @@ type ParkDagCallbackParams struct {
 // never collides, each episode keeps its try and its log, and the epoch bump
 // fences a callback pod still running from the previous episode: its next
 // heartbeat or report matches no live row. A row already parked is left as it
-// is. The caller resets dag_runs.callback_claimed_at in the same transaction.
+// is. An attempt that never started and carries no failure reason (still
+// scheduled or queued) is not archived: that try has no log and no outcome
+// to show. One that failed before it started (its start deadline, a refused
+// dispatch) keeps its reason in the history. The caller resets dag_runs.callback_claimed_at in the same transaction.
 func (q *Queries) ParkDagCallback(ctx context.Context, arg ParkDagCallbackParams) (int64, error) {
 	result, err := q.db.Exec(ctx, parkDagCallback, arg.TenantID, arg.DagRunID)
 	if err != nil {
@@ -3935,7 +3941,7 @@ SELECT task_id, map_index, try_number, max_tries, state, started_at, ended_at
 FROM task_instances
 WHERE tenant_id = $1 AND dag_run_id = $2
   AND type = 'task' AND state = $3::task_state
-ORDER BY ended_at DESC NULLS LAST, task_id
+ORDER BY ended_at DESC NULLS LAST, id
 LIMIT 1
 `
 
@@ -3958,7 +3964,12 @@ type RelevantTaskInstanceRow struct {
 // The task instance a DAG-level callback's context is built from (ADR 0113,
 // section 4), as Airflow's DagRun.update_state picks it: of the run's task
 // instances in the given state (failed for on_failure, success for
-// on_success), the one that ended last. No row when there is none.
+// on_success), the one that ended last. No row when there is none. Airflow
+// takes max() over the task instances in the order it read them, so a tie
+// on the end goes to the first one read, which is the first created; the
+// UUIDv7 key (migration 057) orders the rows by creation to the millisecond.
+// Rows created in the same millisecond, or before 057 (random keys), tie in
+// key order instead, which may differ from Airflow's.
 func (q *Queries) RelevantTaskInstance(ctx context.Context, arg RelevantTaskInstanceParams) (RelevantTaskInstanceRow, error) {
 	row := q.db.QueryRow(ctx, relevantTaskInstance, arg.TenantID, arg.DagRunID, arg.State)
 	var i RelevantTaskInstanceRow

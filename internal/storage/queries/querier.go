@@ -1030,6 +1030,8 @@ type Querier interface {
 	// waits from scheduled_at (a free pool slot), a queued one from queued_at (its
 	// pod or worker). The state filter matches the partial index idx_ti_state, so
 	// the read touches only active rows. A tenant with nothing waiting has no row.
+	// A DAG callback attempt (ADR 0113) is not a task waiting for a slot: it is
+	// left out.
 	OldestWaitingTaskAges(ctx context.Context) ([]OldestWaitingTaskAgesRow, error)
 	// Parks a run's callback attempt when a path re-opens the run (ADR 0113,
 	// section 7): the attempt is archived into task_instance_history under its
@@ -1039,7 +1041,10 @@ type Querier interface {
 	// never collides, each episode keeps its try and its log, and the epoch bump
 	// fences a callback pod still running from the previous episode: its next
 	// heartbeat or report matches no live row. A row already parked is left as it
-	// is. The caller resets dag_runs.callback_claimed_at in the same transaction.
+	// is. An attempt that never started and carries no failure reason (still
+	// scheduled or queued) is not archived: that try has no log and no outcome
+	// to show. One that failed before it started (its start deadline, a refused
+	// dispatch) keeps its reason in the history. The caller resets dag_runs.callback_claimed_at in the same transaction.
 	ParkDagCallback(ctx context.Context, arg ParkDagCallbackParams) (int64, error)
 	// A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
 	// No try is consumed. Guarded on deferred and on the attempt_epoch the tick
@@ -1149,7 +1154,12 @@ type Querier interface {
 	// The task instance a DAG-level callback's context is built from (ADR 0113,
 	// section 4), as Airflow's DagRun.update_state picks it: of the run's task
 	// instances in the given state (failed for on_failure, success for
-	// on_success), the one that ended last. No row when there is none.
+	// on_success), the one that ended last. No row when there is none. Airflow
+	// takes max() over the task instances in the order it read them, so a tie
+	// on the end goes to the first one read, which is the first created; the
+	// UUIDv7 key (migration 057) orders the rows by creation to the millisecond.
+	// Rows created in the same millisecond, or before 057 (random keys), tie in
+	// key order instead, which may differ from Airflow's.
 	RelevantTaskInstance(ctx context.Context, arg RelevantTaskInstanceParams) (RelevantTaskInstanceRow, error)
 	RemoveFavorite(ctx context.Context, arg RemoveFavoriteParams) error
 	// The same re-open as ResetDagRunToVersion, WITHOUT touching dag_version_id: the
