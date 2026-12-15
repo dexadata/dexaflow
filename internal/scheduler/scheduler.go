@@ -69,8 +69,12 @@ type RunState struct {
 	// version it compiled against. Empty for runs loaded by paths that do not set
 	// it; the dedicated pod path ignores it.
 	DagVersionID string
-	TenantID     string
-	State        domain.DagRunState
+	// QueuedAt is the run's dag_runs.queued_at, the order the store lists
+	// active runs in. The incremental tick keeps its view in that order
+	// (ADR 0115).
+	QueuedAt time.Time
+	TenantID string
+	State    domain.DagRunState
 	// Held reports that the run's DAG is paused. A held run that is still
 	// queued waits: the tick does not start it, materialize its task instances
 	// or dispatch anything for it until the DAG is unpaused, as Airflow 3 does

@@ -279,7 +279,7 @@ func (s *SchedulerStore) warmRuns(ctx context.Context, rows []queries.ListActive
 			waiting = append(waiting, row)
 		}
 	}
-	tisByRun, err := s.taskInstancesByRun(ctx, waiting, 0)
+	tisByRun, err := s.taskInstancesByRun(ctx, s.q, waiting, 0)
 	if err != nil {
 		return nil, err
 	}

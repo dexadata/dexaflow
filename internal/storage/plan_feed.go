@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/dexadata/dexaflow/internal/storage/queries"
@@ -251,3 +252,29 @@ const (
 	maxPruneBatch = 100_000
 	maxSizeCount  = 10_000_000
 )
+
+// ServerIdentity is what a failover a connection pool hides changes: the
+// server's system identifier and its timeline (ADR 0115 section 2).
+type ServerIdentity struct {
+	SystemIdentifier string
+	Timeline         int64
+}
+
+// ErrControlRefused reports that the role may not call pg_control_system or
+// pg_control_checkpoint, as some managed offerings do not grant them; the
+// leader then relies on the transaction counter alone.
+var ErrControlRefused = errors.New("pg_control functions are not granted to this role")
+
+// ServerIdentity reads the server's system identifier and timeline. A role
+// refused the functions gets ErrControlRefused.
+func (s *PlanFeedStore) ServerIdentity(ctx context.Context) (ServerIdentity, error) {
+	row, err := s.q.PlanFeedControl(ctx)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "42501" {
+			return ServerIdentity{}, fmt.Errorf("%w: %s", ErrControlRefused, pgErr.Message)
+		}
+		return ServerIdentity{}, fmt.Errorf("reading the server identity: %w", err)
+	}
+	return ServerIdentity{SystemIdentifier: row.SystemIdentifier, Timeline: row.TimelineID}, nil
+}

@@ -69,3 +69,59 @@ WHERE c.xid = old.xid AND c.kind = old.kind AND c.key = old.key;
 -- The number of feed rows, counted up to row_limit so a feed a stuck
 -- transaction let grow costs a bounded read, for the size metric.
 SELECT count(*) AS size FROM (SELECT 1 FROM plan_changes LIMIT sqlc.arg(row_limit)::int) c;
+
+-- name: ListActiveDagRunsByKeys :many
+-- The incremental tick's reload (ADR 0115 section 2, step 3): the active runs
+-- the feed named, by run id, and every active run of the DAGs and tenants it
+-- named, with the same columns and probes as ListActiveDagRuns, in its order.
+-- Like ListActiveDagRuns it is the scheduler's platform-wide read: the leader
+-- plans every tenant's runs, so it has no tenant predicate.
+SELECT sqlc.embed(dag_runs),
+  COALESCE(d.is_paused, false)::boolean AS dag_paused,
+  COALESCE(d.max_active_runs, 0)::integer AS dag_max_active_runs,
+  COALESCE(tn.suspension_mode, '')::text AS tenant_suspension_mode
+FROM dag_runs
+LEFT JOIN LATERAL (
+  SELECT dags.is_paused, dags.max_active_runs FROM dags WHERE dags.id = dag_runs.dag_id LIMIT 1
+) d ON true
+LEFT JOIN LATERAL (
+  SELECT tenants.suspension_mode FROM tenants WHERE tenants.id = dag_runs.tenant_id LIMIT 1
+) tn ON true
+WHERE dag_runs.state IN ('queued', 'running')
+  AND (dag_runs.id = ANY(sqlc.arg(run_ids)::uuid[])
+    OR dag_runs.dag_id = ANY(sqlc.arg(dag_ids)::uuid[])
+    OR dag_runs.tenant_id = ANY(sqlc.arg(tenant_ids)::uuid[]))
+ORDER BY dag_runs.queued_at;
+
+-- name: ListActiveDagRunsPage :many
+-- One page of the resync's read (ADR 0115 section 3): the active runs after
+-- (after_queued_at, after_id), with the columns and probes of
+-- ListActiveDagRuns, on idx_dag_runs_state. The platform-wide read of the
+-- scheduler, without a tenant predicate, as ListActiveDagRuns.
+SELECT sqlc.embed(dag_runs),
+  COALESCE(d.is_paused, false)::boolean AS dag_paused,
+  COALESCE(d.max_active_runs, 0)::integer AS dag_max_active_runs,
+  COALESCE(tn.suspension_mode, '')::text AS tenant_suspension_mode
+FROM dag_runs
+LEFT JOIN LATERAL (
+  SELECT dags.is_paused, dags.max_active_runs FROM dags WHERE dags.id = dag_runs.dag_id LIMIT 1
+) d ON true
+LEFT JOIN LATERAL (
+  SELECT tenants.suspension_mode FROM tenants WHERE tenants.id = dag_runs.tenant_id LIMIT 1
+) tn ON true
+WHERE dag_runs.state IN ('queued', 'running')
+  AND (dag_runs.queued_at, dag_runs.id) > (sqlc.arg(after_queued_at)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY dag_runs.queued_at, dag_runs.id
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: TransactionSnapshot :one
+-- The snapshot of the current transaction, the watermark of a load made in
+-- one REPEATABLE READ transaction.
+SELECT pg_current_snapshot()::text AS snapshot;
+
+-- name: PlanFeedControl :one
+-- The system identifier and the timeline of the server, which change on a
+-- failover a connection pool does not report otherwise (ADR 0115 section 2).
+-- Some managed offerings do not grant these functions to an application role.
+SELECT (SELECT s.system_identifier FROM pg_control_system() s)::text AS system_identifier,
+       (SELECT c.timeline_id FROM pg_control_checkpoint() c)::bigint AS timeline_id;

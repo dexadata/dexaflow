@@ -55,6 +55,164 @@ func (q *Queries) EnablePlanChanges(ctx context.Context, until pgtype.Timestampt
 	return i, err
 }
 
+const listActiveDagRunsByKeys = `-- name: ListActiveDagRunsByKeys :many
+SELECT dag_runs.id, dag_runs.tenant_id, dag_runs.dag_id, dag_runs.dag_version_id, dag_runs.run_id, dag_runs.logical_date, dag_runs.data_interval_start, dag_runs.data_interval_end, dag_runs.state, dag_runs.trigger, dag_runs.conf, dag_runs.triggered_by, dag_runs.queued_at, dag_runs.started_at, dag_runs.ended_at, dag_runs.note, dag_runs.alerted_at, dag_runs.alert_attempts, dag_runs.next_alert_attempt_at,
+  COALESCE(d.is_paused, false)::boolean AS dag_paused,
+  COALESCE(d.max_active_runs, 0)::integer AS dag_max_active_runs,
+  COALESCE(tn.suspension_mode, '')::text AS tenant_suspension_mode
+FROM dag_runs
+LEFT JOIN LATERAL (
+  SELECT dags.is_paused, dags.max_active_runs FROM dags WHERE dags.id = dag_runs.dag_id LIMIT 1
+) d ON true
+LEFT JOIN LATERAL (
+  SELECT tenants.suspension_mode FROM tenants WHERE tenants.id = dag_runs.tenant_id LIMIT 1
+) tn ON true
+WHERE dag_runs.state IN ('queued', 'running')
+  AND (dag_runs.id = ANY($1::uuid[])
+    OR dag_runs.dag_id = ANY($2::uuid[])
+    OR dag_runs.tenant_id = ANY($3::uuid[]))
+ORDER BY dag_runs.queued_at
+`
+
+type ListActiveDagRunsByKeysParams struct {
+	RunIds    []pgtype.UUID `json:"run_ids"`
+	DagIds    []pgtype.UUID `json:"dag_ids"`
+	TenantIds []pgtype.UUID `json:"tenant_ids"`
+}
+
+type ListActiveDagRunsByKeysRow struct {
+	DagRun               DagRun `json:"dag_run"`
+	DagPaused            bool   `json:"dag_paused"`
+	DagMaxActiveRuns     int32  `json:"dag_max_active_runs"`
+	TenantSuspensionMode string `json:"tenant_suspension_mode"`
+}
+
+// The incremental tick's reload (ADR 0115 section 2, step 3): the active runs
+// the feed named, by run id, and every active run of the DAGs and tenants it
+// named, with the same columns and probes as ListActiveDagRuns, in its order.
+// Like ListActiveDagRuns it is the scheduler's platform-wide read: the leader
+// plans every tenant's runs, so it has no tenant predicate.
+func (q *Queries) ListActiveDagRunsByKeys(ctx context.Context, arg ListActiveDagRunsByKeysParams) ([]ListActiveDagRunsByKeysRow, error) {
+	rows, err := q.db.Query(ctx, listActiveDagRunsByKeys, arg.RunIds, arg.DagIds, arg.TenantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveDagRunsByKeysRow{}
+	for rows.Next() {
+		var i ListActiveDagRunsByKeysRow
+		if err := rows.Scan(
+			&i.DagRun.ID,
+			&i.DagRun.TenantID,
+			&i.DagRun.DagID,
+			&i.DagRun.DagVersionID,
+			&i.DagRun.RunID,
+			&i.DagRun.LogicalDate,
+			&i.DagRun.DataIntervalStart,
+			&i.DagRun.DataIntervalEnd,
+			&i.DagRun.State,
+			&i.DagRun.Trigger,
+			&i.DagRun.Conf,
+			&i.DagRun.TriggeredBy,
+			&i.DagRun.QueuedAt,
+			&i.DagRun.StartedAt,
+			&i.DagRun.EndedAt,
+			&i.DagRun.Note,
+			&i.DagRun.AlertedAt,
+			&i.DagRun.AlertAttempts,
+			&i.DagRun.NextAlertAttemptAt,
+			&i.DagPaused,
+			&i.DagMaxActiveRuns,
+			&i.TenantSuspensionMode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveDagRunsPage = `-- name: ListActiveDagRunsPage :many
+SELECT dag_runs.id, dag_runs.tenant_id, dag_runs.dag_id, dag_runs.dag_version_id, dag_runs.run_id, dag_runs.logical_date, dag_runs.data_interval_start, dag_runs.data_interval_end, dag_runs.state, dag_runs.trigger, dag_runs.conf, dag_runs.triggered_by, dag_runs.queued_at, dag_runs.started_at, dag_runs.ended_at, dag_runs.note, dag_runs.alerted_at, dag_runs.alert_attempts, dag_runs.next_alert_attempt_at,
+  COALESCE(d.is_paused, false)::boolean AS dag_paused,
+  COALESCE(d.max_active_runs, 0)::integer AS dag_max_active_runs,
+  COALESCE(tn.suspension_mode, '')::text AS tenant_suspension_mode
+FROM dag_runs
+LEFT JOIN LATERAL (
+  SELECT dags.is_paused, dags.max_active_runs FROM dags WHERE dags.id = dag_runs.dag_id LIMIT 1
+) d ON true
+LEFT JOIN LATERAL (
+  SELECT tenants.suspension_mode FROM tenants WHERE tenants.id = dag_runs.tenant_id LIMIT 1
+) tn ON true
+WHERE dag_runs.state IN ('queued', 'running')
+  AND (dag_runs.queued_at, dag_runs.id) > ($1::timestamptz, $2::uuid)
+ORDER BY dag_runs.queued_at, dag_runs.id
+LIMIT $3::int
+`
+
+type ListActiveDagRunsPageParams struct {
+	AfterQueuedAt pgtype.Timestamptz `json:"after_queued_at"`
+	AfterID       pgtype.UUID        `json:"after_id"`
+	PageSize      int32              `json:"page_size"`
+}
+
+type ListActiveDagRunsPageRow struct {
+	DagRun               DagRun `json:"dag_run"`
+	DagPaused            bool   `json:"dag_paused"`
+	DagMaxActiveRuns     int32  `json:"dag_max_active_runs"`
+	TenantSuspensionMode string `json:"tenant_suspension_mode"`
+}
+
+// One page of the resync's read (ADR 0115 section 3): the active runs after
+// (after_queued_at, after_id), with the columns and probes of
+// ListActiveDagRuns, on idx_dag_runs_state. The platform-wide read of the
+// scheduler, without a tenant predicate, as ListActiveDagRuns.
+func (q *Queries) ListActiveDagRunsPage(ctx context.Context, arg ListActiveDagRunsPageParams) ([]ListActiveDagRunsPageRow, error) {
+	rows, err := q.db.Query(ctx, listActiveDagRunsPage, arg.AfterQueuedAt, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveDagRunsPageRow{}
+	for rows.Next() {
+		var i ListActiveDagRunsPageRow
+		if err := rows.Scan(
+			&i.DagRun.ID,
+			&i.DagRun.TenantID,
+			&i.DagRun.DagID,
+			&i.DagRun.DagVersionID,
+			&i.DagRun.RunID,
+			&i.DagRun.LogicalDate,
+			&i.DagRun.DataIntervalStart,
+			&i.DagRun.DataIntervalEnd,
+			&i.DagRun.State,
+			&i.DagRun.Trigger,
+			&i.DagRun.Conf,
+			&i.DagRun.TriggeredBy,
+			&i.DagRun.QueuedAt,
+			&i.DagRun.StartedAt,
+			&i.DagRun.EndedAt,
+			&i.DagRun.Note,
+			&i.DagRun.AlertedAt,
+			&i.DagRun.AlertAttempts,
+			&i.DagRun.NextAlertAttemptAt,
+			&i.DagPaused,
+			&i.DagMaxActiveRuns,
+			&i.TenantSuspensionMode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const planChangesSize = `-- name: PlanChangesSize :one
 SELECT count(*) AS size FROM (SELECT 1 FROM plan_changes LIMIT $1::int) c
 `
@@ -66,6 +224,26 @@ func (q *Queries) PlanChangesSize(ctx context.Context, rowLimit int32) (int64, e
 	var size int64
 	err := row.Scan(&size)
 	return size, err
+}
+
+const planFeedControl = `-- name: PlanFeedControl :one
+SELECT (SELECT s.system_identifier FROM pg_control_system() s)::text AS system_identifier,
+       (SELECT c.timeline_id FROM pg_control_checkpoint() c)::bigint AS timeline_id
+`
+
+type PlanFeedControlRow struct {
+	SystemIdentifier string `json:"system_identifier"`
+	TimelineID       int64  `json:"timeline_id"`
+}
+
+// The system identifier and the timeline of the server, which change on a
+// failover a connection pool does not report otherwise (ADR 0115 section 2).
+// Some managed offerings do not grant these functions to an application role.
+func (q *Queries) PlanFeedControl(ctx context.Context) (PlanFeedControlRow, error) {
+	row := q.db.QueryRow(ctx, planFeedControl)
+	var i PlanFeedControlRow
+	err := row.Scan(&i.SystemIdentifier, &i.TimelineID)
+	return i, err
 }
 
 const planFeedHorizonPassed = `-- name: PlanFeedHorizonPassed :one
@@ -174,4 +352,17 @@ func (q *Queries) ReadPlanChanges(ctx context.Context, arg ReadPlanChangesParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const transactionSnapshot = `-- name: TransactionSnapshot :one
+SELECT pg_current_snapshot()::text AS snapshot
+`
+
+// The snapshot of the current transaction, the watermark of a load made in
+// one REPEATABLE READ transaction.
+func (q *Queries) TransactionSnapshot(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, transactionSnapshot)
+	var snapshot string
+	err := row.Scan(&snapshot)
+	return snapshot, err
 }

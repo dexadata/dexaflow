@@ -576,6 +576,17 @@ type Querier interface {
 	// dispatches nothing of the run and does not start it. It is a second
 	// primary-key probe, of tenants, for the same reason.
 	ListActiveDagRuns(ctx context.Context) ([]ListActiveDagRunsRow, error)
+	// The incremental tick's reload (ADR 0115 section 2, step 3): the active runs
+	// the feed named, by run id, and every active run of the DAGs and tenants it
+	// named, with the same columns and probes as ListActiveDagRuns, in its order.
+	// Like ListActiveDagRuns it is the scheduler's platform-wide read: the leader
+	// plans every tenant's runs, so it has no tenant predicate.
+	ListActiveDagRunsByKeys(ctx context.Context, arg ListActiveDagRunsByKeysParams) ([]ListActiveDagRunsByKeysRow, error)
+	// One page of the resync's read (ADR 0115 section 3): the active runs after
+	// (after_queued_at, after_id), with the columns and probes of
+	// ListActiveDagRuns, on idx_dag_runs_state. The platform-wide read of the
+	// scheduler, without a tenant predicate, as ListActiveDagRuns.
+	ListActiveDagRunsPage(ctx context.Context, arg ListActiveDagRunsPageParams) ([]ListActiveDagRunsPageRow, error)
 	// run_id is the dag_run's UUID (StagingClaimName uses it), so join on dag_runs.id,
 	// which is globally unique. run_state is NULL only when the run row is truly gone.
 	// The join compares uuids so it probes dag_runs_pkey; casting dag_runs.id to text
@@ -1051,6 +1062,10 @@ type Querier interface {
 	// The number of feed rows, counted up to row_limit so a feed a stuck
 	// transaction let grow costs a bounded read, for the size metric.
 	PlanChangesSize(ctx context.Context, rowLimit int32) (int64, error)
+	// The system identifier and the timeline of the server, which change on a
+	// failover a connection pool does not report otherwise (ADR 0115 section 2).
+	// Some managed offerings do not grant these functions to an application role.
+	PlanFeedControl(ctx context.Context) (PlanFeedControlRow, error)
 	// Whether every transaction older than xid has ended: the horizon of the
 	// current snapshot is past it.
 	PlanFeedHorizonPassed(ctx context.Context, xid string) (bool, error)
@@ -1515,6 +1530,9 @@ type Querier interface {
 	// The five-minute throttle is this predicate, so concurrent requests write
 	// once and an older time never moves the last use back.
 	TouchAPIToken(ctx context.Context, arg TouchAPITokenParams) (int64, error)
+	// The snapshot of the current transaction, the watermark of a load made in
+	// one REPEATABLE READ transaction.
+	TransactionSnapshot(ctx context.Context) (string, error)
 	// The range of attempt epochs one try's executions can have, for the log
 	// reader (ADR 0051 amendment, #863). Epochs grow monotonically per row and the
 	// try only grows, so every execution of try N has an epoch above the latest

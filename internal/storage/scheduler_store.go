@@ -26,6 +26,9 @@ import (
 type SchedulerStore struct {
 	q     *queries.Queries
 	pool  poolBeginner
+	// txb opens the incremental tick's snapshot transactions (LoadView,
+	// ReadViewChanges, ADR 0115).
+	txb   viewTxBeginner
 	specs *specCache
 	// warmExec is the operator's warm-pool config, consulted by ActiveWarmTargets
 	// to resolve each active dag_version's effective warm target (ADR 0058 N1b2b).
@@ -58,7 +61,7 @@ type poolBeginner interface {
 
 // NewSchedulerStore builds a SchedulerStore over the given Postgres connection.
 func NewSchedulerStore(pg *Postgres) *SchedulerStore {
-	return &SchedulerStore{q: pg.Queries, pool: pg.Pool, specs: sharedSpecCache(pg)}
+	return &SchedulerStore{q: pg.Queries, pool: pg.Pool, txb: pg.Pool, specs: sharedSpecCache(pg)}
 }
 
 // ActiveRuns returns every queued/running run with its topology and task states.
@@ -175,18 +178,32 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 	if err != nil {
 		return nil, fmt.Errorf("listing active runs: %w", err)
 	}
+	return s.projectRuns(ctx, s.q, rows, true)
+}
+
+// projectRuns reads the task instances of rows and projects each run, then
+// reads the previous run of those that depend on their past, all through q
+// (the pool, or one transaction). full marks a read of every active run, whose
+// row count sizes the next one.
+func (s *SchedulerStore) projectRuns(ctx context.Context, q *queries.Queries, rows []queries.ListActiveDagRunsRow, full bool) ([]scheduler.RunState, error) {
 	// The previous tick's row count plus a sixteenth sizes this tick's read
 	// (#2325): the set of active task instances changes little tick to tick.
-	last := int(s.lastTickRows.Load())
-	tisByRun, err := s.taskInstancesByRun(ctx, rows, last+last/16)
+	hint := 0
+	if full {
+		last := int(s.lastTickRows.Load())
+		hint = last + last/16
+	}
+	tisByRun, err := s.taskInstancesByRun(ctx, q, rows, hint)
 	if err != nil {
 		return nil, err
 	}
-	total := 0
-	for _, tis := range tisByRun {
-		total += len(tis)
+	if full {
+		total := 0
+		for _, tis := range tisByRun {
+			total += len(tis)
+		}
+		s.lastTickRows.Store(int64(total))
 	}
-	s.lastTickRows.Store(int64(total))
 	out := make([]scheduler.RunState, 0, len(rows))
 	// Runs with a task that depends on its past (#2350) read their previous
 	// run after the loop, in a few batched reads.
@@ -201,7 +218,7 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 		// getWithGraph, like getForTick, keeps every version this tick reads
 		// cached through the next tick, so more active versions than the cache
 		// bound never thrash.
-		cached, graph, err := s.specs.getWithGraph(ctx, s.q, run.DagVersionID)
+		cached, graph, err := s.specs.getWithGraph(ctx, q, run.DagVersionID)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +231,7 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 		}
 		out = append(out, state)
 	}
-	if err := s.loadPastRuns(ctx, out, past); err != nil {
+	if err := s.loadPastRuns(ctx, q, out, past); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -266,6 +283,7 @@ func projectRunState(row queries.ListActiveDagRunsRow, cached domain.DAGSpec, gr
 		ScheduleTimezone:     spec.ScheduleTZ,
 		DagID:                spec.DagID,
 		DagVersionID:         uuidToString(run.DagVersionID),
+		QueuedAt:             run.QueuedAt.Time,
 		TenantID:             uuidToString(run.TenantID),
 		State:                domain.DagRunState(run.State),
 		Held:                 row.DagPaused,
@@ -305,7 +323,7 @@ func projectRunState(row queries.ListActiveDagRunsRow, cached domain.DAGSpec, gr
 //
 // sizeHint is how many rows the caller expects; the tick passes the previous
 // tick's count so the result is allocated once instead of grown.
-func (s *SchedulerStore) taskInstancesByRun(ctx context.Context, runs []queries.ListActiveDagRunsRow, sizeHint int) (map[pgtype.UUID][]planTaskInstance, error) {
+func (s *SchedulerStore) taskInstancesByRun(ctx context.Context, q *queries.Queries, runs []queries.ListActiveDagRunsRow, sizeHint int) (map[pgtype.UUID][]planTaskInstance, error) {
 	if len(runs) == 0 {
 		return map[pgtype.UUID][]planTaskInstance{}, nil
 	}
@@ -313,7 +331,7 @@ func (s *SchedulerStore) taskInstancesByRun(ctx context.Context, runs []queries.
 	for i, run := range runs {
 		ids[i] = run.DagRun.ID
 	}
-	tis, err := s.q.ListTaskInstancePlanStateByRunsSized(ctx, ids, sizeHint)
+	tis, err := q.ListTaskInstancePlanStateByRunsSized(ctx, ids, sizeHint)
 	if err != nil {
 		return nil, fmt.Errorf("listing task instances: %w", err)
 	}
