@@ -78,11 +78,11 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [type PlanFeedStore](<#PlanFeedStore>)
   - [func NewPlanFeedStore\(pg \*Postgres\) \*PlanFeedStore](<#NewPlanFeedStore>)
   - [func \(s \*PlanFeedStore\) DisableRecording\(ctx context.Context\) \(bool, error\)](<#PlanFeedStore.DisableRecording>)
-  - [func \(s \*PlanFeedStore\) EnableRecording\(ctx context.Context, until time.Time\) \(wasOn bool, xid uint64, err error\)](<#PlanFeedStore.EnableRecording>)
+  - [func \(s \*PlanFeedStore\) EnableRecording\(ctx context.Context, until time.Time\) \(wasOn bool, err error\)](<#PlanFeedStore.EnableRecording>)
   - [func \(s \*PlanFeedStore\) HorizonPassed\(ctx context.Context, xid uint64\) \(bool, error\)](<#PlanFeedStore.HorizonPassed>)
+  - [func \(s \*PlanFeedStore\) HorizonXid\(ctx context.Context\) \(uint64, error\)](<#PlanFeedStore.HorizonXid>)
   - [func \(s \*PlanFeedStore\) Prune\(ctx context.Context, watermark FeedSnapshot, limit int\) \(int64, error\)](<#PlanFeedStore.Prune>)
   - [func \(s \*PlanFeedStore\) PruneLapsed\(ctx context.Context, limit int\) \(int64, error\)](<#PlanFeedStore.PruneLapsed>)
-  - [func \(s \*PlanFeedStore\) Read\(ctx context.Context, prev FeedSnapshot\) \(\[\]PlanChange, FeedSnapshot, error\)](<#PlanFeedStore.Read>)
   - [func \(s \*PlanFeedStore\) ServerIdentity\(ctx context.Context\) \(ServerIdentity, error\)](<#PlanFeedStore.ServerIdentity>)
   - [func \(s \*PlanFeedStore\) Size\(ctx context.Context, limit int\) \(int64, error\)](<#PlanFeedStore.Size>)
 - [type PoolCollector](<#PoolCollector>)
@@ -355,6 +355,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func ReadSecretValues\(ctx context.Context, q RowQuerier\) \(\[\]SecretValue, error\)](<#ReadSecretValues>)
   - [func SecretValuesNotUnder\(ctx context.Context, q RowQuerier, c secrets.Cipher\) \(\[\]SecretValue, error\)](<#SecretValuesNotUnder>)
 - [type ServerIdentity](<#ServerIdentity>)
+  - [func \(a ServerIdentity\) Equal\(b ServerIdentity\) bool](<#ServerIdentity.Equal>)
 - [type TaskWaitStore](<#TaskWaitStore>)
   - [func NewTaskWaitStore\(pg \*Postgres\) \*TaskWaitStore](<#NewTaskWaitStore>)
   - [func \(s \*TaskWaitStore\) OldestWaiting\(ctx context.Context\) \(\[\]WaitingAge, error\)](<#TaskWaitStore.OldestWaiting>)
@@ -461,10 +462,10 @@ var (
 )
 ```
 
-<a name="ErrControlRefused"></a>ErrControlRefused reports that the role may not call pg\_control\_system or pg\_control\_checkpoint, as some managed offerings do not grant them; the leader then relies on the transaction counter alone.
+<a name="ErrControlRefused"></a>ErrControlRefused reports that the role may not read the server's timeline or start time; the leader then relies on the transaction counter alone.
 
 ```go
-var ErrControlRefused = errors.New("pg_control functions are not granted to this role")
+var ErrControlRefused = errors.New("the server identity functions are not granted to this role")
 ```
 
 <a name="ErrKeyMigrationGuard"></a>ErrKeyMigrationGuard reports that an UPDATE of the migration matched no row, which the table lock makes impossible, so an assumption is broken.
@@ -835,7 +836,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 TaskSpec returns the agent\-facing execution spec for a task instance.
 
 <a name="FeedSnapshot"></a>
-## type [FeedSnapshot](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L53-L56>)
+## type [FeedSnapshot](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L54-L57>)
 
 FeedSnapshot is a Postgres snapshot \(pg\_snapshot\): every transaction below Xmin has ended, none at or above Xmax had started, and Xip lists the ones in between that were still in flight.
 
@@ -847,7 +848,7 @@ type FeedSnapshot struct {
 ```
 
 <a name="ParseFeedSnapshot"></a>
-### func [ParseFeedSnapshot](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L59>)
+### func [ParseFeedSnapshot](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L60>)
 
 ```go
 func ParseFeedSnapshot(s string) (FeedSnapshot, error)
@@ -856,7 +857,7 @@ func ParseFeedSnapshot(s string) (FeedSnapshot, error)
 ParseFeedSnapshot reads a snapshot in Postgres' text form, xmin:xmax:xip.
 
 <a name="FeedSnapshot.String"></a>
-### func \(FeedSnapshot\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L89>)
+### func \(FeedSnapshot\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L90>)
 
 ```go
 func (s FeedSnapshot) String() string
@@ -865,7 +866,7 @@ func (s FeedSnapshot) String() string
 String is the snapshot in Postgres' text form.
 
 <a name="FeedWatermark"></a>
-## type [FeedWatermark](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L99-L104>)
+## type [FeedWatermark](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L100-L105>)
 
 FeedWatermark is the leader's last snapshot of the feed, with the time its xmin last moved. It is safe for concurrent use.
 
@@ -876,7 +877,7 @@ type FeedWatermark struct {
 ```
 
 <a name="FeedWatermark.Advance"></a>
-### func \(\*FeedWatermark\) [Advance](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L110>)
+### func \(\*FeedWatermark\) [Advance](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L111>)
 
 ```go
 func (w *FeedWatermark) Advance(next FeedSnapshot, now time.Time) bool
@@ -885,7 +886,7 @@ func (w *FeedWatermark) Advance(next FeedSnapshot, now time.Time) bool
 Advance makes next the watermark and reports a failover: the xid counter went backwards \(next's xmax below the watermark's\), which promoting an asynchronous replica that lost the last commits does \(ADR 0115 section 2\). The caller then loads its full view again.
 
 <a name="FeedWatermark.Snapshot"></a>
-### func \(\*FeedWatermark\) [Snapshot](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L122>)
+### func \(\*FeedWatermark\) [Snapshot](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L123>)
 
 ```go
 func (w *FeedWatermark) Snapshot() FeedSnapshot
@@ -894,7 +895,7 @@ func (w *FeedWatermark) Snapshot() FeedSnapshot
 Snapshot returns the watermark.
 
 <a name="FeedWatermark.XminAge"></a>
-### func \(\*FeedWatermark\) [XminAge](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L131>)
+### func \(\*FeedWatermark\) [XminAge](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L132>)
 
 ```go
 func (w *FeedWatermark) XminAge(now time.Time) time.Duration
@@ -1084,7 +1085,7 @@ func WithXComBackend(b XComValueDeleter) Option
 WithXComBackend sets the XCom value store, so a clear deletes the values of the attempts it clears and not only their index rows \(\#1131\). Without it a clear removes only the index rows.
 
 <a name="PlanChange"></a>
-## type [PlanChange](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L45-L48>)
+## type [PlanChange](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L46-L49>)
 
 PlanChange is one feed row: the kind and the id of what changed.
 
@@ -1096,7 +1097,7 @@ type PlanChange struct {
 ```
 
 <a name="PlanChangeKind"></a>
-## type [PlanChangeKind](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L28>)
+## type [PlanChangeKind](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L29>)
 
 PlanChangeKind is what a feed row names.
 
@@ -1122,7 +1123,7 @@ const (
 ```
 
 <a name="PlanFeedStore"></a>
-## type [PlanFeedStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L143-L145>)
+## type [PlanFeedStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L144-L149>)
 
 PlanFeedStore reads, prunes and switches the change feed. Build it on the primary, and on the term\-fenced scheduler pool when lease fencing is on, so its prune and switch writes are fenced.
 
@@ -1133,7 +1134,7 @@ type PlanFeedStore struct {
 ```
 
 <a name="NewPlanFeedStore"></a>
-### func [NewPlanFeedStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L148>)
+### func [NewPlanFeedStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L152>)
 
 ```go
 func NewPlanFeedStore(pg *Postgres) *PlanFeedStore
@@ -1142,7 +1143,7 @@ func NewPlanFeedStore(pg *Postgres) *PlanFeedStore
 NewPlanFeedStore builds the feed's store on pg.
 
 <a name="PlanFeedStore.DisableRecording"></a>
-### func \(\*PlanFeedStore\) [DisableRecording](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L169>)
+### func \(\*PlanFeedStore\) [DisableRecording](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L185>)
 
 ```go
 func (s *PlanFeedStore) DisableRecording(ctx context.Context) (bool, error)
@@ -1151,16 +1152,16 @@ func (s *PlanFeedStore) DisableRecording(ctx context.Context) (bool, error)
 DisableRecording clears the switch and reports whether it was set.
 
 <a name="PlanFeedStore.EnableRecording"></a>
-### func \(\*PlanFeedStore\) [EnableRecording](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L156>)
+### func \(\*PlanFeedStore\) [EnableRecording](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L158>)
 
 ```go
-func (s *PlanFeedStore) EnableRecording(ctx context.Context, until time.Time) (wasOn bool, xid uint64, err error)
+func (s *PlanFeedStore) EnableRecording(ctx context.Context, until time.Time) (wasOn bool, err error)
 ```
 
-EnableRecording sets the switch until the given time and reports whether recording was on before, and the id of the transaction that set it: no transaction that read the switch as off is running once the horizon has passed it \(HorizonPassed\).
+EnableRecording sets the switch until the given time and reports whether recording was on before.
 
 <a name="PlanFeedStore.HorizonPassed"></a>
-### func \(\*PlanFeedStore\) [HorizonPassed](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L178>)
+### func \(\*PlanFeedStore\) [HorizonPassed](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L194>)
 
 ```go
 func (s *PlanFeedStore) HorizonPassed(ctx context.Context, xid uint64) (bool, error)
@@ -1168,8 +1169,17 @@ func (s *PlanFeedStore) HorizonPassed(ctx context.Context, xid uint64) (bool, er
 
 HorizonPassed reports whether every transaction up to xid has ended.
 
+<a name="PlanFeedStore.HorizonXid"></a>
+### func \(\*PlanFeedStore\) [HorizonXid](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L172>)
+
+```go
+func (s *PlanFeedStore) HorizonXid(ctx context.Context) (uint64, error)
+```
+
+HorizonXid assigns a transaction id in a transaction of its own and returns it. Called once the switch's transaction has committed, it is above the id of every writer whose trigger read the switch as off, so no such writer is still running once the horizon has passed it \(HorizonPassed\). The switch's own id is not enough: a READ COMMITTED writer given a later id can run its trigger before the switch commits.
+
 <a name="PlanFeedStore.Prune"></a>
-### func \(\*PlanFeedStore\) [Prune](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L223>)
+### func \(\*PlanFeedStore\) [Prune](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L206>)
 
 ```go
 func (s *PlanFeedStore) Prune(ctx context.Context, watermark FeedSnapshot, limit int) (int64, error)
@@ -1178,7 +1188,7 @@ func (s *PlanFeedStore) Prune(ctx context.Context, watermark FeedSnapshot, limit
 Prune deletes up to limit feed rows below the watermark's xmin and reports how many it deleted. It never deletes up to the watermark's xmax: a transaction in flight at the watermark may have committed since, and its rows have not been read yet.
 
 <a name="PlanFeedStore.PruneLapsed"></a>
-### func \(\*PlanFeedStore\) [PruneLapsed](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L233>)
+### func \(\*PlanFeedStore\) [PruneLapsed](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L216>)
 
 ```go
 func (s *PlanFeedStore) PruneLapsed(ctx context.Context, limit int) (int64, error)
@@ -1186,26 +1196,17 @@ func (s *PlanFeedStore) PruneLapsed(ctx context.Context, limit int) (int64, erro
 
 PruneLapsed deletes up to limit feed rows below the current horizon, for a leader that does not read the feed \(incremental\_tick off\).
 
-<a name="PlanFeedStore.Read"></a>
-### func \(\*PlanFeedStore\) [Read](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L190>)
-
-```go
-func (s *PlanFeedStore) Read(ctx context.Context, prev FeedSnapshot) ([]PlanChange, FeedSnapshot, error)
-```
-
-Read returns the feed rows committed since prev was taken, and the statement's own snapshot, the next watermark: the rows at or above prev's xmax and the rows of the transactions prev listed in flight. A zero prev reads every row.
-
 <a name="PlanFeedStore.ServerIdentity"></a>
-### func \(\*PlanFeedStore\) [ServerIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L270>)
+### func \(\*PlanFeedStore\) [ServerIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L267>)
 
 ```go
 func (s *PlanFeedStore) ServerIdentity(ctx context.Context) (ServerIdentity, error)
 ```
 
-ServerIdentity reads the server's system identifier and timeline. A role refused the functions gets ErrControlRefused.
+ServerIdentity reads the server's current timeline, start time and system identifier. A role refused the timeline or the start time gets ErrControlRefused; a role refused only pg\_control\_system gets an empty system identifier, and the store does not ask for it again.
 
 <a name="PlanFeedStore.Size"></a>
-### func \(\*PlanFeedStore\) [Size](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L242>)
+### func \(\*PlanFeedStore\) [Size](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L225>)
 
 ```go
 func (s *PlanFeedStore) Size(ctx context.Context, limit int) (int64, error)
@@ -3778,16 +3779,29 @@ func SecretValuesNotUnder(ctx context.Context, q RowQuerier, c secrets.Cipher) (
 SecretValuesNotUnder returns every non\-empty encrypted value that c ALONE does not open. It is the post\-commit re\-check of a key migration \(ADR 0065 step 5\): a predecessor may leave the config only when this is empty.
 
 <a name="ServerIdentity"></a>
-## type [ServerIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L258-L261>)
+## type [ServerIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L244-L251>)
 
-ServerIdentity is what a failover a connection pool hides changes: the server's system identifier and its timeline \(ADR 0115 section 2\).
+ServerIdentity is what a failover or a restart a connection pool hides changes \(ADR 0115 section 2\): the current timeline, which a promotion moves, the server's start time, which a restart moves, and the system identifier, which tells another cluster apart \(a promoted replica keeps it\).
 
 ```go
 type ServerIdentity struct {
+    // SystemIdentifier is empty when the role may not call
+    // pg_control_system.
     SystemIdentifier string
-    Timeline         int64
+    // Timeline is the current timeline, 0 on a server in recovery.
+    Timeline  int64
+    StartedAt time.Time
 }
 ```
+
+<a name="ServerIdentity.Equal"></a>
+### func \(ServerIdentity\) [Equal](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L254>)
+
+```go
+func (a ServerIdentity) Equal(b ServerIdentity) bool
+```
+
+Equal reports whether a and b name the same server in the same life.
 
 <a name="TaskWaitStore"></a>
 ## type [TaskWaitStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_wait.go#L19-L21>)

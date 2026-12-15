@@ -917,7 +917,7 @@ func (s *Scheduler) ConfineUndefinedPools()
 ConfineUndefinedPools makes tasks that name an undefined pool draw on their tenant's default\_pool \(see RunState.ConfineUndefinedPools\). Main calls it when server.pools\_read\_only is on. Call once before the scheduler ticks.
 
 <a name="Scheduler.DatabaseFailover"></a>
-### func \(\*Scheduler\) [DatabaseFailover](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L275>)
+### func \(\*Scheduler\) [DatabaseFailover](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L296>)
 
 ```go
 func (s *Scheduler) DatabaseFailover()
@@ -962,7 +962,7 @@ func (s *Scheduler) Heartbeat() (bool, time.Time)
 Heartbeat reports whether the scheduling loop is live and when it last ticked. Only a leader is expected to tick, so a non\-leader \(a follower, or an instance that stepped down after losing the lock\) reports healthy without ticking, it is correctly idle, not stalled. A leader is healthy during the startup grace \(before its first tick\) and while ticks stay within a small multiple of the loop interval; a stalled leader goes unhealthy so the UI/monitor surfaces it.
 
 <a name="Scheduler.IncrementalTick"></a>
-### func \(\*Scheduler\) [IncrementalTick](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L78>)
+### func \(\*Scheduler\) [IncrementalTick](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L88>)
 
 ```go
 func (s *Scheduler) IncrementalTick() IncrementalMode
@@ -1007,7 +1007,7 @@ func (s *Scheduler) MarkSteppingDown(reason string)
 MarkSteppingDown records that a graceful step\-down has begun. The campaign loop calls this BEFORE canceling the scheduler's run\-context, so any in\-flight reaper/Step that returns "context canceled" inside the window logs at WARN \(expected\) instead of ERROR. It also increments the step\-down counter labeled by reason, so operators can alert on the \*rate\* of churn \(rate\(...\[5m\]\)\) instead of grep'ing log content. ClearSteppingDown closes the window; outside it, context.Canceled stays ERROR, the tripwire that catches an unexpected cancel a flat downgrade would silently swallow.
 
 <a name="Scheduler.OnDatabaseFailover"></a>
-### func \(\*Scheduler\) [OnDatabaseFailover](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L266>)
+### func \(\*Scheduler\) [OnDatabaseFailover](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L287>)
 
 ```go
 func (s *Scheduler) OnDatabaseFailover(fn func())
@@ -1025,7 +1025,7 @@ func (s *Scheduler) RecordReacquireSince(stepDownAt time.Time)
 RecordReacquireSince records the time spent stepped down \(\#311\). It is called by the campaign loop immediately after a successful re\-acquire, with the timestamp captured at the moment of step\-down. A zero stepDownAt \(no prior step\-down, first acquisition at boot\) is ignored.
 
 <a name="Scheduler.ResyncInterval"></a>
-### func \(\*Scheduler\) [ResyncInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L66>)
+### func \(\*Scheduler\) [ResyncInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L76>)
 
 ```go
 func (s *Scheduler) ResyncInterval() time.Duration
@@ -1090,7 +1090,7 @@ func (s *Scheduler) SetDispatcher(d Dispatcher)
 SetDispatcher attaches the executor dispatcher \(optional; without it the scheduler advances state only and launches nothing\).
 
 <a name="Scheduler.SetIncrementalTick"></a>
-### func \(\*Scheduler\) [SetIncrementalTick](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L51>)
+### func \(\*Scheduler\) [SetIncrementalTick](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L61>)
 
 ```go
 func (s *Scheduler) SetIncrementalTick(mode IncrementalMode, source ViewSource)
@@ -1144,7 +1144,7 @@ func (s *Scheduler) SetRecorder(r Recorder)
 SetRecorder attaches a metrics recorder \(optional\).
 
 <a name="Scheduler.SetResyncInterval"></a>
-### func \(\*Scheduler\) [SetResyncInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L60>)
+### func \(\*Scheduler\) [SetResyncInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L70>)
 
 ```go
 func (s *Scheduler) SetResyncInterval(d time.Duration)
