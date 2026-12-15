@@ -22,7 +22,9 @@ import (
 // empty when they differ, so a process that lost leadership holds nothing and
 // a new leader starts with an empty memory. ForgetSettledPods empties it on a
 // failover the scheduler detects, since the settles it remembers may be among
-// the commits the failover lost.
+// the commits the failover lost. Nothing detects one with incremental_tick
+// off, so the memory never decides a delete: a remembered pod is settled
+// once more right before the sweep deletes it (lastSettles).
 type settledPods struct {
 	mu          sync.Mutex
 	uids        map[types.UID]struct{}

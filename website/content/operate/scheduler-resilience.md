@@ -196,7 +196,12 @@ database call for them: the second settle was an attempt-guarded no-op
 [#1610](https://github.com/dexadata/dexaflow/issues/1610)). A pod whose
 settle failed is settled again at the next sweep, a new leader starts with
 an empty memory, and the pod still feeds the infra confirmation and the
-garbage collection. The sweep then deletes finished pods past the grace
+garbage collection. The memory never decides a delete: right before the
+sweep deletes a pod whose settle it skipped, on its age or with its settled
+run, it settles it once more, and keeps the pod when that fails, so a
+database failover that lost a remembered settle (with
+`scheduler.incremental_tick` off nothing detects one) still finds the pod to
+settle from. The sweep then deletes finished pods past the grace
 period, oldest first, on a few workers (`executor.pod_gc_workers`) and within
 a per-sweep budget, `executor.pod_gc_share` of what the maintenance client's
 token bucket refills in 30 seconds (1800 deletes at the default 100 QPS); a

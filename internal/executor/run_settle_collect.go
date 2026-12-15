@@ -115,8 +115,10 @@ func (t *runTracker) candidates() []RunRef {
 
 // collectSettledRuns deletes the finished pods of up to maxSettledRunsPerSweep
 // candidate runs the database reports settled. A failed lookup collects
-// nothing; the age-based GC still applies on later sweeps.
-func (r *Reconciler) collectSettledRuns(ctx context.Context, t *runTracker, budget *gcBudget) {
+// nothing; the age-based GC still applies on later sweeps. Every pod of a
+// run whose settle the memory skipped is settled once more before the run's
+// delete, and a failed one keeps the run (lastSettles).
+func (r *Reconciler) collectSettledRuns(ctx context.Context, t *runTracker, budget *gcBudget, last lastSettles) {
 	if !t.on {
 		return
 	}
@@ -134,11 +136,21 @@ func (r *Reconciler) collectSettledRuns(ctx context.Context, t *runTracker, budg
 		if collected == maxSettledRunsPerSweep {
 			return
 		}
-		if settled[ref] {
+		if settled[ref] && r.settleRunBeforeDelete(ctx, t.pods[ref], last) {
 			r.collectRun(ctx, ref, t.pods[ref], budget)
 			collected++
 		}
 	}
+}
+
+// settleRunBeforeDelete settles once more the pods of a run whose settle the
+// memory skipped, and reports whether every one succeeded.
+func (r *Reconciler) settleRunBeforeDelete(ctx context.Context, pods []*corev1.Pod, last lastSettles) bool {
+	ok := true
+	for _, pod := range pods {
+		ok = r.settleBeforeDelete(ctx, pod, last) && ok
+	}
+	return ok
 }
 
 // collectRun deletes one settled run's finished pods: in one DeleteCollection

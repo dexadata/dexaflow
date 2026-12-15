@@ -58,8 +58,10 @@ func (b *gcBudget) take() bool {
 }
 
 // collectAged deletes the finished pods past the grace period, oldest first,
-// on the worker pool, until the budget is spent or ctx ends.
-func (r *Reconciler) collectAged(ctx context.Context, pods []*corev1.Pod, budget *gcBudget) {
+// on the worker pool, until the budget is spent or ctx ends. A pod whose
+// settle the memory skipped is settled once more first, and kept when that
+// fails (lastSettles).
+func (r *Reconciler) collectAged(ctx context.Context, pods []*corev1.Pod, budget *gcBudget, last lastSettles) {
 	if len(pods) == 0 {
 		return
 	}
@@ -73,7 +75,7 @@ func (r *Reconciler) collectAged(ctx context.Context, pods []*corev1.Pod, budget
 		go func() {
 			defer wg.Done()
 			for pod := range work {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && r.settleBeforeDelete(ctx, pod, last) {
 					r.collect(ctx, pod)
 				}
 			}

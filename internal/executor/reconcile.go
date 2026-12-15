@@ -12,6 +12,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -672,6 +673,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 	}
 	runs := newRunTracker(r.settledRuns != nil)
 	var aged []*corev1.Pod
+	last := lastSettles{}
 	finished := 0
 	for _, pod := range pods {
 		v := r.classify(pod, r.now())
@@ -686,11 +688,15 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 		// the heartbeat reaper catches it. On a genuine DB error, leave the pod and
 		// try again next tick.
 		if v.settle != settleNothing {
-			if err := r.settleOnce(ctx, pod, v); err != nil {
+			skipped, err := r.settleOnce(ctx, pod, v)
+			if err != nil {
 				// A failed settle, or a Pending bound on an attempt that
 				// started since the snapshot: keep the pod either way.
 				runs.block(pod)
 				continue
+			}
+			if skipped {
+				last[pod.UID] = v
 			}
 			// A reschedule pod's record must NOT linger to be re-applied. Reschedule
 			// redispatch reuses the same try_number (it consumes no attempt, #380). The
@@ -730,8 +736,8 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 	// Collect the finished pods within the sweep's budget: the age based
 	// deletes first, then the settled runs (pod_gc_budget.go).
 	budget := r.newGCBudget()
-	r.collectAged(ctx, aged, budget)
-	r.collectSettledRuns(ctx, runs, budget)
+	r.collectAged(ctx, aged, budget, last)
+	r.collectSettledRuns(ctx, runs, budget, last)
 	return nil
 }
 
@@ -780,7 +786,7 @@ func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, prese
 	if !v.terminal || v.settle == settleNothing || r.settled.has(pod) {
 		return false, nil
 	}
-	if err := r.settleOnce(ctx, pod, v); err != nil {
+	if _, err := r.settleOnce(ctx, pod, v); err != nil {
 		if errors.Is(err, errAttemptStarted) {
 			// A newer attempt started since the pod was read: nothing to
 			// settle, and the sweep decides about the pod.
@@ -795,19 +801,41 @@ func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, prese
 }
 
 // settleOnce settles a terminal pod unless this leadership already settled
-// it, and remembers it once settled (settled_memory.go, #1610). A failed
-// settle is not remembered, so it is retried as before, and neither is a
-// Pending bound whose attempt started since the snapshot (errAttemptStarted):
-// that attempt is live, and its pod's real end must still be settled.
-func (r *Reconciler) settleOnce(ctx context.Context, pod *corev1.Pod, v verdict) error {
+// it, and remembers it once settled (settled_memory.go, #1610). skipped
+// reports a settle the memory skipped; such a pod is settled once more right
+// before it is deleted (lastSettles). A failed settle is not remembered, so
+// it is retried as before, and neither is a Pending bound whose attempt
+// started since the snapshot (errAttemptStarted): that attempt is live, and
+// its pod's real end must still be settled.
+func (r *Reconciler) settleOnce(ctx context.Context, pod *corev1.Pod, v verdict) (skipped bool, err error) {
 	if r.settled.has(pod) {
-		return nil
+		return true, nil
 	}
 	if err := r.settlePod(ctx, pod, v); err != nil {
-		return err
+		return false, err
 	}
 	r.settled.remember(pod)
-	return nil
+	return false, nil
+}
+
+// lastSettles are the pods of one sweep whose settle the memory skipped, by
+// UID, with their verdicts. Each is settled once more right before it is
+// deleted, whatever the memory says: the memory is cleared on a failover the
+// scheduler detects, but with incremental_tick off nothing detects one, and
+// a failover can lose the settle the memory holds while the pod is the only
+// signal left of the outcome (ADR 0115 section 5). It is filled before the
+// deletes start and only read by them.
+type lastSettles map[types.UID]verdict
+
+// settleBeforeDelete settles a pod the memory skipped this sweep once more
+// and reports whether it may be deleted: always for a pod settled in this
+// sweep, and for a remembered one only once the last settle succeeded.
+func (r *Reconciler) settleBeforeDelete(ctx context.Context, pod *corev1.Pod, last lastSettles) bool {
+	v, ok := last[pod.UID]
+	if !ok {
+		return true
+	}
+	return r.settlePod(ctx, pod, v) == nil
 }
 
 // settlePod records the pod's recovered outcome against its task instance,
