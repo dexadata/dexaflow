@@ -471,6 +471,16 @@ func TestReplicaCapabilityGateIntegration(t *testing.T) {
 	if open, _ = reg.AllReport(ctx, "dag_callbacks", time.Minute); !open {
 		t.Error("a replica not seen within the window still closes the gate")
 	}
+	// The scheduler's gate reads the same, over the replica window.
+	if open, err = reg.CallbacksEnabled(ctx); err != nil || !open {
+		t.Errorf("CallbacksEnabled = %v, %v; want open", open, err)
+	}
+	if err = reg.Record(ctx, "pod-c", "v0.6.9", nil); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ = reg.CallbacksEnabled(ctx); open {
+		t.Error("CallbacksEnabled open while a replica lacks the capability")
+	}
 }
 
 // settleForTest settles a run the way the leader does, without a claim,
