@@ -1653,3 +1653,41 @@ over-broad credentials. Check these before the upgrade:
 
 All of these are configuration checks: no migration is involved, and rolling
 back to 0.6.0 restores the old defaults.
+
+## Upgrading to 0.6.2: DAG-level callbacks
+
+A DAG's own `on_failure_callback` and `on_success_callback`, refused at compile
+before, now run once per settled run as the run's callback attempt (#2568; see
+[DAG-level callbacks](/author-dags/alerting/#dag-level-on_failure_callback-and-on_success_callback)).
+Migrations 064 and 065 add what it needs: `callback_claimed_at` on
+`dag_runs`, a `type` column on `task_instances` (every existing row is a
+`task`), the `control_plane_replicas` table and a partial index that holds only
+callback attempts, so it is empty on upgrade.
+
+**Callbacks start once the rollout is over.** Every scheduler and API replica
+records its release in `control_plane_replicas`, and the leader runs a callback
+only while every replica seen in the last minute handles them. Runs that settle
+while a replica of the previous release is still serving get no callback, and
+none is run later for them. Replicas of releases before 0.6.2 do not record
+themselves, so finish the rollout before you deploy a DAG that declares a
+callback.
+
+**Rebuild the DAG's image.** The callback attempt runs the agent and runtime
+of the DAG's image. An image built on an earlier base image fails it with
+`unsupported operator "dag_callback"`, and only the callback attempt fails:
+the run keeps its state.
+
+**Rolling back to 0.6.1 needs the down migrations first.** 0.6.1 does not know
+callback attempts: its clear would reset one like a task, and its task lists
+would show it. Before rolling the binaries back, run the down migrations with
+the 0.6.2 migrate image or CLI:
+
+```sh
+migrate -path migrations -database "$DATABASE_URL" goto 63
+```
+
+065's down drops the index `CONCURRENTLY`. 064's down deletes every callback
+attempt (with its history rows), then drops `type`, `callback_claimed_at` and
+`control_plane_replicas`, so a callback that was pending or running does not
+run: its pod is told to stop at its next heartbeat. The rows of every task
+instance are kept.
