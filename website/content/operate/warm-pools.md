@@ -562,6 +562,45 @@ index cannot drive incorrect reaps. A double-run is bounded to wasted compute by
 `try_number`-guarded idempotent settle — and is harmless only for idempotent tasks
 (stated as a precondition above).
 
+### A worker that does not start
+
+A warm pod counts toward `min_idle_workers` while it starts, so a normal image
+pull does not make the pool create a second worker for the same slot. A pod
+whose worker has not started is deleted and replaced **5 minutes** after its
+creation when its container waits on an error the kubelet only retries
+(`ErrImagePull`, `ImagePullBackOff`, `InvalidImageName`,
+`CreateContainerConfigError`, `CreateContainerError`, in the worker or in an
+init container), and **20 minutes**
+after it otherwise (unschedulable, or still creating its container on a node
+the autoscaler adds). A pod being deleted (for example `Terminating` on a lost
+node) no longer counts as idle, nor toward `maxPoolSize` or the per-tenant
+cap, so it never blocks its own replacement. Before 0.6.2
+such a pod counted as idle forever: the pool looked full, and every task went
+to a dedicated pod.
+
+A worker that fails within a minute of starting, or a pod deleted for not
+starting, is a **start failure**. A pod the cluster took away (evicted, its
+node lost or drained) is not one. After one, the pool waits 30 seconds before
+it creates the next worker of that DAG version, and the wait doubles with each
+consecutive failure up to 10 minutes, so an image that crashes on start is no
+longer recreated on every reconcile. A worker of the version that runs for a
+minute, idle or busy, clears the wait, and a failure more than 10 minutes
+after the previous one starts again at 30 seconds. The count is kept by the
+leader, so a leader change starts it over. Each failure logs a `WARN` line
+`warm worker failed to start` with the pod and the reason
+(`ImageOrConfigError`, `Unschedulable`, `Starting`, or the container's
+terminated reason), and
+counts in
+`dexaflow_scheduler_decisions_total{decision_type="warm_pool_start_failure"}`;
+each tick that holds a create counts in `decision_type="warm_pool_start_backoff"`.
+
+"Started" means the worker container is running. A worker whose container
+runs but whose agent never registers with the control plane is not caught by
+this deadline; dispatch never places an attempt on an unregistered worker, so
+such a pod only holds a slot of the pool until its idle TTL. The deadlines are
+measured against the control plane's clock from the pod's creation time, so
+the cluster's clocks need to be in sync (NTP).
+
 ## Per-tenant cap
 
 On a shared, multi-team cluster one tenant must not pin unlimited idle pods and
