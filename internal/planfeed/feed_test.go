@@ -31,7 +31,7 @@ type readAnswer struct {
 	snap    storage.FeedSnapshot
 }
 
-func (f *fakeStore) EnableRecording(_ context.Context, until time.Time) (bool, uint64, error) {
+func (f *fakeStore) EnableRecording(_ context.Context, until time.Time) (wasOn bool, xid uint64, err error) {
 	f.enables = append(f.enables, until)
 	return f.wasOn, 42, f.err
 }
