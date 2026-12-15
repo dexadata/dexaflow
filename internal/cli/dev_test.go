@@ -357,7 +357,7 @@ func TestServerEnvBuilders(t *testing.T) {
 	t.Parallel()
 	sub := strings.Join(subprocessServerEnv(liteEnvParams{host: "127.0.0.1", port: 8088, adminHash: "", adminEmail: "", jwtSecret: ""}, "/bin/agent", "/proj", "/venv/py", "/h/venvs"), "\n")
 	// Lite binds its own HTTP/gRPC/metrics ports (distinct from the demo's 8080/9090/9091).
-	for _, must := range []string{"LEOFLOW_EXECUTOR_TYPE=subprocess", "LEOFLOW_EXECUTOR_AGENT_PATH=/bin/agent", "LEOFLOW_EXECUTOR_SUBPROCESS_WORKDIR=/proj", "LEOFLOW_PYTHON=/venv/py", "127.0.0.1:9099", "LEOFLOW_SERVER_HTTP_ADDR=127.0.0.1:8088", "LEOFLOW_SERVER_GRPC_ADDR=:9099", "LEOFLOW_SERVER_METRICS_ADDR=:9098"} {
+	for _, must := range []string{"LEOFLOW_EXECUTOR_TYPE=subprocess", "LEOFLOW_EXECUTOR_AGENT_PATH=/bin/agent", "LEOFLOW_EXECUTOR_SUBPROCESS_WORKDIR=/proj", "LEOFLOW_PYTHON=/venv/py", "127.0.0.1:9099", "LEOFLOW_SERVER_HTTP_ADDR=127.0.0.1:8088", "LEOFLOW_SERVER_GRPC_ADDR=127.0.0.1:9099", "LEOFLOW_SERVER_METRICS_ADDR=127.0.0.1:9098", "LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR=127.0.0.1:9099"} {
 		if !strings.Contains(sub, must) {
 			t.Errorf("subprocessServerEnv missing %q", must)
 		}
@@ -365,7 +365,7 @@ func TestServerEnvBuilders(t *testing.T) {
 	clu := strings.Join(clusterServerEnv(liteEnvParams{host: "127.0.0.1", port: 8088, adminHash: "", adminEmail: "", jwtSecret: ""}, "/home/u/.leoflow/dev/kubeconfig"), "\n")
 	// The task namespace is the one Lite creates in its cluster, named here
 	// because the server's own default is no longer that name (#2155).
-	for _, must := range []string{"LEOFLOW_EXECUTOR_TYPE=kubernetes", "KUBECONFIG=/home/u/.leoflow/dev/kubeconfig", "LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR=" + devHostGRPCAddr(8088), "LEOFLOW_EXECUTOR_TASK_NAMESPACE=" + devNamespace} {
+	for _, must := range []string{"LEOFLOW_EXECUTOR_TYPE=kubernetes", "KUBECONFIG=/home/u/.leoflow/dev/kubeconfig", "LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR=" + devHostGRPCAddr(8088), "LEOFLOW_EXECUTOR_TASK_NAMESPACE=" + devNamespace, "LEOFLOW_SERVER_GRPC_ADDR=:9099", "LEOFLOW_SERVER_METRICS_ADDR=127.0.0.1:9098"} {
 		if !strings.Contains(clu, must) {
 			t.Errorf("clusterServerEnv missing %q", must)
 		}
@@ -376,7 +376,7 @@ func TestServerEnvBuilders(t *testing.T) {
 		t.Error("Lite env should disable the OTLP exporter (no local collector)")
 	}
 	alt := strings.Join(subprocessServerEnv(liteEnvParams{host: "127.0.0.1", port: 8090, adminHash: "", adminEmail: "", jwtSecret: ""}, "/bin/agent", "/proj", "/venv/py", "/h/venvs"), "\n")
-	for _, must := range []string{"LEOFLOW_SERVER_GRPC_ADDR=:9101", "LEOFLOW_SERVER_METRICS_ADDR=:9100", "127.0.0.1:9101"} {
+	for _, must := range []string{"LEOFLOW_SERVER_GRPC_ADDR=127.0.0.1:9101", "LEOFLOW_SERVER_METRICS_ADDR=127.0.0.1:9100", "AGENT_CONTROL_PLANE_ADDR=127.0.0.1:9101"} {
 		if !strings.Contains(alt, must) {
 			t.Errorf("--port 8090 should offset gRPC/metrics, missing %q", must)
 		}
@@ -389,6 +389,41 @@ func TestServerEnvBuilders(t *testing.T) {
 	// managed-socket fixture from a sibling test.
 	if !strings.Contains(clu, "LEOFLOW_DATABASE_URL=") || !strings.Contains(clu, "/"+devDBName) || !strings.Contains(clu, "LEOFLOW_UI_EDITION=lite") {
 		t.Error("clusterServerEnv missing shared settings (LEOFLOW_DATABASE_URL pointing at the dev DB + LITE badge)")
+	}
+}
+
+// TestLiteListenersStayOnLoopback: a Lite bound to every interface for its UI
+// (--host 0.0.0.0 with an admin) still keeps metrics and the subprocess gRPC
+// listener on loopback, each set exactly once, so a later entry cannot widen
+// them. Only cluster mode, whose pods dial the Docker bridge, listens wider.
+func TestLiteListenersStayOnLoopback(t *testing.T) {
+	t.Parallel()
+	p := liteEnvParams{host: "0.0.0.0", port: 8088, adminHash: "$2a$10$x", adminEmail: "a@b.c", jwtSecret: strings.Repeat("s", 32)}
+	count := func(env []string, prefix string) (n int, last string) {
+		for _, e := range env {
+			if strings.HasPrefix(e, prefix) {
+				n++
+				last = strings.TrimPrefix(e, prefix)
+			}
+		}
+		return n, last
+	}
+	sub := subprocessServerEnv(p, "/bin/agent", "/proj", "/venv/py", "/h/venvs")
+	clu := clusterServerEnv(p, "/k")
+	for _, c := range []struct {
+		name   string
+		env    []string
+		prefix string
+		want   string
+	}{
+		{"subprocess gRPC", sub, "LEOFLOW_SERVER_GRPC_ADDR=", "127.0.0.1:9099"},
+		{"subprocess metrics", sub, "LEOFLOW_SERVER_METRICS_ADDR=", "127.0.0.1:9098"},
+		{"cluster gRPC", clu, "LEOFLOW_SERVER_GRPC_ADDR=", ":9099"},
+		{"cluster metrics", clu, "LEOFLOW_SERVER_METRICS_ADDR=", "127.0.0.1:9098"},
+	} {
+		if n, got := count(c.env, c.prefix); n != 1 || got != c.want {
+			t.Errorf("%s: set %d times, last %q; want once, %q", c.name, n, got, c.want)
+		}
 	}
 }
 
