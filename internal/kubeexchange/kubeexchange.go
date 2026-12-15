@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	authv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -97,7 +98,7 @@ func firstExtra(extra map[string]authv1.ExtraValue, key string) string {
 
 // namespaceFromSAUsername pulls the namespace out of a ServiceAccount username of
 // the form "system:serviceaccount:<namespace>:<name>". Returns "" if it does not
-// match, letting the resolver fall back to its configured task namespace.
+// match, which the resolver refuses as outside the task namespace.
 func namespaceFromSAUsername(username string) string {
 	const prefix = "system:serviceaccount:"
 	if !strings.HasPrefix(username, prefix) {
@@ -119,8 +120,12 @@ type PodResolver struct {
 
 var _ agentrpc.PodTaskResolver = (*PodResolver)(nil)
 
-// NewPodResolver builds a resolver that reads pods from the task namespace
-// (falling back to it when the reviewed pod carries no namespace).
+// PodResolver must keep reporting the attempt origin: ExchangeToken finds the
+// method by type assertion, so a signature drift would silently mint from now.
+var _ agentrpc.AttemptOriginResolver = (*PodResolver)(nil)
+
+// NewPodResolver builds a resolver that reads pods from the task namespace and
+// refuses a reviewed pod from any other.
 func NewPodResolver(client kubernetes.Interface, namespace string) *PodResolver {
 	return &PodResolver{client: client, namespace: namespace}
 }
@@ -133,14 +138,23 @@ func NewPodResolver(client kubernetes.Interface, namespace string) *PodResolver 
 // ResolveTaskInstance does. A UID mismatch (a name reused by a newer pod) fails
 // closed for both flavors.
 func (r *PodResolver) ResolveAgent(ctx context.Context, pod agentrpc.ReviewedPod) (auth.AgentIdentity, error) {
+	id, _, err := r.ResolveAgentSince(ctx, pod)
+	return id, err
+}
+
+// ResolveAgentSince is ResolveAgent plus when the attempt began: the creation
+// time of a task pod, so a pod that exchanges its token again keeps its
+// attempt's credential lifetime ceiling (#2688). A warm worker serves many
+// attempts over its life and gets a zero time, which mints from now.
+func (r *PodResolver) ResolveAgentSince(ctx context.Context, pod agentrpc.ReviewedPod) (auth.AgentIdentity, time.Time, error) {
 	ns, got, err := r.getReviewedPod(ctx, pod)
 	if err != nil {
-		return auth.AgentIdentity{}, err
+		return auth.AgentIdentity{}, time.Time{}, err
 	}
 	if got.Labels[executor.WarmWorkerLabel] == executor.WarmWorkerLabelValue {
 		dagVersion := got.Labels[executor.WarmDagVersionLabel]
 		if dagVersion == "" {
-			return auth.AgentIdentity{}, fmt.Errorf("warm pod %s/%s has no %s label", ns, pod.PodName, executor.WarmDagVersionLabel)
+			return auth.AgentIdentity{}, time.Time{}, fmt.Errorf("warm pod %s/%s has no %s label", ns, pod.PodName, executor.WarmDagVersionLabel)
 		}
 		workerID := pod.PodName
 		if workerID == "" {
@@ -151,9 +165,10 @@ func (r *PodResolver) ResolveAgent(ctx context.Context, pod agentrpc.ReviewedPod
 			DagVersionID: dagVersion,
 			TenantID:     got.Labels[executor.WarmTenantLabel],
 			WorkerID:     workerID,
-		}, nil
+		}, time.Time{}, nil
 	}
-	return taskIdentityFromPod(ns, pod.PodName, got)
+	id, err := taskIdentityFromPod(ns, pod.PodName, got)
+	return id, got.CreationTimestamp.Time, err
 }
 
 // ResolveTaskInstance resolves the reviewed pod to the task instance the executor
@@ -170,13 +185,15 @@ func (r *PodResolver) ResolveTaskInstance(ctx context.Context, pod agentrpc.Revi
 	return taskIdentityFromPod(ns, pod.PodName, got)
 }
 
-// getReviewedPod fetches the reviewed pod from its namespace (falling back to the
-// resolver's configured task namespace) and guards against a stale pod whose name
-// was reused by a newer UID.
+// getReviewedPod fetches the reviewed pod from the task namespace and guards
+// against a stale pod whose name was reused by a newer UID. A token whose
+// ServiceAccount lives in another namespace is refused before any read (#2688):
+// only the control plane creates task pods, and only in the task namespace, so a
+// pod elsewhere cannot be one of them, whatever its annotation says.
 func (r *PodResolver) getReviewedPod(ctx context.Context, pod agentrpc.ReviewedPod) (string, *corev1.Pod, error) {
-	ns := pod.Namespace
-	if ns == "" {
-		ns = r.namespace
+	ns := r.taskNamespace()
+	if pod.Namespace != ns {
+		return ns, nil, fmt.Errorf("reviewed pod %s is in namespace %q, not the task namespace %q", pod.PodName, pod.Namespace, ns)
 	}
 	got, err := r.client.CoreV1().Pods(ns).Get(ctx, pod.PodName, metav1.GetOptions{})
 	if err != nil {
@@ -186,6 +203,15 @@ func (r *PodResolver) getReviewedPod(ctx context.Context, pod agentrpc.ReviewedP
 		return ns, nil, fmt.Errorf("pod %s/%s uid mismatch: reviewed %q, current %q (stale pod)", ns, pod.PodName, pod.PodUID, got.UID)
 	}
 	return ns, got, nil
+}
+
+// taskNamespace is the namespace task pods run in: the configured one, or
+// "default" when none is, as the executor does.
+func (r *PodResolver) taskNamespace() string {
+	if r.namespace == "" {
+		return "default"
+	}
+	return r.namespace
 }
 
 // taskIdentityFromPod reads the executor-stamped identity annotation off a fetched

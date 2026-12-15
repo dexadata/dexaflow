@@ -393,3 +393,21 @@ than resolved to one, because it identifies neither and the choice would decide
 which tenant's data the session reaches. `iss`, the claim this amendment
 recommends, is always a string on an ID token, so the pin this page describes
 was never exposed to that gap.
+
+## Amendment (2026-12-12): the session outlives the IdP by the renewal ceiling, not the JWT TTL
+
+D2 and the Consequences say the OIDC session length equals, or is bounded by,
+the JWT TTL. That understates it. The token the callback mints renews through
+`/token/renew` without asking the identity provider, up to
+`auth.jwt.max_lifetime_seconds` (one day by default) after the sign-in, and the
+last renewal adds one `auth.jwt.token_ttl_seconds`; a non-positive ceiling
+turns the bound off. A user disabled at the IdP therefore keeps a session for
+up to that ceiling, and keeps
+the API tokens they created until those expire. The per-request reload still
+ends both at once when the user is deactivated in Dexaflow, which is the
+offboarding step the operations docs now name (#2687).
+
+A separate, shorter ceiling for SSO sessions (a claim on the tokens the
+callback mints and an `auth.oidc` lifetime) is left open in #2687: the
+documented deactivation covers offboarding today, and the ceiling would only
+shrink the window for users nobody deactivates.

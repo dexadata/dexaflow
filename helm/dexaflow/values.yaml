@@ -445,10 +445,14 @@ auth:
   apiTokens:
     # -- Stop serving the long-lived API tokens (ADR 0074) a signed-in user mints for CI and scripts (`auth.api_tokens.disabled`). `true` leaves `/api/v2/apiTokens` and the API tokens screen unserved and refuses every `dxf_` token with 401, one created before included. Turn it on when a platform in front of Dexaflow decides at each sign-in who may reach it, so no credential outlives that decision. `false` (the default) renders nothing.
     disabled: false
-  # -- HMAC secret signing API + agent JWTs. Set inline OR reference an existing Secret via `existingSecret`. Generate with `openssl rand -base64 64`.
+    # -- Longest lifetime a new API token may ask for, as a Go duration such as `720h` (`auth.api_tokens.max_ttl`). From `1h` to `8760h`; a create above it answers `400`. Empty (the default) renders nothing and keeps the server default of `2160h` (90 days).
+    maxTtl: ""
+  # -- HMAC secret signing API + agent JWTs. Set inline OR reference an existing Secret via `existingSecret`. Generate with `openssl rand -base64 64`. The server refuses one under 32 bytes.
   jwtSecret: ""
   # -- Name of a Secret with key `jwtSecret` (takes precedence over `jwtSecret`).
   existingSecret: ""
+  # -- Verify-only secrets of a JWT secret rotation (`auth.jwt.previous_secrets`, #2689): tokens they signed still verify, and every new or renewed token is signed with `jwtSecret`. At most four. With `existingSecret`, put them in that Secret's optional `jwtPreviousSecrets` key instead, comma-separated. Empty (the default) outside a rotation. See the rotation steps on the users, roles and tokens page.
+  jwtPreviousSecrets: []
   # -- Lifetime, in seconds, of a user session token (UI, API and CLI). Default 1h. The UI and the CLI renew it while in use, up to `sessionMaxLifetimeSeconds`. Task agent tokens have their own short per-attempt lifetime and do not use this value. Sets `auth.jwt.token_ttl_seconds`.
   tokenTtlSeconds: 3600
   # -- Ceiling, in seconds, on the total age of a renewed user session, measured from first login and kept across every `POST /api/v2/auth/token/renew` (#801). Past it, renewal is refused and the user logs in again. `tokenTtlSeconds` is what bounds a stolen token; this only caps how long a live session may keep refreshing. `0` disables the ceiling. Sets `auth.jwt.max_lifetime_seconds`.
@@ -465,8 +469,7 @@ auth:
   sessionCookieName: ""
   # How the in-pod agent obtains its control-plane credential, whether secret
   # delivery is bound to task-instance liveness, and what a task is allowed to
-  # fetch (ADR 0055). All three ship on the value that is byte-for-byte today's
-  # behavior, and all three are stamped into the pod env even at their defaults,
+  # fetch (ADR 0055). All three are stamped into the pod env even at their defaults,
   # so the chart, not an out-of-band `kubectl set env` that a `helm upgrade`
   # would never notice, is their source of truth. For the first two that is a
   # security coupling (ADR 0058 D2 rests on them); for `secretScoping` it is
@@ -474,9 +477,9 @@ auth:
   # so the file an operator reads has to show it and its default (#803).
   # -- Agent credential transport: `envvar` (default) puts the task-scoped bearer in a plaintext `LEOFLOW_AGENT_TOKEN` env var on the Pod object; `exchange` mounts a projected ServiceAccount token that the agent trades once, via a control-plane TokenReview, for the task-scoped JWT, so no bearer sits in plaintext on the pod spec. `exchange` needs the cluster-scoped TokenReview grant the chart renders with it (`rbac.create`), and is a hard prerequisite of `execution.warmPoolsEnabled` (ADR 0058 D2). Server-wide: switching it changes how EVERY task pod authenticates, warm or dedicated.
   agentTokenTransport: envvar
-  # -- Secret-delivery liveness gate: `observe` (default) logs and audits a would-have-denied when the calling task instance is no longer live but still delivers the secrets; `enforce` denies. Required at `enforce` by `execution.warmPoolsEnabled` (ADR 0058 D2), a reused pod's superseded attempt would otherwise still resolve secrets. Run `observe` first and read the audit trail before flipping.
-  secretLivenessMode: observe
-  # -- Scope-by-declaration policy for secret delivery: `permissive` (default) delivers the WHOLE tenant vault to every task regardless of what its `leoflow.yaml` declares, and only logs + audits a warning when a task declared a narrower set, an empty one included; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. `enforce` denies secrets to a DAG that declares NONE, which is most DAGs while the declaration schema is new, so run `permissive` first and read the scope-warning trail before flipping. The trail records a DAG that declares nothing, or whose declared names were since deleted from the vault, with `declared=0` (#800); it only covers DAGs that ran while you watched. Operator-scoped, never DAG-author-settable.
+  # -- Secret-delivery liveness gate: `enforce` (default) denies secrets to a task instance that is no longer live, so the token of a finished or superseded attempt reads nothing; `observe` logs and audits a would-have-denied but still delivers the secrets. Required at `enforce` by `execution.warmPoolsEnabled` (ADR 0058 D2), a reused pod's superseded attempt would otherwise still resolve secrets.
+  secretLivenessMode: enforce
+  # -- Scope-by-declaration policy for secret delivery: `permissive` (default) delivers the WHOLE tenant vault to a task whose `leoflow.yaml` declares nothing of a kind, with a logged and audited warning, and only the declared names to a task that declares some; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. `enforce` denies secrets to a DAG that declares NONE, which is most DAGs while the declaration schema is new, so run `permissive` first and read the scope-warning trail before flipping. The trail records each DAG that declares nothing of a kind, with `declared=0` (#800); it only covers DAGs that ran while you watched. Operator-scoped, never DAG-author-settable.
   secretScoping: permissive
   # -- Ceiling on how long one attempt's agent credential may be renewed by heartbeats (ADR 0055), as a Go duration such as `24h` or `90m`. It is also the `activeDeadlineSeconds` floor of a task pod with no `execution_timeout` and the per-attempt watchdog of a warm worker. An attempt still running past it fails with `credential_ceiling`, subject to its retries. A non-positive value such as `0s` disables all three, leaves a wedged task with no wall-clock bound of its own, and logs a `WARN` at boot. Always stamped; an `extraEnv` entry for the same variable still wins. Sets `auth.max_attempt_credential_lifetime`.
   maxAttemptCredentialLifetime: 24h
@@ -540,7 +543,7 @@ auth:
     allowedEmailDomains: []
     # -- Local password logins still accepted while SSO is on; every other password login is rejected. This is the lock-out escape hatch: with the list empty, an IdP outage or a wrong `tenantClaims` entry leaves nobody able to reach the UI, including the operator who has to fix it. Put at least one break-glass admin here before enabling SSO, and make sure it is an address with a LOCAL PASSWORD account: listing an address that has no password row (or only an SSO-provisioned one, which has no password at all) produces a hatch that does not open, because the allowlist admits it and the credential store then rejects it like a wrong password. The server checks this at boot and warns. Rendered comma-joined, omitted when empty.
     breakGlassEmails: []
-    # -- Create the Dexaflow user row on first successful OIDC login. ON here, unlike the server default, because OFF means no SSO login can succeed at all: a login resolves its user by `(provider, subject)` alone and the only code path that ever writes those two columns is this one, so there is no supported way to pre-provision an account an SSO login will match, and every first login is denied with a generic 403 whose reason (`no_user_jit_off`) reaches only the audit log. Turning it on is not a widening of who may log in: the tenant pin, `email_verified` and `allowedEmailDomains` decide that, and the created row carries only the roles `roleMappings`/`defaultRole` resolve, which is none by default. One case it cannot serve either way: an address that already has a LOCAL password account in the same tenant collides on the users table's unique (tenant, email) and is denied `jit_failed`, so do not create local accounts for the addresses your users sign in with.
+    # -- Create the Dexaflow user row on first successful OIDC login. ON here, unlike the server default, because OFF means no SSO login can succeed at all: a login resolves its user by `(provider, subject)` alone and the only code path that ever writes those two columns is this one, so there is no supported way to pre-provision an account an SSO login will match, and every first login is denied with a generic 403 whose reason (`no_user_jit_off`) reaches only the audit log. Turning it on is not a widening of who may log in: the tenant pin, `email_verified` and `allowedEmailDomains` decide that, and the created row carries only the roles `roleMappings`/`defaultRole` resolve, which is none by default. One case it cannot serve either way: an address that another account of the same tenant already holds (a LOCAL password account, for example), compared without case, is not provisioned a second time and the login is denied `email_in_use`, so do not create local accounts for the addresses your users sign in with.
     jitProvisioning: true
     # -- Start the login flow on the sign-in page instead of rendering it. OFF by default, because turning it on removes the sign-in page from a deployment that relies on it. Turn it on where that page is a screen to acknowledge for nothing: an edge proxy has already authenticated the session, or SSO is the only way in and the click adds nothing. It is SUPPRESSED in two cases, and both matter. A refused sign-on returns to this page carrying `sso_error`, and redirecting that would bounce the denial straight back to the IdP: an infinite loop with no surface left to read the error on. And `?local=1` always renders the form, so a `breakGlassEmails` account can reach it when the IdP is the thing that is broken, without an operator having to edit values and roll out to get back in.
     autoRedirect: false
@@ -666,9 +669,10 @@ secretKey: ""
 # -- Name of a Secret with key `secretKey` (takes precedence over `secretKey`).
 secretKeyExistingSecret: ""
 
-# bootstrap creates the initial admin user on first start when set.
+# bootstrap creates the admin user on first start when set, and reconciles it
+# on every start while it stays set.
 bootstrap:
-  # -- Initial admin password (first install only). Leave empty to skip the bootstrap; the operator then creates the first admin out-of-band.
+  # -- Bootstrap admin password. Not first install only: while it is set, every start of the control plane gives the admin (`bootstrap.email`) this password and the admin role of tenant `default`. A changed value ends the admin's existing sessions; the same value ends nothing. Leave empty to skip the bootstrap; the operator then creates the first admin out-of-band, and an admin created before keeps its password.
   password: ""
   # -- Name of a Secret with key `bootstrapPassword` (takes precedence over `password`).
   existingSecret: ""

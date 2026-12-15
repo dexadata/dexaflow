@@ -512,13 +512,13 @@ deploy, layer on:
   (Cilium) enforces natively, while a non-DPv2 Standard cluster needs the
   network-policy addon or nothing enforces. Verify on your own CNI before
   treating either policy as a control.
-- **Secret-delivery posture.** Three `auth.*` flips decide how much credential a
-  task pod can reach, and all three ship on the value that is byte-for-byte
-  today's behavior — so a default install is the *permissive* end of each:
-  `auth.secretScoping` (`permissive` — every task receives the **whole tenant
-  vault**), `auth.secretLivenessMode` (`observe` — a task instance that is no
-  longer live still resolves secrets) and `auth.agentTokenTransport` (`envvar` —
-  the bearer token sits in plaintext on the `Pod` object). What each one narrows,
+- **Secret-delivery posture.** Three `auth.*` settings decide how much
+  credential a task pod can reach. Their defaults: `auth.secretScoping`
+  (`permissive`: a task whose DAG declares no secrets receives the **whole
+  tenant vault**, one that declares some receives only those),
+  `auth.secretLivenessMode` (`enforce`: a task instance that is no longer live
+  resolves nothing) and `auth.agentTokenTransport` (`envvar`: the bearer token
+  sits in plaintext on the `Pod` object). What each one narrows,
   and which combinations are required together, is tabled in
   [Agent credential transport → Relationship to secret scoping](/operate/agent-credential-transport/#relationship-to-secret-scoping).
 

@@ -79,7 +79,7 @@ BASE_IMAGE="leoflow-base:py${PY_VERSION}"
 # The control plane refuses to boot without a JWT secret, and the bootstrap
 # admin's password is what admin_token logs in with. Both are throwaway values
 # for a throwaway cluster, like the ones the e2e scripts set.
-JWT_SECRET="soak-ab-secret"
+JWT_SECRET="$(openssl rand -hex 32)"
 ADMIN_PASSWORD="admin"
 DAGS="soak_ingest soak_operators"
 KEEP=0
