@@ -430,12 +430,12 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 
 		PlanFeedXminAge: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_scheduler_plan_feed_xmin_age_seconds",
-			Help: "Seconds the xmin of the plan feed watermark has not moved. " +
-				"Growing means a long transaction holds the horizon back and the feed cannot be pruned below it.",
+			Help: "Seconds the xmin of the plan feed watermark has not moved, or, while a new leader waits for the horizon before it loads its view, how long it has waited. " +
+				"Growing means a long transaction holds the horizon back and the feed cannot be pruned below it. A replica that does not lead reports 0.",
 		}, nil),
 		PlanFeedRows: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_scheduler_plan_feed_rows",
-			Help: "Rows in the plan_changes feed after the last prune of the leader, counted up to ten million.",
+			Help: "Rows in the plan_changes feed, counted up to ten million at most every 30 seconds by the leader, after a prune or while it waits for the horizon. A replica that does not lead reports 0.",
 		}, nil),
 		SchedulerResyncDrift: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_scheduler_resync_drift_total",
