@@ -261,10 +261,9 @@ holds, then re-run.
 | 061 (`branch_decision`) | 61 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 60; retry when `task_instances` is quiet |
 | 062 (dbt manifests) | 62 | nothing: one transaction, rolled back, so neither table is there yet | 61 |
 | 063 (`schedule_tracked_since`) | 63 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 62; retry when `dags` is quiet |
+| 064 (index build) | 64 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_logical_run;` | 63 |
 | 065 (DAG callbacks) | 65 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 64; retry when `dag_runs` and `task_instances` are quiet |
 | 066 (`idx_ti_dag_callback_waiting`) | 66 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 65 |
-
-| 064 (index build) | 64 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_logical_run;` | 63 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
