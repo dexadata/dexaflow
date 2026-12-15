@@ -73,6 +73,7 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_dispatch_inner_errors_total` | counter | _(none)_ | Errors returned by the inner dispatcher inside a worker. |
 | `dexaflow_dispatch_latency_seconds` | histogram | _(none)_ | End-to-end latency of one buffered dispatch (enqueue to worker completion). |
 | `dexaflow_dispatch_queue_depth` | gauge | _(none)_ | Number of dispatch requests currently buffered. |
+| `dexaflow_executor_finished_pods` | gauge | _(none)_ | Finished task pods the last reconciler sweep of the leader saw, collected in that sweep or not. Growing for minutes means the sweep's delete budget (executor.pod_gc_share) falls behind the finish rate. |
 | `dexaflow_http_request_duration_seconds` | histogram | `method`, `path` | HTTP request duration. |
 | `dexaflow_http_requests_total` | counter | `method`, `path`, `status` | HTTP requests. |
 | `dexaflow_kubernetes_api_calls_total` | counter | `operation`, `result` | Kubernetes API calls. |

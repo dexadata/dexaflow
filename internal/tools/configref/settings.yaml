@@ -917,6 +917,17 @@ settings:
       an older term, so a deposed leader cannot change them after a failover. Off by
       default; the chart's `cluster` profile turns it on. Helm:
       `config.scheduler.leaseFencing`.
+  scheduler.incremental_tick:
+    edition: Cluster
+    description: >-
+      The scheduler tick of [ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/):
+      `off` reads every active run each tick, as before; `shadow` and `on` are to
+      keep the leader's view of active runs between ticks and read only the runs a
+      change feed or a due timer names, `shadow` comparing that with the full tick
+      and applying the full tick's decisions. Any value but `off` requires
+      `scheduler.lease_fencing`, and boot fails without it. This release accepts
+      the setting but does not ship the incremental tick yet: `shadow` and `on`
+      run the full tick, and the server warns at start.
   scheduler.eager_promotion:
     edition: both
     description: >-
@@ -1106,10 +1117,30 @@ settings:
       of one delete per pod after the 10 minute grace period. A run is settled when
       it is `success` or `failed` and none of its task instances is outside `success`,
       `failed`, `skipped` and `upstream_failed`; a sweep collects at most 50 runs.
-      Off keeps finished pods inspectable with `kubectl` for the grace period. Needs
-      the `deletecollection` verb on pods, which the chart's executor Role grants
-      only when `executor.collectSettledRunPods` is on; without it the server falls
-      back to per-pod deletes. Helm: `executor.collectSettledRunPods`.
+      On by default ([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/)), so
+      a failed pod of a settled run is deleted on the next sweep; its logs and outcome
+      stay in Dexaflow. `false` keeps finished pods inspectable with `kubectl` for the
+      grace period. Needs the `deletecollection` verb on pods, which the chart's
+      executor Role grants while `executor.collectSettledRunPods` is on; without it
+      the server falls back to per-pod deletes, which count against the sweep's
+      budget (`executor.pod_gc_share`). Helm: `executor.collectSettledRunPods`.
+  executor.pod_gc_share:
+    edition: Cluster
+    description: >-
+      Share of the maintenance client's token bucket that the reconciler's finished
+      pod deletes may spend in one 30 second sweep
+      ([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/)): the budget is
+      this share times the bucket's QPS times 30, which is 1800 deletes at the
+      default 100 QPS and 90 on a client shared with dispatch at 5 QPS. The age based
+      deletes go oldest first and the per-pod deletes of the settled-run fallback
+      count too; what is left waits for the next sweep, and
+      `dexaflow_executor_finished_pods` shows the backlog. At most `1`; `0` takes the
+      default.
+  executor.pod_gc_workers:
+    edition: Cluster
+    description: >-
+      Workers that make the age based finished pod deletes of one sweep
+      concurrently. `0` takes the default.
   executor.pod_event_settle:
     edition: Cluster
     description: >-
@@ -1151,11 +1182,14 @@ settings:
   executor.kube_client.maintenance_qps:
     edition: Cluster
     description: >-
-      When above `0`, maintenance work (pod informer, reconciler, reapers, staging
-      GC, warm pool reconciler) gets its own Kubernetes client and rate limiter
-      at this QPS, so a maintenance burst cannot starve pod creation. `0` keeps
-      maintenance on the dispatch client, one shared budget. Set it whenever you
-      raise `KUBE_CLIENT_QPS`. Helm: `executor.kubeClient.maintenanceQps`.
+      When above `0`, the default, maintenance work (pod informer, reconciler,
+      reapers, staging GC, warm pool reconciler) gets its own Kubernetes client and
+      rate limiter at this QPS, so a maintenance burst, such as the sweep's finished
+      pod deletes, cannot starve pod creation
+      ([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/)). `0` keeps
+      maintenance on the dispatch client, one shared budget, and the server warns
+      at start that the finished pod deletes then come out of dispatch's tokens.
+      Helm: `executor.kubeClient.maintenanceQps`.
   executor.kube_client.maintenance_burst:
     edition: Cluster
     description: >-

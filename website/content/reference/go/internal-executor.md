@@ -36,6 +36,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type DispatchLostReapStore](<#DispatchLostReapStore>)
 - [type Disposition](<#Disposition>)
 - [type Executor](<#Executor>)
+- [type FinishedPodsRecorder](<#FinishedPodsRecorder>)
 - [type HeartbeatFleet](<#HeartbeatFleet>)
 - [type HeartbeatFleetCounter](<#HeartbeatFleetCounter>)
 - [type HeartbeatReapStore](<#HeartbeatReapStore>)
@@ -118,13 +119,17 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type ReaperStore](<#ReaperStore>)
 - [type Reconciler](<#Reconciler>)
   - [func NewReconciler\(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter\) \*Reconciler](<#NewReconciler>)
+  - [func \(r \*Reconciler\) ForgetSettledPods\(\)](<#Reconciler.ForgetSettledPods>)
   - [func \(r \*Reconciler\) LastSweepCompletedAt\(\) time.Time](<#Reconciler.LastSweepCompletedAt>)
   - [func \(r \*Reconciler\) Reconcile\(ctx context.Context\) error](<#Reconciler.Reconcile>)
   - [func \(r \*Reconciler\) SetAbandonedPodTeardown\(store AttemptLiveness, stopper PodStopper, gate func\(context.Context\) bool, grace time.Duration, rec DecisionRecorder\)](<#Reconciler.SetAbandonedPodTeardown>)
   - [func \(r \*Reconciler\) SetDecisionRecorder\(d DecisionRecorder\)](<#Reconciler.SetDecisionRecorder>)
+  - [func \(r \*Reconciler\) SetFinishedPodsRecorder\(rec FinishedPodsRecorder\)](<#Reconciler.SetFinishedPodsRecorder>)
   - [func \(r \*Reconciler\) SetInfraConfirmer\(c InfraConfirmer\)](<#Reconciler.SetInfraConfirmer>)
   - [func \(r \*Reconciler\) SetInfraOverrideObservers\(rec InfraOverrideRecorder, sink logSink\)](<#Reconciler.SetInfraOverrideObservers>)
+  - [func \(r \*Reconciler\) SetLeaderSince\(fn func\(\) time.Time\)](<#Reconciler.SetLeaderSince>)
   - [func \(r \*Reconciler\) SetPendingTimeout\(d time.Duration\)](<#Reconciler.SetPendingTimeout>)
+  - [func \(r \*Reconciler\) SetPodGC\(budget, workers int\)](<#Reconciler.SetPodGC>)
   - [func \(r \*Reconciler\) SetPodSnapshotter\(s PodSnapshotter\)](<#Reconciler.SetPodSnapshotter>)
   - [func \(r \*Reconciler\) SetSettledRunCollection\(c SettledRunChecker\)](<#Reconciler.SetSettledRunCollection>)
   - [func \(r \*Reconciler\) SettleFromEvent\(ctx context.Context, pod \*corev1.Pod, present bool\) \(bool, error\)](<#Reconciler.SettleFromEvent>)
@@ -524,6 +529,17 @@ Executor is execution.Executor.
 
 ```go
 type Executor = execution.Executor
+```
+
+<a name="FinishedPodsRecorder"></a>
+## type [FinishedPodsRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_gc_budget.go#L23-L25>)
+
+FinishedPodsRecorder receives the number of finished task pods each sweep saw, collected or not \(dexaflow\_executor\_finished\_pods\).
+
+```go
+type FinishedPodsRecorder interface {
+    SetExecutorFinishedPods(n int)
+}
 ```
 
 <a name="HeartbeatFleet"></a>
@@ -1494,7 +1510,7 @@ type ReaperStore interface {
 ```
 
 <a name="Reconciler"></a>
-## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L581-L620>)
+## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L581-L628>)
 
 Reconciler detects task pods whose task instance was never settled by the agent \(a pod killed before or during its report\) and records the true outcome — from the pod's durable outcome record where present, else its phase — so retries and run finalization proceed instead of stranding the task. It also garbage\-collects finished pods once they age out.
 
@@ -1507,7 +1523,7 @@ type Reconciler struct {
 ```
 
 <a name="NewReconciler"></a>
-### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L623>)
+### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L631>)
 
 ```go
 func NewReconciler(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter) *Reconciler
@@ -1515,8 +1531,17 @@ func NewReconciler(clientset kubernetes.Interface, namespace string, reporter Ou
 
 NewReconciler builds a Reconciler over the given cluster and outcome reporter.
 
+<a name="Reconciler.ForgetSettledPods"></a>
+### func \(\*Reconciler\) [ForgetSettledPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/settled_memory.go#L128>)
+
+```go
+func (r *Reconciler) ForgetSettledPods()
+```
+
+ForgetSettledPods empties the reconciler's memory of settled pods, so the next sweep settles every terminal pod again. The scheduler calls it on a failover it detects \(ADR 0115 section 2\): the settles the memory holds may be among the commits the failover lost.
+
 <a name="Reconciler.LastSweepCompletedAt"></a>
-### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L645>)
+### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L653>)
 
 ```go
 func (r *Reconciler) LastSweepCompletedAt() time.Time
@@ -1527,7 +1552,7 @@ LastSweepCompletedAt reports when the last COMPLETED sweep started: the task\-po
 A sweep that could not list pods records nothing. A sweep whose individual settle failed on a DB error still counts: that pod is retried next sweep, and the gate's grace leaves room for the retry before any reaper may act.
 
 <a name="Reconciler.Reconcile"></a>
-### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L656>)
+### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L664>)
 
 ```go
 func (r *Reconciler) Reconcile(ctx context.Context) error
@@ -1553,6 +1578,15 @@ func (r *Reconciler) SetDecisionRecorder(d DecisionRecorder)
 
 SetDecisionRecorder counts the Pending bounds' settles as scheduler decisions: pending\_bound\_unschedulable and pending\_bound\_image\_pull, their \_started forms for an attempt that is running since the snapshot \(its pod is left alone\) and \_gone forms for one superseded or settled already \(its pod is collected\). Nil records nothing.
 
+<a name="Reconciler.SetFinishedPodsRecorder"></a>
+### func \(\*Reconciler\) [SetFinishedPodsRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_gc_budget.go#L37>)
+
+```go
+func (r *Reconciler) SetFinishedPodsRecorder(rec FinishedPodsRecorder)
+```
+
+SetFinishedPodsRecorder wires the finished pods metric; nil records nothing.
+
 <a name="Reconciler.SetInfraConfirmer"></a>
 ### func \(\*Reconciler\) [SetInfraConfirmer](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/infra_confirm.go#L24>)
 
@@ -1571,6 +1605,15 @@ func (r *Reconciler) SetInfraOverrideObservers(rec InfraOverrideRecorder, sink l
 
 SetInfraOverrideObservers wires what makes an override visible: a counter by mark and the sink the system line is appended to. Either may be nil.
 
+<a name="Reconciler.SetLeaderSince"></a>
+### func \(\*Reconciler\) [SetLeaderSince](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/settled_memory.go#L113>)
+
+```go
+func (r *Reconciler) SetLeaderSince(fn func() time.Time)
+```
+
+SetLeaderSince ties the reconciler's memory of settled pods to one leadership: fn reports when this process last acquired leadership, or the zero time while it does not lead \(Scheduler.LeaderSince\). Unset, the memory lives as long as the reconciler.
+
 <a name="Reconciler.SetPendingTimeout"></a>
 ### func \(\*Reconciler\) [SetPendingTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pending_bound.go#L59>)
 
@@ -1580,8 +1623,17 @@ func (r *Reconciler) SetPendingTimeout(d time.Duration)
 
 SetPendingTimeout sets executor.pending\_timeout\_seconds: a task pod unschedulable for longer than d is deleted and its task failed. Zero or negative \(the default\) leaves such pods waiting, as before.
 
+<a name="Reconciler.SetPodGC"></a>
+### func \(\*Reconciler\) [SetPodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_gc_budget.go#L30>)
+
+```go
+func (r *Reconciler) SetPodGC(budget, workers int)
+```
+
+SetPodGC bounds the deletes of one sweep to budget \(zero or negative: no bound, as before\) and runs the age based deletes on workers goroutines \(fewer than one: one\).
+
 <a name="Reconciler.SetPodSnapshotter"></a>
-### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L630>)
+### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L638>)
 
 ```go
 func (r *Reconciler) SetPodSnapshotter(s PodSnapshotter)
@@ -1599,7 +1651,7 @@ func (r *Reconciler) SetSettledRunCollection(c SettledRunChecker)
 SetSettledRunCollection turns on collecting a settled run's finished pods in one DeleteCollection. Nil \(the default\) keeps the age\-based GC only.
 
 <a name="Reconciler.SettleFromEvent"></a>
-### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L761>)
+### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L778>)
 
 ```go
 func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, present bool) (bool, error)

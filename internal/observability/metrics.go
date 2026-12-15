@@ -150,6 +150,11 @@ type Metrics struct {
 	TaskQueueWait     *prometheus.HistogramVec
 	TaskOldestWaiting *prometheus.GaugeVec
 
+	// ExecutorFinishedPods is the number of finished task pods the last
+	// reconciler sweep saw, collected or not (ADR 0115 section 6). A vector
+	// without labels, so a process that never swept serves no series.
+	ExecutorFinishedPods *prometheus.GaugeVec
+
 	// BuildInfo is dexaflow_build_info: one series per process, value 1,
 	// labeled with the version, commit, Go version and role it runs (#2299).
 	BuildInfo *prometheus.GaugeVec
@@ -402,6 +407,12 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 				"Set by the scheduler leader every 15 seconds; a tenant with nothing waiting has no series.",
 		}, []string{"tenant", "state"}),
 
+		ExecutorFinishedPods: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "dexaflow_executor_finished_pods",
+			Help: "Finished task pods the last reconciler sweep of the leader saw, collected in that sweep or not. " +
+				"Growing for minutes means the sweep's delete budget (executor.pod_gc_share) falls behind the finish rate.",
+		}, nil),
+
 		BuildInfo: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_build_info",
 			Help: "Always 1, labeled with the version, commit and Go version of the binary and the role the process runs. " +
@@ -459,6 +470,15 @@ func (m *Metrics) SetOldestWaiting(ages []WaitingAge) {
 	for _, a := range ages {
 		m.TaskOldestWaiting.WithLabelValues(a.Tenant, a.State).Set(a.AgeSeconds)
 	}
+}
+
+// SetExecutorFinishedPods sets dexaflow_executor_finished_pods to the
+// finished task pods the last sweep saw.
+func (m *Metrics) SetExecutorFinishedPods(n int) {
+	if m == nil || m.ExecutorFinishedPods == nil {
+		return
+	}
+	m.ExecutorFinishedPods.WithLabelValues().Set(float64(n))
 }
 
 // RecordBuildInfo sets dexaflow_build_info for this process. It replaces any

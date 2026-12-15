@@ -33,17 +33,17 @@ func TestPodGCEnvBindsUnderBothPrefixes(t *testing.T) {
 	}
 }
 
-// A share outside (0, 1] or fewer than one worker fails boot naming the key.
+// A negative share or one above 1, or negative workers, fails boot naming
+// the key; zero takes the default.
 func TestPodGCValidation(t *testing.T) {
 	cases := []struct {
 		share   float64
 		workers int
 		key     string
 	}{
-		{0, 4, "executor.pod_gc_share"},
 		{-0.1, 4, "executor.pod_gc_share"},
 		{1.5, 4, "executor.pod_gc_share"},
-		{0.6, 0, "executor.pod_gc_workers"},
+		{0.6, -1, "executor.pod_gc_workers"},
 	}
 	for _, tc := range cases {
 		c := validServerConfig(t)
@@ -59,5 +59,13 @@ func TestPodGCValidation(t *testing.T) {
 	c.Executor.PodGCWorkers = 1
 	if err := c.Validate(); err != nil {
 		t.Errorf("share 1 with one worker: Validate() = %v, want nil", err)
+	}
+	c.Executor.PodGCShare = 0
+	c.Executor.PodGCWorkers = 0
+	if err := c.Validate(); err != nil {
+		t.Errorf("zero share and workers: Validate() = %v, want nil", err)
+	}
+	if share, workers := c.Executor.PodGC(); share != 0.6 || workers != 4 {
+		t.Errorf("PodGC() with zeros = %v, %d; want the defaults 0.6 and 4", share, workers)
 	}
 }

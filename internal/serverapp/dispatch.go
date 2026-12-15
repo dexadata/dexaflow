@@ -370,7 +370,7 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 	// confirming at mark time.
 	store.SetProvisionalInfraMarks(true)
 	startMaintenance(ctx, mcs, cfg.Executor.TaskNamespace, execStore, store, overrideObservers{metrics: metrics, sink: markers}, reaper, leading, logger, podInformer, cfg.Executor.PodEventSettle, settledRunCollection(cfg.Executor, execStore),
-		abandonedPods{attempts: store, stopper: reapExec}, cfg.Executor.PendingTimeout(), sweepOptions{leaderSince: sched.LeaderSince})
+		abandonedPods{attempts: store, stopper: reapExec}, cfg.Executor.PendingTimeout(), newSweepOptions(cfg.Executor, sched.LeaderSince, metrics))
 	startStagingGC(ctx, mcs, cfg.Executor.TaskNamespace, store, leading, logger, metrics)
 	// Warm-pool reconciler (ADR 0058 N1b2b, model A2): keeps min_idle warm workers
 	// ready per active dag_version. Started ONLY when warm pools are enabled, with

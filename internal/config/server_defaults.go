@@ -157,6 +157,8 @@ var serverDefaults = map[string]any{
 	// Leader write fencing by lease term (ADR 0106, #2329): off by default
 	// for one minor, on under the chart's cluster profile.
 	"scheduler.lease_fencing": false,
+	// ADR 0115: off keeps today's tick; shadow and on need lease_fencing.
+	"scheduler.incremental_tick": "off",
 	// Default: synchronous dispatch (BufferSize=0). Safe and zero-overhead for
 	// Lite. Pro deployments should set buffer_size>=1 + workers>=1 in their
 	// values.yaml so K8s API latency does not stretch the tick (#127, ADR 0031).
@@ -177,7 +179,9 @@ var serverDefaults = map[string]any{
 	"executor.task_service_account":              "",
 	"executor.task_secret_name":                  "",
 	"executor.task_secret_mount_path":            DefaultTaskSecretMountPath,
-	"executor.collect_settled_run_pods":          false,
+	"executor.collect_settled_run_pods":          true, // ADR 0115 section 6
+	"executor.pod_gc_share":                      DefaultPodGCShare,
+	"executor.pod_gc_workers":                    DefaultPodGCWorkers,
 	"executor.pod_event_settle":                  true,
 	"executor.pending_timeout_seconds":           0,
 	"executor.defaults.staging_access_mode":      "ReadWriteMany",
@@ -188,12 +192,14 @@ var serverDefaults = map[string]any{
 	"executor.defaults.execution_allowlist.priority_classes": []string{},
 	"executor.defaults.execution_allowlist.service_accounts": []string{},
 	"executor.defaults.execution_allowlist.images":           []string{},
-	// client-go's own defaults on one shared client, so an unconfigured install
-	// keeps its effective apiserver budget.
+	// client-go's own defaults for the dispatch client, and a separate
+	// maintenance client (ADR 0115 section 6), so the sweep's deletes never
+	// take a token pod creation needs. maintenance_qps 0 shares the dispatch
+	// client, as before.
 	"executor.kube_client.qps":               5.0,
 	"executor.kube_client.burst":             10,
-	"executor.kube_client.maintenance_qps":   0.0,
-	"executor.kube_client.maintenance_burst": 0,
+	"executor.kube_client.maintenance_qps":   100.0,
+	"executor.kube_client.maintenance_burst": 200,
 	"executor.kube_client.exchange_qps":      0.0,
 	"executor.kube_client.exchange_burst":    0,
 

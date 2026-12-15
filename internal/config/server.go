@@ -600,6 +600,7 @@ func (c *ServerConfig) Validate() error {
 		c.validateSecretPolicies,
 		c.validateJWTPreviousSecrets,
 		c.validateExecution,
+		c.validateIncrementalTick,
 		func() error { return c.Retention.ValidateWith(c.Usage.Events.Enabled) },
 		c.validateExecutorPolicies,
 		c.validatePlatformIntegration,
