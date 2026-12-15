@@ -39,6 +39,7 @@ chart's own values (image, replicas, ingress, Postgres/Redis wiring), see the
 | `dag_source` | string | `dag.py` | The DAG file, relative to dexaflow.yaml. |
 | `include_paths` | list | `.` | Files and directories copied into the image, relative to dexaflow.yaml. |
 | `exclude_paths` | list | `.git`, `__pycache__`, `*.pyc`, `.venv`, `venv` | Paths left out of what `include_paths` copies. |
+| `allow_baked_files` | list | _(none)_ | Credential-shaped paths the image ships on purpose; the build stops warning about them. |
 | `build` | object | _(none)_ | Image build settings. |
 | `registry` | object | _(none)_ | Where the built image is pushed. |
 | `defaults` | object | _(none)_ | DAG-level `retries`, `retry_delay_seconds`, `execution_timeout_seconds`, `size`, `resources`. A task's own value always wins (ADR 0023). |
