@@ -192,8 +192,9 @@ func retentionConfig(sec config.RetentionSection) retention.Config {
 // never the primary path. Each phase runs under its own one-interval budget
 // (maintenancePhaseTimeout). Lite/subprocess never calls this: no pods, no
 // reaping.
-func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace string, reporter executor.OutcomeReporter, confirmer executor.InfraConfirmer, overrides overrideObservers, reaper *executor.Reaper, leading func() bool, logger *slog.Logger, podInformer *executor.PodInformer, podEvents bool, settled executor.SettledRunChecker, abandoned abandonedPods, pendingTimeout time.Duration, warmMarks warmMarkEvidence) {
+func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace string, reporter executor.OutcomeReporter, confirmer executor.InfraConfirmer, overrides overrideObservers, reaper *executor.Reaper, leading func() bool, logger *slog.Logger, podInformer *executor.PodInformer, podEvents bool, settled executor.SettledRunChecker, abandoned abandonedPods, pendingTimeout time.Duration, sweep sweepOptions, warmMarks warmMarkEvidence) {
 	rec := executor.NewReconciler(cs, namespace, reporter)
+	sweep.wire(rec)
 	// Stop the live pods of attempts a verdict ended (a run or task instance
 	// marked through the API, a stopped tenant) whose agent did not stop them,
 	// under the reapers' destructive gate (#2430).
@@ -235,6 +236,64 @@ func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace st
 		defer cycle.Unlock()
 		maintenanceCycle(ctx, maintenancePhaseTimeout, rec.Reconcile, reaper.ReapOnce, logger)
 	})
+}
+
+// sweepOptions are the reconciler settings of ADR 0115 sections 5 and 6.
+type sweepOptions struct {
+	// leaderSince ties the memory of settled pods to one leadership
+	// (Scheduler.LeaderSince); nil keeps it for the process lifetime.
+	leaderSince func() time.Time
+	// gcBudget bounds the finished pod deletes of one sweep and gcWorkers
+	// makes the age based ones concurrently (podGCBudget).
+	gcBudget  int
+	gcWorkers int
+	// finished receives dexaflow_executor_finished_pods; nil when metrics
+	// are off.
+	finished executor.FinishedPodsRecorder
+	// onFailover, when set, registers the clear of the memory of settled
+	// pods to run on a database failover the incremental tick detects: the
+	// settles it remembers may be among the commits the failover lost (ADR
+	// 0115 sections 2 and 5). Scheduler.OnDatabaseFailover.
+	onFailover func(func())
+}
+
+// withFailover returns o with the failover registration set.
+func (o sweepOptions) withFailover(register func(func())) sweepOptions {
+	o.onFailover = register
+	return o
+}
+
+// newSweepOptions builds the sweep's options from the executor settings.
+func newSweepOptions(sec config.ExecutorSection, leaderSince func() time.Time, metrics *observability.Metrics) sweepOptions {
+	_, workers := sec.PodGC()
+	o := sweepOptions{leaderSince: leaderSince, gcBudget: podGCBudget(sec, reconcileInterval), gcWorkers: workers}
+	if metrics != nil {
+		o.finished = metrics
+	}
+	return o
+}
+
+// podGCBudget is the deletes one sweep may make: executor.pod_gc_share of
+// what the maintenance token bucket refills in one sweep interval, 1800 per
+// 30 s at the defaults and 90 on a shared client of 5 QPS (ADR 0115
+// section 6). It is never below one.
+func podGCBudget(sec config.ExecutorSection, interval time.Duration) int {
+	share, _ := sec.PodGC()
+	return max(int(share*sec.KubeClient.MaintenanceRate()*interval.Seconds()), 1)
+}
+
+// wire applies the options to rec.
+func (o sweepOptions) wire(rec *executor.Reconciler) {
+	if o.leaderSince != nil {
+		rec.SetLeaderSince(o.leaderSince)
+	}
+	rec.SetPodGC(o.gcBudget, o.gcWorkers)
+	if o.finished != nil {
+		rec.SetFinishedPodsRecorder(o.finished)
+	}
+	if o.onFailover != nil {
+		o.onFailover(rec.ForgetSettledPods)
+	}
 }
 
 // abandonedPods is what the reconciler's abandoned pod teardown needs: the

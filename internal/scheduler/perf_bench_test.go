@@ -126,3 +126,46 @@ func BenchmarkTickWithMetrics(b *testing.B) {
 		})
 	}
 }
+
+// benchSource is a ViewSource over a fixed set of runs with no changes: the
+// steady state of a feed that names nothing, with every run re-read in full
+// when the tick asks (shadow).
+type benchSource struct{ runs []RunState }
+
+func (s benchSource) Load(context.Context) ([]RunState, error) { return s.runs, nil }
+
+func (s benchSource) Changes(_ context.Context, req ChangeRequest) (ChangeSet, error) {
+	if req.Full {
+		return ChangeSet{Full: s.runs}, nil
+	}
+	return ChangeSet{}, nil
+}
+
+func (benchSource) Prune(context.Context) error { return nil }
+
+// BenchmarkStepSteadyStateIncremental measures the steady-state tick of one
+// leader across ticks in each scheduler.incremental_tick mode (ADR 0115):
+// off reads and plans every run, shadow also plans the kept view's selection
+// and compares, on plans only what the feed or a timer names. The store and
+// the source are in memory, so database time is excluded; the resync is
+// never due.
+func BenchmarkStepSteadyStateIncremental(b *testing.B) {
+	for _, c := range []struct{ runs, tasks int }{{100, 20}, {1000, 20}, {200, 500}} {
+		runs := make([]RunState, c.runs)
+		for i := range runs {
+			runs[i] = fanOutRun(fmt.Sprintf("r%d", i), c.tasks, domain.TaskStateRunning)
+		}
+		for _, mode := range []IncrementalMode{IncrementalOff, IncrementalShadow, IncrementalOn} {
+			b.Run(fmt.Sprintf("runs=%d/tasks=%d/mode=%s", c.runs, c.tasks, mode), func(b *testing.B) {
+				s := newScheduler(newFakeStore(runs...))
+				s.SetIncrementalTick(mode, benchSource{runs: runs})
+				s.SetResyncInterval(24 * time.Hour)
+				_ = s.Step(context.Background())
+				b.ReportAllocs()
+				for b.Loop() {
+					_ = s.Step(context.Background())
+				}
+			})
+		}
+	}
+}

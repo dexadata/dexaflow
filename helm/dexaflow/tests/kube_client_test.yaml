@@ -13,8 +13,9 @@ set:
   redis.url: redis://h/0
   auth.jwtSecret: jwt
 tests:
-  # Unset values render nothing, so the server keeps client-go's QPS 5 / burst 10
-  # on one shared client and an upgrade changes nothing.
+  # Unset values render nothing, so the server keeps its own defaults:
+  # client-go's QPS 5 / burst 10 for dispatch and a separate maintenance
+  # client of 100 / 200 (ADR 0115).
   - it: no kube client env under the legacy profile
     template: deployment.yaml
     set:
@@ -86,3 +87,15 @@ tests:
           content:
             name: DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST
             value: "40"
+
+  - it: maintenanceQps 0 is rendered, so maintenance shares the dispatch client
+    template: deployment.yaml
+    set:
+      profile: legacy
+      executor.kubeClient.maintenanceQps: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS
+            value: "0"

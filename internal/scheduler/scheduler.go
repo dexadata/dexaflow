@@ -72,8 +72,12 @@ type RunState struct {
 	// version it compiled against. Empty for runs loaded by paths that do not set
 	// it; the dedicated pod path ignores it.
 	DagVersionID string
-	TenantID     string
-	State        domain.DagRunState
+	// QueuedAt is the run's dag_runs.queued_at, the order the store lists
+	// active runs in. The incremental tick keeps its view in that order
+	// (ADR 0115).
+	QueuedAt time.Time
+	TenantID string
+	State    domain.DagRunState
 	// Held reports that the run's DAG is paused. A held run that is still
 	// queued waits: the tick does not start it, materialize its task instances
 	// or dispatch anything for it until the DAG is unpaused, as Airflow 3 does
@@ -538,6 +542,12 @@ type Scheduler struct {
 	// wake carries Wake requests to the loop. Capacity 1 coalesces a burst of
 	// them into one pending tick; the loop only reads it with eagerPromotion on.
 	wake chan struct{}
+	// view is the incremental tick's state (ADR 0115); its zero value is
+	// scheduler.incremental_tick off. Tick goroutine only.
+	view incrementalView
+	// failover holds what a database failover must clear
+	// (OnDatabaseFailover).
+	failover failoverHooks
 	// callbackStore and callbackGate wire DAG-level callbacks (ADR 0113, see
 	// SetDagCallbacks); nil claims and dispatches none. gateRead and gateOpen
 	// hold the gate's answer for the current tick. Tick goroutine only.
@@ -880,13 +890,24 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	// mean?" puzzle.
 	if !s.leading.Load() {
 		s.forgetPoolWaits()
+		s.forgetView()
 		return nil
 	}
 	s.gateRead = false
+	if s.view.on() {
+		return s.stepIncremental(ctx)
+	}
 	runs, err := s.store.ActiveRuns(ctx)
 	if err != nil {
 		return fmt.Errorf("listing active runs: %w", err)
 	}
+	return s.stepRuns(ctx, &tickRuns{runs: runs})
+}
+
+// stepRuns plans and applies one tick over in.runs, the active runs the tick
+// read: every phase of Step after the read.
+func (s *Scheduler) stepRuns(ctx context.Context, in *tickRuns) error {
+	runs := in.runs
 	// A tick with active runs is a root span; the buffered dispatcher carries
 	// it to its workers, so each task's dispatch shows under the tick that
 	// decided it (#2517). An idle tick, every loop interval on a quiet
@@ -904,18 +925,14 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	// admissions fold back in, the same within-tick threading as the per-DAG cap,
 	// generalized to a per-pool map. Left nil on the Lite path, where no pool query
 	// runs and the pool gate is a no-op.
-	poolBudgets, poolOccupied, err := s.loadPoolBudget(ctx, runs)
+	caps, err := s.tickCaps(ctx, in)
 	if err != nil {
 		return spanError(ctx, err)
 	}
-	// max_active_tis_per_dag (#2428): per DAG, the active instances of each
-	// capped task, threaded through the tick like the pool occupancy.
-	taskActive := activeCappedTasks(runs)
 	tracking := s.reservationsOn()
-	var reservations map[string]PoolReservation
 	var waits map[string][]PoolWait
 	if tracking {
-		reservations = s.pruneReservations(runs, poolBudgets)
+		caps.reservations = s.pruneReservations(runs, caps.budgets)
 		waits = make(map[string][]PoolWait)
 	}
 	// Create the due cron runs before dispatching: dispatch is the part of the
@@ -931,7 +948,7 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	start := rotateAfter(runs, s.deferredRun)
 	s.deferredRun = ""
 	s.openDispatchWindow()
-	planned := s.tenantPlan(runs, startable, reservedRuns(reservations))
+	planned := s.tenantPlan(runs, startable, reservedRuns(caps.reservations))
 	s.openBackpressureShares(runs, startable, planned)
 	ticks := s.newTenantTicks()
 	for k := range runs {
@@ -940,33 +957,23 @@ func (s *Scheduler) Step(ctx context.Context) error {
 		if !inTick(run, startable, planned) {
 			continue
 		}
-		begun := ticks.begin()
-		// max_active_tasks is per run (Airflow 3, #2427): a run's headroom is
-		// its own cap minus its own active task instances, so what a sibling
-		// run admits this tick never reaches it.
-		run.ActiveTaskCount = s.activeTasks(runs, idx)
-		run.PoolsEnabled = s.poolsEnabled
-		run.ConfineUndefinedPools = s.confineUndefinedPools
-		run.PoolBudgets = poolBudgets
-		run.PoolActive = poolOccupied
-		run.PoolReservations = reservations
-		holds := s.holds
-		ref := dagRef{run.TenantID, run.DagID}
-		run.DagTaskActive = taskActive[ref]
-		res := s.advanceSafely(ctx, run)
-		ticks.add(run, begun)
-		s.markServedIf(ctx, planned, run, holds)
-		for k, n := range res.byPool {
-			poolOccupied[k] += n
+		if !in.plans(run.RunID) {
+			// Nothing in the run can move without a change the feed would
+			// name (ADR 0115): advancing it would write nothing.
+			s.markServedIf(ctx, planned, run, s.holds)
+			continue
 		}
-		foldTaskAdmissions(taskActive, ref, res.byTask)
+		begun := ticks.begin()
+		res := s.advanceIn(ctx, runs, idx, caps, planned)
+		ticks.add(run, begun)
+		in.note(run.RunID, res.failed)
 		if tracking && len(res.waits) > 0 {
 			waits[run.RunID] = res.waits
 		}
 	}
 	ticks.flush()
 	if tracking {
-		s.recordPoolWaits(s.clock(), runs, waits, poolBudgets, planned)
+		s.recordPoolWaits(s.clock(), runs, waits, caps.budgets, planned)
 	}
 	// Callback attempts of settled runs (ADR 0113) start after the runs
 	// advanced, so a run settled this tick has its callback offered now.
@@ -974,9 +981,120 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	// External waits (ADR 0103) are evaluated after the runs advanced: a wait
 	// deferred this tick has reschedule_at now and is not in this snapshot as
 	// deferred, so it is first looked at on the next tick.
-	s.evaluateExternalWaits(ctx, runs)
-	s.evaluateTimeWaits(ctx, runs)
+	s.evaluateExternalWaits(ctx, in.waitRuns())
+	s.evaluateTimeWaits(ctx, in.timeWaitRuns())
 	return spanError(ctx, createErr)
+}
+
+// tickLimits are the shared limits one tick threads through its runs: the
+// pool budgets and occupancy, the active instances of capped tasks, and the
+// pool reservations.
+type tickLimits struct {
+	budgets, occupied map[string]int
+	taskActive        map[dagRef]map[string]int
+	reservations      map[string]PoolReservation
+}
+
+// tickCaps loads the tick's shared limits: from the kept totals of the
+// incremental view, else from the runs read (loadPoolBudget,
+// activeCappedTasks).
+func (s *Scheduler) tickCaps(ctx context.Context, in *tickRuns) (tickLimits, error) {
+	if in.kept != nil {
+		budgets, occupied := in.kept.pools()
+		return tickLimits{budgets: budgets, occupied: occupied, taskActive: in.kept.cappedCopy()}, nil
+	}
+	budgets, occupied, err := s.loadPoolBudget(ctx, in.runs)
+	if err != nil {
+		return tickLimits{}, err
+	}
+	// max_active_tis_per_dag (#2428): per DAG, the active instances of each
+	// capped task, threaded through the tick like the pool occupancy.
+	return tickLimits{budgets: budgets, occupied: occupied, taskActive: activeCappedTasks(in.runs)}, nil
+}
+
+// advanceIn advances runs[idx] against the tick's limits and folds what it
+// admitted back into them, so the runs after it see it.
+func (s *Scheduler) advanceIn(ctx context.Context, runs []RunState, idx int, caps tickLimits, planned map[string]bool) advanced {
+	run := runs[idx]
+	// max_active_tasks is per run (Airflow 3, #2427): a run's headroom is
+	// its own cap minus its own active task instances, so what a sibling
+	// run admits this tick never reaches it.
+	run.ActiveTaskCount = s.activeTasks(runs, idx)
+	run.PoolsEnabled = s.poolsEnabled
+	run.ConfineUndefinedPools = s.confineUndefinedPools
+	run.PoolBudgets = caps.budgets
+	run.PoolActive = caps.occupied
+	run.PoolReservations = caps.reservations
+	holds := s.holds
+	ref := dagRef{run.TenantID, run.DagID}
+	run.DagTaskActive = caps.taskActive[ref]
+	res := s.advanceSafely(ctx, run)
+	s.markServedIf(ctx, planned, run, holds)
+	for k, n := range res.byPool {
+		caps.occupied[k] += n
+	}
+	foldTaskAdmissions(caps.taskActive, ref, res.byTask)
+	return res
+}
+
+// tickRuns is what one tick plans over: the runs it read, and, for the
+// incremental tick, the runs it plans and the kept view the totals come
+// from. It records the runs it advanced and those that failed.
+type tickRuns struct {
+	runs []RunState
+	// only, when set, lists the runs to advance; the others have nothing to
+	// plan without a change (ADR 0115 section 2).
+	only map[string]bool
+	// kept, when set, is the view the tick's totals and external waits come
+	// from.
+	kept *keptView
+	// track records advanced and failed even without only.
+	track            bool
+	advanced, failed map[string]bool
+}
+
+// plans reports whether the tick advances the run.
+func (in *tickRuns) plans(runID string) bool {
+	return in.only == nil || in.only[runID]
+}
+
+// note records that the tick advanced a run, and whether it failed.
+func (in *tickRuns) note(runID string, failed bool) {
+	if in.only == nil && !in.track {
+		return
+	}
+	if in.advanced == nil {
+		in.advanced, in.failed = map[string]bool{}, map[string]bool{}
+	}
+	in.advanced[runID] = true
+	if failed {
+		in.failed[runID] = true
+	}
+}
+
+// waitRuns is what external waits are evaluated over: the view's waiters and
+// their targets, else every run read.
+func (in *tickRuns) waitRuns() []RunState {
+	if in.kept != nil {
+		return in.kept.waitRuns()
+	}
+	return in.runs
+}
+
+// timeWaitRuns is what time waits are evaluated over: the runs the view
+// hands this tick (a deferred time wait's run comes due on its timer, see
+// taskLookAgain), else every run read.
+func (in *tickRuns) timeWaitRuns() []RunState {
+	if in.kept == nil {
+		return in.runs
+	}
+	out := make([]RunState, 0, len(in.only))
+	for _, r := range in.runs {
+		if in.only[r.RunID] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // spanError marks the span on ctx failed with err, if any, and returns err.
@@ -1007,6 +1125,16 @@ func (r RunState) waitsForUnpause() bool {
 // not planned and nothing of it is dispatched. A non-positive max_active_runs
 // is unlimited, as in hasHeadroom.
 func (s *Scheduler) startableQueuedRuns(runs []RunState) map[string]bool {
+	startable, capped := startableQueued(runs)
+	for range capped {
+		s.record("max_active_runs_start_cap")
+	}
+	return startable
+}
+
+// startableQueued is startableQueuedRuns without the metric: the runs it
+// starts, and how many queued runs their DAG's max_active_runs held.
+func startableQueued(runs []RunState) (startable map[string]bool, capped int) {
 	// queued holds an index into runs (so no RunState is copied) and the
 	// run's logical date, parsed once.
 	type candidate struct {
@@ -1024,21 +1152,21 @@ func (s *Scheduler) startableQueuedRuns(runs []RunState) map[string]bool {
 		}
 	}
 	if len(queued) == 0 {
-		return nil
+		return nil, 0
 	}
 	sort.SliceStable(queued, func(i, j int) bool { return queued[i].logical.Before(queued[j].logical) })
-	startable := make(map[string]bool, len(queued))
+	startable = make(map[string]bool, len(queued))
 	for _, c := range queued {
 		run := &runs[c.idx]
 		key := dagRef{run.TenantID, run.DagID}
 		if run.MaxActiveRuns > 0 && running[key] >= run.MaxActiveRuns {
-			s.record("max_active_runs_start_cap")
+			capped++
 			continue
 		}
 		running[key]++
 		startable[run.RunID] = true
 	}
-	return startable
+	return startable, capped
 }
 
 // logicalTime parses the run's logical date. A run without one, or with one
@@ -1224,6 +1352,8 @@ func activePoolCounts(runs []RunState, budgets map[string]int, confine bool) map
 // advanced is what advancing one run produced: the tasks it admitted to
 // queued, the slots they take per pool, and the tasks held only by their pool.
 type advanced struct {
+	// failed reports that advancing the run panicked or returned an error.
+	failed   bool
 	admitted int
 	byPool   map[string]int
 	// byTask counts the admissions of tasks with max_active_tis_per_dag, by
@@ -1352,59 +1482,4 @@ func findTask(run RunState, taskID string) (domain.TaskSpec, bool) {
 		return domain.TaskSpec{}, false
 	}
 	return run.Tasks[i], true
-}
-
-// TenantStopper is the optional store seam of the stop suspension mode
-// (#2181): it fails the queued and running task instances of a tenant
-// suspended in stop mode and returns how many it failed. A store without it
-// leaves stop applying only what drain does.
-type TenantStopper interface {
-	FailStoppedTenantTaskInstances(ctx context.Context, tenantID string) (int64, error)
-}
-
-// stopSuspended fails, once per tenant, the queued and running task
-// instances of every tenant the snapshot shows suspended in stop mode with
-// such a task instance. The service API already did it when it suspended the
-// tenant; the tick repeats it so an attempt dispatched while that call ran is
-// stopped too. The attempt learns it on its next heartbeat, which matches no
-// live row, and the agent kills its task. This tick still sees the old states;
-// the next one plans from the failed rows (a retry stays scheduled under the
-// suspension). A failure is logged and retried next tick, it does not abort
-// the tick.
-func (s *Scheduler) stopSuspended(ctx context.Context, runs []RunState) {
-	stopper, ok := s.store.(TenantStopper)
-	if !ok {
-		return
-	}
-	done := map[string]bool{}
-	for i := range runs {
-		r := &runs[i]
-		if r.Suspension != domain.SuspensionStop || done[r.TenantID] || !hasActiveTask(r.States) {
-			continue
-		}
-		done[r.TenantID] = true
-		n, err := stopper.FailStoppedTenantTaskInstances(ctx, r.TenantID)
-		if err != nil {
-			s.logger.Warn("could not stop the task instances of a tenant suspended in stop mode; retrying next tick",
-				"tenant_id", r.TenantID, "error", err)
-			s.record("tenant_stop_error")
-			continue
-		}
-		if n > 0 {
-			s.logger.Info("stopped the task instances of a tenant suspended in stop mode",
-				"tenant_id", r.TenantID, "task_instances", n)
-			s.record("tenant_stopped")
-		}
-	}
-}
-
-// hasActiveTask reports whether a task instance of states is queued or
-// running.
-func hasActiveTask(states map[string]domain.TaskState) bool {
-	for _, st := range states {
-		if st == domain.TaskStateQueued || st == domain.TaskStateRunning {
-			return true
-		}
-	}
-	return false
 }
