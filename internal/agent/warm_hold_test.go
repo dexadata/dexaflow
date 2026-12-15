@@ -507,3 +507,32 @@ func TestWarmWorkerHoldingNothingExitsOnAlreadyExists(t *testing.T) {
 		t.Fatal("the worker did not exit")
 	}
 }
+
+// slowHeaderStream is a holdStream whose Header answers only once released.
+type slowHeaderStream struct {
+	*holdStream
+	release chan struct{}
+}
+
+func (s *slowHeaderStream) Header() (metadata.MD, error) {
+	<-s.release
+	return s.holdStream.Header()
+}
+
+// TestWarmAcceptanceOfAnOldStreamDoesNotMarkTheNewOne: the header of a
+// previous stream that a leader accepted, read late, must not mark the
+// current stream as accepted, or a heartbeat on a stream a follower refused
+// would start the relative clocks of the held outcomes.
+func TestWarmAcceptanceOfAnOldStreamDoesNotMarkTheNewOne(t *testing.T) {
+	w := &WarmRunner{}
+	old := &slowHeaderStream{holdStream: newHoldStream(), release: make(chan struct{})}
+	w.watchAcceptance(old)
+	refused := newHoldStream()
+	refused.header = nil
+	w.watchAcceptance(refused)
+	close(old.release)
+	time.Sleep(50 * time.Millisecond)
+	if w.streamAccepted.Load() {
+		t.Fatal("the old stream's header marked the new stream as accepted")
+	}
+}
