@@ -94,6 +94,11 @@ func TestPatchTaskInstanceStoresTheNote(t *testing.T) {
 	if rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract/3", `{"note":"x"}`); rec.Code != http.StatusOK || tasks.noteMapIndex == nil || *tasks.noteMapIndex != 3 {
 		t.Errorf("path map index: %d %v", rec.Code, tasks.noteMapIndex)
 	}
+	// A map index that is not a number is refused, not widened to every index.
+	tasks.noteTaskID = ""
+	if rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract?map_index=abc", `{"note":"x"}`); rec.Code != http.StatusBadRequest || tasks.noteTaskID != "" {
+		t.Errorf("map_index=abc: %d, wrote %q", rec.Code, tasks.noteTaskID)
+	}
 	// State and note together apply both.
 	rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract", `{"new_state":"success","note":"done by hand"}`)
 	if rec.Code != http.StatusOK || tasks.setState != "success" || tasks.tis[0].Note != "done by hand" {
