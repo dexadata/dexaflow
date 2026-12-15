@@ -175,6 +175,53 @@ func (q *Queries) CountTenantDagTags(ctx context.Context, arg CountTenantDagTags
 	return count, err
 }
 
+const crossDagDependencies = `-- name: CrossDagDependencies :many
+SELECT d.dag_id::text AS dag_id, (t->>'task_id')::text AS task_id, (t->>'type')::text AS task_type,
+       COALESCE(t->'external_wait'->>'external_dag_id', t->'trigger_dag_run'->>'trigger_dag_id', '')::text AS other_dag_id
+FROM dags d
+JOIN dag_versions v ON v.id = d.current_version_id
+CROSS JOIN LATERAL jsonb_array_elements(v.spec->'tasks') AS t
+WHERE d.tenant_id = $1 AND d.is_active
+  AND t->>'type' IN ('external_wait', 'trigger_dag_run')
+ORDER BY d.dag_id, t->>'task_id'
+`
+
+type CrossDagDependenciesRow struct {
+	DagID      string `json:"dag_id"`
+	TaskID     string `json:"task_id"`
+	TaskType   string `json:"task_type"`
+	OtherDagID string `json:"other_dag_id"`
+}
+
+// The cross-DAG edges of a tenant's active DAGs at their current versions
+// (ADR 0103, #2344): every external_wait and trigger_dag_run task with the
+// DAG it names. It reads each current spec once; the dependencies view is
+// opened by hand, not polled.
+func (q *Queries) CrossDagDependencies(ctx context.Context, tenantID pgtype.UUID) ([]CrossDagDependenciesRow, error) {
+	rows, err := q.db.Query(ctx, crossDagDependencies, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CrossDagDependenciesRow{}
+	for rows.Next() {
+		var i CrossDagDependenciesRow
+		if err := rows.Scan(
+			&i.DagID,
+			&i.TaskID,
+			&i.TaskType,
+			&i.OtherDagID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteDag = `-- name: DeleteDag :execrows
 DELETE FROM dags
 WHERE tenant_id = $1 AND dag_id = $2

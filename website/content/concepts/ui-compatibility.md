@@ -150,7 +150,7 @@ backend, in three tiers:
 | Degrade | `GET /ui/dashboard/dag_stats` | empty stats |
 | Degrade | `GET /ui/calendar/{dag_id}` | empty |
 | **Core** | `GET /ui/gantt/{dag_id}/{run_id}` | `GanttResponse`: every attempt of every task of the run (3.3 adds `scheduled_dttm`, `queued_dttm`) |
-| Degrade | `GET /ui/dependencies` | empty graph |
+| **Core** | `GET /ui/dependencies` | `BaseGraphResponse` (`nodes`, `edges`): the DAGs of the tenant tied by `ExternalTaskSensor` (`sensor:` nodes) and `TriggerDagRunOperator` (`trigger:` nodes), with Airflow's node ids; `node_id` narrows it to the part connected to that node (404 when nothing is), `dependency_type=data` is empty (no asset edges) ([#2344](https://github.com/dexadata/dexaflow/issues/2344)) |
 | Degrade | `GET /ui/backfills` | empty list |
 | Degrade | `GET /ui/next_run_assets/{dag_id}` | empty |
 | Degrade | `GET /ui/partitioned_dag_runs` | empty (`partitioned_dag_runs: []`, `total: 0`) |

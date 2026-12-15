@@ -327,3 +327,17 @@ SELECT count(*)
 FROM distinct_tags
 WHERE (sqlc.narg('tag_name_pattern')::text IS NULL OR name ILIKE '%' || sqlc.narg('tag_name_pattern') || '%')
   AND (sqlc.narg('tag_name_prefix_pattern')::text IS NULL OR name ILIKE sqlc.narg('tag_name_prefix_pattern') || '%');
+
+-- name: CrossDagDependencies :many
+-- The cross-DAG edges of a tenant's active DAGs at their current versions
+-- (ADR 0103, #2344): every external_wait and trigger_dag_run task with the
+-- DAG it names. It reads each current spec once; the dependencies view is
+-- opened by hand, not polled.
+SELECT d.dag_id::text AS dag_id, (t->>'task_id')::text AS task_id, (t->>'type')::text AS task_type,
+       COALESCE(t->'external_wait'->>'external_dag_id', t->'trigger_dag_run'->>'trigger_dag_id', '')::text AS other_dag_id
+FROM dags d
+JOIN dag_versions v ON v.id = d.current_version_id
+CROSS JOIN LATERAL jsonb_array_elements(v.spec->'tasks') AS t
+WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.is_active
+  AND t->>'type' IN ('external_wait', 'trigger_dag_run')
+ORDER BY d.dag_id, t->>'task_id';

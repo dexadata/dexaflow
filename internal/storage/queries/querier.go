@@ -189,6 +189,11 @@ type Querier interface {
 	// interval is the logical date at both ends, as in CreateDagRun.
 	CreateTriggeredDagRun(ctx context.Context, arg CreateTriggeredDagRunParams) (DagRun, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.UUID, error)
+	// The cross-DAG edges of a tenant's active DAGs at their current versions
+	// (ADR 0103, #2344): every external_wait and trigger_dag_run task with the
+	// DAG it names. It reads each current spec once; the dependencies view is
+	// opened by hand, not polled.
+	CrossDagDependencies(ctx context.Context, tenantID pgtype.UUID) ([]CrossDagDependenciesRow, error)
 	// Whether run_id of the DAG dag_id in tenant tenant_id exists: the read behind
 	// a refused daily run cap charge, so a run that already exists keeps its usual
 	// answer (a no-op for a scheduled slot, a conflict for a manual run id) instead

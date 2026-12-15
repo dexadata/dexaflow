@@ -67,6 +67,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type Connection](<#Connection>)
   - [func ParseConnectionURI\(connID, uri string\) \(Connection, error\)](<#ParseConnectionURI>)
 - [type ConnectionPatch](<#ConnectionPatch>)
+- [type CrossDagDependency](<#CrossDagDependency>)
 - [type CurrentVersionChange](<#CurrentVersionChange>)
 - [type DAG](<#DAG>)
 - [type DAGSpec](<#DAGSpec>)
@@ -1118,6 +1119,20 @@ type ConnectionPatch struct {
     Port        *int
     Extra       *string
     Description *string
+}
+```
+
+<a name="CrossDagDependency"></a>
+## type [CrossDagDependency](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/trigger_dag_run.go#L175-L180>)
+
+CrossDagDependency is one task that ties its DAG to another \(ADR 0103\): an external\_wait on OtherDagID, or a trigger\_dag\_run of OtherDagID.
+
+```go
+type CrossDagDependency struct {
+    DagID      string
+    TaskID     string
+    Type       TaskType
+    OtherDagID string
 }
 ```
 

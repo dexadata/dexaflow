@@ -49,6 +49,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type CLIDeviceStore](<#CLIDeviceStore>)
 - [type ConnectionStore](<#ConnectionStore>)
 - [type ConnectionTester](<#ConnectionTester>)
+- [type CrossDagDependencyReader](<#CrossDagDependencyReader>)
 - [type DagLatestRunsReader](<#DagLatestRunsReader>)
 - [type DagRepository](<#DagRepository>)
 - [type DagRunPageReader](<#DagRunPageReader>)
@@ -604,6 +605,17 @@ ConnectionTester checks whether a connection is well\-formed. The default implem
 ```go
 type ConnectionTester interface {
     Test(ctx context.Context, c domain.Connection) (ok bool, message string)
+}
+```
+
+<a name="CrossDagDependencyReader"></a>
+## type [CrossDagDependencyReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dependencies.go#L15-L17>)
+
+CrossDagDependencyReader lists the cross\-DAG tasks of a tenant \(ADR 0103, \#2344\), the source of the DAG dependencies view.
+
+```go
+type CrossDagDependencyReader interface {
+    CrossDagDependencies(ctx context.Context, tenant string) ([]domain.CrossDagDependency, error)
 }
 ```
 
