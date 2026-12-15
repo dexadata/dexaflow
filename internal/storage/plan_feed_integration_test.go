@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -175,11 +176,12 @@ func TestPlanChangesRecordDagPoolAndTenantWrites(t *testing.T) {
 	if got := runIDsOf(planChangesOf(t, pg, ctx, otherUUID), storage.PlanChangeTenant); got[otherUUID] == 0 {
 		t.Error("a tenant's suspension recorded no tenant row")
 	}
+	before := len(planChangesOf(t, pg, ctx, otherUUID))
 	if _, err := pg.Pool.Exec(ctx, `UPDATE tenants SET display_name = 'x' WHERE id = $1::uuid`, otherUUID); err != nil {
 		t.Fatal(err)
 	}
-	if got := runIDsOf(planChangesOf(t, pg, ctx, otherUUID), storage.PlanChangeTenant); got[otherUUID] != 1 {
-		t.Errorf("a tenant's display name added a row: %v", got)
+	if got := planChangesOf(t, pg, ctx, otherUUID); len(got) != before {
+		t.Errorf("a tenant's display name added %d rows", len(got)-before)
 	}
 }
 
@@ -223,8 +225,16 @@ func TestPlanFeedReadsATransactionInFlightOnceItCommits(t *testing.T) {
 	if runIDsOf(changes, storage.PlanChangeRun)[runUUID] != 0 {
 		t.Fatal("a read saw the row of a transaction that has not committed")
 	}
-	if len(watermark.Xip) == 0 {
-		t.Fatal("the read's snapshot lists no transaction in flight")
+	// The transaction in flight is either in the snapshot's xip or at or
+	// above its xmax (Postgres 14 and later take xmax from the latest
+	// completed transaction); the next read covers both, and it is never
+	// below xmin, so the prune keeps it.
+	var inflight uint64
+	if err := tx.QueryRow(ctx, `SELECT pg_current_xact_id()::text::bigint`).Scan(&inflight); err != nil {
+		t.Fatal(err)
+	}
+	if inflight < watermark.Xmin || (inflight < watermark.Xmax && !slices.Contains(watermark.Xip, inflight)) {
+		t.Fatalf("transaction %d in flight is not covered by snapshot %s", inflight, watermark)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -256,9 +266,22 @@ func TestPlanFeedPruneKeepsTheRowsOfATransactionInFlight(t *testing.T) {
 	if _, err := tx.Exec(ctx, `UPDATE task_instances SET state = 'queued' WHERE dag_run_id = $1::uuid`, runUUID); err != nil {
 		t.Fatal(err)
 	}
+	// A later transaction commits first, so the one in flight sits below the
+	// read's xmax, in its xip: the rows the prune must not take.
+	laterRun := seedRunningTask(t, repo, sched, ctx, dagID+"_later", "load")
+	if _, err := pg.Pool.Exec(ctx, `UPDATE task_instances SET state = 'queued' WHERE dag_run_id = $1::uuid`, laterRun); err != nil {
+		t.Fatal(err)
+	}
 	_, watermark, err := feed.Read(ctx, storage.FeedSnapshot{})
 	if err != nil {
 		t.Fatalf("Read: %v", err)
+	}
+	var inflight uint64
+	if err := tx.QueryRow(ctx, `SELECT pg_current_xact_id()::text::bigint`).Scan(&inflight); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(watermark.Xip, inflight) {
+		t.Fatalf("transaction %d is not in the read's xip (%s)", inflight, watermark)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)

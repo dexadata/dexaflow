@@ -315,6 +315,17 @@ type Permission struct {
 	Description *string     `json:"description"`
 }
 
+type PlanChange struct {
+	Xid  pgtype.Uint64 `json:"xid"`
+	Kind int16         `json:"kind"`
+	Key  pgtype.UUID   `json:"key"`
+}
+
+type PlanChangesSwitch struct {
+	ID           bool               `json:"id"`
+	EnabledUntil pgtype.Timestamptz `json:"enabled_until"`
+}
+
 type Pool struct {
 	ID          pgtype.UUID        `json:"id"`
 	TenantID    pgtype.UUID        `json:"tenant_id"`

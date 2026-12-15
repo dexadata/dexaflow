@@ -1,0 +1,71 @@
+-- name: EnablePlanChanges :one
+-- Sets the switch the plan_changes triggers read (ADR 0115 section 1) to
+-- until, and reports whether recording was on before and the id of this
+-- transaction: the leader waits for the horizon to pass it before it loads
+-- its view, so no transaction that read the switch as off is still running.
+-- The feed is platform-wide, like the usage events switch: it has no tenant.
+WITH prev AS (
+    SELECT p.enabled_until FROM plan_changes_switch p WHERE p.id FOR UPDATE
+)
+UPDATE plan_changes_switch s
+SET enabled_until = sqlc.arg(until)::timestamptz
+FROM prev
+WHERE s.id
+RETURNING COALESCE(prev.enabled_until > now(), false)::boolean AS was_on,
+          pg_current_xact_id()::text AS xid;
+
+-- name: DisablePlanChanges :execrows
+-- Clears the switch, so the triggers record nothing. It reports a row only
+-- when recording was set.
+UPDATE plan_changes_switch SET enabled_until = NULL
+WHERE id AND enabled_until IS NOT NULL;
+
+-- name: PlanFeedHorizonPassed :one
+-- Whether every transaction older than xid has ended: the horizon of the
+-- current snapshot is past it.
+SELECT pg_snapshot_xmin(pg_current_snapshot()) > sqlc.arg(xid)::text::xid8 AS passed;
+
+-- name: ReadPlanChanges :many
+-- The feed rows written since the previous read, with this statement's own
+-- snapshot (ADR 0115 section 2, step 1): the rows at or above the previous
+-- snapshot's xmax, and the rows of the transactions it listed in flight,
+-- which are read once they commit. A row can be read twice; a run is then
+-- only marked dirty twice. The LEFT JOIN returns the snapshot when no row
+-- matches.
+WITH s AS (SELECT pg_current_snapshot()::text AS snap)
+SELECT s.snap AS snapshot, c.kind, c.key
+FROM s
+LEFT JOIN plan_changes c
+  ON c.xid >= sqlc.arg(after_xmax)::text::xid8
+  OR c.xid = ANY(sqlc.arg(in_flight)::text[]::xid8[]);
+
+-- name: PrunePlanChanges :execrows
+-- Deletes up to row_limit feed rows below the watermark's xmin, never up to
+-- its xmax: a transaction in flight at the watermark can commit between the
+-- read and this delete, and its rows, below xmax, have not been read yet.
+DELETE FROM plan_changes c
+USING (
+    SELECT o.xid, o.kind, o.key FROM plan_changes o
+    WHERE o.xid < pg_snapshot_xmin(sqlc.arg(watermark)::text::pg_snapshot)
+    ORDER BY o.xid
+    LIMIT sqlc.arg(row_limit)::int
+) old
+WHERE c.xid = old.xid AND c.kind = old.kind AND c.key = old.key;
+
+-- name: PruneLapsedPlanChanges :execrows
+-- Deletes up to row_limit feed rows below the current horizon, for a leader
+-- in incremental_tick off: nobody reads the feed, so a rollback to off
+-- leaves an empty table.
+DELETE FROM plan_changes c
+USING (
+    SELECT o.xid, o.kind, o.key FROM plan_changes o
+    WHERE o.xid < pg_snapshot_xmin(pg_current_snapshot())
+    ORDER BY o.xid
+    LIMIT sqlc.arg(row_limit)::int
+) old
+WHERE c.xid = old.xid AND c.kind = old.kind AND c.key = old.key;
+
+-- name: PlanChangesSize :one
+-- The number of feed rows, counted up to row_limit so a feed a stuck
+-- transaction let grow costs a bounded read, for the size metric.
+SELECT count(*) AS size FROM (SELECT 1 FROM plan_changes LIMIT sqlc.arg(row_limit)::int) c;

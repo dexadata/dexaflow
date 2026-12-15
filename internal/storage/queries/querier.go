@@ -272,9 +272,18 @@ type Querier interface {
 	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) ([]string, error)
 	// Records that the person canceled a pending, unexpired sign-in.
 	DenyCLIDevice(ctx context.Context, id pgtype.UUID) (int64, error)
+	// Clears the switch, so the triggers record nothing. It reports a row only
+	// when recording was set.
+	DisablePlanChanges(ctx context.Context) (int64, error)
 	// The consecutive dispatch-failure count of a task still waiting to run
 	// (scheduled or queued); no row means it has moved on.
 	DispatchAttemptsForActive(ctx context.Context, arg DispatchAttemptsForActiveParams) (int32, error)
+	// Sets the switch the plan_changes triggers read (ADR 0115 section 1) to
+	// until, and reports whether recording was on before and the id of this
+	// transaction: the leader waits for the horizon to pass it before it loads
+	// its view, so no transaction that read the switch as off is still running.
+	// The feed is platform-wide, like the usage events switch: it has no tenant.
+	EnablePlanChanges(ctx context.Context, until pgtype.Timestamptz) (EnablePlanChangesRow, error)
 	// Creates the dags row of a DAG registered for the first time, with the
 	// metadata of the spec that will become its first version. An existing row is
 	// left untouched (no write, no lock): RegisterDagVersion then locks it with
@@ -1039,6 +1048,12 @@ type Querier interface {
 	// pod or worker). The state filter matches the partial index idx_ti_state, so
 	// the read touches only active rows. A tenant with nothing waiting has no row.
 	OldestWaitingTaskAges(ctx context.Context) ([]OldestWaitingTaskAgesRow, error)
+	// The number of feed rows, counted up to row_limit so a feed a stuck
+	// transaction let grow costs a bounded read, for the size metric.
+	PlanChangesSize(ctx context.Context, rowLimit int32) (int64, error)
+	// Whether every transaction older than xid has ended: the horizon of the
+	// current snapshot is past it.
+	PlanFeedHorizonPassed(ctx context.Context, xid string) (bool, error)
 	// A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
 	// No try is consumed. Guarded on deferred and on the attempt_epoch the tick
 	// read, so a clear or a mark that came between wins. One statement for every
@@ -1055,9 +1070,24 @@ type Querier interface {
 	// PoolResponse occupancy fields; the gate itself counts queued+running as the
 	// occupied slots.
 	PoolSlotUsage(ctx context.Context, tenantID pgtype.UUID) ([]PoolSlotUsageRow, error)
+	// Deletes up to row_limit feed rows below the current horizon, for a leader
+	// in incremental_tick off: nobody reads the feed, so a rollback to off
+	// leaves an empty table.
+	PruneLapsedPlanChanges(ctx context.Context, rowLimit int32) (int64, error)
+	// Deletes up to row_limit feed rows below the watermark's xmin, never up to
+	// its xmax: a transaction in flight at the watermark can commit between the
+	// read and this delete, and its rows, below xmax, have not been read yet.
+	PrunePlanChanges(ctx context.Context, arg PrunePlanChangesParams) (int64, error)
 	// Stores a manifest file of the tenant once per content (#570). A file the
 	// tenant already has is kept as it is.
 	PutDbtManifestBlob(ctx context.Context, arg PutDbtManifestBlobParams) error
+	// The feed rows written since the previous read, with this statement's own
+	// snapshot (ADR 0115 section 2, step 1): the rows at or above the previous
+	// snapshot's xmax, and the rows of the transactions it listed in flight,
+	// which are read once they commit. A row can be read twice; a run is then
+	// only marked dirty twice. The LEFT JOIN returns the snapshot when no row
+	// matches.
+	ReadPlanChanges(ctx context.Context, arg ReadPlanChangesParams) ([]ReadPlanChangesRow, error)
 	// A pod CREATE was refused by cluster backpressure — a ResourceQuota 403 or an
 	// API Priority & Fairness 429 (ADR 0053). Back off the next attempt to $3 WITHOUT
 	// touching dispatch_attempts: backpressure is a temporary "no room," retriable
