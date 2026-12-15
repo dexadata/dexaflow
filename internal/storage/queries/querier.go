@@ -579,6 +579,13 @@ type Querier interface {
 	// named, with the same columns and probes as ListActiveDagRuns, in its order.
 	// Like ListActiveDagRuns it is the scheduler's platform-wide read: the leader
 	// plans every tenant's runs, so it has no tenant predicate.
+	//
+	// The two halves never read settled history: the runs by id through the
+	// primary key, and the runs of a named DAG or tenant from the active runs
+	// (idx_dag_runs_state), behind OFFSET 0 so the DAG or tenant predicate is
+	// not pushed down onto dag_runs_unique or idx_dag_runs_tenant, which hold
+	// every run the DAG or tenant ever had. That half is skipped when no DAG or
+	// tenant is named, the common tick, and leaves out the runs named by id.
 	ListActiveDagRunsByKeys(ctx context.Context, arg ListActiveDagRunsByKeysParams) ([]ListActiveDagRunsByKeysRow, error)
 	// One page of the resync's read (ADR 0115 section 3): the active runs after
 	// (after_queued_at, after_id), with the columns and probes of

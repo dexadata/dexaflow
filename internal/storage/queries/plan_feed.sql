@@ -84,21 +84,36 @@ SELECT count(*) AS size FROM (SELECT 1 FROM plan_changes LIMIT sqlc.arg(row_limi
 -- named, with the same columns and probes as ListActiveDagRuns, in its order.
 -- Like ListActiveDagRuns it is the scheduler's platform-wide read: the leader
 -- plans every tenant's runs, so it has no tenant predicate.
+--
+-- The two halves never read settled history: the runs by id through the
+-- primary key, and the runs of a named DAG or tenant from the active runs
+-- (idx_dag_runs_state), behind OFFSET 0 so the DAG or tenant predicate is
+-- not pushed down onto dag_runs_unique or idx_dag_runs_tenant, which hold
+-- every run the DAG or tenant ever had. That half is skipped when no DAG or
+-- tenant is named, the common tick, and leaves out the runs named by id.
 SELECT sqlc.embed(dag_runs),
   COALESCE(d.is_paused, false)::boolean AS dag_paused,
   COALESCE(d.max_active_runs, 0)::integer AS dag_max_active_runs,
   COALESCE(tn.suspension_mode, '')::text AS tenant_suspension_mode
-FROM dag_runs
+FROM (
+  SELECT r.* FROM dag_runs r
+  WHERE r.id = ANY(sqlc.arg(run_ids)::uuid[]) AND r.state IN ('queued', 'running')
+  UNION ALL
+  SELECT a.* FROM (
+    SELECT r.* FROM dag_runs r
+    WHERE r.state IN ('queued', 'running')
+      AND (cardinality(sqlc.arg(dag_ids)::uuid[]) > 0 OR cardinality(sqlc.arg(tenant_ids)::uuid[]) > 0)
+    OFFSET 0
+  ) a
+  WHERE (a.dag_id = ANY(sqlc.arg(dag_ids)::uuid[]) OR a.tenant_id = ANY(sqlc.arg(tenant_ids)::uuid[]))
+    AND NOT (a.id = ANY(sqlc.arg(run_ids)::uuid[]))
+) dag_runs
 LEFT JOIN LATERAL (
   SELECT dags.is_paused, dags.max_active_runs FROM dags WHERE dags.id = dag_runs.dag_id LIMIT 1
 ) d ON true
 LEFT JOIN LATERAL (
   SELECT tenants.suspension_mode FROM tenants WHERE tenants.id = dag_runs.tenant_id LIMIT 1
 ) tn ON true
-WHERE dag_runs.state IN ('queued', 'running')
-  AND (dag_runs.id = ANY(sqlc.arg(run_ids)::uuid[])
-    OR dag_runs.dag_id = ANY(sqlc.arg(dag_ids)::uuid[])
-    OR dag_runs.tenant_id = ANY(sqlc.arg(tenant_ids)::uuid[]))
 ORDER BY dag_runs.queued_at;
 
 -- name: ListActiveDagRunsPage :many

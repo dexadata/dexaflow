@@ -52,17 +52,25 @@ SELECT dag_runs.id, dag_runs.tenant_id, dag_runs.dag_id, dag_runs.dag_version_id
   COALESCE(d.is_paused, false)::boolean AS dag_paused,
   COALESCE(d.max_active_runs, 0)::integer AS dag_max_active_runs,
   COALESCE(tn.suspension_mode, '')::text AS tenant_suspension_mode
-FROM dag_runs
+FROM (
+  SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at FROM dag_runs r
+  WHERE r.id = ANY($1::uuid[]) AND r.state IN ('queued', 'running')
+  UNION ALL
+  SELECT a.id, a.tenant_id, a.dag_id, a.dag_version_id, a.run_id, a.logical_date, a.data_interval_start, a.data_interval_end, a.state, a.trigger, a.conf, a.triggered_by, a.queued_at, a.started_at, a.ended_at, a.note, a.alerted_at, a.alert_attempts, a.next_alert_attempt_at FROM (
+    SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at FROM dag_runs r
+    WHERE r.state IN ('queued', 'running')
+      AND (cardinality($2::uuid[]) > 0 OR cardinality($3::uuid[]) > 0)
+    OFFSET 0
+  ) a
+  WHERE (a.dag_id = ANY($2::uuid[]) OR a.tenant_id = ANY($3::uuid[]))
+    AND NOT (a.id = ANY($1::uuid[]))
+) dag_runs
 LEFT JOIN LATERAL (
   SELECT dags.is_paused, dags.max_active_runs FROM dags WHERE dags.id = dag_runs.dag_id LIMIT 1
 ) d ON true
 LEFT JOIN LATERAL (
   SELECT tenants.suspension_mode FROM tenants WHERE tenants.id = dag_runs.tenant_id LIMIT 1
 ) tn ON true
-WHERE dag_runs.state IN ('queued', 'running')
-  AND (dag_runs.id = ANY($1::uuid[])
-    OR dag_runs.dag_id = ANY($2::uuid[])
-    OR dag_runs.tenant_id = ANY($3::uuid[]))
 ORDER BY dag_runs.queued_at
 `
 
@@ -84,6 +92,13 @@ type ListActiveDagRunsByKeysRow struct {
 // named, with the same columns and probes as ListActiveDagRuns, in its order.
 // Like ListActiveDagRuns it is the scheduler's platform-wide read: the leader
 // plans every tenant's runs, so it has no tenant predicate.
+//
+// The two halves never read settled history: the runs by id through the
+// primary key, and the runs of a named DAG or tenant from the active runs
+// (idx_dag_runs_state), behind OFFSET 0 so the DAG or tenant predicate is
+// not pushed down onto dag_runs_unique or idx_dag_runs_tenant, which hold
+// every run the DAG or tenant ever had. That half is skipped when no DAG or
+// tenant is named, the common tick, and leaves out the runs named by id.
 func (q *Queries) ListActiveDagRunsByKeys(ctx context.Context, arg ListActiveDagRunsByKeysParams) ([]ListActiveDagRunsByKeysRow, error) {
 	rows, err := q.db.Query(ctx, listActiveDagRunsByKeys, arg.RunIds, arg.DagIds, arg.TenantIds)
 	if err != nil {
