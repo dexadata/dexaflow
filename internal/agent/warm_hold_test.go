@@ -460,3 +460,50 @@ func TestWarmHeartbeatNeverMissesAnAttemptBetweenKeepAndEnd(t *testing.T) {
 	default:
 	}
 }
+
+// TestWarmWorkerHoldingOutcomesReconnectsOnAlreadyExists: a reconnect that
+// reaches the leader before its previous stream has aged out of the
+// registry is refused AlreadyExists. While it holds an outcome the worker
+// backs off and reconnects, as on Unavailable, instead of exiting and
+// losing the outcome; a broken transport reconnects the same way.
+func TestWarmWorkerHoldingOutcomesReconnectsOnAlreadyExists(t *testing.T) {
+	first, second, third, fourth := newHoldStream(), newHoldStream(), newHoldStream(), newHoldStream()
+	w, client := holdWorker(t, first, second, third, fourth)
+	done := runAsync(w)
+	first.recv <- recvResult{a: holdAssignment()}
+	waitFor(t, "the held outcome", func() bool { return carriesOutcome(first) })
+	first.recv <- recvResult{err: status.Error(codes.Unavailable, "error reading from server: connection reset by peer")}
+	waitFor(t, "the second stream", func() bool { return client.opened() == 2 })
+	second.recv <- recvResult{err: status.Error(codes.AlreadyExists, "worker identity already has a live registration")}
+	waitFor(t, "the third stream", func() bool { return client.opened() == 3 })
+	third.recv <- recvResult{err: status.Error(codes.Internal, "transport is closing")}
+	waitFor(t, "the fourth stream", func() bool { return client.opened() == 4 })
+	waitFor(t, "the outcome in the new registration", func() bool { return carriesOutcome(fourth) })
+	fourth.recv <- recvResult{a: ackMessage(agentv1.OutcomeAckKind_OUTCOME_ACK_KIND_APPLIED)}
+	fourth.recv <- recvResult{err: io.EOF}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run = %v, want nil", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the worker did not exit")
+	}
+}
+
+// TestWarmWorkerHoldingNothingExitsOnAlreadyExists: with nothing held an
+// AlreadyExists refusal ends the worker as before.
+func TestWarmWorkerHoldingNothingExitsOnAlreadyExists(t *testing.T) {
+	s := newHoldStream()
+	w, _ := holdWorker(t, s)
+	done := runAsync(w)
+	s.recv <- recvResult{err: status.Error(codes.AlreadyExists, "worker identity already has a live registration")}
+	select {
+	case err := <-done:
+		if status.Code(err) != codes.AlreadyExists {
+			t.Fatalf("Run = %v, want the AlreadyExists refusal", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the worker did not exit")
+	}
+}
