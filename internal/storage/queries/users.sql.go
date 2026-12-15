@@ -39,6 +39,58 @@ func (q *Queries) CountLocalPasswordUser(ctx context.Context, arg CountLocalPass
 	return count, err
 }
 
+const countUserAdminGrants = `-- name: CountUserAdminGrants :one
+SELECT COUNT(*)
+FROM user_roles ur
+JOIN roles r ON r.id = ur.role_id
+WHERE ur.user_id = $1
+  AND (r.name = 'admin' OR EXISTS (
+      SELECT 1
+      FROM role_permissions rp
+      JOIN permissions p ON p.id = rp.permission_id
+      WHERE rp.role_id = r.id
+        AND (p.action = 'admin' OR (p.action = 'write' AND p.resource IN ('user', '*')))
+  ))
+`
+
+// How many of the user's roles make it an administrator, the way the
+// authorizer decides it (pkg/authn): a role named admin, a permission with the
+// admin action, or a write on users (which can create users and grant any
+// role, so it reaches admin). An OIDC link refuses such an account. Asked
+// after GetOIDCLinkCandidates locked the user row: a grant needs a key-share
+// lock on that row, so none can land between this read and the link.
+func (q *Queries) CountUserAdminGrants(ctx context.Context, userID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserAdminGrants, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUsersByEmailFold = `-- name: CountUsersByEmailFold :one
+SELECT COUNT(*)
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+WHERE t.name = $1 AND lower(u.email) = lower($2)
+`
+
+type CountUsersByEmailFoldParams struct {
+	Name  string `json:"name"`
+	Lower string `json:"lower"`
+}
+
+// Does any user of the tenant hold this address, compared case-insensitively?
+// OIDC just-in-time provisioning asks before it inserts. The table's
+// users_email_per_tenant UNIQUE compares exact text, so without this check an
+// address the IdP sends in another case than the stored one would create a
+// second account for the same person, and one in the same case would fail as an
+// unexplained conflict. Local and OIDC users count alike.
+func (q *Queries) CountUsersByEmailFold(ctx context.Context, arg CountUsersByEmailFoldParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsersByEmailFold, arg.Name, arg.Lower)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteUserRoles = `-- name: DeleteUserRoles :exec
 DELETE FROM user_roles WHERE user_id = $1
 `
@@ -64,6 +116,65 @@ func (q *Queries) GetDefaultTenant(ctx context.Context) (GetDefaultTenantRow, er
 	var i GetDefaultTenantRow
 	err := row.Scan(&i.ID, &i.Name)
 	return i, err
+}
+
+const getOIDCLinkCandidates = `-- name: GetOIDCLinkCandidates :many
+SELECT u.id, u.email, u.is_active,
+       (u.oidc_provider IS NOT NULL OR u.oidc_subject IS NOT NULL)::boolean AS linked,
+       (u.password_hash IS NOT NULL)::boolean AS has_password
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+WHERE t.name = $1 AND lower(u.email) = lower($2)
+ORDER BY u.id
+FOR UPDATE OF u
+`
+
+type GetOIDCLinkCandidatesParams struct {
+	Name  string `json:"name"`
+	Lower string `json:"lower"`
+}
+
+type GetOIDCLinkCandidatesRow struct {
+	ID          pgtype.UUID `json:"id"`
+	Email       string      `json:"email"`
+	IsActive    bool        `json:"is_active"`
+	Linked      bool        `json:"linked"`
+	HasPassword bool        `json:"has_password"`
+}
+
+// Every account of the tenant holding this address, compared
+// case-insensitively, locked for the link that follows in the same
+// transaction. The caller refuses unless exactly one row comes back, and
+// reads the rest to name the refusal: an inactive account or one that already
+// has an OIDC identity. users_email_per_tenant compares exact text, so two
+// spellings of one address can both exist; that is ambiguous, never a pick.
+// Whether the account is privileged is asked by CountUserAdminGrants after
+// this lock, not here: a role grant committed while this statement waited for
+// the lock would not be seen by a subquery of the same statement.
+func (q *Queries) GetOIDCLinkCandidates(ctx context.Context, arg GetOIDCLinkCandidatesParams) ([]GetOIDCLinkCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, getOIDCLinkCandidates, arg.Name, arg.Lower)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetOIDCLinkCandidatesRow{}
+	for rows.Next() {
+		var i GetOIDCLinkCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.IsActive,
+			&i.Linked,
+			&i.HasPassword,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getRoleIDForUserTenant = `-- name: GetRoleIDForUserTenant :one
@@ -387,6 +498,40 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (InsertU
 	return i, err
 }
 
+const linkOIDCIdentity = `-- name: LinkOIDCIdentity :execrows
+UPDATE users
+SET oidc_provider = $3, oidc_subject = $4, password_hash = NULL
+WHERE id = $1 AND tenant_id = $2
+  AND is_active
+  AND oidc_provider IS NULL AND oidc_subject IS NULL
+`
+
+type LinkOIDCIdentityParams struct {
+	ID           pgtype.UUID `json:"id"`
+	TenantID     pgtype.UUID `json:"tenant_id"`
+	OidcProvider *string     `json:"oidc_provider"`
+	OidcSubject  *string     `json:"oidc_subject"`
+}
+
+// Bind an OIDC identity to one existing account and remove its local
+// password, so the identity provider becomes its only sign-in. Guarded so it
+// writes nothing unless the row is still in the tenant, active and unlinked:
+// a concurrent link or deactivation makes it a no-op the caller reports. A
+// subject already bound elsewhere fails the (oidc_provider, oidc_subject)
+// unique and surfaces as a conflict.
+func (q *Queries) LinkOIDCIdentity(ctx context.Context, arg LinkOIDCIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, linkOIDCIdentity,
+		arg.ID,
+		arg.TenantID,
+		arg.OidcProvider,
+		arg.OidcSubject,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT u.id, u.email, u.is_active, u.created_at,
     COALESCE(array_remove(array_agg(r.name), NULL), '{}')::text[] AS roles
@@ -494,7 +639,9 @@ func (q *Queries) SetUserActive(ctx context.Context, arg SetUserActiveParams) (S
 
 const updateUserPassword = `-- name: UpdateUserPassword :execrows
 UPDATE users
-SET password_hash = $3
+SET password_hash = $3,
+    sessions_valid_after = CASE WHEN password_hash IS DISTINCT FROM $3
+                                THEN now() ELSE sessions_valid_after END
 WHERE email = $2
   AND tenant_id = (SELECT id FROM tenants WHERE name = $1)
 `
@@ -505,6 +652,11 @@ type UpdateUserPasswordParams struct {
 	PasswordHash *string `json:"password_hash"`
 }
 
+// Sets a user's password hash. When the hash actually changes, it also stamps
+// sessions_valid_after, so a session or renewal issued under the old password
+// is refused (#2684): resetting a password after a suspected compromise ends
+// the sessions it may have opened. Writing the same hash again, as a restart
+// that reconciles the bootstrap admin does, leaves the stamp alone.
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateUserPassword, arg.Name, arg.Email, arg.PasswordHash)
 	if err != nil {

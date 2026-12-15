@@ -1,38 +1,40 @@
 package agentrpc
 
 import (
+	"errors"
 	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
 
-// TestSecretScopingDefaultIsPermissiveWholeVault is the SAFE-default contract: a
-// server with no scoping policy set behaves EXACTLY as before this shipment —
-// the whole tenant vault is delivered and the scoped path is never taken. This
-// is the guarantee that a fresh deploy denies nothing and no task loses access.
-func TestSecretScopingDefaultIsPermissiveWholeVault(t *testing.T) {
-	store := &fakeStore{spec: TaskSpec{DeclaredVariables: []string{"FOO"}}}
+// TestSecretScopingDefaultIsPermissive: a server with no scoping policy set is
+// permissive, so a task that declared nothing receives the whole tenant vault
+// and the scoped path is not taken.
+func TestSecretScopingDefaultIsPermissive(t *testing.T) {
+	store := &fakeStore{spec: TaskSpec{}}
 	srv, a := newServer(store)
 	sec := &fakeSecrets{vars: map[string]string{"FOO": "bar", "BAR": "baz"}}
-	srv.SetSecrets(sec, true) // no SetSecretScoping — default permissive
+	srv.SetSecrets(sec, true) // no SetSecretScoping: default permissive
 
 	vresp, err := srv.GetVariables(ctxWithToken(t, a), &agentv1.GetVariablesRequest{})
 	if err != nil {
 		t.Fatalf("GetVariables: %v", err)
 	}
 	if len(vresp.Variables) != 2 {
-		t.Errorf("default permissive must deliver the whole vault: got %v", vresp.Variables)
+		t.Errorf("default permissive must deliver the whole vault to an undeclared task: got %v", vresp.Variables)
 	}
 	if sec.scopedVar {
-		t.Errorf("default permissive must not take the scoped path")
+		t.Errorf("an undeclared task under permissive must not take the scoped path")
 	}
 }
 
-// TestSecretScopingPermissiveDeclaredStillWholeVault pins the chosen permissive
-// interpretation: even when a DAG declares a narrow set, permissive delivers the
-// WHOLE vault (and warns) — it never subsets. Subsetting is reserved for
-// enforce, so no already-declaring pipeline loses access on merge.
-func TestSecretScopingPermissiveDeclaredStillWholeVault(t *testing.T) {
+// TestSecretScopingPermissiveDeclaredGetsOnlyTheDeclared: under permissive a
+// task that declares a narrow set receives only that set, so code running in
+// it cannot read the tenant's other secrets; nothing is warned.
+func TestSecretScopingPermissiveDeclaredGetsOnlyTheDeclared(t *testing.T) {
 	store := &fakeStore{spec: TaskSpec{DeclaredVariables: []string{"FOO"}}}
 	srv, a := newServer(store)
 	sec := &fakeSecrets{vars: map[string]string{"FOO": "bar", "BAR": "baz"}}
@@ -45,15 +47,14 @@ func TestSecretScopingPermissiveDeclaredStillWholeVault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetVariables: %v", err)
 	}
-	if len(vresp.Variables) != 2 {
-		t.Errorf("permissive must deliver the whole vault despite a narrow declaration: got %v", vresp.Variables)
+	if len(vresp.Variables) != 1 || vresp.Variables["FOO"] != "bar" {
+		t.Errorf("permissive must deliver only the declared set: got %v", vresp.Variables)
 	}
-	if sec.scopedVar {
-		t.Errorf("permissive must not take the scoped path")
+	if !sec.scopedVar {
+		t.Errorf("a declaring task must take the scoped path, filtered in the query")
 	}
-	// The narrowing is still surfaced by the E1b warn.
-	if len(audit.events) != 1 || audit.events[0].kind != "variables" {
-		t.Errorf("permissive must warn on the narrow declaration: %+v", audit.events)
+	if len(audit.events) != 0 {
+		t.Errorf("a declaring task receives what it declared, so nothing is warned: %+v", audit.events)
 	}
 }
 
@@ -163,7 +164,7 @@ func TestSecretScopingOffWholeVaultNoWarn(t *testing.T) {
 // unrecognized policy value is treated as permissive (whole vault), never as a
 // silent enforce that would deny.
 func TestSecretScopingUnknownFallsBackToPermissive(t *testing.T) {
-	store := &fakeStore{spec: TaskSpec{DeclaredVariables: []string{"FOO"}}}
+	store := &fakeStore{spec: TaskSpec{}}
 	srv, a := newServer(store)
 	sec := &fakeSecrets{vars: map[string]string{"FOO": "bar", "BAR": "baz"}}
 	srv.SetSecrets(sec, true)
@@ -261,7 +262,60 @@ func TestSecretScopingEmptyDeclarationWarnsOncePerDag(t *testing.T) {
 			t.Fatalf("GetVariables: %v", err)
 		}
 	}
-	if len(audit.events) != 4 {
-		t.Fatalf("a narrower declaration must still be warned on every delivery, got %d events", len(audit.events))
+	if len(audit.events) != 2 {
+		t.Fatalf("a declaring task receives only its declared set and is not warned, got %d events", len(audit.events))
+	}
+}
+
+// TestSecretScopingPermissiveScopesEachKindApart: under permissive a task
+// that declares only connections receives only those connections, and every
+// variable, since it declared no variable; the kinds never stand in for each
+// other.
+func TestSecretScopingPermissiveScopesEachKindApart(t *testing.T) {
+	store := &fakeStore{spec: TaskSpec{DeclaredConnections: []string{"pg"}}}
+	srv, a := newServer(store)
+	sec := &fakeSecrets{
+		vars:  map[string]string{"FOO": "bar", "BAR": "baz"},
+		conns: map[string]string{"pg": "postgres://u:p@h/db", "redis": "redis://h:6379"},
+	}
+	srv.SetSecrets(sec, true)
+	srv.SetSecretScoping(ScopingPermissive)
+	ctx := ctxWithToken(t, a)
+
+	vresp, err := srv.GetVariables(ctx, &agentv1.GetVariablesRequest{})
+	if err != nil {
+		t.Fatalf("GetVariables: %v", err)
+	}
+	if len(vresp.Variables) != 2 || sec.scopedVar {
+		t.Errorf("no variable declared: want the whole variable vault unscoped, got %v scoped=%v", vresp.Variables, sec.scopedVar)
+	}
+	cresp, err := srv.GetConnections(ctx, &agentv1.GetConnectionsRequest{})
+	if err != nil {
+		t.Fatalf("GetConnections: %v", err)
+	}
+	if len(cresp.ConnectionUris) != 1 || cresp.ConnectionUris["pg"] == "" {
+		t.Errorf("connections declared: want only pg, got %v", cresp.ConnectionUris)
+	}
+}
+
+// TestSecretScopingPermissiveSpecFailureFailsClosed: under permissive, when the
+// task spec cannot be loaded the server cannot tell whether the task declared
+// anything, so it refuses with Unavailable (the agent retries) rather than hand
+// a possibly declaring task the whole vault.
+func TestSecretScopingPermissiveSpecFailureFailsClosed(t *testing.T) {
+	store := &fakeStore{specErr: errors.New("db down")}
+	srv, a := newServer(store)
+	sec := &fakeSecrets{
+		vars:  map[string]string{"FOO": "bar"},
+		conns: map[string]string{"pg": "postgres://x"},
+	}
+	srv.SetSecrets(sec, true)
+	srv.SetSecretScoping(ScopingPermissive)
+
+	if _, err := srv.GetVariables(ctxWithToken(t, a), &agentv1.GetVariablesRequest{}); status.Code(err) != codes.Unavailable {
+		t.Errorf("GetVariables with an unloadable spec = %v, want Unavailable", err)
+	}
+	if _, err := srv.GetConnections(ctxWithToken(t, a), &agentv1.GetConnectionsRequest{}); status.Code(err) != codes.Unavailable {
+		t.Errorf("GetConnections with an unloadable spec = %v, want Unavailable", err)
 	}
 }

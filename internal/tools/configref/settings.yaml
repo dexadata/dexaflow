@@ -409,7 +409,9 @@ settings:
     default_note: required
     description: >-
       Signs API/agent tokens. Required for both `jwt` and `oidc` (both mint the
-      app's own HS256 token).
+      app's own HS256 token). Every server except Lite refuses a secret under 32 bytes,
+      and every server except a loopback Lite refuses an example value printed in
+      this repository; generate one with `openssl rand -hex 32`.
   auth.jwt.token_ttl_seconds:
     edition: both
     description: >-
@@ -428,6 +430,19 @@ settings:
       user stops being issued tokens as well as being refused on use. The renew
       endpoint is rate-limited to 60 requests a minute per client IP, on a budget
       separate from login's. Helm: `auth.sessionMaxLifetimeSeconds`.
+  auth.jwt.previous_secrets:
+    edition: both
+    description: >-
+      Secrets that signed tokens before a rotation of `auth.jwt.secret`,
+      comma-separated in the environment. They verify user sessions, task agent
+      tokens and CI sessions and never sign one: a renewal re-signs with the
+      current secret, so sessions and running tasks carry over. At most four;
+      boot fails on an empty or space-padded entry, one equal to the current
+      secret, or one `auth.jwt.secret` itself would be refused as (an example
+      value, or under 32 bytes on a server that is not Lite). Empty outside a rotation. See [rotating the JWT
+      secret](/operate/users-roles-tokens/#rotating-the-jwt-secret). Helm:
+      `auth.jwtPreviousSecrets`, or the `jwtPreviousSecrets` key of
+      `auth.existingSecret`.
   auth.login_rate_limit_per_minute:
     edition: both
     description: >-
@@ -498,7 +513,10 @@ settings:
     description: >-
       Plaintext password of the bootstrap admin, used when
       `DEXAFLOW_BOOTSTRAP_PASSWORD_HASH` is empty. Unset, no admin is created.
-      Prefer the hash. Boot fails on a password longer than the 72 bytes bcrypt
+      Like the hash it reconciles on every boot: an existing admin with that
+      email gets this password and the admin role. A changed password ends the
+      admin's existing sessions; the same password ends nothing. Prefer the
+      hash. Boot fails on a password longer than the 72 bytes bcrypt
       accepts. Never logged. Helm: `bootstrap.password` or
       `bootstrap.existingSecret`.
   bootstrap.password_hash:
@@ -507,7 +525,8 @@ settings:
       Bcrypt hash of the bootstrap admin's password, so the plaintext never
       reaches the server. Takes precedence over `DEXAFLOW_BOOTSTRAP_PASSWORD`
       and reconciles: an existing admin with that email gets this password on
-      every boot. Boot fails on a value that is not a bcrypt hash. Never
+      every boot, and a different hash ends the admin's existing sessions. Boot
+      fails on a value that is not a bcrypt hash. Never
       logged. `dexaflow lite` sets it from its config file.
   agent.allow_insecure_secrets:
     edition: dev-only
@@ -522,16 +541,17 @@ settings:
     edition: both
     description: >-
       Scope-by-declaration policy ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)):
-      `permissive` (delivers the whole tenant vault; warns when a DAG declares a
-      narrower set, an empty one included), `enforce` (delivers only the declared subset: empty declaration
+      `permissive` (delivers the whole tenant vault of a kind, Variables or
+      Connections, with a warning, to a task that declares none of that kind, and
+      only the declared names to one that declares some), `enforce` (delivers only the declared subset: empty declaration
       ⇒ nothing), or `off` (no scoping). Operator-scoped, never author-settable.
       Helm: `auth.secretScoping`.
   auth.secret_liveness_mode:
     edition: both
     description: >-
       Gates secret delivery on task-instance liveness ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)):
-      `observe` (logs + audits a would-have-denied when the caller's task instance
-      is not live, but still delivers) or `enforce` (denies). Liveness renewal is
+      `enforce` (the default: denies secrets to a task instance that is no longer
+      live) or `observe` (logs + audits a would-have-denied, but still delivers). Liveness renewal is
       always on regardless of mode; this only chooses whether a not-live token is
       refused. Required to be `enforce` when warm pools are on. Helm: `auth.secretLivenessMode`.
   auth.agent_token_transport:
@@ -674,6 +694,15 @@ settings:
       decides at each sign-in who may reach it, so no Dexaflow credential
       outlives that decision. `false` (the default) serves them. Helm:
       `auth.apiTokens.disabled`.
+  auth.api_tokens.max_ttl:
+    edition: both
+    description: >-
+      Longest lifetime a new [API token](/operate/users-roles-tokens/#api-tokens)
+      may ask for, as a duration such as `720h`. A create above it answers `400`,
+      and a create that asks for no lifetime gets the shorter of 90 days and this
+      value. From `1h` to `8760h` (365 days); the default is `2160h` (90 days).
+      Tokens minted before a change keep their expiry. Helm:
+      `auth.apiTokens.maxTtl`.
   auth.external_signin_url:
     edition: both
     description: >-
@@ -732,7 +761,9 @@ settings:
     edition: dev-only
     description: >-
       Legacy escape hatch: bypasses auth entirely, treating every request as admin.
-      Permitted only on a loopback `http_addr` (boot fails otherwise). Modern Lite
+      Permitted only on a loopback `http_addr` (boot fails otherwise), and answers
+      only requests whose `Host` is `localhost` or a loopback address, refusing a
+      state-changing request from another site. Modern Lite
       uses a real admin login generated by `dexaflow setup`; set this only for ephemeral
       test scaffolds.
   auth.oidc.issuer:
@@ -831,9 +862,9 @@ settings:
       is the only path that ever writes those columns, so there is no supported
       way to pre-provision a matching account and every first login is denied (audited
       `no_user_jit_off`). The Helm chart therefore defaults `auth.oidc.jitProvisioning`
-      to `true`. An address that already has a local password account in the same
-      tenant cannot be provisioned either way (unique `(tenant, email)`; audited
-      `jit_failed`). The server logs a WARN at boot when it is off, so the cause
+      to `true`. An address that another account of the same tenant already
+      holds, compared without case, is not provisioned a second time (audited
+      `email_in_use`). The server logs a WARN at boot when it is off, so the cause
       is visible before the first login is attempted.
   auth.oidc.auto_redirect:
     edition: Cluster

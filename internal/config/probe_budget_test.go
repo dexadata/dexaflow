@@ -21,7 +21,7 @@ func TestLoadServerProbeBudget(t *testing.T) {
 	if c, err = LoadServer("", nil); err != nil || c.Server.ProbeBudget != 4*time.Second {
 		t.Fatalf("DEXAFLOW_ probe budget = %s (%v), want 4s (new prefix wins)", c.Server.ProbeBudget, err)
 	}
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	c.Server.ProbeBudget = -time.Second
 	if err := c.Validate(); err == nil {
 		t.Error("Validate() = nil with server.probe_budget -1s, want error")

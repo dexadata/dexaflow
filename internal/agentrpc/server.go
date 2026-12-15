@@ -102,10 +102,9 @@ type TaskSpec struct {
 	OnFailureCallback bool
 	// DeclaredVariables and DeclaredConnections are the secret names this task
 	// declared (ADR 0045, ADR 0055): the task's own set when it narrows, otherwise
-	// the DAG's. They are carried on the resolved spec so a later increment can
-	// scope secret delivery server-side to the declared set. Today this is data
-	// only: the secret RPCs still return the whole tenant vault, so a declaration
-	// changes nothing about what the agent receives.
+	// the DAG's. The secret RPCs scope delivery to them server-side: always
+	// under enforce, and per kind under permissive when the task declares any
+	// name of that kind.
 	DeclaredVariables   []string
 	DeclaredConnections []string
 	// Branch is the task's BranchSpec when it is a branch or short-circuit

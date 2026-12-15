@@ -263,8 +263,13 @@ func TestDeployAudienceRefusesDevNoAuth(t *testing.T) {
 			Versions: &fakeVersionRepo{},
 		},
 	})
+	// Dev no-auth mode takes only requests addressed to localhost.
+	local := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = "localhost"
+		srv.ServeHTTP(w, r)
+	})
 	for _, c := range append([]scopeCall{deleteDag}, deployCalls...) {
-		refusedForIssuer(t, "dev no auth", c, c.do(srv, ""))
+		refusedForIssuer(t, "dev no auth", c, c.do(local, ""))
 	}
 }
 

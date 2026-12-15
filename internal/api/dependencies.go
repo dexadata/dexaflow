@@ -160,6 +160,9 @@ type AuthDeps struct {
 	// AuthAudit records authentication events (login, tenant-pin rejection, JIT,
 	// break-glass, logout) to the audit sink.
 	AuthAudit AuthAuditWriter
+	// APITokenMaxTTL is the longest lifetime an API token may be created
+	// with (auth.api_tokens.max_ttl, #2683). Zero means 90 days.
+	APITokenMaxTTL time.Duration
 }
 
 // IssuerDeps are the callers whose credentials come from outside the login
