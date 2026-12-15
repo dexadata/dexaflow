@@ -61,8 +61,8 @@ func TestListProvisionalInfraFailuresNamesTheWarmWorker(t *testing.T) {
 	}
 	for _, m := range marks {
 		if m.TaskInstanceID == f.tiID {
-			if m.WarmWorkerID != "warm-pod-2" {
-				t.Fatalf("WarmWorkerID = %q, want warm-pod-2", m.WarmWorkerID)
+			if m.WarmWorkerID != "warm-pod-2" || m.WarmWorkerIdentity != "id-2" {
+				t.Fatalf("WarmWorkerID, WarmWorkerIdentity = %q, %q; want warm-pod-2, id-2", m.WarmWorkerID, m.WarmWorkerIdentity)
 			}
 			return
 		}

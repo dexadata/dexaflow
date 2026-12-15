@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/dexadata/dexaflow/internal/domain"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
@@ -237,13 +240,13 @@ func TestRegistryRecordsTheLastHeartbeatByPod(t *testing.T) {
 	defer close(store.gate)
 	stream, reg := startOutcomeStream(t, store, holdMsg(0))
 	stream.pushMsg(holdMsg(7, successOutcome()))
-	awaitEventually(t, func() bool { hb, ok := reg.LastHeartbeat("warm-pod-1"); return ok && hb.Sequence == 7 })
-	hb, _ := reg.LastHeartbeat("warm-pod-1")
+	awaitEventually(t, func() bool { hb, ok := reg.LastHeartbeat("ti-1", "warm-pod-1"); return ok && hb.Sequence == 7 })
+	hb, _ := reg.LastHeartbeat("ti-1", "warm-pod-1")
 	if !hb.OutcomeHold || len(hb.Pending) != 1 || hb.Pending[0].RunID != "run-1" ||
 		len(hb.Running) != 1 || hb.Running[0].TaskID != "b" || hb.Received == 0 {
 		t.Fatalf("last heartbeat = %+v", hb)
 	}
-	if _, ok := reg.LastHeartbeat("other-pod"); ok {
+	if _, ok := reg.LastHeartbeat("ti-1", "other-pod"); ok {
 		t.Fatal("a pod that never registered has no heartbeat")
 	}
 }
@@ -269,5 +272,36 @@ func TestHeldOutcomeOfATaskGoneFromItsSpecIsDropped(t *testing.T) {
 	stream, _ := startOutcomeStream(t, store, holdMsg(0, successOutcome()))
 	if acks := nextAcks(t, stream); len(acks) != 1 || acks[0].GetKind() != agentv1.OutcomeAckKind_OUTCOME_ACK_KIND_DROPPED {
 		t.Fatalf("acks = %v, want one DROPPED", acks)
+	}
+}
+
+// TestRegistryKeysHeartbeatsByIdentityAndPod: pod_name is not a credential,
+// so a heartbeat is recorded under the stream's authenticated identity with
+// it. A worker that claims another's pod name records its own heartbeat and
+// cannot stand in for the other's, so it cannot confirm the other's marks.
+func TestRegistryKeysHeartbeatsByIdentityAndPod(t *testing.T) {
+	reg := NewWorkerRegistry(nil)
+	reg.RecordHeartbeat("id-a", "warm-pod-1", holdMsg(3, successOutcome()).GetRegister())
+	reg.RecordHeartbeat("id-b", "warm-pod-1", holdMsg(9).GetRegister())
+	hb, ok := reg.LastHeartbeat("id-a", "warm-pod-1")
+	if !ok || hb.Sequence != 3 || len(hb.Pending) != 1 {
+		t.Fatalf("id-a's heartbeat = %+v, %v; want its own, sequence 3 with the held outcome", hb, ok)
+	}
+	if _, ok := reg.LastHeartbeat("id-c", "warm-pod-1"); ok {
+		t.Fatal("an identity that sent nothing has no heartbeat")
+	}
+}
+
+// TestExchangeWarmWorkerRegistersUnderItsOwnPod: under the token exchange a
+// warm worker's identity is its pod name, so a registration that names
+// another pod is refused.
+func TestExchangeWarmWorkerRegistersUnderItsOwnPod(t *testing.T) {
+	srv, a := newServer(&outcomeStore{result: WarmOutcomeApplied})
+	srv.SetWarmPools(NewWorkerRegistry(nil))
+	srv.SetTokenExchange(&fakeReviewer{pod: reviewedPod()}, &fakeResolver{id: testIdentity()}, a, time.Hour, true)
+	stream := newFakeAwaitStream(ctxWithWarmToken(t, a))
+	stream.pushMsg(holdMsg(0))
+	if err := srv.AwaitAssignment(stream); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("AwaitAssignment = %v, want PermissionDenied for a pod name that is not the identity", err)
 	}
 }

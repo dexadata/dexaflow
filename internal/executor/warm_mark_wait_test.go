@@ -16,8 +16,8 @@ type fakeBeats struct {
 	received uint64
 }
 
-func (f *fakeBeats) WarmWorkerBeat(pod string, _ Attempt) (WarmWorkerBeat, bool) {
-	if pod != "warm-pod-1" {
+func (f *fakeBeats) WarmWorkerBeat(identity, pod string, _ Attempt) (WarmWorkerBeat, bool) {
+	if identity != "id-1" || pod != "warm-pod-1" {
 		return WarmWorkerBeat{}, false
 	}
 	return f.beat, f.has
@@ -54,6 +54,7 @@ type warmMarkRig struct {
 func newWarmMarkRig() *warmMarkRig {
 	row := provisionalRow()
 	row.WarmWorkerID = "warm-pod-1"
+	row.WarmWorkerIdentity = "id-1"
 	g := &warmMarkRig{
 		c:     &fakeConfirmer{rows: []ProvisionalInfraFailure{row}},
 		beats: &fakeBeats{},
@@ -173,5 +174,18 @@ func TestWarmMarkBaselinesBelongToTheLeaderTerm(t *testing.T) {
 	g.sweep()
 	if !g.confirmed() {
 		t.Fatal("a later heartbeat in the new term must confirm")
+	}
+}
+
+// TestWarmMarkWithoutABindingIdentityIsConfirmedAtOnce: an attempt bound
+// with no worker identity (bound before the upgrade) can never take a held
+// outcome, so its mark follows today's no-evidence rule.
+func TestWarmMarkWithoutABindingIdentityIsConfirmedAtOnce(t *testing.T) {
+	g := newWarmMarkRig()
+	g.c.rows[0].WarmWorkerIdentity = ""
+	g.beats.send(3, true, true)
+	g.sweep()
+	if !g.confirmed() {
+		t.Fatal("a mark bound without an identity must be confirmed on the first sweep")
 	}
 }
