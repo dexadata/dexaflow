@@ -690,6 +690,11 @@ func TestAwaitAssignmentPersistsBindingOnStartedAck(t *testing.T) {
 	if got.runID != "run-42" || got.taskID != "load" || got.tryNumber != 3 || got.workerPod != "warm-pod-7" {
 		t.Fatalf("BindWarmAttempt call = %+v, want run-42/load/3/warm-pod-7", got)
 	}
+	// The binding carries the stream's authenticated identity too (ADR 0116):
+	// an outcome re-sent on the stream is applied only under it.
+	if got.workerID != "ti-1" {
+		t.Fatalf("BindWarmAttempt worker identity = %q, want the token's ti-1", got.workerID)
+	}
 	stream.pushErr(io.EOF)
 }
 
