@@ -968,11 +968,34 @@ and watch `dexaflow_scheduler_resync_drift_total`, which should also stay at
 zero. `shadow` costs more than `off` (it plans each run twice); `on` costs
 about what the changed runs cost.
 
+What a shadow drift of zero shows, and what it does not. For each run,
+`shadow` compares a signature of the plan each tick would make with nothing
+applied: whether a queued run starts, the task transitions the planner picks
+and the state the run finalizes in, computed once against the kept view's
+totals and once against totals rebuilt from the fresh read. It also compares
+every kept run, and the kept totals (pool budgets and occupancy, the active
+instances of capped tasks, the index of external waits), with the fresh
+read. It does not replay what the tick does around that plan: the tenant
+turns of `scheduler.max_runs_per_tenant_per_tick`, the per-tenant dispatch
+cap and the dispatch tick budget, the run a deferred dispatch moves to the
+front of the next tick, the materialization of a new run's task instances,
+eager promotion's second pass in the same tick, pool reservations and the
+evaluation of external waits. In `shadow` those run over the full read, so
+the counter cannot see a difference in them. The scheduler's equivalence
+test covers them instead: it runs the full and the incremental tick side by
+side over a simulated database, with each of them turned on, and requires
+the same writes tick after tick. A zero counter on an install therefore
+means the kept view matched the database and the incremental tick would have
+picked the same transitions; it is not a proof that every write would have
+been the same.
+
 The leader falls back to the full read on its own:
 
 - After it becomes leader, until every transaction that may have read the
   switch as off has ended: `view_not_ready` in
-  `dexaflow_scheduler_decisions_total`. The leader sets the switch, then
+  `dexaflow_scheduler_decisions_total`. While it waits,
+  `dexaflow_scheduler_plan_feed_xmin_age_seconds` is how long the wait has
+  lasted. The leader sets the switch, then
   takes a new transaction id in a transaction of its own and waits until the
   oldest running transaction is past it. Waiting only for the switch's own
   transaction is not enough: a writer given a later id can still run its
@@ -991,7 +1014,9 @@ The leader falls back to the full read on its own:
   may not call `pg_control_system()` logs that once and compares the rest; a
   role that may not read the timeline or the start time logs that once and
   relies on the counter alone.
-- When a tick fails, the next tick loads the view again.
+- When a tick fails, the next tick loads the view again. While the switch
+  stayed on since the horizon passed in this leadership, it does not wait
+  for a new horizon first.
 
 A failed prune of the feed is counted as `plan_feed_prune_error` and retried
 after the next tick.

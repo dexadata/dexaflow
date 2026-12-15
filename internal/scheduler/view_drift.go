@@ -191,7 +191,11 @@ func equalCapped(a, b map[dagRef]map[string]int) bool {
 // incremental tick would make (the selected runs of the kept view, against
 // its kept totals) against the full tick's (every run of the fresh read,
 // against totals rebuilt from it), then the kept view against the fresh
-// read, which then replaces it.
+// read, which then replaces it. The plans are pure signatures (purePlan):
+// the tenant turns, the dispatch caps and budget, the deferred run's
+// rotation, materialization, eager promotion, pool reservations and external
+// waits are not compared here. TestIncrementalTickWritesWhatTheFullTickWrites
+// compares the writes of both ticks with each of them on.
 func (s *Scheduler) compareShadow(ctx context.Context, kept *keptView, sel *tickRuns, full []RunState, now time.Time) error {
 	fullPlans := s.purePlans(full, nil, now, kept.budgets, activePoolCounts(full, kept.budgets, kept.confine), activeCappedTasks(full))
 	_, occupied := kept.pools()

@@ -98,8 +98,8 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_retention_rows_eligible` | gauge | `table` | Rows the last retention dry run found eligible for deletion, by table, summed across all tenants. |
 | `dexaflow_scheduler_decisions_total` | counter | `decision_type` | Scheduler decisions by type. |
 | `dexaflow_scheduler_loop_duration_seconds` | histogram | _(none)_ | Duration of one scheduler loop iteration. |
-| `dexaflow_scheduler_plan_feed_rows` | gauge | _(none)_ | Rows in the plan_changes feed after the last prune of the leader, counted up to ten million. |
-| `dexaflow_scheduler_plan_feed_xmin_age_seconds` | gauge | _(none)_ | Seconds the xmin of the plan feed watermark has not moved. Growing means a long transaction holds the horizon back and the feed cannot be pruned below it. |
+| `dexaflow_scheduler_plan_feed_rows` | gauge | _(none)_ | Rows in the plan_changes feed, counted up to ten million at most every 30 seconds by the leader, after a prune or while it waits for the horizon. A replica that does not lead reports 0. |
+| `dexaflow_scheduler_plan_feed_xmin_age_seconds` | gauge | _(none)_ | Seconds the xmin of the plan feed watermark has not moved, or, while a new leader waits for the horizon before it loads its view, how long it has waited. Growing means a long transaction holds the horizon back and the feed cannot be pruned below it. A replica that does not lead reports 0. |
 | `dexaflow_scheduler_reacquire_seconds` | histogram | _(none)_ | Wall-clock seconds between a leader step-down and the same replica reacquiring leadership. A growing P99 signals leader churn that affects scheduling latency (#311). |
 | `dexaflow_scheduler_resync_drift_total` | counter | `field` | Differences the incremental tick's resync found between the leader's kept view and a fresh read, by field. Any increase is a bug: the fresh value replaced the kept one, so its effect lasted one resync interval at most. |
 | `dexaflow_scheduler_schedule_delay_seconds` | histogram | _(none)_ | Time from a scheduled run's slot to its creation, for the latest slot a tick created for a DAG. |
