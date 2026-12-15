@@ -117,7 +117,7 @@ func executorDispatchEnabled(cfg *config.ServerConfig, servesScheduler, runtimeP
 // agent on the host (dev only); "kubernetes" (default) launches task pods. An
 // error means the selected executor cannot be wired and the server must not
 // boot.
-func setupDispatch(ctx context.Context, cfg *config.ServerConfig, sched *scheduler.Scheduler, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, store *storage.SchedulerStore, warmPools *agentrpc.WorkerRegistry, logSink logs.Sink, extraHooks []admission.Hook, logger *slog.Logger, metrics *observability.Metrics) (bool, io.Closer, error) {
+func setupDispatch(ctx context.Context, cfg *config.ServerConfig, sched *scheduler.Scheduler, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, store *storage.SchedulerStore, warmPools *agentrpc.WorkerRegistry, podCaches podCacheSink, logSink logs.Sink, extraHooks []admission.Hook, logger *slog.Logger, metrics *observability.Metrics) (bool, io.Closer, error) {
 	hooks, err := admissionHooks(cfg, extraHooks)
 	if err != nil {
 		return false, nil, err
@@ -126,7 +126,7 @@ func setupDispatch(ctx context.Context, cfg *config.ServerConfig, sched *schedul
 		on, closer := setupSubprocessDispatch(ctx, cfg, sched, execStore, authn, warmPools, store, logSink, logger, metrics, hooks) //nolint:contextcheck // buffered worker deliberately detaches from caller ctx
 		return on, closer, nil
 	}
-	return setupK8sDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, logSink, logger, metrics, hooks) //nolint:contextcheck // buffered worker deliberately detaches from caller ctx
+	return setupK8sDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, podCaches, logSink, logger, metrics, hooks) //nolint:contextcheck // buffered worker deliberately detaches from caller ctx
 }
 
 // configureSubprocessDispatcher applies cfg to the dev-only subprocess
@@ -260,7 +260,7 @@ func setupSubprocessDispatch(ctx context.Context, cfg *config.ServerConfig, sche
 // executor reported itself healthy while every task it planned failed as
 // undispatchable. A deployment without a cluster selects
 // executor.type=subprocess, which needs no client.
-func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *scheduler.Scheduler, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, store *storage.SchedulerStore, warmPools *agentrpc.WorkerRegistry, logSink logs.Sink, logger *slog.Logger, metrics *observability.Metrics, hooks []admission.Hook) (bool, io.Closer, error) {
+func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *scheduler.Scheduler, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, store *storage.SchedulerStore, warmPools *agentrpc.WorkerRegistry, podCaches podCacheSink, logSink logs.Sink, logger *slog.Logger, metrics *observability.Metrics, hooks []admission.Hook) (bool, io.Closer, error) {
 	clients, perr := buildK8sClients(cfg.Executor.KubeClient)
 	if perr != nil {
 		return false, nil, fmt.Errorf("executor type %q requires a Kubernetes client to dispatch task pods, but none is available (set executor.type=subprocess to run without a cluster): %w", cfg.Executor.Type, perr)
@@ -297,6 +297,9 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 	// is only populated when the informer actually built; startMaintenance
 	// checks the pointer itself.
 	podInformer := buildPodInformer(ctx, cfg, clients.informers, logger)
+	// The token exchange reads task pods from this cache before a live GET
+	// (#1623).
+	podCaches.addTaskPods(podInformer)
 	var cache executor.PodPresenceCache
 	if podInformer != nil {
 		cache = podInformer
@@ -384,6 +387,7 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 			// warm-pod client the reconciler checks it against (#1315), and
 			// no per-call timeout to cut its watch (#1621).
 			warmCache = buildWarmPodInformer(ctx, clients.informers, cfg.Executor.TaskNamespace, warmPods, logger)
+			podCaches.addWarmPods(warmCache) // and warm pods from this one
 			if warmCache != nil && warmPools != nil {
 				// A claimed worker leaves the idle buffer short: refill now.
 				warmPools.SetOnClaim(warmCache.Kick)
