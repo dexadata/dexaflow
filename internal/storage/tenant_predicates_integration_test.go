@@ -195,6 +195,12 @@ func TestLeafQueriesCarryTheTenantPredicateIntegration(t *testing.T) {
 					rows, lerr := q.ListTaskInstancesByRun(ctx, queries.ListTaskInstancesByRunParams{TenantID: tc.as, DagRunID: f.runUUID})
 					return len(rows), lerr
 				},
+				"ListPastTaskStates": func() (int, error) {
+					rows, lerr := q.ListPastTaskStates(ctx, queries.ListPastTaskStatesParams{
+						RunIds: []pgtype.UUID{f.runUUID}, TenantIds: []pgtype.UUID{tc.as}, TaskIds: []string{f.taskID},
+					})
+					return len(rows), lerr
+				},
 				"ListTaskInstanceAttempts": func() (int, error) {
 					rows, lerr := q.ListTaskInstanceAttempts(ctx, queries.ListTaskInstanceAttemptsParams{TenantID: tc.as, DagRunID: f.runUUID, TaskID: f.taskID})
 					return len(rows), lerr

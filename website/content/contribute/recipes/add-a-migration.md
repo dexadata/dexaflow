@@ -12,7 +12,12 @@ The rules are in [`migrations/AGENTS.md`](https://github.com/dexadata/dexaflow/b
    second renumbers.
 2. **Write both files** with the same name:
    `NNN_short_name.up.sql` and `NNN_short_name.down.sql`. Start each with a
-   comment saying what it changes and why, and the issue or ADR.
+   comment saying what it changes and why, and the issue or ADR. The down
+   file also carries `-- rollback: lossless` when running it loses no data the
+   previous release had, or `-- rollback: restore` when undoing the
+   migration needs the pre-upgrade backup: the release body states the
+   rollback class from these lines
+   ([#2671](https://github.com/dexadata/dexaflow/issues/2671)).
 3. **Write every migration as expand/contract (ADR 0090).** A release only
    adds (the expand phase): new tables, new indexes, and columns that are
    nullable or carry a constant default. The previous release's binary must
