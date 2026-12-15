@@ -137,3 +137,40 @@ func defaultTenantID() string {
 	})
 	return defaultTenantUUID
 }
+
+// TestLateReportOverAMarkNeedsTheTokensTenantIntegration covers the over-mark
+// writes a late report reaches (ADR 0116, section 1): with the attempt marked
+// agent_lost, a token naming it with another tenant's id changes nothing, and
+// the owner's token settles it.
+func TestLateReportOverAMarkNeedsTheTokensTenantIntegration(t *testing.T) {
+	f, _, ctx := newTenantPredicateFixture(t)
+	store := storage.NewExecutionStore(f.pg)
+	var tiID string
+	if err := f.pg.Pool.QueryRow(ctx, `
+		UPDATE task_instances SET state = 'failed', last_failure_kind = 'infra', infra_confirmed_at = NULL,
+		       ended_at = now(), warm_worker_id = 'warm-pod', error_message = 'agent_lost: test'
+		WHERE dag_run_id = $1 AND task_id = $2 RETURNING id::text`, f.runUUID, f.taskID).Scan(&tiID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pg.Pool.Exec(ctx, `UPDATE dag_runs SET state = 'running' WHERE id = $1`, f.runUUID); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []domain.TaskState{domain.TaskStateSuccess, domain.TaskStateFailed} {
+		foreign := f.agentIdentity(f.other)
+		foreign.TaskInstanceID = tiID
+		if err := store.ReportState(ctx, foreign, state, 0, ""); !errors.Is(err, agentrpc.ErrStaleReport) {
+			t.Errorf("late %s report with another tenant's token: err = %v, want stale", state, err)
+		}
+		if state, _, _ := f.tiRow(t); state != "failed" {
+			t.Fatalf("after a foreign late report: state %s, want failed", state)
+		}
+	}
+	own := f.agentIdentity(f.owner)
+	own.TaskInstanceID = tiID
+	if err := store.ReportState(ctx, own, domain.TaskStateSuccess, 0, ""); err != nil {
+		t.Fatalf("late report with the owner's token: %v", err)
+	}
+	if state, _, _ := f.tiRow(t); state != "success" {
+		t.Errorf("after the owner's late report: state %s, want success", state)
+	}
+}
