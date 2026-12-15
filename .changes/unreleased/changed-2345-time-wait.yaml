@@ -1,0 +1,13 @@
+kind: Changed
+body: |-
+  **The standard time sensors wait without a pod.** `TimeDeltaSensor`,
+  `WaitSensor`, `TimeSensor` and `DateTimeSensor` (and their `...Async`
+  variants) used to start a pod that polled the clock (#2345). They now compile
+  to a `time_wait` task that the scheduler holds in `deferred` until its target
+  time, computed once as the provider computes it, and marks `success` on the
+  first tick past it: no pod, no polling, no try consumed. A target further
+  than the sensor's `timeout` from the start of the wait fails the task at
+  once (or skips it with `soft_fail=True`) instead of after the timeout.
+  Recompile a DAG to get the new task type. A sensor with a Jinja
+  `target_time` or `delta` keeps running in its pod.
+time: 2026-12-12T12:00:00.000000000+00:00

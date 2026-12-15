@@ -215,6 +215,12 @@ type Querier interface {
 	// re-polls; reschedule_at = now makes the next tick evaluate it. Guarded on
 	// none, the state the tick read, like UpdateTaskInstanceStatesByRunTasks.
 	DeferExternalWaits(ctx context.Context, arg DeferExternalWaitsParams) ([]string, error)
+	// A time_wait task whose own dependencies are met enters deferred until its
+	// target (ADR 0103 item 8, #2345): no pod, no slot, no try. started_at marks
+	// the start of the wait. Guarded on the state the tick read: none, or
+	// scheduled when a replica of an older release scheduled it during a rolling
+	// upgrade.
+	DeferTimeWait(ctx context.Context, arg DeferTimeWaitParams) (int64, error)
 	// Ends a sign-in once its outcome was answered: redeemed or denied. The
 	// poll answers that outcome only when this deleted the row, so a sign-in is
 	// answered once even if two polls read it.
@@ -393,6 +399,11 @@ type Querier interface {
 	// inside the confirmation valve, on a running run. tenant_id is the caller's
 	// token tenant. Returns the overridden mark; no row means nothing changed.
 	FailTaskInstanceOverInfraMark(ctx context.Context, arg FailTaskInstanceOverInfraMarkParams) (string, error)
+	// A time wait whose target lies beyond the sensor's timeout ends at once,
+	// in one write and without waiting: failed, or skipped under soft_fail,
+	// spending the retry budget as AirflowSensorTimeout does. Guarded like
+	// DeferTimeWait.
+	FailTimeWait(ctx context.Context, arg FailTimeWaitParams) (int64, error)
 	// The sign-in a person typed the user code of, while it can still be
 	// approved.
 	FindPendingCLIDeviceByUserCode(ctx context.Context, userCodeHash string) (FindPendingCLIDeviceByUserCodeRow, error)
@@ -1579,6 +1590,10 @@ type Querier interface {
 	// token's tenant when a late report of the attempt lands over its own mark
 	// (ADR 0116, section 1).
 	SucceedTaskInstanceOverInfraMark(ctx context.Context, arg SucceedTaskInstanceOverInfraMarkParams) (SucceedTaskInstanceOverInfraMarkRow, error)
+	// The deferred time waits of a run whose target has passed on the database's
+	// clock succeed (ADR 0103 item 8). A wait cleared or marked in between is no
+	// longer deferred, and one deferred again has a later reschedule_at.
+	SucceedTimeWaits(ctx context.Context, arg SucceedTimeWaitsParams) ([]string, error)
 	// Sets or changes a tenant's suspension (#2181). A tenant already suspended
 	// keeps its suspended_at, so changing the reason does not restart the clock.
 	SuspendTenant(ctx context.Context, arg SuspendTenantParams) error

@@ -222,6 +222,9 @@ type TaskSpec struct {
 	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
 	// set only on that type.
 	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+	// TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
+	// set only on that type.
+	TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -442,26 +445,19 @@ func (d *DAGSpec) Validate() error {
 	if err := validateAgainst(s.dag, d); err != nil {
 		return err
 	}
-	if err := d.validateDagCallbacks(); err != nil {
-		return err
-	}
-	if err := d.validateGraph(); err != nil {
-		return err
-	}
-	if err := d.validateExternalWaits(); err != nil {
-		return err
-	}
-	if err := d.validateTaskGroups(); err != nil {
-		return err
-	}
-	if err := d.validateExecutionMetadata(); err != nil {
-		return err
-	}
-	if err := d.validateTaskPlacement(); err != nil {
-		return err
-	}
-	if err := d.validateBranches(); err != nil {
-		return err
+	for _, check := range []func() error{
+		d.validateDagCallbacks,
+		d.validateGraph,
+		d.validateExternalWaits,
+		d.validateTimeWaits,
+		d.validateTaskGroups,
+		d.validateExecutionMetadata,
+		d.validateTaskPlacement,
+		d.validateBranches,
+	} {
+		if err := check(); err != nil {
+			return err
+		}
 	}
 	return d.validateResourceQuantities()
 }
