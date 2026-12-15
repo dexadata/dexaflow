@@ -731,3 +731,83 @@ func TestClearRacingTheSettleParksItsCallbackIntegration(t *testing.T) {
 			state, cbState, ok, f.claimedAt(t).Valid)
 	}
 }
+
+// The revive branch of the settle is all or nothing too (ADR 0113, sections
+// 2 and 7): after a clear parked the callback attempt, the next claiming
+// settle's connection is killed before the statement, while it revives the
+// parked row and after it committed; the run is settled with its revived
+// attempt, or neither.
+func TestSettleReviveIsAllOrNothingWhenItsConnectionDiesIntegration(t *testing.T) {
+	for _, point := range []string{"before", "during", "after"} {
+		t.Run(point, func(t *testing.T) {
+			f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+			f.settle(t, ctx, true)
+			if _, err := f.repo.ClearTaskInstances(ctx, "default", f.dagID, f.runID, nil, true, domain.ClearOptions{ResetDagRun: true}); err != nil {
+				t.Fatal(err)
+			}
+			f.exec(t, `UPDATE task_instances SET state = 'failed' WHERE dag_run_id = $1 AND type = 'task'`, f.runRow)
+			f.exec(t, `UPDATE dag_runs SET state = 'running' WHERE id = $1`, f.runRow)
+			if point == "during" {
+				fn := fmt.Sprintf("cb_revive_hold_%d", time.Now().UnixNano())
+				f.exec(t, fmt.Sprintf(`CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$
+					BEGIN IF NEW.dag_run_id = '%s' AND NEW.type = 'dag_callback' THEN PERFORM pg_sleep(30); END IF; RETURN NEW; END $$`, fn, f.runUUID()))
+				f.exec(t, fmt.Sprintf(`CREATE TRIGGER %s BEFORE UPDATE ON task_instances FOR EACH ROW EXECUTE FUNCTION %s()`, fn, fn))
+				t.Cleanup(func() {
+					f.exec(t, fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON task_instances`, fn))
+					f.exec(t, fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, fn))
+				})
+			}
+			conn, err := f.pg.Pool.Acquire(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var pid int
+			if err := conn.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+				t.Fatal(err)
+			}
+			q := queries.New(conn)
+			args := queries.StampDagRunStateParams{
+				RunID: f.runRow, TenantID: f.tenant,
+				FromState: queries.DagRunStateRunning, State: queries.DagRunStateFailed, ClaimCallback: true,
+			}
+			kill := func() {
+				if _, err := f.pg.Pool.Exec(context.Background(), `SELECT pg_terminate_backend($1)`, pid); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch point {
+			case "before":
+				kill()
+				_, _ = q.StampDagRunState(ctx, args) //nolint:errcheck // the connection is gone
+			case "during":
+				done := make(chan error, 1)
+				go func() { _, err := q.StampDagRunState(ctx, args); done <- err }()
+				time.Sleep(500 * time.Millisecond)
+				kill()
+				if err := <-done; err == nil {
+					t.Fatal("the settle finished although its backend was terminated")
+				}
+			case "after":
+				if _, err := q.StampDagRunState(ctx, args); err != nil {
+					t.Fatal(err)
+				}
+				kill()
+			}
+			_ = conn.Hijack().Close(context.Background()) //nolint:errcheck // the backend was terminated
+			var state string
+			if err := f.pg.Pool.QueryRow(context.Background(), `SELECT state::text FROM dag_runs WHERE id = $1`, f.runRow).Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			cbState, try, _, _, _ := f.callbackRow(t)
+			revived := cbState == "scheduled"
+			settled := state == "failed"
+			claimed := f.claimedAt(t).Valid
+			if settled != revived || settled != claimed || try != 2 {
+				t.Fatalf("after a kill %s the revive: run %s, callback %s try %d, claimed %v; want all or nothing on try 2", point, state, cbState, try, claimed)
+			}
+			if want := point == "after"; settled != want {
+				t.Errorf("after a kill %s the revive: settled %v, want %v", point, settled, want)
+			}
+		})
+	}
+}
