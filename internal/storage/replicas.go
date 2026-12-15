@@ -91,13 +91,11 @@ WHERE datname = current_database() AND usename = current_user
 
 // SessionsLack reports how many sessions of this database and role lack
 // capability in their name, with up to five of their names.
-func (r *ControlPlaneReplicas) SessionsLack(ctx context.Context, capability string) (int64, []string, error) {
-	var n int64
-	var names []string
-	if err := r.pool.QueryRow(ctx, sessionsLackingCapability, capability).Scan(&n, &names); err != nil {
+func (r *ControlPlaneReplicas) SessionsLack(ctx context.Context, capability string) (lacking int64, names []string, err error) {
+	if err = r.pool.QueryRow(ctx, sessionsLackingCapability, capability).Scan(&lacking, &names); err != nil {
 		return 0, nil, fmt.Errorf("reading the database sessions: %w", err)
 	}
-	return n, names, nil
+	return lacking, names, nil
 }
 
 // CallbacksEnabled reports whether the whole control plane handles callback
