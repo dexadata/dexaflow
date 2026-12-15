@@ -239,3 +239,27 @@ func TestRegistryRecordsTheLastHeartbeatByPod(t *testing.T) {
 		t.Fatal("a pod that never registered has no heartbeat")
 	}
 }
+
+// TestHeldOutcomeGuardsComeBeforeTheSpec: a held SUCCESS whose row the store
+// refuses (another tenant, a missing run, a moved-on row) is dropped without
+// reading the task's spec, so a spec that cannot be read does not answer
+// NOT_SETTLED forever.
+func TestHeldOutcomeGuardsComeBeforeTheSpec(t *testing.T) {
+	store := &outcomeStore{result: WarmOutcomeDropped}
+	store.specErr = errors.New("loading run: no rows in result set")
+	stream, _ := startOutcomeStream(t, store, holdMsg(0, successOutcome()))
+	if acks := nextAcks(t, stream); len(acks) != 1 || acks[0].GetKind() != agentv1.OutcomeAckKind_OUTCOME_ACK_KIND_DROPPED {
+		t.Fatalf("acks = %v, want one DROPPED", acks)
+	}
+}
+
+// TestHeldOutcomeOfATaskGoneFromItsSpecIsDropped: a held SUCCESS of a task
+// its run's spec no longer declares is dropped, not left NOT_SETTLED.
+func TestHeldOutcomeOfATaskGoneFromItsSpecIsDropped(t *testing.T) {
+	store := &outcomeStore{result: WarmOutcomeApplied}
+	store.specErr = domain.Safef(domain.ErrNotFound, "task %q not found in run %q", "a", "run-1")
+	stream, _ := startOutcomeStream(t, store, holdMsg(0, successOutcome()))
+	if acks := nextAcks(t, stream); len(acks) != 1 || acks[0].GetKind() != agentv1.OutcomeAckKind_OUTCOME_ACK_KIND_DROPPED {
+		t.Fatalf("acks = %v, want one DROPPED", acks)
+	}
+}
