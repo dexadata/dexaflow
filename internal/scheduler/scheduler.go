@@ -56,6 +56,9 @@ type RunState struct {
 	// run. Carried here so an alert can say which interval failed without a
 	// second query.
 	LogicalDate string
+	// DataIntervalEnd is the run's data interval end in RFC3339, empty when
+	// it has none. A TimeDeltaSensor counts from it (#2345).
+	DataIntervalEnd string
 	// Trigger is the run's dag_runs.trigger (scheduled, manual, backfill or
 	// dataset). With Schedule and ScheduleTimezone, the DAG version's schedule,
 	// it is what a latest_only task decides on (#2348).
@@ -979,6 +982,7 @@ func (s *Scheduler) stepRuns(ctx context.Context, in *tickRuns) error {
 	// deferred this tick has reschedule_at now and is not in this snapshot as
 	// deferred, so it is first looked at on the next tick.
 	s.evaluateExternalWaits(ctx, in.waitRuns())
+	s.evaluateTimeWaits(ctx, in.timeWaitRuns())
 	return spanError(ctx, createErr)
 }
 
@@ -1075,6 +1079,22 @@ func (in *tickRuns) waitRuns() []RunState {
 		return in.kept.waitRuns()
 	}
 	return in.runs
+}
+
+// timeWaitRuns is what time waits are evaluated over: the runs the view
+// hands this tick (a deferred time wait's run comes due on its timer, see
+// taskLookAgain), else every run read.
+func (in *tickRuns) timeWaitRuns() []RunState {
+	if in.kept == nil {
+		return in.runs
+	}
+	out := make([]RunState, 0, len(in.only))
+	for _, r := range in.runs {
+		if in.only[r.RunID] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // spanError marks the span on ctx failed with err, if any, and returns err.

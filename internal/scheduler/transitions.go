@@ -20,6 +20,9 @@ func (s *Scheduler) applyPlanned(ctx context.Context, run RunState, t PlannedTra
 	case domain.TaskStateQueued:
 		return s.launchQueued(ctx, run, t)
 	case domain.TaskStateDeferred:
+		if timeWaitSpec(run, t.TaskID) != nil {
+			return s.deferTimeWait(ctx, run, t.TaskID)
+		}
 		return s.deferExternalWait(ctx, run, t.TaskID)
 	case domain.TaskStateSuccess:
 		if t.Decision != nil {

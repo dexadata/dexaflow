@@ -498,8 +498,24 @@ func taskLookAgain(run RunState, t domain.TaskSpec) (at time.Time, now bool) {
 		return *run.RescheduleAt[id], false
 	case domain.TaskStateFailed:
 		return failedLookAgain(run, id)
+	case domain.TaskStateDeferred:
+		return timeWaitLookAgain(run, t)
 	}
 	return time.Time{}, false
+}
+
+// timeWaitLookAgain covers a deferred time wait: the run comes due when its
+// target time does, so the tick ends the wait (evaluateTimeWaits). Other
+// deferred tasks wait on their trigger or on the external wait index.
+func timeWaitLookAgain(run RunState, t domain.TaskSpec) (at time.Time, now bool) {
+	due := run.RescheduleAt[t.TaskID]
+	if t.Type != domain.TaskTypeTimeWait || due == nil {
+		return time.Time{}, false
+	}
+	if !run.Now.Before(*due) {
+		return time.Time{}, true
+	}
+	return *due, false
 }
 
 // failedLookAgain covers a failed task: an app retry is planned now, an

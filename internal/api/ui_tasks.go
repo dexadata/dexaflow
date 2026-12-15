@@ -99,17 +99,21 @@ func classRef(t domain.TaskSpec) classRefDTO {
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskSensor"}
 	case domain.TaskTypeLatestOnly:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.latest_only"), ClassName: "LatestOnlyOperator"}
+	case domain.TaskTypeTimeWait:
+		if module, class, ok := timeSensorClass(t); ok {
+			return classRefDTO{ModulePath: strPtr(module), ClassName: class}
+		}
 	default:
-		// A leoflow-owned module rather than an Airflow one. The pair means "this
-		// class, in this module", so naming a real Airflow module that does not
-		// contain the class produces a reference that resolves to nothing: a
-		// consumer treating it as an import gets an error, and a human reading the
-		// catalog is told something false. leoflow.tasks is a non-empty string, so
-		// OpenMetadata is satisfied, it cannot be mistaken for an importable path,
-		// and it says the true thing: a leoflow task type with no Airflow class
-		// behind it.
-		return classRefDTO{ModulePath: strPtr("leoflow.tasks"), ClassName: operatorName(t)}
 	}
+	// A leoflow-owned module rather than an Airflow one. The pair means "this
+	// class, in this module", so naming a real Airflow module that does not
+	// contain the class produces a reference that resolves to nothing: a
+	// consumer treating it as an import gets an error, and a human reading the
+	// catalog is told something false. leoflow.tasks is a non-empty string, so
+	// OpenMetadata is satisfied, it cannot be mistaken for an importable path,
+	// and it says the true thing: a leoflow task type with no Airflow class
+	// behind it.
+	return classRefDTO{ModulePath: strPtr("leoflow.tasks"), ClassName: operatorName(t)}
 }
 
 func strPtr(s string) *string { return &s }
@@ -133,9 +137,32 @@ func operatorName(t domain.TaskSpec) string {
 		return "ExternalTaskSensor"
 	case domain.TaskTypeLatestOnly:
 		return "LatestOnlyOperator"
+	case domain.TaskTypeTimeWait:
+		if _, class, ok := timeSensorClass(t); ok {
+			return class
+		}
 	default:
-		return string(t.Type)
 	}
+	return string(t.Type)
+}
+
+// timeSensorClass is the standard time sensor a time_wait task was compiled
+// from (ADR 0103 item 8, #2345).
+func timeSensorClass(t domain.TaskSpec) (module, class string, ok bool) {
+	if t.Type != domain.TaskTypeTimeWait || t.TimeWait == nil {
+		return "", "", false
+	}
+	switch t.TimeWait.Kind {
+	case domain.TimeWaitDelta:
+		return "airflow.providers.standard.sensors.time_delta", "TimeDeltaSensor", true
+	case domain.TimeWaitFromStart:
+		return "airflow.providers.standard.sensors.time_delta", "WaitSensor", true
+	case domain.TimeWaitTimeOfDay:
+		return "airflow.providers.standard.sensors.time", "TimeSensor", true
+	case domain.TimeWaitDateTime:
+		return "airflow.providers.standard.sensors.date_time", "DateTimeSensor", true
+	}
+	return "", "", false
 }
 
 // downstreamIDs returns the ids of tasks that declare taskID as an upstream.

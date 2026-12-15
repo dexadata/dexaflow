@@ -227,3 +227,38 @@ func TestSettleKeepsARunWhoseAdvanceFailedPending(t *testing.T) {
 		}
 	}
 }
+
+// A deferred time wait brings its run back when its target comes, since the
+// tick, not a trigger, ends it; a deferred task of another kind does not.
+func TestLookAgainWakesADeferredTimeWaitAtItsTarget(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	run := func(typ domain.TaskType, at time.Time) RunState {
+		return RunState{RunID: "r", State: domain.DagRunStateRunning, Now: now,
+			Tasks:        []domain.TaskSpec{{TaskID: "w", Type: typ}},
+			States:       map[string]domain.TaskState{"w": domain.TaskStateDeferred},
+			RescheduleAt: map[string]*time.Time{"w": ptime(at)}}
+	}
+	if again, at := lookAgain(run(domain.TaskTypeTimeWait, now.Add(time.Minute))); again || !at.Equal(now.Add(time.Minute)) {
+		t.Errorf("time wait ahead: lookAgain = %v, %v; want false, its target", again, at)
+	}
+	if again, _ := lookAgain(run(domain.TaskTypeTimeWait, now)); !again {
+		t.Error("time wait at its target: lookAgain = false; want true")
+	}
+	if again, at := lookAgain(run(domain.TaskTypeExternalWait, now.Add(time.Minute))); again || !at.IsZero() {
+		t.Errorf("external wait: lookAgain = %v, %v; want false, no timer", again, at)
+	}
+}
+
+// With a view, time waits are evaluated over the runs the tick plans only;
+// without one, over every run read.
+func TestTimeWaitRunsFollowTheSelection(t *testing.T) {
+	runs := []RunState{{RunID: "a"}, {RunID: "b"}}
+	full := &tickRuns{runs: runs}
+	if got := full.timeWaitRuns(); len(got) != 2 {
+		t.Errorf("full tick: %d runs, want 2", len(got))
+	}
+	kept := &tickRuns{runs: runs, only: map[string]bool{"b": true}, kept: &keptView{}}
+	if got := kept.timeWaitRuns(); len(got) != 1 || got[0].RunID != "b" {
+		t.Errorf("kept view: %v, want only b", got)
+	}
+}
