@@ -1048,7 +1048,12 @@ func applyTaskInstancePatch(c *gin.Context, repo TaskInstanceRepository, action 
 		}
 	}
 	if p.setNote {
-		if err := repo.SetTaskInstanceNote(ctx, tenant, dagID, runID, taskID, patchMapIndex(c, action), p.note); err != nil {
+		mapIndex, err := patchMapIndex(c, action)
+		if err != nil {
+			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
+			return false
+		}
+		if err := repo.SetTaskInstanceNote(ctx, tenant, dagID, runID, taskID, mapIndex, p.note); err != nil {
 			handleRepoError(c, err)
 			return false
 		}
@@ -1058,17 +1063,21 @@ func applyTaskInstancePatch(c *gin.Context, repo TaskInstanceRepository, action 
 
 // patchMapIndex is the map index a task instance PATCH names, in its path
 // (.../{task_id}/{map_index}) or, as the 3.3 SPA sends it, in the map_index
-// query parameter; nil when it names none.
-func patchMapIndex(c *gin.Context, action string) *int {
+// query parameter; nil when it names none. A map index that is not a number
+// is an error, so a typo never widens the write to every map index.
+func patchMapIndex(c *gin.Context, action string) (mapIndex *int, err error) {
 	raw := strings.TrimSuffix(action, "/dry_run")
 	if raw == "" || raw == "dry_run" {
 		raw = c.Query("map_index")
 	}
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		return nil
+	if raw == "" {
+		return mapIndex, err // none named: every map index
 	}
-	return &n
+	n, aerr := strconv.Atoi(raw)
+	if aerr != nil {
+		return nil, fmt.Errorf("map_index must be an integer, got %q", raw)
+	}
+	return &n, nil
 }
 
 // validMarkState reports whether s is a state the UI may set a task to directly.
