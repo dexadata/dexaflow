@@ -236,8 +236,7 @@ def test_dag_run_values_have_the_task_sdk_types(monkeypatch):
 # relevant task instance's whole template context plus ``reason``
 # (DagRun.execute_dag_callbacks), or from dag, run_id and reason alone.
 _CALLBACK_DAG = """
-from airflow.sdk import DAG
-from airflow.sdk.bases.operator import BaseOperator
+from airflow.sdk import DAG, BaseOperator
 
 SEEN = []
 

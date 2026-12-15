@@ -3910,7 +3910,7 @@ func (q *Queries) RedispatchRescheduledTaskInstance(ctx context.Context, arg Red
 }
 
 const relevantTaskInstance = `-- name: RelevantTaskInstance :one
-SELECT task_id, map_index, try_number, state, started_at, ended_at
+SELECT task_id, map_index, try_number, max_tries, state, started_at, ended_at
 FROM task_instances
 WHERE tenant_id = $1 AND dag_run_id = $2
   AND type = 'task' AND state = $3::task_state
@@ -3928,6 +3928,7 @@ type RelevantTaskInstanceRow struct {
 	TaskID    string             `json:"task_id"`
 	MapIndex  int32              `json:"map_index"`
 	TryNumber int32              `json:"try_number"`
+	MaxTries  int32              `json:"max_tries"`
 	State     TaskState          `json:"state"`
 	StartedAt pgtype.Timestamptz `json:"started_at"`
 	EndedAt   pgtype.Timestamptz `json:"ended_at"`
@@ -3944,6 +3945,7 @@ func (q *Queries) RelevantTaskInstance(ctx context.Context, arg RelevantTaskInst
 		&i.TaskID,
 		&i.MapIndex,
 		&i.TryNumber,
+		&i.MaxTries,
 		&i.State,
 		&i.StartedAt,
 		&i.EndedAt,

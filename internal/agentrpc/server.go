@@ -115,6 +115,12 @@ type TaskSpec struct {
 	Branch            *domain.BranchSpec
 	DagTaskIDs        []string
 	DownstreamTaskIDs []string
+	// DagCallback, DagCallbackTIJSON and RunEndDate are set for a run's
+	// callback attempt only (ADR 0113): the callback kind, the relevant task
+	// instance as JSON (empty when the run has none) and when the run ended.
+	DagCallback       string
+	DagCallbackTIJSON string
+	RunEndDate        string
 }
 
 // Authenticator verifies an agent bearer token into a task instance identity.
@@ -413,6 +419,9 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		Branch:                  branchSpecProto(spec.Branch),
 		DagTaskIds:              spec.DagTaskIDs,
 		DownstreamTaskIds:       spec.DownstreamTaskIDs,
+		DagCallback:             spec.DagCallback,
+		DagCallbackTiJson:       spec.DagCallbackTIJSON,
+		RunEndDate:              spec.RunEndDate,
 	}, nil
 }
 
@@ -570,6 +579,11 @@ func (s *Server) PushXCom(ctx context.Context, req *agentv1.PushXComRequest) (*a
 	}
 	if aerr := s.requireAttemptToken(id); aerr != nil {
 		return nil, aerr
+	}
+	// A DAG-level callback reads its run's XCom but leaves none behind (ADR
+	// 0113, section 2): no task of the DAG could read it.
+	if id.TaskID == domain.DagCallbackTaskID {
+		return nil, status.Error(codes.PermissionDenied, "the DAG callback does not push XCom")
 	}
 	spec, err := s.xcomSpec(ctx, id)
 	if err != nil {

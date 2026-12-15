@@ -542,7 +542,7 @@ WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
 -- section 4), as Airflow's DagRun.update_state picks it: of the run's task
 -- instances in the given state (failed for on_failure, success for
 -- on_success), the one that ended last. No row when there is none.
-SELECT task_id, map_index, try_number, state, started_at, ended_at
+SELECT task_id, map_index, try_number, max_tries, state, started_at, ended_at
 FROM task_instances
 WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
   AND type = 'task' AND state = sqlc.arg(state)::task_state
