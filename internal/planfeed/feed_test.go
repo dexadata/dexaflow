@@ -18,6 +18,10 @@ type fakeStore struct {
 	disables     int
 	horizonAfter int // HorizonPassed answers true from this call on
 	horizonCalls int
+	// xids counts the HorizonXid calls; each answers 100 plus its number,
+	// and HorizonPassed passes only the last one answered.
+	xids    int
+	horizon []uint64
 	prunes       []storage.FeedSnapshot
 	pruneLeft    []int64 // rows each Prune call deletes, in order
 	lapsedLeft   []int64
@@ -31,9 +35,14 @@ type fakeStore struct {
 	identityCalls int
 }
 
-func (f *fakeStore) EnableRecording(_ context.Context, until time.Time) (wasOn bool, xid uint64, err error) {
+func (f *fakeStore) EnableRecording(_ context.Context, until time.Time) (wasOn bool, err error) {
 	f.enables = append(f.enables, until)
-	return f.wasOn, 42, f.err
+	return f.wasOn, f.err
+}
+
+func (f *fakeStore) HorizonXid(context.Context) (uint64, error) {
+	f.xids++
+	return 100 + uint64(f.xids), f.err
 }
 
 func (f *fakeStore) DisableRecording(context.Context) (bool, error) {
@@ -43,7 +52,8 @@ func (f *fakeStore) DisableRecording(context.Context) (bool, error) {
 
 func (f *fakeStore) HorizonPassed(_ context.Context, xid uint64) (bool, error) {
 	f.horizonCalls++
-	return xid == 42 && f.horizonCalls > f.horizonAfter, nil
+	f.horizon = append(f.horizon, xid)
+	return f.xids > 0 && xid == 100+uint64(f.xids) && f.horizonCalls > f.horizonAfter, nil
 }
 
 func pop(s *[]int64) int64 {
@@ -127,6 +137,47 @@ func TestBeginSetsTheSwitchAndWaitsForTheHorizon(t *testing.T) {
 	}
 	if store.horizonCalls != 3 {
 		t.Errorf("horizon checked %d times, want until it passed (3)", store.horizonCalls)
+	}
+}
+
+// The horizon Begin waits for is a transaction id taken after the switch's
+// transaction committed, never the switch's own: a READ COMMITTED writer
+// whose id is above the switch's can run its trigger before the switch
+// commits, see it off and write no row, and the horizon passes the switch's
+// id while that writer still runs (ADR 0115 section 2).
+func TestBeginWaitsForAnIdTakenAfterTheSwitchCommitted(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &fakeStore{horizonAfter: 1}
+	f, _ := newTestFeed(store, &now)
+	if err := begin(t, f); err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	if store.xids != 1 {
+		t.Fatalf("ids taken = %d, want one, after the switch", store.xids)
+	}
+	for _, x := range store.horizon {
+		if x != 101 {
+			t.Errorf("horizon checked against %d, want the id taken after the switch (101)", x)
+		}
+	}
+}
+
+// A switch found lapsed while Begin waits sets a new horizon, taken after
+// the new switch committed.
+func TestBeginTakesANewHorizonAfterALapse(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &fakeStore{horizonAfter: 100}
+	f, _ := newTestFeed(store, &now)
+	if ready, err := f.Begin(context.Background()); err != nil || ready {
+		t.Fatalf("Begin = %v, %v; want not ready", ready, err)
+	}
+	now = now.Add(RenewEvery)
+	store.wasOn = false
+	if ready, err := f.Begin(context.Background()); err != nil || ready {
+		t.Fatalf("Begin = %v, %v; want not ready", ready, err)
+	}
+	if store.xids != 2 || store.horizon[len(store.horizon)-1] != 102 {
+		t.Errorf("ids taken = %d, last horizon %v; want a new id after the lapse", store.xids, store.horizon)
 	}
 }
 

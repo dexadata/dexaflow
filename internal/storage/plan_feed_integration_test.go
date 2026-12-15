@@ -10,8 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/planfeed"
 	"github.com/dexadata/dexaflow/internal/scheduler"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -47,7 +50,7 @@ func recordPlanChanges(t *testing.T, pg *storage.Postgres, ctx context.Context) 
 		t.Fatalf("read plan_changes_switch: %v", err)
 	}
 	feed := storage.NewPlanFeedStore(pg)
-	if _, _, err := feed.EnableRecording(ctx, time.Now().Add(5*time.Minute)); err != nil {
+	if _, err := feed.EnableRecording(ctx, time.Now().Add(5*time.Minute)); err != nil {
 		t.Fatalf("EnableRecording: %v", err)
 	}
 	t.Cleanup(func() {
@@ -365,9 +368,8 @@ func TestPlanFeedPruneIsFencedByTheLeaseTerm(t *testing.T) {
 	}
 }
 
-// Enabling reports whether recording was already on and the setting
-// transaction's id, which the horizon passes once no transaction that could
-// have read the switch as off is still running.
+// Enabling reports whether recording was already on, and the horizon passes
+// an id taken after it once no older transaction is still running.
 func TestPlanFeedSwitchAndHorizon(t *testing.T) {
 	pg, _, _, _, ctx := openExecPG(t)
 	recordPlanChanges(t, pg, ctx) // restores the switch after the test
@@ -375,13 +377,17 @@ func TestPlanFeedSwitchAndHorizon(t *testing.T) {
 	if _, err := feed.DisableRecording(ctx); err != nil {
 		t.Fatal(err)
 	}
-	wasOn, xid, err := feed.EnableRecording(ctx, time.Now().Add(time.Minute))
-	if err != nil || wasOn || xid == 0 {
-		t.Fatalf("EnableRecording after a disable = %v, %d, %v; want off before and a transaction id", wasOn, xid, err)
+	wasOn, err := feed.EnableRecording(ctx, time.Now().Add(time.Minute))
+	if err != nil || wasOn {
+		t.Fatalf("EnableRecording after a disable = %v, %v; want off before", wasOn, err)
 	}
-	wasOn, _, err = feed.EnableRecording(ctx, time.Now().Add(time.Minute))
+	wasOn, err = feed.EnableRecording(ctx, time.Now().Add(time.Minute))
 	if err != nil || !wasOn {
 		t.Fatalf("EnableRecording while on = %v, %v; want on before", wasOn, err)
+	}
+	xid, err := feed.HorizonXid(ctx)
+	if err != nil || xid == 0 {
+		t.Fatalf("HorizonXid = %d, %v; want a transaction id", xid, err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -393,7 +399,103 @@ func TestPlanFeedSwitchAndHorizon(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the horizon never passed the switch's transaction")
+			t.Fatal("the horizon never passed the id taken after the switch")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// racingSwitch is the feed's store with a first switch that a writer races:
+// the writer takes its transaction id after the switch's, runs its trigger
+// before the switch commits, so it reads the switch as off and records
+// nothing, and stays open after the switch committed.
+type racingSwitch struct {
+	*storage.PlanFeedStore
+	t       *testing.T
+	pg      *storage.Postgres
+	runUUID string
+	writer  pgx.Tx
+}
+
+func (r *racingSwitch) EnableRecording(ctx context.Context, until time.Time) (bool, error) {
+	if r.writer != nil {
+		return r.PlanFeedStore.EnableRecording(ctx, until)
+	}
+	sw, err := r.pg.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer sw.Rollback(ctx) //nolint:errcheck // committed below
+	if _, err := sw.Exec(ctx, `UPDATE plan_changes_switch SET enabled_until = $1 WHERE id`, until); err != nil {
+		return false, err
+	}
+	var switchXid uint64
+	if err := sw.QueryRow(ctx, `SELECT pg_current_xact_id()::text::bigint`).Scan(&switchXid); err != nil {
+		return false, err
+	}
+	w, err := r.pg.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	r.writer = w
+	r.t.Cleanup(func() { _ = w.Rollback(context.Background()) }) //nolint:errcheck // committed by the test
+	var writerXid uint64
+	if err := w.QueryRow(ctx, `SELECT pg_current_xact_id()::text::bigint`).Scan(&writerXid); err != nil {
+		return false, err
+	}
+	if writerXid <= switchXid {
+		r.t.Fatalf("writer %d is not after the switch %d", writerXid, switchXid)
+	}
+	if _, err := w.Exec(ctx, `UPDATE task_instances SET state = 'queued' WHERE dag_run_id = $1::uuid`, r.runUUID); err != nil {
+		return false, err
+	}
+	return false, sw.Commit(ctx)
+}
+
+// A READ COMMITTED writer whose transaction id is above the switch's and
+// whose trigger ran before the switch committed wrote no feed row: Begin
+// stays not ready until it ends, though the horizon has passed the
+// switch's own id (ADR 0115 section 2).
+func TestBeginWaitsForAWriterThatReadTheSwitchAsOff(t *testing.T) {
+	pg, repo, sched, _, ctx := openExecPG(t)
+	recordPlanChanges(t, pg, ctx) // restores the switch after the test
+	if _, err := storage.NewPlanFeedStore(pg).DisableRecording(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dagID := fmt.Sprintf("feed_race_%d", time.Now().UnixNano())
+	runUUID := seedRunningTask(t, repo, sched, ctx, dagID, "load")
+	store := &racingSwitch{PlanFeedStore: storage.NewPlanFeedStore(feedPool(t, ctx)), t: t, pg: pg, runUUID: runUUID}
+	feed := planfeed.New(store, nil)
+	for range 5 {
+		ready, err := feed.Begin(ctx)
+		if err != nil {
+			t.Fatalf("Begin: %v", err)
+		}
+		if ready {
+			t.Fatal("Begin is ready while a writer that read the switch as off still runs")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if store.writer == nil {
+		t.Fatal("the racing switch never ran")
+	}
+	if err := store.writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := planChangesOf(t, pg, ctx, runUUID); len(got) != 0 {
+		t.Fatalf("the writer recorded %+v; it must have read the switch as off", got)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		ready, err := feed.Begin(ctx)
+		if err != nil {
+			t.Fatalf("Begin: %v", err)
+		}
+		if ready {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Begin never got ready once the writer ended")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
