@@ -102,18 +102,37 @@ func TestLateBranchSuccessCarriesItsDecisionOverTheMark(t *testing.T) {
 	}
 }
 
-// TestLateFailedReportOfAWarmAttemptCountsTheTry: a warm attempt's FAILED
-// report over its own mark turns the mark into an application failure.
-func TestLateFailedReportOfAWarmAttemptCountsTheTry(t *testing.T) {
+// TestLateFailedReportOfAWarmAttemptKeepsTheMark: a FAILED report is not
+// applied over the mark, even for a warm attempt: the report path also
+// carries failures the agent reports for code that never started, a
+// watchdog kill or a teardown, which ADR 0116 section 2 leaves to the
+// re-place. Only a held outcome, kept because the code exited on its own,
+// turns the mark into an application failure.
+func TestLateFailedReportOfAWarmAttemptKeepsTheMark(t *testing.T) {
 	f := seedStaleHeartbeat(t, "warm_late_failed")
 	f.sched.SetProvisionalInfraMarks(true)
 	f.bindWarm(t, "warm-pod-3", "id-3")
 	f.markAgentLost(t)
 	id := f.identityFor(f.tryNumber(t), f.attemptEpoch(t))
-	if err := f.exec.ReportState(f.ctx, id, domain.TaskStateFailed, 3, "boom"); err != nil {
-		t.Fatalf("a late failure of a warm attempt over its own mark must land, got %v", err)
-	}
+	wantStale(t, "a late warm failure", f.exec.ReportState(f.ctx, id, domain.TaskStateFailed, 3, "boom"))
 	f.wantState(t, "after the late failure", "failed")
+	if f.failureKind(t) == nil {
+		t.Fatal("a late FAILED report must leave the infra mark")
+	}
+}
+
+// TestHeldFailedOutcomeCountsTheTryOverTheMark: a held FAILED outcome over
+// its own attempt's mark turns the mark into an application failure with
+// the outcome's exit code and reason.
+func TestHeldFailedOutcomeCountsTheTryOverTheMark(t *testing.T) {
+	f := seedStaleHeartbeat(t, "warm_held_failed")
+	f.sched.SetProvisionalInfraMarks(true)
+	f.bindWarm(t, "warm-pod-w", "id-w")
+	f.markAgentLost(t)
+	if got, err := f.exec.ApplyWarmOutcome(f.ctx, f.warmOutcome(t, domain.TaskStateFailed)); err != nil || got != agentrpc.WarmOutcomeApplied {
+		t.Fatalf("ApplyWarmOutcome = %v, %v; want applied", got, err)
+	}
+	f.wantState(t, "after the held failure", "failed")
 	if k := f.failureKind(t); k != nil {
 		t.Errorf("the failure must clear the infra kind, got %q", *k)
 	}
@@ -122,8 +141,8 @@ func TestLateFailedReportOfAWarmAttemptCountsTheTry(t *testing.T) {
 	if err := f.pg.Pool.QueryRow(f.ctx, "SELECT exit_code, error_message FROM task_instances WHERE id=$1::uuid", f.tiID).Scan(&code, &msg); err != nil {
 		t.Fatalf("select: %v", err)
 	}
-	if code == nil || *code != 3 || msg == nil || *msg != "boom" {
-		t.Errorf("exit_code, error_message = %v, %v; want 3, boom", code, msg)
+	if code == nil || *code != 4 || msg == nil || *msg != "kept" {
+		t.Errorf("exit_code, error_message = %v, %v; want 4, kept", code, msg)
 	}
 }
 
