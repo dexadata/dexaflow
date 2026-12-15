@@ -1591,7 +1591,7 @@ func (r *Reconciler) SetSettledRunCollection(c SettledRunChecker)
 SetSettledRunCollection turns on collecting a settled run's finished pods in one DeleteCollection. Nil \(the default\) keeps the age\-based GC only.
 
 <a name="Reconciler.SetWarmMarkEvidence"></a>
-### func \(\*Reconciler\) [SetWarmMarkEvidence](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L37>)
+### func \(\*Reconciler\) [SetWarmMarkEvidence](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L38>)
 
 ```go
 func (r *Reconciler) SetWarmMarkEvidence(beats WarmWorkerBeats, fleet WarmPodLister, term func() time.Time)
@@ -2277,13 +2277,13 @@ type WarmWorkerBeat struct {
 ```
 
 <a name="WarmWorkerBeats"></a>
-## type [WarmWorkerBeats](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L27-L30>)
+## type [WarmWorkerBeats](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L28-L31>)
 
-WarmWorkerBeats is the narrow seam onto the leader's warm worker registry, in the same process: the last heartbeat of a pod, judged for one attempt, and how many heartbeats the registry has received.
+WarmWorkerBeats is the narrow seam onto the leader's warm worker registry, in the same process: the last heartbeat a pod sent under the identity an attempt was bound with, judged for that attempt, and how many heartbeats the registry has received.
 
 ```go
 type WarmWorkerBeats interface {
-    WarmWorkerBeat(podName string, a Attempt) (WarmWorkerBeat, bool)
+    WarmWorkerBeat(identity, podName string, a Attempt) (WarmWorkerBeat, bool)
     WarmBeatsReceived() uint64
 }
 ```

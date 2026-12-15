@@ -423,7 +423,7 @@ func (s *TokenSource) Token() string
 Token returns the current bearer.
 
 <a name="WarmRunner"></a>
-## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L42-L195>)
+## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L42-L197>)
 
 WarmRunner is the client side of the warm\-worker transport \(ADR 0058 D4\): a long\-lived process that registers once, opens the AwaitAssignment bidi stream, and serves MANY task attempts — one at a time — each in a fresh forked child.
 
@@ -554,7 +554,7 @@ type WarmRunner struct {
 ```
 
 <a name="WarmRunner.Run"></a>
-### func \(\*WarmRunner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L241>)
+### func \(\*WarmRunner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L246>)
 
 ```go
 func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error
