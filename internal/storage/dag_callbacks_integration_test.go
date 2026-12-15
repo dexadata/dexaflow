@@ -556,3 +556,67 @@ func TestParkingANeverStartedCallbackArchivesNothingIntegration(t *testing.T) {
 		t.Errorf("parking a never started callback archived %d tries, want 0", n)
 	}
 }
+
+// A clear that re-opens a run while the leader's settle of it is in flight
+// parks the callback attempt the settle wrote (ADR 0113, section 7). The
+// settle holds the run row when the clear starts; the clear must wait for it
+// and then park what it committed, never re-open the run and leave a live
+// callback attempt on it.
+func TestClearRacingTheSettleParksItsCallbackIntegration(t *testing.T) {
+	f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	tx, err := f.pg.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }() //nolint:errcheck // committed below
+	var settlePID int
+	if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&settlePID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := queries.New(tx).StampDagRunState(ctx, queries.StampDagRunStateParams{
+		RunID: f.runRow, TenantID: f.tenant, FromState: queries.DagRunStateRunning,
+		State: queries.DagRunStateFailed, ClaimCallback: true,
+	}); err != nil || n != 1 {
+		t.Fatalf("settle = %d, %v", n, err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.repo.ClearTaskInstances(ctx, "default", f.dagID, f.runID, nil, true, domain.ClearOptions{ResetDagRun: true})
+		done <- err
+	}()
+	// The clear is waiting on the settle's lock of the run.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := f.pg.Pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, settlePID).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("the clear finished while the settle held the run: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the clear never waited on the settle")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	var state string
+	if err := f.pg.Pool.QueryRow(ctx, `SELECT state::text FROM dag_runs WHERE id = $1`, f.runRow).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	cbState, _, _, _, ok := f.callbackRow(t)
+	if state != "queued" || !ok || cbState != "removed" || f.claimedAt(t).Valid {
+		t.Fatalf("after the race: run %s, callback %s (present %v), claimed %v; want queued, removed, unclaimed",
+			state, cbState, ok, f.claimedAt(t).Valid)
+	}
+}
