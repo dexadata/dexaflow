@@ -1,0 +1,3 @@
+kind: Changed
+body: '**A token exchange bootstrap costs one Kubernetes API call instead of two** (#1623): under `auth.agent_token_transport=exchange`, the control plane reads the reviewed pod from its task pod and warm pod informers when they hold it with the UID the TokenReview bound the token to, and only GETs it otherwise. The exchange''s own client can be given its own rate limits with `executor.kube_client.exchange_qps` and `exchange_burst` (`DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS`, Helm `executor.kubeClient.exchangeQps` and `exchangeBurst`); unset, it keeps the dispatch client''s limits as before.'
+time: 2026-12-12T04:00:00.000000+00:00

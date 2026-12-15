@@ -441,7 +441,9 @@
             "qps": {},
             "burst": {},
             "maintenanceQps": {},
-            "maintenanceBurst": {}
+            "maintenanceBurst": {},
+            "exchangeQps": {},
+            "exchangeBurst": {}
           },
           "additionalProperties": false
         },

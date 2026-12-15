@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+  A batched XCom fetch authorizes from the attempt's cached spec, like a
+  single fetch, instead of reloading the whole task spec on every call
+  (#1620).
+time: 2026-12-12T02:31:00.000000000+00:00
