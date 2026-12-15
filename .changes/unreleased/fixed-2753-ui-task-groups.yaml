@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+  The grid and the graph nest task groups again, with each group's aggregated
+  state and child state counts, as Airflow 3.3 shows them (#2753).
+time: 2026-12-15T09:40:00.000000000+00:00

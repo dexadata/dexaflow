@@ -899,6 +899,22 @@ SET state = sqlc.arg(state)::task_state,
     started_at = CASE WHEN sqlc.arg(state)::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END
 WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id);
 
+-- name: SetDagRunNoteByUser :execrows
+-- A user's note on a run, from the UI's note editor (#2755). Null clears it.
+UPDATE dag_runs
+SET note = sqlc.narg(note)::text
+WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id);
+
+-- name: SetTaskInstanceNoteByUser :execrows
+-- A user's note on a task instance, from the UI's note editor (#2755). Null
+-- clears it. A null map_index writes every map index of the task, as the
+-- mark-state write does; a number writes that one.
+UPDATE task_instances
+SET note = sqlc.narg(note)::text
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
+  AND type = 'task'
+  AND (sqlc.narg(map_index)::int IS NULL OR map_index = sqlc.narg(map_index)::int);
+
 -- name: SetTaskInstanceStateByUser :exec
 -- The mark-state endpoint's write (mark success / mark failed). Same stamping
 -- as UpdateTaskInstanceStateByRunTask, and a user's state is a verdict, not a

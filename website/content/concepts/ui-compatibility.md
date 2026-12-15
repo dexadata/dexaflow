@@ -371,10 +371,40 @@ one grid re-stream per mark (apache/airflow#67884 did not reproduce). After a
 Clear, the log view shows one attempt tab per try and each tab loads its own
 attempt (the #241 flow).
 
+### Parity with Airflow 3.3.2 (v0.6.2)
+
+A side by side run of the same DAGs on Dexaflow and on Airflow 3.3.2 closed
+these differences:
+
+- **Task groups.** The grid and the graph nest a DAG's task groups, with the
+  task labels relative to their group, as Airflow does. Each group row of
+  `GET /ui/grid/ti_summaries/{dag_id}` carries `child_states` (the count of
+  each state among its task instances) and the state Airflow would show for
+  it: the first of failed, upstream_failed, up_for_retry, up_for_reschedule,
+  running, restarting, deferred, awaiting_input, queued, scheduled, none,
+  success, skipped and removed that one of them is in (#2753).
+- **Notes.** `PATCH .../dagRuns/{dag_run_id}` with `{"note": ...}` and
+  `PATCH .../taskInstances/{task_id}` with `{"note": ...}` store the note;
+  `null` or an empty string clears it, and `update_mask` limits the write to
+  the fields it names (#2755).
+- **DAG shape.** `GET /api/v2/dags`, `GET /api/v2/dags/{dag_id}`,
+  `GET /ui/dags` and `GET /api/v2/dags/{dag_id}/details` all carry every field
+  of Airflow 3.3's `DAGResponse`, with the same values. The public routes keep
+  `is_active`, `schedule_interval` and `catchup` for older clients (#2756).
+- **Schedule.** `timetable_summary` is the schedule, `null` for a DAG with no
+  schedule, and `timetable_description` reads "Never, external triggers only"
+  for it, so the Trigger dialog no longer offers a data interval to an
+  unscheduled DAG (#2757).
+- **Next run.** `next_dagrun_logical_date`, `next_dagrun_run_after` and the
+  next data interval bounds hold the DAG's next schedule slot, never before its
+  `start_date`, in the schedule's time zone; `null` with no repeating cron
+  schedule. Scheduled data intervals are zero width in Dexaflow, so the four
+  hold the same instant (#2758).
+
 Known gaps the 3.3 UI exposes, none of them a crash:
 
-- The note typed in the 3.3 Clear dialog is not stored (run and task instance
-  notes are not editable yet).
+- The note typed in the 3.3 Clear dialog is not stored. Notes typed in the
+  run and task instance note editors are (see below).
 - A run whose version is no longer registered carries no `dag_versions`, so the
   Clear dialog shows "run on latest version" as forced for it; the request it
   sends still keeps the run's own version. Every other run names its pinned
