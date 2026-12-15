@@ -117,9 +117,8 @@ func TestIncrementalTickLoadsAgainAfterAGap(t *testing.T) {
 		"read error": func(_ *Scheduler, src *fakeSource, _ *fakeStore) {
 			src.changesErr = errors.New("connection reset")
 		},
-		"tick error": func(s *Scheduler, _ *fakeSource, store *fakeStore) {
-			s.EnablePools()
-			store.poolBudgetsErr = errors.New("pools unreadable")
+		"tick error": func(_ *Scheduler, _ *fakeSource, store *fakeStore) {
+			store.scheduledErr = errors.New("scheduled DAGs unreadable")
 		},
 		"leadership": func(s *Scheduler, _ *fakeSource, _ *fakeStore) {
 			s.SetLeading(false)
@@ -138,7 +137,7 @@ func TestIncrementalTickLoadsAgainAfterAGap(t *testing.T) {
 			}
 			gap(s, src, store)
 			_ = s.Step(context.Background())
-			src.changesErr, store.poolBudgetsErr = nil, nil
+			src.changesErr, store.scheduledErr = nil, nil
 			_ = s.Step(context.Background())
 			if src.loads != 2 {
 				t.Errorf("loads = %d, want the view loaded once more after the gap", src.loads)
