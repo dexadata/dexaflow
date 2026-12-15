@@ -271,6 +271,16 @@ func TestApplyWarmOutcomeGuards(t *testing.T) {
 			},
 			want: "failed",
 		},
+		// A user who marked the running attempt failed wrote no exit code: the
+		// held FAILED is not the write that settled it.
+		"a user's failed mark": {
+			prepare: func(t *testing.T, f *staleHeartbeatFixture) {
+				if err := f.repo.SetTaskInstanceState(f.ctx, "default", f.dagID, f.runID, "t", "failed"); err != nil {
+					t.Fatalf("SetTaskInstanceState: %v", err)
+				}
+			},
+			want: "failed",
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
