@@ -191,9 +191,10 @@ CREATE OR REPLACE TRIGGER plan_changes_update AFTER UPDATE OF branch_decision, d
 
 CREATE OR REPLACE TRIGGER plan_changes_write AFTER INSERT OR DELETE ON dag_runs
     FOR EACH ROW EXECUTE FUNCTION record_plan_change_dag_run();
-CREATE OR REPLACE TRIGGER plan_changes_update AFTER UPDATE OF dag_version_id, logical_date, queued_at, run_id, state, tenant_id, trigger ON dag_runs
+CREATE OR REPLACE TRIGGER plan_changes_update AFTER UPDATE OF dag_version_id, data_interval_end, logical_date, queued_at, run_id, state, tenant_id, trigger ON dag_runs
     FOR EACH ROW
     WHEN (OLD.dag_version_id IS DISTINCT FROM NEW.dag_version_id
+        OR OLD.data_interval_end IS DISTINCT FROM NEW.data_interval_end
         OR OLD.logical_date IS DISTINCT FROM NEW.logical_date
         OR OLD.queued_at IS DISTINCT FROM NEW.queued_at
         OR OLD.run_id IS DISTINCT FROM NEW.run_id
