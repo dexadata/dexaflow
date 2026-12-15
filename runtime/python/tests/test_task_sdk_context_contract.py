@@ -44,7 +44,7 @@ CONTEXT_KEYS_NOT_PROVIDED = {
     "prev_data_interval_end_success": "the previous successful run is not delivered",
     "prev_start_date_success": "the previous successful run is not delivered",
     "prev_end_date_success": "the previous successful run is not delivered",
-    "reason": "no Dexaflow path sets it",
+    "reason": "only a DAG-level callback's context carries it (ADR 0113)",
     "task_reschedule_count": "the agent delivers the first reschedule time, not the count",
     "task_state_store": "Dexaflow has no task state store",
     "test_mode": "the Task SDK itself does not set it",
@@ -230,3 +230,63 @@ def test_dag_run_values_have_the_task_sdk_types(monkeypatch):
     # The exempt fields the model requires get neutral values; they are not ours.
     exempt_required = {"clear_number": 0, "consumed_asset_events": [], "partition_key": None}
     DagRun.model_validate({**exempt_required, **fields})
+
+
+# A DAG-level callback (ADR 0113): Airflow 3.2 builds its context from the
+# relevant task instance's whole template context plus ``reason``
+# (DagRun.execute_dag_callbacks), or from dag, run_id and reason alone.
+_CALLBACK_DAG = """
+from airflow.sdk import DAG
+from airflow.sdk.bases.operator import BaseOperator
+
+SEEN = []
+
+
+def _capture(context):
+    SEEN.append(context)
+
+
+with DAG("report", schedule=None, on_failure_callback=_capture):
+    BaseOperator(task_id="build")
+"""
+
+_RELEVANT_TI = {
+    "task_id": "build", "map_index": -1, "try_number": 1, "max_tries": 1, "state": "failed",
+    "start_date": "2026-06-14T05:31:00Z", "end_date": "2026-06-14T05:32:00Z",
+}
+
+
+def _callback_context(tmp_path, monkeypatch, relevant_ti):
+    from leoflow_runtime import dag_callback
+
+    for name, value in {**_AGENT_ENV, "LEOFLOW_TASK_ID": "__dag_callback__",
+                        "LEOFLOW_RUN_STATE": "failed",
+                        "LEOFLOW_RUN_END_DATE": "2026-06-14T05:33:00Z"}.items():
+        monkeypatch.setenv(name, value)
+    if relevant_ti is None:
+        monkeypatch.delenv("LEOFLOW_DAG_CALLBACK_TI", raising=False)
+    else:
+        monkeypatch.setenv("LEOFLOW_DAG_CALLBACK_TI", json.dumps(relevant_ti))
+    (tmp_path / "callback_dag.py").write_text(_CALLBACK_DAG)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "callback_dag", raising=False)
+    assert dag_callback.run_dag_callback("on_failure", "callback_dag") == 0
+    (context,) = sys.modules["callback_dag"].SEEN
+    return context
+
+
+def test_dag_callback_context_is_the_task_context_and_reason(tmp_path, monkeypatch):
+    context = _callback_context(tmp_path, monkeypatch, _RELEVANT_TI)
+    expected = _sdk_context_keys() - (set(CONTEXT_KEYS_NOT_PROVIDED) - {"reason"})
+    assert set(context) == expected
+    assert context["reason"] == "task_failure"
+    assert context["ti"].task_id == "build" and context["ti"].state == "failed"
+    assert context["task"] is context["dag"].task_dict["build"]
+
+
+def test_dag_callback_context_without_a_relevant_task(tmp_path, monkeypatch):
+    from airflow.sdk import DAG
+
+    context = _callback_context(tmp_path, monkeypatch, None)
+    assert set(context) == {"dag", "run_id", "reason"}
+    assert isinstance(context["dag"], DAG)
