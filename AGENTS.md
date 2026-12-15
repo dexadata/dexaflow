@@ -11,7 +11,17 @@ files there, that file applies on top of this one.
 
 ## 1. Release candidate reviews
 
-No release candidate (`vX.Y.Z-rc.N`) is cut until every review below is recorded,
+**Which releases need them.** The project has one maintainer, so the reviews
+below are for a **minor's** release candidate (`vX.Y.0-rc.N`) only. A patch
+(`vX.Y.Z`, Z > 0) is cut when there is a fix to ship, not on a schedule, and
+needs no review lines: its required checks green on the commit (the cut
+refuses otherwise), its changelog fragments, `scripts/docs-gap.sh` clean (the
+cut runs it) and, when it carries a security fix, the advisory handling of
+review 6. A patch with a new migration gets an rc first and review 7 on it; a
+patch without one may be cut as a GA directly from a green `main`. No patch
+waits on a cluster run, a soak or a k3d fault workflow.
+
+No minor release candidate is cut until every review below is recorded,
 one line each, in the release's tracking issue for the `vX.Y.Z` milestone. A line
 names the review, who did it, the result, and a link to the evidence (a run, a
 report, a PR comment). A review that does not apply to this candidate still gets
@@ -33,11 +43,10 @@ yet: whoever runs `scripts/cut-release.sh` for the rc checks them by hand first.
 4. **End to end.** The E2E suites ran green on the candidate's commit: E2E Lite,
    the k3d e2es (`make rc-smoke`), the performance gates workflow
    (`.github/workflows/e2e-gates.yaml`) and the daemonless deploy workflow
-   (`.github/workflows/e2e-daemonless-deploy.yaml`, #1888). The performance
-   gates workflow and the soak smoke run nightly on `main` and on rc tags, the
-   daemonless deploy workflow on rc tags only, so start all three by hand
-   (`workflow_dispatch`) on the candidate's commit, on its base branch, before
-   the cut.
+   (`.github/workflows/e2e-daemonless-deploy.yaml`, #1888). The three run on
+   rc tags only, so start them by hand (`workflow_dispatch`) on the
+   candidate's commit, on its base branch, before the cut. The Chaos and E2E
+   Redis faults workflows run on the minor's rc tag; cite those runs too.
 5. **UI with Playwright.** When the candidate changes anything the browser shows
    (embedded UI assets, `/api/v2/` responses the UI reads, sign-in, login or SSO),
    the Playwright flows ran against it, with screenshots of the changed screens.
@@ -117,8 +126,11 @@ yet: whoever runs `scripts/cut-release.sh` for the rc checks them by hand first.
 - **Nothing merged to `main` is left out of a release branch by accident.**
   What will never ship in a mapped minor is listed with its reason in
   `.github/release-skip.txt` on its release branch.
-- **Every performance PR is reviewed by a specialist before it merges**, for
-  regressions, security and reliability (ADR 0062).
+- **A performance PR gets a specialist review when the evidence asks for it**
+  (ADR 0062, status update of 2026-12-12): the Benchmarks workflow shows a
+  slowdown in the scheduler, dispatch or storage packages, or a migration's
+  down loses data. Otherwise its author answers the five questions of ADR 0062
+  in "How it was tested".
 - **No release from a red branch.** A candidate or GA is never tagged on a
   commit of `main` or `release-X.Y` with a red or unfinished required check;
   `cut-release.sh` and the Release workflow refuse it, with no override
@@ -140,8 +152,9 @@ yet: whoever runs `scripts/cut-release.sh` for the rc checks them by hand first.
 ### CI hygiene
 
 The account runs at most 20 Actions jobs at once, and one push to a pull
-request starts about 50 (CI, Security and the guards). A change to `main`
-runs CI again in the merge queue, and a pick to `release-X.Y` twice more.
+request starts about 40 (CI, Security and the guards). A change to `main`
+runs CI again on the push that merges it (there is no merge queue), and a pick
+to `release-X.Y` twice more.
 Every wasted push delays everyone, the release cut included.
 
 - Run the local checks before pushing: `make lint test`, or `make ci-local` for
@@ -177,6 +190,14 @@ requests is the main cost the queue pays.
   `git cherry-pick -x` commit per original change (as #2140 did with sixteen),
   not one pull request per pick. A pick needed to unblock a failed cut may
   ride in the next prepare pull request.
+
+### Release tooling is frozen
+
+`scripts/cut-release.sh`, `scripts/release-from-mac.sh` and the
+`scripts/check-*.sh` gates do not grow. An incident becomes a test of the code
+that failed (or a fixed integration test, as the cluster faults of 0.6.0 did),
+not a new cut gate or a new review line. A pull request may remove or merge
+gates; one that adds a gate says which existing gate it replaces.
 
 ### Changes that only run on a tag
 
@@ -238,9 +259,11 @@ about ninety minutes: fix, pick, prepare, tag, release run).
    middleware are built for production from day one; implementations start simple.
 10. **Observability is not optional.** Prometheus metrics, OpenTelemetry tracing
     and structured logs ship with every feature.
-11. **Supply chain security is built in.** govulncheck, gosec, Trivy and CodeQL run
-    on every PR (ADR 0014). A new dependency is a new supply chain surface: it must
-    be clean under `make vuln` and tracked by Dependabot.
+11. **Supply chain security is built in.** govulncheck and gitleaks run on every
+    PR, and gosec in the lint job; CodeQL and Trivy run on every push to `main`
+    and on a PR that changes a dependency, an image or the scan config
+    (ADR 0014, ADR 0072). A new dependency is a new supply chain surface: it
+    must be clean under `make vuln` and tracked by Dependabot.
 12. **`dexaflow.yaml` is the authoring standard.** The compiler generates the
     Dockerfile. A hand-written Dockerfile is a supported escape hatch (ADR 0003),
     never the default in examples, docs or tests.
@@ -284,9 +307,9 @@ about ninety minutes: fix, pick, prepare, tag, release run).
   tested". A fix without such a test is not done; see the
   [Fix a bug](https://dexaflow.dexadata.ai/contribute/recipes/fix-a-bug/) recipe.
 - **Mutation-test every new assertion.** Revert the fix, watch the test fail,
-  restore it, and check that the mutation actually applied. For a tier 1
-  package, `scripts/mutation.sh diff origin/main` mutates every line the branch
-  changed; kill or accept each survivor it lists
+  restore it, and check that the mutation actually applied. The full gremlins
+  run is monthly (ADR 0101); `scripts/mutation.sh diff origin/main` mutates a
+  branch's changed lines when you want the survivor list for a tier 1 package
   ([Mutation testing](https://dexaflow.dexadata.ai/contribute/mutation-testing/)).
 - **Lock the wiring, not the leaf.** Drive the real entry point and assert on its
   output; bugs cluster where a correct helper gets a wrong input.

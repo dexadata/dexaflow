@@ -82,6 +82,9 @@ If you ran [`dexaflow setup`](/get-started/installation/#what-dexaflow-setup-doe
 end-user installer does), Lite enforces a real **admin login** — recover it
 with `dexaflow lite reset-password`. A bare source checkout without that
 config falls back to no-auth (loopback only) with a warning, for a quick loop.
+A no-auth instance answers only requests addressed to `localhost` or a loopback
+address, and refuses a change sent from another site's page, so a web page you
+open cannot drive it.
 {{% /alert %}}
 
 (End users install Lite with one command — see [Installation](/get-started/installation/).)

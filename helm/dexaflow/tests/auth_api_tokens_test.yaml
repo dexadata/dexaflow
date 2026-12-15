@@ -65,3 +65,23 @@ tests:
           content:
             name: DEXAFLOW_AUTH_API_TOKENS_DISABLED
           any: true
+
+  - it: renders no maximum lifetime by default, so the server's 90 days apply
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_AUTH_API_TOKENS_MAX_TTL
+          any: true
+
+  - it: passes auth.apiTokens.maxTtl to the server
+    template: deployment.yaml
+    set:
+      auth.apiTokens.maxTtl: 720h
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_AUTH_API_TOKENS_MAX_TTL
+            value: 720h

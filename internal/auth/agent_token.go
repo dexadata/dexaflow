@@ -93,6 +93,19 @@ func (a *JWTAuthenticator) IssueAgentToken(id AgentIdentity, ttl time.Duration) 
 	return a.mintAgentToken(id, ttl, a.clock())
 }
 
+// IssueAgentTokenSince mints like IssueAgentToken, with the attempt's origin
+// (oiat) set to since instead of now: the token exchange passes the creation
+// time of the reviewed pod, so exchanging again does not restart the
+// max_attempt_credential_lifetime ceiling (#2688). A zero since, or one after
+// now, is now.
+func (a *JWTAuthenticator) IssueAgentTokenSince(id AgentIdentity, ttl time.Duration, since time.Time) (string, error) {
+	now := a.clock()
+	if since.IsZero() || since.After(now) {
+		since = now
+	}
+	return a.mintAgentToken(id, ttl, since)
+}
+
 // mintAgentToken signs an agent token whose iat/exp are anchored at now and whose
 // preserved dispatch-origin is `origin`. Dispatch passes now as the origin; a
 // renewal passes the incoming token's origin so it never advances.
@@ -150,9 +163,7 @@ func (a *JWTAuthenticator) mintAgentToken(id AgentIdentity, ttl time.Duration, o
 // error and is never re-minted.
 func (a *JWTAuthenticator) RenewAgentToken(token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error) {
 	var c agentClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) {
-		return a.secret, nil
-	}, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceAgent), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceAgent), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
 	if err != nil || !parsed.Valid {
 		return "", false, errors.Join(ErrInvalidToken, err)
 	}
@@ -179,9 +190,7 @@ func (a *JWTAuthenticator) RenewAgentToken(token string, ttl, maxLifetime time.D
 // carries an *AgentTokenRejection saying why (#1125).
 func (a *JWTAuthenticator) AuthenticateAgent(token string) (*AgentIdentity, error) {
 	var c agentClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) {
-		return a.secret, nil
-	}, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceAgent), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceAgent), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
 	if err != nil || !parsed.Valid {
 		return nil, errors.Join(ErrInvalidToken, agentTokenRejection(err, &c), err)
 	}

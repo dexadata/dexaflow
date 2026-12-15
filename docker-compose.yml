@@ -24,7 +24,7 @@ services:
       POSTGRES_PASSWORD: leoflow
       POSTGRES_DB: leoflow
     ports:
-      - "${DEXAFLOW_DEV_DB_PORT:-${LEOFLOW_DEV_DB_PORT:-5432}}:5432"
+      - "127.0.0.1:${DEXAFLOW_DEV_DB_PORT:-${LEOFLOW_DEV_DB_PORT:-5432}}:5432"
     volumes:
       - leoflow-pgdata:/var/lib/postgresql/data
       # On a fresh volume, also provision the isolated `leoflow_test` database
@@ -40,7 +40,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - leoflow-redisdata:/data
     healthcheck:
@@ -52,6 +52,7 @@ services:
   # The two services below form the full single-host demo stack and are gated
   # behind the "demo" profile, so `make dev-up` still brings up only Postgres +
   # Redis. Run the whole stack (UI included) with:
+  #   export DEXAFLOW_AUTH_JWT_SECRET=$(openssl rand -hex 32)
   #   docker compose --profile demo up --build
   # then open http://localhost:8080 and log in as admin@dexaflow.local / admin
   # (admin@leoflow.local on a volume created before the rename).
@@ -96,7 +97,10 @@ services:
     environment:
       DEXAFLOW_DATABASE_URL: postgres://leoflow:leoflow@postgres:5432/leoflow?sslmode=disable
       DEXAFLOW_REDIS_URL: redis://redis:6379/0
-      DEXAFLOW_AUTH_JWT_SECRET: dev-secret-change-me
+      # No default: a secret printed here would sign tokens anyone can forge,
+      # and the server refuses to start without one. Generate it first:
+      #   export DEXAFLOW_AUTH_JWT_SECRET=$(openssl rand -hex 32)
+      DEXAFLOW_AUTH_JWT_SECRET: ${DEXAFLOW_AUTH_JWT_SECRET:-}
       # Seeds admin@dexaflow.local with this password on first boot (dev only); a
       # volume created before the rename keeps its admin@leoflow.local.
       DEXAFLOW_BOOTSTRAP_PASSWORD: admin
@@ -109,8 +113,8 @@ services:
       # `dexaflow lite` or on a cluster.
       DEXAFLOW_EXECUTOR_TYPE: subprocess
     ports:
-      - "8080:8080"
-      - "9090:9090"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
 
 volumes:
   leoflow-pgdata:

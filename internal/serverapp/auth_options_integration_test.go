@@ -76,7 +76,7 @@ func TestAuthenticatorOptionWiringAgainstPostgres(t *testing.T) {
 	}
 
 	cfg := &config.ServerConfig{}
-	cfg.Auth.JWT.Secret = "wiring-secret"
+	cfg.Auth.JWT.Secret = "wiring-secret-0123456789abcdef-0123"
 	cfg.Auth.JWT.TokenTTLSeconds = 3600
 	reg := prometheus.NewRegistry()
 	tel := &observability.Telemetry{
@@ -159,7 +159,7 @@ func TestTrustedIssuerOptionWiringAgainstPostgres(t *testing.T) {
 	t.Cleanup(pg.Close)
 	repo := storage.NewRepository(pg)
 	cfg := &config.ServerConfig{}
-	cfg.Auth.JWT.Secret = "wiring-secret"
+	cfg.Auth.JWT.Secret = "wiring-secret-0123456789abcdef-0123"
 	cfg.Auth.JWT.TokenTTLSeconds = 3600
 	reg := prometheus.NewRegistry()
 	tel := &observability.Telemetry{
