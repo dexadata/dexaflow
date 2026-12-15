@@ -2967,7 +2967,7 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 ActiveRuns loads every active dag run and projects it into the scheduler's RunState \(topology \+ per\-task state\), the read side of a scheduler tick. A run of a paused DAG is included and marked Held \(\#1705\).
 
 <a name="SchedulerStore.ActiveWarmTargets"></a>
-### func \(\*SchedulerStore\) [ActiveWarmTargets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_warm.go#L128>)
+### func \(\*SchedulerStore\) [ActiveWarmTargets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_warm.go#L133>)
 
 ```go
 func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.WarmTarget, error)
