@@ -34,8 +34,9 @@ func TestStructuredLogsCarryTheRecordSourceAndErrorDetail(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("logs = %d (%s)", rec.Code, rec.Body.String())
 	}
-	var items []map[string]any
-	for _, l := range strings.Split(strings.TrimSpace(rec.Body.String()), "\n") {
+	lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
+	items := make([]map[string]any, 0, len(lines))
+	for _, l := range lines {
 		var m map[string]any
 		if err := json.Unmarshal([]byte(l), &m); err != nil {
 			t.Fatalf("line %q: %v", l, err)
