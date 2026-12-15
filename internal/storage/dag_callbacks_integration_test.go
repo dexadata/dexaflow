@@ -30,6 +30,12 @@ type callbackFixture struct {
 
 func newCallbackFixture(t *testing.T, callbacks []string) (callbackFixture, context.Context) {
 	t.Helper()
+	return newCallbackFixtureIn(t, "default", callbacks)
+}
+
+// newCallbackFixtureIn is newCallbackFixture in the named tenant.
+func newCallbackFixtureIn(t *testing.T, tenant string, callbacks []string) (callbackFixture, context.Context) {
+	t.Helper()
 	repo, sched, ctx := openRepo(t)
 	pg := openPG(t)
 	f := callbackFixture{repo: repo, sched: sched, pg: pg, dagID: fmt.Sprintf("cb_%d", time.Now().UnixNano()), runID: "r1"}
@@ -49,10 +55,10 @@ func newCallbackFixture(t *testing.T, callbacks []string) (callbackFixture, cont
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = repo.RegisterDagVersion(ctx, "default", spec, hash); err != nil {
+	if _, err = repo.RegisterDagVersion(ctx, tenant, spec, hash); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if _, err = repo.CreateDagRun(ctx, "default", f.dagID, domain.DagRun{
+	if _, err = repo.CreateDagRun(ctx, tenant, f.dagID, domain.DagRun{
 		RunID: f.runID, LogicalDate: time.Now().UTC(), State: domain.DagRunStateQueued, RunType: "manual",
 	}); err != nil {
 		t.Fatalf("create run: %v", err)
@@ -388,56 +394,161 @@ func TestCallbackAttemptIsExcludedFromTaskReadsAndResetsIntegration(t *testing.T
 	}
 }
 
-// The settled-run dispatch step reads the waiting callbacks with what it
-// needs, and fails one past its start deadline, inside its tenant.
-func TestWaitingCallbacksAndTheStartDeadlineIntegration(t *testing.T) {
-	f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
-	f.settle(t, ctx, true)
-	cb := findWaiting(t, ctx, f)
-	if cb.DagID != f.dagID || cb.State != domain.TaskStateScheduled || cb.TryNumber != 1 ||
-		cb.StartWithin != 120*time.Second || cb.ClaimedAt.IsZero() || cb.Suspension != "" {
-		t.Fatalf("waiting callback = %+v", cb)
+// The dispatch page lists the callbacks that can start now, with what the
+// step needs to dispatch them: scheduled, of a tenant that is not suspended,
+// past their dispatch backoff by the database's clock. Anything else waits
+// off the page, so it never keeps a dispatchable callback from starting.
+func TestDispatchableCallbacksPageIntegration(t *testing.T) {
+	due, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	due.settle(t, ctx, true)
+	backedOff, _ := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	backedOff.settle(t, ctx, true)
+	backedOff.exec(t, `UPDATE task_instances SET next_dispatch_at = now() + interval '1 hour' WHERE dag_run_id = $1 AND type = 'dag_callback'`, backedOff.runRow)
+	queued, _ := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	queued.settle(t, ctx, true)
+	queued.exec(t, `UPDATE task_instances SET state = 'queued' WHERE dag_run_id = $1 AND type = 'dag_callback'`, queued.runRow)
+	suspended := suspendedCallbackFixture(t)
+
+	page, err := due.sched.DispatchableDagCallbacks(ctx, 100000)
+	if err != nil {
+		t.Fatalf("DispatchableDagCallbacks: %v", err)
+	}
+	listed := map[string]scheduler.DagCallbackAttempt{}
+	for _, cb := range page {
+		listed[cb.RunID] = cb
+	}
+	cb, ok := listed[due.runUUID()]
+	if !ok {
+		t.Fatal("the due callback is not on the dispatch page")
+	}
+	if cb.DagID != due.dagID || cb.TenantID != uuidText(due.tenant) || cb.State != domain.TaskStateScheduled || cb.TryNumber != 1 {
+		t.Errorf("due callback = %+v", cb)
 	}
 	if cb.Task.TaskID != domain.DagCallbackTaskID || cb.Task.ExecutionTimeoutSeconds == nil || *cb.Task.ExecutionTimeoutSeconds != 30 {
 		t.Errorf("callback task = %+v", cb.Task)
 	}
+	for name, f := range map[string]callbackFixture{"backed off": backedOff, "queued": queued, "suspended": suspended} {
+		if _, ok := listed[f.runUUID()]; ok {
+			t.Errorf("the %s callback is on the dispatch page", name)
+		}
+	}
+	backedOff.exec(t, `UPDATE task_instances SET next_dispatch_at = now() - interval '1 second' WHERE dag_run_id = $1 AND type = 'dag_callback'`, backedOff.runRow)
+	page, err = due.sched.DispatchableDagCallbacks(ctx, 100000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, cb := range page {
+		found = found || cb.RunID == backedOff.runUUID()
+	}
+	if !found {
+		t.Error("a callback past its backoff is not on the dispatch page")
+	}
+}
+
+// suspendedCallbackFixture is a run of a suspended tenant with a claimed
+// callback attempt waiting in scheduled.
+func suspendedCallbackFixture(t *testing.T) callbackFixture {
+	t.Helper()
+	pg := openPG(t)
+	name := uniqueTenant("cb-held")
+	if _, err := pg.Pool.Exec(context.Background(), `INSERT INTO tenants (name, display_name) VALUES ($1, $1)`, name); err != nil {
+		t.Fatal(err)
+	}
+	f, ctx := newCallbackFixtureIn(t, name, []string{domain.DagCallbackOnFailure})
+	f.settle(t, ctx, true)
+	f.exec(t, `UPDATE tenants SET suspended_at = now(), suspension_mode = 'hold' WHERE name = $1`, name)
+	return f
+}
+
+// The deadline sweep lists, by the database's clock, every callback attempt
+// that waited past its DAG's start_within since its claim, whatever page
+// the dispatch step reads and whether or not its tenant is suspended. A run
+// with no claim time has no deadline to pass.
+func TestDeadlineSweepListsOnlyCallbacksPastTheirDeadlineIntegration(t *testing.T) {
+	late, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	late.settle(t, ctx, true)
+	late.exec(t, `UPDATE task_instances SET state = 'queued' WHERE dag_run_id = $1 AND type = 'dag_callback'`, late.runRow)
+	late.exec(t, `UPDATE dag_runs SET callback_claimed_at = now() - interval '3 minutes' WHERE id = $1`, late.runRow)
+	fresh, _ := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	fresh.settle(t, ctx, true)
+	unclaimed, _ := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	unclaimed.settle(t, ctx, true)
+	unclaimed.exec(t, `UPDATE dag_runs SET callback_claimed_at = NULL WHERE id = $1`, unclaimed.runRow)
+	held := suspendedCallbackFixture(t)
+	held.exec(t, `UPDATE dag_runs SET callback_claimed_at = now() - interval '3 minutes' WHERE id = $1`, held.runRow)
+
+	swept := pastDeadline(t, ctx, late)
+	cb, ok := swept[late.runUUID()]
+	if !ok {
+		t.Fatal("the late callback is not swept")
+	}
+	if cb.StartWithin != 120*time.Second || cb.TenantID != uuidText(late.tenant) || cb.State != domain.TaskStateQueued || cb.TryNumber != 1 {
+		t.Errorf("late callback = %+v", cb)
+	}
+	if _, ok := swept[held.runUUID()]; !ok {
+		t.Error("a suspended tenant's late callback is not swept")
+	}
+	for name, f := range map[string]callbackFixture{"fresh": fresh, "unclaimed": unclaimed} {
+		if _, ok := swept[f.runUUID()]; ok {
+			t.Errorf("the %s callback is swept", name)
+		}
+	}
 	foreign := cb
 	foreign.TenantID = "00000000-0000-0000-0000-000000000001"
-	if ok, err := f.sched.FailDagCallbackNotStarted(ctx, foreign, "x"); err != nil || ok {
+	if ok, err := late.sched.FailDagCallbackNotStarted(ctx, foreign, "x"); err != nil || ok {
 		t.Errorf("FailDagCallbackNotStarted as another tenant = %v, %v; want false", ok, err)
 	}
-	ok, err := f.sched.FailDagCallbackNotStarted(ctx, cb, "the callback did not start within 2m0s")
-	if err != nil || !ok {
+	if ok, err := late.sched.FailDagCallbackNotStarted(ctx, cb, "the callback did not start within 2m"); err != nil || !ok {
 		t.Fatalf("FailDagCallbackNotStarted = %v, %v", ok, err)
 	}
-	if state, _, _, _, _ := f.callbackRow(t); state != "failed" {
+	if state, _, _, _, _ := late.callbackRow(t); state != "failed" {
 		t.Errorf("callback is %s after its deadline, want failed", state)
 	}
-	for _, w := range waitingCallbacks(t, ctx, f) {
-		if w.RunID == f.runUUID() {
-			t.Error("a failed callback is still listed as waiting")
-		}
+	if _, ok := pastDeadline(t, ctx, late)[late.runUUID()]; ok {
+		t.Error("a failed callback is still swept")
 	}
 }
 
-func waitingCallbacks(t *testing.T, ctx context.Context, f callbackFixture) []scheduler.DagCallbackAttempt {
+func pastDeadline(t *testing.T, ctx context.Context, f callbackFixture) map[string]scheduler.DagCallbackAttempt {
 	t.Helper()
-	got, err := f.sched.WaitingDagCallbacks(ctx, 1000)
+	got, err := f.sched.DagCallbacksPastStartDeadline(ctx, 100000)
 	if err != nil {
-		t.Fatalf("WaitingDagCallbacks: %v", err)
+		t.Fatalf("DagCallbacksPastStartDeadline: %v", err)
 	}
-	return got
+	out := map[string]scheduler.DagCallbackAttempt{}
+	for _, cb := range got {
+		out[cb.RunID] = cb
+	}
+	return out
 }
 
-func findWaiting(t *testing.T, ctx context.Context, f callbackFixture) scheduler.DagCallbackAttempt {
-	t.Helper()
-	for _, cb := range waitingCallbacks(t, ctx, f) {
-		if cb.RunID == f.runUUID() {
-			return cb
-		}
+// The dispatcher's invariant check (ADR 0113, section 2) lists a recently
+// settled run that is claimed and has no live callback attempt; a claimed
+// run with its attempt, and a parked one, are not listed.
+func TestClaimedRunsWithoutCallbackIntegration(t *testing.T) {
+	broken, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	broken.settle(t, ctx, true)
+	broken.exec(t, `DELETE FROM task_instances WHERE dag_run_id = $1 AND type = 'dag_callback'`, broken.runRow)
+	t.Cleanup(func() {
+		broken.exec(t, `UPDATE dag_runs SET callback_claimed_at = NULL WHERE id = $1`, broken.runRow)
+	})
+	whole, _ := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	whole.settle(t, ctx, true)
+	got, err := broken.sched.ClaimedRunsWithoutCallback(ctx, 100000)
+	if err != nil {
+		t.Fatalf("ClaimedRunsWithoutCallback: %v", err)
 	}
-	t.Fatal("the claimed callback is not listed as waiting")
-	return scheduler.DagCallbackAttempt{}
+	listed := map[string]string{}
+	for _, r := range got {
+		listed[r.RunID] = r.TenantID
+	}
+	if tenant, ok := listed[broken.runUUID()]; !ok || tenant != uuidText(broken.tenant) {
+		t.Errorf("the claimed run without its attempt: listed %v (tenant %q)", ok, tenant)
+	}
+	if _, ok := listed[whole.runUUID()]; ok {
+		t.Error("a claimed run with its attempt is listed")
+	}
 }
 
 // The capability gate (ADR 0113, section 6): claims open only while every

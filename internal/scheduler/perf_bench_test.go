@@ -99,7 +99,7 @@ func BenchmarkStepDagCallbacks(b *testing.B) {
 			for b.Loop() {
 				s := newScheduler(newFakeStore(runs...))
 				s.SetDispatcher(&fakeDispatcher{})
-				s.SetDagCallbacks(&fakeCallbacks{open: true, waiting: cbs}, &fakeCallbacks{open: true})
+				s.SetDagCallbacks(&fakeCallbacks{open: true, dispatchable: cbs}, &fakeCallbacks{open: true})
 				_ = s.Step(context.Background())
 			}
 		})

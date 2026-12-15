@@ -1,8 +1,11 @@
 package scheduler
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,12 +15,16 @@ import (
 
 // fakeCallbacks is the DagCallbackStore and CallbackGate of these tests.
 type fakeCallbacks struct {
-	open      bool
-	gateErr   error
-	gateCalls int
-	waiting   []DagCallbackAttempt
-	failed    []string
-	reasons   []string
+	open         bool
+	gateErr      error
+	gateCalls    int
+	dispatchable []DagCallbackAttempt
+	pastDeadline []DagCallbackAttempt
+	orphans      []ClaimedRun
+	orphanCalls  int
+	limits       []int
+	failed       []string
+	reasons      []string
 }
 
 func (f *fakeCallbacks) CallbacksEnabled(context.Context) (bool, error) {
@@ -25,8 +32,19 @@ func (f *fakeCallbacks) CallbacksEnabled(context.Context) (bool, error) {
 	return f.open, f.gateErr
 }
 
-func (f *fakeCallbacks) WaitingDagCallbacks(context.Context, int) ([]DagCallbackAttempt, error) {
-	return f.waiting, nil
+func (f *fakeCallbacks) DispatchableDagCallbacks(_ context.Context, limit int) ([]DagCallbackAttempt, error) {
+	f.limits = append(f.limits, limit)
+	return f.dispatchable, nil
+}
+
+func (f *fakeCallbacks) DagCallbacksPastStartDeadline(_ context.Context, limit int) ([]DagCallbackAttempt, error) {
+	f.limits = append(f.limits, limit)
+	return f.pastDeadline, nil
+}
+
+func (f *fakeCallbacks) ClaimedRunsWithoutCallback(context.Context, int) ([]ClaimedRun, error) {
+	f.orphanCalls++
+	return f.orphans, nil
 }
 
 func (f *fakeCallbacks) FailDagCallbackNotStarted(_ context.Context, cb DagCallbackAttempt, reason string) (bool, error) {
@@ -148,7 +166,7 @@ func TestDispatchStepLaunchesAWaitingCallback(t *testing.T) {
 	s := newScheduler(store)
 	d := &fakeDispatcher{}
 	s.SetDispatcher(d)
-	cb := &fakeCallbacks{waiting: []DagCallbackAttempt{waitingCallback("r9", domain.TaskStateScheduled, time.Minute)}}
+	cb := &fakeCallbacks{dispatchable: []DagCallbackAttempt{waitingCallback("r9", domain.TaskStateScheduled, time.Minute)}}
 	s.SetDagCallbacks(cb, cb)
 	if err := s.Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -167,7 +185,7 @@ func TestDispatchStepFailsACallbackPastItsStartDeadline(t *testing.T) {
 		s := newScheduler(store)
 		d := &fakeDispatcher{}
 		s.SetDispatcher(d)
-		cb := &fakeCallbacks{waiting: []DagCallbackAttempt{waitingCallback("r9", state, 31*time.Minute)}}
+		cb := &fakeCallbacks{pastDeadline: []DagCallbackAttempt{waitingCallback("r9", state, 31*time.Minute)}}
 		s.SetDagCallbacks(cb, cb)
 		if err := s.Step(context.Background()); err != nil {
 			t.Fatal(err)
@@ -181,18 +199,17 @@ func TestDispatchStepFailsACallbackPastItsStartDeadline(t *testing.T) {
 	}
 }
 
+// The dispatch page holds only scheduled callbacks of tenants that are not
+// suspended; the step still refuses anything else it is handed.
 func TestDispatchStepHoldsWhatMayNotStartYet(t *testing.T) {
-	later := time.Now().Add(time.Hour)
 	queued := waitingCallback("r1", domain.TaskStateQueued, time.Minute)
 	suspended := waitingCallback("r2", domain.TaskStateScheduled, time.Minute)
 	suspended.Suspension = domain.SuspensionDrain
-	backedOff := waitingCallback("r3", domain.TaskStateScheduled, time.Minute)
-	backedOff.NextDispatchAt = &later
 	store := newFakeStore()
 	s := newScheduler(store)
 	d := &fakeDispatcher{}
 	s.SetDispatcher(d)
-	cb := &fakeCallbacks{waiting: []DagCallbackAttempt{queued, suspended, backedOff}}
+	cb := &fakeCallbacks{dispatchable: []DagCallbackAttempt{queued, suspended}}
 	s.SetDagCallbacks(cb, cb)
 	if err := s.Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -202,13 +219,99 @@ func TestDispatchStepHoldsWhatMayNotStartYet(t *testing.T) {
 	}
 }
 
+// A callback attempt whose run has no claim time (a row the deadline cannot
+// be measured from) is never failed for its start deadline: the step only
+// fails what the deadline sweep returns, and dispatches the rest.
+func TestDispatchStepDispatchesACallbackWithNoClaimTime(t *testing.T) {
+	unclaimed := waitingCallback("r9", domain.TaskStateScheduled, 0)
+	unclaimed.ClaimedAt = time.Time{}
+	store := newFakeStore()
+	s := newScheduler(store)
+	d := &fakeDispatcher{}
+	s.SetDispatcher(d)
+	cb := &fakeCallbacks{dispatchable: []DagCallbackAttempt{unclaimed}}
+	s.SetDagCallbacks(cb, cb)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(cb.failed) != 0 {
+		t.Errorf("failed %v with %v; a callback with no claim time is not past its deadline", cb.failed, cb.reasons)
+	}
+	if len(d.dispatched) != 1 {
+		t.Errorf("dispatched %v, want the callback", d.dispatched)
+	}
+}
+
+// The deadline sweep and the dispatch page are separate reads, each bounded:
+// a page full of callbacks that cannot start (a suspended tenant's, one held
+// by its backoff) never keeps another from starting, and a callback past its
+// deadline is failed whatever the dispatch page holds.
+func TestDeadlineSweepAndDispatchPageAreSeparate(t *testing.T) {
+	store := newFakeStore()
+	s := newScheduler(store)
+	d := &fakeDispatcher{}
+	s.SetDispatcher(d)
+	cb := &fakeCallbacks{
+		pastDeadline: []DagCallbackAttempt{waitingCallback("late", domain.TaskStateQueued, time.Hour)},
+		dispatchable: []DagCallbackAttempt{waitingCallback("due", domain.TaskStateScheduled, time.Minute)},
+	}
+	s.SetDagCallbacks(cb, cb)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(cb.failed) != 1 || cb.failed[0] != "late" {
+		t.Errorf("failed %v, want the late callback", cb.failed)
+	}
+	queuedDue := false
+	for _, tr := range store.transitions {
+		queuedDue = queuedDue || (tr.runID == "due" && tr.to == domain.TaskStateQueued)
+	}
+	if len(d.dispatched) != 1 || !queuedDue {
+		t.Errorf("dispatched %v, want the due callback", d.dispatched)
+	}
+	if len(cb.limits) != 2 || cb.limits[0] != maxDagCallbacksPerTick || cb.limits[1] != maxDagCallbacksPerTick {
+		t.Errorf("read limits %v, want two reads of %d", cb.limits, maxDagCallbacksPerTick)
+	}
+}
+
+// A claimed run with no callback attempt cannot be produced by the settle
+// (ADR 0113, section 2); the dispatch step checks it on an interval and logs
+// each one it finds, so a broken invariant is seen.
+func TestDispatchStepLogsAClaimedRunWithoutACallback(t *testing.T) {
+	var logs bytes.Buffer
+	s := NewScheduler(newFakeStore(), slog.New(slog.NewTextHandler(&logs, nil)), time.Millisecond)
+	s.SetLeading(true)
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	s.clock = func() time.Time { return now }
+	cb := &fakeCallbacks{orphans: []ClaimedRun{{RunID: "r7", TenantID: "t1"}}}
+	s.SetDagCallbacks(cb, cb)
+	for range 2 {
+		if err := s.Step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cb.orphanCalls != 1 {
+		t.Errorf("checked the invariant %d times in one interval, want 1", cb.orphanCalls)
+	}
+	if !strings.Contains(logs.String(), "claimed run has no callback attempt") || !strings.Contains(logs.String(), "run=r7") {
+		t.Errorf("log = %q; want the claimed run named", logs.String())
+	}
+	now = now.Add(callbackInvariantEvery)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if cb.orphanCalls != 2 {
+		t.Errorf("checked the invariant %d times after the interval, want 2", cb.orphanCalls)
+	}
+}
+
 // A refused dispatch fails the callback for good, as for a task: a callback
 // attempt is never retried.
 func TestDispatchStepFailsARefusedCallback(t *testing.T) {
 	store := newFakeStore()
 	s := newScheduler(store)
 	s.SetDispatcher(&fakeDispatcher{disp: executor.Refused, err: errors.New("image gone")})
-	cb := &fakeCallbacks{waiting: []DagCallbackAttempt{waitingCallback("r9", domain.TaskStateScheduled, time.Minute)}}
+	cb := &fakeCallbacks{dispatchable: []DagCallbackAttempt{waitingCallback("r9", domain.TaskStateScheduled, time.Minute)}}
 	s.SetDagCallbacks(cb, cb)
 	if err := s.Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -222,7 +325,7 @@ func TestDispatchStepFailsARefusedCallback(t *testing.T) {
 func TestDispatchStepWithoutADispatcherFailsTheCallback(t *testing.T) {
 	store := newFakeStore()
 	s := newScheduler(store)
-	cb := &fakeCallbacks{waiting: []DagCallbackAttempt{waitingCallback("r9", domain.TaskStateScheduled, time.Minute)}}
+	cb := &fakeCallbacks{dispatchable: []DagCallbackAttempt{waitingCallback("r9", domain.TaskStateScheduled, time.Minute)}}
 	s.SetDagCallbacks(cb, cb)
 	if err := s.Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -238,7 +341,7 @@ func TestFollowerDispatchesNoCallback(t *testing.T) {
 	s.SetLeading(false)
 	d := &fakeDispatcher{}
 	s.SetDispatcher(d)
-	cb := &fakeCallbacks{waiting: []DagCallbackAttempt{waitingCallback("r9", domain.TaskStateScheduled, time.Minute)}}
+	cb := &fakeCallbacks{dispatchable: []DagCallbackAttempt{waitingCallback("r9", domain.TaskStateScheduled, time.Minute)}}
 	s.SetDagCallbacks(cb, cb)
 	if err := s.Step(context.Background()); err != nil {
 		t.Fatal(err)

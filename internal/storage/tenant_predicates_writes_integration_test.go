@@ -314,6 +314,38 @@ func TestDagCallbackStatementsNeedTheOwningTenantIntegration(t *testing.T) {
 	if kind, err := q.DagCallbackKind(ctx, queries.DagCallbackKindParams{TenantID: f.owner, DagRunID: f.runUUID}); err != nil || kind != "on_failure" {
 		t.Errorf("DagCallbackKind as the owner = %q, %v; want on_failure", kind, err)
 	}
+	// The scheduler's sweeps read every tenant; each joins the run, the DAG,
+	// the version and the tenant by the callback row's own tenant, so the
+	// row comes back under the tenant that owns it.
+	f.exec(t, `UPDATE dag_runs SET callback_claimed_at = now() - interval '2 hours' WHERE id = $1`, f.runUUID)
+	page, err := q.ListDispatchableDagCallbacks(ctx, 100000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	swept, err := q.ListDagCallbacksPastStartDeadline(ctx, queries.ListDagCallbacksPastStartDeadlineParams{DefaultStartWithinSeconds: 1800, RowLimit: 100000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, r := range page {
+		if r.DagRunID == f.runUUID {
+			seen++
+			if r.TenantID != f.owner {
+				t.Errorf("ListDispatchableDagCallbacks returned the run under tenant %v", r.TenantID)
+			}
+		}
+	}
+	for _, r := range swept {
+		if r.DagRunID == f.runUUID {
+			seen++
+			if r.TenantID != f.owner {
+				t.Errorf("ListDagCallbacksPastStartDeadline returned the run under tenant %v", r.TenantID)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("the owner's callback was listed %d times by the two sweeps, want 2", seen)
+	}
 	if n, err := q.ParkDagCallback(ctx, queries.ParkDagCallbackParams{TenantID: f.other, DagRunID: f.runUUID}); err != nil || n != 0 {
 		t.Errorf("ParkDagCallback as another tenant = %d, %v; want 0", n, err)
 	}
