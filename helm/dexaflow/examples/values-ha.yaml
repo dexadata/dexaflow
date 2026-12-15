@@ -177,6 +177,7 @@ redis:
   url: "redis://redis:6379/0"
 
 auth:
+  # At least 32 bytes or the server refuses to start: `openssl rand -hex 32`.
   jwtSecret: "CHANGEME-jwt-signing-secret"
 # 32 raw bytes or 64-char hex. Generate: openssl rand -hex 32
 secretKey: "CHANGEME-dexaflow-secret-key-32b"

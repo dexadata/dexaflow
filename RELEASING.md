@@ -461,8 +461,7 @@ looked.
 `required_status_checks` rule, read from the API each time, so the gate and
 the merge queue agree) whose newest run that was not skipped did not pass:
 failure, cancelled, timed out, or never ran. A check still running is waited
-for, not judged. On `main` the push run skips the heavy jobs the merge queue
-already ran, so a skipped run is not a verdict. A check the base does not
+for, not judged. A skipped run is not a verdict. A check the base does not
 require (the coverage badge, an E2E job outside the required set) is reported
 as a warning by the gate and judged by the merge commit wait, where transient
 failures are rerun first.
@@ -476,8 +475,8 @@ failures are rerun first.
 | `cut-release.sh` before the tag | every required check passed on the merge commit | none |
 | `release.yaml`, job `ci-gate` | every required check passed on the tagged commit, so a tag pushed by hand is judged too | none |
 
-A required check has no override: it is the line the merge queue holds every
-change to. `--allow-red=<reason>` is for a check the base does not require
+A required check has no override: it is the line every change to the branch
+is held to. `--allow-red=<reason>` is for a check the base does not require
 that is red for a reason that does not touch the release (an external API
 outage in the badge job); the reason goes into the tag annotation as
 `Red-CI-override: <reason>` and into `.release-<tag>.log` as
@@ -581,15 +580,28 @@ scripts/cut-release.sh --self-test
 
 ## rc → GA promotion
 
-Cut `vX.Y.Z-rc.1` first, let the field validate it (especially the upgrade path
-and any security-sensitive change), then promote to `vX.Y.Z`. Before the GA,
-run the GA rows of `test/release/perf-reliability-checklist.md` and, on a real
-cluster, `test/release/rc-cluster-validation.md`, and commit its run header and
-§6 table as `test/release/results/<rc tag>.md` (from `results/TEMPLATE.md`).
-From v0.5.11 on, the cut refuses a GA whose rcs have no complete record
+**When a release is cut.** A patch ships when there is a fix to ship (a
+security fix, a regression, a fix a user waits for), not on a weekly schedule.
+A minor ships every two to three months.
+
+**A minor** (`vX.Y.0`): cut `vX.Y.0-rc.1` first, let the field validate it
+(especially the upgrade path and any security-sensitive change), then promote
+to `vX.Y.0`. Before the GA, run the GA rows of
+`test/release/perf-reliability-checklist.md` and, on a real cluster,
+`test/release/rc-cluster-validation.md`, and commit its run header and §6
+table as `test/release/results/<rc tag>.md` (from `results/TEMPLATE.md`). The
+cut refuses a minor GA whose rcs have no complete record
 (`scripts/check-rc-validation.sh`, #1026): every header field filled, every row
 PASS, FAIL with the issue opened for it, or NOT VERIFIED when the cluster at
-hand cannot settle it. The run stays manual; only skipping it silently is gone.
+hand cannot settle it. The cluster run is bounded (a day, not weeks) and does
+not freeze `main`.
+
+**A patch** (`vX.Y.Z`, Z > 0) needs no validation record and no cluster run
+(from 2026-12-12; v0.5.11 to v0.6.0 patches were gated). A patch with a new
+migration gets an rc first, so the upgrade and rollback of review 7 run on it.
+A patch without one may be cut as a GA straight from a green `main`: it builds
+its images (there is no rc to promote), and every other gate of the cut still
+runs.
 
 A GA publishes the container images its last green rc validated instead of
 building new ones

@@ -71,8 +71,15 @@ JOIN tenants t ON t.id = u.tenant_id
 WHERE u.id = $1;
 
 -- name: UpdateUserPassword :execrows
+-- Sets a user's password hash. When the hash actually changes, it also stamps
+-- sessions_valid_after, so a session or renewal issued under the old password
+-- is refused (#2684): resetting a password after a suspected compromise ends
+-- the sessions it may have opened. Writing the same hash again, as a restart
+-- that reconciles the bootstrap admin does, leaves the stamp alone.
 UPDATE users
-SET password_hash = $3
+SET password_hash = $3,
+    sessions_valid_after = CASE WHEN password_hash IS DISTINCT FROM $3
+                                THEN now() ELSE sessions_valid_after END
 WHERE email = $2
   AND tenant_id = (SELECT id FROM tenants WHERE name = $1);
 
@@ -140,6 +147,18 @@ JOIN role_permissions rp ON rp.role_id = ur.role_id
 JOIN permissions p ON p.id = rp.permission_id
 WHERE ur.user_id = $1;
 
+-- name: CountUsersByEmailFold :one
+-- Does any user of the tenant hold this address, compared case-insensitively?
+-- OIDC just-in-time provisioning asks before it inserts. The table's
+-- users_email_per_tenant UNIQUE compares exact text, so without this check an
+-- address the IdP sends in another case than the stored one would create a
+-- second account for the same person, and one in the same case would fail as an
+-- unexplained conflict. Local and OIDC users count alike.
+SELECT COUNT(*)
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+WHERE t.name = $1 AND lower(u.email) = lower($2);
+
 -- name: CountLocalPasswordUser :one
 -- Does this address have a usable LOCAL password login in the tenant? The boot
 -- check on auth.oidc.break_glass_emails asks it: an address on that allowlist
@@ -154,3 +173,54 @@ SELECT COUNT(*)
 FROM users u
 JOIN tenants t ON t.id = u.tenant_id
 WHERE t.name = $1 AND lower(u.email) = lower($2) AND u.password_hash IS NOT NULL AND u.is_active;
+
+-- name: GetOIDCLinkCandidates :many
+-- Every account of the tenant holding this address, compared
+-- case-insensitively, locked for the link that follows in the same
+-- transaction. The caller refuses unless exactly one row comes back, and
+-- reads the rest to name the refusal: an inactive account or one that already
+-- has an OIDC identity. users_email_per_tenant compares exact text, so two
+-- spellings of one address can both exist; that is ambiguous, never a pick.
+-- Whether the account is privileged is asked by CountUserAdminGrants after
+-- this lock, not here: a role grant committed while this statement waited for
+-- the lock would not be seen by a subquery of the same statement.
+SELECT u.id, u.email, u.is_active,
+       (u.oidc_provider IS NOT NULL OR u.oidc_subject IS NOT NULL)::boolean AS linked,
+       (u.password_hash IS NOT NULL)::boolean AS has_password
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+WHERE t.name = $1 AND lower(u.email) = lower($2)
+ORDER BY u.id
+FOR UPDATE OF u;
+
+-- name: CountUserAdminGrants :one
+-- How many of the user's roles make it an administrator, the way the
+-- authorizer decides it (pkg/authn): a role named admin, a permission with the
+-- admin action, or a write on users (which can create users and grant any
+-- role, so it reaches admin). An OIDC link refuses such an account. Asked
+-- after GetOIDCLinkCandidates locked the user row: a grant needs a key-share
+-- lock on that row, so none can land between this read and the link.
+SELECT COUNT(*)
+FROM user_roles ur
+JOIN roles r ON r.id = ur.role_id
+WHERE ur.user_id = $1
+  AND (r.name = 'admin' OR EXISTS (
+      SELECT 1
+      FROM role_permissions rp
+      JOIN permissions p ON p.id = rp.permission_id
+      WHERE rp.role_id = r.id
+        AND (p.action = 'admin' OR (p.action = 'write' AND p.resource IN ('user', '*')))
+  ));
+
+-- name: LinkOIDCIdentity :execrows
+-- Bind an OIDC identity to one existing account and remove its local
+-- password, so the identity provider becomes its only sign-in. Guarded so it
+-- writes nothing unless the row is still in the tenant, active and unlinked:
+-- a concurrent link or deactivation makes it a no-op the caller reports. A
+-- subject already bound elsewhere fails the (oidc_provider, oidc_subject)
+-- unique and surfaces as a conflict.
+UPDATE users
+SET oidc_provider = $3, oidc_subject = $4, password_hash = NULL
+WHERE id = $1 AND tenant_id = $2
+  AND is_active
+  AND oidc_provider IS NULL AND oidc_subject IS NULL;

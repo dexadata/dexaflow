@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -16,11 +17,11 @@ import (
 )
 
 // API token lifetimes (ADR 0074). A token lives 90 days unless the caller
-// asks otherwise, at least an hour and at most a year.
+// asks otherwise, at least an hour and at most auth.api_tokens.max_ttl,
+// which is 90 days unless the operator sets it (#2683).
 const (
 	defaultAPITokenTTL = 90 * 24 * time.Hour
 	minAPITokenTTL     = time.Hour
-	maxAPITokenTTL     = 365 * 24 * time.Hour
 )
 
 // maxAPITokenBody bounds the create request body.
@@ -87,11 +88,11 @@ func toAPITokenDTO(t auth.APIToken) apiTokenDTO {
 // role permission, since every signed-in user manages its own tokens, and no
 // scope grants them, so jwtAuth refuses them to every scoped token: a token
 // can never mint, list or revoke tokens.
-func registerAPITokens(r gin.IRouter, store TokenStore, audit AuthAuditWriter) {
+func registerAPITokens(r gin.IRouter, store TokenStore, audit AuthAuditWriter, maxTTL time.Duration) {
 	if store == nil {
 		return
 	}
-	r.POST("/api/v2/apiTokens", createAPITokenHandler(store, audit))
+	r.POST("/api/v2/apiTokens", createAPITokenHandler(store, audit, maxTTL))
 	r.GET("/api/v2/apiTokens", listAPITokensHandler(store))
 	r.DELETE("/api/v2/apiTokens/:token_id", revokeAPITokenHandler(store, audit))
 }
@@ -111,14 +112,17 @@ func tokenOwnerFilter(user *auth.User) string {
 	return user.ID
 }
 
-func createAPITokenHandler(store TokenStore, audit AuthAuditWriter) gin.HandlerFunc {
+func createAPITokenHandler(store TokenStore, audit AuthAuditWriter, maxTTL time.Duration) gin.HandlerFunc {
+	if maxTTL <= 0 {
+		maxTTL = defaultAPITokenTTL
+	}
 	return func(c *gin.Context) {
 		user, ok := UserFromContext(c)
 		if !ok || user.Scoped {
 			AbortProblem(c, http.StatusForbidden, "forbidden", scopedRouteRefusal)
 			return
 		}
-		req, scopes, ttl, err := parseCreateAPIToken(c)
+		req, scopes, ttl, err := parseCreateAPIToken(c, maxTTL)
 		if err != nil {
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
@@ -148,8 +152,10 @@ func createAPITokenHandler(store TokenStore, audit AuthAuditWriter) gin.HandlerF
 }
 
 // parseCreateAPIToken reads and validates the create body: a known field set,
-// a well-formed name, a scope a token may carry, and a lifetime within bounds.
-func parseCreateAPIToken(c *gin.Context) (createAPITokenBody, []string, time.Duration, error) {
+// a well-formed name, a scope a token may carry, and a lifetime from one hour
+// to maxTTL. With no lifetime asked for, the token gets 90 days or maxTTL,
+// whichever is shorter.
+func parseCreateAPIToken(c *gin.Context, maxTTL time.Duration) (createAPITokenBody, []string, time.Duration, error) {
 	var req createAPITokenBody
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxAPITokenBody))
 	dec.DisallowUnknownFields()
@@ -166,11 +172,12 @@ func parseCreateAPIToken(c *gin.Context) (createAPITokenBody, []string, time.Dur
 	if !ok {
 		return req, nil, 0, errors.New(`scope must be "deploy" or "read"`)
 	}
-	ttl := defaultAPITokenTTL
+	ttl := min(defaultAPITokenTTL, maxTTL)
 	if req.ExpiresInSeconds != nil {
 		secs := *req.ExpiresInSeconds
-		if secs < int64(minAPITokenTTL/time.Second) || secs > int64(maxAPITokenTTL/time.Second) {
-			return req, nil, 0, errors.New("expires_in_seconds must be between 3600 (one hour) and 31536000 (365 days)")
+		maxSecs := int64(maxTTL / time.Second)
+		if secs < int64(minAPITokenTTL/time.Second) || secs > maxSecs {
+			return req, nil, 0, fmt.Errorf("expires_in_seconds must be between 3600 (one hour) and %d (%s, auth.api_tokens.max_ttl)", maxSecs, humanTTL(maxTTL))
 		}
 		ttl = time.Duration(secs) * time.Second
 	}
@@ -242,4 +249,17 @@ func recordTokenEvent(c *gin.Context, audit AuthAuditWriter, user *auth.User, ac
 	if err := audit.RecordAuthEvent(c.Request.Context(), user.TenantID, user.ID, action, user.Email, "success", fields); err != nil {
 		slog.WarnContext(c.Request.Context(), "recording api token audit", "action", action, "token_id", tok.ID, "error", err)
 	}
+}
+
+// humanTTL writes a lifetime in days when it is whole days, and as a Go
+// duration otherwise.
+func humanTTL(d time.Duration) string {
+	const day = 24 * time.Hour
+	switch {
+	case d == day:
+		return "1 day"
+	case d%day == 0:
+		return fmt.Sprintf("%d days", d/day)
+	}
+	return d.String()
 }
