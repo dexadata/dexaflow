@@ -70,8 +70,11 @@ type WarmPlacer interface {
 
 // Resolved is the execution context the dispatcher needs to launch a task.
 type Resolved struct {
-	TaskInstanceID  string
-	TenantID        string
+	TaskInstanceID string
+	TenantID       string
+	// TenantName is the tenant's name, which the per-tenant execution
+	// allowlist is keyed by (issue #2686).
+	TenantName      string
 	Image           string
 	ImagePullPolicy string
 	TryNumber       int
@@ -430,7 +433,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 		AgentToken:           token,
 		// Cluster-operator policy, not a per-task choice — see PlatformDefaults.
 		PodSecurity:                   d.defaults.PodSecurity,
-		ExecutionPolicy:               d.defaults.ExecutionPolicy,
+		ExecutionPolicy:               d.defaults.ExecutionPolicy.ForTenant(r.TenantName),
 		AttemptLifetimeCeilingSeconds: wholeSeconds(d.attemptLifetimeCeiling),
 	}
 	if task.ExecutionTimeoutSeconds != nil {
@@ -506,12 +509,14 @@ func (d *Dispatcher) refuseBeforeToken(runID, dagID string, task domain.TaskSpec
 	}
 	// The same for the execution allowlist (issue #629), for a DAG registered
 	// before the list changed.
-	if refused := d.defaults.ExecutionPolicy.CheckTask(task); refused != nil {
+	// Both narrow to the run's tenant (issue #2686).
+	policy := d.defaults.ExecutionPolicy.ForTenant(r.TenantName)
+	if refused := policy.CheckTask(task); refused != nil {
 		return false, refused
 	}
 	// The image allowlist (issue #537 C2) checks the image this run resolved,
 	// the one the pod (or a warm worker of this version) would run.
-	if refused := d.defaults.ExecutionPolicy.CheckImage(r.Image); refused != nil {
+	if refused := policy.CheckImage(r.Image); refused != nil {
 		return false, fmt.Errorf("task %q: %w", task.TaskID, refused)
 	}
 	// Register caps a source-mode source only while the mode is on; a version

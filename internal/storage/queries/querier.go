@@ -818,6 +818,10 @@ type Querier interface {
 	// Retention janitor (performance item D5). Every statement is tenant scoped and
 	// bounded; the janitor in internal/retention paces and caps them.
 	ListTenantIDs(ctx context.Context) ([]pgtype.UUID, error)
+	// Every tenant's id and name, for the warm pool reconcile when the execution
+	// allowlist has per-tenant entries (#2686). Not tenant scoped: it maps ids the
+	// caller already holds to names, and the table holds one row per tenant.
+	ListTenantNames(ctx context.Context) ([]ListTenantNamesRow, error)
 	// "role:action:resource" for every grant of a tenant's built-in roles.
 	ListTenantRolePermissions(ctx context.Context, name string) ([]string, error)
 	// The events after the cursor in serving order, (xid, id), among those whose

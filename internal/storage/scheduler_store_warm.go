@@ -44,6 +44,9 @@ type activeWarmVersion struct {
 	// warm workers would serve none of its tasks, so it gets no target
 	// (#2065).
 	noWarmTask bool
+	// tenantName is the owning tenant's name, set only when the execution
+	// allowlist has per-tenant entries (#2686).
+	tenantName string
 }
 
 // warmTargets dedupes the active versions (many runs share one immutable
@@ -72,9 +75,10 @@ func warmTargets(versions []activeWarmVersion, exec WarmExecution, policy *domai
 			// workers (ADR 0095).
 			continue
 		}
-		if policy.CheckImage(v.image) != nil {
-			// Issue #537 C2: dispatch refuses this version's tasks, and a warm
-			// pod would run the disallowed image before any task reached it.
+		if policy.ForTenant(v.tenantName).CheckImage(v.image) != nil {
+			// Issue #537 C2 and #2686: dispatch refuses this version's tasks,
+			// and a warm pod would run the disallowed image before any task
+			// reached it.
 			continue
 		}
 		if v.noWarmTask {
@@ -101,7 +105,8 @@ func warmTargets(versions []activeWarmVersion, exec WarmExecution, policy *domai
 			MaxPoolSize: exec.Pools.MaxPoolSize,
 			// TenantID owns this dag_version; the reconciler sums a tenant's idle
 			// floors and rations its aggregate budget across versions (M4).
-			TenantID: v.tenantID,
+			TenantID:   v.tenantID,
+			TenantName: v.tenantName,
 		})
 	}
 	return out
@@ -155,7 +160,11 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 		ids = append(ids, c.versionID)
 	}
 	// One query for every cold version, not one per prewarmed DAG (#1707).
-	if err := s.specs.prefetch(ctx, s.q, ids); err != nil {
+	if perr := s.specs.prefetch(ctx, s.q, ids); perr != nil {
+		return nil, perr
+	}
+	names, err := s.warmTenantNames(ctx)
+	if err != nil {
 		return nil, err
 	}
 	versions := make([]activeWarmVersion, 0, len(cands))
@@ -164,7 +173,9 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 		if err != nil {
 			return nil, err
 		}
+		tenantName := names[c.tenantID]
 		versions = append(versions, activeWarmVersion{
+			tenantName:   tenantName,
 			dagVersionID: uuidToString(c.versionID),
 			dagID:        spec.DagID,
 			image:        spec.Image,
@@ -176,10 +187,28 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 			hasSource: spec.Source != "",
 			prewarm:   c.prewarm,
 			// #2065: the per-task half of the decision dispatch places with.
-			noWarmTask: noWarmTask(s.warmPlacement, s.warmPolicy, spec.Tasks),
+			noWarmTask: noWarmTask(s.warmPlacement, s.warmPolicy.ForTenant(tenantName), spec.Tasks),
 		})
 	}
 	return warmTargets(versions, s.warmExec, s.warmPolicy), nil
+}
+
+// warmTenantNames maps tenant ids to names, read only when the execution
+// allowlist has per-tenant entries (#2686): the tenants table is small and
+// the warm reconcile is not on the dispatch path.
+func (s *SchedulerStore) warmTenantNames(ctx context.Context) (map[pgtype.UUID]string, error) {
+	if !s.warmPolicy.HasTenants() {
+		return nil, nil //nolint:nilnil // no tenant entries: every version reads the global policy
+	}
+	rows, err := s.q.ListTenantNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing tenant names: %w", err)
+	}
+	names := make(map[pgtype.UUID]string, len(rows))
+	for _, r := range rows {
+		names[r.ID] = r.Name
+	}
+	return names, nil
 }
 
 // noWarmTask reports whether dispatch would place none of tasks on a warm
