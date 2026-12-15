@@ -192,8 +192,9 @@ func retentionConfig(sec config.RetentionSection) retention.Config {
 // never the primary path. Each phase runs under its own one-interval budget
 // (maintenancePhaseTimeout). Lite/subprocess never calls this: no pods, no
 // reaping.
-func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace string, reporter executor.OutcomeReporter, confirmer executor.InfraConfirmer, overrides overrideObservers, reaper *executor.Reaper, leading func() bool, logger *slog.Logger, podInformer *executor.PodInformer, podEvents bool, settled executor.SettledRunChecker, abandoned abandonedPods, pendingTimeout time.Duration) {
+func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace string, reporter executor.OutcomeReporter, confirmer executor.InfraConfirmer, overrides overrideObservers, reaper *executor.Reaper, leading func() bool, logger *slog.Logger, podInformer *executor.PodInformer, podEvents bool, settled executor.SettledRunChecker, abandoned abandonedPods, pendingTimeout time.Duration, sweep sweepOptions) {
 	rec := executor.NewReconciler(cs, namespace, reporter)
+	sweep.wire(rec)
 	// Stop the live pods of attempts a verdict ended (a run or task instance
 	// marked through the API, a stopped tenant) whose agent did not stop them,
 	// under the reapers' destructive gate (#2430).
@@ -232,6 +233,20 @@ func startMaintenance(ctx context.Context, cs kubernetes.Interface, namespace st
 		defer cycle.Unlock()
 		maintenanceCycle(ctx, maintenancePhaseTimeout, rec.Reconcile, reaper.ReapOnce, logger)
 	})
+}
+
+// sweepOptions are the reconciler settings of ADR 0115 sections 5 and 6.
+type sweepOptions struct {
+	// leaderSince ties the memory of settled pods to one leadership
+	// (Scheduler.LeaderSince); nil keeps it for the process lifetime.
+	leaderSince func() time.Time
+}
+
+// wire applies the options to rec.
+func (o sweepOptions) wire(rec *executor.Reconciler) {
+	if o.leaderSince != nil {
+		rec.SetLeaderSince(o.leaderSince)
+	}
 }
 
 // abandonedPods is what the reconciler's abandoned pod teardown needs: the

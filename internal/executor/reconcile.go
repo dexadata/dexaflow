@@ -617,6 +617,9 @@ type Reconciler struct {
 	// unsched starts a pod's unschedulable clock no earlier than this
 	// reconciler's first sight of it (see unschedTracker).
 	unsched unschedTracker
+	// settled remembers, by UID, the terminal pods already settled, so a
+	// sweep skips their database call (settled_memory.go, #1610).
+	settled settledPods
 }
 
 // NewReconciler builds a Reconciler over the given cluster and outcome reporter.
@@ -675,7 +678,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 		// the heartbeat reaper catches it. On a genuine DB error, leave the pod and
 		// try again next tick.
 		if v.settle != settleNothing {
-			if err := r.settlePod(ctx, pod, v); err != nil {
+			if err := r.settleOnce(ctx, pod, v); err != nil {
 				// A failed settle, or a Pending bound on an attempt that
 				// started since the snapshot: keep the pod either way.
 				runs.block(pod)
@@ -709,6 +712,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 	// apiserver calls never delay the reaper's settling gate.
 	r.lastSweepCompleted.Store(started.UnixNano())
 	r.unsched.prune(started)
+	r.settled.retain(pods)
 	// Confirm the provisional infra marks against this sweep's pods (ADR 0052
 	// amendment, part 2).
 	r.confirmInfraMarks(ctx, pods)
@@ -760,10 +764,10 @@ func (r *Reconciler) listTaskPods(ctx context.Context) ([]*corev1.Pod, error) {
 // caller may retry.
 func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, present bool) (bool, error) {
 	v := r.classify(pod, r.now())
-	if !v.terminal || v.settle == settleNothing {
+	if !v.terminal || v.settle == settleNothing || r.settled.has(pod) {
 		return false, nil
 	}
-	if err := r.settlePod(ctx, pod, v); err != nil {
+	if err := r.settleOnce(ctx, pod, v); err != nil {
 		if errors.Is(err, errAttemptStarted) {
 			// A newer attempt started since the pod was read: nothing to
 			// settle, and the sweep decides about the pod.
@@ -775,6 +779,22 @@ func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, prese
 		r.collectBound(ctx, pod)
 	}
 	return true, nil
+}
+
+// settleOnce settles a terminal pod unless this leadership already settled
+// it, and remembers it once settled (settled_memory.go, #1610). A failed
+// settle is not remembered, so it is retried as before, and neither is a
+// Pending bound whose attempt started since the snapshot (errAttemptStarted):
+// that attempt is live, and its pod's real end must still be settled.
+func (r *Reconciler) settleOnce(ctx context.Context, pod *corev1.Pod, v verdict) error {
+	if r.settled.has(pod) {
+		return nil
+	}
+	if err := r.settlePod(ctx, pod, v); err != nil {
+		return err
+	}
+	r.settled.remember(pod)
+	return nil
 }
 
 // settlePod records the pod's recovered outcome against its task instance,

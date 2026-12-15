@@ -56,9 +56,11 @@ func (c *countingReporter) RescheduleTask(_ context.Context, id string, _, _ int
 	return c.count(id)
 }
 
-// withUID gives a test pod the UID the apiserver would have assigned.
+// withUID gives a test pod the UID and creation time the apiserver would
+// have assigned, so it is young enough to stay through the sweeps.
 func withUID(pod *corev1.Pod, uid string) *corev1.Pod {
 	pod.UID = types.UID(uid)
+	pod.CreationTimestamp = metav1.Now()
 	return pod
 }
 
@@ -122,7 +124,8 @@ func TestSweepSettlesANewPodUnderAnOldName(t *testing.T) {
 
 // A pod with no UID (a hand-made object) is never remembered.
 func TestSweepNeverRemembersAPodWithoutUID(t *testing.T) {
-	cs := fake.NewClientset(managedPod("p-fail", "ti-fail", corev1.PodFailed))
+	pod := withUID(managedPod("p-fail", "ti-fail", corev1.PodFailed), "")
+	cs := fake.NewClientset(pod)
 	reporter := &countingReporter{}
 	r := NewReconciler(cs, "leoflow", reporter)
 	sweep(t, r)
