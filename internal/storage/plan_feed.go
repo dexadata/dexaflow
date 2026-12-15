@@ -183,39 +183,6 @@ func (s *PlanFeedStore) HorizonPassed(ctx context.Context, xid uint64) (bool, er
 	return passed, nil
 }
 
-// Read returns the feed rows committed since prev was taken, and the
-// statement's own snapshot, the next watermark: the rows at or above prev's
-// xmax and the rows of the transactions prev listed in flight. A zero prev
-// reads every row.
-func (s *PlanFeedStore) Read(ctx context.Context, prev FeedSnapshot) ([]PlanChange, FeedSnapshot, error) {
-	inFlight := make([]string, len(prev.Xip))
-	for i, x := range prev.Xip {
-		inFlight[i] = strconv.FormatUint(x, 10)
-	}
-	rows, err := s.q.ReadPlanChanges(ctx, queries.ReadPlanChangesParams{
-		AfterXmax: strconv.FormatUint(prev.Xmax, 10),
-		InFlight:  inFlight,
-	})
-	if err != nil {
-		return nil, FeedSnapshot{}, fmt.Errorf("reading plan changes: %w", err)
-	}
-	if len(rows) == 0 {
-		return nil, FeedSnapshot{}, errors.New("reading plan changes: no snapshot returned")
-	}
-	snap, err := ParseFeedSnapshot(rows[0].Snapshot)
-	if err != nil {
-		return nil, FeedSnapshot{}, fmt.Errorf("reading plan changes: %w", err)
-	}
-	out := make([]PlanChange, 0, len(rows))
-	for _, r := range rows {
-		if r.Kind == nil || !r.Key.Valid {
-			continue
-		}
-		out = append(out, PlanChange{Kind: PlanChangeKind(*r.Kind), Key: uuidToString(r.Key)})
-	}
-	return out, snap, nil
-}
-
 // Prune deletes up to limit feed rows below the watermark's xmin and reports
 // how many it deleted. It never deletes up to the watermark's xmax: a
 // transaction in flight at the watermark may have committed since, and its

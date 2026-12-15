@@ -18,8 +18,6 @@ type fakeStore struct {
 	disables     int
 	horizonAfter int // HorizonPassed answers true from this call on
 	horizonCalls int
-	reads        []storage.FeedSnapshot
-	answers      []readAnswer
 	prunes       []storage.FeedSnapshot
 	pruneLeft    []int64 // rows each Prune call deletes, in order
 	lapsedLeft   []int64
@@ -31,11 +29,6 @@ type fakeStore struct {
 	identities    []storage.ServerIdentity
 	identityErr   error
 	identityCalls int
-}
-
-type readAnswer struct {
-	changes []storage.PlanChange
-	snap    storage.FeedSnapshot
 }
 
 func (f *fakeStore) EnableRecording(_ context.Context, until time.Time) (wasOn bool, xid uint64, err error) {
@@ -51,16 +44,6 @@ func (f *fakeStore) DisableRecording(context.Context) (bool, error) {
 func (f *fakeStore) HorizonPassed(_ context.Context, xid uint64) (bool, error) {
 	f.horizonCalls++
 	return xid == 42 && f.horizonCalls > f.horizonAfter, nil
-}
-
-func (f *fakeStore) Read(_ context.Context, prev storage.FeedSnapshot) ([]storage.PlanChange, storage.FeedSnapshot, error) {
-	f.reads = append(f.reads, prev)
-	if f.err != nil {
-		return nil, storage.FeedSnapshot{}, f.err
-	}
-	a := f.answers[0]
-	f.answers = f.answers[1:]
-	return a.changes, a.snap, nil
 }
 
 func pop(s *[]int64) int64 {
@@ -112,19 +95,32 @@ func newTestFeed(store *fakeStore, now *time.Time) (*Feed, *gauges) {
 	g := &gauges{}
 	f := New(store, g)
 	f.now = func() time.Time { return *now }
-	f.sleep = func(context.Context, time.Duration) error { return nil }
 	f.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return f, g
 }
 
+// begin calls Begin until the horizon has passed, as the tick does once per
+// tick.
+func begin(t *testing.T, f *Feed) error {
+	t.Helper()
+	for range 100 {
+		ready, err := f.Begin(context.Background())
+		if err != nil || ready {
+			return err
+		}
+	}
+	t.Fatal("the horizon never passed")
+	return nil
+}
+
 // Becoming leader sets the switch five minutes ahead, then waits until no
 // transaction that read it as off is running (ADR 0115 section 2).
-func TestStartSetsTheSwitchAndWaitsForTheHorizon(t *testing.T) {
+func TestBeginSetsTheSwitchAndWaitsForTheHorizon(t *testing.T) {
 	now := time.Unix(1000, 0)
 	store := &fakeStore{horizonAfter: 2}
 	f, _ := newTestFeed(store, &now)
-	if err := f.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := begin(t, f); err != nil {
+		t.Fatalf("Begin: %v", err)
 	}
 	if len(store.enables) != 1 || !store.enables[0].Equal(now.Add(SwitchLease)) {
 		t.Errorf("switch set to %v, want once to %v", store.enables, now.Add(SwitchLease))
@@ -134,42 +130,31 @@ func TestStartSetsTheSwitchAndWaitsForTheHorizon(t *testing.T) {
 	}
 }
 
-// Each tick reads from the watermark and moves it to the read's snapshot.
-func TestNextReadsFromTheWatermark(t *testing.T) {
+// Accept moves the watermark to each read's snapshot.
+func TestAcceptMovesTheWatermark(t *testing.T) {
 	now := time.Unix(1000, 0)
-	s1 := storage.FeedSnapshot{Xmin: 10, Xmax: 20}
-	s2 := storage.FeedSnapshot{Xmin: 15, Xmax: 30}
-	store := &fakeStore{wasOn: true, answers: []readAnswer{
-		{changes: []storage.PlanChange{{Kind: storage.PlanChangeRun, Key: "r1"}}, snap: s2},
-		{snap: s2},
-	}}
-	f, _ := newTestFeed(store, &now)
-	f.Reset(s1)
-	changes, reload, err := f.Next(context.Background())
-	if err != nil || reload || len(changes) != 1 {
-		t.Fatalf("Next = %v, %v, %v; want one change", changes, reload, err)
+	f, _ := newTestFeed(&fakeStore{wasOn: true}, &now)
+	f.Reset(storage.FeedSnapshot{Xmin: 10, Xmax: 20})
+	if f.Accept(storage.FeedSnapshot{Xmin: 15, Xmax: 30}) {
+		t.Fatal("a snapshot ahead of the watermark was taken for a failover")
 	}
-	if _, _, err := f.Next(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if store.reads[0].Xmax != 20 || store.reads[1].Xmax != 30 {
-		t.Errorf("reads from %v, want the watermark then the first read's snapshot", store.reads)
+	if wm := f.Watermark(); wm.Xmin != 15 || wm.Xmax != 30 {
+		t.Errorf("watermark = %s, want the accepted snapshot", wm)
 	}
 }
 
 // The switch is renewed every RenewEvery, before the read, not every tick.
-func TestNextRenewsTheSwitchEveryInterval(t *testing.T) {
+func TestPrepareRenewsTheSwitchEveryInterval(t *testing.T) {
 	now := time.Unix(1000, 0)
-	s := storage.FeedSnapshot{Xmin: 10, Xmax: 20}
-	store := &fakeStore{wasOn: true, answers: []readAnswer{{snap: s}, {snap: s}, {snap: s}}}
+	store := &fakeStore{wasOn: true}
 	f, _ := newTestFeed(store, &now)
-	if err := f.Start(context.Background()); err != nil {
+	if err := begin(t, f); err != nil {
 		t.Fatal(err)
 	}
-	f.Reset(s)
+	f.Reset(storage.FeedSnapshot{Xmin: 10, Xmax: 20})
 	for _, step := range []time.Duration{time.Second, RenewEvery} {
 		now = now.Add(step)
-		if _, _, err := f.Next(context.Background()); err != nil {
+		if _, err := f.Prepare(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -180,40 +165,40 @@ func TestNextRenewsTheSwitchEveryInterval(t *testing.T) {
 
 // A switch found expired at a renewal is a gap of lost feed rows: the
 // caller loads its full view again.
-func TestNextReloadsAfterTheSwitchLapsed(t *testing.T) {
+func TestPrepareReloadsAfterTheSwitchLapsed(t *testing.T) {
 	now := time.Unix(1000, 0)
-	s := storage.FeedSnapshot{Xmin: 10, Xmax: 20}
-	store := &fakeStore{wasOn: false, answers: []readAnswer{{snap: s}}}
+	store := &fakeStore{wasOn: false}
 	f, _ := newTestFeed(store, &now)
-	f.Reset(s)
-	_, reload, err := f.Next(context.Background())
+	f.Reset(storage.FeedSnapshot{Xmin: 10, Xmax: 20})
+	reload, err := f.Prepare(context.Background())
 	if err != nil || !reload {
-		t.Fatalf("Next after a lapsed switch = reload %v, %v; want a reload", reload, err)
+		t.Fatalf("Prepare after a lapsed switch = reload %v, %v; want a reload", reload, err)
 	}
 }
 
 // The xid counter going backwards is a failover: reload, and the failover
 // hook runs (it clears the pod sweep's memory).
-func TestNextReloadsOnAFailover(t *testing.T) {
+func TestAcceptReportsAFailover(t *testing.T) {
 	now := time.Unix(1000, 0)
-	store := &fakeStore{wasOn: true, answers: []readAnswer{{snap: storage.FeedSnapshot{Xmin: 5, Xmax: 15}}}}
-	f, _ := newTestFeed(store, &now)
+	f, _ := newTestFeed(&fakeStore{wasOn: true}, &now)
 	failovers := 0
 	f.OnFailover(func() { failovers++ })
 	f.Reset(storage.FeedSnapshot{Xmin: 10, Xmax: 20})
-	_, reload, err := f.Next(context.Background())
-	if err != nil || !reload || failovers != 1 {
-		t.Fatalf("Next with the counter back = reload %v, failovers %d, %v; want a reload and one failover", reload, failovers, err)
+	if !f.Accept(storage.FeedSnapshot{Xmin: 5, Xmax: 15}) || failovers != 1 {
+		t.Fatalf("Accept with the counter back: failovers %d; want a failover and the hook once", failovers)
+	}
+	if reload, err := f.Prepare(context.Background()); err != nil || !reload {
+		t.Errorf("Prepare after a failover = %v, %v; want a reload", reload, err)
 	}
 }
 
 // Before Reset there is no watermark to read from: the caller must load
 // its view first.
-func TestNextBeforeResetAsksForAReload(t *testing.T) {
+func TestPrepareBeforeResetAsksForAReload(t *testing.T) {
 	now := time.Unix(1000, 0)
 	f, _ := newTestFeed(&fakeStore{wasOn: true}, &now)
-	if _, reload, err := f.Next(context.Background()); err != nil || !reload {
-		t.Fatalf("Next before Reset = reload %v, %v; want a reload", reload, err)
+	if reload, err := f.Prepare(context.Background()); err != nil || !reload {
+		t.Fatalf("Prepare before Reset = reload %v, %v; want a reload", reload, err)
 	}
 }
 

@@ -135,7 +135,7 @@ func TestFeedDetectsAChangedServerIdentity(t *testing.T) {
 			f, _ := newTestFeed(store, &now)
 			hooked := 0
 			f.OnFailover(func() { hooked++ })
-			if err := f.Start(context.Background()); err != nil {
+			if err := begin(t, f); err != nil {
 				t.Fatal(err)
 			}
 			f.Reset(storage.FeedSnapshot{Xmin: 1, Xmax: 2})
@@ -156,8 +156,8 @@ func TestFeedRefusedServerIdentityFallsBackToTheCounter(t *testing.T) {
 	var logs bytes.Buffer
 	f.SetLogger(slog.New(slog.NewTextHandler(&logs, nil)))
 	for range 2 {
-		if err := f.Start(context.Background()); err != nil {
-			t.Fatalf("Start: %v", err)
+		if err := begin(t, f); err != nil {
+			t.Fatalf("Begin: %v", err)
 		}
 	}
 	f.Reset(storage.FeedSnapshot{Xmin: 1, Xmax: 2})
@@ -173,8 +173,8 @@ func TestFeedRefusedServerIdentityFallsBackToTheCounter(t *testing.T) {
 	}
 	other := &fakeStore{wasOn: true, identityErr: errors.New("connection reset")}
 	g, _ := newTestFeed(other, &now)
-	if err := g.Start(context.Background()); err == nil {
-		t.Error("Start hid an identity read that failed for another reason")
+	if _, err := g.Begin(context.Background()); err == nil {
+		t.Error("Begin hid an identity read that failed for another reason")
 	}
 }
 

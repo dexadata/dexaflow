@@ -12,6 +12,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/scheduler"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -197,12 +198,29 @@ func feedPool(t *testing.T, ctx context.Context) *storage.Postgres {
 	return pg
 }
 
+// feedReader reads the feed as the leader does, in one snapshot on its own
+// pool, and prunes it.
+type feedReader struct {
+	views *storage.SchedulerStore
+	*storage.PlanFeedStore
+}
+
+func newFeedReader(pg *storage.Postgres) feedReader {
+	return feedReader{views: storage.NewSchedulerStore(pg), PlanFeedStore: storage.NewPlanFeedStore(pg)}
+}
+
+// Read returns the feed rows committed since prev and the read's snapshot.
+func (r feedReader) Read(ctx context.Context, prev storage.FeedSnapshot) ([]storage.PlanChange, storage.FeedSnapshot, error) {
+	got, err := r.views.ReadViewChanges(ctx, prev, scheduler.ChangeRequest{})
+	return got.Changes, got.Snapshot, err
+}
+
 // A transaction in flight at a read is read once it commits, by the next
 // read, and a read returns its own snapshot (ADR 0115 section 2, step 1).
 func TestPlanFeedReadsATransactionInFlightOnceItCommits(t *testing.T) {
 	pg, repo, sched, _, ctx := openExecPG(t)
 	recordPlanChanges(t, pg, ctx)
-	feed := storage.NewPlanFeedStore(feedPool(t, ctx))
+	feed := newFeedReader(feedPool(t, ctx))
 	dagID := fmt.Sprintf("feed_inflight_%d", time.Now().UnixNano())
 	runUUID := seedRunningTask(t, repo, sched, ctx, dagID, "load")
 	_, watermark, err := feed.Read(ctx, storage.FeedSnapshot{})
@@ -254,7 +272,7 @@ func TestPlanFeedReadsATransactionInFlightOnceItCommits(t *testing.T) {
 func TestPlanFeedPruneKeepsTheRowsOfATransactionInFlight(t *testing.T) {
 	pg, repo, sched, _, ctx := openExecPG(t)
 	recordPlanChanges(t, pg, ctx)
-	feed := storage.NewPlanFeedStore(feedPool(t, ctx))
+	feed := newFeedReader(feedPool(t, ctx))
 	dagID := fmt.Sprintf("feed_prune_%d", time.Now().UnixNano())
 	runUUID := seedRunningTask(t, repo, sched, ctx, dagID, "load")
 

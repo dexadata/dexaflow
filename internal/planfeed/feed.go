@@ -15,7 +15,6 @@ package planfeed
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -30,8 +29,6 @@ const (
 	SwitchLease = 5 * time.Minute
 	// RenewEvery is how often the leader renews the switch.
 	RenewEvery = 30 * time.Second
-	// HorizonPoll is how often Start checks the horizon.
-	HorizonPoll = 50 * time.Millisecond
 	// PruneBatch is the rows one prune statement deletes at most.
 	PruneBatch = 5000
 	// MaxPruneBatches bounds the prune statements of one tick.
@@ -46,7 +43,6 @@ type Store interface {
 	EnableRecording(ctx context.Context, until time.Time) (wasOn bool, xid uint64, err error)
 	DisableRecording(ctx context.Context) (bool, error)
 	HorizonPassed(ctx context.Context, xid uint64) (bool, error)
-	Read(ctx context.Context, prev storage.FeedSnapshot) ([]storage.PlanChange, storage.FeedSnapshot, error)
 	Prune(ctx context.Context, watermark storage.FeedSnapshot, limit int) (int64, error)
 	PruneLapsed(ctx context.Context, limit int) (int64, error)
 	Size(ctx context.Context, limit int) (int64, error)
@@ -67,13 +63,12 @@ type Feed struct {
 	store      Store
 	rec        Recorder
 	now        func() time.Time
-	sleep      func(context.Context, time.Duration) error
 	wm         storage.FeedWatermark
 	ready      bool
 	renewedAt  time.Time
 	onFailover func()
 	mu         sync.Mutex
-	// identity is the server's system identifier and timeline at Start,
+	// identity is the server's system identifier and timeline when the horizon passed,
 	// compared on every read while the role may call pg_control_system and
 	// pg_control_checkpoint (control). refusedLogged keeps the log of a
 	// refusal to one line per process.
@@ -88,7 +83,7 @@ type Feed struct {
 
 // New builds a feed on store; a nil rec records nothing.
 func New(store Store, rec Recorder) *Feed {
-	return &Feed{store: store, rec: rec, now: time.Now, sleep: sleepCtx, logger: slog.Default()}
+	return &Feed{store: store, rec: rec, now: time.Now, logger: slog.Default()}
 }
 
 // SetLogger sets where the feed logs a refused failover check.
@@ -98,7 +93,7 @@ func (f *Feed) SetLogger(l *slog.Logger) {
 	}
 }
 
-// OnFailover sets the hook run when Next detects a failover, which clears
+// OnFailover sets the hook run when Prepare or Accept detects a failover, which clears
 // the memories that may hold lost commits (the pod sweep's settled pods).
 func (f *Feed) OnFailover(fn func()) {
 	f.mu.Lock()
@@ -106,35 +101,12 @@ func (f *Feed) OnFailover(fn func()) {
 	f.onFailover = fn
 }
 
-// Start sets the switch on becoming leader and waits until the horizon has
-// passed the transaction that set it, so no transaction that read the
-// switch as off is still running. It then reads the server's identity, the
-// failover check beside the transaction counter; a role refused it logs that
-// once and relies on the counter alone. The caller then loads its full view
-// and hands its snapshot to Reset.
-func (f *Feed) Start(ctx context.Context) error {
-	f.ready = false
-	_, xid, err := f.store.EnableRecording(ctx, f.now().Add(SwitchLease))
-	if err != nil {
-		return err
-	}
-	f.renewedAt = f.now()
-	for {
-		passed, err := f.store.HorizonPassed(ctx, xid)
-		if err != nil {
-			return err
-		}
-		if passed {
-			return f.probeIdentity(ctx)
-		}
-		if err := f.sleep(ctx, HorizonPoll); err != nil {
-			return err
-		}
-	}
-}
-
-// Begin is Start that does not wait: it sets the switch when this
-// leadership has not, renews it when due, and checks the horizon once.
+// Begin starts the feed on becoming leader without waiting: it sets the
+// switch when this leadership has not, renews it when due, and checks the
+// horizon once. Once the horizon has passed it reads the server's identity,
+// the failover check beside the transaction counter; a role refused it logs
+// that once and relies on the counter alone. The caller then loads its full
+// view and hands its snapshot to Reset.
 // ready is false while a transaction older than the switch's may still be
 // running; the caller tries again later, and the horizon it waits for stays
 // the first switch's, so a stream of short transactions cannot hold it back.
@@ -185,26 +157,6 @@ func (f *Feed) Reset(snap storage.FeedSnapshot) {
 	f.wm = storage.FeedWatermark{}
 	f.wm.Advance(snap, f.now())
 	f.ready = true
-}
-
-// Next renews the switch when due and reads the changes committed since the
-// watermark, which moves to the read's snapshot. reload is true when the
-// changes cannot be trusted to be complete and the caller must load its full
-// view again (Start, then Reset): no watermark yet, a switch that had lapsed
-// (its gap lost feed rows), or a failover (the xid counter went backwards, or
-// the server's identity changed).
-func (f *Feed) Next(ctx context.Context) (changes []storage.PlanChange, reload bool, err error) {
-	if reload, perr := f.Prepare(ctx); perr != nil || reload {
-		return nil, reload, perr
-	}
-	changes, snap, err := f.store.Read(ctx, f.wm.Snapshot())
-	if err != nil {
-		return nil, false, err
-	}
-	if f.Accept(snap) {
-		return nil, true, nil
-	}
-	return changes, false, nil
 }
 
 // Prepare is the first half of a read: it renews the switch when due and
@@ -330,16 +282,4 @@ func (f *Feed) Lapse(ctx context.Context) (done bool, err error) {
 		}
 	}
 	return false, nil
-}
-
-// sleepCtx waits d or until ctx ends.
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for the transaction horizon: %w", ctx.Err())
-	case <-t.C:
-		return nil
-	}
 }
