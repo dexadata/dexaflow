@@ -1,6 +1,6 @@
 # Default values for the Dexaflow control plane chart.
 
-# -- Install profile (#2323): `cluster` turns on the defaults the scheduler design assumes (buffered dispatch with 512 slots and 16 workers, Kubernetes client QPS 50 / burst 100 with a separate maintenance client at 20 / 40, `GOMEMLIMIT` at `goMemLimit.percent` of the memory limit, the live log tail published on demand, a 15 minute `executor.pendingTimeoutSeconds`, and leader writes fenced by the lease term); `legacy` keeps the defaults of charts before 0.5.10. Empty (default): a fresh install gets `cluster`, and `helm upgrade` keeps the profile of the live release, so a release installed before profiles stays `legacy`. `helm template` and GitOps renderers cannot see the live release and get `cluster`: set `legacy` there to keep an older release's values. Each value the profile governs wins over it once set. The dedicated database pools (`database.schedulerMaxConns`, `database.agentMaxConns`) are not part of the profile: they add connections on every pod, so size them against the Postgres connection budget and set them together by hand. The lease fencing the profile turns on needs its own scheduler pool, of `database.schedulerMaxConns` connections or 8 when unset, on each pod that runs the scheduler: count it in that budget, or set `config.scheduler.leaseFencing: false`.
+# -- Install profile (#2323): `cluster` turns on the defaults the scheduler design assumes (buffered dispatch with 512 slots and 16 workers, Kubernetes client QPS 50 / burst 100 with a separate maintenance client at 100 / 200, `GOMEMLIMIT` at `goMemLimit.percent` of the memory limit, the live log tail published on demand, a 15 minute `executor.pendingTimeoutSeconds`, and leader writes fenced by the lease term); `legacy` keeps the defaults of charts before 0.5.10. Empty (default): a fresh install gets `cluster`, and `helm upgrade` keeps the profile of the live release, so a release installed before profiles stays `legacy`. `helm template` and GitOps renderers cannot see the live release and get `cluster`: set `legacy` there to keep an older release's values. Each value the profile governs wins over it once set. The dedicated database pools (`database.schedulerMaxConns`, `database.agentMaxConns`) are not part of the profile: they add connections on every pod, so size them against the Postgres connection budget and set them together by hand. The lease fencing the profile turns on needs its own scheduler pool, of `database.schedulerMaxConns` connections or 8 when unset, on each pod that runs the scheduler: count it in that budget, or set `config.scheduler.leaseFencing: false`.
 profile: ""
 
 # -- Replaces the chart name in generated resource names and labels. Empty (default) uses the chart name.
@@ -172,21 +172,26 @@ executor:
       images: []
   # Client-side rate limits of the control plane's Kubernetes clients. Unset
   # (null), the `profile` decides: `cluster` renders qps 50, burst 100,
-  # maintenanceQps 20, maintenanceBurst 40, so the pod informer, reconciler,
-  # reapers and GC get their own token bucket and cannot starve pod creation;
-  # `legacy` renders nothing and keeps client-go's QPS 5 / burst 10 on one client
-  # shared by dispatch and maintenance. At QPS 5, creating 1,000 task pods takes
-  # over three minutes. A set value wins over the profile, and 0 keeps the server
-  # default.
+  # maintenanceQps 100, maintenanceBurst 200; `legacy` renders nothing and keeps
+  # the server defaults, client-go's QPS 5 / burst 10 for dispatch and a
+  # separate maintenance client of 100 / 200 (ADR 0115). Either way the pod
+  # informer, reconciler, reapers and GC get their own token bucket and cannot
+  # starve pod creation. At QPS 5, creating 1,000 task pods takes over three
+  # minutes. A set value wins over the profile, and 0 keeps the server default,
+  # except maintenanceQps 0, which shares the dispatch client.
   kubeClient:
-    # -- (int) Requests per second of the dispatch client (task pod creation; the agent token exchange uses its own client with the same limits). Unset: 50 under the cluster profile, the server default (5) under legacy. 0 = server default.
+    # -- (int) Requests per second of the dispatch client (task pod creation; the agent token exchange uses its own client with the same limits unless exchangeQps is set). Unset: 50 under the cluster profile, the server default (5) under legacy. 0 = server default.
     qps: null
     # -- (int) Token-bucket burst of the dispatch client. Unset: 100 under the cluster profile, the server default (10) under legacy. 0 = server default.
     burst: null
-    # -- (int) Requests per second of a SEPARATE maintenance client (informer, reconciler, reapers, staging GC, warm pool reconciler). Unset: 20 under the cluster profile, shared with the dispatch client under legacy. 0 = share the dispatch client.
+    # -- (int) Requests per second of a SEPARATE maintenance client (informer, reconciler, reapers, staging GC, warm pool reconciler). Unset: 100 under the cluster profile and the server default (100) under legacy. 0 = share the dispatch client, which takes the reconciler's finished pod deletes out of the dispatch budget.
     maintenanceQps: null
-    # -- (int) Token-bucket burst of the maintenance client. Unset: 40 under the cluster profile, the server default (10) under legacy. Ignored while maintenanceQps is 0.
+    # -- (int) Token-bucket burst of the maintenance client. Unset: 200 under the cluster profile and the server default (200) under legacy. Ignored while maintenanceQps is 0.
     maintenanceBurst: null
+    # -- (int) Requests per second of the agent token exchange's own client (one TokenReview per pod bootstrap under `auth.agentTokenTransport: exchange`). Unset or 0: the dispatch client's limits.
+    exchangeQps: null
+    # -- (int) Token-bucket burst of the token exchange's client. Ignored while exchangeQps is unset or 0; unset or 0 with exchangeQps set takes the dispatch burst.
+    exchangeBurst: null
   # Resource unit of one pool slot (ADR 0066). Empty (default) changes nothing.
   # Set both and every task pod is sized pool_slots x unit wherever the task
   # leaves cpu or memory out, and a task that declares more than that is refused
@@ -203,11 +208,13 @@ executor:
     maxSize: 64
   # -- Collect a settled run's finished task pods as soon as every outcome is
   # recorded, in one DeleteCollection by the run's label, instead of one delete
-  # per pod after the 10 minute grace period. Off by default, so finished pods
-  # stay inspectable with kubectl for the grace period. Turning it on also
-  # grants the executor Role `deletecollection` on pods; without that verb the
-  # server deletes the pods one by one.
-  collectSettledRunPods: false
+  # per pod after the 10 minute grace period. On by default (ADR 0115), which
+  # grants the executor Role `deletecollection` on pods; a failed pod of a
+  # settled run is then gone on the next sweep, its logs and outcome kept in
+  # Dexaflow. `false` keeps finished pods inspectable with kubectl for the
+  # grace period. Without the verb (a Role managed by hand) the server deletes
+  # the pods one by one.
+  collectSettledRunPods: true
   # -- Seconds a task pod may stay unschedulable (a `node_selector` no node matches, a missing toleration, a request larger than any node, a volume that never binds) before the task is failed with `unschedulable:` and the pod deleted (#1609). Counted from when the pod became unschedulable; leave room for a cluster autoscaler. Null (default): 900 under the `cluster` profile, off under `legacy`. 0 turns it off: such a pod waits for a node, holding its pool slot.
   # @default -- `null` (900 under the `cluster` profile)
   pendingTimeoutSeconds: null
@@ -998,7 +1005,7 @@ metrics:
     # -- Extra labels on the ServiceMonitor. Required when the Prometheus instance has a `serviceMonitorSelector` filter (e.g. `{release: kube-prometheus-stack}`).
     additionalLabels: {}
   prometheusRule:
-    # -- Render a PrometheusRule with the Dexaflow alerts: a `dexaflow-page` group (schema not ready, no scheduler leader, reaper valves open, task queue wait, API 5xx ratio, database pool canceled acquires, Redis failures, a disabled resilience backstop) and a `dexaflow-ticket` group (leader step-downs, lost task attempts, TLS reload failures, failed alert dispatches, usage events lag, oldest queued task, mixed versions). Each alert links its runbook. Requires kube-prometheus-stack CRDs and a scrape of `/metrics` (`metrics.serviceMonitor.enabled`). See the Alerts and runbooks page of the docs.
+    # -- Render a PrometheusRule with the Dexaflow alerts: a `dexaflow-page` group (schema not ready, no scheduler leader, reaper valves open, task queue wait, API 5xx ratio, database pool canceled acquires, Redis failures, a disabled resilience backstop) and a `dexaflow-ticket` group (leader step-downs, lost task attempts, TLS reload failures, failed alert dispatches, usage events lag, oldest queued task, mixed versions, a finished pods backlog, a plan feed that cannot prune or keeps growing). Each alert links its runbook. Requires kube-prometheus-stack CRDs and a scrape of `/metrics` (`metrics.serviceMonitor.enabled`). See the Alerts and runbooks page of the docs.
     enabled: false
     # -- Namespace for the PrometheusRule resource. Defaults to the release namespace.
     namespace: ""
@@ -1021,6 +1028,10 @@ metrics:
       oldestQueuedSeconds: 600
       # -- `DexaflowMixedVersions` opens a ticket when processes report more than one version for this long. Longer than your slowest rollout.
       mixedVersionsFor: 30m
+      # -- `DexaflowPlanFeedXminStuck` opens a ticket when the xmin of the plan feed watermark has not moved for this many seconds (`scheduler.incremental_tick` shadow or on).
+      planFeedXminAgeSeconds: 600
+      # -- `DexaflowPlanFeedRowsHigh` opens a ticket when the plan_changes feed holds more than this many rows for 15 minutes (`scheduler.incremental_tick` shadow or on).
+      planFeedRows: 1000000
     slo:
       # -- Render the `dexaflow-slo` group (#2314): the error ratio of each service level objective over 5m, 30m, 1h and 6h (`dexaflow:slo_errors:ratio_rate<window>`), the objectives (`dexaflow:slo_objective`), `dexaflow:scheduler_leaderless:bool`, and two alerts on the 30 day error budget: `DexaflowErrorBudgetFastBurn` (critical, 14.4 times the allowed rate over 1h and 5m) and `DexaflowErrorBudgetSlowBurn` (warning, 6 times over 6h and 30m). See the Service level objectives page of the docs.
       enabled: true

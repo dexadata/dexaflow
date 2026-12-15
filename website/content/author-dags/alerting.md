@@ -221,9 +221,90 @@ once more in the pod on that attempt, as it does for every `@task`. Before 0.5.7
 the callback on an operator never ran (#484); a DAG compiled by an older CLI
 keeps that behavior until it is compiled and deployed again.
 
-`on_success_callback` and `on_retry_callback` aren't wired yet — they're a loud
-compile error everywhere, never a silent drop. Reach for the `alerts:` block or a
-downstream `@task` with a `trigger_rule` instead.
+A task's `on_success_callback` and `on_retry_callback` aren't wired yet; they're
+a loud compile error, never a silent drop. On the DAG itself, both
+`on_failure_callback` and `on_success_callback` work: see the next section.
+
+## DAG-level `on_failure_callback` and `on_success_callback`
+
+An `on_failure_callback` or `on_success_callback` passed to the DAG (not in
+`default_args`) runs **once per run**, when the run settles in that state, as
+in Airflow ([#2568](https://github.com/dexadata/dexaflow/issues/2568)):
+
+<!-- docs-example: skip (a fragment: the callback body and the tasks are elided) -->
+```python
+def page_oncall(context):
+    ti = context.get("ti")  # the failed task that ended last; absent if none failed
+    print(context["reason"], context["run_id"], ti.task_id if ti else None)
+
+@dag(schedule="@daily", on_failure_callback=page_oncall, on_success_callback=[notify])
+def sales(): ...
+```
+
+**How it runs.** When the run settles, the scheduler creates the run's
+**callback attempt**, a short attempt in the DAG's own image that imports
+`dag.py`, finds the DAG and calls every callable with Airflow 3.2's callback
+context:
+
+- `reason` is `"task_failure"` for a failed run and `"success"` for a
+  successful one.
+- With a relevant task instance (on failure, the failed task that ended last;
+  on success, the succeeded one that ended last), the context is that task's
+  full context (`ti`, `task`, `dag`, `dag_run`, `params`, `ds`, the data
+  interval, `var`, `conn` and the rest) plus `reason`. `ti.xcom_pull` reads
+  the return value of any task of the run. Two that ended at the same instant
+  go to the one created first, as Airflow's pick does; task instances created
+  in the same millisecond, or before 0.5.10 moved to time-ordered keys, are
+  ordered by their key instead, which may pick another one than Airflow.
+- The callback is the one the scheduler claimed when it settled the run: a run
+  settled `failed` and then marked `success` by hand still runs its
+  `on_failure_callback`.
+- Without one (a failed run whose tasks all ended `upstream_failed`, say), the
+  context is `dag`, `run_id` and `reason` only, as in Airflow: there is no
+  `ti` key.
+
+**What it never does.** It never changes the run's state, and it is not
+retried: a callable that raises is logged with its traceback, the other
+callables still run, and the callback attempt ends `failed` with the error as
+its reason. It pushes no XCom. Clearing the run cancels a pending callback
+attempt and runs the callback again when the run settles again; clearing or
+marking the callback itself by its task id, `__dag_callback__`, is refused. A
+DAG may not declare a task with that id.
+
+**Its scope.** Without a `callbacks:` block, the callback gets the DAG's
+`connections:` and `variables:` declaration, like a task that does not narrow
+its own. A callback that needs a connection no task uses (a Slack or ticketing
+connection) declares it in `dexaflow.yaml`, with its deadlines:
+
+```yaml
+callbacks:
+  connections: [slack_alerts]
+  variables: [oncall_channel]
+  start_within: 30m   # fail the callback attempt if it has not started by then
+  timeout: 10m        # its execution timeout
+```
+
+`start_within` and `timeout` take a number and `s`, `m` or `h`; the defaults
+are 30 minutes and 10 minutes. A `callbacks:` block on a DAG that declares no
+DAG-level callback is refused at compile, and a name the tenant does not know
+is refused at registration, as for tasks.
+
+**Where to see it.** The callback attempt has its own try and log, under the
+reserved task id `__dag_callback__`; it is left out of the grid, the run's task
+lists, its state rollup and the `/api/v2` task instance lists. Read it with
+`GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks`: one entry per try,
+with the callback the settle claimed (`kind`, on the current try), its state,
+its timestamps, why it failed and the `log_url` of its log. The UI is
+Airflow's own, which has no place for a DAG callback, so the run's page does
+not show it; the endpoint is where to look.
+
+**Upgrading.** A callback attempt runs the agent and runtime of the DAG's
+image: rebuild the image on this release's base image, or the attempt fails
+with "unsupported operator". Callbacks start only once every scheduler and API
+replica runs this release and no session of an earlier release is connected to
+the database; runs that settle before then get none. Rolling back
+requires running the down migrations first; see the
+[version notes](/operate/upgrades/version-notes/).
 
 ## Reference
 
@@ -237,7 +318,8 @@ downstream `@task` with a `trigger_rule` instead.
 Two on-failure surfaces ship: the native `alerts:` block (this page's focus,
 firing on the terminal **DagRun** failure) and Airflow's per-task
 `on_failure_callback` (above), which runs in the task's pod on its terminal
-failure. `on_success` / `on_retry` callbacks and SLA-miss alerts are not wired
-yet (a loud compile error, never a silent drop) — tracked in
-[#424](https://github.com/dexadata/dexaflow/issues/424).
+failure. The DAG's own `on_failure_callback` and `on_success_callback` run
+once per settled run (above). A task's `on_success` / `on_retry` callbacks and
+SLA-miss alerts are not wired yet (a loud compile error, never a silent drop),
+tracked in [#424](https://github.com/dexadata/dexaflow/issues/424).
 {{% /alert %}}

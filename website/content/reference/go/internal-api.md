@@ -49,6 +49,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type CLIDeviceStore](<#CLIDeviceStore>)
 - [type ConnectionStore](<#ConnectionStore>)
 - [type ConnectionTester](<#ConnectionTester>)
+- [type DagCallbackReader](<#DagCallbackReader>)
 - [type DagLatestRunsReader](<#DagLatestRunsReader>)
 - [type DagRepository](<#DagRepository>)
 - [type DagRunPageReader](<#DagRunPageReader>)
@@ -431,7 +432,7 @@ type AuditLogReader interface {
 ```
 
 <a name="AuditWriter"></a>
-## type [AuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L69-L74>)
+## type [AuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L74-L79>)
 
 AuditWriter records task\-level actions \(clear, mark state\) for the Audit Log view, with the acting user and the run/task in the entry.
 
@@ -607,6 +608,20 @@ type ConnectionTester interface {
 }
 ```
 
+<a name="DagCallbackReader"></a>
+## type [DagCallbackReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dag_callbacks.go#L17-L22>)
+
+DagCallbackReader reads the tries of a run's callback attempt \(ADR 0113, section 3\).
+
+```go
+type DagCallbackReader interface {
+    // ListDagCallbackTries lists every try of the run's callback attempt,
+    // oldest first, inside tenant; domain.ErrNotFound for a run the tenant
+    // does not have.
+    ListDagCallbackTries(ctx context.Context, tenant, dagID, runID string) ([]domain.DagCallbackTry, error)
+}
+```
+
 <a name="DagLatestRunsReader"></a>
 ## type [DagLatestRunsReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dags.go#L23-L25>)
 
@@ -650,7 +665,7 @@ type DagRunPageReader interface {
 ```
 
 <a name="DagRunRepository"></a>
-## type [DagRunRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L40-L47>)
+## type [DagRunRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L40-L49>)
 
 DagRunRepository reads and creates DAG runs.
 
@@ -661,12 +676,14 @@ type DagRunRepository interface {
     GetDagRun(ctx context.Context, tenant, dagID, runID string) (domain.DagRun, error)
     CreateDagRun(ctx context.Context, tenant, dagID string, run domain.DagRun) (domain.DagRun, error)
     SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
+    // SetDagRunNote stores a user's note on the run; nil clears it (#2755).
+    SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
     DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error
 }
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L286-L288>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L315-L317>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -761,7 +778,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L365>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L368>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -1154,7 +1171,7 @@ type ResourceAuditWriter interface {
 ```
 
 <a name="RunVersionLabeler"></a>
-## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L206-L208>)
+## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L224-L226>)
 
 RunVersionLabeler reads the version label of many runs of one DAG in one query. The storage repository implements it; a DagRunRepository without it falls back to one GetDagRun per run.
 
@@ -1259,7 +1276,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L318-L354>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L318-L357>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1300,11 +1317,14 @@ type StoreDeps struct {
     // DbtManifests keeps the dbt manifests stored with DAG versions (ADR
     // 0112, #570). Nil leaves the dbt manifest routes unregistered.
     DbtManifests DbtManifestStore
+    // DagCallbacks reads the tries of a run's callback attempt (ADR 0113).
+    // Nil leaves the run's callbacks route unregistered.
+    DagCallbacks DagCallbackReader
 }
 ```
 
 <a name="TaskInstanceRepository"></a>
-## type [TaskInstanceRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L51-L65>)
+## type [TaskInstanceRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L53-L70>)
 
 TaskInstanceRepository reads task instances, clears them for re\-run, and sets their state directly \(the UI's mark\-success/failed actions\).
 
@@ -1323,6 +1343,9 @@ type TaskInstanceRepository interface {
     // tenant does not have.
     RunsKeepingVersion(ctx context.Context, tenant, dagID string, runIDs []string, opts domain.ClearOptions) ([]domain.ClearVersionKept, error)
     SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
+    // SetTaskInstanceNote stores a user's note on the task instance, on every
+    // map index when mapIndex is nil; a nil note clears it (#2755).
+    SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
 }
 ```
 

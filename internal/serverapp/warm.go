@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/dexadata/dexaflow/internal/agentrpc"
@@ -146,7 +145,7 @@ func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, con
 		// ActiveWarmTargets already drops a version whose image the execution
 		// allowlist refuses (issue #537 C2); refusing here too means no warm pod
 		// is built for such an image whatever the target source.
-		if err := defaults.ExecutionPolicy.CheckImage(t.Image); err != nil {
+		if err := defaults.ExecutionPolicy.ForTenant(t.TenantName).CheckImage(t.Image); err != nil {
 			return executor.WarmPodSpec{}, err
 		}
 		spec := executor.WarmPodSpec{
@@ -189,7 +188,7 @@ func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, con
 		// task RPC reject it.
 		token, err := authn.IssueAgentToken(auth.AgentIdentity{
 			Scope:        auth.ScopeWarmWorker,
-			WorkerID:     "warm-" + t.DagVersionID + "-" + uuid.NewString(),
+			WorkerID:     agentrpc.BootstrapWarmWorkerID(t.DagVersionID),
 			DagVersionID: t.DagVersionID,
 			TenantID:     t.TenantID,
 		}, warmBootstrapTokenTTL(cfg))

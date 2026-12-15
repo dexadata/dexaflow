@@ -377,3 +377,52 @@ func TestAttemptSpecLoadRegistrationIsReleased(t *testing.T) {
 		t.Errorf("after a failed load: %d entries, %d loads registered; want 0 and 0", srv2.attemptSpecs.len(), srv2.attemptSpecs.loadsInFlight())
 	}
 }
+
+// TestFetchXComBatchUsesTheAttemptSpecCache (#1620, M-12): a batch fetch
+// authorizes from the attempt's cached view like FetchXCom does, instead of
+// reloading the whole task spec on every call.
+func TestFetchXComBatchUsesTheAttemptSpecCache(t *testing.T) {
+	store := xcomAttemptStore()
+	srv, a := newServerX(store, xcomAttemptEntries())
+	ctx := ctxWithToken(t, a)
+	req := &agentv1.FetchXComBatchRequest{Items: []*agentv1.FetchXComRequest{
+		{UpstreamTaskId: "up1"}, {UpstreamTaskId: "up3"},
+	}}
+	for i := 0; i < 3; i++ {
+		if _, err := srv.FetchXComBatch(ctx, req); err != nil {
+			t.Fatalf("FetchXComBatch: %v", err)
+		}
+	}
+	runXComRPCs(t, srv, ctx)
+	if got := store.loads.Load(); got != 1 {
+		t.Errorf("task spec loaded %d times for one attempt, want 1", got)
+	}
+	deny := &agentv1.FetchXComBatchRequest{Items: []*agentv1.FetchXComRequest{{UpstreamTaskId: "other"}}}
+	if _, err := srv.FetchXComBatch(ctx, deny); err == nil {
+		t.Fatal("cached spec authorized an undeclared upstream in a batch")
+	}
+}
+
+// TestFetchXComBatchSpecDroppedWhenAttemptEnds: after a terminal report the
+// batch path reloads the spec, so it never serves a view the cache dropped.
+func TestFetchXComBatchSpecDroppedWhenAttemptEnds(t *testing.T) {
+	store := xcomAttemptStore()
+	srv, a := newServerX(store, xcomAttemptEntries())
+	ctx := ctxWithToken(t, a)
+	req := &agentv1.FetchXComBatchRequest{Items: []*agentv1.FetchXComRequest{{UpstreamTaskId: "up1"}}}
+	if _, err := srv.FetchXComBatch(ctx, req); err != nil {
+		t.Fatalf("FetchXComBatch: %v", err)
+	}
+	if _, err := srv.ReportState(ctx, &agentv1.ReportStateRequest{State: agentv1.TaskState_TASK_STATE_FAILED, ExitCode: 1}); err != nil {
+		t.Fatalf("ReportState: %v", err)
+	}
+	if srv.attemptSpecs.len() != 0 {
+		t.Fatalf("cache holds %d entries after the terminal report, want 0", srv.attemptSpecs.len())
+	}
+	if _, err := srv.FetchXComBatch(ctx, req); err != nil {
+		t.Fatalf("FetchXComBatch after end: %v", err)
+	}
+	if got := store.loads.Load(); got != 2 {
+		t.Errorf("task spec loaded %d times, want 2 (once before and once after the drop)", got)
+	}
+}

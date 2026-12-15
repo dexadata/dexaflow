@@ -17,9 +17,9 @@ type DagSpecReader interface {
 	GetCurrentSpec(ctx context.Context, tenant, dagID string) (domain.DAGSpec, error)
 }
 
-// gridNodeDTO is the Airflow 3.2.1 GridNodeResponse — one task in the grid's
-// left column. children is null in the MVP (no task groups); is_mapped is false
-// (no dynamic task mapping).
+// gridNodeDTO is the Airflow 3.3 GridNodeResponse: one task or task group in
+// the grid's left column. children is null for a task and lists a group's
+// tasks and inner groups (#2753); is_mapped is false (no dynamic task mapping).
 type gridNodeDTO struct {
 	ID       string         `json:"id"`
 	Label    string         `json:"label"`
@@ -168,11 +168,7 @@ func gridStructureHandler(specs DagSpecReader) gin.HandlerFunc {
 			handleRepoError(c, err)
 			return
 		}
-		nodes := make([]gridNodeDTO, 0, len(spec.Tasks))
-		for _, t := range topoSortTasks(spec.Tasks) {
-			nodes = append(nodes, gridNodeDTO{ID: t.TaskID, Label: t.TaskID, IsMapped: false})
-		}
-		c.JSON(http.StatusOK, nodes)
+		c.JSON(http.StatusOK, gridNodes(buildUITree(spec)))
 	}
 }
 
@@ -193,7 +189,7 @@ func structureDataHandler(specs DagSpecReader) gin.HandlerFunc {
 		}
 		sorted := topoSortTasks(spec.Tasks)
 		out := structureDataDTO{
-			Nodes: make([]structureNodeDTO, 0, len(sorted)),
+			Nodes: structureNodes(buildUITree(spec)),
 			Edges: make([]structureEdgeDTO, 0),
 		}
 		known := make(map[string]bool, len(sorted))
@@ -201,10 +197,6 @@ func structureDataHandler(specs DagSpecReader) gin.HandlerFunc {
 			known[t.TaskID] = true
 		}
 		for _, t := range sorted {
-			op := string(t.Type)
-			out.Nodes = append(out.Nodes, structureNodeDTO{
-				ID: t.TaskID, Label: t.TaskID, Type: "task", Operator: &op,
-			})
 			deps := append([]string(nil), t.DependsOn...)
 			sort.Strings(deps)
 			for _, dep := range deps {

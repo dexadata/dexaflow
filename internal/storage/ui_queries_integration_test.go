@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/auth"
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
@@ -28,7 +27,7 @@ func openRepo(t *testing.T) (*storage.Repository, *storage.SchedulerStore, conte
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -404,7 +403,7 @@ func TestDashboardStatsIntegration(t *testing.T) {
 	if err := sched.ApplyTransition(ctx, failUUID, "b", domain.TaskStateFailed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sched.SetRunState(ctx, failUUID, domain.DagRunStateRunning, domain.DagRunStateFailed); err != nil {
+	if _, err := settleForTest(t, ctx, sched, failUUID, domain.DagRunStateRunning, domain.DagRunStateFailed); err != nil {
 		t.Fatal(err)
 	}
 	runUUID := mkRun(dagRun)
@@ -644,7 +643,7 @@ func TestListDagsFilteredIntegration(t *testing.T) {
 		}
 		for _, r := range runs {
 			if r.DagID == tc.id {
-				if _, serr := sched.SetRunState(ctx, r.RunID, domain.DagRunStateRunning, tc.state); serr != nil {
+				if _, serr := settleForTest(t, ctx, sched, r.RunID, domain.DagRunStateRunning, tc.state); serr != nil {
 					t.Fatal(serr)
 				}
 			}
@@ -999,7 +998,7 @@ func TestDeleteDagIntegration(t *testing.T) {
 // the state parameter); the pod path was the first to exercise it.
 func TestReportStateRecordsResultIntegration(t *testing.T) {
 	repo, sched, ctx := openRepo(t)
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: os.Getenv("DATABASE_URL")})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: os.Getenv("DATABASE_URL")})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

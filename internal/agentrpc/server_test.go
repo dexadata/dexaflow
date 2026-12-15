@@ -45,6 +45,7 @@ type warmBindingCall struct {
 	taskID    string
 	tryNumber int
 	workerPod string
+	workerID  string
 }
 
 type reportedState struct {
@@ -78,10 +79,10 @@ func (s *fakeStore) RecordHeartbeat(_ context.Context, id auth.AgentIdentity) er
 	return s.heartbeatErr
 }
 
-func (s *fakeStore) BindWarmAttempt(_ context.Context, runID, taskID string, tryNumber, _ int, workerPod string) error {
+func (s *fakeStore) BindWarmAttempt(_ context.Context, runID, taskID string, tryNumber, _ int, workerPod, workerID string) error {
 	s.warmMu.Lock()
 	defer s.warmMu.Unlock()
-	s.warmBindings = append(s.warmBindings, warmBindingCall{runID, taskID, tryNumber, workerPod})
+	s.warmBindings = append(s.warmBindings, warmBindingCall{runID, taskID, tryNumber, workerPod, workerID})
 	if s.bindWarmFailures > 0 && len(s.warmBindings) > s.bindWarmFailures {
 		return nil
 	}

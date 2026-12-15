@@ -115,8 +115,10 @@ func (t *runTracker) candidates() []RunRef {
 
 // collectSettledRuns deletes the finished pods of up to maxSettledRunsPerSweep
 // candidate runs the database reports settled. A failed lookup collects
-// nothing; the age-based GC still applies on later sweeps.
-func (r *Reconciler) collectSettledRuns(ctx context.Context, t *runTracker) {
+// nothing; the age-based GC still applies on later sweeps. Every pod of a
+// run whose settle the memory skipped is settled once more before the run's
+// delete, and a failed one keeps the run (lastSettles).
+func (r *Reconciler) collectSettledRuns(ctx context.Context, t *runTracker, budget *gcBudget, last lastSettles) {
 	if !t.on {
 		return
 	}
@@ -134,16 +136,27 @@ func (r *Reconciler) collectSettledRuns(ctx context.Context, t *runTracker) {
 		if collected == maxSettledRunsPerSweep {
 			return
 		}
-		if settled[ref] {
-			r.collectRun(ctx, ref, t.pods[ref])
+		if settled[ref] && r.settleRunBeforeDelete(ctx, t.pods[ref], last) {
+			r.collectRun(ctx, ref, t.pods[ref], budget)
 			collected++
 		}
 	}
 }
 
+// settleRunBeforeDelete settles once more the pods of a run whose settle the
+// memory skipped, and reports whether every one succeeded.
+func (r *Reconciler) settleRunBeforeDelete(ctx context.Context, pods []*corev1.Pod, last lastSettles) bool {
+	ok := true
+	for _, pod := range pods {
+		ok = r.settleBeforeDelete(ctx, pod, last) && ok
+	}
+	return ok
+}
+
 // collectRun deletes one settled run's finished pods: in one DeleteCollection
-// when allowed, else one UID-pinned delete per observed finished pod.
-func (r *Reconciler) collectRun(ctx context.Context, ref RunRef, pods []*corev1.Pod) {
+// when allowed, else one UID-pinned delete per observed finished pod, each
+// spending one delete of the sweep's budget.
+func (r *Reconciler) collectRun(ctx context.Context, ref RunRef, pods []*corev1.Pod, budget *gcBudget) {
 	if !r.deleteCollectionForbidden.Load() {
 		err := r.clientset.CoreV1().Pods(r.namespace).DeleteCollection(ctx, metav1.DeleteOptions{}, metav1.ListOptions{
 			LabelSelector:   fmt.Sprintf("%s=%s,%s=%s", podLabelRunID, SanitizeLabel(ref.Run), podLabelTenantID, SanitizeLabel(ref.Tenant)),
@@ -165,6 +178,9 @@ func (r *Reconciler) collectRun(ctx context.Context, ref RunRef, pods []*corev1.
 	for _, pod := range pods {
 		if pod.Status.Phase != corev1.PodSucceeded && pod.Status.Phase != corev1.PodFailed {
 			continue
+		}
+		if !budget.take() {
+			return
 		}
 		uid := pod.UID
 		err := r.clientset.CoreV1().Pods(r.namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})

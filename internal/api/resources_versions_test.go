@@ -48,7 +48,7 @@ func TestDagRunDTOCarriesBundleVersion(t *testing.T) {
 // the run's version populated the checkbox would render unconditionally, because
 // a null on the DAG side always differs from a non-null run version.
 func TestDagDTOCarriesCurrentVersion(t *testing.T) {
-	dto := toDagWithRunsDTO(domain.DAG{DagID: "etl", CurrentVersion: "v2.0.0"}, nil)
+	dto := toDagWithRunsDTO(domain.DAG{DagID: "etl", CurrentVersion: "v2.0.0"}, nil, time.Now())
 	if dto.BundleVersion == nil {
 		t.Fatal("bundle_version is null on the DAG; the clear dialog then always offers the toggle")
 	}

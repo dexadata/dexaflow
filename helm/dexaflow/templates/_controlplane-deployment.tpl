@@ -356,13 +356,15 @@ spec:
               value: {{ .ctx.Values.executor.defaults.staging.storageClass | quote }}
             {{- end }}
             {{- /* Kubernetes client rate limits (executor.kube_client). Unset under
-                 the legacy profile keeps client-go's QPS 5 / burst 10 on one shared
-                 client; the cluster profile (#2323) raises them and gives
-                 maintenance work its own client and token bucket. 0 renders nothing. */}}
+                 the legacy profile keeps the server defaults: client-go's QPS 5 /
+                 burst 10 for dispatch and a separate maintenance client of 100 /
+                 200 (ADR 0115); the cluster profile (#2323) raises the dispatch
+                 limits. 0 renders nothing, except maintenanceQps, where 0 is how
+                 maintenance shares the dispatch client. */}}
             {{- $kc := .ctx.Values.executor.kubeClient | default dict }}
-            {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 20) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 40) }}
+            {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 200) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS" "exchangeQps" 0) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_BURST" "exchangeBurst" 0) }}
             {{- $v := include "leoflow.profiled" (dict "ctx" $.ctx "value" (get $kc (index $k 1)) "cluster" (index $k 2)) }}
-            {{- if and $v (ne $v "0") }}
+            {{- if and $v (or (ne $v "0") (eq (index $k 1) "maintenanceQps")) }}
             - name: {{ index $k 0 }}
               value: {{ $v | quote }}
             {{- end }}
@@ -373,12 +375,11 @@ spec:
             - name: DEXAFLOW_EXECUTOR_PENDING_TIMEOUT_SECONDS
               value: {{ $pto | quote }}
             {{- end }}
-            {{- if .ctx.Values.executor.collectSettledRunPods }}
-            # Opt-in: collect a settled run's finished task pods in one
-            # DeleteCollection instead of one delete per pod after the grace period.
+            # Collect a settled run's finished task pods in one DeleteCollection
+            # instead of one delete per pod after the grace period (ADR 0115).
+            # Always rendered, so the Role's verbs and the server agree.
             - name: DEXAFLOW_EXECUTOR_COLLECT_SETTLED_RUN_PODS
-              value: "true"
-            {{- end }}
+              value: {{ ne (toString .ctx.Values.executor.collectSettledRunPods) "false" | quote }}
             - name: DEXAFLOW_LOGS_DIR
               value: {{ .ctx.Values.config.logsDir | quote }}
             {{- /* Live-tail publish mode (#2356): the cluster profile publishes only

@@ -7,7 +7,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/internal/tenantctx"
@@ -32,7 +31,7 @@ func BenchmarkRowSecurityReadsIntegration(b *testing.B) {
 		b.Skip("DATABASE_URL must point at a migrated database of its own")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url, RowLevelSecurity: os.Getenv("BENCH_ROW_LEVEL_SECURITY") == "1"})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url, RowLevelSecurity: os.Getenv("BENCH_ROW_LEVEL_SECURITY") == "1"})
 	if err != nil {
 		b.Fatalf("connect: %v", err)
 	}

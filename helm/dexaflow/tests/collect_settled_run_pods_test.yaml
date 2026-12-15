@@ -14,22 +14,22 @@ set:
   redis.url: redis://h/0
   auth.jwtSecret: jwt
 tests:
-  - it: renders no collection env by default, so finished pods keep the grace period
+  - it: renders the collection on by default (ADR 0115)
     template: deployment.yaml
-    asserts:
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: DEXAFLOW_EXECUTOR_COLLECT_SETTLED_RUN_PODS
-          any: true
-
-  - it: executor.collectSettledRunPods turns the collection on
-    template: deployment.yaml
-    set:
-      executor.collectSettledRunPods: true
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: DEXAFLOW_EXECUTOR_COLLECT_SETTLED_RUN_PODS
             value: "true"
+
+  - it: executor.collectSettledRunPods false turns the collection off, so finished pods keep the grace period
+    template: deployment.yaml
+    set:
+      executor.collectSettledRunPods: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_COLLECT_SETTLED_RUN_PODS
+            value: "false"

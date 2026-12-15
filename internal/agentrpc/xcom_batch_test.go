@@ -221,3 +221,72 @@ func TestFetchXComBatchStopsReadingPastTheBudget(t *testing.T) {
 		t.Errorf("delivered %d values, want the %d that fit the budget", delivered, xcomBatchBudgetBytes/xcom.MaxSizeBytes)
 	}
 }
+
+// corruptBatchXCom is a batchXCom that reports the entry at bad as unreadable,
+// as xcom.Service does for an entry it cannot decode.
+type corruptBatchXCom struct {
+	batchXCom
+	bad string
+}
+
+func (x *corruptBatchXCom) FetchMany(ctx context.Context, keys []xcom.Key) ([]xcom.Result, error) {
+	out, err := x.batchXCom.FetchMany(ctx, keys)
+	for i, k := range keys {
+		if k.String() == x.bad {
+			out[i] = xcom.Result{Found: true, Unreadable: true}
+		}
+	}
+	return out, err
+}
+
+func (x *corruptBatchXCom) Fetch(ctx context.Context, key xcom.Key) (xcom.Entry, error) {
+	if key.String() == x.bad {
+		return xcom.Entry{}, fmt.Errorf("decoding xcom entry: %w", xcom.ErrCorruptEntry)
+	}
+	return x.batchXCom.Fetch(ctx, key)
+}
+
+// TestFetchXComBatchDefersAnUnreadableEntry (#1620): an entry the store cannot
+// decode is returned deferred, so the agent reads it alone and only that pull
+// fails, while every other value of the batch is served.
+func TestFetchXComBatchDefersAnUnreadableEntry(t *testing.T) {
+	x := &corruptBatchXCom{batchXCom: batchXCom{fakeXCom: fakeXCom{entries: batchEntries()}}, bad: "xcom:acme:etl:run-1:up2:return_value"}
+	srv, a := newServerX(batchStore(), x)
+	resp, err := srv.FetchXComBatch(ctxWithToken(t, a), batchRequest())
+	if err != nil {
+		t.Fatalf("FetchXComBatch: %v", err)
+	}
+	items := resp.GetItems()
+	if it := items[1]; !it.GetFound() || !it.GetDeferred() || len(it.GetValue()) != 0 {
+		t.Errorf("unreadable item = %+v, want found, deferred and empty", it)
+	}
+	if it := items[0]; it.GetDeferred() || string(it.GetValue()) != `1` {
+		t.Errorf("item 0 = %+v, want value 1 inline", it)
+	}
+	if it := items[3]; it.GetDeferred() || string(it.GetValue()) != `4` {
+		t.Errorf("item 3 = %+v, want value 4 inline: an unreadable entry spends no budget", it)
+	}
+}
+
+// TestFetchXComBatchKeyByKeyDefersAnUnreadableEntry: the same answer when the
+// XCom service has no batch read and the server reads key by key.
+func TestFetchXComBatchKeyByKeyDefersAnUnreadableEntry(t *testing.T) {
+	x := &corruptBatchXCom{batchXCom: batchXCom{fakeXCom: fakeXCom{entries: batchEntries()}}, bad: "xcom:acme:etl:run-1:up2:return_value"}
+	srv, a := newServerX(batchStore(), singleXCom{x})
+	resp, err := srv.FetchXComBatch(ctxWithToken(t, a), batchRequest())
+	if err != nil {
+		t.Fatalf("FetchXComBatch: %v", err)
+	}
+	items := resp.GetItems()
+	if it := items[1]; !it.GetFound() || !it.GetDeferred() {
+		t.Errorf("unreadable item = %+v, want found and deferred", it)
+	}
+	if it := items[3]; it.GetDeferred() || string(it.GetValue()) != `4` {
+		t.Errorf("item 3 = %+v, want value 4 inline", it)
+	}
+}
+
+// singleXCom hides FetchMany, so the server reads key by key.
+type singleXCom struct{ *corruptBatchXCom }
+
+func (singleXCom) FetchMany() {}

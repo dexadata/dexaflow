@@ -7,7 +7,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -23,7 +22,7 @@ func TestLeaderPoolSessionKeepalives(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a Postgres for integration tests")
 	}
 	ctx := context.Background()
-	pool, err := storage.NewLeaderPool(ctx, config.DatabaseSection{URL: url, StatementTimeoutMS: 30000})
+	pool, err := storage.NewLeaderPool(ctx, storage.DatabaseOptions{URL: url, StatementTimeoutMS: 30000})
 	if err != nil {
 		t.Fatal(err)
 	}

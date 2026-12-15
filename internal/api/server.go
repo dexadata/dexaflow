@@ -220,10 +220,11 @@ func newServer(deps Dependencies) *gin.Engine {
 
 	registerResources(r, deps)
 	registerDbtManifests(r, deps)
+	registerDagCallbacks(r, deps)
 	registerUI(r, deps.Auth.TokenTTLSecs, deps.UI.InstanceName, deps.UI.AutoRefreshIntervalSeconds, deps.UI.Theme, deps.sessionCookie())
 	registerUIViews(r, deps)
 	registerUIStructure(r, deps.Stores.Specs)
-	registerUISummaries(r, deps.Stores.TaskSummary, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.UI.ETagRevalidation)
+	registerUISummaries(r, deps.Stores.TaskSummary, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.Stores.Specs, deps.UI.ETagRevalidation)
 	registerUIGantt(r, deps.Stores.Tasks)
 	registerUITasks(r, deps.Stores.Specs, deps.Stores.DagSources)
 	registerUIDashboard(r, deps.Stores.DashboardStats)

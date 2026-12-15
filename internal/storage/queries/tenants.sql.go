@@ -129,6 +129,38 @@ func (q *Queries) InsertTenantIfMissing(ctx context.Context, arg InsertTenantIfM
 	return result.RowsAffected(), nil
 }
 
+const listTenantNames = `-- name: ListTenantNames :many
+SELECT id, name FROM tenants ORDER BY id
+`
+
+type ListTenantNamesRow struct {
+	ID   pgtype.UUID `json:"id"`
+	Name string      `json:"name"`
+}
+
+// Every tenant's id and name, for the warm pool reconcile when the execution
+// allowlist has per-tenant entries (#2686). Not tenant scoped: it maps ids the
+// caller already holds to names, and the table holds one row per tenant.
+func (q *Queries) ListTenantNames(ctx context.Context) ([]ListTenantNamesRow, error) {
+	rows, err := q.db.Query(ctx, listTenantNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantNamesRow{}
+	for rows.Next() {
+		var i ListTenantNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantRolePermissions = `-- name: ListTenantRolePermissions :many
 SELECT (r.name || ':' || p.action || ':' || p.resource)::text AS grant_key
 FROM roles r

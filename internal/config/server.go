@@ -1,6 +1,8 @@
 package config
 
 import (
+	"github.com/dexadata/dexaflow/internal/domain"
+
 	"errors"
 	"fmt"
 	"log/slog"
@@ -468,6 +470,9 @@ func LoadServer(configFile string, flags *pflag.FlagSet) (*ServerConfig, error) 
 		if err := decodeExecutorPolicy(configFile, v.IsSet("executor.policy"), &c); err != nil {
 			return nil, err
 		}
+		if err := decodeAllowlistTenants(configFile, v.IsSet(allowlistTenantsKey), &c); err != nil {
+			return nil, err
+		}
 	}
 	return &c, nil
 }
@@ -509,6 +514,42 @@ func decodeExecutorPolicy(configFile string, set bool, c *ServerConfig) error {
 		return fmt.Errorf("encoding executor.policy: %w", err)
 	}
 	c.Executor.Policy = out
+	return nil
+}
+
+// allowlistTenantsKey is the config key of the per-tenant execution allowlist.
+const allowlistTenantsKey = "executor.defaults.execution_allowlist.tenants"
+
+// decodeAllowlistTenants copies executor.defaults.execution_allowlist.tenants
+// from a YAML or JSON config file (issue #2686), keeping tenant names verbatim.
+// Like executor.policy, a list in a config file of another format is an error,
+// not a restriction silently left unenforced.
+func decodeAllowlistTenants(configFile string, set bool, c *ServerConfig) error {
+	switch strings.ToLower(filepath.Ext(configFile)) {
+	case ".yaml", ".yml", ".json", "":
+	default:
+		if set {
+			return fmt.Errorf("%s is only read from a YAML or JSON config file, not %q", allowlistTenantsKey, configFile)
+		}
+		return nil
+	}
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		return fmt.Errorf("reading config file %q for %s: %w", configFile, allowlistTenantsKey, err)
+	}
+	var raw struct {
+		Executor struct {
+			Defaults struct {
+				ExecutionAllowlist struct {
+					Tenants map[string]domain.TenantExecutionAllowlist `yaml:"tenants"`
+				} `yaml:"execution_allowlist"`
+			} `yaml:"defaults"`
+		} `yaml:"executor"`
+	}
+	if err = yaml.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("decoding %s from config file %q: %w", allowlistTenantsKey, configFile, err)
+	}
+	c.Executor.Defaults.ExecutionAllowlist.Tenants = raw.Executor.Defaults.ExecutionAllowlist.Tenants
 	return nil
 }
 
@@ -600,6 +641,7 @@ func (c *ServerConfig) Validate() error {
 		c.validateSecretPolicies,
 		c.validateJWTPreviousSecrets,
 		c.validateExecution,
+		c.validateIncrementalTick,
 		func() error { return c.Retention.ValidateWith(c.Usage.Events.Enabled) },
 		c.validateExecutorPolicies,
 		c.validatePlatformIntegration,

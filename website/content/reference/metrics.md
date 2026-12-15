@@ -73,6 +73,7 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_dispatch_inner_errors_total` | counter | _(none)_ | Errors returned by the inner dispatcher inside a worker. |
 | `dexaflow_dispatch_latency_seconds` | histogram | _(none)_ | End-to-end latency of one buffered dispatch (enqueue to worker completion). |
 | `dexaflow_dispatch_queue_depth` | gauge | _(none)_ | Number of dispatch requests currently buffered. |
+| `dexaflow_executor_finished_pods` | gauge | _(none)_ | Finished task pods the last reconciler sweep of the leader saw, collected in that sweep or not. Growing for minutes means the sweep's delete budget (executor.pod_gc_share) falls behind the finish rate. |
 | `dexaflow_http_request_duration_seconds` | histogram | `method`, `path` | HTTP request duration. |
 | `dexaflow_http_requests_total` | counter | `method`, `path`, `status` | HTTP requests. |
 | `dexaflow_kubernetes_api_calls_total` | counter | `operation`, `result` | Kubernetes API calls. |
@@ -97,8 +98,12 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_retention_rows_eligible` | gauge | `table` | Rows the last retention dry run found eligible for deletion, by table, summed across all tenants. |
 | `dexaflow_scheduler_decisions_total` | counter | `decision_type` | Scheduler decisions by type. |
 | `dexaflow_scheduler_loop_duration_seconds` | histogram | _(none)_ | Duration of one scheduler loop iteration. |
+| `dexaflow_scheduler_plan_feed_rows` | gauge | _(none)_ | Rows in the plan_changes feed, counted up to ten million at most every 30 seconds by the leader, after a prune or while it waits for the horizon. A replica that does not lead reports 0. |
+| `dexaflow_scheduler_plan_feed_xmin_age_seconds` | gauge | _(none)_ | Seconds the xmin of the plan feed watermark has not moved, or, while a new leader waits for the horizon before it loads its view, how long it has waited. Growing means a long transaction holds the horizon back and the feed cannot be pruned below it. A replica that does not lead reports 0. |
 | `dexaflow_scheduler_reacquire_seconds` | histogram | _(none)_ | Wall-clock seconds between a leader step-down and the same replica reacquiring leadership. A growing P99 signals leader churn that affects scheduling latency (#311). |
+| `dexaflow_scheduler_resync_drift_total` | counter | `field` | Differences the incremental tick's resync found between the leader's kept view and a fresh read, by field. Any increase is a bug: the fresh value replaced the kept one, so its effect lasted one resync interval at most. |
 | `dexaflow_scheduler_schedule_delay_seconds` | histogram | _(none)_ | Time from a scheduled run's slot to its creation, for the latest slot a tick created for a DAG. |
+| `dexaflow_scheduler_shadow_drift_total` | counter | `kind` | Runs that scheduler.incremental_tick shadow found planned differently by the incremental and the full tick, by kind. Shadow applies the full tick; the incremental tick may be turned on only while this stays at zero. |
 | `dexaflow_scheduler_step_downs_total` | counter | `reason` | Scheduler leadership step-downs by reason (lock_released, check_timeout, term_superseded, shutdown). Operators alert on rate(...[5m]); a sudden uptick usually indicates a Postgres connection-stability issue (#311). |
 | `dexaflow_scheduler_tenant_plan_seconds_total` | counter | `tenant` | Seconds the leader's ticks spent advancing the active runs of each tenant, planning, state writes and dispatch included (tenant is the tenant id). Recorded only with scheduler.max_runs_per_tenant_per_tick set; one tenant's share of the rate shows how much of every tick its runs take. One series per tenant with active runs, kept until the scheduler restarts. |
 | `dexaflow_scheduler_tenant_task_instances_planned_total` | counter | `tenant` | Task instances of each tenant's runs the leader's ticks planned over (tenant is the tenant id). Recorded only with scheduler.max_runs_per_tenant_per_tick set. |

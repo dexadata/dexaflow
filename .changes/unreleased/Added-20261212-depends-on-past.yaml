@@ -1,0 +1,3 @@
+kind: Added
+body: '**`depends_on_past`, `wait_for_downstream` and `ignore_first_depends_on_past`** (#2350): a task that sets them, or inherits them from `default_args`, waits in `none` until its instance in the previous run of the DAG succeeded or was skipped, and with `wait_for_downstream` until its direct downstream tasks there did too, following Airflow''s rules for which run is the previous one (manual runs are passed over under `catchup=True`). They were refused at compile before. `wait_for_past_depends_before_skipping=True` stays refused: a skip or `upstream_failed` never waits. Upgrade every scheduler replica before deploying a DAG that sets these flags: an older scheduler starts the task without waiting.'
+time: 2026-12-12T12:00:00.000000+00:00

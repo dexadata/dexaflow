@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+  Task logs keep the level, logger and source of each Python logging record,
+  and a task that fails shows its error as one entry with a folded traceback
+  of the user's code, as the Airflow log viewer shows them. Records used to
+  read as plain text at the level of their stream, and a traceback as one
+  error line per frame, runtime frames included (#2754).
+time: 2026-12-15T10:40:00.000000000+00:00

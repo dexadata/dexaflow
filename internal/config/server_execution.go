@@ -62,11 +62,21 @@ type ExecutorSection struct {
 	// CollectSettledRunPods deletes a settled run's finished task pods as soon
 	// as the reconciler has recorded every outcome, in one DeleteCollection by
 	// the run's label instead of one delete per pod after the grace period. It
-	// needs the deletecollection verb on pods (the chart grants it only when this
-	// is on) and falls back to per-pod deletes without it. Off by default:
-	// finished pods stay for the grace period, so they can be inspected with
-	// kubectl.
+	// needs the deletecollection verb on pods (the chart grants it while this
+	// is on) and falls back to per-pod deletes without it. On by default (ADR
+	// 0115 section 6); off keeps a settled run's finished pods for the grace
+	// period, so they can be inspected with kubectl.
 	CollectSettledRunPods bool `mapstructure:"collect_settled_run_pods"`
+	// PodGCShare is the share of the maintenance client's token bucket the
+	// reconciler's finished pod deletes may spend in one sweep: the budget is
+	// PodGCShare x the bucket's QPS x the sweep interval, 1800 deletes per
+	// 30 s sweep at the defaults (0.6 of 100 QPS). The rest of the bucket
+	// stays for the pod list, the reapers and the other maintenance loops.
+	// At most 1; 0 takes the default 0.6 (ADR 0115 section 6).
+	PodGCShare float64 `mapstructure:"pod_gc_share"`
+	// PodGCWorkers is the number of workers that make the age based finished
+	// pod deletes of a sweep concurrently. 0 takes the default 4.
+	PodGCWorkers int `mapstructure:"pod_gc_workers"`
 	// PodEventSettle settles a failed task pod from the pod watch's event
 	// instead of on the reconciler's next 30 s sweep (#2330). On by default;
 	// off leaves the sweep alone, as before 0.6.0.
@@ -115,20 +125,60 @@ func (u ExecutorUnitSection) ResourceUnitConfig() domain.ResourceUnitConfig {
 // of the control plane's Kubernetes clients. The dispatch client creates task
 // pods; the agent token exchange builds its own client with the same limits.
 // Maintenance work (pod informer, reconciler, reapers, staging GC, warm pool
-// reconciler) shares the dispatch client unless MaintenanceQPS is set, in which
-// case it gets a separate client and token bucket so a maintenance burst cannot
-// starve pod creation.
+// reconciler) gets a separate client and token bucket while MaintenanceQPS is
+// positive, the default, so a maintenance burst cannot starve pod creation;
+// MaintenanceQPS 0 shares the dispatch client. The token exchange's client takes ExchangeQPS and
+// ExchangeBurst when set.
 type KubeClientSection struct {
 	// QPS and Burst limit the dispatch client. Defaults are client-go's own
 	// (5 and 10); a non-positive value falls back to them.
 	QPS   float64 `mapstructure:"qps"`
 	Burst int     `mapstructure:"burst"`
-	// MaintenanceQPS and MaintenanceBurst limit a separate maintenance client.
-	// 0 (default) keeps maintenance on the dispatch client, one shared budget as
-	// before. A non-positive burst with a positive QPS falls back to client-go's
-	// default burst.
+	// MaintenanceQPS and MaintenanceBurst limit a separate maintenance client,
+	// 100 and 200 by default (ADR 0115 section 6). MaintenanceQPS 0 keeps
+	// maintenance on the dispatch client, one shared budget. A non-positive
+	// burst with a positive QPS falls back to client-go's default burst.
 	MaintenanceQPS   float64 `mapstructure:"maintenance_qps"`
 	MaintenanceBurst int     `mapstructure:"maintenance_burst"`
+	// ExchangeQPS and ExchangeBurst limit the agent token exchange's own
+	// client (#1623), which makes one TokenReview per pod bootstrap under the
+	// exchange transport. 0 (default) gives it the dispatch limits, as before
+	// the setting existed. A non-positive burst with a positive QPS takes the
+	// dispatch burst.
+	ExchangeQPS   float64 `mapstructure:"exchange_qps"`
+	ExchangeBurst int     `mapstructure:"exchange_burst"`
+}
+
+// MaintenanceRate is the refill rate, in requests per second, of the token
+// bucket the maintenance work spends: MaintenanceQPS when it is set, else
+// the shared dispatch client's QPS, else client-go's default of 5.
+func (k KubeClientSection) MaintenanceRate() float64 {
+	switch {
+	case k.MaintenanceQPS > 0:
+		return k.MaintenanceQPS
+	case k.QPS > 0:
+		return k.QPS
+	default:
+		return clientGoDefaultQPS
+	}
+}
+
+// clientGoDefaultQPS is client-go's rest.DefaultQPS, which a non-positive
+// QPS falls back to.
+const clientGoDefaultQPS = 5
+
+// ExchangeLimits returns the limits of the agent token exchange's client:
+// ExchangeQPS and ExchangeBurst when ExchangeQPS is set, the dispatch limits
+// otherwise. Only QPS and Burst of the result are read.
+func (k KubeClientSection) ExchangeLimits() KubeClientSection {
+	if k.ExchangeQPS <= 0 {
+		return KubeClientSection{QPS: k.QPS, Burst: k.Burst}
+	}
+	burst := k.ExchangeBurst
+	if burst <= 0 {
+		burst = k.Burst
+	}
+	return KubeClientSection{QPS: k.ExchangeQPS, Burst: burst}
 }
 
 // PlatformDefaultsSection configures the lowest-precedence (L0) task defaults,
@@ -196,13 +246,18 @@ type ExecutionAllowlistSection struct {
 	// Images, when not empty, lists the DAG images that may run: exact
 	// references or prefixes ending in "*" (issue #537 C2). Empty allows any.
 	Images []string `mapstructure:"images"`
+	// Tenants narrows ServiceAccounts and Images per tenant, keyed by tenant
+	// name, with "*" for every tenant without an entry (issue #2686). Read only
+	// from a YAML or JSON config file, verbatim: viper would lowercase a tenant
+	// name and split one with a dot.
+	Tenants map[string]domain.TenantExecutionAllowlist `mapstructure:"-" yaml:"tenants"`
 }
 
 // ExecutionPolicyConfig is the section as the domain parser takes it.
 func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolicyConfig {
 	return domain.ExecutionPolicyConfig{
 		Fields: s.Fields, PriorityClasses: s.PriorityClasses,
-		ServiceAccounts: s.ServiceAccounts, Images: s.Images,
+		ServiceAccounts: s.ServiceAccounts, Images: s.Images, Tenants: s.Tenants,
 	}
 }
 
@@ -328,6 +383,19 @@ type SchedulerSection struct {
 	// database refuses a write from a session of an older term. Off by
 	// default for one minor; the chart's cluster profile turns it on.
 	LeaseFencing bool `mapstructure:"lease_fencing"`
+	// IncrementalTick selects the scheduler tick of ADR 0115: off (default)
+	// reads every active run each tick, as before; shadow and on keep the
+	// leader's view of active runs between ticks and read only what a change
+	// feed or a due timer names, shadow comparing that with the full tick and
+	// applying the full tick's decisions. Anything but off requires
+	// LeaseFencing, since only a term-tagged session is fenced in SQL.
+	IncrementalTick string `mapstructure:"incremental_tick"`
+	// ResyncInterval is how often a leader in incremental_tick on compares
+	// its kept view with a fresh read of every active run and replaces what
+	// differs (ADR 0115 section 3). One minute by default, and 0 reads as
+	// the default; a negative value or one under a second fails boot. Shadow re-reads every run each tick and off keeps
+	// no view, so neither uses it.
+	ResyncInterval time.Duration `mapstructure:"resync_interval"`
 	// MaxRunsPerTenantPerTick caps the runs of one tenant a tick advances
 	// (#2327), so a tenant with many active runs cannot make every other
 	// tenant's tasks start later. A tenant over the cap is taken in turns:
@@ -498,6 +566,9 @@ func (c *ServerConfig) validateExecution() error {
 	if err := c.validateSourceMode(); err != nil {
 		return err
 	}
+	if err := c.validatePodGC(); err != nil {
+		return err
+	}
 	if err := c.Execution.Admission.validate(); err != nil {
 		return err
 	}
@@ -556,4 +627,84 @@ func (c *ServerConfig) validateExecutorPolicies() error {
 func (c *ServerConfig) validateExecutionAllowlist() error {
 	_, err := domain.ParseExecutionPolicy(c.Executor.Defaults.ExecutionAllowlist.ExecutionPolicyConfig())
 	return err
+}
+
+// validatePodGC checks the finished pod collection's budget and workers (ADR
+// 0115 section 6). Zero takes the default, like the client limits.
+func (c *ServerConfig) validatePodGC() error {
+	if c.Executor.PodGCShare < 0 || c.Executor.PodGCShare > 1 {
+		return fmt.Errorf("executor.pod_gc_share must be between 0 and 1 (got %v): it is the share of the maintenance client's token bucket the finished pod deletes of one sweep may spend, and 0 means the default %v", c.Executor.PodGCShare, DefaultPodGCShare)
+	}
+	if c.Executor.PodGCWorkers < 0 {
+		return fmt.Errorf("executor.pod_gc_workers must not be negative (got %d); 0 means the default %d", c.Executor.PodGCWorkers, DefaultPodGCWorkers)
+	}
+	return nil
+}
+
+// Defaults of the finished pod collection (ADR 0115 section 6), which a
+// zero setting takes.
+const (
+	// DefaultPodGCShare is the default executor.pod_gc_share.
+	DefaultPodGCShare = 0.6
+	// DefaultPodGCWorkers is the default executor.pod_gc_workers.
+	DefaultPodGCWorkers = 4
+)
+
+// PodGC returns the effective share and workers of the finished pod
+// collection, the defaults standing in for zero.
+func (e ExecutorSection) PodGC() (share float64, workers int) {
+	share, workers = e.PodGCShare, e.PodGCWorkers
+	if share <= 0 {
+		share = DefaultPodGCShare
+	}
+	if workers <= 0 {
+		workers = DefaultPodGCWorkers
+	}
+	return share, workers
+}
+
+// Modes of scheduler.incremental_tick (ADR 0115 section 4).
+const (
+	// IncrementalTickOff reads every active run each tick, as before.
+	IncrementalTickOff = "off"
+	// IncrementalTickShadow runs the incremental tick next to the full one,
+	// compares their decisions and applies the full tick's.
+	IncrementalTickShadow = "shadow"
+	// IncrementalTickOn plans from the kept view and the change feed.
+	IncrementalTickOn = "on"
+)
+
+// IncrementalTickMode is scheduler.incremental_tick, empty read as off.
+func (s SchedulerSection) IncrementalTickMode() string {
+	if s.IncrementalTick == "" {
+		return IncrementalTickOff
+	}
+	return s.IncrementalTick
+}
+
+// minResyncInterval is the shortest scheduler.resync_interval: the resync
+// reads every active run, so a shorter interval would cost more than the
+// full tick it bounds.
+const minResyncInterval = time.Second
+
+// validateIncrementalTick refuses an unknown scheduler.incremental_tick and
+// any mode but off without scheduler.lease_fencing: the feed's prune and
+// every write planned from a kept view rely on the fence of migration 060,
+// which only a term-tagged session gets (ADR 0115 section 2).
+func (c *ServerConfig) validateIncrementalTick() error {
+	if d := c.Scheduler.ResyncInterval; d < 0 || (d > 0 && d < minResyncInterval) {
+		return fmt.Errorf("scheduler.resync_interval must be at least %s (got %s)", minResyncInterval, c.Scheduler.ResyncInterval)
+	}
+	switch c.Scheduler.IncrementalTick {
+	case IncrementalTickOff, "":
+		return nil
+	case IncrementalTickShadow, IncrementalTickOn:
+	default:
+		return fmt.Errorf("scheduler.incremental_tick must be %q, %q or %q (got %q)",
+			IncrementalTickOff, IncrementalTickShadow, IncrementalTickOn, c.Scheduler.IncrementalTick)
+	}
+	if !c.Scheduler.LeaseFencing {
+		return fmt.Errorf("scheduler.incremental_tick=%q requires scheduler.lease_fencing: only a session tagged with the leader's term is fenced in SQL, and a deposed leader planning from its kept view must not write (ADR 0115)", c.Scheduler.IncrementalTick)
+	}
+	return nil
 }

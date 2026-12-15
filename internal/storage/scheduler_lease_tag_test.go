@@ -9,8 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 // TestSessionTermTagNeverMatchesWithoutATerm: a replica that never led tags
@@ -60,7 +58,7 @@ func TestFenceTracerCountsOnlyRefusals(t *testing.T) {
 // with every session tagged and its refusals traced.
 func TestFencedSchedulerPoolConfig(t *testing.T) {
 	lease := NewSchedulerLease(nil)
-	pc, err := fencedSchedulerPoolConfig(config.DatabaseSection{URL: "postgres://u:p@localhost:5432/db"}, lease, nil)
+	pc, err := fencedSchedulerPoolConfig(DatabaseOptions{URL: "postgres://u:p@localhost:5432/db"}, lease, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,14 +71,14 @@ func TestFencedSchedulerPoolConfig(t *testing.T) {
 	if _, ok := pc.ConnConfig.Tracer.(fenceTracer); !ok {
 		t.Fatalf("tracer %T, want fenceTracer", pc.ConnConfig.Tracer)
 	}
-	pc, err = fencedSchedulerPoolConfig(config.DatabaseSection{URL: "postgres://u:p@localhost:5432/db", SchedulerMaxConns: 3}, lease, nil)
+	pc, err = fencedSchedulerPoolConfig(DatabaseOptions{URL: "postgres://u:p@localhost:5432/db", SchedulerMaxConns: 3}, lease, nil)
 	if err != nil || pc.MaxConns != 3 {
 		t.Fatalf("schedulerMaxConns 3: MaxConns %v, err %v", pc.MaxConns, err)
 	}
-	if _, err := fencedSchedulerPoolConfig(config.DatabaseSection{URL: "postgres://u:p@localhost:5432/db", SchedulerMaxConns: math.MaxInt32 + 1}, lease, nil); err == nil {
+	if _, err := fencedSchedulerPoolConfig(DatabaseOptions{URL: "postgres://u:p@localhost:5432/db", SchedulerMaxConns: math.MaxInt32 + 1}, lease, nil); err == nil {
 		t.Fatal("a pool size past int32 was accepted")
 	}
-	if _, err := fencedSchedulerPoolConfig(config.DatabaseSection{URL: "::not a url"}, lease, nil); err == nil {
+	if _, err := fencedSchedulerPoolConfig(DatabaseOptions{URL: "::not a url"}, lease, nil); err == nil {
 		t.Fatal("an unparseable url was accepted")
 	}
 }

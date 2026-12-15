@@ -10,8 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 // Leader write fencing (ADR 0106, #2329).
@@ -20,7 +18,8 @@ import (
 // dispatch workers, the reapers, the reconcilers, retention) run on a
 // dedicated pool whose every session carries the lease term of the replica's
 // latest leadership: dexaflow.leader_term, and an application_name of
-// dexaflow-leader/<term> that a newer leader uses to end those sessions. The
+// dexaflow-leader/<term> that a newer leader uses to end those sessions,
+// followed by this release's capabilities (ADR 0113, section 6). The
 // statement triggers of migration 060 refuse a write from a session whose tag
 // is not the lease's current term. Only a change costs a round trip: the tag
 // a session carries is remembered on the connection itself.
@@ -56,7 +55,7 @@ func tagLeaderTerm(lease *SchedulerLease) func(context.Context, *pgx.Conn) (bool
 		}
 		if _, err := conn.Exec(ctx,
 			"SELECT set_config('dexaflow.leader_term', $1, false), set_config('application_name', $2, false)",
-			want, "dexaflow-leader/"+want); err != nil {
+			want, leaderApplicationName(want)); err != nil {
 			delete(data, leaderTermData)
 			if conn.IsClosed() {
 				// A newer leader ended this session (ADR 0106, point 4), or it
@@ -102,7 +101,7 @@ func (t fenceTracer) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.Trac
 // fencedSchedulerPoolConfig builds the scheduler pool of a fenced leader: the
 // scheduler pool's config, dedicated whether or not its size is set, with
 // every session tagged by the lease's term.
-func fencedSchedulerPoolConfig(cfg config.DatabaseSection, lease *SchedulerLease, onFenced func()) (*pgxpool.Config, error) {
+func fencedSchedulerPoolConfig(cfg DatabaseOptions, lease *SchedulerLease, onFenced func()) (*pgxpool.Config, error) {
 	n := cfg.SchedulerMaxConns
 	if n <= 0 {
 		n = defaultFencedSchedulerConns
@@ -124,7 +123,7 @@ func fencedSchedulerPoolConfig(cfg config.DatabaseSection, lease *SchedulerLease
 // database.scheduler_max_conns connections or 8 when it is unset, whose
 // sessions carry lease's term. onFenced, when set, is called for each write
 // the fence refuses.
-func (p *Postgres) ForFencedScheduler(ctx context.Context, cfg config.DatabaseSection, lease *SchedulerLease, onFenced func()) (*Postgres, func(), error) {
+func (p *Postgres) ForFencedScheduler(ctx context.Context, cfg DatabaseOptions, lease *SchedulerLease, onFenced func()) (*Postgres, func(), error) {
 	pc, err := fencedSchedulerPoolConfig(cfg, lease, onFenced)
 	if err != nil {
 		return nil, nil, err

@@ -43,7 +43,7 @@ func newResetPasswordCommand() *cobra.Command {
 
 func runResetPassword(cmd *cobra.Command, userEmail string) error {
 	open := func(ctx context.Context) (resetPasswordStore, func(), error) {
-		pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: devDSNs().database})
+		pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: devDSNs().database})
 		if err != nil {
 			return nil, nil, fmt.Errorf("connecting to the Lite database (is Postgres up? start `dexaflow lite`): %w", err)
 		}

@@ -6,6 +6,9 @@ Modes:
                                                    # (args from LEOFLOW_OPERATOR_ARGS JSON)
   python -m leoflow_runtime --bash <command>       # render {{ }} with the run context,
                                                    # then exec bash -c in place (#382)
+  python -m leoflow_runtime --dag-callback <on_failure|on_success> <module>
+                                                   # a DAG-level callback, once per
+                                                   # settled run (ADR 0113)
   python -m leoflow_runtime --dbt-resume dbt build ...
                                                    # a fused dbt group; a retry resumes
                                                    # with dbt retry (#569)
@@ -18,6 +21,7 @@ import os
 import sys
 import tempfile
 
+from leoflow_runtime import log_events
 from leoflow_runtime.runner import run, run_bash, run_operator
 
 
@@ -46,8 +50,25 @@ def _dbt_profiles_dir() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Dispatch to the entrypoint runner, the generic operator executor, or bash."""
-    args = sys.argv[1:] if argv is None else argv
+    """Dispatch to the entrypoint runner, the generic operator executor, or bash.
+
+    When the agent asks for structured log events (#2754), logging records go
+    to the task log as events and a task that raises ends as one error event
+    with its traceback and exit code 1, instead of the interpreter's traceback
+    printed line by line to stderr.
+    """
+    log_events.install()
+    if not log_events.enabled():
+        return _dispatch(sys.argv[1:] if argv is None else argv)
+    try:
+        return _dispatch(sys.argv[1:] if argv is None else argv)
+    except Exception as exc:  # noqa: BLE001 (every task error ends here)
+        log_events.task_failed(exc)
+        return 1
+
+
+def _dispatch(args: list[str]) -> int:
+    """Run the mode args name and return the process exit code."""
     if len(args) == 2 and args[0] == "--bash":
         # Render the command with the run context, then exec bash in place (#382).
         run_bash(args[1])
@@ -76,6 +97,14 @@ def main(argv: list[str] | None = None) -> int:
         from leoflow_runtime.dbt_resume import run_resumable
 
         return run_resumable(args[1:])
+    if len(args) == 3 and args[0] == "--dag-callback":
+        from leoflow_runtime.dag_callback import REASONS, run_dag_callback
+
+        if args[1] not in REASONS:
+            print(f"unknown DAG callback {args[1]!r}: want on_failure or on_success",
+                  file=sys.stderr)
+            return 2
+        return run_dag_callback(args[1], args[2])
     if len(args) == 2 and args[0] == "--operator":
         raw = os.environ.get("LEOFLOW_OPERATOR_ARGS", "{}")
         try:

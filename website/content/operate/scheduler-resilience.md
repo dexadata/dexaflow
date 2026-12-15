@@ -189,6 +189,27 @@ no outcome to read and stays the reaper's too. Each settle from an event
 counts as `pod_event_settled` in `dexaflow_scheduler_decisions_total`, and
 `executor.pod_event_settle: false` turns the event path off.
 
+The reconciler remembers, by pod UID, the finished pods it settled or found
+already settled under the current leadership, and later sweeps skip the
+database call for them: the second settle was an attempt-guarded no-op
+([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/),
+[#1610](https://github.com/dexadata/dexaflow/issues/1610)). A pod whose
+settle failed is settled again at the next sweep, a new leader starts with
+an empty memory, and the pod still feeds the infra confirmation and the
+garbage collection. The memory never decides a delete: right before the
+sweep deletes a pod whose settle it skipped, on its age or with its settled
+run, it settles it once more, and keeps the pod when that fails, so a
+database failover that lost a remembered settle (with
+`scheduler.incremental_tick` off nothing detects one) still finds the pod to
+settle from. The sweep then deletes finished pods past the grace
+period, oldest first, on a few workers (`executor.pod_gc_workers`) and within
+a per-sweep budget, `executor.pod_gc_share` of what the maintenance client's
+token bucket refills in 30 seconds (1800 deletes at the default 100 QPS); a
+settled run's pods go in one `DeleteCollection` before that. What is left
+waits for the next sweep, and `dexaflow_executor_finished_pods` with the
+[DexaflowFinishedPodsBacklog](/operate/runbooks/finished-pods-backlog/) alert
+shows a backlog that keeps growing.
+
 Each phase runs under its own budget of one interval (30 s): a sweep hung on a
 slow apiserver cannot starve the reap, and a reap pass over a large namespace
 cannot starve the sweep it depends on. Overrunning a budget is a load signal,
@@ -921,6 +942,84 @@ registered but stayed empty, [#1186](https://github.com/dexadata/dexaflow/issues
 | `dexaflow_dispatch_queue_depth` | Buffered dispatch only: requests waiting in the queue, now set as workers take requests too, so it falls back to 0 when the queue drains. |
 | `dexaflow_pods_created_total{dag_id,result}` | Task pod creates by result (`success` or `error`). |
 | `dexaflow_task_pod_creation_duration_seconds` | Latency of each task pod create call to the Kubernetes API, including the client-side rate limiter wait. |
+
+## The incremental tick
+
+By default every leader tick reads every active run and plans each of them.
+`scheduler.incremental_tick`
+([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/),
+[#2332](https://github.com/dexadata/dexaflow/issues/2332)) lets the leader keep
+its view of active runs between ticks instead, and read only the runs that a
+committed change or a due timer names. The database records those changes in
+the `plan_changes` feed, in the same transaction as the write, while the
+leader keeps the feed's switch set.
+
+| Mode | What the tick does |
+|---|---|
+| `off` (default) | Reads and plans every active run, as before. The leader clears the feed's switch and empties the feed once per leadership. |
+| `shadow` | Reads the feed and keeps the view, and in the same database snapshot also reads every active run. It compares the runs the view would plan with the full read and counts each run planned differently in `dexaflow_scheduler_shadow_drift_total{kind}`, then applies the full tick's decisions. |
+| `on` | Plans the runs the feed or a timer names against the kept view of all the others. Every `scheduler.resync_interval` (60 s) it re-reads every run in the same snapshot as the feed; a difference on a run the feed did not name is logged, counted in `dexaflow_scheduler_resync_drift_total{field}`, and the fresh value replaces the kept one. |
+
+Both `shadow` and `on` require `scheduler.lease_fencing`. To turn it on, run
+`shadow` first under real load and keep it while
+`dexaflow_scheduler_shadow_drift_total` stays at zero; a non-zero count is a
+bug to report, with the warning the leader logs for each run. Then set `on`
+and watch `dexaflow_scheduler_resync_drift_total`, which should also stay at
+zero. `shadow` costs more than `off` (it plans each run twice); `on` costs
+about what the changed runs cost.
+
+What a shadow drift of zero shows, and what it does not. For each run,
+`shadow` compares a signature of the plan each tick would make with nothing
+applied: whether a queued run starts, the task transitions the planner picks
+and the state the run finalizes in, computed once against the kept view's
+totals and once against totals rebuilt from the fresh read. It also compares
+every kept run, and the kept totals (pool budgets and occupancy, the active
+instances of capped tasks, the index of external waits), with the fresh
+read. It does not replay what the tick does around that plan: the tenant
+turns of `scheduler.max_runs_per_tenant_per_tick`, the per-tenant dispatch
+cap and the dispatch tick budget, the run a deferred dispatch moves to the
+front of the next tick, the materialization of a new run's task instances,
+eager promotion's second pass in the same tick, pool reservations and the
+evaluation of external waits. In `shadow` those run over the full read, so
+the counter cannot see a difference in them. The scheduler's equivalence
+test covers them instead: it runs the full and the incremental tick side by
+side over a simulated database, with each of them turned on, and requires
+the same writes tick after tick. A zero counter on an install therefore
+means the kept view matched the database and the incremental tick would have
+picked the same transitions; it is not a proof that every write would have
+been the same.
+
+The leader falls back to the full read on its own:
+
+- After it becomes leader, until every transaction that may have read the
+  switch as off has ended: `view_not_ready` in
+  `dexaflow_scheduler_decisions_total`. While it waits,
+  `dexaflow_scheduler_plan_feed_xmin_age_seconds` is how long the wait has
+  lasted. The leader sets the switch, then
+  takes a new transaction id in a transaction of its own and waits until the
+  oldest running transaction is past it. Waiting only for the switch's own
+  transaction is not enough: a writer given a later id can still run its
+  trigger before the switch commits and record nothing. A
+  transaction held open for a long time keeps the leader here; see
+  [DexaflowPlanFeedXminStuck](/operate/runbooks/plan-feed-xmin-stuck/).
+- When the transaction counter goes backwards, the current timeline changes
+  (read as the first eight characters of
+  `pg_walfile_name(pg_current_wal_lsn())`, which a promotion moves at once),
+  or the server's start time (`pg_postmaster_start_time()`) changes, which
+  means the database failed over to a replica that may have lost commits or
+  restarted: it loads the view again (`view_reload`), clears the pod sweep's
+  memory of settled pods, and counts `database_failover`. The system
+  identifier (`pg_control_system()`) is compared too, but it only tells
+  another cluster apart: a promoted replica keeps the primary's. A role that
+  may not call `pg_control_system()` logs that once and compares the rest; a
+  role that may not read the timeline or the start time logs that once and
+  relies on the counter alone.
+- When a tick fails, the next tick loads the view again. While the switch
+  stayed on since the horizon passed in this leadership, it does not wait
+  for a new horizon first.
+
+A failed prune of the feed is counted as `plan_feed_prune_error` and retried
+after the next tick.
 
 ## What's NOT a scheduler concern
 
