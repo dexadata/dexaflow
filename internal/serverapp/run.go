@@ -313,7 +313,7 @@ func Run(ctx context.Context, opts Options) error {
 	// constructed: apiSrv stays nil and serveHTTP omits it.
 	aggStore, closeAggStore := aggregateStore(cfg, tel.Logger)
 	defer closeAggStore()
-	apiSrv, aerr := startAPISide(ctx, cfg, tel, authn, pg, repo, xcomReader, logSink, logTailer, checks, executorInfo, schedulerHealth, servesAPI, apiExtras{ui: opts.UIServer, authenticator: opts.Authenticator, issuer: opts.TrustedIssuer, issuerOrigins: opts.TrustedIssuerOrigins, sharedLimits: sharedRateLimits(redisHealth), aggregates: aggStore, reads: reads})
+	apiSrv, aerr := startAPISide(ctx, cfg, tel, authn, pg, repo, xcomReader, logSink, logTailer, checks, executorInfo, schedulerHealth, servesAPI, apiExtras{ui: opts.UIServer, authenticator: opts.Authenticator, issuer: opts.TrustedIssuer, issuerOrigins: opts.TrustedIssuerOrigins, sharedLimits: sharedRateLimits(redisHealth), requestLimiter: requestLimiter(cfg, redisHealth, tel.Logger), aggregates: aggStore, reads: reads})
 	if aerr != nil {
 		return aerr
 	}

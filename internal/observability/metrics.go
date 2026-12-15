@@ -139,6 +139,9 @@ type Metrics struct {
 	// AggregateCacheLookups counts the dashboard aggregate reads by kind and by
 	// how they were served (#2359).
 	AggregateCacheLookups *prometheus.CounterVec
+	// APIRequestsLimited counts the API requests refused by a request limit,
+	// per tenant and per limit (#2739).
+	APIRequestsLimited *prometheus.CounterVec
 
 	// ResilienceBackstopDisabled is 1 for each resilience backstop a boot
 	// setting removed and 0 for each one in place, set once at boot (#941).
@@ -378,6 +381,10 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Task instances of each tenant's runs the leader's ticks planned over (tenant is the tenant id). " +
 				"Recorded only with scheduler.max_runs_per_tenant_per_tick set.",
 		}, []string{"tenant"}),
+		APIRequestsLimited: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_api_requests_limited_total",
+			Help: "API requests answered 429 by a request limit, per tenant (the tenant's name) and limit: per_tenant, per_token or writes. See server.rate_limit.",
+		}, []string{"tenant", "limit"}),
 		AggregateCacheLookups: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_aggregate_cache_lookups_total",
 			Help: "Dashboard aggregate reads by kind and result: hit (from the shared cache), shared (another request's query on this replica), " +
@@ -585,6 +592,15 @@ func (m *Metrics) RecordAggregateCache(kind, result string) {
 		return
 	}
 	m.AggregateCacheLookups.WithLabelValues(kind, result).Inc()
+}
+
+// RecordRequestLimited counts one request refused by limit for tenant
+// (#2739). No-op on a nil receiver.
+func (m *Metrics) RecordRequestLimited(tenant, limit string) {
+	if m == nil {
+		return
+	}
+	m.APIRequestsLimited.WithLabelValues(tenant, limit).Inc()
 }
 
 // RecordResilienceBackstop sets the boot posture of the backstop of key:

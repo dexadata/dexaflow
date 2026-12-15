@@ -158,6 +158,7 @@ Server settings that share the engine fairly between tenants:
 | `scheduler.dispatch.max_per_tenant_per_tick` | Most tasks one tenant dispatches per scheduler tick, so a wide fan-out does not delay the others. |
 | `execution.max_warm_pods_per_tenant` | Most warm worker pods one tenant holds (100 by default). |
 | `server.pools_read_only` | Locks the pools API, so tenants cannot raise their own slots, and puts tasks that name an undefined pool in `default_pool`. |
+| `server.rate_limit.per_tenant.*`, `.per_token.*`, `.writes.*` | API requests a second (and burst) per tenant, per credential, and per tenant for writes, so one tenant's client cannot take the API and the database from the others. Off by default. Shared by every replica through Redis when it is configured, where a refused request spends nothing; without Redis, or while it fails, each replica enforces `1/server.rate_limit.replicas` of each budget, so set it to the replica count either way. |
 
 The [configuration reference](/reference/configuration/#operator-service-api)
 says exactly when each limit is checked and how it is counted.
@@ -175,6 +176,11 @@ A scheduled run that the daily limit refuses is skipped, not failed. The
 scheduler logs one warning per tenant and day, counts it in
 `dexaflow_scheduler_decisions_total{decision_type="tenant_daily_run_cap"}`,
 and creates the run on a later tick once the UTC day turns.
+
+A request over a `server.rate_limit` budget answers `429` with a
+`Retry-After` header in seconds, and is counted in
+`dexaflow_api_requests_limited_total` by tenant and limit. Sign-in routes keep
+their own per-address limits, and the health routes are never limited.
 
 Lowering a limit never removes anything: a tenant above a new `max_dags` keeps
 its DAGs and can update them, but cannot add more.

@@ -57,7 +57,10 @@ type ObservabilityDeps struct {
 // ServerDeps are the server-wide HTTP settings (server.* in the config) and
 // the edition gates.
 type ServerDeps struct {
-	CORSOrigins []string
+	// RequestLimits are the per-tenant and per-token request budgets
+	// (server.rate_limit, #2739); off when no budget is set.
+	RequestLimits RequestLimits
+	CORSOrigins   []string
 	// TrustedProxies is the set of proxy IPs/CIDRs whose X-Forwarded-For header
 	// gin will honor when resolving c.ClientIP(). Empty/nil trusts NO proxy, so
 	// ClientIP is the direct peer and a spoofed XFF cannot forge the client IP
