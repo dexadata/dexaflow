@@ -20,6 +20,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [func KeyMigrationLockHeld\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#KeyMigrationLockHeld>)
 - [func NewCacheRedisClient\(cfg config.RedisSection\) \(redis.UniversalClient, error\)](<#NewCacheRedisClient>)
 - [func NewLeaderPool\(ctx context.Context, cfg config.DatabaseSection\) \(\*pgxpool.Pool, error\)](<#NewLeaderPool>)
+- [func NewListenPool\(ctx context.Context, cfg config.DatabaseSection\) \(\*pgxpool.Pool, error\)](<#NewListenPool>)
 - [func TryKeyMigrationLockExclusive\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockExclusive>)
 - [func TryKeyMigrationLockShared\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockShared>)
 - [func WatchRedisMemory\(ctx context.Context, r \*Redis, m RedisMemoryMetrics, logger \*slog.Logger, interval time.Duration\) func\(\)](<#WatchRedisMemory>)
@@ -523,6 +524,15 @@ NewLeaderPool opens a dedicated single\-connection pool for the scheduler adviso
 It is not theoretical. A 15.7\-hour soak recorded 15 step\-downs, one per hour, in a single\-process deployment where nothing was contending for the lock \(\#1199\). On one replica the cost is a pause; on several it moves leadership, and everything the leader was in the middle of, on a timer nobody chose.
 
 Recycling buys this pool nothing anyway. watchLeadership queries every 5s, so a connection that really dies is caught within a tick and the step\-down that follows is a true one.
+
+<a name="NewListenPool"></a>
+## func [NewListenPool](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L418>)
+
+```go
+func NewListenPool(ctx context.Context, cfg config.DatabaseSection) (*pgxpool.Pool, error)
+```
+
+NewListenPool opens the single\-connection pool the live log tail holds for LISTEN on the Postgres datastore \(ADR 0117, \#2733\). It is built like the leader pool, for the same reasons: a session that LISTENs must be one stable connection to the database itself, never recycled on a timer and never a transaction\-mode pooler's, and a peer that vanished is noticed by keepalives within about a minute.
 
 <a name="TryKeyMigrationLockExclusive"></a>
 ## func [TryKeyMigrationLockExclusive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keylock.go#L40>)
@@ -1067,7 +1077,7 @@ func (p *Postgres) CheckRowSecurity(ctx context.Context) error
 CheckRowSecurity returns ErrRowSecurityOff, naming the tables, unless every tenant table has row level security on, forced and with its policy.
 
 <a name="Postgres.Close"></a>
-### func \(\*Postgres\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L529>)
+### func \(\*Postgres\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L547>)
 
 ```go
 func (p *Postgres) Close()
@@ -1076,7 +1086,7 @@ func (p *Postgres) Close()
 Close releases the connection pools.
 
 <a name="Postgres.ForAgents"></a>
-### func \(\*Postgres\) [ForAgents](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L491>)
+### func \(\*Postgres\) [ForAgents](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L509>)
 
 ```go
 func (p *Postgres) ForAgents(ctx context.Context, cfg config.DatabaseSection) (*Postgres, func(), error)
@@ -1096,7 +1106,7 @@ func (p *Postgres) ForFencedScheduler(ctx context.Context, cfg config.DatabaseSe
 ForFencedScheduler is ForScheduler for a leader with scheduler.lease\_fencing on: always a dedicated pool, of database.scheduler\_max\_conns connections or 8 when it is unset, whose sessions carry lease's term. onFenced, when set, is called for each write the fence refuses.
 
 <a name="Postgres.ForScheduler"></a>
-### func \(\*Postgres\) [ForScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L470>)
+### func \(\*Postgres\) [ForScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L488>)
 
 ```go
 func (p *Postgres) ForScheduler(ctx context.Context, cfg config.DatabaseSection) (*Postgres, func(), error)
@@ -1107,7 +1117,7 @@ ForScheduler returns the handle the scheduler side should use, and a func that r
 With database.scheduler\_max\_conns unset it is p itself and the release func does nothing: the scheduler shares the main pool, as it always has. With it set, it is a dedicated pool of that size, without the API statement timeout, so a burst of API traffic holding every main pool connection cannot stall a scheduler tick or a reaper behind it. The dedicated handle shares p's spec cache, so the scheduler and the agent path still decode each version once.
 
 <a name="Postgres.Ping"></a>
-### func \(\*Postgres\) [Ping](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L524>)
+### func \(\*Postgres\) [Ping](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L542>)
 
 ```go
 func (p *Postgres) Ping(ctx context.Context) error
