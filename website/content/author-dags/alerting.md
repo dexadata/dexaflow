@@ -252,7 +252,13 @@ context:
   on success, the succeeded one that ended last), the context is that task's
   full context (`ti`, `task`, `dag`, `dag_run`, `params`, `ds`, the data
   interval, `var`, `conn` and the rest) plus `reason`. `ti.xcom_pull` reads
-  the return value of any task of the run.
+  the return value of any task of the run. Two that ended at the same instant
+  go to the one created first, as Airflow's pick does; task instances created
+  in the same millisecond, or before 0.5.10 moved to time-ordered keys, are
+  ordered by their key instead, which may pick another one than Airflow.
+- The callback is the one the scheduler claimed when it settled the run: a run
+  settled `failed` and then marked `success` by hand still runs its
+  `on_failure_callback`.
 - Without one (a failed run whose tasks all ended `upstream_failed`, say), the
   context is `dag`, `run_id` and `reason` only, as in Airflow: there is no
   `ti` key.

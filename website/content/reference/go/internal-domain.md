@@ -81,6 +81,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d \*DAGSpec\) Validate\(\) error](<#DAGSpec.Validate>)
   - [func \(d \*DAGSpec\) ValidateSchedule\(\) error](<#DAGSpec.ValidateSchedule>)
 - [type DagCallbackScope](<#DagCallbackScope>)
+- [type DagCallbackTry](<#DagCallbackTry>)
 - [type DagFilter](<#DagFilter>)
 - [type DagPromotion](<#DagPromotion>)
 - [type DagRegistered](<#DagRegistered>)
@@ -1381,6 +1382,26 @@ type DagCallbackScope struct {
     Variables          []string `json:"variables,omitempty"`
     StartWithinSeconds int      `json:"start_within_seconds,omitempty"`
     TimeoutSeconds     int      `json:"timeout_seconds,omitempty"`
+}
+```
+
+<a name="DagCallbackTry"></a>
+## type [DagCallbackTry](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L168-L179>)
+
+DagCallbackTry is one try of a run's callback attempt \(ADR 0113, section 3\), as the run's callbacks endpoint lists it. Kind is the callback the settle claimed \(on\_failure or on\_success\); it is known for the current try only and empty on a try a clear archived.
+
+```go
+type DagCallbackTry struct {
+    TryNumber       int
+    MaxTries        int
+    State           TaskState
+    Kind            string
+    ScheduledAt     *time.Time
+    QueuedAt        *time.Time
+    StartedAt       *time.Time
+    EndedAt         *time.Time
+    DurationSeconds *float64
+    ErrorMessage    string
 }
 ```
 
