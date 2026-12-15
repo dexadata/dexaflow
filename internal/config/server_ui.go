@@ -58,6 +58,12 @@ type UISection struct {
 	// one, in process memory otherwise. Keep it below the UI's refresh
 	// interval; 0 reads the database on every request.
 	DashboardCacheTTL time.Duration `mapstructure:"dashboard_cache_ttl"`
+	// GridCacheTTL is how long the grid's task summaries of one DAG and run
+	// set are shared by every open grid (#2737), in the same store as the
+	// dashboard's aggregates. Other viewers see a state change about this
+	// late; the browser that made it reads past the cache. 0 reads the
+	// database on every poll.
+	GridCacheTTL time.Duration `mapstructure:"grid_cache_ttl"`
 	// PluginsDir is a directory of UI plugins (#1456): one subdirectory per
 	// plugin, each with a plugin.yaml that declares react_apps and
 	// external_views, and the files they load. The server lists them at

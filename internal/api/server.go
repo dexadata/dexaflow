@@ -47,7 +47,7 @@ func NewServer(deps Dependencies) (*gin.Engine, error) {
 
 // optionalMiddleware returns the middleware the server settings turn on, in
 // the order newServer installs them.
-func optionalMiddleware(sd ServerDeps) []gin.HandlerFunc {
+func optionalMiddleware(sd ServerDeps, gridCached, cookieInsecure bool) []gin.HandlerFunc {
 	var mw []gin.HandlerFunc
 	if sd.MaxPageLimit > 0 {
 		mw = append(mw, maxPageLimit(sd.MaxPageLimit))
@@ -58,8 +58,8 @@ func optionalMiddleware(sd ServerDeps) []gin.HandlerFunc {
 	if sd.GzipResponses {
 		mw = append(mw, GzipJSON())
 	}
-	if sd.ReadReplica {
-		mw = append(mw, PrimaryReadsAfterWrites())
+	if sd.ReadReplica || gridCached {
+		mw = append(mw, PrimaryReadsAfterWrites(cookieInsecure))
 	}
 	return mw
 }
@@ -100,7 +100,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.Use(RejectEncodedPathSeparators())
 	r.Use(CORS(deps.Server.CORSOrigins))
 	r.Use(NoStoreOnVolatileRoutes())
-	r.Use(optionalMiddleware(deps.Server)...)
+	r.Use(optionalMiddleware(deps.Server, deps.UI.GridSummaries != nil, deps.Auth.SessionCookieInsecure)...)
 	if deps.Auth.DevNoAuth {
 		r.Use(DevLoopbackOnly(), DevBypassAuth())
 	} else {
@@ -223,7 +223,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	registerUI(r, deps.Auth.TokenTTLSecs, deps.UI.InstanceName, deps.UI.AutoRefreshIntervalSeconds, deps.UI.Theme, deps.sessionCookie())
 	registerUIViews(r, deps)
 	registerUIStructure(r, deps.Stores.Specs)
-	registerUISummaries(r, deps.Stores.TaskSummary, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.UI.ETagRevalidation)
+	registerUISummaries(r, deps.Stores.TaskSummary, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.UI.ETagRevalidation, deps.UI.GridSummaries)
 	registerUIGantt(r, deps.Stores.Tasks)
 	registerUITasks(r, deps.Stores.Specs, deps.Stores.DagSources)
 	registerUIDashboard(r, deps.Stores.DashboardStats)

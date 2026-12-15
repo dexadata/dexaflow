@@ -233,6 +233,9 @@ type UIDeps struct {
 	// compute an ETag, so the browser can revalidate them and get a 304. False
 	// (the default) keeps no-store on every UI route.
 	ETagRevalidation bool
+	// GridSummaries shares the grid's ti_summaries across polls for
+	// ui.grid_cache_ttl (#2737); nil reads the database on every poll.
+	GridSummaries GridSummaryCache
 
 	// SPA serves the embedded SPA. When nil the server is API-only.
 	SPA UIServer

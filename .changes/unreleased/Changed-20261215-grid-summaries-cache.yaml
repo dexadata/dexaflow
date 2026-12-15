@@ -1,0 +1,3 @@
+kind: Changed
+body: '**Grid polls share one read** (#2737): the grid''s task summaries of one DAG and run set are shared by every open grid for `ui.grid_cache_ttl` (default 1s), in the dashboard cache''s store (Redis when configured, process memory otherwise), so fifty tabs on one DAG cost one read per TTL instead of fifty. The auth chain still runs on every poll and the key names the tenant. A browser that just wrote reads past the cache, so it sees its own change at once; other viewers see it about one TTL later. `0` turns it off. Counted in `dexaflow_aggregate_cache_lookups_total` with `kind="grid_summaries"`.'
+time: 2026-12-15T05:00:00.000000+00:00

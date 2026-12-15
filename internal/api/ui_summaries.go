@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/readroute"
 )
 
 // TaskSummaryReader fetches task instances across a set of runs of a DAG, the
@@ -137,34 +140,61 @@ func stateOrNil(s domain.TaskState) *string {
 	return &v
 }
 
+// GridSummaries is the computed body of one ti_summaries poll: the records in
+// request order and their ETag. It is what a GridSummaryCache shares.
+type GridSummaries struct {
+	Records []gridTISummariesDTO `json:"records"`
+	ETag    string               `json:"etag"`
+}
+
+// GridSummaryCache shares the computed ti_summaries of one key across the
+// polls of every open grid for a short TTL (#2737): load runs once per key
+// per TTL. The key already names the tenant, the DAG and the run set; the
+// auth chain runs on every request before the cache is read. nil reads
+// through.
+type GridSummaryCache func(ctx context.Context, key string, load func(context.Context) (GridSummaries, error)) (GridSummaries, error)
+
+// gridSummaryKey names one tenant's ti_summaries of one DAG and run set. The
+// run ids are hashed so a long run set stays a short key.
+func gridSummaryKey(tenant, dagID string, runIDs []string) string {
+	h := sha256.New()
+	for _, id := range runIDs {
+		h.Write([]byte(id))
+		h.Write([]byte{0})
+	}
+	return "grid_summaries:" + tenant + ":" + hex.EncodeToString([]byte(dagID)) + ":" + hex.EncodeToString(h.Sum(nil))
+}
+
 // tiSummariesHandler implements GET /ui/grid/ti_summaries/{dag_id}: an NDJSON
 // stream (application/x-ndjson), one GridTISummaries object per requested run.
 // One DB query backs it; results are grouped in Go. A weak ETag over the latest
 // timestamp, the instance count and a fingerprint of every row enables
 // conditional GETs. With revalidate (ui.etag_revalidation) the response is
 // marked private, no-cache instead of the surface-wide no-store, so a browser
-// can actually send that ETag back.
-func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, revalidate bool) gin.HandlerFunc {
+// can actually send that ETag back. With a cache, the computed body is shared
+// by every poll of the same key for its TTL.
+func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, revalidate bool, cache GridSummaryCache) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		dagID := c.Param("dag_id")
-		runIDs := parseRunIDs(c)
-		tis, err := reader.TaskInstancesForRuns(c.Request.Context(), tenantOf(c), dagID, runIDs)
+		tenant, dagID, runIDs := tenantOf(c), c.Param("dag_id"), parseRunIDs(c)
+		load := func(ctx context.Context) (GridSummaries, error) {
+			return loadGridSummaries(ctx, reader, runs, versions, tenant, dagID, runIDs)
+		}
+		var (
+			gs  GridSummaries
+			err error
+		)
+		// A browser that wrote a moment ago (a mark-state, a clear) reads past
+		// the cache, so its refetch shows its own change (#289, #2331).
+		if cache != nil && !readroute.IsPrimary(c.Request.Context()) {
+			gs, err = cache(c.Request.Context(), gridSummaryKey(tenant, dagID, runIDs), load)
+		} else {
+			gs, err = load(c.Request.Context())
+		}
 		if err != nil {
 			handleRepoError(c, err)
 			return
 		}
-		byRun, latest, count := aggregateSummaries(tis)
-		runVersions := runVersionNumbers(c, runs, versions, runIDs, byRun)
-
-		// #289: mark-state PATCH changes a TI's state without moving its
-		// started/ended timestamps, so the original `count + latest` ETag
-		// was identical before and after the mutation and the SPA's
-		// TanStack Query kept serving the cached body. Fold a fingerprint
-		// of every row into the ETag so any change invalidates it.
-		// The run's version number is folded in too: a clear that re-pins a run
-		// to the latest version changes it without touching any row.
-		etag := fmt.Sprintf(`W/"%d-%d-%x-%x"`, count, latest.UnixNano(), gridFingerprint(tis), versionFingerprint(runIDs, runVersions))
-		c.Header("ETag", etag)
+		c.Header("ETag", gs.ETag)
 		if revalidate {
 			// The browser may keep a private copy but must revalidate it on
 			// every use. Revalidation runs the full auth chain, so a revoked
@@ -174,30 +204,56 @@ func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, version
 			c.Header("Vary", "Authorization, Cookie")
 		}
 		c.Header("Content-Type", "application/x-ndjson")
-		if match := c.GetHeader("If-None-Match"); match == etag {
+		if match := c.GetHeader("If-None-Match"); match == gs.ETag {
 			c.Status(http.StatusNotModified)
 			return
 		}
-
 		enc := json.NewEncoder(c.Writer)
-		for _, runID := range runIDs {
-			rec := gridTISummariesDTO{DagID: dagID, RunID: runID, TaskInstances: []lightTISummaryDTO{}}
-			number := runVersions[runID]
-			for _, a := range byRun[runID] {
-				rec.TaskInstances = append(rec.TaskInstances, lightTISummaryDTO{
-					TaskID:           a.taskID,
-					TaskDisplayName:  a.taskID,
-					State:            stateOrNil(a.state),
-					MinStartDate:     a.minStart,
-					MaxEndDate:       a.maxEnd,
-					DagVersionNumber: number,
-				})
-			}
+		for _, rec := range gs.Records {
 			if err := enc.Encode(rec); err != nil {
 				return // client disconnected mid-stream.
 			}
 		}
 	}
+}
+
+// loadGridSummaries reads and groups the task instances of runIDs and the
+// version each run is pinned to: the body and ETag of one ti_summaries poll.
+func loadGridSummaries(ctx context.Context, reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, tenant, dagID string, runIDs []string) (GridSummaries, error) {
+	tis, err := reader.TaskInstancesForRuns(ctx, tenant, dagID, runIDs)
+	if err != nil {
+		return GridSummaries{}, err
+	}
+	byRun, latest, count := aggregateSummaries(tis)
+	runVersions := runVersionNumbers(ctx, tenant, dagID, runs, versions, runIDs, byRun)
+
+	// #289: mark-state PATCH changes a TI's state without moving its
+	// started/ended timestamps, so the original `count + latest` ETag
+	// was identical before and after the mutation and the SPA's
+	// TanStack Query kept serving the cached body. Fold a fingerprint
+	// of every row into the ETag so any change invalidates it.
+	// The run's version number is folded in too: a clear that re-pins a run
+	// to the latest version changes it without touching any row.
+	gs := GridSummaries{
+		ETag:    fmt.Sprintf(`W/"%d-%d-%x-%x"`, count, latest.UnixNano(), gridFingerprint(tis), versionFingerprint(runIDs, runVersions)),
+		Records: make([]gridTISummariesDTO, 0, len(runIDs)),
+	}
+	for _, runID := range runIDs {
+		rec := gridTISummariesDTO{DagID: dagID, RunID: runID, TaskInstances: []lightTISummaryDTO{}}
+		number := runVersions[runID]
+		for _, a := range byRun[runID] {
+			rec.TaskInstances = append(rec.TaskInstances, lightTISummaryDTO{
+				TaskID:           a.taskID,
+				TaskDisplayName:  a.taskID,
+				State:            stateOrNil(a.state),
+				MinStartDate:     a.minStart,
+				MaxEndDate:       a.maxEnd,
+				DagVersionNumber: number,
+			})
+		}
+		gs.Records = append(gs.Records, rec)
+	}
+	return gs, nil
 }
 
 // RunVersionLabeler reads the version label of many runs of one DAG in one
@@ -213,12 +269,12 @@ type RunVersionLabeler interface {
 // the DAG's versions once and reads the runs' labels in one query when the
 // repository can (the grid polls this stream). A run that cannot be read, or a
 // DAG with no versions, maps to nil, which keeps the old null.
-func runVersionNumbers(c *gin.Context, runs DagRunRepository, versions DagVersionLister, runIDs []string, byRun map[string]map[string]*taskAgg) map[string]*int {
+func runVersionNumbers(ctx context.Context, tenant, dagID string, runs DagRunRepository, versions DagVersionLister, runIDs []string, byRun map[string]map[string]*taskAgg) map[string]*int {
 	out := make(map[string]*int, len(runIDs))
 	if runs == nil || versions == nil || len(byRun) == 0 {
 		return out
 	}
-	p := pinnedDagVersions(c, versions)
+	p := pinnedDagVersionsOf(ctx, tenant, dagID, versions)
 	if p.newest == nil {
 		return out
 	}
@@ -228,7 +284,7 @@ func runVersionNumbers(c *gin.Context, runs DagRunRepository, versions DagVersio
 			wanted = append(wanted, runID)
 		}
 	}
-	labels := runLabels(c, runs, p.dagID, wanted)
+	labels := runLabels(ctx, tenant, runs, p.dagID, wanted)
 	for _, runID := range wanted {
 		label, found := labels[runID]
 		if !found {
@@ -245,9 +301,9 @@ func runVersionNumbers(c *gin.Context, runs DagRunRepository, versions DagVersio
 
 // runLabels returns the version label of each run in runIDs that exists. A
 // failed batch read returns none, so every cell keeps the null.
-func runLabels(c *gin.Context, runs DagRunRepository, dagID string, runIDs []string) map[string]string {
+func runLabels(ctx context.Context, tenant string, runs DagRunRepository, dagID string, runIDs []string) map[string]string {
 	if l, isBatch := runs.(RunVersionLabeler); isBatch {
-		labels, err := l.DagRunVersionLabels(c.Request.Context(), tenantOf(c), dagID, runIDs)
+		labels, err := l.DagRunVersionLabels(ctx, tenant, dagID, runIDs)
 		if err != nil {
 			return nil
 		}
@@ -255,7 +311,7 @@ func runLabels(c *gin.Context, runs DagRunRepository, dagID string, runIDs []str
 	}
 	labels := make(map[string]string, len(runIDs))
 	for _, runID := range runIDs {
-		if run, err := runs.GetDagRun(c.Request.Context(), tenantOf(c), dagID, runID); err == nil {
+		if run, err := runs.GetDagRun(ctx, tenant, dagID, runID); err == nil {
 			labels[runID] = run.Version
 		}
 	}
@@ -279,11 +335,11 @@ func versionFingerprint(runIDs []string, numbers map[string]*int) uint64 {
 
 // registerUISummaries mounts the grid ti-summaries stream when a reader is set.
 // runs and versions may be nil; the cells then carry no dag_version_number.
-func registerUISummaries(r gin.IRouter, reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, revalidate bool) {
+func registerUISummaries(r gin.IRouter, reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, revalidate bool, cache GridSummaryCache) {
 	if reader == nil {
 		return
 	}
-	r.GET("/ui/grid/ti_summaries/:dag_id", RequirePermission("read", "task_instance"), tiSummariesHandler(reader, runs, versions, revalidate))
+	r.GET("/ui/grid/ti_summaries/:dag_id", RequirePermission("read", "task_instance"), tiSummariesHandler(reader, runs, versions, revalidate, cache))
 }
 
 // FNV-1a 64-bit parameters, inlined so the fingerprint hashes without
