@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dexadata/dexaflow/internal/auth"
@@ -86,5 +87,27 @@ func TestCallbackSpecNeedsADeclaredCallbackIntegration(t *testing.T) {
 	_, err := exec.TaskSpec(ctx, auth.AgentIdentity{TenantID: uuidText(f.tenant), RunID: f.runUUID(), TaskID: domain.DagCallbackTaskID, TryNumber: 1})
 	if !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("TaskSpec for an undeclared callback = %v; want not found", err)
+	}
+}
+
+// The callback kind is fixed when the settle claims it (ADR 0113, section
+// 7): a run the scheduler settled failed and a user then marked success
+// still runs its on_failure callback, not the callback of the mark.
+func TestCallbackKindIsFixedAtClaimIntegration(t *testing.T) {
+	f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure, domain.DagCallbackOnSuccess})
+	f.settle(t, ctx, true)
+	if err := f.repo.SetDagRunState(ctx, "default", f.dagID, f.runID, "success"); err != nil {
+		t.Fatal(err)
+	}
+	exec := storage.NewExecutionStore(f.pg)
+	spec, err := exec.TaskSpec(ctx, auth.AgentIdentity{TenantID: uuidText(f.tenant), RunID: f.runUUID(), TaskID: domain.DagCallbackTaskID, TryNumber: 1})
+	if err != nil {
+		t.Fatalf("TaskSpec after a mark success: %v", err)
+	}
+	if spec.DagCallback != domain.DagCallbackOnFailure {
+		t.Fatalf("callback kind after a mark success = %q, want %q", spec.DagCallback, domain.DagCallbackOnFailure)
+	}
+	if spec.DagCallbackTIJSON == "" || !strings.Contains(spec.DagCallbackTIJSON, `"state":"failed"`) {
+		t.Errorf("relevant task instance = %q, want a failed one", spec.DagCallbackTIJSON)
 	}
 }
