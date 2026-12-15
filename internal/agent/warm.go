@@ -184,7 +184,7 @@ type WarmRunner struct {
 	// streamAccepted is set once the current stream's response header
 	// announced the registration: only then does a heartbeat start a held
 	// outcome's relative clock.
-	streamAccepted atomic.Bool
+	streamAccepted streamAcceptance
 	// slotWithheld records a SlotFree withheld because the hold was full; it
 	// is sent once an acknowledgement or a drop makes room.
 	slotWithheld atomic.Bool
@@ -792,14 +792,44 @@ func (w *WarmRunner) freeSlotIfRoom(stream *lockedSendStream) {
 
 // watchAcceptance sets streamAccepted once the stream's response header
 // announces the registration. Header blocks until the header arrives or the
-// stream ends, so it runs on its own goroutine.
+// stream ends, so it runs on its own goroutine, tagged with the stream's
+// generation: a previous stream's goroutine that reads its header late does
+// not mark this one accepted.
 func (w *WarmRunner) watchAcceptance(stream agentv1.AgentService_AwaitAssignmentClient) {
-	w.streamAccepted.Store(false)
+	gen := w.streamAccepted.begin()
 	go func() {
 		if acceptedByHeader(stream) {
-			w.streamAccepted.Store(true)
+			w.streamAccepted.accept(gen)
 		}
 	}()
+}
+
+// streamAcceptance tells whether the current assignment stream was accepted
+// by a leader. Each stream gets a generation; the current stream is accepted
+// when the newest accepted generation is its own.
+type streamAcceptance struct {
+	current  atomic.Uint64
+	accepted atomic.Uint64
+}
+
+// begin starts a new stream, not yet accepted, and returns its generation.
+func (a *streamAcceptance) begin() uint64 { return a.current.Add(1) }
+
+// accept records that the stream of generation gen was accepted. A stream
+// older than one already accepted changes nothing.
+func (a *streamAcceptance) accept(gen uint64) {
+	for {
+		prev := a.accepted.Load()
+		if prev >= gen || a.accepted.CompareAndSwap(prev, gen) {
+			return
+		}
+	}
+}
+
+// Load reports whether the current stream was accepted.
+func (a *streamAcceptance) Load() bool {
+	cur := a.current.Load()
+	return cur != 0 && a.accepted.Load() == cur
 }
 
 // reconnectToDeliver reports whether serve's result err, while the worker
