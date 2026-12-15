@@ -111,3 +111,26 @@ func TestCallbackKindIsFixedAtClaimIntegration(t *testing.T) {
 		t.Errorf("relevant task instance = %q, want a failed one", spec.DagCallbackTIJSON)
 	}
 }
+
+// Two failed task instances that ended at the same instant: Airflow's max()
+// keeps the first of them in the order it read the run's task instances,
+// which is the order they were created. The one created first is relevant,
+// whatever its task id (ADR 0113, section 4).
+func TestRelevantTaskInstanceTieGoesToTheFirstCreatedIntegration(t *testing.T) {
+	f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	// UUIDv7 keys order the rows by creation: make "load" the older one.
+	f.exec(t, `UPDATE task_instances SET id = '00000000-0000-7000-8000-000000000001'::uuid WHERE dag_run_id = $1 AND task_id = 'load'`, f.runRow)
+	f.exec(t, `UPDATE task_instances SET ended_at = '2026-01-01T00:00:00Z', started_at = '2025-12-31T23:00:00Z' WHERE dag_run_id = $1`, f.runRow)
+	t.Cleanup(func() {
+		f.exec(t, `DELETE FROM task_instances WHERE id = '00000000-0000-7000-8000-000000000001'::uuid`)
+	})
+	f.settle(t, ctx, true)
+	exec := storage.NewExecutionStore(f.pg)
+	spec, err := exec.TaskSpec(ctx, auth.AgentIdentity{TenantID: uuidText(f.tenant), RunID: f.runUUID(), TaskID: domain.DagCallbackTaskID, TryNumber: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(spec.DagCallbackTIJSON, `"task_id":"load"`) {
+		t.Fatalf("relevant task instance = %s; want load, the first created", spec.DagCallbackTIJSON)
+	}
+}

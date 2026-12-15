@@ -513,3 +513,46 @@ func TestParkingFencesALiveCallbackAttemptIntegration(t *testing.T) {
 		})
 	}
 }
+
+// The waiting-age metric counts tasks only: a callback attempt waiting on its
+// settled run is not a task of the DAG waiting for a slot (ADR 0113).
+func TestOldestWaitingAgesLeaveCallbacksOutIntegration(t *testing.T) {
+	f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	f.settle(t, ctx, true)
+	f.exec(t, `UPDATE task_instances SET scheduled_at = now() - interval '400 days' WHERE dag_run_id = $1 AND type = 'dag_callback'`, f.runRow)
+	t.Cleanup(func() {
+		f.exec(t, `UPDATE task_instances SET state = 'failed' WHERE dag_run_id = $1 AND type = 'dag_callback'`, f.runRow)
+	})
+	ages, err := storage.NewTaskWaitStore(f.pg).OldestWaiting(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range ages {
+		if a.State == "scheduled" && a.AgeSeconds > 399*24*3600 {
+			t.Fatalf("OldestWaiting counts the callback attempt: %+v", a)
+		}
+	}
+}
+
+// Parking a callback attempt that never started archives nothing: there is
+// no try to show, no log and no outcome (ADR 0113, section 7). Its try still
+// moves on, so the next claim gets a new one.
+func TestParkingANeverStartedCallbackArchivesNothingIntegration(t *testing.T) {
+	f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	f.settle(t, ctx, true)
+	if _, err := f.repo.ClearTaskInstances(ctx, "default", f.dagID, f.runID, nil, true, domain.ClearOptions{ResetDagRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	if state, try, _, _, _ := f.callbackRow(t); state != "removed" || try != 2 {
+		t.Fatalf("parked callback = %s try %d; want removed, 2", state, try)
+	}
+	var n int
+	if err := f.pg.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM task_instance_history h JOIN task_instances ti ON ti.id = h.task_instance_id
+		WHERE ti.dag_run_id = $1 AND ti.type = 'dag_callback'`, f.runRow).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("parking a never started callback archived %d tries, want 0", n)
+	}
+}
