@@ -26,14 +26,14 @@ func (s *Scheduler) advanceSafely(ctx context.Context, run RunState) (res advanc
 			s.logger.Error("scheduler run panic recovered",
 				"run", run.RunID, "dag", run.DagID, "panic", r, "stack", string(debug.Stack()))
 			s.record("panic")
-			res = advanced{}
+			res = advanced{failed: true}
 		}
 	}()
 	res, err := s.advance(ctx, run)
 	if err != nil {
 		s.logger.Error("advancing run", "run", run.RunID, "dag", run.DagID, "error", err)
 		s.record("run_error")
-		return advanced{}
+		return advanced{failed: true}
 	}
 	return res
 }

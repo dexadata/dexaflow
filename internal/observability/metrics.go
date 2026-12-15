@@ -162,6 +162,13 @@ type Metrics struct {
 	PlanFeedXminAge *prometheus.GaugeVec
 	// PlanFeedRows is the rows in plan_changes the last prune left.
 	PlanFeedRows *prometheus.GaugeVec
+	// SchedulerResyncDrift counts the differences the incremental tick's
+	// resync found between its kept view and a fresh read, by field (ADR
+	// 0115 section 3); SchedulerShadowDrift the differences shadow mode found
+	// between the incremental and the full tick, by kind (section 4).
+	SchedulerResyncDrift *prometheus.CounterVec
+	// SchedulerShadowDrift: see SchedulerResyncDrift.
+	SchedulerShadowDrift *prometheus.CounterVec
 
 	// BuildInfo is dexaflow_build_info: one series per process, value 1,
 	// labeled with the version, commit, Go version and role it runs (#2299).
@@ -430,6 +437,16 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "dexaflow_scheduler_plan_feed_rows",
 			Help: "Rows in the plan_changes feed after the last prune of the leader, counted up to ten million.",
 		}, nil),
+		SchedulerResyncDrift: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_scheduler_resync_drift_total",
+			Help: "Differences the incremental tick's resync found between the leader's kept view and a fresh read, by field. " +
+				"Any increase is a bug: the fresh value replaced the kept one, so its effect lasted one resync interval at most.",
+		}, []string{"field"}),
+		SchedulerShadowDrift: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_scheduler_shadow_drift_total",
+			Help: "Runs that scheduler.incremental_tick shadow found planned differently by the incremental and the full tick, by kind. " +
+				"Shadow applies the full tick; the incremental tick may be turned on only while this stays at zero.",
+		}, []string{"kind"}),
 
 		BuildInfo: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_build_info",
@@ -505,6 +522,22 @@ func (m *Metrics) SetPlanFeedXminAge(d time.Duration) {
 		return
 	}
 	m.PlanFeedXminAge.WithLabelValues().Set(d.Seconds())
+}
+
+// RecordSchedulerResyncDrift counts one drifted field the resync repaired.
+func (m *Metrics) RecordSchedulerResyncDrift(field string) {
+	if m == nil || m.SchedulerResyncDrift == nil {
+		return
+	}
+	m.SchedulerResyncDrift.WithLabelValues(field).Inc()
+}
+
+// RecordSchedulerShadowDrift counts one difference shadow mode found.
+func (m *Metrics) RecordSchedulerShadowDrift(kind string) {
+	if m == nil || m.SchedulerShadowDrift == nil {
+		return
+	}
+	m.SchedulerShadowDrift.WithLabelValues(kind).Inc()
 }
 
 // SetPlanFeedRows sets dexaflow_scheduler_plan_feed_rows.

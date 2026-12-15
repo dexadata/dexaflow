@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // ErrViewNotReady is what a ViewSource's Load answers while the change feed
@@ -14,15 +15,29 @@ import (
 // transaction delays the incremental tick but never scheduling.
 var ErrViewNotReady = errors.New("the change feed is not ready yet")
 
+// ViewDriftRecorder is an optional Recorder extension: the differences the
+// resync found between the kept view and a fresh read
+// (dexaflow_scheduler_resync_drift_total, by field) and the differences shadow
+// mode found between the incremental and the full tick
+// (dexaflow_scheduler_shadow_drift_total, by kind). Drift is a bug.
+type ViewDriftRecorder interface {
+	RecordSchedulerResyncDrift(field string)
+	RecordSchedulerShadowDrift(kind string)
+}
+
 // incrementalView is the leader's state for scheduler.incremental_tick
 // shadow and on (ADR 0115 section 2). The zero value is off.
 type incrementalView struct {
 	mode   IncrementalMode
 	source ViewSource
-	// loaded reports that the feed's watermark matches what the tick holds:
-	// false before the first load of a leadership, after a tick error, a
-	// lapsed switch or a failover, so the next tick loads in full.
-	loaded bool
+	// kept is the view between ticks; nil before the first load of a
+	// leadership, and after a tick error, a lapsed switch or a failover, so
+	// the next tick loads in full.
+	kept *keptView
+	// resyncEvery is scheduler.resync_interval; lastResync is when the
+	// view was last loaded or compared in full.
+	resyncEvery time.Duration
+	lastResync  time.Time
 }
 
 // on reports whether the tick reads through the change feed.
@@ -34,7 +49,23 @@ func (v *incrementalView) on() bool {
 // and the source it reads through. Off, or a nil source, keeps the full
 // tick. Call before the scheduler starts ticking.
 func (s *Scheduler) SetIncrementalTick(mode IncrementalMode, source ViewSource) {
-	s.view = incrementalView{mode: mode, source: source}
+	every := s.view.resyncEvery
+	s.view = incrementalView{mode: mode, source: source, resyncEvery: every}
+}
+
+// SetResyncInterval sets scheduler.resync_interval, how often the tick in
+// incremental_tick on compares its view with a fresh read of every active
+// run (ADR 0115 section 3). 0 or less keeps DefaultResyncInterval. Call
+// before the scheduler starts ticking.
+func (s *Scheduler) SetResyncInterval(d time.Duration) {
+	s.view.resyncEvery = d
+}
+
+func (v *incrementalView) resyncInterval() time.Duration {
+	if v.resyncEvery <= 0 {
+		return DefaultResyncInterval
+	}
+	return v.resyncEvery
 }
 
 // IncrementalTick reports the tick's mode.
@@ -48,28 +79,24 @@ func (s *Scheduler) IncrementalTick() IncrementalMode {
 // forgetView drops what the leader holds of the view, so the next leadership
 // starts with a full load.
 func (s *Scheduler) forgetView() {
-	s.view.loaded = false
+	s.view.kept = nil
 }
 
-// stepIncremental is Step for incremental_tick shadow and on: it reads the
-// active runs through the change feed, plans them, and prunes the feed. A
-// tick error drops the watermark, so the next tick loads the view in full.
+// stepIncremental is Step for incremental_tick shadow and on. A tick error
+// drops the view, so the next tick loads it in full; the feed is pruned
+// after a tick that planned from it.
 func (s *Scheduler) stepIncremental(ctx context.Context) error {
-	runs, err := s.readView(ctx)
+	var err error
+	if s.view.mode == IncrementalShadow {
+		err = s.stepShadow(ctx)
+	} else {
+		err = s.stepOn(ctx)
+	}
 	if errors.Is(err, ErrViewNotReady) {
-		s.record("view_not_ready")
-		runs, err = s.store.ActiveRuns(ctx)
-		if err != nil {
-			return fmt.Errorf("listing active runs: %w", err)
-		}
-		return s.stepRuns(ctx, runs)
+		return s.stepWithoutView(ctx)
 	}
 	if err != nil {
-		s.view.loaded = false
-		return err
-	}
-	if err := s.stepRuns(ctx, runs); err != nil {
-		s.view.loaded = false
+		s.view.kept = nil
 		return err
 	}
 	if err := s.view.source.Prune(ctx); err != nil {
@@ -79,29 +106,145 @@ func (s *Scheduler) stepIncremental(ctx context.Context) error {
 	return nil
 }
 
-// readView returns this tick's active runs: the full load on the first tick
-// of a leadership or after a gap, else every active run read in the
-// snapshot of the feed's read.
-func (s *Scheduler) readView(ctx context.Context) ([]RunState, error) {
-	if s.view.loaded {
-		set, err := s.view.source.Changes(ctx, ChangeRequest{Full: true})
-		if err != nil {
-			return nil, fmt.Errorf("reading the change feed: %w", err)
-		}
-		if !set.Reload {
-			return set.Full, nil
-		}
-		s.record("view_reload")
+// stepWithoutView is the full tick of a leader whose feed is not ready yet.
+func (s *Scheduler) stepWithoutView(ctx context.Context) error {
+	s.record("view_not_ready")
+	runs, err := s.store.ActiveRuns(ctx)
+	if err != nil {
+		return fmt.Errorf("listing active runs: %w", err)
 	}
+	return s.stepRuns(ctx, &tickRuns{runs: runs})
+}
+
+// load loads the view in full and starts it, every run pending.
+func (s *Scheduler) load(ctx context.Context, now time.Time) error {
 	runs, err := s.view.source.Load(ctx)
 	if err != nil {
 		if errors.Is(err, ErrViewNotReady) {
-			return nil, err
+			return err
 		}
-		return nil, fmt.Errorf("loading the scheduler view: %w", err)
+		return fmt.Errorf("loading the scheduler view: %w", err)
 	}
-	s.view.loaded = true
-	return runs, nil
+	budgets, err := s.viewBudgets(ctx)
+	if err != nil {
+		return err
+	}
+	s.view.kept = newKeptView(runs, s.poolsEnabled, s.confineUndefinedPools, budgets)
+	s.view.lastResync = now
+	return nil
+}
+
+// viewBudgets reads the pool budgets for the view, nil with the pool gate
+// off, as loadPoolBudget.
+func (s *Scheduler) viewBudgets(ctx context.Context) (map[string]int, error) {
+	if !s.poolsEnabled {
+		return nil, nil //nolint:nilnil // no budgets with the pool gate off, as loadPoolBudget
+	}
+	budgets, err := s.store.PoolBudgets(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("loading pool budgets: %w", err)
+	}
+	return budgets, nil
+}
+
+// changes reads the feed and folds what it names into the view. reloaded is
+// true when the view was loaded again instead.
+func (s *Scheduler) changes(ctx context.Context, req ChangeRequest, now time.Time) (set ChangeSet, reloaded bool, err error) {
+	set, err = s.view.source.Changes(ctx, req)
+	if err != nil {
+		return ChangeSet{}, false, fmt.Errorf("reading the change feed: %w", err)
+	}
+	if set.Reload {
+		s.record("view_reload")
+		return ChangeSet{}, true, s.load(ctx, now)
+	}
+	s.view.kept.apply(set)
+	if set.PoolsChanged && s.poolsEnabled {
+		budgets, berr := s.viewBudgets(ctx)
+		if berr != nil {
+			return ChangeSet{}, false, berr
+		}
+		s.view.kept.setBudgets(budgets)
+	}
+	return set, false, nil
+}
+
+// stepOn is the tick of incremental_tick on (ADR 0115 section 2): it reads
+// the feed, reloads what it names, and plans the pending runs against the
+// kept view of all the others. Every resync_interval the same read compares
+// the whole view with a fresh one (section 3).
+func (s *Scheduler) stepOn(ctx context.Context) error {
+	now := s.clock()
+	if s.view.kept == nil {
+		if err := s.load(ctx, now); err != nil {
+			return err
+		}
+	} else {
+		req := ChangeRequest{Reload: s.view.kept.reloadIDs()}
+		var rs *resync
+		if now.Sub(s.view.lastResync) >= s.view.resyncInterval() {
+			rs = newResync(s.view.kept)
+			req.Resync = rs.page
+		}
+		set, reloaded, err := s.changes(ctx, req, now)
+		if err != nil {
+			return err
+		}
+		if rs != nil && !reloaded {
+			if err := s.finishResync(ctx, rs, set); err != nil {
+				return err
+			}
+			s.view.lastResync = now
+		}
+	}
+	in := s.view.kept.selection(now)
+	if err := s.stepRuns(ctx, in); err != nil {
+		return err
+	}
+	s.view.kept.settle(in, now)
+	return nil
+}
+
+// stepShadow is the tick of incremental_tick shadow (ADR 0115 section 4): it
+// keeps the view and selects the runs the incremental tick would plan, reads
+// every active run in the same snapshot, compares the two ticks' plans and
+// the view with the fresh read, then applies the full tick.
+func (s *Scheduler) stepShadow(ctx context.Context) error {
+	now := s.clock()
+	var full []RunState
+	if s.view.kept == nil {
+		if err := s.load(ctx, now); err != nil {
+			return err
+		}
+		full = cloneRuns(s.view.kept.runs)
+	} else {
+		set, reloaded, err := s.changes(ctx, ChangeRequest{Reload: s.view.kept.reloadIDs(), Full: true}, now)
+		if err != nil {
+			return err
+		}
+		full = set.Full
+		if reloaded {
+			full = cloneRuns(s.view.kept.runs)
+		}
+	}
+	kept := s.view.kept
+	sel := kept.selection(now)
+	if err := s.compareShadow(ctx, kept, sel, full, now); err != nil {
+		return err
+	}
+	in := &tickRuns{runs: full, track: true}
+	if err := s.stepRuns(ctx, in); err != nil {
+		return err
+	}
+	sel.advanced, sel.failed = in.advanced, in.failed
+	kept.settle(sel, now)
+	return nil
+}
+
+// cloneRuns copies the run headers, so the full tick of a shadow load does
+// not share its slice with the view.
+func cloneRuns(runs []RunState) []RunState {
+	return append([]RunState(nil), runs...)
 }
 
 // failoverHooks are the memories a database failover invalidates.
