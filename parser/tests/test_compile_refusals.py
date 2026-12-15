@@ -101,8 +101,8 @@ def test_other_standard_sensors_still_compile(monkeypatch, tmp_path):
 # ───────────── task arguments the scheduler does not honor ─────────────
 
 @pytest.mark.parametrize("kwarg,needle", [
-    ("depends_on_past=True", "depends_on_past"),
-    ("wait_for_downstream=True", "wait_for_downstream"),
+    ("wait_for_past_depends_before_skipping=True", "wait_for_past_depends_before_skipping"),
+    ("map_index_template='x'", "map_index_template"),
     ("priority_weight=10", "priority_weight"),
 ])
 def test_unhonored_task_argument_is_refused_on_a_task(monkeypatch, tmp_path, kwarg, needle):
@@ -119,7 +119,7 @@ def test_unhonored_task_argument_is_refused_on_a_task(monkeypatch, tmp_path, kwa
 
 
 @pytest.mark.parametrize("kwarg,needle", [
-    ("depends_on_past=True", "depends_on_past"),
+    ("map_index_template='x'", "map_index_template"),
     ("priority_weight=5", "priority_weight"),
 ])
 def test_unhonored_task_argument_is_refused_on_a_provider_operator(monkeypatch, tmp_path,
@@ -138,17 +138,17 @@ def test_unhonored_task_argument_is_refused_from_default_args(monkeypatch, tmp_p
     message = _refusal(monkeypatch, tmp_path, """
         from airflow.sdk import DAG
         from airflow.providers.standard.operators.bash import BashOperator
-        with DAG("g", default_args={"depends_on_past": True}):
+        with DAG("g", default_args={"map_index_template": "x"}):
             BashOperator(task_id="b", bash_command="true")
     """)
-    assert "depends_on_past" in message
+    assert "map_index_template" in message
     assert "default_args" in message
-    assert "#2350" in message
+    assert "#376" in message
 
 
 @pytest.mark.parametrize("kwargs", [
-    "depends_on_past=False",
-    "wait_for_downstream=False",
+    "wait_for_past_depends_before_skipping=False",
+    "map_index_template=None",
     "priority_weight=1",
 ])
 def test_default_values_of_unhonored_arguments_still_compile(monkeypatch, tmp_path, kwargs):

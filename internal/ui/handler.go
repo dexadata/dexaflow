@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -254,7 +255,7 @@ func (s *Server) StaticHandler() http.Handler {
 				h.Set("ETag", entry.gzipETag)
 				// The payload is the pinned, compile-time-embedded SPA bundle served
 				// with an explicit Content-Type: a trusted static asset, not user input.
-				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(entry.gzip))
+				http.ServeContent(fullLength{w, len(entry.gzip)}, r, name, time.Time{}, bytes.NewReader(entry.gzip))
 				return
 			}
 		}
@@ -378,10 +379,69 @@ func contentType(name string, data []byte) string {
 	return http.DetectContentType(data)
 }
 
-// acceptsGzip reports whether the client advertised gzip support.
+// acceptsGzip reports whether the request's Accept-Encoding allows gzip: a
+// gzip or x-gzip coding, or else "*", with a weight above zero (RFC 9110
+// 12.5.3). An explicit gzip;q=0 refuses it even next to "*".
 func acceptsGzip(r *http.Request) bool {
-	return strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
+	gz, star := -1, -1 // -1: not listed, 0: refused, 1: accepted
+	for _, field := range r.Header.Values("Accept-Encoding") {
+		for rest, more := field, true; more; {
+			var item string
+			item, rest, more = strings.Cut(rest, ",")
+			coding, params, _ := strings.Cut(item, ";")
+			ok := 1
+			if qualityIsZero(params) {
+				ok = 0
+			}
+			switch coding = strings.TrimSpace(coding); {
+			case strings.EqualFold(coding, "gzip"), strings.EqualFold(coding, "x-gzip"):
+				gz = ok
+			case coding == "*":
+				star = ok
+			}
+		}
+	}
+	if gz >= 0 {
+		return gz == 1
+	}
+	return star == 1
 }
+
+// qualityIsZero reports whether a coding's parameters carry q=0 (or 0.0,
+// 0.00, 0.000), the weight that marks it not acceptable.
+func qualityIsZero(params string) bool {
+	for rest, more := params, true; more; {
+		var p string
+		p, rest, more = strings.Cut(rest, ";")
+		k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		return strings.TrimRight(strings.TrimPrefix(v, "0."), "0") == "" && strings.HasPrefix(v, "0")
+	}
+	return false
+}
+
+// fullLength sets Content-Length on a 200 response, the whole gzip body.
+// http.ServeContent leaves it out when Content-Encoding is set, so a
+// precompressed asset was sent chunked; a range, a 304 or an error response
+// keeps the length ServeContent gives it.
+type fullLength struct {
+	http.ResponseWriter
+	n int
+}
+
+// WriteHeader sets the full length on a 200 before passing code on.
+func (w fullLength) WriteHeader(code int) {
+	if code == http.StatusOK && w.Header().Get("Content-Length") == "" {
+		w.Header().Set("Content-Length", strconv.Itoa(w.n))
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// Unwrap gives http.ResponseController the underlying writer.
+func (w fullLength) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // compressibleExts are asset types worth gzipping; already-compressed binaries
 // (png, woff2) are skipped.

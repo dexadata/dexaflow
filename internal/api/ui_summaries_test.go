@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -157,5 +158,42 @@ func TestTISummariesETagInvalidatesOnStateChange(t *testing.T) {
 	}
 	if etagBefore == etagAfter {
 		t.Errorf("ETag must differ when a TI's state changes (timestamps unchanged); both = %q — grid keeps stale data (#289)", etagBefore)
+	}
+}
+
+// TestTISummariesNotModifiedSkipsAggregation (#1620, M-18): the ETag is
+// computed from the rows before they are grouped, so a 304 (the common answer
+// to the grid's poll) does not build the per-run, per-task summaries it never
+// sends. Grouping allocates per task, so the 304 must allocate far fewer
+// objects than there are rows.
+func TestTISummariesNotModifiedSkipsAggregation(t *testing.T) {
+	const rows = 2000
+	tis := make([]domain.TaskInstance, rows)
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for i := range tis {
+		tis[i] = domain.TaskInstance{RunID: "r1", TaskID: fmt.Sprintf("t%04d", i), TryNumber: 1, State: domain.TaskStateSuccess, StartedAt: &start}
+	}
+	h := tiSummariesHandler(&fakeTaskSummary{tis: tis}, nil, nil, false)
+	serve := func(match string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/ui/grid/ti_summaries/etl?run_ids=r1", http.NoBody)
+		if match != "" {
+			c.Request.Header.Set("If-None-Match", match)
+		}
+		c.Params = gin.Params{{Key: "dag_id", Value: "etl"}}
+		h(c)
+		c.Writer.WriteHeaderNow()
+		return rec
+	}
+	etag := serve("").Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("missing ETag")
+	}
+	if code := serve(etag).Code; code != http.StatusNotModified {
+		t.Fatalf("matching If-None-Match = %d, want 304", code)
+	}
+	if allocs := testing.AllocsPerRun(20, func() { serve(etag) }); allocs > rows/10 {
+		t.Errorf("a 304 over %d rows allocated %.0f objects, want under %d: the rows were grouped before the ETag check", rows, allocs, rows/10)
 	}
 }

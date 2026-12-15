@@ -1,0 +1,7 @@
+kind: Added
+body: |-
+  `allow_baked_files` in `dexaflow.yaml` acknowledges a credential-shaped
+  file the image needs on purpose, such as a `.env` read by `load_dotenv()`:
+  the build stops warning about it and the file still ships (#1063). Before,
+  only `exclude_paths` silenced the warning, which removed the file.
+time: 2026-12-12T03:20:00.000000000+00:00

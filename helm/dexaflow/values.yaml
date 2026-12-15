@@ -179,7 +179,7 @@ executor:
   # over three minutes. A set value wins over the profile, and 0 keeps the server
   # default.
   kubeClient:
-    # -- (int) Requests per second of the dispatch client (task pod creation; the agent token exchange uses its own client with the same limits). Unset: 50 under the cluster profile, the server default (5) under legacy. 0 = server default.
+    # -- (int) Requests per second of the dispatch client (task pod creation; the agent token exchange uses its own client with the same limits unless exchangeQps is set). Unset: 50 under the cluster profile, the server default (5) under legacy. 0 = server default.
     qps: null
     # -- (int) Token-bucket burst of the dispatch client. Unset: 100 under the cluster profile, the server default (10) under legacy. 0 = server default.
     burst: null
@@ -187,6 +187,10 @@ executor:
     maintenanceQps: null
     # -- (int) Token-bucket burst of the maintenance client. Unset: 40 under the cluster profile, the server default (10) under legacy. Ignored while maintenanceQps is 0.
     maintenanceBurst: null
+    # -- (int) Requests per second of the agent token exchange's own client (one TokenReview per pod bootstrap under `auth.agentTokenTransport: exchange`). Unset or 0: the dispatch client's limits.
+    exchangeQps: null
+    # -- (int) Token-bucket burst of the token exchange's client. Ignored while exchangeQps is unset or 0; unset or 0 with exchangeQps set takes the dispatch burst.
+    exchangeBurst: null
   # Resource unit of one pool slot (ADR 0066). Empty (default) changes nothing.
   # Set both and every task pod is sized pool_slots x unit wherever the task
   # leaves cpu or memory out, and a task that declares more than that is refused

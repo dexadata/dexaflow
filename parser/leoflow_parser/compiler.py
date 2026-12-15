@@ -856,10 +856,10 @@ _SIZE_ADVICE = "Set size: or resources: for the task in dexaflow.yaml."
 _ASSETS_ADVICE = ("Assets are not supported yet "
                   "(https://github.com/dexadata/dexaflow/issues/2352).")
 _UNHONORED_TASK_ARGS = {
-    "depends_on_past": ((False,), "#2350", None),
-    "ignore_first_depends_on_past": ((False, True), "#2350", None),
-    "wait_for_downstream": ((False,), "#2350", None),
-    "wait_for_past_depends_before_skipping": ((False,), "#2350", None),
+    "wait_for_past_depends_before_skipping": ((False,), None,
+                                              "A skip does not wait for the previous run; "
+                                              "depends_on_past holds only a task that would "
+                                              "start."),
     "priority_weight": ((1,), None, None),
     "weight_rule": ((None, "downstream"), None, None),
     "retry_policy": ((None,), None, "Retries follow retries and retry_delay."),
@@ -891,7 +891,8 @@ _MAPPED_TASK_ARGS = frozenset({
     "retry_exponential_backoff", "max_retry_delay",
     "execution_timeout", "pool", "pool_slots", "params", "on_failure_callback",
     "start_date", "multiple_outputs", "do_xcom_push", "max_active_tis_per_dag",
-    "max_active_tis_per_dagrun",
+    "max_active_tis_per_dagrun", "depends_on_past", "wait_for_downstream",
+    "ignore_first_depends_on_past",
 })
 _COSMETIC_TASK_ARGS = frozenset({
     "owner", "doc", "doc_md", "doc_json", "doc_rst", "doc_yaml", "task_display_name",
@@ -1101,7 +1102,8 @@ _ON_FAILURE_CALLBACK = "on_failure_callback"
 _SCHEDULING_ATTR_NAMES = frozenset(
     {"trigger_rule", "retries", "retry_delay", "retry_exponential_backoff", "max_retry_delay",
      "execution_timeout", "pool", "pool_slots", "max_active_tis_per_dag",
-     "max_active_tis_per_dagrun"}
+     "max_active_tis_per_dagrun", "depends_on_past", "wait_for_downstream",
+     "ignore_first_depends_on_past"}
 )
 
 # _DEFAULT_POOL is Airflow's default pool and the engine's fallback for a task
@@ -1547,6 +1549,36 @@ def _apply_scheduling_attrs(task, dag, entry: dict[str, Any]) -> None:
                 f"{name}={cap!r} on task {task.task_id!r} must be a positive integer, "
                 "or None for no cap")
         entry[name] = cap
+    _apply_past_deps(task, dag, entry)
+
+
+# The previous-run conditions (#2350), in the order dag.json carries them.
+_PAST_DEP_ARGS = ("depends_on_past", "wait_for_downstream", "ignore_first_depends_on_past")
+
+
+def _apply_past_deps(task, dag, entry: dict[str, Any]) -> None:
+    """Carry depends_on_past, wait_for_downstream and ignore_first_depends_on_past
+    (#2350). A value the task passes itself wins over default_args, as in
+    Airflow; wait_for_downstream implies depends_on_past, as Airflow's
+    BaseOperator does; ignore_first_depends_on_past means nothing without
+    depends_on_past, so it is carried only with it. Only True is emitted, so a
+    DAG that sets none keeps a byte-identical dag.json."""
+    flags = {}
+    for name in _PAST_DEP_ARGS:
+        value = _sched_attr(task, dag, name)
+        if value is None:
+            value = False
+        if not isinstance(value, bool):
+            raise ValueError(
+                f"{name}={value!r} on task {task.task_id!r} must be True or False")
+        flags[name] = value
+    if flags["wait_for_downstream"]:
+        flags["depends_on_past"] = True
+    if not flags["depends_on_past"]:
+        return
+    for name in _PAST_DEP_ARGS:
+        if flags[name]:
+            entry[name] = True
 
 
 def _python_entrypoint(task, source: str) -> str:
