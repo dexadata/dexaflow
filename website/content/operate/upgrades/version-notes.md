@@ -265,6 +265,7 @@ holds, then re-run.
 | 065 (DAG callbacks) | 65 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 64; retry when `dag_runs` and `task_instances` are quiet |
 | 066 (`idx_ti_dag_callback_waiting`) | 66 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 65 |
 | 067 (`warm_worker_identity`) | 67 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 66; retry when `task_instances` is quiet |
+| 068 (`plan_changes` feed) | 68 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so neither table nor trigger is there yet | 67; retry when `task_instances`, `dag_runs`, `dags`, `pools` and `tenants` are quiet, with the scheduler scaled down or idle |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1772,3 +1773,38 @@ repeated.
 
 Under the token exchange transport, a warm worker whose registration names a
 pod other than its exchanged identity is now refused.
+
+## Upgrading to 0.6.2: the pod sweep collects on its own client
+
+The leader's pod sweep changes three defaults
+([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/),
+[#1610](https://github.com/dexadata/dexaflow/issues/1610)):
+
+| Setting | Before | Now |
+|---|---|---|
+| `executor.kube_client.maintenance_qps` / `maintenance_burst` (Helm `executor.kubeClient.maintenanceQps` / `maintenanceBurst`) | `0` (maintenance shares the dispatch client) under `legacy`, 20 / 40 under the `cluster` profile | 100 / 200, a separate client under both profiles |
+| `executor.collect_settled_run_pods` (Helm `executor.collectSettledRunPods`) | `false` | `true`, and the chart's executor Role grants `deletecollection` on pods |
+| `executor.pod_gc_share`, `executor.pod_gc_workers` | (new) | `0.6`, `4` |
+
+The apiserver can see up to 100 requests per second more from the control
+plane during a busy sweep; pod creation keeps its own token bucket. A failed
+pod of a settled run is deleted at the next sweep instead of after ten
+minutes, so `kubectl` no longer shows it; its logs and outcome stay in
+Dexaflow. To keep the previous behavior set `maintenanceQps: 0` (the server
+then warns that the sweep's deletes spend the dispatch budget) and
+`collectSettledRunPods: false`. A Role managed by hand without
+`deletecollection` keeps working: the server falls back to deleting pod by
+pod. `scheduler.incremental_tick` stays `off` by default and needs
+`scheduler.lease_fencing` for any other value; see
+[The incremental tick](/operate/scheduler-resilience/#the-incremental-tick)
+for running it in `shadow` before turning it `on`.
+
+Migration 068 adds the `plan_changes` feed the incremental tick will read:
+a switch table, the feed table, and row triggers on `task_instances`,
+`dag_runs`, `dags`, `pools` and `tenants` that fire only when a column the
+planner reads changes. While the switch is off, which it stays under the
+default `off`, a trigger reads one row and writes nothing. Under `off` the
+leader clears the switch and empties the feed once per leadership; under
+`shadow` and `on` the leader sets it and prunes the feed every tick. The migration
+takes a short lock on those five tables; run it when they are quiet (see the
+recovery table above if it times out).

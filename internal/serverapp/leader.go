@@ -153,6 +153,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 		usageStore := storage.NewUsageStore(schedPG)
 		startUsageSwitch(ctx, cfg.Usage.Events.Enabled, usageStore, usageLag, sched.IsLeading, logger)
 		startUsageCounters(ctx, cfg.Usage.Events.Enabled, cfg.Observability.UsageMetrics, usageStore, usageCount, sched.LeaderSince, logger)
+		startPlanFeedJanitor(ctx, cfg.Scheduler, schedPG, sched.LeaderSince, logger)
 		if metrics != nil {
 			startOldestWaiting(ctx, storage.NewTaskWaitStore(schedPG), metrics, sched.IsLeading, logger)
 		}
@@ -233,6 +234,9 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 	// DAG-level callbacks (ADR 0113): a settle claims one, and the tick
 	// dispatches it, only while every replica handles callback attempts.
 	sched.SetDagCallbacks(store, storage.NewControlPlaneReplicas(pg))
+	// scheduler.incremental_tick (ADR 0115): read the active runs through the
+	// plan_changes feed on this primary pool, fenced by the lease term.
+	wireIncrementalTick(cfg.Scheduler, sched, pg, store, logger, metrics)
 	podDispatch, dispatchCloser, err := setupDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, podCaches, logSink, extraHooks, logger, metrics)
 	if err != nil {
 		return nil, false, nil, err

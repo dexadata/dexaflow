@@ -71,6 +71,25 @@ func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
 	for _, w := range logPersistenceWarnings(cfg.Logs) {
 		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
 	}
+	if cfg.Executor.Type == "kubernetes" {
+		for _, w := range maintenanceClientWarnings(cfg.Executor.KubeClient) {
+			logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
+		}
+	}
+}
+
+// maintenanceClientWarnings reports maintenance work sharing the dispatch
+// client (executor.kube_client.maintenance_qps 0): the sweep's finished pod
+// deletes then spend the tokens pod creation needs (ADR 0115 section 6).
+func maintenanceClientWarnings(k config.KubeClientSection) []configWarning {
+	if k.MaintenanceQPS > 0 {
+		return nil
+	}
+	return []configWarning{{
+		Msg:   "maintenance shares the dispatch Kubernetes client: the reconciler's finished pod deletes come out of the dispatch client's token bucket and delay pod creation; set executor.kube_client.maintenance_qps above 0 for a separate client",
+		Key:   "executor.kube_client.maintenance_qps",
+		Value: strconv.FormatFloat(k.MaintenanceQPS, 'g', -1, 64),
+	}}
 }
 
 // recordResiliencePosture exports the boot posture the ladder WARN describes as

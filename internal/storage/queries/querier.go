@@ -287,9 +287,16 @@ type Querier interface {
 	DeleteXComIndexOfRuns(ctx context.Context, arg DeleteXComIndexOfRunsParams) ([]string, error)
 	// Records that the person canceled a pending, unexpired sign-in.
 	DenyCLIDevice(ctx context.Context, id pgtype.UUID) (int64, error)
+	// Clears the switch, so the triggers record nothing. It reports a row only
+	// when recording was set.
+	DisablePlanChanges(ctx context.Context) (int64, error)
 	// The consecutive dispatch-failure count of a task still waiting to run
 	// (scheduled or queued); no row means it has moved on.
 	DispatchAttemptsForActive(ctx context.Context, arg DispatchAttemptsForActiveParams) (int32, error)
+	// Sets the switch the plan_changes triggers read (ADR 0115 section 1) to
+	// until, and reports whether recording was on before. The feed is
+	// platform-wide, like the usage events switch: it has no tenant.
+	EnablePlanChanges(ctx context.Context, until pgtype.Timestamptz) (bool, error)
 	// Creates the dags row of a DAG registered for the first time, with the
 	// metadata of the spec that will become its first version. An existing row is
 	// left untouched (no write, no lock): RegisterDagVersion then locks it with
@@ -604,6 +611,24 @@ type Querier interface {
 	// dispatches nothing of the run and does not start it. It is a second
 	// primary-key probe, of tenants, for the same reason.
 	ListActiveDagRuns(ctx context.Context) ([]ListActiveDagRunsRow, error)
+	// The incremental tick's reload (ADR 0115 section 2, step 3): the active runs
+	// the feed named, by run id, and every active run of the DAGs and tenants it
+	// named, with the same columns and probes as ListActiveDagRuns, in its order.
+	// Like ListActiveDagRuns it is the scheduler's platform-wide read: the leader
+	// plans every tenant's runs, so it has no tenant predicate.
+	//
+	// The two halves never read settled history: the runs by id through the
+	// primary key, and the runs of a named DAG or tenant from the active runs
+	// (idx_dag_runs_state), behind OFFSET 0 so the DAG or tenant predicate is
+	// not pushed down onto dag_runs_unique or idx_dag_runs_tenant, which hold
+	// every run the DAG or tenant ever had. That half is skipped when no DAG or
+	// tenant is named, the common tick, and leaves out the runs named by id.
+	ListActiveDagRunsByKeys(ctx context.Context, arg ListActiveDagRunsByKeysParams) ([]ListActiveDagRunsByKeysRow, error)
+	// One page of the resync's read (ADR 0115 section 3): the active runs after
+	// (after_queued_at, after_id), with the columns and probes of
+	// ListActiveDagRuns, on idx_dag_runs_state. The platform-wide read of the
+	// scheduler, without a tenant predicate, as ListActiveDagRuns.
+	ListActiveDagRunsPage(ctx context.Context, arg ListActiveDagRunsPageParams) ([]ListActiveDagRunsPageRow, error)
 	// run_id is the dag_run's UUID (StagingClaimName uses it), so join on dag_runs.id,
 	// which is globally unique. run_state is NULL only when the run row is truly gone.
 	// The join compares uuids so it probes dag_runs_pkey; casting dag_runs.id to text
@@ -1129,6 +1154,33 @@ type Querier interface {
 	// to show. One that failed before it started (its start deadline, a refused
 	// dispatch) keeps its reason in the history. The caller resets dag_runs.callback_claimed_at in the same transaction.
 	ParkDagCallback(ctx context.Context, arg ParkDagCallbackParams) (int64, error)
+	// The number of feed rows, counted up to row_limit so a feed a stuck
+	// transaction let grow costs a bounded read, for the size metric.
+	PlanChangesSize(ctx context.Context, rowLimit int32) (int64, error)
+	// Whether every transaction up to xid has ended: the horizon of the current
+	// snapshot is past it.
+	PlanFeedHorizonPassed(ctx context.Context, xid string) (bool, error)
+	// Assigns this statement's transaction an id and returns it. Run after the
+	// switch's transaction committed, in a transaction of its own, it is above
+	// the id of every transaction whose trigger read the switch as off: a READ
+	// COMMITTED writer's trigger reads the switch with a snapshot taken after
+	// the writer's row write, which assigned its id, so a writer that saw the
+	// switch off was given its id before the switch committed, and so before
+	// this one. A writer with an id above the switch's own can still have read
+	// it as off, so the switch's id is not a safe horizon.
+	PlanFeedHorizonXid(ctx context.Context) (string, error)
+	// What a failover or a restart a connection pool hides changes (ADR 0115
+	// section 2): the current timeline, from the WAL file name of the current
+	// WAL position (a promotion moves to a new timeline at once, while
+	// pg_control_checkpoint reports it only after the next checkpoint), and the
+	// server's start time. A server in recovery (a standby) has no current WAL
+	// position to read, so its timeline is reported empty. Every function here
+	// is granted to PUBLIC by default.
+	PlanFeedServerIdentity(ctx context.Context) (PlanFeedServerIdentityRow, error)
+	// The cluster's system identifier, which tells another cluster from this
+	// one; a promoted replica keeps it. Some managed offerings do not grant
+	// pg_control_system to an application role.
+	PlanFeedSystemIdentifier(ctx context.Context) (string, error)
 	// A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
 	// No try is consumed. Guarded on deferred and on the attempt_epoch the tick
 	// read, so a clear or a mark that came between wins. One statement for every
@@ -1148,9 +1200,24 @@ type Querier interface {
 	// Forgets the replicas not seen for a day, so the table holds the pods of the
 	// recent rollouts only.
 	PruneControlPlaneReplicas(ctx context.Context) error
+	// Deletes up to row_limit feed rows below the current horizon, for a leader
+	// in incremental_tick off: nobody reads the feed, so a rollback to off
+	// leaves an empty table.
+	PruneLapsedPlanChanges(ctx context.Context, rowLimit int32) (int64, error)
+	// Deletes up to row_limit feed rows below the watermark's xmin, never up to
+	// its xmax: a transaction in flight at the watermark can commit between the
+	// read and this delete, and its rows, below xmax, have not been read yet.
+	PrunePlanChanges(ctx context.Context, arg PrunePlanChangesParams) (int64, error)
 	// Stores a manifest file of the tenant once per content (#570). A file the
 	// tenant already has is kept as it is.
 	PutDbtManifestBlob(ctx context.Context, arg PutDbtManifestBlobParams) error
+	// The feed rows written since the previous read, with this statement's own
+	// snapshot (ADR 0115 section 2, step 1): the rows at or above the previous
+	// snapshot's xmax, and the rows of the transactions it listed in flight,
+	// which are read once they commit. A row can be read twice; a run is then
+	// only marked dirty twice. The LEFT JOIN returns the snapshot when no row
+	// matches.
+	ReadPlanChanges(ctx context.Context, arg ReadPlanChangesParams) ([]ReadPlanChangesRow, error)
 	// A pod CREATE was refused by cluster backpressure — a ResourceQuota 403 or an
 	// API Priority & Fairness 429 (ADR 0053). Back off the next attempt to $3 WITHOUT
 	// touching dispatch_attempts: backpressure is a temporary "no room," retriable
@@ -1624,6 +1691,9 @@ type Querier interface {
 	// The five-minute throttle is this predicate, so concurrent requests write
 	// once and an older time never moves the last use back.
 	TouchAPIToken(ctx context.Context, arg TouchAPITokenParams) (int64, error)
+	// The snapshot of the current transaction, the watermark of a load made in
+	// one REPEATABLE READ transaction.
+	TransactionSnapshot(ctx context.Context) (string, error)
 	// The range of attempt epochs one try's executions can have, for the log
 	// reader (ADR 0051 amendment, #863). Epochs grow monotonically per row and the
 	// try only grows, so every execution of try N has an epoch above the latest

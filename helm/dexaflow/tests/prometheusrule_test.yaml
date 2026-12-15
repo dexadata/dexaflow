@@ -90,13 +90,35 @@ tests:
           count: 11
       - lengthEqual:
           path: spec.groups[1].rules
-          count: 8
+          count: 11
       - equal:
           path: spec.groups[0].rules[0].annotations.runbook_url
           value: https://dexaflow.dexadata.ai/operate/runbooks/schema-not-ready/
       - equal:
           path: spec.groups[1].rules[7].annotations.runbook_url
           value: https://dexaflow.dexadata.ai/operate/runbooks/mixed-versions/
+      - equal:
+          path: spec.groups[1].rules[8].annotations.runbook_url
+          value: https://dexaflow.dexadata.ai/operate/runbooks/finished-pods-backlog/
+      - equal:
+          path: spec.groups[1].rules[9].annotations.runbook_url
+          value: https://dexaflow.dexadata.ai/operate/runbooks/plan-feed-xmin-stuck/
+      - equal:
+          path: spec.groups[1].rules[10].annotations.runbook_url
+          value: https://dexaflow.dexadata.ai/operate/runbooks/plan-feed-rows-high/
+
+  - it: takes the plan feed thresholds from values
+    set:
+      metrics.prometheusRule.enabled: true
+      metrics.prometheusRule.thresholds.planFeedXminAgeSeconds: 120
+      metrics.prometheusRule.thresholds.planFeedRows: 5000
+    asserts:
+      - equal:
+          path: spec.groups[1].rules[9].expr
+          value: max(dexaflow_scheduler_plan_feed_xmin_age_seconds{namespace="data"}) > 120
+      - equal:
+          path: spec.groups[1].rules[10].expr
+          value: max(dexaflow_scheduler_plan_feed_rows{namespace="data"}) > 5000
 
   - it: takes the runbook base and the thresholds from values
     set:

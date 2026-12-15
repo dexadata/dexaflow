@@ -54,6 +54,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
   - [func \(e ExecutionSection\) WarmPoolDefaults\(\) domain.WarmPoolDefaults](<#ExecutionSection.WarmPoolDefaults>)
 - [type ExecutorSection](<#ExecutorSection>)
   - [func \(e ExecutorSection\) PendingTimeout\(\) time.Duration](<#ExecutorSection.PendingTimeout>)
+  - [func \(e ExecutorSection\) PodGC\(\) \(share float64, workers int\)](<#ExecutorSection.PodGC>)
 - [type ExecutorUnitSection](<#ExecutorUnitSection>)
   - [func \(u ExecutorUnitSection\) ResourceUnitConfig\(\) domain.ResourceUnitConfig](<#ExecutorUnitSection.ResourceUnitConfig>)
 - [type HTTPExecutorSection](<#HTTPExecutorSection>)
@@ -62,6 +63,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
 - [type JWTSection](<#JWTSection>)
 - [type KubeClientSection](<#KubeClientSection>)
   - [func \(k KubeClientSection\) ExchangeLimits\(\) KubeClientSection](<#KubeClientSection.ExchangeLimits>)
+  - [func \(k KubeClientSection\) MaintenanceRate\(\) float64](<#KubeClientSection.MaintenanceRate>)
 - [type LogTailSection](<#LogTailSection>)
   - [func \(t LogTailSection\) OnDemand\(redis bool\) bool](<#LogTailSection.OnDemand>)
 - [type LogsSection](<#LogsSection>)
@@ -84,6 +86,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
   - [func \(r RetentionSection\) Validate\(\) error](<#RetentionSection.Validate>)
   - [func \(r RetentionSection\) ValidateWith\(usageRecording bool\) error](<#RetentionSection.ValidateWith>)
 - [type SchedulerSection](<#SchedulerSection>)
+  - [func \(s SchedulerSection\) IncrementalTickMode\(\) string](<#SchedulerSection.IncrementalTickMode>)
 - [type SecretsSection](<#SecretsSection>)
 - [type ServerConfig](<#ServerConfig>)
   - [func LoadServer\(configFile string, flags \*pflag.FlagSet\) \(\*ServerConfig, error\)](<#LoadServer>)
@@ -201,6 +204,31 @@ const (
     OIDCLogoutIDP = "idp"
     // OIDCLogoutLocal ends only this server's session.
     OIDCLogoutLocal = "local"
+)
+```
+
+<a name="DefaultPodGCShare"></a>Defaults of the finished pod collection \(ADR 0115 section 6\), which a zero setting takes.
+
+```go
+const (
+    // DefaultPodGCShare is the default executor.pod_gc_share.
+    DefaultPodGCShare = 0.6
+    // DefaultPodGCWorkers is the default executor.pod_gc_workers.
+    DefaultPodGCWorkers = 4
+)
+```
+
+<a name="IncrementalTickOff"></a>Modes of scheduler.incremental\_tick \(ADR 0115 section 4\).
+
+```go
+const (
+    // IncrementalTickOff reads every active run each tick, as before.
+    IncrementalTickOff = "off"
+    // IncrementalTickShadow runs the incremental tick next to the full one,
+    // compares their decisions and applies the full tick's.
+    IncrementalTickShadow = "shadow"
+    // IncrementalTickOn plans from the kept view and the change feed.
+    IncrementalTickOn = "on"
 )
 ```
 
@@ -347,7 +375,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L709>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L710>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -965,7 +993,7 @@ type DeploySection struct {
 ```
 
 <a name="DispatchSection"></a>
-## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L391-L410>)
+## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L432-L451>)
 
 DispatchSection sizes the BufferedDispatcher \(\#127\). BufferSize=0 keeps the scheduler tick synchronous with the inner dispatcher, the right shape for Lite \(subprocess fork is microseconds\). BufferSize\>0 enables the worker pool, the right shape for Pro \(Kubernetes API calls add real latency\). The defaults are set per\-edition by configsetup so the user does not have to think about this; an operator can still tune the knobs.
 
@@ -993,7 +1021,7 @@ type DispatchSection struct {
 ```
 
 <a name="ExecutionAllowlistSection"></a>
-## type [ExecutionAllowlistSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L206-L226>)
+## type [ExecutionAllowlistSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L234-L254>)
 
 ExecutionAllowlistSection is executor.defaults.execution\_allowlist. A DAG that sets a field \(or priority class\) outside it is refused at registration and, for a DAG registered before the list changed, at dispatch.
 
@@ -1022,7 +1050,7 @@ type ExecutionAllowlistSection struct {
 ```
 
 <a name="ExecutionAllowlistSection.ExecutionPolicyConfig"></a>
-### func \(ExecutionAllowlistSection\) [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L229>)
+### func \(ExecutionAllowlistSection\) [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L257>)
 
 ```go
 func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolicyConfig
@@ -1031,7 +1059,7 @@ func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolic
 ExecutionPolicyConfig is the section as the domain parser takes it.
 
 <a name="ExecutionSection"></a>
-## type [ExecutionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L243-L319>)
+## type [ExecutionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L271-L347>)
 
 ExecutionSection configures warm worker pools, Pro\-gated N:1 pod reuse \(ADR 0058\). Every field is operator\-set \(never DAG\-author\-set\), consistent with the secret\-scoping stance: whether a pod may be reused across attempts is an operator's security decision, not a DAG author's. All fields default to a byte\-for\-byte no\-op, warm pools OFF means dedicated pod\-per\-task, today's behavior, and are read for runtime behavior only in a later brick; N1a introduces the knobs plus the fail\-closed boot guard \(validateExecution\).
 
@@ -1116,7 +1144,7 @@ type ExecutionSection struct {
 ```
 
 <a name="ExecutionSection.EffectiveMinIdle"></a>
-### func \(ExecutionSection\) [EffectiveMinIdle](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L328>)
+### func \(ExecutionSection\) [EffectiveMinIdle](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L356>)
 
 ```go
 func (e ExecutionSection) EffectiveMinIdle(dagMinIdle int) int
@@ -1125,7 +1153,7 @@ func (e ExecutionSection) EffectiveMinIdle(dagMinIdle int) int
 EffectiveMinIdle resolves the warm\-worker target for one dag\_version \(domain.WarmPoolDefaults.EffectiveMinIdle\).
 
 <a name="ExecutionSection.WarmPoolDefaults"></a>
-### func \(ExecutionSection\) [WarmPoolDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L322>)
+### func \(ExecutionSection\) [WarmPoolDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L350>)
 
 ```go
 func (e ExecutionSection) WarmPoolDefaults() domain.WarmPoolDefaults
@@ -1134,7 +1162,7 @@ func (e ExecutionSection) WarmPoolDefaults() domain.WarmPoolDefaults
 WarmPoolDefaults is e's warm pool settings as the domain carries them.
 
 <a name="ExecutorSection"></a>
-## type [ExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L11-L88>)
+## type [ExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L11-L98>)
 
 ExecutorSection configures how tasks are executed.
 
@@ -1193,11 +1221,21 @@ type ExecutorSection struct {
     // CollectSettledRunPods deletes a settled run's finished task pods as soon
     // as the reconciler has recorded every outcome, in one DeleteCollection by
     // the run's label instead of one delete per pod after the grace period. It
-    // needs the deletecollection verb on pods (the chart grants it only when this
-    // is on) and falls back to per-pod deletes without it. Off by default:
-    // finished pods stay for the grace period, so they can be inspected with
-    // kubectl.
+    // needs the deletecollection verb on pods (the chart grants it while this
+    // is on) and falls back to per-pod deletes without it. On by default (ADR
+    // 0115 section 6); off keeps a settled run's finished pods for the grace
+    // period, so they can be inspected with kubectl.
     CollectSettledRunPods bool `mapstructure:"collect_settled_run_pods"`
+    // PodGCShare is the share of the maintenance client's token bucket the
+    // reconciler's finished pod deletes may spend in one sweep: the budget is
+    // PodGCShare x the bucket's QPS x the sweep interval, 1800 deletes per
+    // 30 s sweep at the defaults (0.6 of 100 QPS). The rest of the bucket
+    // stays for the pod list, the reapers and the other maintenance loops.
+    // At most 1; 0 takes the default 0.6 (ADR 0115 section 6).
+    PodGCShare float64 `mapstructure:"pod_gc_share"`
+    // PodGCWorkers is the number of workers that make the age based finished
+    // pod deletes of a sweep concurrently. 0 takes the default 4.
+    PodGCWorkers int `mapstructure:"pod_gc_workers"`
     // PodEventSettle settles a failed task pod from the pod watch's event
     // instead of on the reconciler's next 30 s sweep (#2330). On by default;
     // off leaves the sweep alone, as before 0.6.0.
@@ -1220,7 +1258,7 @@ type ExecutorSection struct {
 ```
 
 <a name="ExecutorSection.PendingTimeout"></a>
-### func \(ExecutorSection\) [PendingTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L91>)
+### func \(ExecutorSection\) [PendingTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L101>)
 
 ```go
 func (e ExecutorSection) PendingTimeout() time.Duration
@@ -1228,8 +1266,17 @@ func (e ExecutorSection) PendingTimeout() time.Duration
 
 PendingTimeout is PendingTimeoutSeconds as a duration; zero when unset.
 
+<a name="ExecutorSection.PodGC"></a>
+### func \(ExecutorSection\) [PodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L655>)
+
+```go
+func (e ExecutorSection) PodGC() (share float64, workers int)
+```
+
+PodGC returns the effective share and workers of the finished pod collection, the defaults standing in for zero.
+
 <a name="ExecutorUnitSection"></a>
-## type [ExecutorUnitSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L102-L107>)
+## type [ExecutorUnitSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L112-L117>)
 
 ExecutorUnitSection is executor.unit: the CPU and memory of one pool slot, as Kubernetes quantities \(both or neither\), how a task that does not fit its size is treated \(refuse or warn\), and the largest pool\_slots a task may have while the unit is set.
 
@@ -1243,7 +1290,7 @@ type ExecutorUnitSection struct {
 ```
 
 <a name="ExecutorUnitSection.ResourceUnitConfig"></a>
-### func \(ExecutorUnitSection\) [ResourceUnitConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L110>)
+### func \(ExecutorUnitSection\) [ResourceUnitConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L120>)
 
 ```go
 func (u ExecutorUnitSection) ResourceUnitConfig() domain.ResourceUnitConfig
@@ -1252,7 +1299,7 @@ func (u ExecutorUnitSection) ResourceUnitConfig() domain.ResourceUnitConfig
 ResourceUnitConfig is the section as the domain parser takes it.
 
 <a name="HTTPExecutorSection"></a>
-## type [HTTPExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L334-L338>)
+## type [HTTPExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L362-L366>)
 
 HTTPExecutorSection configures HTTP\-related executor knobs.
 
@@ -1333,9 +1380,9 @@ type JWTSection struct {
 ```
 
 <a name="KubeClientSection"></a>
-## type [KubeClientSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L122-L140>)
+## type [KubeClientSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L132-L150>)
 
-KubeClientSection sets the client\-side rate limits \(client\-go token buckets\) of the control plane's Kubernetes clients. The dispatch client creates task pods; the agent token exchange builds its own client with the same limits. Maintenance work \(pod informer, reconciler, reapers, staging GC, warm pool reconciler\) shares the dispatch client unless MaintenanceQPS is set, in which case it gets a separate client and token bucket so a maintenance burst cannot starve pod creation. The token exchange's client takes ExchangeQPS and ExchangeBurst when set.
+KubeClientSection sets the client\-side rate limits \(client\-go token buckets\) of the control plane's Kubernetes clients. The dispatch client creates task pods; the agent token exchange builds its own client with the same limits. Maintenance work \(pod informer, reconciler, reapers, staging GC, warm pool reconciler\) gets a separate client and token bucket while MaintenanceQPS is positive, the default, so a maintenance burst cannot starve pod creation; MaintenanceQPS 0 shares the dispatch client. The token exchange's client takes ExchangeQPS and ExchangeBurst when set.
 
 ```go
 type KubeClientSection struct {
@@ -1343,10 +1390,10 @@ type KubeClientSection struct {
     // (5 and 10); a non-positive value falls back to them.
     QPS   float64 `mapstructure:"qps"`
     Burst int     `mapstructure:"burst"`
-    // MaintenanceQPS and MaintenanceBurst limit a separate maintenance client.
-    // 0 (default) keeps maintenance on the dispatch client, one shared budget as
-    // before. A non-positive burst with a positive QPS falls back to client-go's
-    // default burst.
+    // MaintenanceQPS and MaintenanceBurst limit a separate maintenance client,
+    // 100 and 200 by default (ADR 0115 section 6). MaintenanceQPS 0 keeps
+    // maintenance on the dispatch client, one shared budget. A non-positive
+    // burst with a positive QPS falls back to client-go's default burst.
     MaintenanceQPS   float64 `mapstructure:"maintenance_qps"`
     MaintenanceBurst int     `mapstructure:"maintenance_burst"`
     // ExchangeQPS and ExchangeBurst limit the agent token exchange's own
@@ -1360,13 +1407,22 @@ type KubeClientSection struct {
 ```
 
 <a name="KubeClientSection.ExchangeLimits"></a>
-### func \(KubeClientSection\) [ExchangeLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L145>)
+### func \(KubeClientSection\) [ExchangeLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L173>)
 
 ```go
 func (k KubeClientSection) ExchangeLimits() KubeClientSection
 ```
 
 ExchangeLimits returns the limits of the agent token exchange's client: ExchangeQPS and ExchangeBurst when ExchangeQPS is set, the dispatch limits otherwise. Only QPS and Burst of the result are read.
+
+<a name="KubeClientSection.MaintenanceRate"></a>
+### func \(KubeClientSection\) [MaintenanceRate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L155>)
+
+```go
+func (k KubeClientSection) MaintenanceRate() float64
+```
+
+MaintenanceRate is the refill rate, in requests per second, of the token bucket the maintenance work spends: MaintenanceQPS when it is set, else the shared dispatch client's QPS, else client\-go's default of 5.
 
 <a name="LogTailSection"></a>
 ## type [LogTailSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L42-L59>)
@@ -1634,7 +1690,7 @@ type ObservabilitySection struct {
 ```
 
 <a name="PlatformDefaultsSection"></a>
-## type [PlatformDefaultsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L158-L201>)
+## type [PlatformDefaultsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L186-L229>)
 
 PlatformDefaultsSection configures the lowest\-precedence \(L0\) task defaults, applied at dispatch to fill gaps the DAG left empty \(ADR 0023\).
 
@@ -1686,7 +1742,7 @@ type PlatformDefaultsSection struct {
 ```
 
 <a name="PoolsSection"></a>
-## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L377-L383>)
+## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L418-L424>)
 
 PoolsSection is scheduler.pools \(\#2173\).
 
@@ -1810,7 +1866,7 @@ type RemoteBuilderSection struct {
 ```
 
 <a name="RetentionSection"></a>
-## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L417-L443>)
+## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L458-L484>)
 
 RetentionSection configures the leader\-only retention janitor, which deletes metadata rows past a per\-class age. Runs and the audit log are kept by default \(0 days\); the usage events keep 30 days, and they exist only once an operator turns their recording on. The pacing knobs keep each statement small and each cycle bounded.
 
@@ -1845,7 +1901,7 @@ type RetentionSection struct {
 ```
 
 <a name="RetentionSection.Active"></a>
-### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L459>)
+### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L500>)
 
 ```go
 func (r RetentionSection) Active(usageRecording bool) bool
@@ -1854,7 +1910,7 @@ func (r RetentionSection) Active(usageRecording bool) bool
 Active reports whether the janitor has work: a run or audit class, or the usage events window while recording is on. With recording off the table only holds what an earlier recording left, pruned whenever the janitor runs for another class.
 
 <a name="RetentionSection.Enabled"></a>
-### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L451>)
+### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L492>)
 
 ```go
 func (r RetentionSection) Enabled() bool
@@ -1863,7 +1919,7 @@ func (r RetentionSection) Enabled() bool
 Enabled reports whether the runs or the audit log class is configured.
 
 <a name="RetentionSection.Validate"></a>
-### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L464>)
+### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L505>)
 
 ```go
 func (r RetentionSection) Validate() error
@@ -1872,7 +1928,7 @@ func (r RetentionSection) Validate() error
 Validate is ValidateWith for an install that does not record usage events.
 
 <a name="RetentionSection.ValidateWith"></a>
-### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L471>)
+### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L512>)
 
 ```go
 func (r RetentionSection) ValidateWith(usageRecording bool) error
@@ -1881,7 +1937,7 @@ func (r RetentionSection) ValidateWith(usageRecording bool) error
 ValidateWith rejects a negative window always, and pacing that would make the janitor unbounded or a busy loop when it has work \(Active\): a run or audit class, or the usage events window while usageRecording is on. So the default 30 day window checks nothing new on an install that does not record.
 
 <a name="SchedulerSection"></a>
-## type [SchedulerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L341-L374>)
+## type [SchedulerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L369-L415>)
 
 SchedulerSection configures the scheduler loop.
 
@@ -1903,6 +1959,19 @@ type SchedulerSection struct {
     // database refuses a write from a session of an older term. Off by
     // default for one minor; the chart's cluster profile turns it on.
     LeaseFencing bool `mapstructure:"lease_fencing"`
+    // IncrementalTick selects the scheduler tick of ADR 0115: off (default)
+    // reads every active run each tick, as before; shadow and on keep the
+    // leader's view of active runs between ticks and read only what a change
+    // feed or a due timer names, shadow comparing that with the full tick and
+    // applying the full tick's decisions. Anything but off requires
+    // LeaseFencing, since only a term-tagged session is fenced in SQL.
+    IncrementalTick string `mapstructure:"incremental_tick"`
+    // ResyncInterval is how often a leader in incremental_tick on compares
+    // its kept view with a fresh read of every active run and replaces what
+    // differs (ADR 0115 section 3). One minute by default, and 0 reads as
+    // the default; a negative value or one under a second fails boot. Shadow re-reads every run each tick and off keeps
+    // no view, so neither uses it.
+    ResyncInterval time.Duration `mapstructure:"resync_interval"`
     // MaxRunsPerTenantPerTick caps the runs of one tenant a tick advances
     // (#2327), so a tenant with many active runs cannot make every other
     // tenant's tasks start later. A tenant over the cap is taken in turns:
@@ -1921,6 +1990,15 @@ type SchedulerSection struct {
     PoolStarvationThreshold time.Duration `mapstructure:"pool_starvation_threshold"`
 }
 ```
+
+<a name="SchedulerSection.IncrementalTickMode"></a>
+### func \(SchedulerSection\) [IncrementalTickMode](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L678>)
+
+```go
+func (s SchedulerSection) IncrementalTickMode() string
+```
+
+IncrementalTickMode is scheduler.incremental\_tick, empty read as off.
 
 <a name="SecretsSection"></a>
 ## type [SecretsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_secrets.go#L23-L33>)
