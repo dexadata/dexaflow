@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/dexadata/dexaflow/internal/agentrpc"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -165,6 +166,109 @@ func TestLateReportOverAMarkStaysStaleOutsideItsAttempt(t *testing.T) {
 			if f.failureKind(t) == nil {
 				t.Errorf("%s: the mark must stay infra", name)
 			}
+		})
+	}
+}
+
+// warmOutcome is the outcome the fixture's bound worker holds for its
+// attempt, under the identity bindWarm recorded.
+func (f *staleHeartbeatFixture) warmOutcome(t *testing.T, state domain.TaskState) agentrpc.WarmOutcome {
+	t.Helper()
+	var version string
+	if err := f.pg.Pool.QueryRow(f.ctx, "SELECT dag_version_id::text FROM dag_runs WHERE id=$1::uuid", f.runUUID).Scan(&version); err != nil {
+		t.Fatalf("select dag_version_id: %v", err)
+	}
+	return agentrpc.WarmOutcome{
+		Attempt:  agentrpc.AttemptKey{RunID: f.runUUID, TaskID: "t", TryNumber: f.tryNumber(t), AttemptEpoch: f.attemptEpoch(t)},
+		TenantID: defaultTenantID(), WorkerID: "id-w", PodName: "warm-pod-w", DagVersionID: version,
+		State: state, ExitCode: 4, ErrorMessage: "kept",
+	}
+}
+
+// TestApplyWarmOutcomeSettlesARunningOrMarkedAttempt: a held outcome settles
+// a running row as its report would have, a provisionally marked row over
+// the mark, and a second copy is acknowledged as applied.
+func TestApplyWarmOutcomeSettlesARunningOrMarkedAttempt(t *testing.T) {
+	cases := map[string]struct {
+		state  domain.TaskState
+		marked bool
+	}{
+		"running success": {state: domain.TaskStateSuccess},
+		"running failed":  {state: domain.TaskStateFailed},
+		"marked success":  {state: domain.TaskStateSuccess, marked: true},
+		"marked failed":   {state: domain.TaskStateFailed, marked: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := seedStaleHeartbeat(t, "warm_apply")
+			f.sched.SetProvisionalInfraMarks(true)
+			f.bindWarm(t, "warm-pod-w", "id-w")
+			if tc.marked {
+				f.markAgentLost(t)
+			}
+			o := f.warmOutcome(t, tc.state)
+			for i, want := range []agentrpc.WarmOutcomeResult{agentrpc.WarmOutcomeApplied, agentrpc.WarmOutcomeApplied} {
+				got, err := f.exec.ApplyWarmOutcome(f.ctx, o)
+				if err != nil || got != want {
+					t.Fatalf("copy %d: ApplyWarmOutcome = %v, %v; want %v", i, got, err, want)
+				}
+			}
+			f.wantState(t, name, string(tc.state))
+			if k := f.failureKind(t); k != nil {
+				t.Errorf("the outcome must leave no infra kind, got %q", *k)
+			}
+		})
+	}
+}
+
+// TestApplyWarmOutcomeGuards: an outcome is dropped, and the row left alone,
+// unless the attempt is bound to this pod under this identity and pool, for
+// this tenant, try and epoch, and is running or provisionally marked.
+func TestApplyWarmOutcomeGuards(t *testing.T) {
+	cases := map[string]struct {
+		edit    func(o *agentrpc.WarmOutcome)
+		prepare func(t *testing.T, f *staleHeartbeatFixture)
+		want    string
+	}{
+		"another pod":      {edit: func(o *agentrpc.WarmOutcome) { o.PodName = "warm-pod-x" }, want: "running"},
+		"another identity": {edit: func(o *agentrpc.WarmOutcome) { o.WorkerID = "id-x" }, want: "running"},
+		"another pool":     {edit: func(o *agentrpc.WarmOutcome) { o.DagVersionID = uuid.NewString() }, want: "running"},
+		"another epoch":    {edit: func(o *agentrpc.WarmOutcome) { o.Attempt.AttemptEpoch++ }, want: "running"},
+		"a user's mark": {
+			prepare: func(t *testing.T, f *staleHeartbeatFixture) {
+				f.markAgentLost(t)
+				if err := f.repo.SetTaskInstanceState(f.ctx, "default", f.dagID, f.runID, "t", "success"); err != nil {
+					t.Fatalf("SetTaskInstanceState: %v", err)
+				}
+			},
+			want: "success",
+		},
+		"a confirmed mark": {
+			prepare: func(t *testing.T, f *staleHeartbeatFixture) {
+				f.markAgentLost(t)
+				if ok, err := f.sched.ConfirmInfraFailure(f.ctx, f.tiID, f.tryNumber(t), f.attemptEpoch(t)); err != nil || !ok {
+					t.Fatalf("ConfirmInfraFailure ok=%v err=%v", ok, err)
+				}
+			},
+			want: "failed",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := seedStaleHeartbeat(t, "warm_apply_guard")
+			f.sched.SetProvisionalInfraMarks(true)
+			f.bindWarm(t, "warm-pod-w", "id-w")
+			if tc.prepare != nil {
+				tc.prepare(t, f)
+			}
+			o := f.warmOutcome(t, domain.TaskStateFailed)
+			if tc.edit != nil {
+				tc.edit(&o)
+			}
+			if got, err := f.exec.ApplyWarmOutcome(f.ctx, o); err != nil || got != agentrpc.WarmOutcomeDropped {
+				t.Fatalf("ApplyWarmOutcome = %v, %v; want dropped", got, err)
+			}
+			f.wantState(t, name, tc.want)
 		})
 	}
 }
