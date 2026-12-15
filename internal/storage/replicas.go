@@ -52,3 +52,15 @@ func (r *ControlPlaneReplicas) AllReport(ctx context.Context, capability string,
 	}
 	return row.Seen > 0 && row.Lacking == 0, nil
 }
+
+// ReplicaWindow is how recently a replica must have recorded itself to count
+// for a capability: a few of its beats, so a replica that stopped (a finished
+// rollout, a crashed pod) stops counting within a minute.
+const ReplicaWindow = time.Minute
+
+// CallbacksEnabled reports whether every replica seen within ReplicaWindow
+// handles callback attempts (ADR 0113, section 6). It is the scheduler's
+// callback gate.
+func (r *ControlPlaneReplicas) CallbacksEnabled(ctx context.Context) (bool, error) {
+	return r.AllReport(ctx, CapabilityDagCallbacks, ReplicaWindow)
+}
