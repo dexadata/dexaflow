@@ -182,6 +182,10 @@ type Querier interface {
 	// the statement count changes (T INSERTs → 1 COPY).
 	CreateTaskInstances(ctx context.Context, arg []CreateTaskInstancesParams) (int64, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.UUID, error)
+	// The callback the run's callback attempt was claimed for (ADR 0113):
+	// on_failure or on_success, as the settle recorded it in the operator. No row
+	// when the run has no live callback attempt.
+	DagCallbackKind(ctx context.Context, arg DagCallbackKindParams) (string, error)
 	// Whether run_id of the DAG dag_id in tenant tenant_id exists: the read behind
 	// a refused daily run cap charge, so a run that already exists keeps its usual
 	// answer (a no-op for a scheduled slot, a conflict for a manual run id) instead
@@ -1447,7 +1451,9 @@ type Querier interface {
 	// the run, inserts its callback attempt (task id __dag_callback__, type
 	// 'dag_callback', one try, scheduled for the settled-run dispatch step) or
 	// revives the one a clear parked as removed, which already carries its new
-	// try and epoch. One statement means one commit: either the run is settled
+	// try and epoch. The attempt's operator records the callback the settle
+	// claimed (on_failure or on_success), so a later mark of the run cannot
+	// change which callable it calls. One statement means one commit: either the run is settled
 	// with its callback attempt, or it is not settled. The insert checks that the
 	// run has no callback row yet, so the unique key never collides. The
 	// data-modifying CTEs run whether or not the final SELECT reads them, and its

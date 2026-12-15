@@ -308,6 +308,12 @@ func TestDagCallbackStatementsNeedTheOwningTenantIntegration(t *testing.T) {
 	if n, err := q.StampDagRunState(ctx, settle); err != nil || n != 1 {
 		t.Fatalf("StampDagRunState as the owner = %d, %v; want 1", n, err)
 	}
+	if _, err := q.DagCallbackKind(ctx, queries.DagCallbackKindParams{TenantID: f.other, DagRunID: f.runUUID}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("DagCallbackKind as another tenant: err = %v, want no rows", err)
+	}
+	if kind, err := q.DagCallbackKind(ctx, queries.DagCallbackKindParams{TenantID: f.owner, DagRunID: f.runUUID}); err != nil || kind != "on_failure" {
+		t.Errorf("DagCallbackKind as the owner = %q, %v; want on_failure", kind, err)
+	}
 	if n, err := q.ParkDagCallback(ctx, queries.ParkDagCallbackParams{TenantID: f.other, DagRunID: f.runUUID}); err != nil || n != 0 {
 		t.Errorf("ParkDagCallback as another tenant = %d, %v; want 0", n, err)
 	}

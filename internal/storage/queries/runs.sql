@@ -405,7 +405,9 @@ WHERE id = $1 AND alert_attempts = sqlc.arg(attempt);
 -- the run, inserts its callback attempt (task id __dag_callback__, type
 -- 'dag_callback', one try, scheduled for the settled-run dispatch step) or
 -- revives the one a clear parked as removed, which already carries its new
--- try and epoch. One statement means one commit: either the run is settled
+-- try and epoch. The attempt's operator records the callback the settle
+-- claimed (on_failure or on_success), so a later mark of the run cannot
+-- change which callable it calls. One statement means one commit: either the run is settled
 -- with its callback attempt, or it is not settled. The insert checks that the
 -- run has no callback row yet, so the unique key never collides. The
 -- data-modifying CTEs run whether or not the final SELECT reads them, and its
@@ -422,7 +424,8 @@ WITH settled AS (
 ),
 revived AS (
     UPDATE task_instances ti
-    SET state = 'scheduled', scheduled_at = now(), max_tries = ti.try_number
+    SET state = 'scheduled', scheduled_at = now(), max_tries = ti.try_number,
+        operator = CASE WHEN sqlc.arg(state)::dag_run_state = 'success' THEN 'on_success' ELSE 'on_failure' END
     FROM settled
     WHERE sqlc.arg(claim_callback)::boolean
       AND ti.tenant_id = settled.tenant_id AND ti.dag_run_id = settled.id
@@ -431,7 +434,9 @@ revived AS (
 ),
 inserted AS (
     INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries, state, try_number, pool_slots, scheduled_at, type)
-    SELECT settled.tenant_id, settled.id, '__dag_callback__', 'dag_callback', 1, 'scheduled', 1, 1, now(), 'dag_callback'
+    SELECT settled.tenant_id, settled.id, '__dag_callback__',
+           CASE WHEN sqlc.arg(state)::dag_run_state = 'success' THEN 'on_success' ELSE 'on_failure' END,
+           1, 'scheduled', 1, 1, now(), 'dag_callback'
     FROM settled
     WHERE sqlc.arg(claim_callback)::boolean
       AND NOT EXISTS (
@@ -536,6 +541,14 @@ SET state = 'failed', ended_at = now(), error_message = sqlc.arg(reason)::text,
 WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
   AND type = 'dag_callback' AND try_number = sqlc.arg(try_number)
   AND state IN ('none', 'scheduled', 'queued');
+
+-- name: DagCallbackKind :one
+-- The callback the run's callback attempt was claimed for (ADR 0113):
+-- on_failure or on_success, as the settle recorded it in the operator. No row
+-- when the run has no live callback attempt.
+SELECT operator FROM task_instances
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
+  AND type = 'dag_callback' AND state <> 'removed';
 
 -- name: RelevantTaskInstance :one
 -- The task instance a DAG-level callback's context is built from (ADR 0113,

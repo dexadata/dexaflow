@@ -681,6 +681,27 @@ type CreateTaskInstancesParams struct {
 	PoolSlots int32       `json:"pool_slots"`
 }
 
+const dagCallbackKind = `-- name: DagCallbackKind :one
+SELECT operator FROM task_instances
+WHERE tenant_id = $1 AND dag_run_id = $2
+  AND type = 'dag_callback' AND state <> 'removed'
+`
+
+type DagCallbackKindParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+}
+
+// The callback the run's callback attempt was claimed for (ADR 0113):
+// on_failure or on_success, as the settle recorded it in the operator. No row
+// when the run has no live callback attempt.
+func (q *Queries) DagCallbackKind(ctx context.Context, arg DagCallbackKindParams) (string, error) {
+	row := q.db.QueryRow(ctx, dagCallbackKind, arg.TenantID, arg.DagRunID)
+	var operator string
+	err := row.Scan(&operator)
+	return operator, err
+}
+
 const dagRunExistsByDagID = `-- name: DagRunExistsByDagID :one
 SELECT EXISTS (
     SELECT 1 FROM dag_runs r JOIN dags d ON d.id = r.dag_id
@@ -5133,7 +5154,8 @@ WITH settled AS (
 ),
 revived AS (
     UPDATE task_instances ti
-    SET state = 'scheduled', scheduled_at = now(), max_tries = ti.try_number
+    SET state = 'scheduled', scheduled_at = now(), max_tries = ti.try_number,
+        operator = CASE WHEN $1::dag_run_state = 'success' THEN 'on_success' ELSE 'on_failure' END
     FROM settled
     WHERE $2::boolean
       AND ti.tenant_id = settled.tenant_id AND ti.dag_run_id = settled.id
@@ -5142,7 +5164,9 @@ revived AS (
 ),
 inserted AS (
     INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries, state, try_number, pool_slots, scheduled_at, type)
-    SELECT settled.tenant_id, settled.id, '__dag_callback__', 'dag_callback', 1, 'scheduled', 1, 1, now(), 'dag_callback'
+    SELECT settled.tenant_id, settled.id, '__dag_callback__',
+           CASE WHEN $1::dag_run_state = 'success' THEN 'on_success' ELSE 'on_failure' END,
+           1, 'scheduled', 1, 1, now(), 'dag_callback'
     FROM settled
     WHERE $2::boolean
       AND NOT EXISTS (
@@ -5174,7 +5198,9 @@ type StampDagRunStateParams struct {
 // the run, inserts its callback attempt (task id __dag_callback__, type
 // 'dag_callback', one try, scheduled for the settled-run dispatch step) or
 // revives the one a clear parked as removed, which already carries its new
-// try and epoch. One statement means one commit: either the run is settled
+// try and epoch. The attempt's operator records the callback the settle
+// claimed (on_failure or on_success), so a later mark of the run cannot
+// change which callable it calls. One statement means one commit: either the run is settled
 // with its callback attempt, or it is not settled. The insert checks that the
 // run has no callback row yet, so the unique key never collides. The
 // data-modifying CTEs run whether or not the final SELECT reads them, and its

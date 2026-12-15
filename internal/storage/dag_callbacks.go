@@ -95,16 +95,22 @@ type relevantTaskInstance struct {
 }
 
 // dagCallbackSpec is the agent-facing spec of a run's callback attempt (ADR
-// 0113, section 2): the callback kind the run's state calls for, the relevant
-// task instance and its params, every task of the DAG as a readable XCom
-// source, the callback's secret scope and timeout, and a single try. A run
-// that is not settled, or whose version does not declare the callback its
-// state calls for, has none: the attempt fails with that reason.
+// 0113, section 2): the callback kind the settle claimed, the relevant task
+// instance and its params, every task of the DAG as a readable XCom source,
+// the callback's secret scope and timeout, and a single try. The kind is the
+// one recorded on the attempt when the settle claimed it, never the run's
+// state now: a user's mark after the settle does not change which callable
+// runs. A run with no live callback attempt, or whose version does not
+// declare the claimed callback, has none: the attempt fails with that reason.
 func (s *ExecutionStore) dagCallbackSpec(ctx context.Context, run queries.DagRun, task domain.TaskSpec, spec domain.DAGSpec) (agentrpc.TaskSpec, error) {
-	kind, tiState := dagCallbackOfRun(run.State)
-	if kind == "" || !spec.DeclaresCallback(kind) {
+	kind, err := s.q.DagCallbackKind(ctx, queries.DagCallbackKindParams{TenantID: run.TenantID, DagRunID: run.ID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return agentrpc.TaskSpec{}, fmt.Errorf("reading the claimed callback: %w", err)
+	}
+	tiState := relevantStateOf(kind)
+	if tiState == "" || !spec.DeclaresCallback(kind) {
 		return agentrpc.TaskSpec{}, domain.Safef(domain.ErrNotFound,
-			"run %q in state %s has no DAG callback to run", uuidToString(run.ID), run.State)
+			"run %q has no DAG callback to run", uuidToString(run.ID))
 	}
 	rel, relTask, found, err := s.relevantTask(ctx, run, tiState, spec)
 	if err != nil {
@@ -154,19 +160,16 @@ func (s *ExecutionStore) dagCallbackSpec(ctx context.Context, run queries.DagRun
 	}, nil
 }
 
-// dagCallbackOfRun is the callback a run settled in state calls for and the
-// state of the task instance its context is built from; "" for a run that is
-// not settled.
-func dagCallbackOfRun(state queries.DagRunState) (kind string, tiState queries.TaskState) {
-	switch state {
-	case queries.DagRunStateFailed:
-		return domain.DagCallbackOnFailure, queries.TaskStateFailed
-	case queries.DagRunStateSuccess:
-		return domain.DagCallbackOnSuccess, queries.TaskStateSuccess
-	case queries.DagRunStateQueued, queries.DagRunStateRunning:
-		return "", ""
+// relevantStateOf is the state of the task instance the context of a kind
+// callback is built from; "" for a kind that is not a DAG callback.
+func relevantStateOf(kind string) queries.TaskState {
+	switch kind {
+	case domain.DagCallbackOnFailure:
+		return queries.TaskStateFailed
+	case domain.DagCallbackOnSuccess:
+		return queries.TaskStateSuccess
 	}
-	return "", ""
+	return ""
 }
 
 // relevantTask reads the run's relevant task instance in tiState and its task
