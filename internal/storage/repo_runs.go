@@ -498,6 +498,11 @@ func (r *Repository) clearInTx(ctx context.Context, q *queries.Queries, dag quer
 // reopenClearedRun re-opens a cleared run so the scheduler looks at it again,
 // re-binding it to the DAG's current version when moves is set.
 func reopenClearedRun(ctx context.Context, q *queries.Queries, dag queries.Dag, run queries.DagRun, moves bool) error {
+	// The re-opened run settles again through the scheduler, which claims
+	// its next callback; the one it has is parked (ADR 0113, section 7).
+	if err := parkDagCallback(ctx, q, run); err != nil {
+		return err
+	}
 	if moves {
 		// Re-bind the run to the DAG's current version so a clear after a
 		// code/yaml fix re-runs against the newest image + config (ADR 0020).
@@ -617,15 +622,28 @@ func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, s
 	}); err != nil {
 		return fmt.Errorf("setting dag run state: %w", err)
 	}
-	if domain.DagRunState(state).IsTerminal() {
-		if _, err := qtx.SettleTaskInstancesForRunVerdict(ctx, queries.SettleTaskInstancesForRunVerdictParams{
-			Verdict: state, TenantID: run.TenantID, DagRunID: run.ID,
-		}); err != nil {
-			return fmt.Errorf("settling the task instances of the run: %w", err)
-		}
+	if err := settleOrParkForMark(ctx, qtx, run, state); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("committing run state tx: %w", err)
+	}
+	return nil
+}
+
+// settleOrParkForMark is what a user's mark of run to state does to its task
+// instances, in the mark's transaction: a terminal verdict settles the
+// unfinished ones (#2425) and leaves a callback attempt the scheduler claimed
+// to run to its end; a mark back to queued or running re-opens the run, so
+// its callback attempt is parked (ADR 0113, section 7).
+func settleOrParkForMark(ctx context.Context, q *queries.Queries, run queries.DagRun, state string) error {
+	if !domain.DagRunState(state).IsTerminal() {
+		return parkDagCallback(ctx, q, run)
+	}
+	if _, err := q.SettleTaskInstancesForRunVerdict(ctx, queries.SettleTaskInstancesForRunVerdictParams{
+		Verdict: state, TenantID: run.TenantID, DagRunID: run.ID,
+	}); err != nil {
+		return fmt.Errorf("settling the task instances of the run: %w", err)
 	}
 	return nil
 }

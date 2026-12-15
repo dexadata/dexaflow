@@ -241,8 +241,13 @@ WHERE dag_runs.state IN ('queued', 'running')
 ORDER BY dag_runs.queued_at;
 
 -- name: UpdateDagRunState :one
+-- A user's mark of the run. A mark to success or failed claims no DAG-level
+-- callback and keeps one the scheduler's settle claimed (ADR 0113); a mark
+-- back to queued or running re-opens the run, so the claim is reset with the
+-- callback attempt the caller parks.
 UPDATE dag_runs
-SET state = $2, started_at = $3, ended_at = $4
+SET state = $2, started_at = $3, ended_at = $4,
+    callback_claimed_at = CASE WHEN $2::dag_run_state IN ('success', 'failed') THEN callback_claimed_at ELSE NULL END
 WHERE id = $1 AND tenant_id = sqlc.arg(tenant_id)
 RETURNING *;
 
@@ -276,6 +281,7 @@ SET state = CASE
     infra_confirmed_at = now()
 WHERE tenant_id = sqlc.arg(tenant_id)
   AND dag_run_id = sqlc.arg(dag_run_id)
+  AND type = 'task'
   AND state IN ('none', 'scheduled', 'queued', 'running', 'up_for_retry', 'up_for_reschedule', 'deferred');
 
 -- name: ReopenDagRunKeepingVersion :exec
@@ -295,7 +301,7 @@ WHERE tenant_id = sqlc.arg(tenant_id)
 -- retry budget is not carried into an episode that has not been attempted.
 UPDATE dag_runs
 SET state = 'queued', started_at = NULL, ended_at = NULL, alerted_at = NULL,
-    alert_attempts = 0, next_alert_attempt_at = NULL
+    alert_attempts = 0, next_alert_attempt_at = NULL, callback_claimed_at = NULL
 WHERE id = $1 AND tenant_id = $2;
 
 -- name: GetDagRunForUpdate :one
@@ -325,7 +331,7 @@ SELECT * FROM dag_runs
 UPDATE task_instances
 SET state = 'removed'
 WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
-  AND task_id = ANY(sqlc.arg(task_ids)::text[])
+  AND task_id = ANY(sqlc.arg(task_ids)::text[]) AND type = 'task'
   AND state NOT IN ('queued', 'running', 'removed');
 
 -- name: ResetDagRunToVersion :exec
@@ -342,7 +348,7 @@ WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
 -- having tried.
 UPDATE dag_runs
 SET state = 'queued', started_at = NULL, ended_at = NULL, alerted_at = NULL,
-    alert_attempts = 0, next_alert_attempt_at = NULL,
+    alert_attempts = 0, next_alert_attempt_at = NULL, callback_claimed_at = NULL,
     dag_version_id = $2
 WHERE id = $1 AND tenant_id = sqlc.arg(tenant_id);
 
@@ -391,12 +397,157 @@ WHERE id = $1 AND alert_attempts = sqlc.arg(attempt);
 -- terminal state. Other timestamps are preserved (the scheduler may re-run).
 -- Guarded on the state the caller read (from_state), as the tick's task-level
 -- writes are (#1605): a run a clear re-opened or a user marked after the tick's
--- snapshot is left alone, and no row is affected (#2047).
-UPDATE dag_runs
-SET state = sqlc.arg(state)::dag_run_state,
-    started_at = CASE WHEN sqlc.arg(state)::dag_run_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
-    ended_at = CASE WHEN sqlc.arg(state)::dag_run_state IN ('success', 'failed') THEN now() ELSE ended_at END
-WHERE id = sqlc.arg(id) AND state = sqlc.arg(from_state)::dag_run_state;
+-- snapshot is left alone, and no row is affected (#2047). The run is matched
+-- inside its tenant.
+--
+-- With claim_callback the same statement claims the run's DAG-level callback
+-- (ADR 0113): it stamps callback_claimed_at and, only when the UPDATE returned
+-- the run, inserts its callback attempt (task id __dag_callback__, type
+-- 'dag_callback', one try, scheduled for the settled-run dispatch step) or
+-- revives the one a clear parked as removed, which already carries its new
+-- try and epoch. One statement means one commit: either the run is settled
+-- with its callback attempt, or it is not settled. The insert checks that the
+-- run has no callback row yet, so the unique key never collides. The
+-- data-modifying CTEs run whether or not the final SELECT reads them, and its
+-- row count is the number of runs settled.
+WITH settled AS (
+    UPDATE dag_runs
+    SET state = sqlc.arg(state)::dag_run_state,
+        started_at = CASE WHEN sqlc.arg(state)::dag_run_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
+        ended_at = CASE WHEN sqlc.arg(state)::dag_run_state IN ('success', 'failed') THEN now() ELSE ended_at END,
+        callback_claimed_at = CASE WHEN sqlc.arg(claim_callback)::boolean THEN now() ELSE callback_claimed_at END
+    WHERE dag_runs.id = sqlc.arg(run_id) AND dag_runs.tenant_id = sqlc.arg(tenant_id)
+      AND dag_runs.state = sqlc.arg(from_state)::dag_run_state
+    RETURNING dag_runs.id, dag_runs.tenant_id
+),
+revived AS (
+    UPDATE task_instances ti
+    SET state = 'scheduled', scheduled_at = now(), max_tries = ti.try_number
+    FROM settled
+    WHERE sqlc.arg(claim_callback)::boolean
+      AND ti.tenant_id = settled.tenant_id AND ti.dag_run_id = settled.id
+      AND ti.type = 'dag_callback' AND ti.state = 'removed'
+    RETURNING ti.id
+),
+inserted AS (
+    INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries, state, try_number, pool_slots, scheduled_at, type)
+    SELECT settled.tenant_id, settled.id, '__dag_callback__', 'dag_callback', 1, 'scheduled', 1, 1, now(), 'dag_callback'
+    FROM settled
+    WHERE sqlc.arg(claim_callback)::boolean
+      AND NOT EXISTS (
+        SELECT 1 FROM task_instances cb
+        WHERE cb.tenant_id = settled.tenant_id AND cb.dag_run_id = settled.id AND cb.type = 'dag_callback')
+    RETURNING id
+)
+SELECT settled.id FROM settled;
+
+-- name: ParkDagCallback :execrows
+-- Parks a run's callback attempt when a path re-opens the run (ADR 0113,
+-- section 7): the attempt is archived into task_instance_history under its
+-- current try, set to removed (settled, so it blocks nothing and is never
+-- dispatched), and its try_number and attempt_epoch are bumped. The next
+-- settle that claims a callback revives it as scheduled, so the unique key
+-- never collides, each episode keeps its try and its log, and the epoch bump
+-- fences a callback pod still running from the previous episode: its next
+-- heartbeat or report matches no live row. A row already parked is left as it
+-- is. The caller resets dag_runs.callback_claimed_at in the same transaction.
+WITH archived AS (
+    INSERT INTO task_instance_history (
+        task_instance_id, try_number, state,
+        queued_at, scheduled_at, started_at, ended_at, duration_seconds,
+        exit_code, error_message, hostname, pod_name, node_name, note, attempt_epoch
+    )
+    SELECT
+        src.id, src.try_number, src.state,
+        src.queued_at, src.scheduled_at, src.started_at, src.ended_at, src.duration_seconds,
+        src.exit_code, src.error_message, src.hostname, src.pod_name, src.node_name, src.note, src.attempt_epoch
+    FROM task_instances src
+    WHERE src.tenant_id = sqlc.arg(tenant_id) AND src.dag_run_id = sqlc.arg(dag_run_id)
+      AND src.type = 'dag_callback' AND src.state <> 'removed'
+    ON CONFLICT (task_instance_id, try_number) DO UPDATE
+    SET state = EXCLUDED.state,
+        queued_at = EXCLUDED.queued_at,
+        scheduled_at = EXCLUDED.scheduled_at,
+        started_at = EXCLUDED.started_at,
+        ended_at = EXCLUDED.ended_at,
+        duration_seconds = EXCLUDED.duration_seconds,
+        exit_code = EXCLUDED.exit_code,
+        error_message = EXCLUDED.error_message,
+        hostname = EXCLUDED.hostname,
+        pod_name = EXCLUDED.pod_name,
+        node_name = EXCLUDED.node_name,
+        note = EXCLUDED.note,
+        attempt_epoch = EXCLUDED.attempt_epoch
+    WHERE task_instance_history.attempt_epoch < EXCLUDED.attempt_epoch
+    RETURNING task_instance_id
+)
+UPDATE task_instances ti
+SET state = 'removed',
+    released_at = now(),
+    started_at = NULL,
+    ended_at = NULL,
+    queued_at = NULL,
+    scheduled_at = NULL,
+    duration_seconds = NULL,
+    exit_code = NULL,
+    error_message = NULL,
+    pod_name = NULL,
+    node_name = NULL,
+    hostname = NULL,
+    dispatch_attempts = 0,
+    next_dispatch_at = NULL,
+    dispatch_unavailable_since = NULL,
+    last_failure_kind = NULL,
+    infra_confirmed_at = NULL,
+    warm_worker_id = NULL,
+    last_heartbeat_at = NULL,
+    attempt_epoch = ti.attempt_epoch + 1,
+    try_number = ti.try_number + 1
+WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = sqlc.arg(dag_run_id)
+  AND ti.type = 'dag_callback' AND ti.state <> 'removed';
+
+-- name: ListWaitingDagCallbacks :many
+-- The settled-run dispatch step's read (ADR 0113): the callback attempts that
+-- wait to start, oldest claim first, with what the step needs to dispatch one
+-- or to fail it past its start deadline. idx_ti_dag_callback_waiting answers
+-- the scan, so a tick's cost is the number of callbacks waiting. Every join
+-- is keyed by the row's own tenant. suspension_mode is the tenant's, '' when
+-- it is not suspended: a suspended tenant's callbacks wait in scheduled.
+SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, ti.dispatch_attempts,
+       ti.next_dispatch_at, r.dag_version_id, r.callback_claimed_at, d.dag_id,
+       COALESCE(tn.suspension_mode, '')::text AS suspension_mode
+FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id AND r.tenant_id = ti.tenant_id
+JOIN dags d ON d.id = r.dag_id AND d.tenant_id = r.tenant_id
+JOIN tenants tn ON tn.id = ti.tenant_id
+WHERE ti.type = 'dag_callback' AND ti.state IN ('none', 'scheduled', 'queued')
+ORDER BY r.callback_claimed_at NULLS FIRST
+LIMIT sqlc.arg(row_limit);
+
+-- name: FailDagCallbackNotStarted :execrows
+-- Fails a callback attempt that did not start within its start deadline
+-- (callbacks.start_within, ADR 0113): one that can never be placed would
+-- otherwise keep its run out of the settled set forever. Guarded to the
+-- states before a start and to the try the step read, inside the tenant. The
+-- verdict is final: a callback attempt is never retried.
+UPDATE task_instances
+SET state = 'failed', ended_at = now(), error_message = sqlc.arg(reason)::text,
+    next_dispatch_at = NULL, last_failure_kind = NULL, infra_confirmed_at = now()
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
+  AND type = 'dag_callback' AND try_number = sqlc.arg(try_number)
+  AND state IN ('none', 'scheduled', 'queued');
+
+-- name: RelevantTaskInstance :one
+-- The task instance a DAG-level callback's context is built from (ADR 0113,
+-- section 4), as Airflow's DagRun.update_state picks it: of the run's task
+-- instances in the given state (failed for on_failure, success for
+-- on_success), the one that ended last. No row when there is none.
+SELECT task_id, map_index, try_number, state, started_at, ended_at
+FROM task_instances
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
+  AND type = 'task' AND state = sqlc.arg(state)::task_state
+ORDER BY ended_at DESC NULLS LAST, task_id
+LIMIT 1;
 
 -- name: StartQueuedRun :one
 -- Moves a queued run to running when the tick admits it (#1766), guarded on
@@ -430,13 +581,15 @@ INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries,
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: ListTaskInstancesByRun :many
+-- The run's task instances, not its callback attempt (ADR 0113): the API, the
+-- grid and a clear's version decision see only the tasks the DAG declares.
 SELECT * FROM task_instances
-WHERE tenant_id = $1 AND dag_run_id = $2
+WHERE tenant_id = $1 AND dag_run_id = $2 AND type = 'task'
 ORDER BY task_id;
 
 -- name: ListTaskInstancesFiltered :many
 SELECT * FROM task_instances
-WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id) AND type = 'task'
   AND (cardinality(sqlc.arg(states)::text[]) = 0 OR state::text = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.narg('task_id_pattern')::text IS NULL OR task_id ILIKE '%' || sqlc.narg('task_id_pattern') || '%')
   AND (sqlc.narg('task_id_prefix_pattern')::text IS NULL OR task_id ILIKE sqlc.narg('task_id_prefix_pattern') || '%')
@@ -446,7 +599,7 @@ LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
 -- name: CountTaskInstancesFiltered :one
 SELECT count(*) FROM task_instances
-WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id) AND type = 'task'
   AND (cardinality(sqlc.arg(states)::text[]) = 0 OR state::text = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.narg('task_id_pattern')::text IS NULL OR task_id ILIKE '%' || sqlc.narg('task_id_pattern') || '%')
   AND (sqlc.narg('task_id_prefix_pattern')::text IS NULL OR task_id ILIKE sqlc.narg('task_id_prefix_pattern') || '%')
@@ -463,7 +616,7 @@ SELECT dag_run_id, task_id, state, try_number, max_tries, ended_at,
        reschedule_at, dispatch_attempts, next_dispatch_at, last_failure_kind,
        infra_confirmed_at, infra_attempts, branch_decision
 FROM task_instances
-WHERE dag_run_id = ANY(sqlc.arg(dag_run_ids)::uuid[]);
+WHERE dag_run_id = ANY(sqlc.arg(dag_run_ids)::uuid[]) AND type = 'task';
 
 -- name: ListTaskInstanceAttempts :many
 -- Returns every attempt for (run, task), oldest first. UNIONs the current
@@ -687,7 +840,8 @@ SET state = sqlc.arg(state)::task_state,
     started_at = CASE WHEN sqlc.arg(state)::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
     last_failure_kind = NULL,
     infra_confirmed_at = now()
-WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id);
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
+  AND type = 'task';
 
 -- name: UpdateTaskInstanceStatesByRunTasks :many
 -- Batched form of UpdateTaskInstanceStateByRunTask: applies ONE target state to
@@ -769,6 +923,7 @@ WITH archived AS (
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = sqlc.arg(tenant_id) AND src.dag_run_id = sqlc.arg(dag_run_id) AND src.task_id = sqlc.arg(task_id)
+      AND src.type = 'task'
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -834,7 +989,8 @@ SET state = 'none',
         ELSE NULLIF((sqlc.arg(spec_pools)::text[])[array_position(sqlc.arg(spec_task_ids)::text[], ti.task_id)], '')
     END,
     try_number = ti.try_number + 1
-WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = sqlc.arg(dag_run_id) AND ti.task_id = sqlc.arg(task_id);
+WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = sqlc.arg(dag_run_id) AND ti.task_id = sqlc.arg(task_id)
+  AND ti.type = 'task';
 
 -- name: ResetTaskInstanceForRetry :execrows
 -- The scheduler retry rail's reset: identical to ResetTaskInstanceToNone but
@@ -857,7 +1013,7 @@ WITH archived AS (
         src.exit_code, src.error_message, src.hostname, src.pod_name, src.node_name, src.note, src.attempt_epoch,
         src.branch_decision
     FROM task_instances src
-    WHERE src.dag_run_id = $1 AND src.task_id = $2 AND src.state = 'up_for_retry'
+    WHERE src.dag_run_id = $1 AND src.task_id = $2 AND src.state = 'up_for_retry' AND src.type = 'task'
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -895,7 +1051,7 @@ SET state = 'none',
     last_heartbeat_at = NULL,
     attempt_epoch = ti.attempt_epoch + 1,
     try_number = ti.try_number + 1
-WHERE ti.dag_run_id = $1 AND ti.task_id = $2 AND ti.state = 'up_for_retry';
+WHERE ti.dag_run_id = $1 AND ti.task_id = $2 AND ti.state = 'up_for_retry' AND ti.type = 'task';
 
 -- name: ResetTaskInstanceInfraReplace :execrows
 -- The scheduler infra-fault rail's reset (ADR 0051 Phase 1): re-place a task that
@@ -929,7 +1085,7 @@ WITH archived AS (
         src.branch_decision
     FROM task_instances src
     WHERE src.dag_run_id = sqlc.arg(dag_run_id) AND src.task_id = sqlc.arg(task_id)
-      AND src.state = 'failed' AND src.last_failure_kind = 'infra'
+      AND src.type = 'task' AND src.state = 'failed' AND src.last_failure_kind = 'infra'
       AND (src.infra_confirmed_at IS NOT NULL OR src.ended_at IS NULL
            OR src.ended_at <= now() - make_interval(secs => sqlc.arg(confirm_max_wait_seconds)::float8))
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
@@ -970,7 +1126,7 @@ SET state = 'none',
     attempt_epoch = ti.attempt_epoch + 1,
     infra_attempts = ti.infra_attempts + 1
 WHERE ti.dag_run_id = sqlc.arg(dag_run_id) AND ti.task_id = sqlc.arg(task_id)
-  AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
+  AND ti.type = 'task' AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
   AND (ti.infra_confirmed_at IS NOT NULL OR ti.ended_at IS NULL
        OR ti.ended_at <= now() - make_interval(secs => sqlc.arg(confirm_max_wait_seconds)::float8));
 
@@ -1307,7 +1463,7 @@ SELECT dr.run_id, ti.task_id, ti.try_number, ti.state,
 FROM task_instances ti
 JOIN dag_runs dr ON dr.id = ti.dag_run_id
 JOIN dags d ON d.id = dr.dag_id
-WHERE d.tenant_id = $1 AND d.dag_id = $2 AND dr.run_id = ANY($3::text[])
+WHERE d.tenant_id = $1 AND d.dag_id = $2 AND dr.run_id = ANY($3::text[]) AND ti.type = 'task'
 ORDER BY dr.run_id, ti.task_id, ti.try_number;
 
 -- name: CountDagsByLatestRunState :many
@@ -1337,7 +1493,7 @@ SELECT ti.state AS state, count(*) AS n
 FROM task_instances ti
 JOIN dag_runs r ON r.id = ti.dag_run_id
 JOIN dags d ON d.id = r.dag_id
-WHERE d.tenant_id = $1 AND r.logical_date >= $2 AND r.logical_date <= $3
+WHERE d.tenant_id = $1 AND r.logical_date >= $2 AND r.logical_date <= $3 AND ti.type = 'task'
 GROUP BY ti.state;
 
 -- name: ResetFailedTaskInstance :execrows
@@ -1357,7 +1513,7 @@ WITH archived AS (
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = sqlc.arg(tenant_id) AND src.dag_run_id = sqlc.arg(dag_run_id) AND src.task_id = sqlc.arg(task_id)
-      AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
+      AND src.type = 'task' AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -1422,7 +1578,7 @@ SET state = 'none',
     END,
     try_number = ti.try_number + 1
 WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = sqlc.arg(dag_run_id) AND ti.task_id = sqlc.arg(task_id)
-  AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry');
+  AND ti.type = 'task' AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry');
 
 -- name: ResetAllFailedTaskInstances :many
 -- Archives every failed attempt in the run into task_instance_history then
@@ -1442,7 +1598,7 @@ WITH archived AS (
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = sqlc.arg(tenant_id) AND src.dag_run_id = sqlc.arg(dag_run_id)
-      AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
+      AND src.type = 'task' AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -1507,7 +1663,7 @@ SET state = 'none',
     END,
     try_number = ti.try_number + 1
 WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = sqlc.arg(dag_run_id)
-  AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry')
+  AND ti.type = 'task' AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry')
 RETURNING ti.task_id;
 
 -- name: SetTaskInstanceNote :exec

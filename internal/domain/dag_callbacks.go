@@ -138,3 +138,22 @@ func (d *DAGSpec) validateDagCallbacks() error {
 	}
 	return nil
 }
+
+// CallbackTask is the synthetic task spec of the run's callback attempt (ADR
+// 0113): the reserved task id, the DAG module as its entrypoint, the callback
+// timeout as its execution timeout, its secret scope and no retries. It takes
+// the platform's executor defaults, as no task of the DAG owns it.
+func (d *DAGSpec) CallbackTask() TaskSpec {
+	timeout := d.CallbackTimeoutSeconds()
+	task := TaskSpec{
+		TaskID:                  DagCallbackTaskID,
+		Type:                    TaskTypeDagCallback,
+		Entrypoint:              d.DagModule,
+		ExecutionTimeoutSeconds: &timeout,
+	}
+	if d.Callbacks != nil {
+		task.Connections = d.Callbacks.Connections
+		task.Variables = d.Callbacks.Variables
+	}
+	return task
+}

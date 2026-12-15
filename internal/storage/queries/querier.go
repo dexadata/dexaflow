@@ -304,6 +304,12 @@ type Querier interface {
 	// found, by construction. The dag_runs probe is served by
 	// idx_dag_runs_dag_logical.
 	ExternalWaitTargets(ctx context.Context, arg ExternalWaitTargetsParams) ([]ExternalWaitTargetsRow, error)
+	// Fails a callback attempt that did not start within its start deadline
+	// (callbacks.start_within, ADR 0113): one that can never be placed would
+	// otherwise keep its run out of the settled set forever. Guarded to the
+	// states before a start and to the try the step read, inside the tenant. The
+	// verdict is final: a callback attempt is never retried.
+	FailDagCallbackNotStarted(ctx context.Context, arg FailDagCallbackNotStartedParams) (int64, error)
 	// The dispatch-attempt budget is spent (ADR 0031 Amendment A): fail the task with
 	// a dispatch_failed reason so the run can finalize instead of looping forever.
 	// error_message carries the underlying cause. Guarded to 'scheduled' for the same
@@ -785,6 +791,8 @@ type Querier interface {
 	// the caller groups by dag_run_id itself and the projection builds maps, so a
 	// sort (which spilled to disk at 100k rows) buys nothing.
 	ListTaskInstancePlanStateByRuns(ctx context.Context, dagRunIds []pgtype.UUID) ([]ListTaskInstancePlanStateByRunsRow, error)
+	// The run's task instances, not its callback attempt (ADR 0113): the API, the
+	// grid and a clear's version decision see only the tasks the DAG declares.
 	ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstancesByRunParams) ([]TaskInstance, error)
 	ListTaskInstancesFiltered(ctx context.Context, arg ListTaskInstancesFilteredParams) ([]TaskInstance, error)
 	ListTenantDagTags(ctx context.Context, arg ListTenantDagTagsParams) ([]string, error)
@@ -816,6 +824,13 @@ type Querier interface {
 	// Variables it declared. An empty key set never reaches here — the handler
 	// returns nothing without a query.
 	ListVariablesScoped(ctx context.Context, arg ListVariablesScopedParams) ([]ListVariablesScopedRow, error)
+	// The settled-run dispatch step's read (ADR 0113): the callback attempts that
+	// wait to start, oldest claim first, with what the step needs to dispatch one
+	// or to fail it past its start deadline. idx_ti_dag_callback_waiting answers
+	// the scan, so a tick's cost is the number of callbacks waiting. Every join
+	// is keyed by the row's own tenant. suspension_mode is the tenant's, '' when
+	// it is not suspended: a suspended tenant's callbacks wait in scheduled.
+	ListWaitingDagCallbacks(ctx context.Context, rowLimit int32) ([]ListWaitingDagCallbacksRow, error)
 	// Lists every `running` TI that is durably bound to a warm worker (ADR 0058
 	// N1d-a2): warm_worker_id names the warm pod that acked and is serving this
 	// attempt. The failover reaper matches that name against the live warm-pod set;
@@ -1012,6 +1027,16 @@ type Querier interface {
 	// pod or worker). The state filter matches the partial index idx_ti_state, so
 	// the read touches only active rows. A tenant with nothing waiting has no row.
 	OldestWaitingTaskAges(ctx context.Context) ([]OldestWaitingTaskAgesRow, error)
+	// Parks a run's callback attempt when a path re-opens the run (ADR 0113,
+	// section 7): the attempt is archived into task_instance_history under its
+	// current try, set to removed (settled, so it blocks nothing and is never
+	// dispatched), and its try_number and attempt_epoch are bumped. The next
+	// settle that claims a callback revives it as scheduled, so the unique key
+	// never collides, each episode keeps its try and its log, and the epoch bump
+	// fences a callback pod still running from the previous episode: its next
+	// heartbeat or report matches no live row. A row already parked is left as it
+	// is. The caller resets dag_runs.callback_claimed_at in the same transaction.
+	ParkDagCallback(ctx context.Context, arg ParkDagCallbackParams) (int64, error)
 	// A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
 	// No try is consumed. Guarded on deferred and on the attempt_epoch the tick
 	// read, so a clear or a mark that came between wins. One statement for every
@@ -1028,6 +1053,9 @@ type Querier interface {
 	// PoolResponse occupancy fields; the gate itself counts queued+running as the
 	// occupied slots.
 	PoolSlotUsage(ctx context.Context, tenantID pgtype.UUID) ([]PoolSlotUsageRow, error)
+	// Forgets the replicas not seen for a day, so the table holds the pods of the
+	// recent rollouts only.
+	PruneControlPlaneReplicas(ctx context.Context) error
 	// Stores a manifest file of the tenant once per content (#570). A file the
 	// tenant already has is kept as it is.
 	PutDbtManifestBlob(ctx context.Context, arg PutDbtManifestBlobParams) error
@@ -1114,6 +1142,11 @@ type Querier interface {
 	// last_heartbeat_at is cleared and attempt_epoch bumped for the reasons given on
 	// ResetTaskInstanceToNone.
 	RedispatchRescheduledTaskInstance(ctx context.Context, arg RedispatchRescheduledTaskInstanceParams) error
+	// The task instance a DAG-level callback's context is built from (ADR 0113,
+	// section 4), as Airflow's DagRun.update_state picks it: of the run's task
+	// instances in the given state (failed for on_failure, success for
+	// on_success), the one that ended last. No row when there is none.
+	RelevantTaskInstance(ctx context.Context, arg RelevantTaskInstanceParams) (RelevantTaskInstanceRow, error)
 	RemoveFavorite(ctx context.Context, arg RemoveFavoriteParams) error
 	// The same re-open as ResetDagRunToVersion, WITHOUT touching dag_version_id: the
 	// run stays pinned to the version it was created with, so the re-run executes the
@@ -1130,6 +1163,10 @@ type Querier interface {
 	// starts a new failure episode, so a genuine re-failure re-pages, and a spent
 	// retry budget is not carried into an episode that has not been attempted.
 	ReopenDagRunKeepingVersion(ctx context.Context, arg ReopenDagRunKeepingVersionParams) error
+	// The gate on claiming DAG-level callbacks (ADR 0113, section 6): how many
+	// replicas seen within the window lack the capability, and how many were
+	// seen at all. Claims open only when some replica was seen and none lacks it.
+	ReplicasLackingCapability(ctx context.Context, arg ReplicasLackingCapabilityParams) (ReplicasLackingCapabilityRow, error)
 	// $3 is cast to task_state in every usage: without the cast Postgres deduces an
 	// enum type from `state = $3` but text from the literal comparisons below and
 	// rejects the parameter as having inconsistent types (SQLSTATE 42P08). The pod
@@ -1402,7 +1439,19 @@ type Querier interface {
 	// terminal state. Other timestamps are preserved (the scheduler may re-run).
 	// Guarded on the state the caller read (from_state), as the tick's task-level
 	// writes are (#1605): a run a clear re-opened or a user marked after the tick's
-	// snapshot is left alone, and no row is affected (#2047).
+	// snapshot is left alone, and no row is affected (#2047). The run is matched
+	// inside its tenant.
+	//
+	// With claim_callback the same statement claims the run's DAG-level callback
+	// (ADR 0113): it stamps callback_claimed_at and, only when the UPDATE returned
+	// the run, inserts its callback attempt (task id __dag_callback__, type
+	// 'dag_callback', one try, scheduled for the settled-run dispatch step) or
+	// revives the one a clear parked as removed, which already carries its new
+	// try and epoch. One statement means one commit: either the run is settled
+	// with its callback attempt, or it is not settled. The insert checks that the
+	// run has no callback row yet, so the unique key never collides. The
+	// data-modifying CTEs run whether or not the final SELECT reads them, and its
+	// row count is the number of runs settled.
 	StampDagRunState(ctx context.Context, arg StampDagRunStateParams) (int64, error)
 	// Moves a queued run to running when the tick admits it (#1766), guarded on
 	// the run still being queued: a run a user marked success or failed, or
@@ -1485,6 +1534,10 @@ type Querier interface {
 	// schedule are never recorded as missed. The right-hand side reads the row as
 	// it was before this update.
 	UpdateDagMetadata(ctx context.Context, arg UpdateDagMetadataParams) error
+	// A user's mark of the run. A mark to success or failed claims no DAG-level
+	// callback and keeps one the scheduler's settle claimed (ADR 0113); a mark
+	// back to queued or running re-opens the run, so the claim is reset with the
+	// callback attempt the caller parks.
 	UpdateDagRunState(ctx context.Context, arg UpdateDagRunStateParams) (DagRun, error)
 	UpdateTaskInstanceState(ctx context.Context, arg UpdateTaskInstanceStateParams) (TaskInstance, error)
 	// Stamps the per-state entry timestamps the UI shows (scheduled_when /
@@ -1527,6 +1580,10 @@ type Querier interface {
 	// overwrites (#874). conn_type is required on every write, so it is a plain
 	// overwrite.
 	UpsertConnection(ctx context.Context, arg UpsertConnectionParams) error
+	// A scheduler or API replica records its release and capabilities (ADR 0113,
+	// section 6), at startup and then on each heartbeat. The table is not tenant
+	// data: it describes the control plane itself.
+	UpsertControlPlaneReplica(ctx context.Context, arg UpsertControlPlaneReplicaParams) error
 	// Sizes a tenant's default pool to an explicit slot count: inserts it under the
 	// given name with the seed description, or re-sizes the row already there. A
 	// row with that name left without is_default (a tenant created before the

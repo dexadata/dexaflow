@@ -35,6 +35,11 @@ const (
 	// DAG (ADR 0043). The compiler expands it into one task per dbt node and the
 	// type never appears in a finished dag.json.
 	TaskTypeDbtGroup TaskType = "dbt_group"
+	// TaskTypeDagCallback is the callback attempt of a settled run (ADR 0113):
+	// the task instance __dag_callback__, which imports the DAG module and calls
+	// its on_failure_callback or on_success_callback. The control plane builds
+	// its spec (DAGSpec.CallbackTask); the type never appears in a dag.json.
+	TaskTypeDagCallback TaskType = "dag_callback"
 )
 
 // ExecutionMode is a reserved field. Since the inline http_api task type was
