@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -47,15 +46,15 @@ func TestResolveLiteJWTSecretPrefersConfig(t *testing.T) {
 }
 
 // TestResolveLiteJWTSecretLegacyFallback: an empty config (legacy install with
-// no `jwt_secret` field) falls back to the dev-only constant — so the upgrade
-// does not break existing setups; the user is told to run `dexaflow setup` to
-// rotate the secret per install.
+// no `jwt_secret` field) signs with a random secret made once for the run, the
+// same on every call, and never the constant printed in the repository.
 func TestResolveLiteJWTSecretLegacyFallback(t *testing.T) {
 	t.Parallel()
-	if got := resolveLiteJWTSecret(""); got != devJWTSecret {
-		t.Errorf("empty config must fall back to the dev constant, got %q", got)
+	got := resolveLiteJWTSecret("")
+	if got == devJWTSecret || len(got) < 32 {
+		t.Errorf("empty config must sign with a random secret, got %q", got)
 	}
-	if !strings.HasPrefix(devJWTSecret, "dev-") {
-		t.Errorf("the legacy fallback must be clearly a dev-only value, got %q", devJWTSecret)
+	if again := resolveLiteJWTSecret(""); again != got {
+		t.Errorf("the run's secret changed between calls: %q then %q", got, again)
 	}
 }

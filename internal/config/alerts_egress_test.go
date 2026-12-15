@@ -43,7 +43,7 @@ func TestServerConfigValidateRejectsABadAlertCIDR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	c.Scheduler.Alerts.AllowedCIDRs = []string{"10.0.0.0/33"}
 	if err := c.Validate(); err == nil {
 		t.Error("Validate() = nil with an invalid scheduler.alerts.allowed_cidrs entry, want error")
