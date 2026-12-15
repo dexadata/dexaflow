@@ -64,6 +64,7 @@ metrics:
 | [DexaflowUsageEventsLag](usage-events-lag/) | usage events lag over the threshold for 15 minutes | `usageEventsLagSeconds: 900` |
 | [DexaflowOldestQueuedTask](oldest-queued-task/) | the oldest queued attempt of a tenant older than the threshold, for 5 minutes | `oldestQueuedSeconds: 600` |
 | [DexaflowMixedVersions](mixed-versions/) | processes report more than one version for longer than the threshold | `mixedVersionsFor: 30m` |
+| [DexaflowFinishedPodsBacklog](finished-pods-backlog/) | the finished task pods the reconciler sweep sees grew in every 5 minute window for 15 minutes | |
 
 ## What is not covered yet
 

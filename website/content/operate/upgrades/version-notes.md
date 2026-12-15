@@ -1667,3 +1667,27 @@ name the same run
 additive: 0.6.1 reads through `idx_dag_runs_dag_logical`, which stays, so a
 rollback keeps working. If the build is interrupted, follow the 064 row of
 [An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 0.6.2: the pod sweep collects on its own client
+
+The leader's pod sweep changes three defaults
+([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/),
+[#1610](https://github.com/dexadata/dexaflow/issues/1610)):
+
+| Setting | Before | Now |
+|---|---|---|
+| `executor.kube_client.maintenance_qps` / `maintenance_burst` (Helm `executor.kubeClient.maintenanceQps` / `maintenanceBurst`) | `0` (maintenance shares the dispatch client) under `legacy`, 20 / 40 under the `cluster` profile | 100 / 200, a separate client under both profiles |
+| `executor.collect_settled_run_pods` (Helm `executor.collectSettledRunPods`) | `false` | `true`, and the chart's executor Role grants `deletecollection` on pods |
+| `executor.pod_gc_share`, `executor.pod_gc_workers` | (new) | `0.6`, `4` |
+
+The apiserver can see up to 100 requests per second more from the control
+plane during a busy sweep; pod creation keeps its own token bucket. A failed
+pod of a settled run is deleted at the next sweep instead of after ten
+minutes, so `kubectl` no longer shows it; its logs and outcome stay in
+Dexaflow. To keep the previous behavior set `maintenanceQps: 0` (the server
+then warns that the sweep's deletes spend the dispatch budget) and
+`collectSettledRunPods: false`. A Role managed by hand without
+`deletecollection` keeps working: the server falls back to deleting pod by
+pod. `scheduler.incremental_tick` is accepted (`off` by default) and needs
+`scheduler.lease_fencing` for any other value; this release does not ship
+the incremental tick itself.

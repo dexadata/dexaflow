@@ -189,6 +189,22 @@ no outcome to read and stays the reaper's too. Each settle from an event
 counts as `pod_event_settled` in `dexaflow_scheduler_decisions_total`, and
 `executor.pod_event_settle: false` turns the event path off.
 
+The reconciler remembers, by pod UID, the finished pods it settled or found
+already settled under the current leadership, and later sweeps skip the
+database call for them: the second settle was an attempt-guarded no-op
+([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/),
+[#1610](https://github.com/dexadata/dexaflow/issues/1610)). A pod whose
+settle failed is settled again at the next sweep, a new leader starts with
+an empty memory, and the pod still feeds the infra confirmation and the
+garbage collection. The sweep then deletes finished pods past the grace
+period, oldest first, on a few workers (`executor.pod_gc_workers`) and within
+a per-sweep budget, `executor.pod_gc_share` of what the maintenance client's
+token bucket refills in 30 seconds (1800 deletes at the default 100 QPS); a
+settled run's pods go in one `DeleteCollection` before that. What is left
+waits for the next sweep, and `dexaflow_executor_finished_pods` with the
+[DexaflowFinishedPodsBacklog](/operate/runbooks/finished-pods-backlog/) alert
+shows a backlog that keeps growing.
+
 Each phase runs under its own budget of one interval (30 s): a sweep hung on a
 slow apiserver cannot starve the reap, and a reap pass over a large namespace
 cannot starve the sweep it depends on. Overrunning a budget is a load signal,

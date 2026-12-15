@@ -90,13 +90,16 @@ tests:
           count: 11
       - lengthEqual:
           path: spec.groups[1].rules
-          count: 8
+          count: 9
       - equal:
           path: spec.groups[0].rules[0].annotations.runbook_url
           value: https://dexaflow.dexadata.ai/operate/runbooks/schema-not-ready/
       - equal:
           path: spec.groups[1].rules[7].annotations.runbook_url
           value: https://dexaflow.dexadata.ai/operate/runbooks/mixed-versions/
+      - equal:
+          path: spec.groups[1].rules[8].annotations.runbook_url
+          value: https://dexaflow.dexadata.ai/operate/runbooks/finished-pods-backlog/
 
   - it: takes the runbook base and the thresholds from values
     set:
