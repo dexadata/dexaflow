@@ -14,7 +14,7 @@ import sys
 import traceback
 from datetime import datetime, timedelta, timezone
 
-from leoflow_runtime import branch
+from leoflow_runtime import branch, log_events
 from leoflow_runtime._paths import USER_DIRS, user_module_file
 from leoflow_runtime.xcom import input_names as xcom_input_names
 from leoflow_runtime.xcom import read_raw as read_xcom_raw
@@ -1054,10 +1054,17 @@ def _task_module_name(module_name: str) -> str:
 
 
 def _import_task_module(module_name: str):
-    """Import the task's module (the DAG file, or a module beside it). A module
-    named like a standard library module is loaded from its file under a
-    private alias, so the standard library module stays what every other
-    import gets (#2564)."""
+    """Import the task's module (the DAG file, or a module beside it), then take
+    the root logger back from whatever logging setup the import ran (#2754)."""
+    module = _load_task_module(module_name)
+    log_events.take_over()
+    return module
+
+
+def _load_task_module(module_name: str):
+    """Load the task's module. A module named like a standard library module is
+    loaded from its file under a private alias, so the standard library module
+    stays what every other import gets (#2564)."""
     path = user_module_file(module_name, USER_DIRS)
     if path is None:
         return importlib.import_module(module_name)
@@ -1175,6 +1182,7 @@ def run_operator(operator_class: str, args: dict) -> None:
     if not module_name:
         raise ValueError(f"operator class must be dotted, got {operator_class!r}")
     op_cls = getattr(importlib.import_module(module_name), class_name)
+    log_events.take_over()
     task_id = os.environ.get("LEOFLOW_TASK_ID", class_name)
     op = op_cls(task_id=task_id, **_merge_operator_xcom(_decode_operator_args(dict(args))))
 

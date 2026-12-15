@@ -98,16 +98,30 @@ class _EventHandler(logging.Handler):
 def install() -> None:
     """Route logging records to structured events, when the agent asked for them.
 
-    The root logger gets the event handler once and, if no one lowered it, the
-    INFO level Airflow gives task logs, so ``log.info`` reaches the task log as
-    it does on Airflow.
+    The root logger gets the event handler once; its level is left alone
+    until take_over, so a DAG file's import time INFO lines stay out.
     """
     if not enabled():
         return
     root = logging.getLogger()
-    if any(isinstance(h, _EventHandler) for h in root.handlers):
+    if not any(isinstance(h, _EventHandler) for h in root.handlers):
+        root.addHandler(_EventHandler())
+
+
+def take_over() -> None:
+    """Take the root logger back after the task's module is imported.
+
+    Importing a DAG file configures logging in its own way (Airflow installs
+    its console renderer on import), which would print records as plain text
+    again. The root logger keeps only the event handler, at the INFO level
+    Airflow gives task logs unless someone lowered it, so ``log.info`` reaches
+    the task log as it does on Airflow.
+    """
+    if not enabled():
         return
-    root.addHandler(_EventHandler())
+    root = logging.getLogger()
+    keep = [h for h in root.handlers if isinstance(h, _EventHandler)] or [_EventHandler()]
+    root.handlers[:] = keep[:1]
     if root.level == logging.NOTSET or root.level > logging.INFO:
         root.setLevel(logging.INFO)
 
