@@ -20,3 +20,4 @@ SELECT count(*) FILTER (WHERE NOT (sqlc.arg(capability)::text = ANY(capabilities
        count(*)::bigint AS seen
 FROM control_plane_replicas
 WHERE seen_at > now() - make_interval(secs => sqlc.arg(window_seconds)::double precision);
+

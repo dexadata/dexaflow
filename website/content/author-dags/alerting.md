@@ -290,7 +290,8 @@ lists, its state rollup and the `/api/v2` task instance lists.
 **Upgrading.** A callback attempt runs the agent and runtime of the DAG's
 image: rebuild the image on this release's base image, or the attempt fails
 with "unsupported operator". Callbacks start only once every scheduler and API
-replica runs this release; runs that settle before then get none. Rolling back
+replica runs this release and no session of an earlier release is connected to
+the database; runs that settle before then get none. Rolling back
 requires running the down migrations first; see the
 [version notes](/operate/upgrades/version-notes/).
 

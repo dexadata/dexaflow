@@ -1664,13 +1664,44 @@ Migrations 064 and 065 add what it needs: `callback_claimed_at` on
 `task`), the `control_plane_replicas` table and a partial index that holds only
 callback attempts, so it is empty on upgrade.
 
-**Callbacks start once the rollout is over.** Every scheduler and API replica
-records its release in `control_plane_replicas`, and the leader runs a callback
-only while every replica seen in the last minute handles them. Runs that settle
-while a replica of the previous release is still serving get no callback, and
-none is run later for them. Replicas of releases before 0.6.2 do not record
-themselves, so finish the rollout before you deploy a DAG that declares a
-callback.
+**Callbacks start once the rollout is over.** The leader runs a callback only
+while the whole control plane handles them, and it checks two things before
+each claim:
+
+- every scheduler and API replica records its release in
+  `control_plane_replicas`, and every replica seen in the last minute must
+  report the `dag_callbacks` capability;
+- every connection of 0.6.2 names its session
+  `dexaflow/<release>;caps=dag_callbacks` (a fenced leader's,
+  `dexaflow-leader/<term>;caps=dag_callbacks`; an `application_name` set in
+  the database URL is kept after it as `;app=<name>`), and no other session of
+  the same database and database role may be connected. Replicas of 0.6.1 and
+  earlier never write the registry, so their sessions, which carry no such
+  name, are what keep the gate closed while they run.
+
+Runs that settle while a replica of the previous release is still connected
+get no callback, and none is run later for them. Sessions named by `psql`,
+`pg_dump`, `pg_restore`, `pg_basebackup`, `pgcli`, pgAdmin, DBeaver, DataGrip,
+TablePlus or Navicat are not counted, so an operator's session does not hold
+callbacks back; any other client that connects as the control plane's role (a
+script, a migration run, a connection pooler's server connection) does, for as
+long as it stays connected. To see what holds the gate closed, run, as that
+role:
+
+```sql
+SELECT pid, application_name, backend_start FROM pg_stat_activity
+WHERE datname = current_database() AND usename = current_user
+  AND application_name NOT LIKE '%;caps=%dag_callbacks%';
+```
+
+A role reads the `application_name` of its own sessions in `pg_stat_activity`
+on every Postgres, managed ones (RDS, Cloud SQL, Azure) included, with no
+grant. Behind PgBouncer in transaction mode, a server connection keeps the
+name of the last client that used it, so the check is only as precise as the
+pooler's tracking of `application_name`; the replica registry still applies.
+A 0.6.1 leader that takes the lease back during a rollback does not end the
+sessions of an older term that 0.6.2 named, since it does not recognise the
+new name; the lease fence (ADR 0106) still refuses their writes.
 
 **Rebuild the DAG's image.** The callback attempt runs the agent and runtime
 of the DAG's image. An image built on an earlier base image fails it with
