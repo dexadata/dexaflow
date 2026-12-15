@@ -1600,6 +1600,14 @@ type Querier interface {
 	// The age in seconds of the oldest event the route cannot serve yet, because
 	// a transaction older than it is still open; 0 when there is none.
 	UsageEventsLagSeconds(ctx context.Context) (float64, error)
+	// The attempt a warm worker's held outcome names (ADR 0116, section 5), read
+	// inside the worker token's tenant: the row's state and attempt, its warm
+	// binding (the pod name and the binding stream's identity), its run's pool,
+	// and whether it carries an unconfirmed infra mark. The caller checks the
+	// guards and then writes through the attempt-guarded report or over-mark
+	// statements, so a row that moves between this read and the write is left
+	// alone.
+	WarmOutcomeTarget(ctx context.Context, arg WarmOutcomeTargetParams) (WarmOutcomeTargetRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

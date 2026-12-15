@@ -2446,3 +2446,26 @@ WHERE EXISTS (
     AND ti.tenant_id = cur.tenant_id
     AND r.logical_date < cur.logical_date
 );
+
+-- name: WarmOutcomeTarget :one
+-- The attempt a warm worker's held outcome names (ADR 0116, section 5), read
+-- inside the worker token's tenant: the row's state and attempt, its warm
+-- binding (the pod name and the binding stream's identity), its run's pool,
+-- and whether it carries an unconfirmed infra mark. The caller checks the
+-- guards and then writes through the attempt-guarded report or over-mark
+-- statements, so a row that moves between this read and the write is left
+-- alone.
+SELECT ti.id,
+       ti.state::text AS state,
+       ti.try_number,
+       ti.attempt_epoch,
+       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id,
+       COALESCE(ti.warm_worker_identity, '')::text AS warm_worker_identity,
+       dr.dag_version_id,
+       COALESCE(ti.last_failure_kind, '')::text AS last_failure_kind,
+       (ti.infra_confirmed_at IS NULL)::boolean AS unconfirmed
+FROM task_instances ti
+JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.tenant_id = ti.tenant_id
+WHERE ti.tenant_id = sqlc.arg(tenant_id)
+  AND ti.dag_run_id = sqlc.arg(dag_run_id)
+  AND ti.task_id = sqlc.arg(task_id);

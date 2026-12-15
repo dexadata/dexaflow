@@ -78,6 +78,14 @@ type registeredWorker struct {
 	// over for a source-mode attempt, so the warning comes once per worker.
 	warnedNoSource bool
 	send           chan *agentv1.WorkAssignment
+	// outcomeHold is WorkerRegister.outcome_hold (ADR 0116): the worker
+	// re-sends the outcomes it holds and reads their acknowledgements.
+	outcomeHold bool
+	// acks is the worker's own acknowledgement queue (ADR 0116), drained by
+	// the stream's serve loop next to send. Acknowledgements never go through
+	// send, whose one slot Assign needs free. nil for a worker without
+	// outcomeHold, which is never sent one.
+	acks chan *agentv1.WorkAssignment
 	// busy is set once the worker acks an assignment as started; it is cleared
 	// when the worker signals SlotFree.
 	busy bool
@@ -170,6 +178,13 @@ type WorkerRegistry struct {
 	// /dev/shm sweep gets (#1678); sweepDecisions meters each one.
 	sweepPolicy    SweepPolicy
 	sweepDecisions DecisionRecorder
+
+	// beats is the last heartbeat of each warm pod, by pod name, kept after
+	// its stream ends (ADR 0116, section 6); beatsReceived numbers them and
+	// beatsPruned is when old records were last dropped.
+	beats         map[string]heartbeatRecord
+	beatsReceived uint64
+	beatsPruned   time.Time
 }
 
 // DecisionRecorder meters a control-plane decision by type. The production
@@ -299,6 +314,9 @@ type WorkerInfo struct {
 	PodName string
 	// SourceDelivery is WorkerRegister.source_delivery (ADR 0095).
 	SourceDelivery bool
+	// OutcomeHold is WorkerRegister.outcome_hold (ADR 0116): the entry then
+	// gets its own acknowledgement queue.
+	OutcomeHold bool
 }
 
 // RegisterWorker is Register with everything the registration states about
@@ -321,10 +339,14 @@ func (r *WorkerRegistry) RegisterWorker(identity, dagVersion string, info Worker
 		dagVersion:     dagVersion,
 		podName:        info.PodName,
 		sourceDelivery: info.SourceDelivery,
+		outcomeHold:    info.OutcomeHold,
 		send:           send,
 		streamDone:     streamDone,
 		lastSeen:       now,
 		superseded:     make(chan struct{}),
+	}
+	if info.OutcomeHold {
+		w.acks = make(chan *agentv1.WorkAssignment, outcomeAckQueue)
 	}
 	r.workers[identity] = w
 	r.addFreeLocked(w)

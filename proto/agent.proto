@@ -318,6 +318,11 @@ message WorkAssignment {
     // it. The worker refuses the assignment when the text it received does not
     // match.
     string dag_source_sha256 = 10;
+    // outcome_acks answer the outcomes the worker holds (ADR 0116). They come
+    // in a message that carries no assignment (assignment_id empty): the
+    // worker reads them and keeps waiting for work, its idle deadline
+    // unchanged. Sent only to a worker that registered with outcome_hold.
+    repeated OutcomeAck outcome_acks = 11;
 }
 
 // WorkerMessage is everything a warm worker sends UP the AwaitAssignment stream:
@@ -359,6 +364,66 @@ message WorkerRegister {
     // places a source-mode attempt on such a worker: the attempt takes a
     // dedicated pod instead.
     bool source_delivery = 4;
+    // outcome_hold states that this worker keeps the terminal outcome of an
+    // attempt whose report did not land and re-sends it in pending_outcomes
+    // until the control plane acknowledges it (ADR 0116). A worker built on
+    // an older runtime never sets it, sends none of the fields below, and
+    // the control plane confirms its attempts' infra marks as before.
+    bool outcome_hold = 5;
+    // pending_outcomes are the outcomes the worker holds, re-sent with every
+    // heartbeat and with the first registration after a reconnect.
+    repeated PendingOutcome pending_outcomes = 6;
+    // running_attempts are the attempts the worker is still running or still
+    // retrying the report of.
+    repeated AttemptRef running_attempts = 7;
+    // sequence grows with every WorkerRegister the process sends and starts
+    // at 0 in each process. The control plane compares it only between
+    // heartbeats of the same pod, so a heartbeat sent before an infra mark
+    // never confirms it.
+    uint64 sequence = 8;
+}
+
+// AttemptRef names one execution of a task: its run, task, try and the
+// attempt epoch of that try (ADR 0051 amendment).
+message AttemptRef {
+    string dag_run_id = 1;
+    string task_id = 2;
+    int32 try_number = 3;
+    int64 attempt_epoch = 4;
+}
+
+// PendingOutcome is a terminal outcome a warm worker holds because its report
+// did not land (ADR 0116). Only SUCCESS and FAILED are held. It carries no
+// return value: the XCom pushes land before a SUCCESS is held.
+message PendingOutcome {
+    AttemptRef attempt = 1;
+    TaskState state = 2;
+    int32 exit_code = 3;
+    // error_message is the failure reason, at most 4 KiB.
+    string error_message = 4;
+    // branch is the decision a branch or short-circuit task's SUCCESS report
+    // would have carried.
+    BranchDecision branch = 5;
+}
+
+// OutcomeAck answers one held outcome, keyed by its attempt.
+message OutcomeAck {
+    AttemptRef attempt = 1;
+    OutcomeAckKind kind = 2;
+}
+
+// OutcomeAckKind is what the control plane did with a held outcome.
+enum OutcomeAckKind {
+    OUTCOME_ACK_KIND_UNSPECIFIED = 0;
+    // The outcome is settled: this copy or an earlier one was written. The
+    // worker drops it.
+    OUTCOME_ACK_KIND_APPLIED = 1;
+    // The attempt moved on (a user's mark, a confirmed re-place, a later
+    // epoch) or a guard refused it. The worker drops it.
+    OUTCOME_ACK_KIND_DROPPED = 2;
+    // The control plane could not write it (a store error). The worker keeps
+    // it and restarts its relative drop clock.
+    OUTCOME_ACK_KIND_NOT_SETTLED = 3;
 }
 
 // AssignmentAck answers a WorkAssignment. started=true means the worker began the

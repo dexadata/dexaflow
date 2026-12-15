@@ -90,18 +90,65 @@ func (s *Server) AwaitAssignment(stream agentv1.AgentService_AwaitAssignmentServ
 	// The registry key is the worker's AUTHENTICATED identity — its WorkerID (the
 	// token Subject), not the register payload — so a worker cannot claim an
 	// arbitrary identity through the message.
-	worker, err := s.registerFromStream(stream, id.WorkerID, id.DagVersionID)
+	worker, reg, err := s.registerFromStream(stream, id.WorkerID, id.DagVersionID)
 	if err != nil {
 		return err
 	}
 	defer s.warmPools.Deregister(worker)
 	announceRegistered(stream, worker.identity)
 
+	// Held outcomes (ADR 0116) are written off the receive loop by the
+	// stream's applier; the handler waits for its writes before it returns.
+	beat := s.heartbeatHandler(stream.Context(), worker, id)
+	defer beat.wait()
+	beat.handle(reg)
+
 	// Receive loop: acks and slot-free signals feed the registry. It ends on EOF
 	// (clean close) or any transport error, reported once on recvErr.
 	recvErr := make(chan error, 1)
-	go s.pumpWorkerMessages(stream, worker, recvErr)
+	go s.pumpWorkerMessages(stream, worker, beat, recvErr)
 	return s.serveWorkerStream(stream, worker, id, recvErr)
+}
+
+// workerBeats handles one stream's heartbeats (ADR 0116): it records each in
+// the registry for the confirmation pass and hands the outcomes the worker
+// holds to the stream's applier. applier is nil for a worker without
+// outcome_hold, or a store that cannot apply them.
+type workerBeats struct {
+	reg     *WorkerRegistry
+	podName string
+	applier *outcomeApplier
+}
+
+// heartbeatHandler builds the heartbeat handling of worker's stream,
+// authenticated as id.
+func (s *Server) heartbeatHandler(ctx context.Context, worker *registeredWorker, id *auth.AgentIdentity) *workerBeats {
+	b := &workerBeats{reg: s.warmPools, podName: worker.podName}
+	store, ok := s.store.(WarmOutcomeStore)
+	if worker.outcomeHold && worker.acks != nil && ok {
+		b.applier = newOutcomeApplier(ctx, func(ctx context.Context, o WarmOutcome) (WarmOutcomeResult, error) {
+			return s.applyWarmOutcome(ctx, store, id, worker.podName, o)
+		}, worker.acks)
+	}
+	return b
+}
+
+// handle records reg and offers its held outcomes to the applier.
+func (b *workerBeats) handle(reg *agentv1.WorkerRegister) {
+	b.reg.RecordHeartbeat(b.podName, reg)
+	if b.applier == nil {
+		return
+	}
+	for _, o := range heldOutcomes(reg) {
+		b.applier.offer(o)
+	}
+}
+
+// wait blocks until the applier's writes have finished.
+func (b *workerBeats) wait() {
+	if b.applier != nil {
+		b.applier.wait()
+	}
 }
 
 // warmRegisteredHeader is the response header AwaitAssignment sends once the
@@ -164,6 +211,12 @@ func (s *Server) serveWorkerStream(stream agentv1.AgentService_AwaitAssignmentSe
 			if serr := stream.Send(a); serr != nil {
 				return serr
 			}
+		case ack := <-worker.acks:
+			// A held outcome's acknowledgement (ADR 0116), in a message with no
+			// assignment. A nil queue (a worker without outcome_hold) never fires.
+			if serr := stream.Send(ack); serr != nil {
+				return serr
+			}
 		}
 	}
 }
@@ -214,7 +267,36 @@ func (s *Server) leaderRecheck() (ticks <-chan time.Time, stop func()) {
 // issued for one tenant's DAG version, and registering anywhere else would hand
 // it another pool's assignments and their secrets. The identity is NOT taken
 // from the payload. The bearer token is never logged.
-func (s *Server) registerFromStream(stream agentv1.AgentService_AwaitAssignmentServer, identity, tokenPool string) (*registeredWorker, error) {
+func (s *Server) registerFromStream(stream agentv1.AgentService_AwaitAssignmentServer, identity, tokenPool string) (*registeredWorker, *agentv1.WorkerRegister, error) {
+	reg, err := s.readRegistration(stream, identity, tokenPool)
+	if err != nil {
+		return nil, nil, err
+	}
+	dagVersion := reg.GetDagVersionId()
+	// pod_name is the worker's own downward-API pod name, the durable key a started
+	// attempt is bound to (ADR 0058 N1d-a1). It is a locator, not a credential — the
+	// identity above still governs authorization — so an empty value only means the
+	// binding degrades to per-pod liveness for this worker, never a refusal.
+	podName := reg.GetPodName()
+	send := make(chan *agentv1.WorkAssignment, 1)
+	info := WorkerInfo{PodName: podName, SourceDelivery: reg.GetSourceDelivery(), OutcomeHold: reg.GetOutcomeHold()}
+	worker, err := s.warmPools.RegisterWorker(identity, dagVersion, info, send, stream.Context().Done())
+	if err != nil {
+		// One live registration per identity: a second stream for a worker whose
+		// first stream is still connected and heartbeating is refused, so two
+		// connections can never share one worker's assignments.
+		slog.Warn("warm worker refused: identity already has a live registration",
+			"identity", identity, "dag_version", dagVersion, "pod_name", podName)
+		return nil, nil, status.Error(codes.AlreadyExists, "worker identity already has a live registration")
+	}
+	slog.Info("warm worker registered", "identity", identity, "dag_version", dagVersion, "pod_name", podName)
+	return worker, reg, nil
+}
+
+// readRegistration reads the mandatory first WorkerMessage and checks it is a
+// WorkerRegister for the pool the token was minted for (tokenPool), with the
+// attempt home sweep the registry's policy asks for.
+func (s *Server) readRegistration(stream agentv1.AgentService_AwaitAssignmentServer, identity, tokenPool string) (*agentv1.WorkerRegister, error) {
 	first, err := stream.Recv()
 	if err != nil {
 		if errors.Is(err, io.EOF) {
@@ -238,24 +320,7 @@ func (s *Server) registerFromStream(stream agentv1.AgentService_AwaitAssignmentS
 	if serr := s.checkAttemptHomeSweep(reg, identity, dagVersion); serr != nil {
 		return nil, serr
 	}
-	// pod_name is the worker's own downward-API pod name, the durable key a started
-	// attempt is bound to (ADR 0058 N1d-a1). It is a locator, not a credential — the
-	// identity above still governs authorization — so an empty value only means the
-	// binding degrades to per-pod liveness for this worker, never a refusal.
-	podName := reg.GetPodName()
-	send := make(chan *agentv1.WorkAssignment, 1)
-	info := WorkerInfo{PodName: podName, SourceDelivery: reg.GetSourceDelivery()}
-	worker, err := s.warmPools.RegisterWorker(identity, dagVersion, info, send, stream.Context().Done())
-	if err != nil {
-		// One live registration per identity: a second stream for a worker whose
-		// first stream is still connected and heartbeating is refused, so two
-		// connections can never share one worker's assignments.
-		slog.Warn("warm worker refused: identity already has a live registration",
-			"identity", identity, "dag_version", dagVersion, "pod_name", podName)
-		return nil, status.Error(codes.AlreadyExists, "worker identity already has a live registration")
-	}
-	slog.Info("warm worker registered", "identity", identity, "dag_version", dagVersion, "pod_name", podName)
-	return worker, nil
+	return reg, nil
 }
 
 // checkAttemptHomeSweep applies the registry's sweep policy to a registration
@@ -291,7 +356,7 @@ func (s *Server) checkAttemptHomeSweep(reg *agentv1.WorkerRegister, identity, da
 // pumpWorkerMessages drains WorkerMessages off the stream into the registry
 // until the stream ends, then reports the terminating error once on recvErr.
 // Every message counts as a liveness signal for the worker's registration.
-func (s *Server) pumpWorkerMessages(stream agentv1.AgentService_AwaitAssignmentServer, worker *registeredWorker, recvErr chan<- error) {
+func (s *Server) pumpWorkerMessages(stream agentv1.AgentService_AwaitAssignmentServer, worker *registeredWorker, beat *workerBeats, recvErr chan<- error) {
 	identity := worker.identity
 	for {
 		msg, rerr := stream.Recv()
@@ -312,7 +377,10 @@ func (s *Server) pumpWorkerMessages(stream agentv1.AgentService_AwaitAssignmentS
 		case *agentv1.WorkerMessage_Register:
 			// A re-registration on an established stream is the worker's periodic
 			// heartbeat: the Touch above already refreshed its liveness, and the
-			// worker stays keyed by its authenticated identity.
+			// worker stays keyed by its authenticated identity. It is recorded for
+			// the confirmation pass, and the outcomes it holds go to the applier
+			// (ADR 0116), which writes them off this loop.
+			beat.handle(m.Register)
 		}
 	}
 }

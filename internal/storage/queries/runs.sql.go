@@ -5759,3 +5759,62 @@ func (q *Queries) UpdateTaskInstanceStatesByRunTasks(ctx context.Context, arg Up
 	}
 	return items, nil
 }
+
+const warmOutcomeTarget = `-- name: WarmOutcomeTarget :one
+SELECT ti.id,
+       ti.state::text AS state,
+       ti.try_number,
+       ti.attempt_epoch,
+       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id,
+       COALESCE(ti.warm_worker_identity, '')::text AS warm_worker_identity,
+       dr.dag_version_id,
+       COALESCE(ti.last_failure_kind, '')::text AS last_failure_kind,
+       (ti.infra_confirmed_at IS NULL)::boolean AS unconfirmed
+FROM task_instances ti
+JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.tenant_id = ti.tenant_id
+WHERE ti.tenant_id = $1
+  AND ti.dag_run_id = $2
+  AND ti.task_id = $3
+`
+
+type WarmOutcomeTargetParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskID   string      `json:"task_id"`
+}
+
+type WarmOutcomeTargetRow struct {
+	ID                 pgtype.UUID `json:"id"`
+	State              string      `json:"state"`
+	TryNumber          int32       `json:"try_number"`
+	AttemptEpoch       int32       `json:"attempt_epoch"`
+	WarmWorkerID       string      `json:"warm_worker_id"`
+	WarmWorkerIdentity string      `json:"warm_worker_identity"`
+	DagVersionID       pgtype.UUID `json:"dag_version_id"`
+	LastFailureKind    string      `json:"last_failure_kind"`
+	Unconfirmed        bool        `json:"unconfirmed"`
+}
+
+// The attempt a warm worker's held outcome names (ADR 0116, section 5), read
+// inside the worker token's tenant: the row's state and attempt, its warm
+// binding (the pod name and the binding stream's identity), its run's pool,
+// and whether it carries an unconfirmed infra mark. The caller checks the
+// guards and then writes through the attempt-guarded report or over-mark
+// statements, so a row that moves between this read and the write is left
+// alone.
+func (q *Queries) WarmOutcomeTarget(ctx context.Context, arg WarmOutcomeTargetParams) (WarmOutcomeTargetRow, error) {
+	row := q.db.QueryRow(ctx, warmOutcomeTarget, arg.TenantID, arg.DagRunID, arg.TaskID)
+	var i WarmOutcomeTargetRow
+	err := row.Scan(
+		&i.ID,
+		&i.State,
+		&i.TryNumber,
+		&i.AttemptEpoch,
+		&i.WarmWorkerID,
+		&i.WarmWorkerIdentity,
+		&i.DagVersionID,
+		&i.LastFailureKind,
+		&i.Unconfirmed,
+	)
+	return i, err
+}
