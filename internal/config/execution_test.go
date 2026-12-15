@@ -81,7 +81,7 @@ func TestExecutionEnvBinds(t *testing.T) {
 // relaxed gate allows (recycle drains, it does not hard-kill; ADR 0058 D10 review).
 func validWarmConfig() *ServerConfig {
 	c := &ServerConfig{}
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	c.Auth.AgentTokenTransport = AgentTokenTransportExchange
 	c.Auth.SecretLivenessMode = SecretLivenessEnforce
 	c.Auth.MaxAttemptCredentialLifetime = 24 * time.Hour
@@ -99,7 +99,7 @@ func validWarmConfig() *ServerConfig {
 // operator who never turns warm pools on is completely unaffected.
 func TestValidateExecutionWarmPoolsOffIgnoresCoupling(t *testing.T) {
 	c := &ServerConfig{}
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	// Defaults: warm pools off, envvar transport, observe liveness, zero caps.
 	if err := c.Validate(); err != nil {
 		t.Errorf("Validate() = %v with warm pools off, want nil", err)

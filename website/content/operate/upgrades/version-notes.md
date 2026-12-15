@@ -1336,7 +1336,7 @@ it does not have, or a value of the wrong shape, instead of ignoring it. See
 | `helm upgrade --reuse-values` of a release whose stored values carry such a key | Same refusal. Run `helm get values <release>` to see them, then upgrade with `--reset-then-reuse-values` and the corrected values. |
 
 Check a values file before the upgrade with
-`helm template <release> oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.0 -f <your values>`.
+`helm template <release> oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.0 -f <your values>`. <!-- stale-version-ok: the 0.6.0 upgrade note names the release it is about -->
 
 ## Upgrading to 0.6.0: server defaults use the dexaflow names
 
@@ -1619,3 +1619,35 @@ the upgrade is ever recorded as missed. The column is additive: 0.6.0 neither
 reads nor writes it, so a rollback keeps working, and a DAG unpaused by 0.6.0
 during the rollout keeps the time it had (a slot of that pause can then be
 recorded once the upgrade completes).
+
+## Upgrading to 0.6.1: API tokens live 90 days at most
+
+A signed-in user could create an [API token](/operate/users-roles-tokens/#api-tokens)
+that lived up to 365 days, so a session of one hour could turn into access for
+a year. From 0.6.1 the longest lifetime a new token may ask for is
+`auth.api_tokens.max_ttl`, 90 days unless you change it (#2683). A create above
+it answers `400` and names the limit. A create that asks for no lifetime still
+gets 90 days, or the limit when that is shorter.
+
+Tokens created before the upgrade keep their expiry. A CI job or script that
+asks for more than 90 days (`dexaflow auth create-token --ttl 180d`, or
+`expires_in_seconds` above `7776000`) is refused after the upgrade: ask for 90
+days or less, or raise the limit with Helm `auth.apiTokens.maxTtl` (a duration
+from `1h` to `8760h`, such as `4320h` for 180 days).
+
+## Upgrading to 0.6.1: stricter authentication defaults
+
+0.6.1 tightens defaults that let a careless install accept forged or
+over-broad credentials. Check these before the upgrade:
+
+| Your install | What the upgrade does |
+|---|---|
+| `auth.jwt.secret` (Helm `auth.jwtSecret`, or the `jwtSecret` key of `auth.existingSecret`) is 32 bytes or longer | Nothing changes. |
+| The secret is shorter than 32 bytes, on any server that is not Lite | The server refuses to start and names the setting. Set a random one, `openssl rand -hex 32`. Every user signs in again once. A short secret cannot be kept in `auth.jwt.previous_secrets`, which is held to the same minimum. |
+| The secret is `dev-secret-change-me` or `dev-insecure-jwt-secret-change-me` | Refused on every server except a Lite that listens on loopback only. The compose demo now needs `DEXAFLOW_AUTH_JWT_SECRET` exported. |
+| Lite without an admin login (`auth.dev_no_auth`) | Answers only requests addressed to localhost or a loopback address, and refuses a state-changing request from another site. Lite with no secret configured makes a random one per run. |
+| A DAG declares some Variables or Connections (default `auth.secret_scoping: permissive`) | Its tasks receive only the names they declared of that kind; a name of that kind they did not declare reads as missing. A DAG that declares nothing of a kind still receives every secret of that kind, and the `secret.scope_warning` audit event names it. |
+| `auth.secret_liveness_mode` was left at its default | The default is now `enforce`: a task reads secrets only while its attempt is running. Set `observe` only for a task that must read them after its attempt ended. `helm upgrade --reuse-values` keeps the previous release's `observe` until you set `auth.secretLivenessMode`. |
+
+All of these are configuration checks: no migration is involved, and rolling
+back to 0.6.0 restores the old defaults.

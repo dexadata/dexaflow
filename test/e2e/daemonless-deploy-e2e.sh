@@ -253,7 +253,8 @@ kubectl get serviceaccount default -n leoflow >/dev/null || fail "the default Se
 docker push "$BASE_REF" >/dev/null || fail "could not push the runtime base $BASE_REF"
 
 log "Starting the control plane with cluster deploy defaults (registry, platform, base image)"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-secret"
+LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
+export LEOFLOW_AUTH_JWT_SECRET
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${HTTP_PORT}"
 export LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="${HOST_ADDR}:${GRPC_PORT}"

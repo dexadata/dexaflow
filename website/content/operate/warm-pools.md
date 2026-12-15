@@ -249,7 +249,7 @@ auth.secret_liveness_mode  = enforce    # DEXAFLOW_AUTH_SECRET_LIVENESS_MODE
 ```
 
 This coupling is deliberate and has **no safe degraded mode** — the degraded mode
-*is* the vulnerability. Under the shipped `observe` liveness default, a superseded
+*is* the vulnerability. Under `observe` liveness, a superseded
 attempt's token still resolves secrets; on a reused pod that would let one
 attempt's credential outlive its attempt. See
 [Agent credential transport](/operate/agent-credential-transport/) for the full envvar-vs-

@@ -20,12 +20,12 @@ import (
 // apiTokenRequest is what `auth create-token --scope` asks the server for.
 type apiTokenRequest struct {
 	scope, name string
-	ttl         time.Duration // zero leaves the lifetime to the server (90 days)
+	ttl         time.Duration // zero leaves the lifetime to the server (90 days at most)
 }
 
 // parseTokenTTL reads a token lifetime: a Go duration ("12h", "1h30m") or a
 // whole number of days ("90d"). It must be positive; the server enforces the
-// bounds (one hour to 365 days).
+// bounds (one hour to auth.api_tokens.max_ttl).
 func parseTokenTTL(s string) (time.Duration, error) {
 	if days, ok := strings.CutSuffix(s, "d"); ok {
 		n, err := strconv.ParseInt(days, 10, 64)
