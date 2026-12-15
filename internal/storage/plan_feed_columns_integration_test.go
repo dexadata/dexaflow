@@ -229,13 +229,19 @@ func TestViewReloadsReadWhatTheTickReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := func(block string) string {
-		from := strings.Index(block, "SELECT sqlc.embed(dag_runs)")
-		to := strings.Index(block, "WHERE dag_runs.state IN ('queued', 'running')")
+	// The select list and the probes, the lateral joins, are compared; the
+	// FROM between them is each read's own (ListActiveDagRunsByKeys reads
+	// the active runs it names from a union).
+	part := func(block, start, end string) string {
+		from := strings.Index(block, start)
+		to := strings.Index(block, end)
 		if from < 0 || to < from {
-			t.Fatalf("no select list in %q", block)
+			t.Fatalf("no %q to %q in %q", start, end, block)
 		}
-		return block[from:to]
+		return block[from : to+len(end)]
+	}
+	head := func(block string) string {
+		return part(block, "SELECT sqlc.embed(dag_runs)", "\nFROM ") + part(block, "LEFT JOIN LATERAL", ") tn ON true")
 	}
 	want := head(queryBlock(t, string(runsSQL), "ListActiveDagRuns"))
 	for _, name := range []string{"ListActiveDagRunsByKeys", "ListActiveDagRunsPage"} {
