@@ -116,6 +116,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(p \*ExecutionPolicy\) CheckServiceAccount\(sa string\) error](<#ExecutionPolicy.CheckServiceAccount>)
   - [func \(p \*ExecutionPolicy\) CheckSpec\(spec \*DAGSpec\) error](<#ExecutionPolicy.CheckSpec>)
   - [func \(p \*ExecutionPolicy\) CheckTask\(t TaskSpec\) error](<#ExecutionPolicy.CheckTask>)
+  - [func \(p \*ExecutionPolicy\) ForTenant\(tenant string\) \*ExecutionPolicy](<#ExecutionPolicy.ForTenant>)
 - [type ExecutionPolicyConfig](<#ExecutionPolicyConfig>)
 - [type ExternalWaitSpec](<#ExternalWaitSpec>)
   - [func \(w \*ExternalWaitSpec\) Allowed\(\) \[\]string](<#ExternalWaitSpec.Allowed>)
@@ -168,6 +169,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskState](<#TaskState>)
   - [func \(s TaskState\) IsTerminal\(\) bool](<#TaskState.IsTerminal>)
 - [type TaskType](<#TaskType>)
+- [type TenantExecutionAllowlist](<#TenantExecutionAllowlist>)
 - [type TenantLimits](<#TenantLimits>)
 - [type TenantLimitsUpdate](<#TenantLimitsUpdate>)
   - [func \(u TenantLimitsUpdate\) IsZero\(\) bool](<#TenantLimitsUpdate.IsZero>)
@@ -294,6 +296,18 @@ const DefaultPoolName = "default_pool"
 
 ```go
 const DefaultUnitMaxSize = 64
+```
+
+<a name="ExecutionPolicyNoServiceAccounts"></a>ExecutionPolicyNoServiceAccounts is the keyword that, as the only entry of a tenant's ServiceAccounts, allows none: the tenant's tasks run only as the operator's default task ServiceAccount.
+
+```go
+const ExecutionPolicyNoServiceAccounts = "none"
+```
+
+<a name="ExecutionPolicyTenantFallback"></a>ExecutionPolicyTenantFallback is the Tenants key that applies to every tenant without an entry of its own.
+
+```go
+const ExecutionPolicyTenantFallback = "*"
 ```
 
 <a name="IndexSecretID"></a>IndexSecretID is the id of the build secret that carries the package index URL, credentials included, to a Dockerfile build: the generated Dockerfile mounts it for its pip install, and a project's own Dockerfile may mount it too. A project cannot declare a secret of its own under it.
@@ -1840,7 +1854,7 @@ const (
 ```
 
 <a name="ExecutionPolicy"></a>
-## type [ExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L61-L73>)
+## type [ExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L86-L107>)
 
 ExecutionPolicy is the operator's allowlist of task execution fields, service accounts and images \(issues \#629 and \#537 C2\). A nil \*ExecutionPolicy allows everything, so callers need not branch on it.
 
@@ -1851,7 +1865,7 @@ type ExecutionPolicy struct {
 ```
 
 <a name="DenyAllExecutionPolicy"></a>
-### func [DenyAllExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L120>)
+### func [DenyAllExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L228>)
 
 ```go
 func DenyAllExecutionPolicy() *ExecutionPolicy
@@ -1860,7 +1874,7 @@ func DenyAllExecutionPolicy() *ExecutionPolicy
 DenyAllExecutionPolicy allows no governed field. It is the safe reading of a configuration that failed to parse.
 
 <a name="ParseExecutionPolicy"></a>
-### func [ParseExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L77>)
+### func [ParseExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L111>)
 
 ```go
 func ParseExecutionPolicy(c ExecutionPolicyConfig) (*ExecutionPolicy, error)
@@ -1869,7 +1883,7 @@ func ParseExecutionPolicy(c ExecutionPolicyConfig) (*ExecutionPolicy, error)
 ParseExecutionPolicy validates the configured allowlist. It returns nil \(allow everything\) when nothing is restricted, which is the default.
 
 <a name="ExecutionPolicy.CheckImage"></a>
-### func \(\*ExecutionPolicy\) [CheckImage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L271>)
+### func \(\*ExecutionPolicy\) [CheckImage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L397>)
 
 ```go
 func (p *ExecutionPolicy) CheckImage(image string) error
@@ -1878,7 +1892,7 @@ func (p *ExecutionPolicy) CheckImage(image string) error
 CheckImage returns why the DAG image may not run under the policy, or nil. An empty image is not checked: it is refused elsewhere.
 
 <a name="ExecutionPolicy.CheckPriorityClass"></a>
-### func \(\*ExecutionPolicy\) [CheckPriorityClass](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L244>)
+### func \(\*ExecutionPolicy\) [CheckPriorityClass](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L370>)
 
 ```go
 func (p *ExecutionPolicy) CheckPriorityClass(pc string) error
@@ -1887,7 +1901,7 @@ func (p *ExecutionPolicy) CheckPriorityClass(pc string) error
 CheckPriorityClass returns why pc may not be used under the policy, or nil. Like CheckServiceAccount, it is for a value that did not come from the DAG.
 
 <a name="ExecutionPolicy.CheckServiceAccount"></a>
-### func \(\*ExecutionPolicy\) [CheckServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L234>)
+### func \(\*ExecutionPolicy\) [CheckServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L344>)
 
 ```go
 func (p *ExecutionPolicy) CheckServiceAccount(sa string) error
@@ -1896,7 +1910,7 @@ func (p *ExecutionPolicy) CheckServiceAccount(sa string) error
 CheckServiceAccount returns why sa may not be used under the policy, or nil. It is the service account rule of CheckTask on its own, for a value that did not come from the DAG \(an admission hook's change, ADR 0100 §4\).
 
 <a name="ExecutionPolicy.CheckSpec"></a>
-### func \(\*ExecutionPolicy\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L253>)
+### func \(\*ExecutionPolicy\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L379>)
 
 ```go
 func (p *ExecutionPolicy) CheckSpec(spec *DAGSpec) error
@@ -1905,7 +1919,7 @@ func (p *ExecutionPolicy) CheckSpec(spec *DAGSpec) error
 CheckSpec returns every refusal across the DAG's tasks, or nil.
 
 <a name="ExecutionPolicy.CheckTask"></a>
-### func \(\*ExecutionPolicy\) [CheckTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L207>)
+### func \(\*ExecutionPolicy\) [CheckTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L315>)
 
 ```go
 func (p *ExecutionPolicy) CheckTask(t TaskSpec) error
@@ -1913,8 +1927,17 @@ func (p *ExecutionPolicy) CheckTask(t TaskSpec) error
 
 CheckTask returns why the task may not run under the policy, or nil.
 
+<a name="ExecutionPolicy.ForTenant"></a>
+### func \(\*ExecutionPolicy\) [ForTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L189>)
+
+```go
+func (p *ExecutionPolicy) ForTenant(tenant string) *ExecutionPolicy
+```
+
+ForTenant returns the policy for a task of the named tenant: the tenant's entry, else the "\*" entry, else the global policy itself. It allocates nothing, so the dispatcher calls it per attempt.
+
 <a name="ExecutionPolicyConfig"></a>
-## type [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L41-L56>)
+## type [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L41-L61>)
 
 ExecutionPolicyConfig is executor.defaults.execution\_allowlist as configured.
 
@@ -1934,6 +1957,11 @@ type ExecutionPolicyConfig struct {
     // C2): an exact image reference, or a prefix ending in "*" (for example
     // "registry.example.com/team-a/*"). A lone "*" allows any image.
     Images []string
+    // Tenants narrows ServiceAccounts and Images per tenant, by tenant name
+    // (issue #2686). A task must pass both the global lists and its tenant's.
+    // The key "*" applies to every tenant without an entry of its own; with no
+    // "*", such a tenant gets only the global lists.
+    Tenants map[string]TenantExecutionAllowlist
 }
 ```
 
@@ -2845,6 +2873,21 @@ const (
 
 ```go
 const TaskTypeExternalWait TaskType = "external_wait"
+```
+
+<a name="TenantExecutionAllowlist"></a>
+## type [TenantExecutionAllowlist](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L75-L81>)
+
+TenantExecutionAllowlist is one tenant's entry of executor.defaults.execution\_allowlist.tenants. An empty list leaves that kind to the global list.
+
+```go
+type TenantExecutionAllowlist struct {
+    // ServiceAccounts lists the execution.service_account values the tenant's
+    // DAGs may name; "none" allows none.
+    ServiceAccounts []string `yaml:"service_accounts"`
+    // Images lists the DAG images the tenant may run, as the global Images.
+    Images []string `yaml:"images"`
+}
 ```
 
 <a name="TenantLimits"></a>
