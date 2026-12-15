@@ -39,11 +39,28 @@ type jwtClaims struct {
 type JWTAuthenticator struct {
 	store  UserStore
 	secret []byte
-	ttl    time.Duration
+	// previous are verify-only secrets of a rotation (AcceptPreviousSecrets).
+	previous [][]byte
+	ttl      time.Duration
 	// now is the clock used when stamping agent-token iat/exp/origin. It defaults
 	// to time.Now and is overridden only in tests, so renewal exp/ceiling math is
 	// deterministic.
 	now func() time.Time
+	// refuseDevSubject makes DevTokenSubject an ordinary subject, refused
+	// when it has no user row (RefuseDevSubject).
+	refuseDevSubject bool
+}
+
+// RefuseDevSubject stops trusting the signed claims of a DevTokenSubject token
+// that has no user row. The cluster edition calls it: only `dexaflow lite`
+// mints that token, so on a cluster it can only be forged, and trusting it
+// would hand whoever forges it any tenant and role it claims.
+func (a *JWTAuthenticator) RefuseDevSubject() { a.refuseDevSubject = true }
+
+// trustsDevSubject reports whether subject is the dev token's and this
+// authenticator still trusts it without a user row.
+func (a *JWTAuthenticator) trustsDevSubject(subject string) bool {
+	return subject == DevTokenSubject && !a.refuseDevSubject
 }
 
 // NewJWTAuthenticator builds a JWTAuthenticator with the given user store,
@@ -78,8 +95,18 @@ func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (s
 		// Propagate as-is: the store returns ErrInvalidCredentials for a genuine
 		// not-found/inactive user (→ 401), and a real backend error otherwise (→ the
 		// handler's 5xx). Collapsing everything to ErrInvalidCredentials would report
-		// a DB outage as "invalid credentials" (#843).
+		// a DB outage as "invalid credentials" (#843). A refused address still
+		// spends one password check, so it answers in the time a wrong password
+		// does (#2690).
+		if errors.Is(err, ErrInvalidCredentials) {
+			SpendPasswordCheck(creds.Password)
+		}
 		return "", err
+	}
+	if hash == "" {
+		// A single sign-on user has no password; refuse it in the same time.
+		SpendPasswordCheck(creds.Password)
+		return "", ErrInvalidCredentials
 	}
 	if !VerifyPassword(hash, creds.Password) {
 		return "", ErrInvalidCredentials
@@ -102,9 +129,7 @@ func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (s
 // revocation.
 func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*User, error) {
 	var c jwtClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, func(t *jwt.Token) (any, error) {
-		return a.secret, nil
-	}, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil || !parsed.Valid {
 		return nil, errors.Join(ErrInvalidToken, err)
 	}
@@ -120,7 +145,7 @@ func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*Use
 			// missing subject fails closed, so a hard-deleted user cannot keep
 			// claimed roles until the token expires — deletion revokes at once, like
 			// is_active=false.
-			if c.Subject == DevTokenSubject {
+			if a.trustsDevSubject(c.Subject) {
 				return claimed, cerr
 			}
 			return nil, errors.Join(ErrInvalidToken, err)
@@ -230,9 +255,7 @@ func (a *JWTAuthenticator) mintUserToken(user *User, ttl time.Duration, origin t
 // reflected at once rather than carried forward from the old claims.
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error) {
 	var c jwtClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) {
-		return a.secret, nil
-	}, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
 	if err != nil || !parsed.Valid {
 		return "", false, errors.Join(ErrInvalidToken, err)
 	}
@@ -279,7 +302,7 @@ func (a *JWTAuthenticator) reloadForRenewal(ctx context.Context, c *jwtClaims) (
 	user, active, err := a.store.FindUserByID(ctx, c.Subject)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
-			if c.Subject == DevTokenSubject {
+			if a.trustsDevSubject(c.Subject) {
 				return claimed, cerr
 			}
 			return nil, errors.Join(ErrInvalidToken, err)

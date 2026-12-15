@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"reflect"
 	"runtime"
 	"slices"
@@ -179,6 +181,70 @@ func DevBypassAuth() gin.HandlerFunc {
 	}
 }
 
+// DevLoopbackOnly guards the dev no-auth mode (DevBypassAuth). Binding to
+// loopback keeps other machines out, but a web page the developer opens can
+// still reach a loopback port: by DNS rebinding, a hostname the page controls
+// that resolves to 127.0.0.1, or by a cross-site form or text/plain POST that
+// needs no preflight. With no credential to check, the request itself must
+// show it came from this machine's own pages, so it refuses with 403:
+//   - a Host that is not localhost, a loopback IP or empty (a rebound name);
+//   - a state-changing method from another site (Sec-Fetch-Site cross-site,
+//     or an Origin that is not a loopback origin).
+func DevLoopbackOnly() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !loopbackHost(c.Request.Host) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "dev no-auth mode accepts only localhost requests"})
+			return
+		}
+		if !safeMethod(c.Request.Method) && crossSiteRequest(c.Request) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "dev no-auth mode refuses cross-site requests"})
+			return
+		}
+		c.Next()
+	}
+}
+
+// loopbackHost reports whether a Host header names this machine: localhost
+// (or a name under .localhost, RFC 6761) or a loopback IP, with or without a
+// port. An empty Host (HTTP/1.0) is accepted: the listener is loopback-bound.
+func loopbackHost(host string) bool {
+	if host == "" {
+		return true
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// safeMethod reports whether an HTTP method changes nothing (RFC 9110 9.2.1).
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}
+
+// crossSiteRequest reports whether a browser says the request came from
+// another site: Sec-Fetch-Site cross-site, or an Origin whose host is not
+// loopback. A page on another local port is same-site and passes on its
+// loopback Origin. A request with neither header (curl, the CLI) is not.
+func crossSiteRequest(r *http.Request) bool {
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	// "null" (a sandboxed frame, a file: page) has no host and is foreign.
+	u, err := url.Parse(origin)
+	return err != nil || u.Host == "" || !loopbackHost(u.Host)
+}
+
 // JWTAuth validates the bearer token on protected routes and stores the user.
 func JWTAuth(authn auth.Authenticator) gin.HandlerFunc {
 	return jwtAuth(authn, nil, sessionCookieSpec{}, nil)
@@ -231,10 +297,7 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 				continue
 			}
 			if err == nil {
-				if user.Scoped && !scopeGated(c) {
-					// ADR 0067: scopes are checked by the route's permission gate,
-					// so a route without one is closed to scoped tokens.
-					AbortProblem(c, http.StatusForbidden, "forbidden", scopedRouteRefusal)
+				if refuseAuthenticated(c, user, header) {
 					return
 				}
 				c.Set(contextKeyUser, user)
@@ -250,6 +313,42 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 		}
 		refuseCandidates(c, session, unavailable, tenantless, wrongHost)
 	}
+}
+
+// refuseAuthenticated answers 403, and reports true, for an authenticated
+// request the route must still refuse: a change the session cookie authorized
+// from another origin (#2680), or a scoped token on a route without a
+// permission gate (ADR 0067: scopes are checked by the route's gate, so a
+// route without one is closed to scoped tokens).
+func refuseAuthenticated(c *gin.Context, user *auth.User, fromHeader bool) bool {
+	if !fromHeader && cookieChangeFromAnotherOrigin(c) {
+		AbortProblem(c, http.StatusForbidden, "forbidden", cookieCrossOriginRefusal)
+		return true
+	}
+	if user.Scoped && !scopeGated(c) {
+		AbortProblem(c, http.StatusForbidden, "forbidden", scopedRouteRefusal)
+		return true
+	}
+	return false
+}
+
+// cookieCrossOriginRefusal is what a change authorized only by the session
+// cookie, sent from another origin, is told.
+const cookieCrossOriginRefusal = "a change from another origin cannot be authorized by the session cookie; send the token in the Authorization header"
+
+// cookieChangeFromAnotherOrigin reports whether a request the session cookie
+// authorized changes state (any method but GET, HEAD and OPTIONS) and the
+// browser says it came from another origin (#2680). SameSite=Lax does not
+// cover same-site subdomains. Fetch metadata draws the line where browserMaySetSession does:
+// same-origin, a user's own navigation (none) and a client that sends no
+// Sec-Fetch-Site pass; same-site and cross-site are refused. A request with an
+// Authorization header is not this: no other origin can make a browser add it.
+func cookieChangeFromAnotherOrigin(c *gin.Context) bool {
+	switch c.Request.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return !browserMaySetSession(c)
 }
 
 // refuseCandidates answers a request none of whose candidate tokens

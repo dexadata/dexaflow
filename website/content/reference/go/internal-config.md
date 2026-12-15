@@ -236,16 +236,18 @@ const (
 
 ```go
 const (
-    // SecretScopingPermissive delivers the whole tenant vault (today's behavior),
-    // scoping only where a DAG declared; the default.
+    // SecretScopingPermissive delivers the whole tenant vault to a task that
+    // declared nothing and only the declared subset to one that declared some;
+    // the default.
     SecretScopingPermissive = "permissive"
     // SecretScopingEnforce delivers only the declared subset.
     SecretScopingEnforce = "enforce"
     // SecretScopingOff disables scope-by-declaration entirely.
     SecretScopingOff = "off"
-    // SecretLivenessObserve logs a would-have-denied without denying; the default.
+    // SecretLivenessObserve logs a would-have-denied without denying.
     SecretLivenessObserve = "observe"
-    // SecretLivenessEnforce denies secret delivery when the caller's TI is not live.
+    // SecretLivenessEnforce denies secret delivery when the caller's TI is not
+    // live; the default.
     SecretLivenessEnforce = "enforce"
     // AgentTokenTransportEnvVar sets the agent token as a plaintext env var on the
     // pod spec (today's behavior); the default.
@@ -345,7 +347,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L663>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L668>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -354,7 +356,7 @@ func ValidOrigins(list []string) bool
 ValidOrigins reports whether list holds at least one origin and every entry is an http or https scheme://host\[:port\] with nothing after it: the rule auth.trusted\_issuer.allowed\_origins follows, for origins that come from elsewhere than the configuration.
 
 <a name="APITokensSection"></a>
-## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L200-L210>)
+## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L200-L215>)
 
 APITokensSection configures the API tokens of ADR 0074 \(\#2056\).
 
@@ -369,6 +371,11 @@ type APITokensSection struct {
     // zero value, serves them, so a configuration that never mentions it
     // keeps them.
     Disabled bool `mapstructure:"disabled"`
+    // MaxTTL is the longest lifetime a user may give an API token they
+    // create (#2683): a stolen session of an hour cannot then become access
+    // for a year. One hour to 365 days; 90 days by default, the lifetime a
+    // token gets when none is asked for. Zero means that default.
+    MaxTTL time.Duration `mapstructure:"max_ttl"`
 }
 ```
 
@@ -507,17 +514,17 @@ type AuthSection struct {
     // it is a local single-user tool where lockouts are pure friction.
     LoginRateLimitPerMinute int `mapstructure:"login_rate_limit_per_minute"`
     // SecretScoping is the operator scope-by-declaration policy (ADR 0055 D9):
-    // "permissive" | "enforce" | "off". permissive (the default) delivers the
-    // whole tenant vault and warns when a DAG declares a narrower set, an
-    // empty set included (#800); enforce
-    // delivers only the declared subset (empty declaration → nothing); off
-    // disables scoping. It is operator-scoped, NEVER author-settable. Empty = the
+    // "permissive" | "enforce" | "off". permissive (the default) delivers only
+    // the declared names of a kind to a task that declares any of that kind, and
+    // the whole tenant vault of a kind, with a warning, to a task that declares
+    // none (#800); enforce delivers only the declared subset (empty declaration
+    // → nothing); off disables scoping. It is operator-scoped, NEVER author-settable. Empty = the
     // permissive default.
     SecretScoping string `mapstructure:"secret_scoping"`
     // SecretLivenessMode gates secret delivery on task-instance liveness (ADR 0055
-    // E2): "observe" | "enforce". observe (the default) logs + audits a
-    // would-have-denied when the caller's TI is not live but still delivers;
-    // enforce denies with PermissionDenied. Empty = the observe default.
+    // E2): "observe" | "enforce". enforce (the default) denies with
+    // PermissionDenied when the caller's TI is not live; observe logs + audits a
+    // would-have-denied but still delivers. Empty = the enforce default.
     SecretLivenessMode string `mapstructure:"secret_liveness_mode"`
     // MaxAttemptCredentialLifetime is the hard ceiling on how long a single task
     // attempt's agent credential may be kept alive by heartbeat renewal (ADR 0055
@@ -1295,7 +1302,7 @@ type HomeLinkSection struct {
 ```
 
 <a name="JWTSection"></a>
-## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L213-L226>)
+## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L218-L235>)
 
 JWTSection configures JWT issuance and validation.
 
@@ -1313,6 +1320,10 @@ type JWTSection struct {
     // non-positive value disables the ceiling (renewal never expires the session).
     // Bind via LEOFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS.
     MaxLifetimeSeconds int `mapstructure:"max_lifetime_seconds"`
+    // PreviousSecrets are secrets that signed tokens before a rotation
+    // (#2689). They verify user, agent and CI session tokens and never sign
+    // one; a renewal re-signs with Secret. Empty outside a rotation.
+    PreviousSecrets []string `mapstructure:"previous_secrets"`
 }
 ```
 
@@ -1430,7 +1441,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L237-L334>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L246-L343>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 

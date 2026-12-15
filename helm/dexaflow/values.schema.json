@@ -1304,6 +1304,15 @@
                 "null"
               ],
               "pattern": "^(true|false)$"
+            },
+            "maxTtl": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "null"
+              ]
             }
           },
           "additionalProperties": false
@@ -1323,6 +1332,12 @@
             "number",
             "integer",
             "boolean",
+            "null"
+          ]
+        },
+        "jwtPreviousSecrets": {
+          "type": [
+            "array",
             "null"
           ]
         },

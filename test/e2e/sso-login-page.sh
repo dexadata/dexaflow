@@ -300,7 +300,7 @@ migrate -path "$ROOT/migrations" -database "$DB" up 2>&1 | tail -3 \
 log "Booting the control plane WITH sso on :${SSO_PORT}"
 env LEOFLOW_UI_EDITION=pro \
     LEOFLOW_AUTH_PROVIDER=oidc \
-    LEOFLOW_AUTH_JWT_SECRET=sso-e2e \
+    LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)" \
     LEOFLOW_CONFIG="$WORK/config.yaml" \
     LEOFLOW_AUTH_OIDC_ISSUER="$ISSUER" \
     LEOFLOW_AUTH_OIDC_CLIENT_ID=leoflow \
@@ -326,7 +326,7 @@ log "Booting a control plane WITHOUT sso on :${PLAIN_PORT}"
 # database, and BootstrapAdmin only seeds a tenant that has no users, so racing
 # them with different accounts would make whichever booted first decide what the
 # password is. Here the race has one outcome.
-env LEOFLOW_AUTH_JWT_SECRET=plain-e2e \
+env LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)" \
     LEOFLOW_BOOTSTRAP_EMAIL="$BREAK_GLASS_EMAIL" \
     LEOFLOW_BOOTSTRAP_PASSWORD="$BREAK_GLASS_PASSWORD" \
     LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${PLAIN_PORT}" \

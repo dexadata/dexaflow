@@ -55,6 +55,9 @@ type ObjectSink struct {
 	prefix string
 	logger *slog.Logger
 	layout string
+	// putTimeout bounds each Put of the sink and its writers: objectPutTimeout,
+	// read once when the sink is built.
+	putTimeout time.Duration
 	// pending holds the tails whose final flush failed, retried in the
 	// background (object_pending.go).
 	pending pendingFlushes
@@ -105,7 +108,7 @@ func NewObjectSink(ctx context.Context, store ObjectStore, prefix string, logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	o := &ObjectSink{ctx: ctx, store: store, prefix: prefix, logger: logger}
+	o := &ObjectSink{ctx: ctx, store: store, prefix: prefix, logger: logger, putTimeout: objectPutTimeout}
 	for _, opt := range opts {
 		opt(o)
 	}
@@ -219,7 +222,7 @@ func (o *ObjectSink) Open(ref Ref) (LogWriter, error) {
 // newWriter builds a writer of attempt id that hands a failed final flush to
 // the sink's retry (deferFlush).
 func (o *ObjectSink) newWriter(id string, keyFn func(int) string, segmented bool, first int) *objectWriter {
-	w := newObjectWriter(o.ctx, o.store, keyFn, segmented, first, o.logger)
+	w := newObjectWriter(o.ctx, o.store, keyFn, segmented, first, o.logger, o.putTimeout)
 	w.id, w.deferFlush = id, o.deferFlush
 	return w
 }
@@ -670,6 +673,8 @@ type objectWriter struct {
 	segment   int // number of the open segment; always 0 in the single layout
 	sealed    int // bytes of the segments this writer sealed; counted against the attempt cap
 
+	putTimeout time.Duration // bounds each Put, from the sink
+
 	stopOnce sync.Once
 	stop     chan struct{} // closed by stopFlusher to end the flusher
 	done     chan struct{} // closed by the flusher when it exits
@@ -677,9 +682,9 @@ type objectWriter struct {
 
 // newObjectWriter builds a writer and starts its flusher. keyFn maps a segment
 // number to its key; the single layout ignores the number.
-func newObjectWriter(ctx context.Context, store ObjectStore, keyFn func(int) string, segmented bool, firstSegment int, logger *slog.Logger) *objectWriter {
+func newObjectWriter(ctx context.Context, store ObjectStore, keyFn func(int) string, segmented bool, firstSegment int, logger *slog.Logger, putTimeout time.Duration) *objectWriter {
 	w := &objectWriter{
-		ctx: ctx, store: store, keyFn: keyFn, segmented: segmented, segment: firstSegment, logger: logger,
+		ctx: ctx, store: store, keyFn: keyFn, segmented: segmented, segment: firstSegment, logger: logger, putTimeout: putTimeout,
 		lastFlush: time.Now(), stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	go w.runFlusher(ctx)
@@ -779,7 +784,7 @@ func (w *objectWriter) currentKey() string {
 // the open segment in the segmented one. Only the snapshot is taken under mu; the
 // Put runs without it, on a context detached from the sink's lifecycle context
 // (which is canceled by SIGTERM at exactly the moment the shutdown path closes
-// writers) and bounded by objectPutTimeout. Caller holds flushMu.
+// writers) and bounded by the sink's Put timeout. Caller holds flushMu.
 func (w *objectWriter) flush(ctx context.Context) error {
 	w.mu.Lock()
 	n := len(w.buf)
@@ -787,7 +792,7 @@ func (w *objectWriter) flush(ctx context.Context) error {
 	key := w.keyFn(w.segment)
 	w.mu.Unlock()
 
-	putCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), objectPutTimeout)
+	putCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.putTimeout)
 	defer cancel()
 	if err := w.store.Put(putCtx, key, bytes.NewReader(body)); err != nil {
 		return fmt.Errorf("writing log object: %w", err)

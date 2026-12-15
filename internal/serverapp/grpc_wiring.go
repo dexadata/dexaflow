@@ -133,12 +133,14 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	// credential while a stolen/finished token lapses in minutes. The renewal total
 	// is capped by auth.max_attempt_credential_lifetime.
 	agentSrv.SetTokenRenewal(authn, attemptTokenTTL, maxAttemptLifetime)
-	// Scope-by-declaration policy (ADR 0055 D9). Default permissive: the whole
-	// tenant vault, warning on a narrow or empty declaration but never denying.
+	// Scope-by-declaration policy (ADR 0055 D9). Default permissive: a task gets
+	// only the declared names of a kind it declares, and the whole tenant vault of
+	// a kind it declares nothing of, with a warning.
 	agentSrv.SetSecretScoping(secretScoping)
 	// Bind secret delivery to task-instance liveness (ADR 0055 E2). The
 	// ExecutionStore is the read-only liveness predicate; the mode defaults to
-	// observe (log a would-have-denied, still deliver). Secret-path only.
+	// enforce (a task instance that is not live reads no secrets). Secret-path
+	// only.
 	agentSrv.SetLivenessGate(store, secretLivenessMode)
 	// Projected-SA-token exchange (ADR 0055 Fix #3). Wired only when the operator
 	// selected the exchange transport on a Kubernetes executor; nil (the default)
