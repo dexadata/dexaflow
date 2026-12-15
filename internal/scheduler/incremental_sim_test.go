@@ -27,7 +27,9 @@ type simWorld struct {
 	budgets map[string]int
 	poolsCh bool
 	writes  []string
-	created int
+	// allWrites keeps every write of the world, for the profiles' checks.
+	allWrites []string
+	created   int
 	// failDispatch makes the dispatch of a task id fail, an attempt each.
 	failDispatch map[string]int
 	// deferDispatch defers every dispatch of the next tick.
@@ -36,17 +38,32 @@ type simWorld struct {
 	// dropFeed, when set, loses the feed rows of the next read: the resync
 	// must repair what they named.
 	dropFeed bool
+	// profile widens the world (simProfile); the zero value is the base
+	// world. waitingSince is when each external wait deferred.
+	profile      simProfile
+	waitingSince map[string]time.Time
 }
 
 func newSimWorld(seed uint64) *simWorld {
-	return &simWorld{
+	return newProfiledWorld(seed, simProfile{})
+}
+
+func newProfiledWorld(seed uint64, p simProfile) *simWorld {
+	w := &simWorld{
 		now:          time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 		runs:         map[string]*RunState{},
 		changed:      map[string]bool{},
-		budgets:      map[string]int{PoolKey("t1", "p"): 2, PoolKey("t1", defaultPoolName): 0},
+		budgets:      map[string]int{},
 		failDispatch: map[string]int{},
 		rng:          rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)),
+		profile:      p,
+		waitingSince: map[string]time.Time{},
 	}
+	for _, tenant := range p.tenantIDs() {
+		w.budgets[PoolKey(tenant, "p")] = 2
+		w.budgets[PoolKey(tenant, defaultPoolName)] = 0
+	}
+	return w
 }
 
 func simTasks() []domain.TaskSpec {
@@ -65,6 +82,9 @@ func (w *simWorld) create(dag string) {
 	w.created++
 	id := fmt.Sprintf("run%03d", w.created)
 	tasks := simTasks()
+	if w.profile.extWaits && dag == "dag1" {
+		tasks = append(tasks, simExternalWait())
+	}
 	delay := map[string]int{}
 	for _, t := range tasks {
 		if t.RetryDelaySeconds != nil {
@@ -72,8 +92,8 @@ func (w *simWorld) create(dag string) {
 		}
 	}
 	w.runs[id] = &RunState{
-		RunID: id, DisplayRunID: id, DagID: dag, DagVersionID: "v1", TenantID: "t1",
-		LogicalDate: w.now.Add(time.Duration(w.created) * time.Minute).Format(time.RFC3339Nano),
+		RunID: id, DisplayRunID: id, DagID: dag, DagVersionID: "v1", TenantID: w.profile.tenantOf(w.created),
+		LogicalDate: w.logicalDate(),
 		QueuedAt:    w.now.Add(time.Duration(w.created) * time.Microsecond),
 		State:       domain.DagRunStateQueued, MaxActiveRuns: 3, Tasks: tasks,
 		States: map[string]domain.TaskState{}, Tries: map[string]int{}, MaxTries: map[string]int{},
@@ -118,6 +138,7 @@ func (w *simWorld) activeRuns() []RunState {
 func (w *simWorld) touch(runID, what string) {
 	w.changed[runID] = true
 	w.writes = append(w.writes, runID+" "+what)
+	w.allWrites = append(w.allWrites, runID+" "+what)
 }
 
 func (w *simWorld) setTask(runID, taskID string, to domain.TaskState) {
@@ -291,6 +312,7 @@ func (w *simWorld) Dispatch(_ context.Context, runID, _, _ string, task domain.T
 		return execution.Dispatched, errors.New("create pod: boom")
 	}
 	w.writes = append(w.writes, runID+" "+task.TaskID+" dispatched")
+	w.now = w.now.Add(w.profile.dispatchCost)
 	return execution.Dispatched, nil
 }
 
@@ -358,7 +380,9 @@ func (w *simWorld) advance(tick int) {
 		w.create(fmt.Sprintf("dag%d", tick%2))
 	}
 	if tick%11 == 5 {
-		w.budgets[PoolKey("t1", "p")] = 1 + w.rng.IntN(3)
+		for _, tenant := range w.profile.tenantIDs() {
+			w.budgets[PoolKey(tenant, "p")] = 1 + w.rng.IntN(3)
+		}
 		w.poolsCh = true
 	}
 	if tick%5 == 1 {
@@ -430,6 +454,7 @@ func simScheduler(w *simWorld, mode IncrementalMode, rec Recorder) *Scheduler {
 	if rec != nil {
 		s.SetRecorder(rec)
 	}
+	w.profile.apply(s)
 	if mode != IncrementalOff {
 		s.SetIncrementalTick(mode, simSource{w})
 		s.SetResyncInterval(5 * time.Second)
@@ -442,46 +467,63 @@ func simScheduler(w *simWorld, mode IncrementalMode, rec Recorder) *Scheduler {
 // re-places, dispatch failures and deferrals, pools whose budget changes,
 // max_active_tis_per_dag and max_active_runs; and shadow mode sees no drift
 // over it (ADR 0115 section 4: on is used only once shadow shows none).
+// The profiles add what the base world leaves out: two tenants under a
+// per-tenant plan cap (the tenant turns) and dispatch cap, pool
+// reservations, eager promotion's same-tick passes, a dispatch tick budget
+// that runs out, and external waits on another DAG's runs.
 func TestIncrementalTickWritesWhatTheFullTickWrites(t *testing.T) {
-	for seed := uint64(1); seed <= 20; seed++ {
-		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
-			worlds := map[IncrementalMode]*simWorld{}
-			scheds := map[IncrementalMode]*Scheduler{}
-			drift := newDriftCounter()
-			for _, mode := range []IncrementalMode{IncrementalOff, IncrementalShadow, IncrementalOn} {
-				worlds[mode] = newSimWorld(seed)
-				var rec Recorder
-				if mode != IncrementalOff {
-					rec = drift
-				}
-				scheds[mode] = simScheduler(worlds[mode], mode, rec)
-			}
-			for tick := range 120 {
-				for _, mode := range []IncrementalMode{IncrementalOff, IncrementalShadow, IncrementalOn} {
-					w := worlds[mode]
-					w.writes = nil
-					if err := scheds[mode].Step(context.Background()); err != nil {
-						t.Fatalf("tick %d, %s: %v", tick, mode, err)
-					}
-				}
-				want := worlds[IncrementalOff].writes
-				for _, mode := range []IncrementalMode{IncrementalShadow, IncrementalOn} {
-					if got := worlds[mode].writes; !slices.Equal(got, want) {
-						t.Fatalf("tick %d: %s wrote\n%s\nthe full tick wrote\n%s", tick, mode, strings.Join(got, "\n"), strings.Join(want, "\n"))
-					}
-				}
-				for _, mode := range []IncrementalMode{IncrementalOff, IncrementalShadow, IncrementalOn} {
-					worlds[mode].advance(tick)
-				}
-			}
-			if len(drift.resync)+len(drift.shadow) > 0 {
-				t.Errorf("drift: resync %v, shadow %v; want none", drift.resync, drift.shadow)
-			}
-			if len(worlds[IncrementalOff].active) == len(worlds[IncrementalOff].runs) {
-				t.Error("no run finished: the world did not exercise the tick")
-			}
-		})
+	for _, p := range simProfiles() {
+		for seed := uint64(1); seed <= p.seeds(); seed++ {
+			t.Run(fmt.Sprintf("%s/seed=%d", p.name, seed), func(t *testing.T) {
+				equivalentTicks(t, p, seed)
+			})
+		}
 	}
+}
+
+func equivalentTicks(t *testing.T, p simProfile, seed uint64) {
+	t.Helper()
+	modes := []IncrementalMode{IncrementalOff, IncrementalShadow, IncrementalOn}
+	worlds := map[IncrementalMode]*simWorld{}
+	scheds := map[IncrementalMode]*Scheduler{}
+	drift := newDriftCounter()
+	seen := decisionCounter{n: map[string]int{}}
+	for _, mode := range modes {
+		worlds[mode] = newProfiledWorld(seed, p)
+		var rec Recorder = seen
+		if mode != IncrementalOff {
+			rec = drift
+		}
+		scheds[mode] = simScheduler(worlds[mode], mode, rec)
+	}
+	for tick := range 120 {
+		for _, mode := range modes {
+			w := worlds[mode]
+			w.writes = nil
+			if err := scheds[mode].Step(context.Background()); err != nil {
+				t.Fatalf("tick %d, %s: %v", tick, mode, err)
+			}
+		}
+		want := worlds[IncrementalOff].writes
+		for _, mode := range []IncrementalMode{IncrementalShadow, IncrementalOn} {
+			if got := worlds[mode].writes; !slices.Equal(got, want) {
+				t.Fatalf("tick %d: %s wrote\n%s\nthe full tick wrote\n%s", tick, mode, strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		}
+		if len(scheds[IncrementalOff].poolReservations) > 0 {
+			seen.n["pool_reservation"]++
+		}
+		for _, mode := range modes {
+			worlds[mode].advance(tick)
+		}
+	}
+	if len(drift.resync)+len(drift.shadow) > 0 {
+		t.Errorf("drift: resync %v, shadow %v; want none", drift.resync, drift.shadow)
+	}
+	if len(worlds[IncrementalOff].active) == len(worlds[IncrementalOff].runs) {
+		t.Error("no run finished: the world did not exercise the tick")
+	}
+	p.check(t, worlds[IncrementalOff], seen)
 }
 
 // A feed row lost before the leader read it leaves the view stale; the
