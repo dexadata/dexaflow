@@ -261,6 +261,7 @@ holds, then re-run.
 | 061 (`branch_decision`) | 61 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 60; retry when `task_instances` is quiet |
 | 062 (dbt manifests) | 62 | nothing: one transaction, rolled back, so neither table is there yet | 61 |
 | 063 (`schedule_tracked_since`) | 63 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 62; retry when `dags` is quiet |
+| 067 (`warm_worker_identity`) | 67 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 66; retry when `task_instances` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1651,3 +1652,21 @@ over-broad credentials. Check these before the upgrade:
 
 All of these are configuration checks: no migration is involved, and rolling
 back to 0.6.0 restores the old defaults.
+
+## Upgrading to 0.6.2: a warm attempt's outcome survives a lost report
+
+A warm worker whose terminal report could not reach the control plane now
+keeps the attempt's outcome and re-sends it on its control stream, so the
+attempt is settled with its real result instead of running again
+([#1610](https://github.com/dexadata/dexaflow/issues/1610), see
+[warm pools](/operate/warm-pools/#a-report-that-does-not-land)). The worker
+side comes with the agent in the task image: a warm pool takes it once its
+image is rebuilt on this runtime, and a worker from an older image behaves as
+before.
+
+Migration `067_task_instance_warm_worker_identity` adds
+`warm_worker_identity` to `task_instances`, the worker identity a warm attempt
+was bound under. It is additive: 0.6.1 neither reads nor writes it, so a
+rollback keeps working. An attempt bound before the upgrade has no identity,
+so its outcome is never applied from the stream and its infra mark is
+confirmed as before.
