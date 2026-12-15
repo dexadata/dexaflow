@@ -235,11 +235,13 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) SetConnectionPatch\(ctx context.Context, tenant string, p domain.ConnectionPatch\) error](<#Repository.SetConnectionPatch>)
   - [func \(r \*Repository\) SetCurrentDagVersion\(ctx context.Context, tenant, dagID string, sel domain.DagVersionSelector, actorUserID string, admit func\(domain.DAGSpec\) error\) \(domain.CurrentVersionChange, error\)](<#Repository.SetCurrentDagVersion>)
   - [func \(r \*Repository\) SetCurrentDagVersionAs\(ctx context.Context, tenant string, req domain.DagSetCurrent\) \(domain.CurrentVersionChange, error\)](<#Repository.SetCurrentDagVersionAs>)
+  - [func \(r \*Repository\) SetDagRunNote\(ctx context.Context, tenant, dagID, runID string, note \*string\) error](<#Repository.SetDagRunNote>)
   - [func \(r \*Repository\) SetDagRunState\(ctx context.Context, tenant, dagID, runID, state string\) error](<#Repository.SetDagRunState>)
   - [func \(r \*Repository\) SetImportError\(ctx context.Context, tenant string, e domain.ImportError\) error](<#Repository.SetImportError>)
   - [func \(r \*Repository\) SetPaused\(ctx context.Context, tenant, dagID string, paused bool\) \(domain.DAG, error\)](<#Repository.SetPaused>)
   - [func \(r \*Repository\) SetPausedBy\(ctx context.Context, tenant, actorUserID, dagID string, paused bool\) \(domain.DAG, error\)](<#Repository.SetPausedBy>)
   - [func \(r \*Repository\) SetPool\(ctx context.Context, tenant string, p domain.Pool\) error](<#Repository.SetPool>)
+  - [func \(r \*Repository\) SetTaskInstanceNote\(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex \*int, note \*string\) error](<#Repository.SetTaskInstanceNote>)
   - [func \(r \*Repository\) SetTaskInstanceState\(ctx context.Context, tenant, dagID, runID, taskID, state string\) error](<#Repository.SetTaskInstanceState>)
   - [func \(r \*Repository\) SetUserActive\(ctx context.Context, tenant, actorUserID, userID string, active bool\) \(domain.User, error\)](<#Repository.SetUserActive>)
   - [func \(r \*Repository\) SetUserPassword\(ctx context.Context, tenant, email, hash string\) \(bool, error\)](<#Repository.SetUserPassword>)
@@ -2700,6 +2702,15 @@ func (r *Repository) SetCurrentDagVersionAs(ctx context.Context, tenant string, 
 
 SetCurrentDagVersionAs is SetCurrentDagVersion for req, whose RequireDigest, while warn or enforce, the audit entry records with whether the target's image is pinned by digest \(\#1703\).
 
+<a name="Repository.SetDagRunNote"></a>
+### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L686>)
+
+```go
+func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
+```
+
+SetDagRunNote stores a user's note on a run, from the UI's note editor \(\#2755\); a nil note clears it.
+
 <a name="Repository.SetDagRunState"></a>
 ### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L606>)
 
@@ -2744,6 +2755,15 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 ```
 
 SetPool creates or updates a pool \(its slot cap and description\). The is\_default flag is not writable through this path: only the seed migration marks the implicit default pool.
+
+<a name="Repository.SetTaskInstanceNote"></a>
+### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L707>)
+
+```go
+func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
+```
+
+SetTaskInstanceNote stores a user's note on a task instance, from the UI's note editor \(\#2755\): on the map index given, or on every map index of the task when mapIndex is nil. A nil note clears it. A task the run does not have is domain.ErrNotFound.
 
 <a name="Repository.SetTaskInstanceState"></a>
 ### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L667>)
@@ -2800,7 +2820,7 @@ func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.
 SuspendTenant suspends the tenant, or changes the mode or reason of its suspension \(\#2181\). From then on no new run is created for it, manual or scheduled; its DAGs keep their own paused flag. Under stop it also fails the tenant's queued and running task instances; the scheduler repeats that on every tick, so an attempt dispatched while this call ran is stopped too. An unknown tenant is ErrNotFound and a suspension the engine cannot apply is ErrValidation.
 
 <a name="Repository.TaskInstancesForRuns"></a>
-### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L686>)
+### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L735>)
 
 ```go
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)

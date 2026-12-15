@@ -432,7 +432,7 @@ type AuditLogReader interface {
 ```
 
 <a name="AuditWriter"></a>
-## type [AuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L69-L74>)
+## type [AuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L74-L79>)
 
 AuditWriter records task\-level actions \(clear, mark state\) for the Audit Log view, with the acting user and the run/task in the entry.
 
@@ -665,7 +665,7 @@ type DagRunPageReader interface {
 ```
 
 <a name="DagRunRepository"></a>
-## type [DagRunRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L40-L47>)
+## type [DagRunRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L40-L49>)
 
 DagRunRepository reads and creates DAG runs.
 
@@ -676,6 +676,8 @@ type DagRunRepository interface {
     GetDagRun(ctx context.Context, tenant, dagID, runID string) (domain.DagRun, error)
     CreateDagRun(ctx context.Context, tenant, dagID string, run domain.DagRun) (domain.DagRun, error)
     SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
+    // SetDagRunNote stores a user's note on the run; nil clears it (#2755).
+    SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
     DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error
 }
 ```
@@ -1169,7 +1171,7 @@ type ResourceAuditWriter interface {
 ```
 
 <a name="RunVersionLabeler"></a>
-## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L219-L221>)
+## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L224-L226>)
 
 RunVersionLabeler reads the version label of many runs of one DAG in one query. The storage repository implements it; a DagRunRepository without it falls back to one GetDagRun per run.
 
@@ -1322,7 +1324,7 @@ type StoreDeps struct {
 ```
 
 <a name="TaskInstanceRepository"></a>
-## type [TaskInstanceRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L51-L65>)
+## type [TaskInstanceRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L53-L70>)
 
 TaskInstanceRepository reads task instances, clears them for re\-run, and sets their state directly \(the UI's mark\-success/failed actions\).
 
@@ -1341,6 +1343,9 @@ type TaskInstanceRepository interface {
     // tenant does not have.
     RunsKeepingVersion(ctx context.Context, tenant, dagID string, runIDs []string, opts domain.ClearOptions) ([]domain.ClearVersionKept, error)
     SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
+    // SetTaskInstanceNote stores a user's note on the task instance, on every
+    // map index when mapIndex is nil; a nil note clears it (#2755).
+    SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
 }
 ```
 
