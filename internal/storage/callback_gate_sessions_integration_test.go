@@ -111,7 +111,9 @@ func TestCallbackGateStaysClosedWhileAnOldSessionIsConnectedIntegration(t *testi
 			t.Errorf("the gate is open while a session named %q, with no capabilities, is connected", name)
 		}
 		_ = old.Close(ctx)
-		if !open() {
+		// The backend leaves pg_stat_activity a moment after the client
+		// closes, so the gate opens again within a short wait, not at once.
+		if !eventually(open) {
 			t.Errorf("the gate stayed closed after the session named %q left", name)
 		}
 	}
@@ -129,5 +131,17 @@ func TestCallbackGateStaysClosedWhileAnOldSessionIsConnectedIntegration(t *testi
 	}
 	if open() {
 		t.Error("the gate is open while a registered replica lacks the capability")
+	}
+}
+
+// eventually reports whether cond holds within five seconds.
+func eventually(cond func() bool) bool {
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if cond() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
 	}
 }

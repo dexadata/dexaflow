@@ -39,9 +39,11 @@ var irreversibleLeftovers = map[string]string{
 // whose up adds them with IF NOT EXISTS, so the next up applies cleanly. Each
 // is the schema line the round trip may leave that the floor did not have.
 var keptAdditiveColumns = map[string]bool{
-	// 064_dag_callbacks.down.sql keeps what 066 added (ADR 0113, section 6).
+	// 065_dag_callbacks.down.sql keeps what its up added (ADR 0113, section 6).
+	// PostgreSQL 18 also lists the NOT NULL of type as a named constraint.
 	"column dag_runs.callback_claimed_at timestamp with time zone timestamptz null=YES default=": true,
 	"column task_instances.type text text null=NO default='task'::text":                          true,
+	"constraint task_instances task_instances_type_not_null NOT NULL type":                       true,
 }
 
 // TestMigrationsRoundTripIntegration migrates a scratch database up to
