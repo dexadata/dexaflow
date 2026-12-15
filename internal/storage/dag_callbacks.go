@@ -245,3 +245,45 @@ func (s *ExecutionStore) relevantTask(ctx context.Context, run queries.DagRun, t
 	}
 	return relevantTaskInstance{}, domain.TaskSpec{}, false, nil
 }
+
+// ListDagCallbackTries lists every try of the run's callback attempt, oldest
+// first, inside the tenant (ADR 0113, section 3); none when the run has no
+// callback attempt, and domain.ErrNotFound when the tenant has no such run.
+func (r *Repository) ListDagCallbackTries(ctx context.Context, tenant, dagID, runID string) ([]domain.DagCallbackTry, error) {
+	dag, err := r.resolveDag(ctx, tenant, dagID)
+	if err != nil {
+		return nil, err
+	}
+	run, err := r.q.GetDagRun(ctx, queries.GetDagRunParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
+	if err != nil {
+		return nil, mapNotFound(err)
+	}
+	rows, err := r.q.ListDagCallbackTries(ctx, queries.ListDagCallbackTriesParams{TenantID: run.TenantID, DagRunID: run.ID})
+	if err != nil {
+		return nil, fmt.Errorf("listing the run's callback tries: %w", err)
+	}
+	out := make([]domain.DagCallbackTry, 0, len(rows))
+	for _, row := range rows {
+		try := domain.DagCallbackTry{
+			TryNumber: int(row.TryNumber), MaxTries: int(row.MaxTries),
+			State: domain.TaskState(row.State), Kind: callbackKindOf(row.Kind),
+			ScheduledAt: timePtr(row.ScheduledAt), QueuedAt: timePtr(row.QueuedAt),
+			StartedAt: timePtr(row.StartedAt), EndedAt: timePtr(row.EndedAt),
+			DurationSeconds: row.DurationSeconds,
+		}
+		if row.ErrorMessage != nil {
+			try.ErrorMessage = *row.ErrorMessage
+		}
+		out = append(out, try)
+	}
+	return out, nil
+}
+
+// callbackKindOf is the callback kind an attempt's operator records, "" for
+// anything else.
+func callbackKindOf(operator string) string {
+	if relevantStateOf(operator) == "" {
+		return ""
+	}
+	return operator
+}

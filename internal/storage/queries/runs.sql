@@ -2549,3 +2549,28 @@ WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id)
 -- this clock, so a scheduler node whose own clock drifts cannot age every
 -- heartbeat past the threshold at once.
 SELECT now()::timestamptz AS now;
+
+-- name: ListDagCallbackTries :many
+-- Every try of a run's callback attempt (ADR 0113, section 3), oldest first,
+-- for the run's callbacks endpoint: the tries a clear archived into
+-- task_instance_history, then the current row, which alone carries the
+-- callback its settle claimed (kind, empty on an archived try). An archived
+-- row of the current try is left out, as in ListTaskInstanceAttempts. Inside
+-- the run's tenant.
+SELECT t.try_number, t.state, t.kind, t.max_tries, t.scheduled_at, t.queued_at,
+       t.started_at, t.ended_at, t.duration_seconds, t.error_message
+FROM (
+    SELECT h.try_number, h.state, ''::text AS kind, ti.max_tries, h.scheduled_at, h.queued_at,
+           h.started_at, h.ended_at, h.duration_seconds, h.error_message
+    FROM task_instance_history h
+    JOIN task_instances ti ON ti.id = h.task_instance_id
+    WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = sqlc.arg(dag_run_id)
+      AND ti.type = 'dag_callback' AND h.try_number <> ti.try_number
+    UNION ALL
+    SELECT ti.try_number, ti.state, ti.operator AS kind, ti.max_tries, ti.scheduled_at, ti.queued_at,
+           ti.started_at, ti.ended_at, ti.duration_seconds, ti.error_message
+    FROM task_instances ti
+    WHERE ti.tenant_id = sqlc.arg(tenant_id) AND ti.dag_run_id = sqlc.arg(dag_run_id)
+      AND ti.type = 'dag_callback'
+) t
+ORDER BY t.try_number;

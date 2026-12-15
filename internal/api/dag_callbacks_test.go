@@ -37,7 +37,7 @@ func dagCallbacksServer(t *testing.T, store *fakeDagCallbacks) *gin.Engine {
 		Observability: ObservabilityDeps{Logger: discardLogger()},
 		Server:        ServerDeps{CORSOrigins: []string{"*"}},
 		Auth: AuthDeps{
-			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "acme", Roles: []string{"viewer"}}},
+			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "acme", Roles: []string{"admin"}}},
 			RateLimiter:   auth.NewRateLimiter(100, time.Minute),
 			TokenTTLSecs:  3600,
 		},

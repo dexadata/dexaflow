@@ -285,7 +285,12 @@ is refused at registration, as for tasks.
 
 **Where to see it.** The callback attempt has its own try and log, under the
 reserved task id `__dag_callback__`; it is left out of the grid, the run's task
-lists, its state rollup and the `/api/v2` task instance lists.
+lists, its state rollup and the `/api/v2` task instance lists. Read it with
+`GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks`: one entry per try,
+with the callback the settle claimed (`kind`, on the current try), its state,
+its timestamps, why it failed and the `log_url` of its log. The UI is
+Airflow's own, which has no place for a DAG callback, so the run's page does
+not show it; the endpoint is where to look.
 
 **Upgrading.** A callback attempt runs the agent and runtime of the DAG's
 image: rebuild the image on this release's base image, or the attempt fails

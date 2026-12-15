@@ -641,6 +641,13 @@ type Querier interface {
 	ListConnectionSecretsScoped(ctx context.Context, arg ListConnectionSecretsScopedParams) ([]ListConnectionSecretsScopedRow, error)
 	ListConnections(ctx context.Context, arg ListConnectionsParams) ([]ListConnectionsRow, error)
 	ListConnectionsFiltered(ctx context.Context, arg ListConnectionsFilteredParams) ([]ListConnectionsFilteredRow, error)
+	// Every try of a run's callback attempt (ADR 0113, section 3), oldest first,
+	// for the run's callbacks endpoint: the tries a clear archived into
+	// task_instance_history, then the current row, which alone carries the
+	// callback its settle claimed (kind, empty on an archived try). An archived
+	// row of the current try is left out, as in ListTaskInstanceAttempts. Inside
+	// the run's tenant.
+	ListDagCallbackTries(ctx context.Context, arg ListDagCallbackTriesParams) ([]ListDagCallbackTriesRow, error)
 	// The start deadline sweep (ADR 0113): the callback attempts still waiting
 	// (none, scheduled or queued) longer after their claim than their DAG's
 	// callbacks.start_within, measured by the database's clock, whatever their

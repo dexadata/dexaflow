@@ -160,3 +160,20 @@ func (d *DAGSpec) CallbackTask() TaskSpec {
 	}
 	return task
 }
+
+// DagCallbackTry is one try of a run's callback attempt (ADR 0113, section
+// 3), as the run's callbacks endpoint lists it. Kind is the callback the
+// settle claimed (on_failure or on_success); it is known for the current try
+// only and empty on a try a clear archived.
+type DagCallbackTry struct {
+	TryNumber       int
+	MaxTries        int
+	State           TaskState
+	Kind            string
+	ScheduledAt     *time.Time
+	QueuedAt        *time.Time
+	StartedAt       *time.Time
+	EndedAt         *time.Time
+	DurationSeconds *float64
+	ErrorMessage    string
+}

@@ -1934,6 +1934,81 @@ func (q *Queries) ListClaimedRunsWithoutCallback(ctx context.Context, arg ListCl
 	return items, nil
 }
 
+const listDagCallbackTries = `-- name: ListDagCallbackTries :many
+SELECT t.try_number, t.state, t.kind, t.max_tries, t.scheduled_at, t.queued_at,
+       t.started_at, t.ended_at, t.duration_seconds, t.error_message
+FROM (
+    SELECT h.try_number, h.state, ''::text AS kind, ti.max_tries, h.scheduled_at, h.queued_at,
+           h.started_at, h.ended_at, h.duration_seconds, h.error_message
+    FROM task_instance_history h
+    JOIN task_instances ti ON ti.id = h.task_instance_id
+    WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2
+      AND ti.type = 'dag_callback' AND h.try_number <> ti.try_number
+    UNION ALL
+    SELECT ti.try_number, ti.state, ti.operator AS kind, ti.max_tries, ti.scheduled_at, ti.queued_at,
+           ti.started_at, ti.ended_at, ti.duration_seconds, ti.error_message
+    FROM task_instances ti
+    WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2
+      AND ti.type = 'dag_callback'
+) t
+ORDER BY t.try_number
+`
+
+type ListDagCallbackTriesParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+}
+
+type ListDagCallbackTriesRow struct {
+	TryNumber       int32              `json:"try_number"`
+	State           TaskState          `json:"state"`
+	Kind            string             `json:"kind"`
+	MaxTries        int32              `json:"max_tries"`
+	ScheduledAt     pgtype.Timestamptz `json:"scheduled_at"`
+	QueuedAt        pgtype.Timestamptz `json:"queued_at"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	EndedAt         pgtype.Timestamptz `json:"ended_at"`
+	DurationSeconds *float64           `json:"duration_seconds"`
+	ErrorMessage    *string            `json:"error_message"`
+}
+
+// Every try of a run's callback attempt (ADR 0113, section 3), oldest first,
+// for the run's callbacks endpoint: the tries a clear archived into
+// task_instance_history, then the current row, which alone carries the
+// callback its settle claimed (kind, empty on an archived try). An archived
+// row of the current try is left out, as in ListTaskInstanceAttempts. Inside
+// the run's tenant.
+func (q *Queries) ListDagCallbackTries(ctx context.Context, arg ListDagCallbackTriesParams) ([]ListDagCallbackTriesRow, error) {
+	rows, err := q.db.Query(ctx, listDagCallbackTries, arg.TenantID, arg.DagRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDagCallbackTriesRow{}
+	for rows.Next() {
+		var i ListDagCallbackTriesRow
+		if err := rows.Scan(
+			&i.TryNumber,
+			&i.State,
+			&i.Kind,
+			&i.MaxTries,
+			&i.ScheduledAt,
+			&i.QueuedAt,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.ErrorMessage,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDagCallbacksPastStartDeadline = `-- name: ListDagCallbacksPastStartDeadline :many
 SELECT ti.tenant_id, ti.dag_run_id, ti.state, ti.try_number, r.dag_version_id,
        r.callback_claimed_at, d.dag_id, w.start_within_seconds
