@@ -113,20 +113,22 @@ setup_tools() {
 	for t in git gh jq helm helm-docs changie python3; do
 		command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 	done
-	# The gates need PyYAML. Which python3 comes first and what it has
-	# installed differs per Mac (Homebrew's has none, and Homebrew no longer
-	# ships a pyyaml formula), so the cut uses its own virtual environment with
-	# PyYAML, made once and reused. v0.6.0-rc.1 stopped here twice.
+	# The gates need PyYAML, and the self-test of check-docs-examples.py
+	# needs jsonschema. Which python3 comes first and what it has installed
+	# differs per Mac (Homebrew's has none, and Homebrew no longer ships a
+	# pyyaml formula), so the cut uses its own virtual environment with both,
+	# made once and reused. v0.6.0-rc.1 stopped here twice, v0.6.1-rc.1 once
+	# (a venv made before jsonschema was needed is rebuilt).
 	venv="$HOME/.cache/dexaflow-cut-venv"
-	if ! "$venv/bin/python3" -c 'import yaml' 2>/dev/null; then
-		say "creating $venv with PyYAML"
+	if ! "$venv/bin/python3" -c 'import yaml, jsonschema' 2>/dev/null; then
+		say "creating $venv with PyYAML and jsonschema"
 		rm -rf "$venv"
 		python3 -m venv "$venv" || die "python3 -m venv failed ($(command -v python3))"
-		"$venv/bin/python3" -m pip install -q pyyaml || die "pip install pyyaml into $venv failed (network?)"
+		"$venv/bin/python3" -m pip install -q pyyaml jsonschema || die "pip install pyyaml jsonschema into $venv failed (network?)"
 	fi
 	PATH="$venv/bin:$PATH"
 	export PATH
-	python3 -c 'import yaml' 2>/dev/null || die "PyYAML is still missing for $(command -v python3)"
+	python3 -c 'import yaml, jsonschema' 2>/dev/null || die "PyYAML or jsonschema is still missing for $(command -v python3)"
 	bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' || die "bash 4 or newer must come first on PATH"
 }
 

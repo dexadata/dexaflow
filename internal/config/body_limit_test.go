@@ -39,7 +39,7 @@ func TestServerConfigValidateRefusesNegativeBodyLimits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.Auth.JWT.Secret = "set"
+		c.Auth.JWT.Secret = testJWTSecret
 		set(c)
 		if err := c.Validate(); err == nil {
 			t.Error("Validate() = nil with a negative body limit, want error")

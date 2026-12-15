@@ -14,25 +14,30 @@ import (
 	"github.com/dexadata/dexaflow/internal/setup"
 )
 
-// liteJWTFallbackOnce keeps the legacy-fallback warning to a single log line per
-// process (resolveLiteJWTSecret is called by both the token mint and the env
-// build, so without this we would log twice).
-var liteJWTFallbackOnce sync.Once
+// liteJWTFallback is the signing secret of a legacy install whose config.yaml
+// has no jwt_secret: a random one, made once per `dexaflow lite` process. Both
+// the token mint and the server env read it, so they agree, and nobody else
+// can sign for this server, which a constant printed in the repository would
+// let anyone on the network do.
+var liteJWTFallback = sync.OnceValue(func() string {
+	slog.Warn("config jwt_secret is empty; signing with a secret made for this run, so browser sessions end when Lite stops; run `dexaflow setup` to keep a per-install secret (#121)")
+	if s, err := generateJWTSecret(); err == nil {
+		return s
+	}
+	return devJWTSecret
+})
 
 // resolveLiteJWTSecret returns the per-install JWT signing secret, rotated on
 // every fresh install so a reinstall invalidates stale browser tokens (#121).
-// On a legacy install whose config.yaml has no jwt_secret, it falls back to the
-// dev-only constant once with a warning, so the upgrade does not break existing
-// setups. The input is a plain string (the loaded `jwt_secret`) to stay
-// independent of the surrounding cfg type at each call site.
+// On a legacy install whose config.yaml has no jwt_secret, it returns a random
+// secret made for this run (liteJWTFallback). The input is a plain string (the
+// loaded `jwt_secret`) to stay independent of the surrounding cfg type at each
+// call site.
 func resolveLiteJWTSecret(secret string) string {
 	if secret != "" {
 		return secret
 	}
-	liteJWTFallbackOnce.Do(func() {
-		slog.Warn("config jwt_secret is empty; falling back to the dev-only constant; run `dexaflow setup` to rotate the per-install secret (#121)")
-	})
-	return devJWTSecret
+	return liteJWTFallback()
 }
 
 // liteEnv gathers the run's identity and secrets for the server env. One place
