@@ -8,4 +8,5 @@ body: |-
   and a DAG's image must be rebuilt on this release's base image to run
   them. Rolling back requires running the down migrations to 063 first;
   see the [version notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-dag-level-callbacks).
+  Rollback: restore.
 time: 2026-12-15T12:00:01.000000000+00:00
