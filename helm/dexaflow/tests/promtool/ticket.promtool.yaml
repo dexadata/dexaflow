@@ -188,3 +188,30 @@ tests:
   - eval_time: 20m
     alertname: DexaflowRedisEvictionPolicyUnsafe
     exp_alerts: []
+- name: finished pods growing for 15 minutes open a ticket
+  interval: 1m
+  input_series:
+  - series: dexaflow_executor_finished_pods{namespace="data",pod="s"}
+    values: 100+50x40
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: DexaflowFinishedPodsBacklog
+    exp_alerts: []
+  - eval_time: 35m
+    alertname: DexaflowFinishedPodsBacklog
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        description: The reconciler sweep deletes finished task pods slower than tasks finish, so each sweep finds more of them.
+        runbook_url: https://dexaflow.dexadata.ai/operate/runbooks/finished-pods-backlog/
+        summary: Finished Dexaflow task pods keep piling up
+- name: a flat finished pod count stays quiet
+  interval: 1m
+  input_series:
+  - series: dexaflow_executor_finished_pods{namespace="data",pod="s"}
+    values: 30000x40
+  alert_rule_test:
+  - eval_time: 35m
+    alertname: DexaflowFinishedPodsBacklog
+    exp_alerts: []
