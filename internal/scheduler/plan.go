@@ -44,6 +44,20 @@ type PoolWait struct {
 	Slots  int
 }
 
+// undispatchedScheduled plans a scheduled task of a type the scheduler settles
+// itself. A replica of an older release may have scheduled it during a rolling
+// upgrade: a latest_only task is settled here (#2348) and a time_wait task
+// waits here (#2345), neither is dispatched.
+func undispatchedScheduled(run RunState, g *TaskGraph, s int, t domain.TaskSpec) (PlannedTransition, bool) {
+	if t.Type == domain.TaskTypeLatestOnly {
+		return settleLatestOnlyTransition(run, g, s, t.TaskID), true
+	}
+	if t.Type == domain.TaskTypeTimeWait {
+		return PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateDeferred}, true
+	}
+	return PlannedTransition{}, false
+}
+
 // planRun is PlanRun that also returns the tasks held only by their pool.
 func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 	g := run.taskGraph()
@@ -96,16 +110,8 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 				out = append(out, settleWithoutDispatch(run, g, s, PlannedTransition{TaskID: t.TaskID, To: withoutDispatch(t, to)}))
 			}
 		case domain.TaskStateScheduled:
-			if t.Type == domain.TaskTypeLatestOnly {
-				// Scheduled by a replica of an older release during a rolling
-				// upgrade: settle it here too, never dispatch it (#2348).
-				out = append(out, settleLatestOnlyTransition(run, g, s, t.TaskID))
-				continue
-			}
-			if t.Type == domain.TaskTypeTimeWait {
-				// Scheduled by a replica of an older release during a rolling
-				// upgrade: wait here too, never dispatch it (#2345).
-				out = append(out, PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateDeferred})
+			if tr, ok := undispatchedScheduled(run, g, s, t); ok {
+				out = append(out, tr)
 				continue
 			}
 			// A previous dispatch may have failed; hold off re-dispatch until the
