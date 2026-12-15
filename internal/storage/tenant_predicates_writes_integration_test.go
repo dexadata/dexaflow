@@ -359,6 +359,12 @@ func TestDagCallbackStatementsNeedTheOwningTenantIntegration(t *testing.T) {
 	}); err != nil || ti.TaskID != f.taskID {
 		t.Errorf("RelevantTaskInstance as the owner = %+v, %v; want %s", ti, err, f.taskID)
 	}
+	if rows, err := q.ListDagCallbackTries(ctx, queries.ListDagCallbackTriesParams{TenantID: f.other, DagRunID: f.runUUID}); err != nil || len(rows) != 0 {
+		t.Errorf("ListDagCallbackTries as another tenant = %d rows, %v; want none", len(rows), err)
+	}
+	if rows, err := q.ListDagCallbackTries(ctx, queries.ListDagCallbackTriesParams{TenantID: f.owner, DagRunID: f.runUUID}); err != nil || len(rows) != 1 {
+		t.Errorf("ListDagCallbackTries as the owner = %d rows, %v; want 1", len(rows), err)
+	}
 	if n, err := q.ParkDagCallback(ctx, queries.ParkDagCallbackParams{TenantID: f.owner, DagRunID: f.runUUID}); err != nil || n != 1 {
 		t.Errorf("ParkDagCallback as the owner = %d, %v; want 1", n, err)
 	}

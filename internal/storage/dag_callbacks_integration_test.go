@@ -4,6 +4,7 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -802,5 +803,43 @@ func TestSettleReviveIsAllOrNothingWhenItsConnectionDiesIntegration(t *testing.T
 				t.Errorf("after a kill %s the revive: settled %v, want %v", point, settled, want)
 			}
 		})
+	}
+}
+
+// The run's callbacks read (ADR 0113, section 3) lists each try of the run's
+// callback attempt, oldest first: the archived ones from the history and the
+// current one, which carries the callback its settle claimed. Another tenant
+// does not find the run.
+func TestListDagCallbackTriesIntegration(t *testing.T) {
+	f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	if tries, err := f.repo.ListDagCallbackTries(ctx, "default", f.dagID, f.runID); err != nil || len(tries) != 0 {
+		t.Fatalf("tries before a claim = %v, %v; want none", tries, err)
+	}
+	f.settle(t, ctx, true)
+	f.exec(t, `UPDATE task_instances SET state = 'failed', started_at = now() - interval '1 minute', ended_at = now(), error_message = 'boom'
+		WHERE dag_run_id = $1 AND type = 'dag_callback'`, f.runRow)
+	if _, err := f.repo.ClearTaskInstances(ctx, "default", f.dagID, f.runID, nil, true, domain.ClearOptions{ResetDagRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE task_instances SET state = 'failed' WHERE dag_run_id = $1 AND type = 'task'`, f.runRow)
+	f.exec(t, `UPDATE dag_runs SET state = 'running' WHERE id = $1`, f.runRow)
+	f.settle(t, ctx, true)
+	tries, err := f.repo.ListDagCallbackTries(ctx, "default", f.dagID, f.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tries) != 2 {
+		t.Fatalf("tries = %+v; want 2", tries)
+	}
+	if tries[0].TryNumber != 1 || tries[0].State != domain.TaskStateFailed || tries[0].ErrorMessage != "boom" || tries[0].StartedAt == nil || tries[0].EndedAt == nil {
+		t.Errorf("try 1 = %+v", tries[0])
+	}
+	if tries[1].TryNumber != 2 || tries[1].State != domain.TaskStateScheduled || tries[1].Kind != domain.DagCallbackOnFailure || tries[1].ScheduledAt == nil {
+		t.Errorf("try 2 = %+v", tries[1])
+	}
+	other := uniqueTenant("cb-reader")
+	f.exec(t, `INSERT INTO tenants (name, display_name) VALUES ($1, $1)`, other)
+	if _, err := f.repo.ListDagCallbackTries(ctx, other, f.dagID, f.runID); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("tries as another tenant: err = %v, want not found", err)
 	}
 }
