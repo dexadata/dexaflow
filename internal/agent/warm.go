@@ -507,6 +507,7 @@ func (w *WarmRunner) connect(ctx context.Context, dagVersionID string) (agentv1.
 // source_delivery states that it runs a source-mode attempt from the dag.py
 // its assignment carries (ADR 0095).
 func (w *WarmRunner) registerMessage(dagVersionID string) *agentv1.WorkerMessage {
+	pending, running := w.outcomes().snapshot()
 	return &agentv1.WorkerMessage{
 		Msg: &agentv1.WorkerMessage_Register{
 			Register: &agentv1.WorkerRegister{
@@ -517,8 +518,8 @@ func (w *WarmRunner) registerMessage(dagVersionID string) *agentv1.WorkerMessage
 				// ADR 0116: this worker keeps an outcome whose report did not
 				// land and re-sends it with every registration.
 				OutcomeHold:     true,
-				PendingOutcomes: w.outcomes().pending(),
-				RunningAttempts: w.outcomes().runningAttempts(),
+				PendingOutcomes: pending,
+				RunningAttempts: running,
 				Sequence:        w.sequence.Add(1) - 1,
 			},
 		},

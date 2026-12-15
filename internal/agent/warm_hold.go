@@ -104,10 +104,15 @@ func (h *outcomeHold) setRunning(ref *agentv1.AttemptRef) {
 	h.running = ref
 }
 
-// pending is the held outcomes, oldest first, for a heartbeat.
+// pending is the held outcomes, oldest first.
 func (h *outcomeHold) pending() []*agentv1.PendingOutcome {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.pendingLocked()
+}
+
+// pendingLocked is pending. Requires h.mu.
+func (h *outcomeHold) pendingLocked() []*agentv1.PendingOutcome {
 	out := make([]*agentv1.PendingOutcome, 0, len(h.items))
 	for _, it := range h.items {
 		out = append(out, it.msg)
@@ -115,14 +120,17 @@ func (h *outcomeHold) pending() []*agentv1.PendingOutcome {
 	return out
 }
 
-// runningAttempts is the attempt still running, for a heartbeat.
-func (h *outcomeHold) runningAttempts() []*agentv1.AttemptRef {
+// snapshot is what a heartbeat carries: the held outcomes, oldest first, and
+// the attempt still running, read under one lock. Read under two, a
+// heartbeat could miss an attempt the serve loop kept and then cleared as
+// running in between, name it in neither list, and so confirm its mark.
+func (h *outcomeHold) snapshot() (pending []*agentv1.PendingOutcome, running []*agentv1.AttemptRef) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.running == nil {
-		return nil
+	if h.running != nil {
+		running = []*agentv1.AttemptRef{h.running}
 	}
-	return []*agentv1.AttemptRef{h.running}
+	return h.pendingLocked(), running
 }
 
 // carried starts the relative clock of every held outcome a heartbeat just
