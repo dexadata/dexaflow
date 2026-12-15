@@ -85,6 +85,12 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(p \*Postgres\) SetOnReplaced\(f func\(\)\)](<#Postgres.SetOnReplaced>)
   - [func \(p \*Postgres\) SetRecoveryHint\(hint func\(class string\) string\)](<#Postgres.SetRecoveryHint>)
   - [func \(p \*Postgres\) SetSchemaObserver\(observe func\(class string\)\)](<#Postgres.SetSchemaObserver>)
+- [type PostgresRateCounter](<#PostgresRateCounter>)
+  - [func NewPostgresRateCounter\(db queries.DBTX\) \*PostgresRateCounter](<#NewPostgresRateCounter>)
+  - [func \(c \*PostgresRateCounter\) Decr\(ctx context.Context, key string\) error](<#PostgresRateCounter.Decr>)
+  - [func \(c \*PostgresRateCounter\) Get\(ctx context.Context, key string\) \(int64, error\)](<#PostgresRateCounter.Get>)
+  - [func \(c \*PostgresRateCounter\) Incr\(ctx context.Context, key string, ttl time.Duration\) \(int64, error\)](<#PostgresRateCounter.Incr>)
+  - [func \(c \*PostgresRateCounter\) Sweep\(ctx context.Context\) \(int64, error\)](<#PostgresRateCounter.Sweep>)
 - [type ReadRouted](<#ReadRouted>)
   - [func NewReadRouted\(primary \*Repository, replica \*Postgres\) \*ReadRouted](<#NewReadRouted>)
   - [func \(r \*ReadRouted\) DagRunVersionLabels\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(map\[string\]string, error\)](<#ReadRouted.DagRunVersionLabels>)
@@ -1172,6 +1178,62 @@ func (p *Postgres) SetSchemaObserver(observe func(class string))
 ```
 
 SetSchemaObserver registers what readiness reports each schema verdict to: the class of a not\-ready schema, or "" when it is ready. It feeds dexaflow\_schema\_ready for a pod that was already serving. Set it once, at boot, before the probes run.
+
+<a name="PostgresRateCounter"></a>
+## type [PostgresRateCounter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/pg_ratelimit.go#L23-L28>)
+
+PostgresRateCounter is the auth.SharedCounter of the API replicas on Postgres, used when Redis is not configured \(ADR 0117, \#2734\): one upsert per counted event on the UNLOGGED rate\_limit\_counters table, so every replica behind the Service spends the same budget. A crash empties the table, which restarts the current window, as a Redis flush does.
+
+```go
+type PostgresRateCounter struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewPostgresRateCounter"></a>
+### func [NewPostgresRateCounter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/pg_ratelimit.go#L32>)
+
+```go
+func NewPostgresRateCounter(db queries.DBTX) *PostgresRateCounter
+```
+
+NewPostgresRateCounter builds the shared rate limit counter over db, the server's pool.
+
+<a name="PostgresRateCounter.Decr"></a>
+### func \(\*PostgresRateCounter\) [Decr](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/pg_ratelimit.go#L74>)
+
+```go
+func (c *PostgresRateCounter) Decr(ctx context.Context, key string) error
+```
+
+Decr gives one event of key back, never below zero.
+
+<a name="PostgresRateCounter.Get"></a>
+### func \(\*PostgresRateCounter\) [Get](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/pg_ratelimit.go#L65>)
+
+```go
+func (c *PostgresRateCounter) Get(ctx context.Context, key string) (int64, error)
+```
+
+Get returns the count of key, 0 when it has none or its window ended.
+
+<a name="PostgresRateCounter.Incr"></a>
+### func \(\*PostgresRateCounter\) [Incr](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/pg_ratelimit.go#L41>)
+
+```go
+func (c *PostgresRateCounter) Incr(ctx context.Context, key string, ttl time.Duration) (int64, error)
+```
+
+Incr counts one event of key and returns the count. key expires after ttl, which outlives the window the key names, since the key is created inside it. Once per rateSweepEvery, one call also removes the expired rows.
+
+<a name="PostgresRateCounter.Sweep"></a>
+### func \(\*PostgresRateCounter\) [Sweep](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/pg_ratelimit.go#L82>)
+
+```go
+func (c *PostgresRateCounter) Sweep(ctx context.Context) (int64, error)
+```
+
+Sweep removes the rows whose window ended and returns how many it removed.
 
 <a name="ReadRouted"></a>
 ## type [ReadRouted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L28-L35>)

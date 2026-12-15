@@ -326,6 +326,12 @@ type Pool struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type RateLimitCounter struct {
+	Key       string             `json:"key"`
+	Count     int64              `json:"count"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Role struct {
 	ID          pgtype.UUID        `json:"id"`
 	TenantID    pgtype.UUID        `json:"tenant_id"`

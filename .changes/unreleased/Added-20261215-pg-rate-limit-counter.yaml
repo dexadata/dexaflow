@@ -1,0 +1,3 @@
+kind: Added
+body: '**Sign-in rate limits shared through Postgres without Redis** (#2734): a Cluster server with no Redis configured counts the sign-in rate limits of every API replica in the `UNLOGGED` table `rate_limit_counters` (migration 064), so the configured limit holds across replicas; Redis installs are unchanged and Lite still counts in process.'
+time: 2026-12-15T02:30:00.000000+00:00
