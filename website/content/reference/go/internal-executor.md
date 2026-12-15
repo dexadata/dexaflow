@@ -80,6 +80,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func ParseAgentIdentity\(raw string\) \(PodIdentity, error\)](<#ParseAgentIdentity>)
 - [type PodInformer](<#PodInformer>)
   - [func NewPodInformer\(clientset kubernetes.Interface, namespace string\) \*PodInformer](<#NewPodInformer>)
+  - [func \(p \*PodInformer\) CachedPod\(namespace, name string\) \(\*corev1.Pod, bool\)](<#PodInformer.CachedPod>)
   - [func \(p \*PodInformer\) CachedPodActive\(a Attempt\) bool](<#PodInformer.CachedPodActive>)
   - [func \(p \*PodInformer\) HasSynced\(\) bool](<#PodInformer.HasSynced>)
   - [func \(p \*PodInformer\) Shutdown\(\)](<#PodInformer.Shutdown>)
@@ -153,6 +154,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type WarmPodInformer](<#WarmPodInformer>)
   - [func NewWarmPodInformer\(clientset kubernetes.Interface, namespace string\) \(\*WarmPodInformer, error\)](<#NewWarmPodInformer>)
   - [func \(w \*WarmPodInformer\) BeginCreate\(t WarmTarget\)](<#WarmPodInformer.BeginCreate>)
+  - [func \(w \*WarmPodInformer\) CachedPod\(namespace, name string\) \(\*corev1.Pod, bool\)](<#WarmPodInformer.CachedPod>)
   - [func \(w \*WarmPodInformer\) CachedWarmPods\(\) \(\[\]WarmPodInfo, bool\)](<#WarmPodInformer.CachedWarmPods>)
   - [func \(w \*WarmPodInformer\) Changes\(\) \<\-chan struct\{\}](<#WarmPodInformer.Changes>)
   - [func \(w \*WarmPodInformer\) Covers\(names \[\]string\) bool](<#WarmPodInformer.Covers>)
@@ -996,6 +998,15 @@ func NewPodInformer(clientset kubernetes.Interface, namespace string) *PodInform
 
 NewPodInformer builds a shared pod informer over the given cluster, scoped to namespace and to pods carrying the leoflow.io/run\-id label \(managed task pods\). Resync is 0: reads are level\-triggered on demand, so there are no logic\-bearing handlers to re\-fire. It does not start watching until Start is called.
 
+<a name="PodInformer.CachedPod"></a>
+### func \(\*PodInformer\) [CachedPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L180>)
+
+```go
+func (p *PodInformer) CachedPod(namespace, name string) (*corev1.Pod, bool)
+```
+
+CachedPod returns the named task pod from the cache, or false when the cache does not hold it \(not synced yet, another namespace, not a task pod\). The pod is the cache's own object: callers read it and never modify it. The token exchange reads reviewed pods here before a live GET \(\#1623\).
+
 <a name="PodInformer.CachedPodActive"></a>
 ### func \(\*PodInformer\) [CachedPodActive](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L152>)
 
@@ -1024,7 +1035,7 @@ func (p *PodInformer) Shutdown()
 Shutdown stops the watch and waits for the informer goroutines to exit. Safe to call more than once \(Start's ctx\-cancel path and an explicit caller may race\).
 
 <a name="PodInformer.SnapshotTaskPods"></a>
-### func \(\*PodInformer\) [SnapshotTaskPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L203>)
+### func \(\*PodInformer\) [SnapshotTaskPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L218>)
 
 ```go
 func (p *PodInformer) SnapshotTaskPods() ([]*corev1.Pod, error)
@@ -1950,6 +1961,15 @@ func (w *WarmPodInformer) BeginCreate(t WarmTarget)
 ```
 
 BeginCreate records a create about to be issued for t, before the call so a watch event that beats the caller is still matched.
+
+<a name="WarmPodInformer.CachedPod"></a>
+### func \(\*WarmPodInformer\) [CachedPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_informer.go#L389>)
+
+```go
+func (w *WarmPodInformer) CachedPod(namespace, name string) (*corev1.Pod, bool)
+```
+
+CachedPod returns the named warm pod from the cache, or false when the cache does not hold it. The pod is the cache's own object: callers read it and never modify it. The token exchange reads reviewed pods here before a live GET \(\#1623\).
 
 <a name="WarmPodInformer.CachedWarmPods"></a>
 ### func \(\*WarmPodInformer\) [CachedWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_informer.go#L185>)
