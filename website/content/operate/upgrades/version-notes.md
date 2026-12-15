@@ -1686,8 +1686,11 @@ the 0.6.2 migrate image or CLI:
 migrate -path migrations -database "$DATABASE_URL" goto 63
 ```
 
-065's down drops the index `CONCURRENTLY`. 064's down deletes every callback
-attempt (with its history rows), then drops `type`, `callback_claimed_at` and
-`control_plane_replicas`, so a callback that was pending or running does not
-run: its pod is told to stop at its next heartbeat. The rows of every task
-instance are kept.
+065's down deletes every callback attempt (with its history rows), resets
+the runs' callback claims and drops the partial index, in one transaction, so
+a callback that was pending or running does not run: its pod is told to stop
+at its next heartbeat. It reads `task_instances` once, as there is no index on
+`type` alone. 064's down drops `control_plane_replicas`. The `type` and
+`callback_claimed_at` columns stay: 0.6.1 never reads them, and every row it
+inserts is a `task` by the column's default. The rows of every task instance
+are kept.
