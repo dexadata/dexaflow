@@ -204,3 +204,26 @@ func TestShadowCountsDriftWhenTheViewIsStale(t *testing.T) {
 		t.Error("shadow did not apply the full tick's plan")
 	}
 }
+
+// A run whose advance failed stays pending after the tick, though nothing in
+// its state asks for another look: its writes may not have happened, so the
+// next tick plans it again. The same run advanced without error leaves the
+// pending set.
+func TestSettleKeepsARunWhoseAdvanceFailedPending(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	run := RunState{RunID: "r", State: domain.DagRunStateRunning,
+		Tasks:  []domain.TaskSpec{{TaskID: "a"}},
+		States: map[string]domain.TaskState{"a": domain.TaskStateRunning}}
+	if again, at := lookAgain(run); again || !at.IsZero() {
+		t.Fatalf("lookAgain = %v, %v; the run must have nothing to do", again, at)
+	}
+	for _, failed := range []bool{true, false} {
+		v := newKeptView([]RunState{run}, false, false, nil)
+		in := v.selection(now)
+		in.note("r", failed)
+		v.settle(in, now)
+		if v.pending["r"] != failed {
+			t.Errorf("advance failed=%v: pending = %v, want %v", failed, v.pending["r"], failed)
+		}
+	}
+}
