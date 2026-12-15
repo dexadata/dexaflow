@@ -173,6 +173,36 @@ type WarmRunner struct {
 	// nanoseconds, measured at each Register (Runner.clockOffset). Atomic: a
 	// reconnect may measure it while an attempt is being built.
 	clockOffset atomic.Int64
+
+	// hold is the worker's kept outcomes (ADR 0116), built on first use by
+	// outcomes; holdLimit, when set, replaces its count cap (tests).
+	hold      *outcomeHold
+	holdOnce  sync.Once
+	holdLimit int
+	// sequence numbers every WorkerRegister this process sends, from 0.
+	sequence atomic.Uint64
+	// streamAccepted is set once the current stream's response header
+	// announced the registration: only then does a heartbeat start a held
+	// outcome's relative clock.
+	streamAccepted atomic.Bool
+	// slotWithheld records a SlotFree withheld because the hold was full; it
+	// is sent once an acknowledgement or a drop makes room.
+	slotWithheld atomic.Bool
+	// draining is set when a drain bound (MaxAttempts, MaxLifetime) passed
+	// while outcomes were held: the worker takes no more work and exits once
+	// it holds nothing.
+	draining bool
+}
+
+// outcomes is the worker's hold of unlanded outcomes (ADR 0116).
+func (w *WarmRunner) outcomes() *outcomeHold {
+	w.holdOnce.Do(func() {
+		w.hold = newOutcomeHold(w.MaxLifetime)
+		if w.holdLimit > 0 {
+			w.hold.limit = w.holdLimit
+		}
+	})
+	return w.hold
 }
 
 // warmRegisteredHeader is the response header the control plane sends on an
@@ -236,10 +266,27 @@ func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error {
 		return fmt.Errorf("hardening the warm worker process: %w", err)
 	}
 
-	reconnects := 0
+	reconnects, holdReconnects := 0, 0
 	for {
 		w.leaderAccepted = false
 		err := w.serve(ctx, dagVersionID)
+		// While it holds outcomes, the worker outlives a control plane outage
+		// (ADR 0116, section 4): a closed stream, Unavailable or a broken
+		// transport reconnects with backoff instead of ending it, and does not
+		// count against MaxReconnects. The hold's absolute cap bounds it.
+		if w.reconnectToDeliver(ctx, err) {
+			holdReconnects++
+			slog.Warn("warm worker holds outcomes the control plane has not taken; reconnecting",
+				"reconnect", holdReconnects, "error", err)
+			if serr := w.backoffSleep(ctx, base, maxBackoff, holdReconnects); serr != nil {
+				return nil
+			}
+			if rerr := w.redialStream(); rerr != nil {
+				return fmt.Errorf("redialing control plane to deliver held outcomes: %w", rerr)
+			}
+			continue
+		}
+		holdReconnects = 0
 		if err == nil {
 			return nil
 		}
@@ -281,7 +328,11 @@ func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error {
 // FailedPrecondition-coded error is the not-leader rejection Run reconnects on. A
 // failed TASK is a normal outcome and never ends the loop.
 func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
-	raw, err := w.connect(ctx, dagVersionID)
+	// The stream lives on its own context, ended when serve returns, so its
+	// receive goroutine never outlives it.
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	raw, err := w.connect(streamCtx, dagVersionID)
 	if err != nil {
 		return err
 	}
@@ -289,8 +340,10 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 	// sends concurrently with the serve loop's acks and slot-free signals, and a
 	// gRPC stream does not allow concurrent Sends.
 	stream := &lockedSendStream{AgentService_AwaitAssignmentClient: raw}
-	stopHeartbeat := w.startStreamHeartbeat(ctx, stream, dagVersionID)
+	w.watchAcceptance(raw)
+	stopHeartbeat := w.startStreamHeartbeat(streamCtx, stream, dagVersionID)
 	defer stopHeartbeat()
+	msgs := receiveAll(streamCtx, raw)
 
 	// D9/D10 accounting: bound the worker by attempts served and wall-clock age.
 	// Both are checked only BETWEEN attempts (after SlotFree), so a recycle is always
@@ -299,7 +352,7 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 	attemptsServed := 0
 
 	for {
-		assignment, rerr := w.recvAssignment(ctx, stream)
+		assignment, rerr := w.recvWork(streamCtx, stream, msgs)
 		if rerr != nil {
 			// D6 idle-recycle: no assignment arrived within IdleTTL, so recycle this
 			// worker for freshness / scale-down. A closed / drained stream (EOF), a
@@ -325,7 +378,11 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 				slog.Info("warm worker idle-recycle: no assignment within idle TTL", "idle_ttl", w.IdleTTL)
 				return nil
 			}
-			if errors.Is(rerr, io.EOF) || status.Code(rerr) == codes.Canceled {
+			if errors.Is(rerr, errHoldDrained) {
+				slog.Info("warm worker draining: its held outcomes are settled")
+				return nil
+			}
+			if errors.Is(rerr, io.EOF) || status.Code(rerr) == codes.Canceled || ctx.Err() != nil {
 				return nil
 			}
 			if status.Code(rerr) == codes.Unavailable {
@@ -339,6 +396,14 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 		}
 		// Only a leader hands out assignments, so this stream was accepted.
 		w.leaderAccepted = true
+		// A worker draining with held outcomes, or whose hold is full, takes no
+		// new work (ADR 0116): the assignment is declined and re-placed.
+		if w.draining || w.outcomes().full() {
+			if derr := w.declineAssignment(stream, assignment); derr != nil {
+				return derr
+			}
+			continue
+		}
 		if serr := w.serveAssignment(ctx, stream, assignment); serr != nil {
 			// A stream / isolation failure is loop-fatal, EXCEPT a canceled stream
 			// (parent shutdown mid-attempt) — that is a clean shutdown, not an error.
@@ -352,17 +417,31 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 		// stopping here awaits no more work and lets the process exit — the reconciler
 		// then replaces the pod (RestartPolicy:Never). Checked here, never mid-attempt.
 		attemptsServed++
-		if w.MaxAttempts > 0 && attemptsServed >= w.MaxAttempts {
-			slog.Info("warm worker draining: max attempts reached",
-				"attempts_served", attemptsServed, "max_attempts", w.MaxAttempts)
-			return nil
-		}
-		if w.MaxLifetime > 0 && time.Since(workerStart) >= w.MaxLifetime {
-			slog.Info("warm worker draining: max lifetime reached",
-				"age", time.Since(workerStart), "max_lifetime", w.MaxLifetime)
+		if w.drainDue(attemptsServed, workerStart) {
+			// A worker that holds outcomes keeps its stream until they are
+			// settled (ADR 0116, section 4), taking no new work meanwhile.
+			if w.outcomes().holding() {
+				w.draining = true
+				continue
+			}
 			return nil
 		}
 	}
+}
+
+// drainDue reports, and logs, whether a drain bound (D9/D10) has passed.
+func (w *WarmRunner) drainDue(attemptsServed int, workerStart time.Time) bool {
+	if w.MaxAttempts > 0 && attemptsServed >= w.MaxAttempts {
+		slog.Info("warm worker draining: max attempts reached",
+			"attempts_served", attemptsServed, "max_attempts", w.MaxAttempts)
+		return true
+	}
+	if w.MaxLifetime > 0 && time.Since(workerStart) >= w.MaxLifetime {
+		slog.Info("warm worker draining: max lifetime reached",
+			"age", time.Since(workerStart), "max_lifetime", w.MaxLifetime)
+		return true
+	}
+	return false
 }
 
 // connect establishes one connection's control channel: it exchanges the bootstrap
@@ -418,6 +497,12 @@ func (w *WarmRunner) registerMessage(dagVersionID string) *agentv1.WorkerMessage
 				PodName:          w.PodName,
 				AttemptHomeSweep: w.AttemptHome && w.SharedTmpDir != "" && w.SharedMemDir != "",
 				SourceDelivery:   w.sourceDelivery(),
+				// ADR 0116: this worker keeps an outcome whose report did not
+				// land and re-sends it with every registration.
+				OutcomeHold:     true,
+				PendingOutcomes: w.outcomes().pending(),
+				RunningAttempts: w.outcomes().runningAttempts(),
+				Sequence:        w.sequence.Add(1) - 1,
 			},
 		},
 	}
@@ -465,6 +550,7 @@ func (w *WarmRunner) startStreamHeartbeat(ctx context.Context, stream *lockedSen
 				if err := stream.Send(w.registerMessage(dagVersionID)); err != nil {
 					return
 				}
+				w.afterHeartbeat(stream)
 			}
 		}
 	}()
@@ -531,41 +617,204 @@ func (w *WarmRunner) closeRedialConn() {
 	}
 }
 
-// errIdleRecycle is the sentinel recvAssignment returns when no assignment arrives
-// within IdleTTL, so Run can distinguish a D6 idle-recycle (clean exit) from a real
-// stream error.
+// errIdleRecycle is the sentinel recvWork returns when no assignment arrives
+// within IdleTTL and the worker holds no outcome, so serve can distinguish a D6
+// idle-recycle (clean exit) from a real stream error.
 var errIdleRecycle = errors.New("warm worker idle-recycle")
 
-// recvAssignment receives the next assignment, enforcing the D6 idle-TTL. With a
-// non-positive IdleTTL it is a plain blocking Recv (the timeout disabled). Otherwise
-// it runs Recv in a goroutine feeding a buffered channel and races it against the
-// idle timer and ctx: if the timer wins it returns errIdleRecycle, and the Recv
-// goroutine does NOT leak — the channel is buffered (size 1) so the goroutine's send
-// never blocks even with no reader, and the blocked Recv unblocks with an error once
-// Run returns and the stream closes.
-func (w *WarmRunner) recvAssignment(ctx context.Context, stream agentv1.AgentService_AwaitAssignmentClient) (*agentv1.WorkAssignment, error) {
-	if w.IdleTTL <= 0 {
-		return stream.Recv()
+// errHoldDrained is what recvWork returns once a worker that passed a drain
+// bound while holding outcomes holds none (ADR 0116): it exits as the drain
+// would have.
+var errHoldDrained = errors.New("warm worker drained after its held outcomes were settled")
+
+// holdRecheck is how often a waiting worker re-checks its held outcomes'
+// bounds, so an outcome that expires lets a pending idle recycle or drain go
+// ahead without waiting for the next message.
+const holdRecheck = time.Second
+
+// streamMsg is one Recv result of the assignment stream.
+type streamMsg struct {
+	a   *agentv1.WorkAssignment
+	err error
+}
+
+// streamReceiver receives from the assignment stream one message at a time,
+// on demand: a Recv starts only when the serve loop waits for the next
+// message, so the worker never reads an assignment it will not serve, and at
+// most one Recv runs on the stream at once. A wait that ends without a
+// message (an idle timer, a re-check) leaves its Recv outstanding for the
+// next wait.
+type streamReceiver struct {
+	stream  agentv1.AgentService_AwaitAssignmentClient
+	done    <-chan struct{}
+	got     chan streamMsg
+	pending bool
+}
+
+// receiveAll builds the stream's receiver; done ends a Recv nobody waits for.
+func receiveAll(ctx context.Context, stream agentv1.AgentService_AwaitAssignmentClient) *streamReceiver {
+	return &streamReceiver{stream: stream, done: ctx.Done(), got: make(chan streamMsg, 1)}
+}
+
+// next returns the channel the next message arrives on, starting its Recv
+// unless one is outstanding.
+func (r *streamReceiver) next() <-chan streamMsg {
+	if !r.pending {
+		r.pending = true
+		go func() {
+			a, err := r.stream.Recv()
+			select {
+			case r.got <- streamMsg{a, err}:
+			case <-r.done:
+			}
+		}()
 	}
-	type recvResult struct {
-		a   *agentv1.WorkAssignment
-		err error
+	return r.got
+}
+
+// taken records that the outstanding message was read.
+func (r *streamReceiver) taken() { r.pending = false }
+
+// recvWork waits for the next assignment, enforcing the D6 idle-TTL. A
+// message that carries no assignment brings acknowledgements of held
+// outcomes (ADR 0116): they are applied and the wait goes on with the same
+// idle deadline, since an acknowledgement is not work. While outcomes are
+// held the idle recycle, and a drain already decided, wait for them to be
+// settled.
+func (w *WarmRunner) recvWork(ctx context.Context, stream *lockedSendStream, msgs *streamReceiver) (*agentv1.WorkAssignment, error) {
+	var idle <-chan time.Time
+	if w.IdleTTL > 0 {
+		t := time.NewTimer(w.IdleTTL)
+		defer t.Stop()
+		idle = t.C
 	}
-	recvCh := make(chan recvResult, 1) // buffered so the goroutine can always send and exit
+	recheck := time.NewTicker(holdRecheck)
+	defer recheck.Stop()
+	idleDue := false
+	for {
+		if err := w.stopWaiting(idleDue); err != nil {
+			return nil, err
+		}
+		select {
+		case m := <-msgs.next():
+			msgs.taken()
+			if m.err != nil {
+				return nil, m.err
+			}
+			if m.a.GetAssignmentId() != "" {
+				return m.a, nil
+			}
+			w.takeAcks(stream, m.a.GetOutcomeAcks())
+		case <-idle:
+			idleDue, idle = true, nil
+		case <-recheck.C:
+			w.expireHeld(stream)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// stopWaiting names why the worker stops waiting for work, nil to go on: a
+// drain decided while outcomes were held, or an idle recycle that came due,
+// once nothing is held.
+func (w *WarmRunner) stopWaiting(idleDue bool) error {
+	switch {
+	case w.outcomes().holding():
+		return nil
+	case w.draining:
+		return errHoldDrained
+	case idleDue:
+		return errIdleRecycle
+	default:
+		return nil
+	}
+}
+
+// takeAcks applies acknowledgements of held outcomes and sends a withheld
+// SlotFree once they made room.
+func (w *WarmRunner) takeAcks(stream *lockedSendStream, acks []*agentv1.OutcomeAck) {
+	if len(acks) == 0 {
+		return
+	}
+	w.outcomes().acknowledge(acks, time.Now())
+	w.freeSlotIfRoom(stream)
+}
+
+// expireHeld drops held outcomes past their bounds, and sends a withheld
+// SlotFree once that made room.
+func (w *WarmRunner) expireHeld(stream *lockedSendStream) {
+	if w.outcomes().expire(time.Now()) {
+		slog.Warn("warm worker dropped a held outcome the control plane did not take in time; its infra mark decides the attempt")
+		w.freeSlotIfRoom(stream)
+	}
+}
+
+// afterHeartbeat runs after each stream heartbeat: on a stream a leader
+// accepted it starts the relative clock of every outcome the heartbeat
+// carried, then drops what is past its bounds.
+func (w *WarmRunner) afterHeartbeat(stream *lockedSendStream) {
+	if w.streamAccepted.Load() {
+		w.outcomes().carried(time.Now())
+	}
+	w.expireHeld(stream)
+}
+
+// freeSlotIfRoom sends the SlotFree withheld at the hold's cap once the hold
+// has room. A send error is left to the serve loop, which sees the broken
+// stream on its own.
+func (w *WarmRunner) freeSlotIfRoom(stream *lockedSendStream) {
+	if w.outcomes().full() || !w.slotWithheld.CompareAndSwap(true, false) {
+		return
+	}
+	if err := stream.Send(&agentv1.WorkerMessage{Msg: &agentv1.WorkerMessage_SlotFree{SlotFree: &agentv1.SlotFree{}}}); err != nil {
+		w.slotWithheld.Store(true)
+	}
+}
+
+// watchAcceptance sets streamAccepted once the stream's response header
+// announces the registration. Header blocks until the header arrives or the
+// stream ends, so it runs on its own goroutine.
+func (w *WarmRunner) watchAcceptance(stream agentv1.AgentService_AwaitAssignmentClient) {
+	w.streamAccepted.Store(false)
 	go func() {
-		a, err := stream.Recv()
-		recvCh <- recvResult{a, err}
+		if acceptedByHeader(stream) {
+			w.streamAccepted.Store(true)
+		}
 	}()
-	timer := time.NewTimer(w.IdleTTL)
-	defer timer.Stop()
-	select {
-	case r := <-recvCh:
-		return r.a, r.err
-	case <-timer.C:
-		return nil, errIdleRecycle
-	case <-ctx.Done():
-		return nil, ctx.Err()
+}
+
+// reconnectToDeliver reports whether serve's result err, while the worker
+// holds outcomes, calls for a reconnect rather than an exit (ADR 0116,
+// section 4): the stream closed (nil), was refused Unavailable, or its
+// transport broke. A canceled worker, a not-leader answer (counted as before)
+// and a fail-closed isolation error are not.
+func (w *WarmRunner) reconnectToDeliver(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || !w.outcomes().holding() {
+		return false
 	}
+	if err == nil || errors.Is(err, errStreamBroken) {
+		return true
+	}
+	return status.Code(err) == codes.Unavailable || transportClassErr(err)
+}
+
+// errStreamBroken marks a send on the assignment stream that failed: the
+// stream, not the worker's isolation, ended the serve.
+var errStreamBroken = errors.New("assignment stream broken")
+
+// declineAssignment refuses an assignment the worker will not run because it
+// is draining or its hold is full (ADR 0116), and sends no SlotFree: the
+// control plane re-places the attempt and offers this worker nothing more
+// until it frees its slot.
+func (w *WarmRunner) declineAssignment(stream *lockedSendStream, a *agentv1.WorkAssignment) error {
+	w.slotWithheld.Store(!w.draining)
+	if err := stream.Send(&agentv1.WorkerMessage{Msg: &agentv1.WorkerMessage_Ack{
+		Ack: &agentv1.AssignmentAck{AssignmentId: a.GetAssignmentId(), Started: false},
+	}}); err != nil {
+		return fmt.Errorf("%w: declining assignment %q: %w", errStreamBroken, a.GetAssignmentId(), err)
+	}
+	return nil
 }
 
 // serveAssignment claims, runs, and completes a single assignment, then signals
@@ -607,8 +856,12 @@ func (w *WarmRunner) serveAssignment(ctx context.Context, stream agentv1.AgentSe
 			Ack: &agentv1.AssignmentAck{AssignmentId: a.GetAssignmentId(), Started: true},
 		},
 	}); err != nil {
-		return fmt.Errorf("acking assignment %q: %w", a.GetAssignmentId(), err)
+		return fmt.Errorf("%w: acking assignment %q: %w", errStreamBroken, a.GetAssignmentId(), err)
 	}
+	// The attempt is running (or retrying its report) until runOneAttempt
+	// returns; every heartbeat names it meanwhile (ADR 0116).
+	ref := attemptRefOf(a)
+	w.outcomes().setRunning(ref)
 
 	// Adopt this attempt's own credential for every per-attempt unary RPC. Only
 	// AttemptTokens (WorkClient's source) is touched; the bootstrap stream is
@@ -641,6 +894,15 @@ func (w *WarmRunner) serveAssignment(ctx context.Context, stream agentv1.AgentSe
 			"assignment", a.GetAssignmentId(), "error", aerr)
 		w.settleUnreported(ctx, r, a, aerr)
 	}
+	// A terminal report that did not land leaves its outcome for the worker
+	// to re-send on its stream until the control plane takes it (ADR 0116).
+	if out := r.unlandedOutcome(); out != nil {
+		out.Attempt = ref
+		w.outcomes().keep(out, time.Now())
+		slog.Warn("warm attempt's terminal report did not land; holding its outcome for the control plane",
+			"assignment", a.GetAssignmentId(), "state", out.GetState())
+	}
+	w.outcomes().setRunning(nil)
 
 	// D4 isolation, part 3: no process of this attempt may outlive it. The exec
 	// runner already killed the attempt's process group; this also catches a
@@ -668,13 +930,28 @@ func (w *WarmRunner) serveAssignment(ctx context.Context, stream agentv1.AgentSe
 		return fmt.Errorf("removing the dag.py of assignment %q: %w", a.GetAssignmentId(), err)
 	}
 
+	// A full hold takes no new work: SlotFree waits until an acknowledgement
+	// or a drop makes room (ADR 0116, section 2).
+	if w.outcomes().full() {
+		w.slotWithheld.Store(true)
+		slog.Warn("warm worker holds as many outcomes as it may; taking no new work until the control plane takes one",
+			"assignment", a.GetAssignmentId())
+		return nil
+	}
 	// Signal availability so the control plane may dispatch the next assignment.
 	if err := stream.Send(&agentv1.WorkerMessage{
 		Msg: &agentv1.WorkerMessage_SlotFree{SlotFree: &agentv1.SlotFree{}},
 	}); err != nil {
-		return fmt.Errorf("signaling slot free after assignment %q: %w", a.GetAssignmentId(), err)
+		return fmt.Errorf("%w: signaling slot free after assignment %q: %w", errStreamBroken, a.GetAssignmentId(), err)
 	}
 	return nil
+}
+
+// attemptRefOf names the attempt an assignment is.
+func attemptRefOf(a *agentv1.WorkAssignment) *agentv1.AttemptRef {
+	return &agentv1.AttemptRef{
+		DagRunId: a.GetDagRunId(), TaskId: a.GetTaskId(), TryNumber: a.GetTryNumber(), AttemptEpoch: a.GetAttemptEpoch(),
+	}
 }
 
 // settleUnreported reports FAILED for an acked attempt that ended before any of

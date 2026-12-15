@@ -108,7 +108,8 @@ func TestOutcomeHoldCaps(t *testing.T) {
 		t.Fatal("16 outcomes must fill the hold")
 	}
 	big := newOutcomeHold(0)
-	for i := range 15 {
+	big.limit = 100 // the byte cap alone
+	for i := range maxHeldOutcomes {
 		o := heldSuccess(int64(i))
 		o.State = agentv1.TaskState_TASK_STATE_FAILED
 		o.ErrorMessage = strings.Repeat("x", 10_000)
