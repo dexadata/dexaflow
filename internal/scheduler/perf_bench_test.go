@@ -77,6 +77,35 @@ func BenchmarkStepQueueFanOut(b *testing.B) {
 	}
 }
 
+// BenchmarkStepDagCallbacks measures the steady-state tick with DAG callbacks
+// wired (ADR 0113): with none waiting, the gate read and the empty list the
+// tick pays every interval; with a full batch waiting, their dispatch too.
+func BenchmarkStepDagCallbacks(b *testing.B) {
+	runs := make([]RunState, 1000)
+	for i := range runs {
+		runs[i] = fanOutRun(fmt.Sprintf("r%d", i), 20, domain.TaskStateRunning)
+	}
+	spec := domain.DAGSpec{DagID: "d", DagCallbacks: []string{domain.DagCallbackOnFailure}, DagModule: "dag"}
+	for _, waiting := range []int{0, maxDagCallbacksPerTick} {
+		cbs := make([]DagCallbackAttempt, waiting)
+		for i := range cbs {
+			cbs[i] = DagCallbackAttempt{
+				RunID: fmt.Sprintf("cb%d", i), TenantID: "t1", DagID: "d", State: domain.TaskStateScheduled,
+				TryNumber: 1, ClaimedAt: time.Now(), StartWithin: time.Hour, Task: spec.CallbackTask(),
+			}
+		}
+		b.Run(fmt.Sprintf("waiting=%d", waiting), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				s := newScheduler(newFakeStore(runs...))
+				s.SetDispatcher(&fakeDispatcher{})
+				s.SetDagCallbacks(&fakeCallbacks{open: true, waiting: cbs}, &fakeCallbacks{open: true})
+				_ = s.Step(context.Background())
+			}
+		})
+	}
+}
+
 // BenchmarkTickWithMetrics measures one leader tick through the loop's entry
 // point with the real Prometheus recorder attached, so the cost of the
 // per-tick observability (loop duration, decisions, transitions) is included.
