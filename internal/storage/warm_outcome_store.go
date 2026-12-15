@@ -143,7 +143,7 @@ func (s *ExecutionStore) writeWarmOutcome(ctx context.Context, o agentrpc.WarmOu
 		TenantID: o.TenantID, TaskInstanceID: uuidToString(row.ID), RunID: o.Attempt.RunID, TaskID: o.Attempt.TaskID,
 		TryNumber: o.Attempt.TryNumber, AttemptEpoch: o.Attempt.AttemptEpoch, HasAttemptEpoch: true,
 	}
-	err := s.reportState(ctx, id, o.State, o.ExitCode, o.ErrorMessage, branch)
+	err := s.reportState(ctx, id, o.State, o.ExitCode, o.ErrorMessage, branch, true)
 	if errors.Is(err, agentrpc.ErrStaleReport) {
 		return dropWarmOutcome(ctx, o, "the attempt moved on before the write")
 	}

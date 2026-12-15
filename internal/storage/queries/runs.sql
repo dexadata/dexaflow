@@ -1204,8 +1204,9 @@ RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark,
           ti.tenant_id, d.dag_id AS dag_id_text, ti.dag_run_id, ti.task_id;
 
 -- name: FailTaskInstanceOverInfraMark :one
--- A warm attempt's own FAILED outcome over a reaper's provisional infra mark
--- of exactly that attempt (ADR 0116, section 1): its code ran and failed, so
+-- A warm attempt's own held FAILED outcome over a reaper's provisional infra
+-- mark of exactly that attempt (ADR 0116, sections 1 and 2): only the held
+-- outcome path calls it, never a plain FAILED report. Its code ran and failed, so
 -- the mark becomes an application failure (last_failure_kind NULL) and the
 -- retry policy counts the try, instead of the planner re-placing it off the
 -- budget and running the code again. Only a warm-bound attempt

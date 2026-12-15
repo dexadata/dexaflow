@@ -4,8 +4,9 @@ body: |-
   is no longer run a second time (#1610). The warm worker keeps the
   outcome and re-sends it on its control stream until the control plane
   writes it, an infra mark on the attempt waits for the worker's
-  evidence, and a late report of an attempt lands over its own infra
-  mark. A FAILED outcome written over such a mark counts the try. The
+  evidence, and a late SUCCESS report of an attempt lands over its own
+  infra mark. A held FAILED outcome written over such a mark counts the
+  try. The
   worker side takes effect once a task image is rebuilt on this runtime;
   an older worker keeps nothing and its marks are confirmed as before.
 time: 2026-12-15T03:30:00.000000000+00:00

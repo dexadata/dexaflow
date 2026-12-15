@@ -278,12 +278,16 @@ func maxTries(task domain.TaskSpec) int {
 // ReportState records a state transition reported by the agent, persisting the
 // exit code and error message and stamping started/ended/duration timestamps.
 func (s *ExecutionStore) ReportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string) error {
-	return s.reportState(ctx, id, state, exitCode, errMsg, nil)
+	return s.reportState(ctx, id, state, exitCode, errMsg, nil, false)
 }
 
 // reportState is ReportState carrying a success's branch decision, nil for
-// every other report.
-func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string, branch []byte) error {
+// every other report. held is set for a warm worker's held outcome (ADR
+// 0116), the one origin whose FAILED may land over its attempt's infra mark:
+// the worker keeps a FAILED only when the attempt's code exited on its own,
+// while the report path also carries failures for code that never started,
+// a watchdog kill or a teardown, which the re-place must decide.
+func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string, branch []byte, held bool) error {
 	tid, rid, err := agentAttemptRef(id)
 	if err != nil {
 		return err
@@ -313,6 +317,9 @@ func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity,
 	// other is surfaced as a distinct condition so the caller can acknowledge
 	// the agent without pretending the write happened.
 	if len(rows) == 0 {
+		if state == domain.TaskStateFailed && !held {
+			return agentrpc.ErrStaleReport
+		}
 		return s.reportOverInfraMark(ctx, id, tid, state, exitCode, errMsg, branch)
 	}
 	if row := rows[0]; row.FirstStart && s.queueWait != nil {
@@ -352,7 +359,7 @@ func (s *ExecutionStore) ReportBranchSuccess(ctx context.Context, id auth.AgentI
 	if err != nil {
 		return fmt.Errorf("encoding branch decision: %w", err)
 	}
-	return s.reportState(ctx, id, domain.TaskStateSuccess, 0, "", raw)
+	return s.reportState(ctx, id, domain.TaskStateSuccess, 0, "", raw, false)
 }
 
 // Reschedule parks an active task instance in up_for_reschedule with its next-poke
