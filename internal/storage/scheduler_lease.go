@@ -99,7 +99,8 @@ func (l *SchedulerLease) TryAcquire(ctx context.Context) (bool, error) {
 }
 
 // endOlderTerms ends every session a leader of an older term tagged
-// (application_name dexaflow-leader/<term>), so a statement or a transaction
+// (application_name dexaflow-leader/<term>, with or without the capabilities
+// this release adds after it), so a statement or a transaction
 // of that term still in flight aborts instead of committing after the term
 // moved (ADR 0106, point 4). The deposed leader's pool reconnects with its old
 // tag, and the fence trigger refuses its writes from then on. Best effort: a
@@ -113,8 +114,8 @@ func (l *SchedulerLease) endOlderTerms(ctx context.Context, term int64) {
 		  WHERE datname = current_database()
 		    AND usename = current_user
 		    AND pid <> pg_backend_pid()
-		    AND CASE WHEN application_name ~ '^dexaflow-leader/[0-9]{1,18}$'
-		             THEN split_part(application_name, '/', 2)::bigint < $1
+		    AND CASE WHEN application_name ~ '^dexaflow-leader/[0-9]{1,18}(;|$)'
+		             THEN split_part(split_part(application_name, ';', 1), '/', 2)::bigint < $1
 		             ELSE false END`, term).Scan(&ended)
 	if err != nil {
 		slog.WarnContext(ctx, "ending the sessions of older scheduler terms", "term", term, "error", err)

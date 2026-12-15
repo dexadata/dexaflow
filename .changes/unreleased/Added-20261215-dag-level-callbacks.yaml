@@ -1,0 +1,15 @@
+kind: Added
+body: |-
+  **A DAG's `on_failure_callback` and `on_success_callback` run once per
+  settled run** (#2568). They were refused at compile. When a run settles in
+  that state, the scheduler starts the run's callback attempt in the DAG's
+  image, which calls every callable with Airflow 3.2's callback context:
+  the task context of the failed (or succeeded) task instance that ended
+  last plus `reason`, or `dag`, `run_id` and `reason` when there is none. It
+  never changes the run's state and is not retried. A `callbacks:` block in
+  `dexaflow.yaml` scopes its connections and variables and sets its
+  `start_within` and `timeout` deadlines. A clear of the run runs it again on
+  the next settle; the task id `__dag_callback__` is reserved.
+  `GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks` lists its tries
+  with their state, timestamps and log.
+time: 2026-12-15T12:00:00.000000000+00:00

@@ -22,9 +22,13 @@ import (
 // knownTaskInstanceInserts are the queries allowed to insert task instances.
 // Both take the state as a parameter; TestMaterializedTaskInstancesStartInNone
 // and TestNoProductionCallerOfCreateTaskInstance pin what their callers pass.
+// StampDagRunState inserts a run's callback attempt (ADR 0113) in scheduled,
+// before any attempt starts, so every later end of it is an UPDATE the
+// trigger sees.
 var knownTaskInstanceInserts = map[string]bool{
 	"CreateTaskInstance":  true,
 	"CreateTaskInstances": true,
+	"StampDagRunState":    true,
 }
 
 // TestEveryTaskInstanceInsertIsKnown lists the queries that insert into

@@ -33,6 +33,18 @@ var irreversibleLeftovers = map[string]string{
 	"enum task_state none,scheduled,queued,running,deferred,success,failed,skipped,upstream_failed,up_for_retry,up_for_reschedule,removed": "enum task_state none,scheduled,queued,running,deferred,success,failed,skipped,upstream_failed,up_for_retry,up_for_reschedule",
 }
 
+// keptAdditiveColumns are the columns a down migration leaves in place on
+// purpose (ADR 0090): additive columns the previous release never reads, and
+// whose up adds them with IF NOT EXISTS, so the next up applies cleanly. Each
+// is the schema line the round trip may leave that the floor did not have.
+var keptAdditiveColumns = map[string]bool{
+	// 065_dag_callbacks.down.sql keeps what its up added (ADR 0113, section 6).
+	// PostgreSQL 18 also lists the NOT NULL of type as a named constraint.
+	"column dag_runs.callback_claimed_at timestamp with time zone timestamptz null=YES default=": true,
+	"column task_instances.type text text null=NO default='task'::text":                          true,
+	"constraint task_instances task_instances_type_not_null NOT NULL type":                       true,
+}
+
 // TestMigrationsRoundTripIntegration migrates a scratch database up to
 // roundTripFloor and snapshots its schema, goes up to the head, back down to
 // the floor, compares the schema with the snapshot, and goes up again. A down
@@ -94,11 +106,17 @@ func TestMigrationsRoundTripIntegration(t *testing.T) {
 		}
 	}
 	after := schemaSnapshot(t, scratchURL)
-	for i, l := range after {
-		if was, ok := irreversibleLeftovers[l]; ok {
-			after[i] = was
+	kept := after[:0]
+	for _, l := range after {
+		if keptAdditiveColumns[l] {
+			continue
 		}
+		if was, ok := irreversibleLeftovers[l]; ok {
+			l = was
+		}
+		kept = append(kept, l)
 	}
+	after = kept
 	if diff := diffLines(before, after); diff != "" {
 		t.Errorf("the schema at %d after going up to %d and back differs from the one the ups built:\n%s", roundTripFloor, head, diff)
 	}

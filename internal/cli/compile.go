@@ -1129,6 +1129,9 @@ func overlayProject(dagJSONPath string, cfg *domain.LeoflowConfig) error {
 		return fmt.Errorf("parsing %s: %w", dagJSONPath, uerr)
 	}
 	overlayDAGFields(&spec, cfg)
+	if cerr := overlayCallbacks(&spec, cfg.Callbacks); cerr != nil {
+		return cerr
+	}
 	if verr := validateTaskBindings(cfg.Tasks, spec.Tasks); verr != nil {
 		return verr
 	}
@@ -1161,7 +1164,7 @@ func overlayProject(dagJSONPath string, cfg *domain.LeoflowConfig) error {
 // hasProjectOverlay reports whether cfg declares anything overlayProject
 // writes onto dag.json.
 func hasProjectOverlay(cfg *domain.LeoflowConfig) bool {
-	return cfg.Staging != nil || cfg.Alerts != nil || cfg.MinIdleWorkers > 0 ||
+	return cfg.Staging != nil || cfg.Alerts != nil || cfg.MinIdleWorkers > 0 || cfg.Callbacks != nil ||
 		len(cfg.Tasks) > 0 || hasDAGDefaults(cfg.Defaults)
 }
 
@@ -1177,6 +1180,25 @@ func overlayDAGFields(spec *domain.DAGSpec, cfg *domain.LeoflowConfig) {
 	if cfg.MinIdleWorkers > 0 {
 		spec.MinIdleWorkers = cfg.MinIdleWorkers
 	}
+}
+
+// overlayCallbacks compiles the callbacks: block of dexaflow.yaml onto spec
+// (ADR 0113). A block for a DAG that declares no DAG-level callback would
+// scope nothing, so it is refused rather than dropped.
+func overlayCallbacks(spec *domain.DAGSpec, cfg *domain.CallbacksConfig) error {
+	if cfg == nil {
+		return nil
+	}
+	if len(spec.DagCallbacks) == 0 {
+		return fmt.Errorf("dexaflow.yaml callbacks: is set, but DAG %q declares no on_failure_callback "+
+			"or on_success_callback; remove the block or declare the callback on the DAG", spec.DagID)
+	}
+	scope, err := cfg.Scope()
+	if err != nil {
+		return fmt.Errorf("dexaflow.yaml %w", err)
+	}
+	spec.Callbacks = scope
+	return nil
 }
 
 // validateTaskBindings guards the YAML↔task binding: every key in the dexaflow.yaml

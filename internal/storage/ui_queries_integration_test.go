@@ -403,7 +403,7 @@ func TestDashboardStatsIntegration(t *testing.T) {
 	if err := sched.ApplyTransition(ctx, failUUID, "b", domain.TaskStateFailed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sched.SetRunState(ctx, failUUID, domain.DagRunStateRunning, domain.DagRunStateFailed); err != nil {
+	if _, err := settleForTest(t, ctx, sched, failUUID, domain.DagRunStateRunning, domain.DagRunStateFailed); err != nil {
 		t.Fatal(err)
 	}
 	runUUID := mkRun(dagRun)
@@ -643,7 +643,7 @@ func TestListDagsFilteredIntegration(t *testing.T) {
 		}
 		for _, r := range runs {
 			if r.DagID == tc.id {
-				if _, serr := sched.SetRunState(ctx, r.RunID, domain.DagRunStateRunning, tc.state); serr != nil {
+				if _, serr := settleForTest(t, ctx, sched, r.RunID, domain.DagRunStateRunning, tc.state); serr != nil {
 					t.Fatal(serr)
 				}
 			}

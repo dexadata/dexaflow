@@ -230,6 +230,9 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		metrics,
 		logger,
 	))
+	// DAG-level callbacks (ADR 0113): a settle claims one, and the tick
+	// dispatches it, only while every replica handles callback attempts.
+	sched.SetDagCallbacks(store, storage.NewControlPlaneReplicas(pg))
 	podDispatch, dispatchCloser, err := setupDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, podCaches, logSink, extraHooks, logger, metrics)
 	if err != nil {
 		return nil, false, nil, err

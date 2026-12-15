@@ -392,6 +392,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			Favorites:      repo,
 			ImportErrors:   repo,
 			DbtManifests:   repo,
+			DagCallbacks:   repo,
 			Audit:          repo,
 		},
 	}, cfg, repo), cfg, repo, tel.Metrics))

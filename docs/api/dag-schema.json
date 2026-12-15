@@ -142,6 +142,28 @@
       },
       "additionalProperties": false
     },
+    "dag_callbacks": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["on_failure", "on_success"] },
+      "uniqueItems": true,
+      "description": "DAG-level callbacks the DAG declares (ADR 0113): on_failure for on_failure_callback, on_success for on_success_callback. Each runs once when a run settles in that state, as the task instance __dag_callback__. Absent declares none."
+    },
+    "dag_module": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Module that declares the DAG, which the callback attempt imports to read its callbacks (ADR 0113). Required with dag_callbacks."
+    },
+    "callbacks": {
+      "type": "object",
+      "description": "The callback attempt's secret scope and deadlines (ADR 0113), overlaid from the callbacks: block of dexaflow.yaml. Empty lists take the DAG-level declaration.",
+      "properties": {
+        "connections": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "variables": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "start_within_seconds": { "type": "integer", "minimum": 1, "description": "Seconds a claimed callback may wait to start before it fails. Default 1800." },
+        "timeout_seconds": { "type": "integer", "minimum": 1, "description": "The callback attempt's execution timeout. Default 600." }
+      },
+      "additionalProperties": false
+    },
     "variables": {
       "type": "array",
       "items": { "type": "string" },

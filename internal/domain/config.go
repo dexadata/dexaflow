@@ -63,6 +63,11 @@ type LeoflowConfig struct {
 	// Airflow DAG attribute), so it lives in dexaflow.yaml and the compiler overlays
 	// it onto the produced dag.json.
 	Alerts *AlertsConfig `json:"alerts,omitempty" yaml:"alerts,omitempty"`
+	// Callbacks scopes the secrets of the attempt that runs the DAG's
+	// on_failure_callback and on_success_callback and sets its deadlines
+	// (ADR 0113). The compiler overlays it onto dag.json. Nil takes the
+	// DAG-level connections: and variables: and the default deadlines.
+	Callbacks *CallbacksConfig `json:"callbacks,omitempty" yaml:"callbacks,omitempty"`
 	// MinIdleWorkers is the number of idle warm workers the DAG asks to keep
 	// for its current version (ADR 0058, ADR 0082): with warm pools on, an
 	// unpaused DAG that declares it is prewarmed from the moment a version
@@ -323,6 +328,9 @@ func (c *LeoflowConfig) Validate() error {
 		return err
 	}
 	if err := c.validateMinIdleWorkers(); err != nil {
+		return err
+	}
+	if err := c.validateCallbacks(); err != nil {
 		return err
 	}
 	if c.Build != nil {

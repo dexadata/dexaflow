@@ -246,6 +246,7 @@ func newRouteWalkFixture(t *testing.T) *routeWalkFixture {
 				Favorites:      repo,
 				ImportErrors:   repo,
 				DbtManifests:   repo,
+				DagCallbacks:   repo,
 				Audit:          repo,
 			},
 		})

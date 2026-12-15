@@ -48,6 +48,7 @@ chart's own values (image, replicas, ingress, Postgres/Redis wiring), see the
 | `dbt` | object | _(none)_ | A dbt project as the DAG source, instead of `dag.py` (ADR 0042); see [dbt](/author-dags/dbt/). |
 | `dbt_groups` | object | _(none)_ | dbt projects embedded as task groups in a `dag.py` (ADR 0043), each key the name passed to `dbt_group(name)`; see [dbt](/author-dags/dbt/). |
 | `alerts` | object | _(none)_ | On-failure alerts the scheduler sends when a run fails, with no task pod; see [Alerting](/author-dags/alerting/). |
+| `callbacks` | object | _(none)_ | The attempt that runs the DAG's on_failure_callback and on_success_callback once a run settles (ADR 0113): the secrets it may read and its deadlines. Without this block it gets the DAG-level connections and variables. |
 | `compat` | object | _(none)_ | Opt-ins that relax an Airflow compatibility refusal for the whole project (#2444). |
 | `tasks` | object, keyed by task_id | _(none)_ | Per-task overrides (ADR 0023): `retries`, `retry_delay_seconds`, `execution_timeout_seconds`, `size`, `env`, `resources`, `execution`, `connections`, `variables`. An unknown task id fails the compile. `size` is the task's pool slots, 1 to 1024 (ADR 0066, see [Task size](/author-dags/dag-authoring/#task-size-size-adr-0066)). |
 

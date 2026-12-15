@@ -202,6 +202,10 @@ func Run(ctx context.Context, opts Options) error {
 	// stops it (ADR 0090 decision 5).
 	ctx, releaseReplaced := stopOnReplaced(ctx, pg)
 	defer releaseReplaced()
+	// Every replica, in every role, records its release and capabilities, so
+	// the leader claims DAG callbacks only once the whole control plane
+	// handles them (ADR 0113, section 6).
+	go heartbeatReplica(ctx, storage.NewControlPlaneReplicas(pg), replicaName(), version.Get().Version, replicaBeat, tel.Logger)
 
 	// Datastore for XCom + live-log tailing: Redis when configured (production,
 	// ADR 0006), or the embedded Postgres/in-process backends when no Redis is
