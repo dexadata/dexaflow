@@ -261,6 +261,7 @@ holds, then re-run.
 | 061 (`branch_decision`) | 61 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 60; retry when `task_instances` is quiet |
 | 062 (dbt manifests) | 62 | nothing: one transaction, rolled back, so neither table is there yet | 61 |
 | 063 (`schedule_tracked_since`) | 63 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 62; retry when `dags` is quiet |
+| 064 (`xcom_values`) | 64 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 63 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's

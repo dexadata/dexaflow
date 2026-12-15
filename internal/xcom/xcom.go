@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/dexadata/dexaflow/pkg/xcomstore"
 )
 
@@ -82,6 +84,18 @@ type Index interface {
 	RecordXCom(ctx context.Context, entry IndexEntry) error
 }
 
+// TxIndex is an Index that can record an entry inside a transaction the
+// caller opened on the same database.
+type TxIndex interface {
+	RecordXComTx(ctx context.Context, tx pgx.Tx, entry IndexEntry) error
+}
+
+// IndexedPusher is a Backend on the database of the index: it stores a value
+// and runs record, which writes the index row, in one transaction (#2732).
+type IndexedPusher interface {
+	PushIndexed(ctx context.Context, key string, entry Entry, ttl time.Duration, record func(ctx context.Context, tx pgx.Tx) error) error
+}
+
 // Service validates and stores XCom values, recording their metadata in the index.
 type Service struct {
 	backend Backend
@@ -100,7 +114,9 @@ func NewService(backend Backend, index Index, ttl time.Duration) *Service {
 }
 
 // Push validates the payload (size, then schema if non-nil) and stores it,
-// recording its metadata in the index.
+// recording its metadata in the index: in one transaction when the backend
+// is an IndexedPusher and the index a TxIndex, else the value first and the
+// index row after it.
 func (s *Service) Push(ctx context.Context, key Key, value []byte, contentType string, schema map[string]any) error {
 	if len(value) > MaxSizeBytes {
 		return fmt.Errorf("%w: %d bytes", ErrTooLarge, len(value))
@@ -113,11 +129,9 @@ func (s *Service) Push(ctx context.Context, key Key, value []byte, contentType s
 	if contentType == "" {
 		contentType = "application/json"
 	}
-	entry := Entry{Value: value, ContentType: contentType, SizeBytes: len(value), CreatedAt: s.now()}
-	if err := s.backend.Push(ctx, key.String(), entry, s.ttl); err != nil {
-		return fmt.Errorf("storing xcom: %w", err)
-	}
-	return s.index.RecordXCom(ctx, IndexEntry{
+	now := s.now()
+	entry := Entry{Value: value, ContentType: contentType, SizeBytes: len(value), CreatedAt: now}
+	idx := IndexEntry{
 		TenantID:    key.TenantID,
 		RunID:       key.RunID,
 		TaskID:      key.TaskID,
@@ -125,8 +139,26 @@ func (s *Service) Push(ctx context.Context, key Key, value []byte, contentType s
 		RedisKey:    key.String(),
 		SizeBytes:   len(value),
 		ContentType: contentType,
-		ExpiresAt:   s.now().Add(s.ttl),
-	})
+		ExpiresAt:   now.Add(s.ttl),
+	}
+	// On the Postgres datastore the value and its index row share the
+	// database, so they commit together: a failed index write leaves no
+	// orphan value (ADR 0117).
+	if ip, ok := s.backend.(IndexedPusher); ok {
+		if ti, ok := s.index.(TxIndex); ok {
+			err := ip.PushIndexed(ctx, key.String(), entry, s.ttl, func(ctx context.Context, tx pgx.Tx) error {
+				return ti.RecordXComTx(ctx, tx, idx)
+			})
+			if err != nil {
+				return fmt.Errorf("storing xcom: %w", err)
+			}
+			return nil
+		}
+	}
+	if err := s.backend.Push(ctx, key.String(), entry, s.ttl); err != nil {
+		return fmt.Errorf("storing xcom: %w", err)
+	}
+	return s.index.RecordXCom(ctx, idx)
 }
 
 // Fetch returns the XCom value for the key, or ErrNotFound if absent/expired.
