@@ -87,6 +87,7 @@ type fakeStore struct {
 	// poolBudgetsCalls counts PoolBudgets invocations so a Lite/pools-disabled tick
 	// can be asserted to never query pool budgets (ADR 0053 Stage 3).
 	poolBudgets      map[string]int
+	poolBudgetsErr   error
 	poolBudgetsCalls int
 	// queuedExpect records the next_dispatch_at each guarded queued write was
 	// conditioned on; queuedSuperseded makes that write find the row already
@@ -147,7 +148,7 @@ func (f *fakeStore) ScheduledDAGs(_ context.Context, now time.Time) ([]Scheduled
 }
 func (f *fakeStore) PoolBudgets(context.Context) (map[string]int, error) {
 	f.poolBudgetsCalls++
-	return f.poolBudgets, nil
+	return f.poolBudgets, f.poolBudgetsErr
 }
 func (f *fakeStore) CreateScheduledRun(_ context.Context, tenantID, dagID string, logical time.Time) error {
 	if f.createErr {

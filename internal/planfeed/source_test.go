@@ -177,3 +177,28 @@ func TestFeedRefusedServerIdentityFallsBackToTheCounter(t *testing.T) {
 		t.Error("Start hid an identity read that failed for another reason")
 	}
 }
+
+// Load does not block on the horizon: until it passes the source answers
+// scheduler.ErrViewNotReady without reading the view, setting the switch
+// once and waiting on that switch's transaction across calls.
+func TestSourceLoadDoesNotWaitForTheHorizon(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &fakeStore{wasOn: true, horizonAfter: 2}
+	f, _ := newTestFeed(store, &now)
+	views := &fakeViews{}
+	src := NewSource(f, views)
+	for range 2 {
+		if _, err := src.Load(context.Background()); !errors.Is(err, scheduler.ErrViewNotReady) {
+			t.Fatalf("Load = %v, want ErrViewNotReady", err)
+		}
+	}
+	if views.loads != 0 || len(store.enables) != 1 {
+		t.Errorf("before the horizon: %d view loads, %d switch writes; want 0 and 1", views.loads, len(store.enables))
+	}
+	if _, err := src.Load(context.Background()); err != nil {
+		t.Fatalf("Load once the horizon passed: %v", err)
+	}
+	if views.loads != 1 {
+		t.Errorf("view loads = %d, want 1", views.loads)
+	}
+}
