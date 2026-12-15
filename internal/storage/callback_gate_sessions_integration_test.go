@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -82,7 +81,7 @@ func openSession(t *testing.T, dsn, name string) *pgx.Conn {
 func TestCallbackGateStaysClosedWhileAnOldSessionIsConnectedIntegration(t *testing.T) {
 	dsn := gateRoleURL(t)
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dsn})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: dsn})
 	if err != nil {
 		t.Fatalf("connect as the gate role: %v", err)
 	}

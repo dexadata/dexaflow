@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 // runtimeParams is the startup parameters of a pool config.
@@ -29,13 +27,13 @@ func TestPoolsNameTheirSessionsWithTheCapabilities(t *testing.T) {
 		{"a long name in the url", "postgres://u:p@localhost:5432/db?application_name=" + strings.Repeat("x", 80), ";app=xxx"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfgs := map[string]func(config.DatabaseSection) (any, error){
-				"main":   func(c config.DatabaseSection) (any, error) { return mainPoolConfig(c) },
-				"small":  func(c config.DatabaseSection) (any, error) { return smallPoolConfig(c, 2) },
-				"leader": func(c config.DatabaseSection) (any, error) { return leaderPoolConfig(c) },
+			cfgs := map[string]func(DatabaseOptions) (any, error){
+				"main":   func(c DatabaseOptions) (any, error) { return mainPoolConfig(c) },
+				"small":  func(c DatabaseOptions) (any, error) { return smallPoolConfig(c, 2) },
+				"leader": func(c DatabaseOptions) (any, error) { return leaderPoolConfig(c) },
 			}
 			for pool, build := range cfgs {
-				pc, err := build(config.DatabaseSection{URL: tc.url})
+				pc, err := build(DatabaseOptions{URL: tc.url})
 				if err != nil {
 					t.Fatal(err)
 				}

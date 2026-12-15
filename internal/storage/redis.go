@@ -9,8 +9,6 @@ import (
 	"os"
 
 	"github.com/redis/go-redis/v9"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 // Redis wraps a go-redis client used for XCom values and the live log tail:
@@ -64,7 +62,7 @@ func redisOptions(url, caPath string) (*redis.Options, error) {
 // TLS verifies each node against the address it dials (the master a sentinel
 // names, a cluster node), never the URL's host. The explicit timeouts and
 // pool size override the URL's and the client's defaults when positive.
-func redisUniversalOptions(cfg config.RedisSection) (*redis.UniversalOptions, error) {
+func redisUniversalOptions(cfg RedisOptions) (*redis.UniversalOptions, error) {
 	base := &redis.Options{}
 	if cfg.URL != "" {
 		var err error
@@ -133,7 +131,7 @@ func redisUniversalOptions(cfg config.RedisSection) (*redis.UniversalOptions, er
 // fast (#2359): it honors each call's context deadline and does not retry, so
 // a hung Redis costs a call its deadline and no more. The XCom and rate limit
 // client keeps the configured timeouts and retries. It connects lazily.
-func NewCacheRedisClient(cfg config.RedisSection) (redis.UniversalClient, error) {
+func NewCacheRedisClient(cfg RedisOptions) (redis.UniversalClient, error) {
 	opts, err := redisUniversalOptions(cfg)
 	if err != nil {
 		return nil, err
@@ -144,7 +142,7 @@ func NewCacheRedisClient(cfg config.RedisSection) (redis.UniversalClient, error)
 }
 
 // NewRedis connects to Redis and verifies connectivity.
-func NewRedis(ctx context.Context, cfg config.RedisSection) (*Redis, error) {
+func NewRedis(ctx context.Context, cfg RedisOptions) (*Redis, error) {
 	opts, err := redisUniversalOptions(cfg)
 	if err != nil {
 		return nil, err

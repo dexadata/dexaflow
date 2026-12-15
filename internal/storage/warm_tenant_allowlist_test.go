@@ -3,7 +3,6 @@ package storage
 import (
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -17,7 +16,7 @@ func TestWarmTargetsHonourTheTenantImageList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec := config.ExecutionSection{WarmPoolsEnabled: true, MinIdleWorkers: 1, MaxPoolSize: 4}
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 4}}
 	got := warmTargets([]activeWarmVersion{
 		{dagVersionID: "own", image: "registry.example.com/team-a/etl:1", tenantName: "team-a"},
 		{dagVersionID: "foreign", image: "registry.example.com/team-b/etl:1", tenantName: "team-a"},
