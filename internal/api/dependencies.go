@@ -351,6 +351,9 @@ type StoreDeps struct {
 	// DbtManifests keeps the dbt manifests stored with DAG versions (ADR
 	// 0112, #570). Nil leaves the dbt manifest routes unregistered.
 	DbtManifests DbtManifestStore
+	// DagCallbacks reads the tries of a run's callback attempt (ADR 0113).
+	// Nil leaves the run's callbacks route unregistered.
+	DagCallbacks DagCallbackReader
 }
 
 // ErrMissingDependency is wrapped by the error NewServer returns for a

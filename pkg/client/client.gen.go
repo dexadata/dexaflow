@@ -83,6 +83,24 @@ func (e DAGRunState) Valid() bool {
 	}
 }
 
+// Defines values for DagCallbackTryKind.
+const (
+	OnFailure DagCallbackTryKind = "on_failure"
+	OnSuccess DagCallbackTryKind = "on_success"
+)
+
+// Valid indicates whether the value is a known member of the DagCallbackTryKind enum.
+func (e DagCallbackTryKind) Valid() bool {
+	switch e {
+	case OnFailure:
+		return true
+	case OnSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaskExecutionMode.
 const (
 	TaskExecutionModeDedicated TaskExecutionMode = "dedicated"
@@ -480,6 +498,34 @@ type DAGRunCreate struct {
 type DAGUpdate struct {
 	IsPaused *bool `json:"is_paused,omitempty"`
 }
+
+// DagCallbackTry One try of a run's DAG-level callback attempt (ADR 0113).
+type DagCallbackTry struct {
+	// Duration Seconds the try ran.
+	Duration *float32   `json:"duration,omitempty"`
+	EndDate  *time.Time `json:"end_date,omitempty"`
+
+	// ErrorMessage Why the try failed, when it did.
+	ErrorMessage *string `json:"error_message,omitempty"`
+
+	// Kind The callback the run's settle claimed; known for the current try only.
+	Kind *DagCallbackTryKind `json:"kind,omitempty"`
+
+	// LogUrl The path of the try's log under /api/v2.
+	LogUrl        string     `json:"log_url"`
+	MaxTries      int        `json:"max_tries"`
+	QueuedWhen    *time.Time `json:"queued_when,omitempty"`
+	ScheduledWhen *time.Time `json:"scheduled_when,omitempty"`
+	StartDate     *time.Time `json:"start_date,omitempty"`
+	State         string     `json:"state"`
+
+	// TaskId Always __dag_callback__.
+	TaskId    string `json:"task_id"`
+	TryNumber int    `json:"try_number"`
+}
+
+// DagCallbackTryKind The callback the run's settle claimed; known for the current try only.
+type DagCallbackTryKind string
 
 // DagCurrentVersionChange defines model for DagCurrentVersionChange.
 type DagCurrentVersionChange struct {
@@ -1411,6 +1457,13 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id} (the `GetDagRun` operationId).
 	GetDagRun(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListDagRunCallbacks List the run's DAG callback tries (Dexaflow)
+	//
+	// Each try of the run's DAG-level callback attempt (ADR 0113), oldest first: its state, try, timestamps and the link to its log. The callback attempt is not a task of the DAG, so the task instance lists leave it out; this is where it is read. Empty when the run claimed no callback. Needs read on task instances.
+	//
+	// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks (the `ListDagRunCallbacks` operationId).
+	ListDagRunCallbacks(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ClearDagRunWithBody Clear a whole DAG run (queue its task instances for re-run)
 	//
 	// The run page's Clear action. A dry run (the default) answers the task instances the clear would reset. The clear itself resets them, re-queues the run and answers the run.
@@ -2092,6 +2145,23 @@ func (c *Client) TriggerDagRun(ctx context.Context, dagId DagID, body TriggerDag
 // Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id} (the `GetDagRun` operationId).
 func (c *Client) GetDagRun(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetDagRunRequest(c.Server, dagId, dagRunId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListDagRunCallbacks List the run's DAG callback tries (Dexaflow)
+//
+// Each try of the run's DAG-level callback attempt (ADR 0113), oldest first: its state, try, timestamps and the link to its log. The callback attempt is not a task of the DAG, so the task instance lists leave it out; this is where it is read. Empty when the run claimed no callback. Needs read on task instances.
+//
+// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks (the `ListDagRunCallbacks` operationId).
+func (c *Client) ListDagRunCallbacks(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDagRunCallbacksRequest(c.Server, dagId, dagRunId)
 	if err != nil {
 		return nil, err
 	}
@@ -3561,6 +3631,47 @@ func NewGetDagRunRequest(server string, dagId DagID, dagRunId DagRunID) (*http.R
 	return req, nil
 }
 
+// NewListDagRunCallbacksRequest constructs an http.Request for the ListDagRunCallbacks method
+func NewListDagRunCallbacksRequest(server string, dagId DagID, dagRunId DagRunID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dag_id", dagId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "dag_run_id", dagRunId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/dags/%s/dagRuns/%s/callbacks", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewClearDagRunRequest calls the generic ClearDagRun builder with application/json body
 func NewClearDagRunRequest(server string, dagId DagID, dagRunId DagRunID, body ClearDagRunJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -4967,6 +5078,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id} (the `GetDagRun` operationId).
 	GetDagRunWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*GetDagRunResponse, error)
+
+	// ListDagRunCallbacksWithResponse List the run's DAG callback tries (Dexaflow)
+	//
+	// Each try of the run's DAG-level callback attempt (ADR 0113), oldest first: its state, try, timestamps and the link to its log. The callback attempt is not a task of the DAG, so the task instance lists leave it out; this is where it is read. Empty when the run claimed no callback. Needs read on task instances.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks (the `ListDagRunCallbacks` operationId).
+	ListDagRunCallbacksWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*ListDagRunCallbacksResponse, error)
 
 	// ClearDagRunWithBodyWithResponse Clear a whole DAG run (queue its task instances for re-run)
 	//
@@ -6429,6 +6549,67 @@ func (r GetDagRunResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetDagRunResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListDagRunCallbacksResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Callbacks    []DagCallbackTry `json:"callbacks"`
+		TotalEntries int              `json:"total_entries"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListDagRunCallbacksResponse) GetJSON200() *struct {
+	Callbacks    []DagCallbackTry `json:"callbacks"`
+	TotalEntries int              `json:"total_entries"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListDagRunCallbacksResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListDagRunCallbacksResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r ListDagRunCallbacksResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDagRunCallbacksResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDagRunCallbacksResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListDagRunCallbacksResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -8294,6 +8475,21 @@ func (c *ClientWithResponses) GetDagRunWithResponse(ctx context.Context, dagId D
 	return ParseGetDagRunResponse(rsp)
 }
 
+// ListDagRunCallbacksWithResponse List the run's DAG callback tries (Dexaflow)
+//
+// Each try of the run's DAG-level callback attempt (ADR 0113), oldest first: its state, try, timestamps and the link to its log. The callback attempt is not a task of the DAG, so the task instance lists leave it out; this is where it is read. Empty when the run claimed no callback. Needs read on task instances.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks (the `ListDagRunCallbacks` operationId).
+func (c *ClientWithResponses) ListDagRunCallbacksWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*ListDagRunCallbacksResponse, error) {
+	rsp, err := c.ListDagRunCallbacks(ctx, dagId, dagRunId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDagRunCallbacksResponse(rsp)
+}
+
 // ClearDagRunWithBodyWithResponse Clear a whole DAG run (queue its task instances for re-run)
 //
 // The run page's Clear action. A dry run (the default) answers the task instances the clear would reset. The clear itself resets them, re-queues the run and answers the run.
@@ -9782,6 +9978,49 @@ func ParseGetDagRunResponse(rsp *http.Response) (*GetDagRunResponse, error) {
 			headers.RetryAfter = &value
 		}
 		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListDagRunCallbacksResponse parses an HTTP response from a ListDagRunCallbacksWithResponse call
+func ParseListDagRunCallbacksResponse(rsp *http.Response) (*ListDagRunCallbacksResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDagRunCallbacksResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Callbacks    []DagCallbackTry `json:"callbacks"`
+			TotalEntries int              `json:"total_entries"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	}
 
 	return response, nil

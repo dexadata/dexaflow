@@ -664,14 +664,14 @@ issue.
   defaults (`None`, `0`) still compile. Use `execution_timeout` on the tasks
   to bound a run.
 - **More DAG arguments Dexaflow does not honor**, refused at compile from
-  0.5.11 when set to anything but their default: `on_failure_callback` and
-  `on_success_callback` on the DAG (put `on_failure_callback` in
-  `default_args` so every task runs it, or use an `alerts:` block),
-  `sla_miss_callback`, `fail_fast`, `deadline`, `access_control` (access
+  0.5.11 when set to anything but their default: `sla_miss_callback`, `fail_fast`, `deadline`, `access_control` (access
   follows Dexaflow's roles), `allowed_run_types`, and the template options
   `render_template_as_native_obj`, `user_defined_macros`,
   `user_defined_filters`, `template_searchpath`, `template_undefined` and
-  `jinja_environment_kwargs`. Each was dropped without a word before.
+  `jinja_environment_kwargs`. Each was dropped without a word before. The
+  DAG's `on_failure_callback` and `on_success_callback`, refused from 0.5.11,
+  now run once per settled run
+  ([DAG-level callbacks](/author-dags/alerting/#dag-level-on_failure_callback-and-on_success_callback)).
 - **`concurrency=` on the DAG**: refused at compile; Airflow 3 removed it. Use
   [`max_active_tasks`](#task-concurrency-per-run-max_active_tasks), a cap per
   DAG run.

@@ -230,7 +230,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 	slog.Info("agent startup", "phase", "task spec fetched")
 	r.attemptEpoch = spec.GetAttemptEpoch()
 	r.branchTask = spec.GetBranch() != nil
-	argv, err := BuildCommand(spec.GetOperator(), spec.GetEntrypoint(), spec.GetOperatorClass())
+	argv, err := commandFor(spec)
 	if err != nil {
 		return err
 	}

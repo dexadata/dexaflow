@@ -20,7 +20,8 @@ import (
 // dispatch workers, the reapers, the reconcilers, retention) run on a
 // dedicated pool whose every session carries the lease term of the replica's
 // latest leadership: dexaflow.leader_term, and an application_name of
-// dexaflow-leader/<term> that a newer leader uses to end those sessions. The
+// dexaflow-leader/<term> that a newer leader uses to end those sessions,
+// followed by this release's capabilities (ADR 0113, section 6). The
 // statement triggers of migration 060 refuse a write from a session whose tag
 // is not the lease's current term. Only a change costs a round trip: the tag
 // a session carries is remembered on the connection itself.
@@ -56,7 +57,7 @@ func tagLeaderTerm(lease *SchedulerLease) func(context.Context, *pgx.Conn) (bool
 		}
 		if _, err := conn.Exec(ctx,
 			"SELECT set_config('dexaflow.leader_term', $1, false), set_config('application_name', $2, false)",
-			want, "dexaflow-leader/"+want); err != nil {
+			want, leaderApplicationName(want)); err != nil {
 			delete(data, leaderTermData)
 			if conn.IsClosed() {
 				// A newer leader ended this session (ADR 0106, point 4), or it

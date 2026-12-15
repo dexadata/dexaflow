@@ -1489,6 +1489,36 @@ paths:
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 
+  /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks:
+    parameters:
+      - $ref: "#/components/parameters/DagID"
+      - $ref: "#/components/parameters/DagRunID"
+    get:
+      summary: List the run's DAG callback tries (Dexaflow)
+      description: >-
+        Each try of the run's DAG-level callback attempt (ADR 0113), oldest
+        first: its state, try, timestamps and the link to its log. The
+        callback attempt is not a task of the DAG, so the task instance lists
+        leave it out; this is where it is read. Empty when the run claimed no
+        callback. Needs read on task instances.
+      operationId: listDagRunCallbacks
+      tags: [DAG Runs]
+      responses:
+        "200":
+          description: The callback tries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [callbacks, total_entries]
+                properties:
+                  callbacks:
+                    type: array
+                    items: { $ref: "#/components/schemas/DagCallbackTry" }
+                  total_entries: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/v2/dags/{dag_id}/clearTaskInstances:
     parameters:
       - $ref: "#/components/parameters/DagID"
@@ -2225,6 +2255,28 @@ components:
         sha256: { type: string, description: "The sha256 of the uncompressed manifest, in hex." }
         size_bytes: { type: integer, format: int64, description: The size of the uncompressed manifest. }
         version: { type: string, description: The DAG version the manifest belongs to. }
+
+    DagCallbackTry:
+      type: object
+      description: One try of a run's DAG-level callback attempt (ADR 0113).
+      required: [task_id, state, try_number, max_tries, log_url]
+      properties:
+        task_id: { type: string, description: "Always __dag_callback__." }
+        kind:
+          type: string
+          nullable: true
+          enum: [on_failure, on_success]
+          description: The callback the run's settle claimed; known for the current try only.
+        state: { type: string }
+        try_number: { type: integer }
+        max_tries: { type: integer }
+        scheduled_when: { type: string, format: date-time, nullable: true }
+        queued_when: { type: string, format: date-time, nullable: true }
+        start_date: { type: string, format: date-time, nullable: true }
+        end_date: { type: string, format: date-time, nullable: true }
+        duration: { type: number, nullable: true, description: Seconds the try ran. }
+        error_message: { type: string, nullable: true, description: "Why the try failed, when it did." }
+        log_url: { type: string, description: The path of the try's log under /api/v2. }
 
     DagCurrentVersionRequest:
       type: object
