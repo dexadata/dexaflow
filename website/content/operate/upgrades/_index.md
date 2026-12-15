@@ -23,6 +23,13 @@ concern.
 
 What changes in each release, and what to do before or after a `helm upgrade` to it, is in the [version notes](/operate/upgrades/version-notes/).
 
+The release page of each version (from 0.6.2 on) also opens with two sections
+to read before upgrading: **Rollback**, which says how to undo that upgrade
+(a binary swap when the release adds no migration, a schema step when every
+new migration can be undone without losing data, or a restore of the backup
+taken before the upgrade), and **Known issues**, the open regressions known
+in it.
+
 ## Lite: what is preserved across upgrades
 
 Reinstalling (running the new `install.sh`, or `brew upgrade dexaflow` once

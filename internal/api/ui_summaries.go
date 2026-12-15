@@ -71,11 +71,21 @@ func parseRunIDs(c *gin.Context) []string {
 	return out
 }
 
+// summaryFreshness returns the latest timestamp of the rows, part of the ETag,
+// and the runs that have at least one row. It does not group the rows.
+func summaryFreshness(tis []domain.TaskInstance) (latest time.Time, withRows map[string]bool) {
+	withRows = make(map[string]bool)
+	for i := range tis {
+		latest = maxTime(latest, tis[i].StartedAt, tis[i].EndedAt)
+		withRows[tis[i].RunID] = true
+	}
+	return latest, withRows
+}
+
 // aggregateSummaries groups task instances by run then task, keeping the
-// latest-try state and the min start / max end across tries. It returns the
-// per-run map and the freshness key (latest timestamp, total instance count).
-func aggregateSummaries(tis []domain.TaskInstance) (byRun map[string]map[string]*taskAgg, latest time.Time, count int) {
-	byRun = make(map[string]map[string]*taskAgg)
+// latest-try state and the min start / max end across tries.
+func aggregateSummaries(tis []domain.TaskInstance) map[string]map[string]*taskAgg {
+	byRun := make(map[string]map[string]*taskAgg)
 	for _, ti := range tis {
 		tasks := byRun[ti.RunID]
 		if tasks == nil {
@@ -93,9 +103,8 @@ func aggregateSummaries(tis []domain.TaskInstance) (byRun map[string]map[string]
 		}
 		a.minStart = earliest(a.minStart, ti.StartedAt)
 		a.maxEnd = latestOf(a.maxEnd, ti.EndedAt)
-		latest = maxTime(latest, ti.StartedAt, ti.EndedAt)
 	}
-	return byRun, latest, len(tis)
+	return byRun
 }
 
 func earliest(cur, candidate *time.Time) *time.Time {
@@ -153,8 +162,11 @@ func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, version
 			handleRepoError(c, err)
 			return
 		}
-		byRun, latest, count := aggregateSummaries(tis)
-		runVersions := runVersionNumbers(c, runs, versions, runIDs, byRun)
+		// The ETag reads the rows as they are; they are grouped only for a
+		// response that is sent, so a 304 skips it (#1620).
+		latest, withRows := summaryFreshness(tis)
+		count := len(tis)
+		runVersions := runVersionNumbers(c, runs, versions, runIDs, withRows)
 
 		// #289: mark-state PATCH changes a TI's state without moving its
 		// started/ended timestamps, so the original `count + latest` ETag
@@ -179,6 +191,7 @@ func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, version
 			return
 		}
 
+		byRun := aggregateSummaries(tis)
 		enc := json.NewEncoder(c.Writer)
 		for _, runID := range runIDs {
 			rec := gridTISummariesDTO{DagID: dagID, RunID: runID, TaskInstances: []lightTISummaryDTO{}}
@@ -213,9 +226,9 @@ type RunVersionLabeler interface {
 // the DAG's versions once and reads the runs' labels in one query when the
 // repository can (the grid polls this stream). A run that cannot be read, or a
 // DAG with no versions, maps to nil, which keeps the old null.
-func runVersionNumbers(c *gin.Context, runs DagRunRepository, versions DagVersionLister, runIDs []string, byRun map[string]map[string]*taskAgg) map[string]*int {
+func runVersionNumbers(c *gin.Context, runs DagRunRepository, versions DagVersionLister, runIDs []string, withRows map[string]bool) map[string]*int {
 	out := make(map[string]*int, len(runIDs))
-	if runs == nil || versions == nil || len(byRun) == 0 {
+	if runs == nil || versions == nil || len(withRows) == 0 {
 		return out
 	}
 	p := pinnedDagVersions(c, versions)
@@ -224,7 +237,7 @@ func runVersionNumbers(c *gin.Context, runs DagRunRepository, versions DagVersio
 	}
 	wanted := make([]string, 0, len(runIDs))
 	for _, runID := range runIDs {
-		if len(byRun[runID]) > 0 {
+		if withRows[runID] {
 			wanted = append(wanted, runID)
 		}
 	}

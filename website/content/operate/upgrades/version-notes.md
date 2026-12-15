@@ -264,6 +264,8 @@ holds, then re-run.
 | 065 (DAG callbacks) | 65 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 64; retry when `dag_runs` and `task_instances` are quiet |
 | 066 (`idx_ti_dag_callback_waiting`) | 66 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 65 |
 
+| 064 (index build) | 64 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_logical_run;` | 63 |
+
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
 `version`, `force`, `goto` and `up` with the same flags, so the commands this
@@ -1725,3 +1727,18 @@ at its next heartbeat. It reads `task_instances` once, as there is no index on
 `callback_claimed_at` columns stay: 0.6.1 never reads them, and every row it
 inserts is a `task` by the column's default. The rows of every task instance
 are kept.
+
+## Upgrading to 0.6.2: a new index on dag_runs
+
+Migration `064_dag_runs_dag_logical_run_index` builds
+`idx_dag_runs_dag_logical_run` on `dag_runs (dag_id, logical_date DESC,
+run_id DESC)` with `CREATE INDEX CONCURRENTLY`, so runs keep being written
+while it builds; on a large `dag_runs` table the hook Job takes longer than
+usual. Every lookup of a DAG's newest run now breaks a tie between two runs
+with the same logical date by `run_id`, the order the runs list already
+used, so the DAG list, its last-run filter and the dashboard counts always
+name the same run
+([#1620](https://github.com/dexadata/dexaflow/issues/1620)). The index is
+additive: 0.6.1 reads through `idx_dag_runs_dag_logical`, which stays, so a
+rollback keeps working. If the build is interrupted, follow the 064 row of
+[An interrupted migration](#an-interrupted-migration).
