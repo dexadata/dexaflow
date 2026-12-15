@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -136,20 +137,79 @@ func TestSweepNeverRemembersAPodWithoutUID(t *testing.T) {
 }
 
 // Skipping the settle skips only the database call: the pod still ages out
-// and is collected.
-func TestSweepStillCollectsARememberedPod(t *testing.T) {
+// and is collected, and right before the delete it is settled once more,
+// whatever the memory says. A failover the scheduler did not detect (with
+// incremental_tick off nothing clears the memory) can have lost the settle
+// the memory holds, and the pod is the only signal left of its outcome.
+func TestSweepSettlesARememberedPodOnceMoreBeforeTheAgedDelete(t *testing.T) {
 	pod := withUID(managedPod("p-fail", "ti-fail", corev1.PodFailed), "uid-1")
 	cs := fake.NewClientset(pod)
 	reporter := &countingReporter{}
 	r := NewReconciler(cs, "leoflow", reporter)
 	sweep(t, r)
+	sweep(t, r)
+	if got := reporter.callsFor("ti-fail"); got != 1 {
+		t.Fatalf("settle calls = %d before the pod aged, want 1", got)
+	}
 	r.now = func() time.Time { return time.Now().Add(podGCGracePeriod + time.Minute) }
 	sweep(t, r)
 	if !podGone(t, cs, "p-fail") {
 		t.Error("a remembered pod past the grace period must still be collected")
 	}
-	if got := reporter.callsFor("ti-fail"); got != 1 {
-		t.Errorf("settle calls = %d, want 1", got)
+	if got := reporter.callsFor("ti-fail"); got != 2 {
+		t.Errorf("settle calls = %d, want 2: once, then once more before the delete", got)
+	}
+}
+
+// A remembered pod whose last settle fails is kept: deleting it would lose
+// the only signal of its outcome.
+func TestSweepKeepsARememberedPodWhoseLastSettleFails(t *testing.T) {
+	pod := withUID(managedPod("p-fail", "ti-fail", corev1.PodFailed), "uid-1")
+	cs := fake.NewClientset(pod)
+	reporter := &countingReporter{}
+	r := NewReconciler(cs, "leoflow", reporter)
+	sweep(t, r)
+	reporter.fail = map[string]bool{"ti-fail": true}
+	r.now = func() time.Time { return time.Now().Add(podGCGracePeriod + time.Minute) }
+	sweep(t, r)
+	if podGone(t, cs, "p-fail") {
+		t.Error("a pod whose last settle failed was collected")
+	}
+}
+
+// The settled-run collection settles every remembered pod of the run once
+// more before its DeleteCollection, and leaves the run when one fails.
+func TestSettledRunCollectionSettlesRememberedPodsOnceMore(t *testing.T) {
+	for _, failLast := range []bool{false, true} {
+		t.Run(fmt.Sprintf("last settle fails=%v", failLast), func(t *testing.T) {
+			cs := fake.NewClientset(runPod("a1", "run-1", corev1.PodFailed, settleNow), runPod("a2", "run-1", corev1.PodFailed, settleNow))
+			reporter := &countingReporter{}
+			r := NewReconciler(cs, "leoflow", reporter)
+			r.now = func() time.Time { return settleNow }
+			runs := &fakeSettledRuns{settled: map[string]bool{}}
+			r.SetSettledRunCollection(runs)
+			sweep(t, r)
+			if n := len(actionsOf(cs, "delete-collection")); n != 0 {
+				t.Fatalf("delete-collection calls = %d before the run settled", n)
+			}
+			runs.settled["run-1"] = true
+			if failLast {
+				reporter.fail = map[string]bool{"ti-a2": true}
+			}
+			sweep(t, r)
+			for _, id := range []string{"ti-a1", "ti-a2"} {
+				if got := reporter.callsFor(id); got != 2 {
+					t.Errorf("%s settle calls = %d, want 2: once, then once more before the collection", id, got)
+				}
+			}
+			want := 1
+			if failLast {
+				want = 0
+			}
+			if n := len(actionsOf(cs, "delete-collection")); n != want {
+				t.Errorf("delete-collection calls = %d, want %d", n, want)
+			}
+		})
 	}
 }
 
