@@ -274,8 +274,8 @@ func (s *Server) registerFromStream(stream agentv1.AgentService_AwaitAssignmentS
 	}
 	dagVersion := reg.GetDagVersionId()
 	// pod_name is the worker's own downward-API pod name, the durable key a started
-	// attempt is bound to (ADR 0058 N1d-a1). It is a locator, not a credential — the
-	// identity above still governs authorization — so an empty value only means the
+	// attempt is bound to (ADR 0058 N1d-a1). It is a locator, not a credential (the
+	// identity above still governs authorization), so an empty value only means the
 	// binding degrades to per-pod liveness for this worker, never a refusal.
 	podName := reg.GetPodName()
 	send := make(chan *agentv1.WorkAssignment, 1)
