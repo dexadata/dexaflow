@@ -5,6 +5,7 @@ package storage_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -43,6 +44,21 @@ func TestPostgresRateLimitAcrossReplicasIntegration(t *testing.T) {
 	}
 	if !replicaB.Blocked("203.0.113.7") {
 		t.Error("the address is not blocked on the other replica")
+	}
+	// The device code limiter joins tenant and user with a NUL byte, which a
+	// Postgres text value cannot hold: such a key must count too, and a long
+	// one as well.
+	for _, key := range []string{"tenant\x00user", strings.Repeat("k", 4096)} {
+		nulA := auth.NewRateLimiter(2, time.Minute).Share(counter, scope)
+		nulB := auth.NewRateLimiter(2, time.Minute).Share(counter, scope)
+		if !nulA.Allow(key) || !nulB.Allow(key) || nulA.Allow(key) {
+			t.Errorf("a key of %d bytes was not shared: the third attempt across two replicas was allowed", len(key))
+		}
+		if n, gerr := counter.Get(ctx, scope+key); gerr != nil {
+			t.Errorf("Get of a key of %d bytes: %v", len(key), gerr)
+		} else if n != 0 {
+			t.Errorf("Get of an unused key = %d, want 0", n)
+		}
 	}
 	if n, gerr := counter.Get(ctx, "missing-key"); gerr != nil || n != 0 {
 		t.Errorf("Get of an absent key = %d, %v; want 0, nil", n, gerr)
@@ -150,7 +166,7 @@ func TestPostgresRateCounterRefundAndExpiryIntegration(t *testing.T) {
 		t.Fatalf("Sweep: %v", err)
 	}
 	var rows int
-	if err := pg.Pool.QueryRow(ctx, `SELECT count(*) FROM rate_limit_counters WHERE key = $1`, stale).Scan(&rows); err != nil {
+	if err := pg.Pool.QueryRow(ctx, `SELECT count(*) FROM rate_limit_counters WHERE key = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, stale).Scan(&rows); err != nil {
 		t.Fatalf("counting rows: %v", err)
 	}
 	if rows != 0 {
