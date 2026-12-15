@@ -614,7 +614,7 @@ func NewExecutionStore(pg *Postgres) *ExecutionStore
 NewExecutionStore builds an ExecutionStore over the given Postgres connection.
 
 <a name="ExecutionStore.ApplyWarmOutcome"></a>
-### func \(\*ExecutionStore\) [ApplyWarmOutcome](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/warm_outcome_store.go#L107>)
+### func \(\*ExecutionStore\) [ApplyWarmOutcome](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/warm_outcome_store.go#L105>)
 
 ```go
 func (s *ExecutionStore) ApplyWarmOutcome(ctx context.Context, o agentrpc.WarmOutcome) (agentrpc.WarmOutcomeResult, error)
