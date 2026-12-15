@@ -98,6 +98,8 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_retention_rows_eligible` | gauge | `table` | Rows the last retention dry run found eligible for deletion, by table, summed across all tenants. |
 | `dexaflow_scheduler_decisions_total` | counter | `decision_type` | Scheduler decisions by type. |
 | `dexaflow_scheduler_loop_duration_seconds` | histogram | _(none)_ | Duration of one scheduler loop iteration. |
+| `dexaflow_scheduler_plan_feed_rows` | gauge | _(none)_ | Rows in the plan_changes feed after the last prune of the leader, counted up to ten million. |
+| `dexaflow_scheduler_plan_feed_xmin_age_seconds` | gauge | _(none)_ | Seconds the xmin of the plan feed watermark has not moved. Growing means a long transaction holds the horizon back and the feed cannot be pruned below it. |
 | `dexaflow_scheduler_reacquire_seconds` | histogram | _(none)_ | Wall-clock seconds between a leader step-down and the same replica reacquiring leadership. A growing P99 signals leader churn that affects scheduling latency (#311). |
 | `dexaflow_scheduler_schedule_delay_seconds` | histogram | _(none)_ | Time from a scheduled run's slot to its creation, for the latest slot a tick created for a DAG. |
 | `dexaflow_scheduler_step_downs_total` | counter | `reason` | Scheduler leadership step-downs by reason (lock_released, check_timeout, term_superseded, shutdown). Operators alert on rate(...[5m]); a sudden uptick usually indicates a Postgres connection-stability issue (#311). |

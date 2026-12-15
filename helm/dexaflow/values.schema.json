@@ -2927,6 +2927,22 @@
                     "boolean",
                     "null"
                   ]
+                },
+                "planFeedXminAgeSeconds": {
+                  "type": [
+                    "integer",
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^-?[0-9]+$"
+                },
+                "planFeedRows": {
+                  "type": [
+                    "integer",
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^-?[0-9]+$"
                 }
               },
               "additionalProperties": false

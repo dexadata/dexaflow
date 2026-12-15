@@ -1005,7 +1005,7 @@ metrics:
     # -- Extra labels on the ServiceMonitor. Required when the Prometheus instance has a `serviceMonitorSelector` filter (e.g. `{release: kube-prometheus-stack}`).
     additionalLabels: {}
   prometheusRule:
-    # -- Render a PrometheusRule with the Dexaflow alerts: a `dexaflow-page` group (schema not ready, no scheduler leader, reaper valves open, task queue wait, API 5xx ratio, database pool canceled acquires, Redis failures, a disabled resilience backstop) and a `dexaflow-ticket` group (leader step-downs, lost task attempts, TLS reload failures, failed alert dispatches, usage events lag, oldest queued task, mixed versions). Each alert links its runbook. Requires kube-prometheus-stack CRDs and a scrape of `/metrics` (`metrics.serviceMonitor.enabled`). See the Alerts and runbooks page of the docs.
+    # -- Render a PrometheusRule with the Dexaflow alerts: a `dexaflow-page` group (schema not ready, no scheduler leader, reaper valves open, task queue wait, API 5xx ratio, database pool canceled acquires, Redis failures, a disabled resilience backstop) and a `dexaflow-ticket` group (leader step-downs, lost task attempts, TLS reload failures, failed alert dispatches, usage events lag, oldest queued task, mixed versions, a finished pods backlog, a plan feed that cannot prune or keeps growing). Each alert links its runbook. Requires kube-prometheus-stack CRDs and a scrape of `/metrics` (`metrics.serviceMonitor.enabled`). See the Alerts and runbooks page of the docs.
     enabled: false
     # -- Namespace for the PrometheusRule resource. Defaults to the release namespace.
     namespace: ""
@@ -1028,6 +1028,10 @@ metrics:
       oldestQueuedSeconds: 600
       # -- `DexaflowMixedVersions` opens a ticket when processes report more than one version for this long. Longer than your slowest rollout.
       mixedVersionsFor: 30m
+      # -- `DexaflowPlanFeedXminStuck` opens a ticket when the xmin of the plan feed watermark has not moved for this many seconds (`scheduler.incremental_tick` shadow or on).
+      planFeedXminAgeSeconds: 600
+      # -- `DexaflowPlanFeedRowsHigh` opens a ticket when the plan_changes feed holds more than this many rows for 15 minutes (`scheduler.incremental_tick` shadow or on).
+      planFeedRows: 1000000
     slo:
       # -- Render the `dexaflow-slo` group (#2314): the error ratio of each service level objective over 5m, 30m, 1h and 6h (`dexaflow:slo_errors:ratio_rate<window>`), the objectives (`dexaflow:slo_objective`), `dexaflow:scheduler_leaderless:bool`, and two alerts on the 30 day error budget: `DexaflowErrorBudgetFastBurn` (critical, 14.4 times the allowed rate over 1h and 5m) and `DexaflowErrorBudgetSlowBurn` (warning, 6 times over 6h and 30m). See the Service level objectives page of the docs.
       enabled: true

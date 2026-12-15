@@ -155,6 +155,14 @@ type Metrics struct {
 	// without labels, so a process that never swept serves no series.
 	ExecutorFinishedPods *prometheus.GaugeVec
 
+	// PlanFeedXminAge is how long the plan feed watermark's xmin has not
+	// moved (ADR 0115 section 2); PlanFeedRows is the feed's rows. Vectors
+	// without labels: a leader whose tick does not read the feed serves
+	// neither.
+	PlanFeedXminAge *prometheus.GaugeVec
+	// PlanFeedRows is the rows in plan_changes the last prune left.
+	PlanFeedRows *prometheus.GaugeVec
+
 	// BuildInfo is dexaflow_build_info: one series per process, value 1,
 	// labeled with the version, commit, Go version and role it runs (#2299).
 	BuildInfo *prometheus.GaugeVec
@@ -413,6 +421,16 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 				"Growing for minutes means the sweep's delete budget (executor.pod_gc_share) falls behind the finish rate.",
 		}, nil),
 
+		PlanFeedXminAge: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "dexaflow_scheduler_plan_feed_xmin_age_seconds",
+			Help: "Seconds the xmin of the plan feed watermark has not moved. " +
+				"Growing means a long transaction holds the horizon back and the feed cannot be pruned below it.",
+		}, nil),
+		PlanFeedRows: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "dexaflow_scheduler_plan_feed_rows",
+			Help: "Rows in the plan_changes feed after the last prune of the leader, counted up to ten million.",
+		}, nil),
+
 		BuildInfo: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_build_info",
 			Help: "Always 1, labeled with the version, commit and Go version of the binary and the role the process runs. " +
@@ -479,6 +497,22 @@ func (m *Metrics) SetExecutorFinishedPods(n int) {
 		return
 	}
 	m.ExecutorFinishedPods.WithLabelValues().Set(float64(n))
+}
+
+// SetPlanFeedXminAge sets dexaflow_scheduler_plan_feed_xmin_age_seconds.
+func (m *Metrics) SetPlanFeedXminAge(d time.Duration) {
+	if m == nil || m.PlanFeedXminAge == nil {
+		return
+	}
+	m.PlanFeedXminAge.WithLabelValues().Set(d.Seconds())
+}
+
+// SetPlanFeedRows sets dexaflow_scheduler_plan_feed_rows.
+func (m *Metrics) SetPlanFeedRows(n int64) {
+	if m == nil || m.PlanFeedRows == nil {
+		return
+	}
+	m.PlanFeedRows.WithLabelValues().Set(float64(n))
 }
 
 // RecordBuildInfo sets dexaflow_build_info for this process. It replaces any

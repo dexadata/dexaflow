@@ -1692,3 +1692,12 @@ then warns that the sweep's deletes spend the dispatch budget) and
 pod. `scheduler.incremental_tick` is accepted (`off` by default) and needs
 `scheduler.lease_fencing` for any other value; this release does not ship
 the incremental tick itself.
+
+Migration 068 adds the `plan_changes` feed the incremental tick will read:
+a switch table, the feed table, and row triggers on `task_instances`,
+`dag_runs`, `dags`, `pools` and `tenants` that fire only when a column the
+planner reads changes. While the switch is off, which it stays in this
+release, a trigger reads one row and writes nothing. Under `off` the leader
+clears the switch and empties the feed once per leadership. The migration
+takes a short lock on those five tables; run it when they are quiet (see the
+recovery table above if it times out).

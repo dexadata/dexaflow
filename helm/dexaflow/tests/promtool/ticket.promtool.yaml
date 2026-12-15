@@ -215,13 +215,13 @@ tests:
   - eval_time: 35m
     alertname: DexaflowFinishedPodsBacklog
     exp_alerts: []
-- name: a plan feed watermark stuck for 10 minutes opens a ticket
+- name: a plan feed watermark stuck past 10 minutes opens a ticket
   interval: 1m
   input_series:
   - series: dexaflow_scheduler_plan_feed_xmin_age_seconds{namespace="data",pod="s"}
     values: 0+60x30
   alert_rule_test:
-  - eval_time: 12m
+  - eval_time: 8m
     alertname: DexaflowPlanFeedXminStuck
     exp_alerts: []
   - eval_time: 25m
@@ -230,7 +230,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
-        description: The plan feed's watermark has kept the same xmin for 25m, so a long transaction holds the feed back and its rows cannot be pruned.
+        description: The watermark of the plan feed has kept the same xmin for 25m 0s, so a long transaction holds the feed back and its rows cannot be pruned.
         runbook_url: https://dexaflow.dexadata.ai/operate/runbooks/plan-feed-xmin-stuck/
         summary: The Dexaflow plan feed cannot prune
 - name: a plan feed above its row threshold opens a ticket

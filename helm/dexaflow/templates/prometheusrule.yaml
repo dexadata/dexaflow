@@ -216,6 +216,23 @@ spec:
             summary: Finished Dexaflow task pods keep piling up
             description: The reconciler sweep deletes finished task pods slower than tasks finish, so each sweep finds more of them.
             runbook_url: {{ $runbooks }}/finished-pods-backlog/
+        - alert: DexaflowPlanFeedXminStuck
+          expr: max(dexaflow_scheduler_plan_feed_xmin_age_seconds{ {{- $ns -}} }) > {{ $t.planFeedXminAgeSeconds | default 600 }}
+          labels:
+            severity: warning
+          annotations:
+            summary: The Dexaflow plan feed cannot prune
+            description: '{{`The watermark of the plan feed has kept the same xmin for {{ $value | humanizeDuration }}, so a long transaction holds the feed back and its rows cannot be pruned.`}}'
+            runbook_url: {{ $runbooks }}/plan-feed-xmin-stuck/
+        - alert: DexaflowPlanFeedRowsHigh
+          expr: max(dexaflow_scheduler_plan_feed_rows{ {{- $ns -}} }) > {{ $t.planFeedRows | default 1000000 | int64 }}
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: The Dexaflow plan feed keeps growing
+            description: The plan_changes feed holds more rows than the prune keeps up with.
+            runbook_url: {{ $runbooks }}/plan-feed-rows-high/
 {{- $slo := $rule.slo | default dict }}
 {{- if ne (toString $slo.enabled) "false" }}
 {{- $obj := $slo.objectives | default dict }}
