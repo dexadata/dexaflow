@@ -20,7 +20,9 @@
 #
 # NOT VERIFIED is a valid answer: a row this cluster cannot settle (§5) is
 # recorded as such, never as PASS. A release candidate needs no record, since
-# it is the thing being validated. GAs before ENFORCED_SINCE are not gated: the
+# it is the thing being validated, and since 2026-12-12 a patch GA (vX.Y.Z,
+# Z > 0) needs none either: the record is a minor's gate (RELEASING.md,
+# "rc → GA promotion"). GAs before ENFORCED_SINCE are not gated: the
 # gate starts with the first minor patch cut after it merged, so a cut already
 # in flight is not refused for a record nobody was asked to write.
 #
@@ -96,6 +98,10 @@ main() {
 		echo "check-rc-validation: gate skipped ($tag is a release candidate, the thing being validated)"
 		return 0
 	fi
+	if [[ "$version" != *.0 ]]; then
+		echo "check-rc-validation: gate skipped (v$version is a patch; the record is a minor's gate)"
+		return 0
+	fi
 	if version_lt "$version" "$ENFORCED_SINCE"; then
 		echo "check-rc-validation: gate skipped (v$version predates the gate, enforced since v$ENFORCED_SINCE)"
 		return 0
@@ -143,25 +149,26 @@ REC
 		[ "$got" = "$2" ] || { echo "FAIL: $1: exit $got, want $2"; fail=1; }
 	}
 	_case "no tag is skipped" 0 ""
-	_case "an rc is skipped" 0 v9.9.9-rc.1
-	_case "a GA before the gate is skipped" 0 v0.5.10
-	_case "v0.5.11 is the first GA gated" 1 v0.5.11
-	_case "a GA with no record is refused" 1 v9.9.9
+	_case "an rc is skipped" 0 v9.9.0-rc.1
+	_case "a GA before the gate is skipped" 0 v0.5.0
+	_case "a patch GA is skipped" 0 v9.9.9
+	_case "v0.6.0 is gated" 1 v0.6.0
+	_case "a minor GA with no record is refused" 1 v9.9.0
 	mkdir -p "$tmp/test/release/results"
-	_record "$tmp/test/release/results/v9.9.9-rc.1.md" v9.9.9-rc.1 "ghcr.io/x@sha256:abc" 0123abcd PASS ""
-	_case "a complete record passes" 0 v9.9.9
-	_record "$tmp/test/release/results/v9.9.9-rc.2.md" v9.9.9-rc.2 "ghcr.io/x@sha256:abc" 0123abcd "" ""
-	_case "the newest rc's record is read, and a blank row is refused" 1 v9.9.9
-	_record "$tmp/test/release/results/v9.9.9-rc.10.md" v9.9.9-rc.10 "ghcr.io/x@sha256:abc" 0123abcd FAIL "cert missing"
-	_case "rc.10 sorts after rc.2, and a FAIL with no issue is refused" 1 v9.9.9
-	_record "$tmp/test/release/results/v9.9.9-rc.10.md" v9.9.9-rc.10 "ghcr.io/x@sha256:abc" 0123abcd FAIL "opened #4242"
-	_case "a FAIL naming its issue passes" 0 v9.9.9
-	_record "$tmp/test/release/results/v9.9.9-rc.10.md" v9.9.9-rc.10 "<image>" 0123abcd PASS ""
-	_case "a placeholder left in the header is refused" 1 v9.9.9
-	_record "$tmp/test/release/results/v9.9.9-rc.10.md" v9.9.9-rc.3 "ghcr.io/x@sha256:abc" 0123abcd PASS ""
-	_case "the header must name this rc's version" 0 v9.9.9
-	_record "$tmp/test/release/results/v9.9.9-rc.10.md" v9.9.8-rc.3 "ghcr.io/x@sha256:abc" 0123abcd PASS ""
-	_case "a header naming another version is refused" 1 v9.9.9
+	_record "$tmp/test/release/results/v9.9.0-rc.1.md" v9.9.0-rc.1 "ghcr.io/x@sha256:abc" 0123abcd PASS ""
+	_case "a complete record passes" 0 v9.9.0
+	_record "$tmp/test/release/results/v9.9.0-rc.2.md" v9.9.0-rc.2 "ghcr.io/x@sha256:abc" 0123abcd "" ""
+	_case "the newest rc's record is read, and a blank row is refused" 1 v9.9.0
+	_record "$tmp/test/release/results/v9.9.0-rc.10.md" v9.9.0-rc.10 "ghcr.io/x@sha256:abc" 0123abcd FAIL "cert missing"
+	_case "rc.10 sorts after rc.2, and a FAIL with no issue is refused" 1 v9.9.0
+	_record "$tmp/test/release/results/v9.9.0-rc.10.md" v9.9.0-rc.10 "ghcr.io/x@sha256:abc" 0123abcd FAIL "opened #4242"
+	_case "a FAIL naming its issue passes" 0 v9.9.0
+	_record "$tmp/test/release/results/v9.9.0-rc.10.md" v9.9.0-rc.10 "<image>" 0123abcd PASS ""
+	_case "a placeholder left in the header is refused" 1 v9.9.0
+	_record "$tmp/test/release/results/v9.9.0-rc.10.md" v9.9.0-rc.3 "ghcr.io/x@sha256:abc" 0123abcd PASS ""
+	_case "the header must name this rc's version" 0 v9.9.0
+	_record "$tmp/test/release/results/v9.9.0-rc.10.md" v9.8.0-rc.3 "ghcr.io/x@sha256:abc" 0123abcd PASS ""
+	_case "a header naming another version is refused" 1 v9.9.0
 	if [ "$fail" = 0 ]; then echo "check-rc-validation self-test: PASS"; else echo "check-rc-validation self-test: FAIL"; return 1; fi
 }
 

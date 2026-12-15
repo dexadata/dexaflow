@@ -12,7 +12,7 @@ func oidcBase() *ServerConfig {
 	c := &ServerConfig{}
 	c.UI.Edition = "pro"
 	c.Auth.Provider = "oidc"
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	c.Auth.OIDC.Issuer = "https://idp.example.com"
 	c.Auth.OIDC.ClientID = "leoflow"
 	c.Auth.OIDC.RedirectURL = "https://leoflow.example.com/api/v2/auth/oidc/callback"

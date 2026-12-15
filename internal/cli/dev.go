@@ -39,10 +39,10 @@ const (
 	// taskSDKVersion matches the task image (runtime/Dockerfile); the dev venv
 	// installs it so dag.py's `from airflow.sdk import ...` resolves.
 	taskSDKVersion = "apache-airflow-task-sdk==1.3.1"
-	// devJWTSecret is the legacy/fallback Lite JWT signing secret used only when a
-	// pre-#121 install has no jwt_secret in its config.yaml. Modern setups write a
-	// random per-install secret (rotated on every fresh install), so tokens from a
-	// prior install fail verification and the SPA shows the login screen.
+	// devJWTSecret signs only when the system has no randomness to make the
+	// per-run secret of a pre-#121 install (liteJWTFallback). Modern setups write
+	// a random per-install secret (rotated on every fresh install), so tokens from
+	// a prior install fail verification and the SPA shows the login screen.
 	devJWTSecret = "dev-insecure-jwt-secret-change-me"
 	devSecretKey = "dev-insecure-secret-key-32bytes!"
 	// liteTokenTTLSeconds is the lite session lifetime: 30 days. Lite is a local
@@ -118,7 +118,7 @@ type devOptions struct {
 	adminEmail string
 	// jwtSecret is the per-install Lite JWT signing secret loaded from
 	// ~/.dexaflow/config.yaml; empty on a legacy install (resolveLiteJWTSecret
-	// then falls back to devJWTSecret with a one-shot warning).
+	// then signs with a random secret made for the run, with a warning).
 	jwtSecret string
 	// secretKey is the per-install connection-encryption key, read from
 	// ~/.dexaflow/config.yaml alone (never the environment) after the
@@ -314,7 +314,9 @@ func announceReady(out io.Writer, host string, port int, adminEmail, dir string,
 	}
 	devPrintf(out, "\n  ✓ Dexaflow Lite is ready\n")
 	devPrintf(out, "      open:    %s\n", displayURL(host, port))
-	if friendlyResolves() {
+	// Without an admin the server answers loopback names only (no-auth mode),
+	// so the friendly name would be refused.
+	if adminEmail != "" && friendlyResolves() {
 		devPrintf(out, "      or:      %s\n", fmt.Sprintf("http://%s:%d", friendlyHost, port))
 	}
 	devPrintf(out, "      login:   %s\n", login)
@@ -338,7 +340,8 @@ const friendlyHost = "leoflow.local"
 
 // friendlyResolves reports whether leoflow.local resolves on this machine, so the
 // ready banner only offers it when it actually works (a hosts entry or mDNS).
-func friendlyResolves() bool {
+// A variable so tests can pin the answer.
+var friendlyResolves = func() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupHost(ctx, friendlyHost)

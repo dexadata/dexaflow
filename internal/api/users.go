@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -150,6 +151,11 @@ func createUserHandler(store UserStore, audit UserAuditWriter) gin.HandlerFunc {
 		if len(body.Password) < minPasswordLength {
 			AbortProblem(c, http.StatusBadRequest, "bad request",
 				fmt.Sprintf("password must be at least %d characters", minPasswordLength))
+			return
+		}
+		if len(body.Password) > auth.MaxPasswordBytes {
+			AbortProblem(c, http.StatusBadRequest, "bad request",
+				fmt.Sprintf("password must be at most %d bytes", auth.MaxPasswordBytes))
 			return
 		}
 		user, err := store.CreateUser(c.Request.Context(), tenantOf(c), email, body.Password, body.Roles)

@@ -247,7 +247,8 @@ log "Creating the 'leoflow' namespace (where task pods are created)"
 kubectl create namespace leoflow
 
 log "Starting the control plane (agents dial ${HOST_ADDR}:${GRPC_PORT})"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-secret"
+LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
+export LEOFLOW_AUTH_JWT_SECRET
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="${HOST_ADDR}:${GRPC_PORT}"
 # The default logs.dir (/var/log/leoflow) is not writable by a normal user, which

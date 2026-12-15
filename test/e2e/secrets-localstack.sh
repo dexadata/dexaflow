@@ -215,7 +215,8 @@ PF_PID=""
 log "seeded"
 
 log "Starting the control plane with the external secrets backend configured"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-secret"
+LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
+export LEOFLOW_AUTH_JWT_SECRET
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="${HOST_ADDR}:${GRPC_PORT}"
 export LEOFLOW_LOGS_DIR="${WORKDIR}/logs"

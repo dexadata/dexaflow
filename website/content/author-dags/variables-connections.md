@@ -102,17 +102,15 @@ The three-step flow is: **create** the Variable/Connection (UI or API, above) â†
 The control plane's secret-delivery policy (`auth.secret_scoping`, [ADR
 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)) has two modes:
 
-- **`permissive`** (the shipped default) delivers the **whole tenant vault** to
-  every task regardless of declaration, and only logs a warning (and records a
-  `secret.scope_warning` audit event) when a task's declared set is narrower
-  than what it received. An **undeclared** Variable or Connection still
-  resolves: `Variable.get` does **not** return empty under this default. A task
-  that declares nothing, or whose declared names no longer exist in the vault,
-  is warned about with `declared=0`, because under `enforce` it would receive
-  nothing. The warning counts only declared names that actually resolve, so an
-  all-stale declaration counts as zero. A DAG that declares nothing at all is
-  warned about once per DAG version and kind on each control plane replica, not
-  on every attempt; the other warnings are per delivery. Count distinct DAGs
+- **`permissive`** (the shipped default) scopes each kind apart. A task whose
+  DAG declares at least one Variable receives **only** its declared Variables,
+  and likewise for Connections: `Variable.get` or `BaseHook.get_connection` for
+  a name of that kind it did not declare comes back empty or missing. A task
+  that declares **nothing** of a kind still receives the **whole tenant vault**
+  of that kind, and the server logs a warning and records a
+  `secret.scope_warning` audit event with `declared=0`, because under `enforce`
+  it would receive nothing. That warning is written once per DAG version and
+  kind on each control plane replica, not on every attempt. Count distinct DAGs
   with `declared=0` to size the migration backlog
   ([#800](https://github.com/dexadata/dexaflow/issues/800)).
 - **`enforce`** delivers **only** the declared subset â€” an undeclared name is
