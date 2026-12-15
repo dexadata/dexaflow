@@ -15,6 +15,10 @@ type ProvisionalInfraFailure struct {
 	// to, empty for a dedicated attempt. A warm-bound mark waits for that
 	// worker's evidence before it is confirmed (ADR 0116).
 	WarmWorkerID string
+	// WarmWorkerIdentity is the authenticated identity of the stream that
+	// bound the attempt, empty when it was bound without one. Only that
+	// identity's heartbeats on that pod count as the worker's evidence.
+	WarmWorkerIdentity string
 }
 
 // Attempt is the execution the mark names, for matching its pods.

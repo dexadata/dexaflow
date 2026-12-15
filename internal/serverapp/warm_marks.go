@@ -12,10 +12,10 @@ import (
 // server of this same process, and only the leader serves warm workers.
 type warmBeats struct{ reg *agentrpc.WorkerRegistry }
 
-// WarmWorkerBeat returns the last heartbeat podName sent this registry,
-// judged for attempt a.
-func (b warmBeats) WarmWorkerBeat(podName string, a executor.Attempt) (executor.WarmWorkerBeat, bool) {
-	hb, ok := b.reg.LastHeartbeat(podName)
+// WarmWorkerBeat returns the last heartbeat podName sent this registry under
+// identity, judged for attempt a.
+func (b warmBeats) WarmWorkerBeat(identity, podName string, a executor.Attempt) (executor.WarmWorkerBeat, bool) {
+	hb, ok := b.reg.LastHeartbeat(identity, podName)
 	if !ok {
 		return executor.WarmWorkerBeat{}, false
 	}

@@ -179,10 +179,11 @@ type WorkerRegistry struct {
 	sweepPolicy    SweepPolicy
 	sweepDecisions DecisionRecorder
 
-	// beats is the last heartbeat of each warm pod, by pod name, kept after
-	// its stream ends (ADR 0116, section 6); beatsReceived numbers them and
-	// beatsPruned is when old records were last dropped.
-	beats         map[string]heartbeatRecord
+	// beats is the last heartbeat of each warm worker, by its authenticated
+	// identity and pod name, kept after its stream ends (ADR 0116, section
+	// 6); beatsReceived numbers them and beatsPruned is when old records were
+	// last dropped.
+	beats         map[workerPod]heartbeatRecord
 	beatsReceived uint64
 	beatsPruned   time.Time
 }

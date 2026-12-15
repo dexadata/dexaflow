@@ -5,7 +5,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
@@ -115,15 +118,16 @@ func (s *Server) AwaitAssignment(stream agentv1.AgentService_AwaitAssignmentServ
 // holds to the stream's applier. applier is nil for a worker without
 // outcome_hold, or a store that cannot apply them.
 type workerBeats struct {
-	reg     *WorkerRegistry
-	podName string
-	applier *outcomeApplier
+	reg      *WorkerRegistry
+	identity string
+	podName  string
+	applier  *outcomeApplier
 }
 
 // heartbeatHandler builds the heartbeat handling of worker's stream,
 // authenticated as id.
 func (s *Server) heartbeatHandler(ctx context.Context, worker *registeredWorker, id *auth.AgentIdentity) *workerBeats {
-	b := &workerBeats{reg: s.warmPools, podName: worker.podName}
+	b := &workerBeats{reg: s.warmPools, identity: worker.identity, podName: worker.podName}
 	store, ok := s.store.(WarmOutcomeStore)
 	if worker.outcomeHold && worker.acks != nil && ok {
 		b.applier = newOutcomeApplier(ctx, func(ctx context.Context, o WarmOutcome) (WarmOutcomeResult, error) {
@@ -135,7 +139,7 @@ func (s *Server) heartbeatHandler(ctx context.Context, worker *registeredWorker,
 
 // handle records reg and offers its held outcomes to the applier.
 func (b *workerBeats) handle(reg *agentv1.WorkerRegister) {
-	b.reg.RecordHeartbeat(b.podName, reg)
+	b.reg.RecordHeartbeat(b.identity, b.podName, reg)
 	if b.applier == nil {
 		return
 	}
@@ -317,10 +321,47 @@ func (s *Server) readRegistration(stream agentv1.AgentService_AwaitAssignmentSer
 			"identity", identity, "token_dag_version", tokenPool, "register_dag_version", dagVersion)
 		return nil, status.Error(codes.PermissionDenied, "worker token is not valid for this dag_version")
 	}
+	if serr := s.checkExchangePodName(reg, identity, dagVersion); serr != nil {
+		return nil, serr
+	}
 	if serr := s.checkAttemptHomeSweep(reg, identity, dagVersion); serr != nil {
 		return nil, serr
 	}
 	return reg, nil
+}
+
+// checkExchangePodName refuses, under the token exchange, a warm worker that
+// registers with a pod name other than its identity (ADR 0116): the exchange
+// mints the worker's identity from the pod the apiserver reviewed, so its
+// pod name is known, and a worker naming another pod would be trying to
+// stand in for that pod's worker. A worker holding a bootstrap token minted
+// for the env-var transport (BootstrapWarmWorkerID) has no pod in its
+// identity and is checked by identity alone, as before.
+func (s *Server) checkExchangePodName(reg *agentv1.WorkerRegister, identity, dagVersion string) error {
+	if s.reviewer == nil || IsBootstrapWarmWorkerID(identity, dagVersion) || reg.GetPodName() == identity {
+		return nil
+	}
+	slog.Warn("warm worker refused: registered with a pod name other than its exchanged identity",
+		"identity", identity, "dag_version", dagVersion, "pod_name", reg.GetPodName())
+	return status.Error(codes.PermissionDenied, "worker pod_name does not match its identity")
+}
+
+// BootstrapWarmWorkerID is a new identity for a warm worker of pool
+// dagVersionID whose bootstrap token rides in as an env var: it names no
+// pod, so the worker's pod name is checked against nothing.
+func BootstrapWarmWorkerID(dagVersionID string) string {
+	return bootstrapWarmWorkerPrefix(dagVersionID) + uuid.NewString()
+}
+
+// IsBootstrapWarmWorkerID reports whether identity is a BootstrapWarmWorkerID
+// of pool dagVersionID.
+func IsBootstrapWarmWorkerID(identity, dagVersionID string) bool {
+	return strings.HasPrefix(identity, bootstrapWarmWorkerPrefix(dagVersionID))
+}
+
+// bootstrapWarmWorkerPrefix is the prefix of a BootstrapWarmWorkerID.
+func bootstrapWarmWorkerPrefix(dagVersionID string) string {
+	return "warm-" + dagVersionID + "-"
 }
 
 // checkAttemptHomeSweep applies the registry's sweep policy to a registration

@@ -2436,7 +2436,10 @@ SELECT ti.id AS task_instance_id,
        ti.attempt_epoch,
        -- The warm worker the attempt was bound to, empty for a dedicated
        -- attempt: a warm-bound mark waits for its worker's evidence (ADR 0116).
-       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id
+       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id,
+       -- The binding stream's authenticated identity: the pass reads the
+       -- heartbeat of that identity on that pod only (ADR 0116).
+       COALESCE(ti.warm_worker_identity, '')::text AS warm_worker_identity
 FROM task_instances ti
 JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.state IN ('queued', 'running')
 WHERE ti.state = 'failed'
@@ -2447,12 +2450,13 @@ LIMIT 100
 `
 
 type ListProvisionalInfraFailuresRow struct {
-	TaskInstanceID pgtype.UUID `json:"task_instance_id"`
-	DagRunID       pgtype.UUID `json:"dag_run_id"`
-	TaskID         string      `json:"task_id"`
-	TryNumber      int32       `json:"try_number"`
-	AttemptEpoch   int32       `json:"attempt_epoch"`
-	WarmWorkerID   string      `json:"warm_worker_id"`
+	TaskInstanceID     pgtype.UUID `json:"task_instance_id"`
+	DagRunID           pgtype.UUID `json:"dag_run_id"`
+	TaskID             string      `json:"task_id"`
+	TryNumber          int32       `json:"try_number"`
+	AttemptEpoch       int32       `json:"attempt_epoch"`
+	WarmWorkerID       string      `json:"warm_worker_id"`
+	WarmWorkerIdentity string      `json:"warm_worker_identity"`
 }
 
 // Provisional infra marks for the reconciler's confirmation pass (ADR 0052
@@ -2479,6 +2483,7 @@ func (q *Queries) ListProvisionalInfraFailures(ctx context.Context) ([]ListProvi
 			&i.TryNumber,
 			&i.AttemptEpoch,
 			&i.WarmWorkerID,
+			&i.WarmWorkerIdentity,
 		); err != nil {
 			return nil, err
 		}

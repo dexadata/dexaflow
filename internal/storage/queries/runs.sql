@@ -1004,7 +1004,10 @@ SELECT ti.id AS task_instance_id,
        ti.attempt_epoch,
        -- The warm worker the attempt was bound to, empty for a dedicated
        -- attempt: a warm-bound mark waits for its worker's evidence (ADR 0116).
-       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id
+       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id,
+       -- The binding stream's authenticated identity: the pass reads the
+       -- heartbeat of that identity on that pod only (ADR 0116).
+       COALESCE(ti.warm_worker_identity, '')::text AS warm_worker_identity
 FROM task_instances ti
 JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.state IN ('queued', 'running')
 WHERE ti.state = 'failed'

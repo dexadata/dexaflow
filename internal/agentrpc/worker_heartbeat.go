@@ -71,11 +71,20 @@ func heartbeatOf(reg *agentv1.WorkerRegister) WorkerHeartbeat {
 	return hb
 }
 
-// RecordHeartbeat stores reg as the last heartbeat of podName. A worker with
-// no pod name cannot be matched to an attempt's binding and is not recorded.
-// Records older than heartbeatRetention are pruned on the way.
-func (r *WorkerRegistry) RecordHeartbeat(podName string, reg *agentv1.WorkerRegister) {
-	if podName == "" {
+// workerPod keys a heartbeat record: the stream's authenticated identity and
+// the pod name it registered with. pod_name is a locator the worker states,
+// not a credential, so a worker that claims another's pod name records under
+// its own identity and never stands in for the other.
+type workerPod struct {
+	identity, pod string
+}
+
+// RecordHeartbeat stores reg as the last heartbeat of podName on a stream
+// authenticated as identity. A worker with no pod name cannot be matched to
+// an attempt's binding and is not recorded. Records older than
+// heartbeatRetention are pruned on the way.
+func (r *WorkerRegistry) RecordHeartbeat(identity, podName string, reg *agentv1.WorkerRegister) {
+	if podName == "" || identity == "" {
 		return
 	}
 	hb := heartbeatOf(reg)
@@ -83,28 +92,28 @@ func (r *WorkerRegistry) RecordHeartbeat(podName string, reg *agentv1.WorkerRegi
 	defer r.mu.Unlock()
 	now := r.now()
 	if r.beats == nil {
-		r.beats = map[string]heartbeatRecord{}
+		r.beats = map[workerPod]heartbeatRecord{}
 	}
 	if now.Sub(r.beatsPruned) > time.Minute {
-		for pod, rec := range r.beats {
+		for k, rec := range r.beats {
 			if now.Sub(rec.at) > heartbeatRetention {
-				delete(r.beats, pod)
+				delete(r.beats, k)
 			}
 		}
 		r.beatsPruned = now
 	}
 	r.beatsReceived++
 	hb.Received = r.beatsReceived
-	r.beats[podName] = heartbeatRecord{beat: hb, at: now}
+	r.beats[workerPod{identity: identity, pod: podName}] = heartbeatRecord{beat: hb, at: now}
 }
 
-// LastHeartbeat returns the last heartbeat podName sent this registry, also
-// after its stream ended. ok is false when the pod sent none (or none within
-// heartbeatRetention).
-func (r *WorkerRegistry) LastHeartbeat(podName string) (WorkerHeartbeat, bool) {
+// LastHeartbeat returns the last heartbeat podName sent this registry on a
+// stream authenticated as identity, also after that stream ended. ok is
+// false when there is none (or none within heartbeatRetention).
+func (r *WorkerRegistry) LastHeartbeat(identity, podName string) (WorkerHeartbeat, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	rec, ok := r.beats[podName]
+	rec, ok := r.beats[workerPod{identity: identity, pod: podName}]
 	return rec.beat, ok
 }
 

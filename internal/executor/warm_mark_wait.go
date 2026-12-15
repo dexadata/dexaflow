@@ -22,10 +22,11 @@ type WarmWorkerBeat struct {
 }
 
 // WarmWorkerBeats is the narrow seam onto the leader's warm worker registry,
-// in the same process: the last heartbeat of a pod, judged for one attempt,
-// and how many heartbeats the registry has received.
+// in the same process: the last heartbeat a pod sent under the identity an
+// attempt was bound with, judged for that attempt, and how many heartbeats
+// the registry has received.
 type WarmWorkerBeats interface {
-	WarmWorkerBeat(podName string, a Attempt) (WarmWorkerBeat, bool)
+	WarmWorkerBeat(identity, podName string, a Attempt) (WarmWorkerBeat, bool)
 	WarmBeatsReceived() uint64
 }
 
@@ -101,11 +102,12 @@ func (r *Reconciler) beginWarmMarkSweep(ctx context.Context, marks []Provisional
 
 // warmMarkPending reports whether a warm-bound mark must stay provisional
 // because its worker may still hold the attempt's outcome. It is false for a
-// dedicated mark, with the warm rule unwired, for a worker whose pod is gone,
+// dedicated mark, with the warm rule unwired, for an attempt bound without a
+// worker identity (no held outcome can be applied to it), for a worker whose pod is gone,
 // for a worker that did not set outcome_hold, and once a heartbeat newer
 // than the mark's baseline names the attempt in neither of its lists.
 func (r *Reconciler) warmMarkPending(sw warmMarkSweep, m ProvisionalInfraFailure) bool {
-	if m.WarmWorkerID == "" || r.warmBeats == nil {
+	if m.WarmWorkerID == "" || m.WarmWorkerIdentity == "" || r.warmBeats == nil {
 		return false
 	}
 	if !sw.ok {
@@ -115,7 +117,7 @@ func (r *Reconciler) warmMarkPending(sw warmMarkSweep, m ProvisionalInfraFailure
 		return false
 	}
 	a := m.Attempt()
-	beat, has := r.warmBeats.WarmWorkerBeat(m.WarmWorkerID, a)
+	beat, has := r.warmBeats.WarmWorkerBeat(m.WarmWorkerIdentity, m.WarmWorkerID, a)
 	base, seen := r.warmWaits.baselines[a]
 	if !seen {
 		r.warmWaits.baselines[a] = warmMarkBaseline{hasSequence: has, sequence: beat.Sequence, received: r.warmBeats.WarmBeatsReceived()}

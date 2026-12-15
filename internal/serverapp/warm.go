@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/dexadata/dexaflow/internal/agentrpc"
@@ -189,7 +188,7 @@ func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, con
 		// task RPC reject it.
 		token, err := authn.IssueAgentToken(auth.AgentIdentity{
 			Scope:        auth.ScopeWarmWorker,
-			WorkerID:     "warm-" + t.DagVersionID + "-" + uuid.NewString(),
+			WorkerID:     agentrpc.BootstrapWarmWorkerID(t.DagVersionID),
 			DagVersionID: t.DagVersionID,
 			TenantID:     t.TenantID,
 		}, warmBootstrapTokenTTL(cfg))
