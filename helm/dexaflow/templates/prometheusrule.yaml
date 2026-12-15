@@ -209,7 +209,8 @@ spec:
             description: A rollout left some control plane replicas on another version.
             runbook_url: {{ $runbooks }}/mixed-versions/
         - alert: DexaflowFinishedPodsBacklog
-          expr: min_over_time(deriv(max(dexaflow_executor_finished_pods{ {{- $ns -}} })[5m:1m])[15m:1m]) > 0
+          expr: deriv(max(dexaflow_executor_finished_pods{ {{- $ns -}} })[5m:1m]) > 0
+          for: 15m
           labels:
             severity: warning
           annotations:
