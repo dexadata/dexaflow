@@ -73,3 +73,7 @@ func (s *Source) Changes(ctx context.Context, req scheduler.ChangeRequest) (sche
 func (s *Source) Prune(ctx context.Context) error {
 	return s.feed.Prune(ctx)
 }
+
+// Forget drops what the feed holds of a leadership and zeroes its gauges
+// (Feed.Forget); the scheduler calls it between leaderships.
+func (s *Source) Forget() { s.feed.Forget() }

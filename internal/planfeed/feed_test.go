@@ -386,7 +386,7 @@ func TestBeginWaitsAgainAfterALapseAFailoverOrForget(t *testing.T) {
 // feed grows while nothing prunes it.
 func TestBeginExportsTheGaugesWhileItWaits(t *testing.T) {
 	now := time.Unix(1000, 0)
-	store := &fakeStore{horizonAfter: 100, size: 9}
+	store := &fakeStore{wasOn: true, horizonAfter: 100, size: 9}
 	f, g := newTestFeed(store, &now)
 	if _, err := f.Begin(context.Background()); err != nil {
 		t.Fatal(err)

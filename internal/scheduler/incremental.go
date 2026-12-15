@@ -38,6 +38,16 @@ type incrementalView struct {
 	// view was last loaded or compared in full.
 	resyncEvery time.Duration
 	lastResync  time.Time
+	// since is the leadership the view and the source's state belong to
+	// (Scheduler.LeaderSince).
+	since time.Time
+}
+
+// viewForgetter is an optional ViewSource extension: Forget drops what the
+// source holds of one leadership (the feed's horizon and watermark) and
+// zeroes the gauges it exports.
+type viewForgetter interface {
+	Forget()
 }
 
 // on reports whether the tick reads through the change feed.
@@ -82,16 +92,27 @@ func (s *Scheduler) IncrementalTick() IncrementalMode {
 	return s.view.mode
 }
 
-// forgetView drops what the leader holds of the view, so the next leadership
-// starts with a full load.
+// forgetView drops what the leader holds of the view and what its source
+// holds of the leadership, so the next leadership starts with a new horizon
+// and a full load.
 func (s *Scheduler) forgetView() {
 	s.view.kept = nil
+	if f, ok := s.view.source.(viewForgetter); ok && s.view.on() {
+		f.Forget()
+	}
 }
 
 // stepIncremental is Step for incremental_tick shadow and on. A tick error
-// drops the view, so the next tick loads it in full; the feed is pruned
+// drops the view, so the next tick loads it in full (the source does not
+// wait for a new horizon when its switch stayed on); the feed is pruned
 // after a tick that planned from it.
 func (s *Scheduler) stepIncremental(ctx context.Context) error {
+	// A leadership lost and regained between two ticks is a new one all the
+	// same: no follower tick forgot the old one's view.
+	if since := s.LeaderSince(); !since.Equal(s.view.since) {
+		s.forgetView()
+		s.view.since = since
+	}
 	var err error
 	if s.view.mode == IncrementalShadow {
 		err = s.stepShadow(ctx)

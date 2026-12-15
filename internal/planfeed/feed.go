@@ -35,6 +35,10 @@ const (
 	MaxPruneBatches = 20
 	// SizeCountLimit bounds the count behind the size metric.
 	SizeCountLimit = 10_000_000
+	// SizeEvery is how often the feed's rows are counted for the size
+	// metric: the count reads every row up to SizeCountLimit, too much for
+	// every tick.
+	SizeEvery = 30 * time.Second
 )
 
 // Store is the database side of the feed; *storage.PlanFeedStore implements
@@ -76,8 +80,17 @@ type Feed struct {
 	identity storage.ServerIdentity
 	control  bool
 	// pendingXid is the transaction id Begin waits for the horizon to pass,
-	// taken after the switch committed; 0 when none is pending.
-	pendingXid       uint64
+	// taken after the switch committed, at waitSince; 0 when none is
+	// pending.
+	pendingXid uint64
+	waitSince  time.Time
+	// trusted is true once the horizon passed in this leadership and while
+	// the switch has stayed on since: no writer that read it as off can
+	// still run, so a load after a tick error needs no new horizon. A lapse,
+	// a failover and Forget clear it.
+	trusted bool
+	// sizeAt is when the feed's rows were last counted (SizeEvery).
+	sizeAt           time.Time
 	refusedLogged    bool
 	sysRefusedLogged bool
 	logger           *slog.Logger
@@ -119,10 +132,25 @@ func (f *Feed) OnFailover(fn func()) {
 // below the one taken after (PlanFeedHorizonXid). ready is false while such
 // a writer may still run; the caller tries again later, and the horizon it
 // waits for stays the first switch's, so a stream of short transactions
-// cannot hold it back.
+// cannot hold it back. While it waits it exports how long the wait has
+// lasted as the xmin age, and the feed's rows.
+//
+// Once the horizon has passed in this leadership, a later Begin (the load
+// after a tick error dropped the view) is ready at once while the switch
+// has stayed on: it only renews the switch when due. A lapse, a failover or
+// Forget asks for a new horizon.
 func (f *Feed) Begin(ctx context.Context) (ready bool, err error) {
 	f.ready = false
-	if f.pendingXid == 0 || f.now().Sub(f.renewedAt) >= RenewEvery {
+	if f.trusted {
+		lapsed, rerr := f.renew(ctx)
+		if rerr != nil || !lapsed {
+			return rerr == nil, rerr
+		}
+		// The switch lapsed: a writer may have read it as off since.
+		if herr := f.setHorizon(ctx); herr != nil {
+			return false, herr
+		}
+	} else if f.pendingXid == 0 || f.now().Sub(f.renewedAt) >= RenewEvery {
 		wasOn, serr := f.store.EnableRecording(ctx, f.now().Add(SwitchLease))
 		if serr != nil {
 			return false, serr
@@ -131,20 +159,48 @@ func (f *Feed) Begin(ctx context.Context) (ready bool, err error) {
 		// The first switch of this attempt, or a switch that lapsed while
 		// waiting, sets the horizon to wait for.
 		if f.pendingXid == 0 || !wasOn {
-			xid, xerr := f.store.HorizonXid(ctx)
-			if xerr != nil {
-				f.pendingXid = 0
-				return false, xerr
+			if herr := f.setHorizon(ctx); herr != nil {
+				return false, herr
 			}
-			f.pendingXid = xid
 		}
 	}
 	passed, err := f.store.HorizonPassed(ctx, f.pendingXid)
-	if err != nil || !passed {
+	if err != nil {
 		return false, err
 	}
-	f.pendingXid = 0
+	if !passed {
+		return false, f.exportWaiting(ctx)
+	}
+	f.pendingXid, f.trusted = 0, true
 	return true, f.probeIdentity(ctx)
+}
+
+// setHorizon takes the transaction id Begin waits for the horizon to pass,
+// once the switch's transaction has committed.
+func (f *Feed) setHorizon(ctx context.Context) error {
+	f.pendingXid, f.trusted = 0, false
+	xid, err := f.store.HorizonXid(ctx)
+	if err != nil {
+		return err
+	}
+	f.pendingXid, f.waitSince = xid, f.now()
+	return nil
+}
+
+// Forget drops what the feed holds of a leadership: the switch's horizon,
+// the watermark, the server's identity. The scheduler calls it on a
+// follower's tick and when it finds a new leadership, so the next leadership
+// sets the switch and waits for a horizon of its own. It also zeroes the
+// gauges: a replica that does not lead has no feed to report.
+func (f *Feed) Forget() {
+	f.ready, f.trusted, f.pendingXid = false, false, 0
+	f.renewedAt, f.waitSince, f.sizeAt = time.Time{}, time.Time{}, time.Time{}
+	f.wm = storage.FeedWatermark{}
+	f.identity, f.control = storage.ServerIdentity{}, false
+	if f.rec != nil {
+		f.rec.SetPlanFeedXminAge(0)
+		f.rec.SetPlanFeedRows(0)
+	}
 }
 
 // probeIdentity records the server's identity, or turns the check off when
@@ -222,9 +278,10 @@ func (f *Feed) Accept(snap storage.FeedSnapshot) (failover bool) {
 	return false
 }
 
-// failover drops the watermark and runs the failover hook.
+// failover drops the watermark and runs the failover hook. The next load
+// waits for a new horizon.
 func (f *Feed) failover() {
-	f.ready = false
+	f.ready, f.trusted = false, false
 	f.mu.Lock()
 	hook := f.onFailover
 	f.mu.Unlock()
@@ -246,7 +303,7 @@ func (f *Feed) renew(ctx context.Context) (lapsed bool, err error) {
 	}
 	f.renewedAt = f.now()
 	if !wasOn {
-		f.ready = false
+		f.ready, f.trusted = false, false
 		return true, nil
 	}
 	return false, nil
@@ -272,15 +329,38 @@ func (f *Feed) Prune(ctx context.Context) error {
 	return f.export(ctx)
 }
 
+// export sets the gauges from the watermark: its xmin age and the feed's
+// rows.
 func (f *Feed) export(ctx context.Context) error {
 	if f.rec == nil {
 		return nil
 	}
 	f.rec.SetPlanFeedXminAge(f.wm.XminAge(f.now()))
+	return f.exportSize(ctx)
+}
+
+// exportWaiting sets the gauges while Begin waits on the horizon: the xmin
+// age is how long the wait has lasted, since what holds it back is what
+// holds an xmin back, and the feed's rows, which grow while nothing prunes
+// them.
+func (f *Feed) exportWaiting(ctx context.Context) error {
+	if f.rec == nil {
+		return nil
+	}
+	f.rec.SetPlanFeedXminAge(f.now().Sub(f.waitSince))
+	return f.exportSize(ctx)
+}
+
+// exportSize counts the feed's rows, at most every SizeEvery.
+func (f *Feed) exportSize(ctx context.Context) error {
+	if !f.sizeAt.IsZero() && f.now().Sub(f.sizeAt) < SizeEvery {
+		return nil
+	}
 	n, err := f.store.Size(ctx, SizeCountLimit)
 	if err != nil {
 		return err
 	}
+	f.sizeAt = f.now()
 	f.rec.SetPlanFeedRows(n)
 	return nil
 }
