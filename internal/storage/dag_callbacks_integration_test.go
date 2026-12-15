@@ -244,7 +244,9 @@ func TestSettleClaimIsAllOrNothingWhenItsConnectionDiesIntegration(t *testing.T)
 				}
 				kill()
 			}
-			conn.Release()
+			// The backend is gone: close the connection rather than hand it
+			// back to the pool.
+			_ = conn.Hijack().Close(context.Background()) //nolint:errcheck // the backend was terminated
 			var state string
 			if err := f.pg.Pool.QueryRow(context.Background(), `SELECT state::text FROM dag_runs WHERE id = $1`, f.runRow).Scan(&state); err != nil {
 				t.Fatal(err)
@@ -480,4 +482,24 @@ func settleForTest(t *testing.T, ctx context.Context, s *storage.SchedulerStore,
 		return false, err
 	}
 	return s.SettleRun(ctx, scheduler.RunSettle{RunID: runID, TenantID: tenant, From: from, To: to})
+}
+
+// Parking a callback attempt that is queued or running fences it: the clear
+// moves it to removed with a new epoch, so the old attempt's token matches no
+// live row and its agent is told to stop (ADR 0113, section 7).
+func TestParkingFencesALiveCallbackAttemptIntegration(t *testing.T) {
+	for _, live := range []string{"queued", "running"} {
+		t.Run(live, func(t *testing.T) {
+			f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+			f.settle(t, ctx, true)
+			f.exec(t, `UPDATE task_instances SET state = $2::task_state, attempt_epoch = 4 WHERE dag_run_id = $1 AND type = 'dag_callback'`, f.runRow, live)
+			if _, err := f.repo.ClearTaskInstances(ctx, "default", f.dagID, f.runID, nil, true, domain.ClearOptions{ResetDagRun: true}); err != nil {
+				t.Fatal(err)
+			}
+			state, try, epoch, _, _ := f.callbackRow(t)
+			if state != "removed" || try != 2 || epoch != 5 {
+				t.Fatalf("parked %s callback = %s try %d epoch %d; want removed, 2, 5", live, state, try, epoch)
+			}
+		})
+	}
 }
