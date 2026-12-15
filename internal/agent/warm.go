@@ -805,8 +805,11 @@ func (w *WarmRunner) watchAcceptance(stream agentv1.AgentService_AwaitAssignment
 // reconnectToDeliver reports whether serve's result err, while the worker
 // holds outcomes, calls for a reconnect rather than an exit (ADR 0116,
 // section 4): the stream closed (nil), was refused Unavailable, or its
-// transport broke. A canceled worker, a not-leader answer (counted as before)
-// and a fail-closed isolation error are not.
+// transport broke. AlreadyExists is one too: the leader still holds this
+// identity's previous stream, which it replaces once that stream ends or
+// goes silent past its liveness grace, so a later attempt is accepted. A
+// canceled worker, a not-leader answer (counted as before) and a fail-closed
+// isolation error are not.
 func (w *WarmRunner) reconnectToDeliver(ctx context.Context, err error) bool {
 	if ctx.Err() != nil || !w.outcomes().holding() {
 		return false
@@ -814,7 +817,12 @@ func (w *WarmRunner) reconnectToDeliver(ctx context.Context, err error) bool {
 	if err == nil || errors.Is(err, errStreamBroken) {
 		return true
 	}
-	return status.Code(err) == codes.Unavailable || transportClassErr(err)
+	switch status.Code(err) {
+	case codes.Unavailable, codes.AlreadyExists:
+		return true
+	default:
+		return transportClassErr(err)
+	}
 }
 
 // errStreamBroken marks a send on the assignment stream that failed: the
