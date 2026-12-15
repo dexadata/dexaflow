@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -143,8 +144,12 @@ func (p *ExecutionPolicy) parseTenants(entries map[string]TenantExecutionAllowli
 	out := make(map[string]*ExecutionPolicy, len(entries))
 	for name, entry := range entries {
 		key := strings.TrimSpace(name)
-		if key == "" {
-			return nil, fmt.Errorf("executor.defaults.execution_allowlist.tenants: empty tenant name")
+		if key != ExecutionPolicyTenantFallback && !tenantNamePattern.MatchString(key) {
+			return nil, fmt.Errorf("executor.defaults.execution_allowlist.tenants: %q is not a tenant name (lowercase letters, digits and '-') nor %q; an entry no tenant can match would restrict nothing",
+				name, ExecutionPolicyTenantFallback)
+		}
+		if _, dup := out[key]; dup {
+			return nil, fmt.Errorf("executor.defaults.execution_allowlist.tenants: tenant %q has two entries", key)
 		}
 		narrowed, err := p.narrow(key, entry)
 		if err != nil {
@@ -155,6 +160,10 @@ func (p *ExecutionPolicy) parseTenants(entries map[string]TenantExecutionAllowli
 	return out, nil
 }
 
+// tenantNamePattern is the shape of a tenant name: lowercase letters, digits
+// and '-', as the service API creates them.
+var tenantNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
 // narrow returns a copy of the global policy that also holds the tenant's
 // lists.
 func (p *ExecutionPolicy) narrow(tenant string, entry TenantExecutionAllowlist) (*ExecutionPolicy, error) {
@@ -163,12 +172,19 @@ func (p *ExecutionPolicy) narrow(tenant string, entry TenantExecutionAllowlist) 
 	if err != nil {
 		return nil, err
 	}
-	if slices.Contains(sas, ExecutionPolicyNoServiceAccounts) {
+	if entry.ServiceAccounts != nil && len(sas) == 0 {
+		// An explicitly empty list allows none, as "none" does: writing it to
+		// lock a tenant down must never open it.
+		sas = []string{}
+	} else if slices.Contains(sas, ExecutionPolicyNoServiceAccounts) {
 		if len(sas) > 1 {
 			return nil, fmt.Errorf("executor.defaults.execution_allowlist.%sservice_accounts: %q must be the only entry (got %v)",
 				prefix, ExecutionPolicyNoServiceAccounts, entry.ServiceAccounts)
 		}
 		sas = []string{}
+	}
+	if entry.Images != nil && len(entry.Images) == 0 {
+		return nil, fmt.Errorf("executor.defaults.execution_allowlist.%simages: an empty list would let the tenant run no DAG; leave it out to use the global list", prefix)
 	}
 	images, err := allowedValues(prefix+"images", entry.Images)
 	if err != nil {
@@ -181,6 +197,25 @@ func (p *ExecutionPolicy) narrow(tenant string, entry TenantExecutionAllowlist) 
 		fields: p.fields, priorityClasses: p.priorityClasses, serviceAccounts: p.serviceAccounts, images: p.images,
 		tenant: tenant, tenantServiceAccounts: sas, tenantImages: images,
 	}, nil
+}
+
+// HasTenants reports whether any per-tenant entry is configured, so a caller
+// that must look tenant names up does so only then.
+func (p *ExecutionPolicy) HasTenants() bool {
+	return p != nil && p.tenants != nil
+}
+
+// TenantKeys returns the configured tenant entries' keys, "*" included.
+func (p *ExecutionPolicy) TenantKeys() []string {
+	if !p.HasTenants() {
+		return nil
+	}
+	keys := make([]string, 0, len(p.tenants))
+	for k := range p.tenants {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // ForTenant returns the policy for a task of the named tenant: the tenant's
@@ -361,7 +396,7 @@ func (p *ExecutionPolicy) checkTenantServiceAccount(sa string) error {
 	if allowed == "" {
 		allowed = ExecutionPolicyNoServiceAccounts
 	}
-	return fmt.Errorf("service account %q is not allowed for tenant %q (executor.defaults.execution_allowlist.tenants allows: %s)",
+	return fmt.Errorf("service account %q is not in executor.defaults.execution_allowlist.tenants.%s.service_accounts (%s)",
 		sa, p.tenant, allowed)
 }
 
@@ -403,7 +438,7 @@ func (p *ExecutionPolicy) CheckImage(image string) error {
 			image, strings.Join(p.images, ", "))
 	}
 	if p.tenantImages != nil && !imageAllowed(p.tenantImages, image) {
-		return fmt.Errorf("image %q is not allowed for tenant %q (executor.defaults.execution_allowlist.tenants allows: %s)",
+		return fmt.Errorf("image %q is not in executor.defaults.execution_allowlist.tenants.%s.images (%s)",
 			image, p.tenant, strings.Join(p.tenantImages, ", "))
 	}
 	return nil

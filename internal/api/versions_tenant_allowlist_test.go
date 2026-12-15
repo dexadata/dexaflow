@@ -38,8 +38,8 @@ func TestRegisterVersionRejectsAServiceAccountOfAnotherTenant(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "team-b-sa") || !strings.Contains(rec.Body.String(), "team-a") {
 		t.Errorf("another tenant's ServiceAccount = %d %s, want 400 naming the account and the tenant", rec.Code, rec.Body.String())
 	}
-	if rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", body("team-a-sa")); rec.Code != http.StatusCreated {
-		t.Errorf("the tenant's own ServiceAccount = %d %s, want 201", rec.Code, rec.Body.String())
+	if own := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", body("team-a-sa")); own.Code != http.StatusCreated {
+		t.Errorf("the tenant's own ServiceAccount = %d %s, want 201", own.Code, own.Body.String())
 	}
 	// The refusal names only the pushing tenant's entry, never another
 	// tenant's accounts.

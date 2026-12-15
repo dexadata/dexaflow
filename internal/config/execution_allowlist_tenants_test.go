@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The per-tenant allowlist is read from YAML with its tenant names verbatim
-// (issue #2686): viper would lowercase a key and split one with a dot.
+// The per-tenant allowlist is read from YAML out of band (issue #2686), like
+// executor.policy, with its "*" key intact.
 func TestExecutionAllowlistTenantsAreReadVerbatim(t *testing.T) {
 	c, err := loadPolicyConfig(t, "server.yaml", `
 executor:
@@ -15,7 +15,7 @@ executor:
     execution_allowlist:
       service_accounts: [shared, team-a-runner]
       tenants:
-        Team.A:
+        team-a:
           service_accounts: [team-a-runner]
           images: ["registry.example.com/team-a/*"]
         "*":
@@ -25,8 +25,8 @@ executor:
 		t.Fatal(err)
 	}
 	got := c.Executor.Defaults.ExecutionAllowlist.Tenants
-	if a, ok := got["Team.A"]; !ok || !slices.Equal(a.ServiceAccounts, []string{"team-a-runner"}) || !slices.Equal(a.Images, []string{"registry.example.com/team-a/*"}) {
-		t.Fatalf("tenants = %+v, want Team.A verbatim with its lists", got)
+	if a, ok := got["team-a"]; !ok || !slices.Equal(a.ServiceAccounts, []string{"team-a-runner"}) || !slices.Equal(a.Images, []string{"registry.example.com/team-a/*"}) {
+		t.Fatalf("tenants = %+v, want team-a with its lists", got)
 	}
 	if star := got["*"]; !slices.Equal(star.ServiceAccounts, []string{"none"}) {
 		t.Fatalf(`tenants["*"] = %+v`, star)

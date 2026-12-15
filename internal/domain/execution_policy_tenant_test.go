@@ -147,13 +147,13 @@ func TestTenantAllowlistParse(t *testing.T) {
 		t.Error("an empty tenant entry restricted ServiceAccounts")
 	}
 	for name, cfg := range map[string]ExecutionPolicyConfig{
-		"blank tenant":     {Tenants: map[string]TenantExecutionAllowlist{" ": {ServiceAccounts: []string{"x"}}}},
-		"blank account":    {Tenants: map[string]TenantExecutionAllowlist{"a": {ServiceAccounts: []string{""}}}},
-		"none with others": {Tenants: map[string]TenantExecutionAllowlist{"a": {ServiceAccounts: []string{"none", "x"}}}},
-		"bad image":        {Tenants: map[string]TenantExecutionAllowlist{"a": {Images: []string{"a*b"}}}},
+		"blank tenant":      {Tenants: map[string]TenantExecutionAllowlist{" ": {ServiceAccounts: []string{"x"}}}},
+		"blank account":     {Tenants: map[string]TenantExecutionAllowlist{"a": {ServiceAccounts: []string{""}}}},
+		"none with others":  {Tenants: map[string]TenantExecutionAllowlist{"a": {ServiceAccounts: []string{"none", "x"}}}},
+		"bad image":         {Tenants: map[string]TenantExecutionAllowlist{"a": {Images: []string{"a*b"}}}},
 		"not a tenant name": {Tenants: map[string]TenantExecutionAllowlist{"Team-A": {ServiceAccounts: []string{"x"}}}},
 		"duplicate after trim": {Tenants: map[string]TenantExecutionAllowlist{
-			"team-a": {ServiceAccounts: []string{"x"}}, "team-a ": {ServiceAccounts: []string{"y"}},
+			"team-a": {ServiceAccounts: []string{"x"}}, "team-a" + " ": {ServiceAccounts: []string{"y"}},
 		}},
 		"explicit empty images": {Tenants: map[string]TenantExecutionAllowlist{"a": {Images: []string{}}}},
 	} {

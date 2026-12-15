@@ -141,12 +141,21 @@ executor:
           service_accounts: [none]
 ```
 
-- A task must pass the global lists and its tenant's entry. An empty list in an
-  entry leaves that kind to the global list.
+- A key is a tenant name (lowercase letters, digits and `-`) or `"*"`. Any
+  other key stops the boot: an entry no tenant can match would restrict
+  nothing.
+- A task must pass the global lists and its tenant's entry. A kind left out of
+  an entry falls back to the global list. An explicitly empty
+  `service_accounts: []` allows none, like `[none]`; an empty `images: []` is
+  refused, since it would let the tenant run no DAG.
 - `"*"` applies to every tenant without an entry of its own. Without `"*"`, such
   a tenant gets only the global lists.
 - `service_accounts: [none]` allows no named ServiceAccount: the tenant's tasks
-  run only as the operator's task ServiceAccount, which is never checked.
+  run only as the operator's task ServiceAccount, which is never checked. A
+  ServiceAccount actually named `none` cannot be listed.
+- Warm pools follow the entry too: a version whose image its tenant may not
+  run gets no warm workers. A ServiceAccount forced by `executor.policy` must
+  be on every entry that lists ServiceAccounts, or the server refuses to start.
 - The push of a DAG that breaks its tenant's entry answers `400` and names the
   tenant. A DAG pushed before the entry changed is refused at dispatch, as is a
   ServiceAccount an [admission hook](/operate/admission-hooks/) sets.
