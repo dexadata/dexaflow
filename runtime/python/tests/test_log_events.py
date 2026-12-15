@@ -31,6 +31,7 @@ def clean_root():
 def test_records_are_events_with_their_level_and_source(clean_root, monkeypatch, capsys):
     monkeypatch.setenv(log_events.ENV, "1")
     log_events.install()
+    log_events.take_over()
     logging.getLogger("etl.load").info("loaded %d rows", 3)
     logging.getLogger("etl.load").warning("multi\nline")
     events = _events(capsys.readouterr().out)
@@ -64,6 +65,34 @@ def _raise_chain():
         raise KeyError("inner")
     except KeyError as exc:
         raise ValueError("outer") from exc
+
+
+def test_the_task_module_cannot_take_the_records_back(clean_root, tmp_path, monkeypatch, capsys):
+    """A DAG file's imports configure logging themselves (Airflow sets up its
+    own console renderer on import). The runtime takes the root logger back
+    after the import, so the task's records stay events, at INFO, and import
+    time INFO chatter stays out."""
+    monkeypatch.setenv(log_events.ENV, "1")
+    out = tmp_path / "rv.json"
+    monkeypatch.setenv("LEOFLOW_RETURN_VALUE_PATH", str(out))
+    (tmp_path / "selfconf.py").write_text(
+        "import logging, sys\n"
+        "logging.basicConfig(stream=sys.stdout, level=logging.WARNING, force=True,\n"
+        "                    format='PLAIN %(levelname)s %(message)s')\n"
+        "logging.getLogger('lib').info('import time chatter')\n"
+        "def task():\n"
+        "    logging.getLogger('selfconf').info('kept as an event')\n"
+        "    return 1\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    assert __main__.main(["selfconf:task"]) == 0
+    text = capsys.readouterr().out
+    assert "PLAIN" not in text
+    assert "import time chatter" not in text
+    events = _events(text)
+    assert [(e["level"], e["logger"], e["event"]) for e in events] == [
+        ("info", "selfconf", "kept as an event")
+    ]
 
 
 def test_error_detail_keeps_user_frames_and_the_cause():
