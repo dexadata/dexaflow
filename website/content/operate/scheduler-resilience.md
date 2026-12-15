@@ -938,6 +938,48 @@ registered but stayed empty, [#1186](https://github.com/dexadata/dexaflow/issues
 | `dexaflow_pods_created_total{dag_id,result}` | Task pod creates by result (`success` or `error`). |
 | `dexaflow_task_pod_creation_duration_seconds` | Latency of each task pod create call to the Kubernetes API, including the client-side rate limiter wait. |
 
+## The incremental tick
+
+By default every leader tick reads every active run and plans each of them.
+`scheduler.incremental_tick`
+([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/),
+[#2332](https://github.com/dexadata/dexaflow/issues/2332)) lets the leader keep
+its view of active runs between ticks instead, and read only the runs that a
+committed change or a due timer names. The database records those changes in
+the `plan_changes` feed, in the same transaction as the write, while the
+leader keeps the feed's switch set.
+
+| Mode | What the tick does |
+|---|---|
+| `off` (default) | Reads and plans every active run, as before. The leader clears the feed's switch and empties the feed once per leadership. |
+| `shadow` | Reads the feed and keeps the view, and in the same database snapshot also reads every active run. It compares the runs the view would plan with the full read and counts each run planned differently in `dexaflow_scheduler_shadow_drift_total{kind}`, then applies the full tick's decisions. |
+| `on` | Plans the runs the feed or a timer names against the kept view of all the others. Every `scheduler.resync_interval` (60 s) it re-reads every run in the same snapshot as the feed; a difference on a run the feed did not name is logged, counted in `dexaflow_scheduler_resync_drift_total{field}`, and the fresh value replaces the kept one. |
+
+Both `shadow` and `on` require `scheduler.lease_fencing`. To turn it on, run
+`shadow` first under real load and keep it while
+`dexaflow_scheduler_shadow_drift_total` stays at zero; a non-zero count is a
+bug to report, with the warning the leader logs for each run. Then set `on`
+and watch `dexaflow_scheduler_resync_drift_total`, which should also stay at
+zero. `shadow` costs more than `off` (it plans each run twice); `on` costs
+about what the changed runs cost.
+
+The leader falls back to the full read on its own:
+
+- After it becomes leader, until every transaction older than the switch has
+  ended: `view_not_ready` in `dexaflow_scheduler_decisions_total`. A
+  transaction held open for a long time keeps the leader here; see
+  [DexaflowPlanFeedXminStuck](/operate/runbooks/plan-feed-xmin-stuck/).
+- When the transaction counter goes backwards or the server's identity
+  (`pg_control_system()`) changes, which means the database failed over to a
+  replica that may have lost commits: it loads the view again
+  (`view_reload`), clears the pod sweep's memory of settled pods, and counts
+  `database_failover`. A role that may not read `pg_control_system()` logs
+  that once and relies on the counter alone.
+- When a tick fails, the next tick loads the view again.
+
+A failed prune of the feed is counted as `plan_feed_prune_error` and retried
+after the next tick.
+
 ## What's NOT a scheduler concern
 
 - **Postgres unreachable** — the scheduler's `Heartbeat()` goes unhealthy;

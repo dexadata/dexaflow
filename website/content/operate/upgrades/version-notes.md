@@ -1689,15 +1689,17 @@ Dexaflow. To keep the previous behavior set `maintenanceQps: 0` (the server
 then warns that the sweep's deletes spend the dispatch budget) and
 `collectSettledRunPods: false`. A Role managed by hand without
 `deletecollection` keeps working: the server falls back to deleting pod by
-pod. `scheduler.incremental_tick` is accepted (`off` by default) and needs
-`scheduler.lease_fencing` for any other value; this release does not ship
-the incremental tick itself.
+pod. `scheduler.incremental_tick` stays `off` by default and needs
+`scheduler.lease_fencing` for any other value; see
+[The incremental tick](/operate/scheduler-resilience/#the-incremental-tick)
+for running it in `shadow` before turning it `on`.
 
 Migration 068 adds the `plan_changes` feed the incremental tick will read:
 a switch table, the feed table, and row triggers on `task_instances`,
 `dag_runs`, `dags`, `pools` and `tenants` that fire only when a column the
-planner reads changes. While the switch is off, which it stays in this
-release, a trigger reads one row and writes nothing. Under `off` the leader
-clears the switch and empties the feed once per leadership. The migration
+planner reads changes. While the switch is off, which it stays under the
+default `off`, a trigger reads one row and writes nothing. Under `off` the
+leader clears the switch and empties the feed once per leadership; under
+`shadow` and `on` the leader sets it and prunes the feed every tick. The migration
 takes a short lock on those five tables; run it when they are quiet (see the
 recovery table above if it times out).
