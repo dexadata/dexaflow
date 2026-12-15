@@ -279,11 +279,9 @@ type Querier interface {
 	// (scheduled or queued); no row means it has moved on.
 	DispatchAttemptsForActive(ctx context.Context, arg DispatchAttemptsForActiveParams) (int32, error)
 	// Sets the switch the plan_changes triggers read (ADR 0115 section 1) to
-	// until, and reports whether recording was on before and the id of this
-	// transaction: the leader waits for the horizon to pass it before it loads
-	// its view, so no transaction that read the switch as off is still running.
-	// The feed is platform-wide, like the usage events switch: it has no tenant.
-	EnablePlanChanges(ctx context.Context, until pgtype.Timestamptz) (EnablePlanChangesRow, error)
+	// until, and reports whether recording was on before. The feed is
+	// platform-wide, like the usage events switch: it has no tenant.
+	EnablePlanChanges(ctx context.Context, until pgtype.Timestamptz) (bool, error)
 	// Creates the dags row of a DAG registered for the first time, with the
 	// metadata of the spec that will become its first version. An existing row is
 	// left untouched (no write, no lock): RegisterDagVersion then locks it with
@@ -1066,9 +1064,18 @@ type Querier interface {
 	// failover a connection pool does not report otherwise (ADR 0115 section 2).
 	// Some managed offerings do not grant these functions to an application role.
 	PlanFeedControl(ctx context.Context) (PlanFeedControlRow, error)
-	// Whether every transaction older than xid has ended: the horizon of the
-	// current snapshot is past it.
+	// Whether every transaction up to xid has ended: the horizon of the current
+	// snapshot is past it.
 	PlanFeedHorizonPassed(ctx context.Context, xid string) (bool, error)
+	// Assigns this statement's transaction an id and returns it. Run after the
+	// switch's transaction committed, in a transaction of its own, it is above
+	// the id of every transaction whose trigger read the switch as off: a READ
+	// COMMITTED writer's trigger reads the switch with a snapshot taken after
+	// the writer's row write, which assigned its id, so a writer that saw the
+	// switch off was given its id before the switch committed, and so before
+	// this one. A writer with an id above the switch's own can still have read
+	// it as off, so the switch's id is not a safe horizon.
+	PlanFeedHorizonXid(ctx context.Context) (string, error)
 	// A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
 	// No try is consumed. Guarded on deferred and on the attempt_epoch the tick
 	// read, so a clear or a mark that came between wins. One statement for every

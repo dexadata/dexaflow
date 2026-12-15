@@ -34,25 +34,17 @@ UPDATE plan_changes_switch s
 SET enabled_until = $1::timestamptz
 FROM prev
 WHERE s.id
-RETURNING COALESCE(prev.enabled_until > now(), false)::boolean AS was_on,
-          pg_current_xact_id()::text AS xid
+RETURNING COALESCE(prev.enabled_until > now(), false)::boolean AS was_on
 `
 
-type EnablePlanChangesRow struct {
-	WasOn bool   `json:"was_on"`
-	Xid   string `json:"xid"`
-}
-
 // Sets the switch the plan_changes triggers read (ADR 0115 section 1) to
-// until, and reports whether recording was on before and the id of this
-// transaction: the leader waits for the horizon to pass it before it loads
-// its view, so no transaction that read the switch as off is still running.
-// The feed is platform-wide, like the usage events switch: it has no tenant.
-func (q *Queries) EnablePlanChanges(ctx context.Context, until pgtype.Timestamptz) (EnablePlanChangesRow, error) {
+// until, and reports whether recording was on before. The feed is
+// platform-wide, like the usage events switch: it has no tenant.
+func (q *Queries) EnablePlanChanges(ctx context.Context, until pgtype.Timestamptz) (bool, error) {
 	row := q.db.QueryRow(ctx, enablePlanChanges, until)
-	var i EnablePlanChangesRow
-	err := row.Scan(&i.WasOn, &i.Xid)
-	return i, err
+	var was_on bool
+	err := row.Scan(&was_on)
+	return was_on, err
 }
 
 const listActiveDagRunsByKeys = `-- name: ListActiveDagRunsByKeys :many
@@ -250,13 +242,32 @@ const planFeedHorizonPassed = `-- name: PlanFeedHorizonPassed :one
 SELECT pg_snapshot_xmin(pg_current_snapshot()) > $1::text::xid8 AS passed
 `
 
-// Whether every transaction older than xid has ended: the horizon of the
-// current snapshot is past it.
+// Whether every transaction up to xid has ended: the horizon of the current
+// snapshot is past it.
 func (q *Queries) PlanFeedHorizonPassed(ctx context.Context, xid string) (bool, error) {
 	row := q.db.QueryRow(ctx, planFeedHorizonPassed, xid)
 	var passed bool
 	err := row.Scan(&passed)
 	return passed, err
+}
+
+const planFeedHorizonXid = `-- name: PlanFeedHorizonXid :one
+SELECT pg_current_xact_id()::text AS xid
+`
+
+// Assigns this statement's transaction an id and returns it. Run after the
+// switch's transaction committed, in a transaction of its own, it is above
+// the id of every transaction whose trigger read the switch as off: a READ
+// COMMITTED writer's trigger reads the switch with a snapshot taken after
+// the writer's row write, which assigned its id, so a writer that saw the
+// switch off was given its id before the switch committed, and so before
+// this one. A writer with an id above the switch's own can still have read
+// it as off, so the switch's id is not a safe horizon.
+func (q *Queries) PlanFeedHorizonXid(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, planFeedHorizonXid)
+	var xid string
+	err := row.Scan(&xid)
+	return xid, err
 }
 
 const pruneLapsedPlanChanges = `-- name: PruneLapsedPlanChanges :execrows

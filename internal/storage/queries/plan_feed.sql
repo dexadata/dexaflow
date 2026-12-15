@@ -1,9 +1,7 @@
 -- name: EnablePlanChanges :one
 -- Sets the switch the plan_changes triggers read (ADR 0115 section 1) to
--- until, and reports whether recording was on before and the id of this
--- transaction: the leader waits for the horizon to pass it before it loads
--- its view, so no transaction that read the switch as off is still running.
--- The feed is platform-wide, like the usage events switch: it has no tenant.
+-- until, and reports whether recording was on before. The feed is
+-- platform-wide, like the usage events switch: it has no tenant.
 WITH prev AS (
     SELECT p.enabled_until FROM plan_changes_switch p WHERE p.id FOR UPDATE
 )
@@ -11,8 +9,18 @@ UPDATE plan_changes_switch s
 SET enabled_until = sqlc.arg(until)::timestamptz
 FROM prev
 WHERE s.id
-RETURNING COALESCE(prev.enabled_until > now(), false)::boolean AS was_on,
-          pg_current_xact_id()::text AS xid;
+RETURNING COALESCE(prev.enabled_until > now(), false)::boolean AS was_on;
+
+-- name: PlanFeedHorizonXid :one
+-- Assigns this statement's transaction an id and returns it. Run after the
+-- switch's transaction committed, in a transaction of its own, it is above
+-- the id of every transaction whose trigger read the switch as off: a READ
+-- COMMITTED writer's trigger reads the switch with a snapshot taken after
+-- the writer's row write, which assigned its id, so a writer that saw the
+-- switch off was given its id before the switch committed, and so before
+-- this one. A writer with an id above the switch's own can still have read
+-- it as off, so the switch's id is not a safe horizon.
+SELECT pg_current_xact_id()::text AS xid;
 
 -- name: DisablePlanChanges :execrows
 -- Clears the switch, so the triggers record nothing. It reports a row only
@@ -21,8 +29,8 @@ UPDATE plan_changes_switch SET enabled_until = NULL
 WHERE id AND enabled_until IS NOT NULL;
 
 -- name: PlanFeedHorizonPassed :one
--- Whether every transaction older than xid has ended: the horizon of the
--- current snapshot is past it.
+-- Whether every transaction up to xid has ended: the horizon of the current
+-- snapshot is past it.
 SELECT pg_snapshot_xmin(pg_current_snapshot()) > sqlc.arg(xid)::text::xid8 AS passed;
 
 -- name: ReadPlanChanges :many

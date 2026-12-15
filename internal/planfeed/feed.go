@@ -40,8 +40,9 @@ const (
 // Store is the database side of the feed; *storage.PlanFeedStore implements
 // it.
 type Store interface {
-	EnableRecording(ctx context.Context, until time.Time) (wasOn bool, xid uint64, err error)
+	EnableRecording(ctx context.Context, until time.Time) (wasOn bool, err error)
 	DisableRecording(ctx context.Context) (bool, error)
+	HorizonXid(ctx context.Context) (uint64, error)
 	HorizonPassed(ctx context.Context, xid uint64) (bool, error)
 	Prune(ctx context.Context, watermark storage.FeedSnapshot, limit int) (int64, error)
 	PruneLapsed(ctx context.Context, limit int) (int64, error)
@@ -74,8 +75,8 @@ type Feed struct {
 	// refusal to one line per process.
 	identity storage.ServerIdentity
 	control  bool
-	// pendingXid is the switch's transaction Begin waits for the horizon to
-	// pass, 0 when none is pending.
+	// pendingXid is the transaction id Begin waits for the horizon to pass,
+	// taken after the switch committed; 0 when none is pending.
 	pendingXid    uint64
 	refusedLogged bool
 	logger        *slog.Logger
@@ -107,13 +108,21 @@ func (f *Feed) OnFailover(fn func()) {
 // the failover check beside the transaction counter; a role refused it logs
 // that once and relies on the counter alone. The caller then loads its full
 // view and hands its snapshot to Reset.
-// ready is false while a transaction older than the switch's may still be
-// running; the caller tries again later, and the horizon it waits for stays
-// the first switch's, so a stream of short transactions cannot hold it back.
+//
+// The horizon is a transaction id taken in a transaction of its own after
+// the switch's committed, not the switch's own id: a READ COMMITTED writer
+// given an id after the switch's can run its trigger before the switch
+// commits, read it as off and write no feed row, and the horizon can pass
+// the switch's id while that writer still runs. Every writer whose trigger
+// read the switch as off was given its id before the switch committed, so
+// below the one taken after (PlanFeedHorizonXid). ready is false while such
+// a writer may still run; the caller tries again later, and the horizon it
+// waits for stays the first switch's, so a stream of short transactions
+// cannot hold it back.
 func (f *Feed) Begin(ctx context.Context) (ready bool, err error) {
 	f.ready = false
 	if f.pendingXid == 0 || f.now().Sub(f.renewedAt) >= RenewEvery {
-		wasOn, xid, serr := f.store.EnableRecording(ctx, f.now().Add(SwitchLease))
+		wasOn, serr := f.store.EnableRecording(ctx, f.now().Add(SwitchLease))
 		if serr != nil {
 			return false, serr
 		}
@@ -121,6 +130,11 @@ func (f *Feed) Begin(ctx context.Context) (ready bool, err error) {
 		// The first switch of this attempt, or a switch that lapsed while
 		// waiting, sets the horizon to wait for.
 		if f.pendingXid == 0 || !wasOn {
+			xid, xerr := f.store.HorizonXid(ctx)
+			if xerr != nil {
+				f.pendingXid = 0
+				return false, xerr
+			}
 			f.pendingXid = xid
 		}
 	}
@@ -220,7 +234,7 @@ func (f *Feed) renew(ctx context.Context) (lapsed bool, err error) {
 	if !f.renewedAt.IsZero() && f.now().Sub(f.renewedAt) < RenewEvery {
 		return false, nil
 	}
-	wasOn, _, err := f.store.EnableRecording(ctx, f.now().Add(SwitchLease))
+	wasOn, err := f.store.EnableRecording(ctx, f.now().Add(SwitchLease))
 	if err != nil {
 		return false, err
 	}

@@ -20,14 +20,14 @@ type fakeStore struct {
 	horizonCalls int
 	// xids counts the HorizonXid calls; each answers 100 plus its number,
 	// and HorizonPassed passes only the last one answered.
-	xids    int
-	horizon []uint64
-	prunes       []storage.FeedSnapshot
-	pruneLeft    []int64 // rows each Prune call deletes, in order
-	lapsedLeft   []int64
-	lapsed       int
-	size         int64
-	err          error
+	xids       int
+	horizon    []uint64
+	prunes     []storage.FeedSnapshot
+	pruneLeft  []int64 // rows each Prune call deletes, in order
+	lapsedLeft []int64
+	lapsed     int
+	size       int64
+	err        error
 	// identities answers ServerIdentity in order, then repeats the last;
 	// identityErr answers every call when set.
 	identities    []storage.ServerIdentity

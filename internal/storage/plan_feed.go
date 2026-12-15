@@ -150,19 +150,31 @@ func NewPlanFeedStore(pg *Postgres) *PlanFeedStore {
 }
 
 // EnableRecording sets the switch until the given time and reports whether
-// recording was on before, and the id of the transaction that set it: no
-// transaction that read the switch as off is running once the horizon has
-// passed it (HorizonPassed).
-func (s *PlanFeedStore) EnableRecording(ctx context.Context, until time.Time) (wasOn bool, xid uint64, err error) {
-	row, err := s.q.EnablePlanChanges(ctx, pgtype.Timestamptz{Time: until, Valid: true})
+// recording was on before.
+func (s *PlanFeedStore) EnableRecording(ctx context.Context, until time.Time) (wasOn bool, err error) {
+	wasOn, err = s.q.EnablePlanChanges(ctx, pgtype.Timestamptz{Time: until, Valid: true})
 	if err != nil {
-		return false, 0, fmt.Errorf("enabling plan change recording: %w", err)
+		return false, fmt.Errorf("enabling plan change recording: %w", err)
 	}
-	xid, err = strconv.ParseUint(row.Xid, 10, 64)
+	return wasOn, nil
+}
+
+// HorizonXid assigns a transaction id in a transaction of its own and returns
+// it. Called once the switch's transaction has committed, it is above the id
+// of every writer whose trigger read the switch as off, so no such writer is
+// still running once the horizon has passed it (HorizonPassed). The switch's
+// own id is not enough: a READ COMMITTED writer given a later id can run its
+// trigger before the switch commits.
+func (s *PlanFeedStore) HorizonXid(ctx context.Context) (uint64, error) {
+	text, err := s.q.PlanFeedHorizonXid(ctx)
 	if err != nil {
-		return false, 0, fmt.Errorf("enabling plan change recording: transaction id %q: %w", row.Xid, err)
+		return 0, fmt.Errorf("taking the horizon's transaction id: %w", err)
 	}
-	return row.WasOn, xid, nil
+	xid, err := strconv.ParseUint(text, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("taking the horizon's transaction id: %q: %w", text, err)
+	}
+	return xid, nil
 }
 
 // DisableRecording clears the switch and reports whether it was set.
