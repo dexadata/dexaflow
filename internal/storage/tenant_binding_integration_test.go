@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/migrator"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/internal/tenantctx"
@@ -39,7 +38,7 @@ func newRLSFixture(t *testing.T) rlsFixture {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	admin, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dsn})
+	admin, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: dsn})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -96,7 +95,7 @@ func (f rlsFixture) rls(t *testing.T, action string) string {
 // binding left behind would show.
 func (f rlsFixture) appPool(t *testing.T) *storage.Postgres {
 	t.Helper()
-	pg, err := storage.NewPostgres(context.Background(), config.DatabaseSection{URL: f.appURL, MaxOpenConns: 1, RowLevelSecurity: true})
+	pg, err := storage.NewPostgres(context.Background(), storage.DatabaseOptions{URL: f.appURL, MaxOpenConns: 1, RowLevelSecurity: true})
 	if err != nil {
 		t.Fatalf("connect as the app role: %v", err)
 	}

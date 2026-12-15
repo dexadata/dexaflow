@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/faultproxy"
 	"github.com/dexadata/dexaflow/internal/scheduler"
@@ -77,7 +76,7 @@ func newOutageScheduler(t *testing.T, prefix string) *outageScheduler {
 		t.Skipf("DATABASE_URL is not a URL with a TCP host: %v", err)
 	}
 	ctx := context.Background()
-	direct, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dsn})
+	direct, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: dsn})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +89,7 @@ func newOutageScheduler(t *testing.T, prefix string) *outageScheduler {
 	}
 	t.Cleanup(func() { _ = proxy.Close() })
 	u.Host = proxy.Addr()
-	through, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: u.String()})
+	through, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: u.String()})
 	if err != nil {
 		t.Fatal(err)
 	}

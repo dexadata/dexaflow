@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/retention"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -31,7 +30,7 @@ func openRetention(t *testing.T) (*storage.RetentionStore, *pgxpool.Pool, contex
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

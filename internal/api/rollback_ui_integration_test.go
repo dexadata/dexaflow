@@ -14,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/dexadata/dexaflow/internal/auth"
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -26,7 +25,7 @@ func rollbackUIServer(t *testing.T) *gin.Engine {
 	if url == "" {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
-	pg, err := storage.NewPostgres(context.Background(), config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(context.Background(), storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

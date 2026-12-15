@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/dexadata/dexaflow/internal/config"
 )
 
 // freshCAPEM mints a self-signed CA cert and returns it as PEM. We do this at
@@ -127,4 +125,4 @@ func TestRedisOptionsEmptyCAFilePassesThrough(t *testing.T) {
 // observable at compile time even if no test exercises ServerConfig
 // directly here. A compile failure here flags a rename of the mapstructure
 // tag or the field.
-var _ = config.RedisSection{CAFile: ""}
+var _ = RedisOptions{CAFile: ""}
