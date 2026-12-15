@@ -39,7 +39,7 @@ var irreversibleLeftovers = map[string]string{
 // whose up adds them with IF NOT EXISTS, so the next up applies cleanly. Each
 // is the schema line the round trip may leave that the floor did not have.
 var keptAdditiveColumns = map[string]bool{
-	// 064_dag_callbacks.down.sql keeps what 064 added (ADR 0113, section 6).
+	// 064_dag_callbacks.down.sql keeps what 066 added (ADR 0113, section 6).
 	"column dag_runs.callback_claimed_at timestamp with time zone timestamptz null=YES default=": true,
 	"column task_instances.type text text null=NO default='task'::text":                          true,
 }

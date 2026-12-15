@@ -1,6 +1,6 @@
 kind: Upgrade
 body: |-
-  **Migrations 064 and 065 add DAG-level callbacks** (#2568): two columns, a
+  **Migrations 065 and 066 add DAG-level callbacks** (#2568): two columns, a
   small table and an index that is empty on upgrade, so they are quick.
   Callbacks start only once every scheduler and API replica runs this
   release and no session of an earlier release is connected to the database

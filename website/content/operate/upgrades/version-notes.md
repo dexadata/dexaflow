@@ -261,8 +261,8 @@ holds, then re-run.
 | 061 (`branch_decision`) | 61 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 60; retry when `task_instances` is quiet |
 | 062 (dbt manifests) | 62 | nothing: one transaction, rolled back, so neither table is there yet | 61 |
 | 063 (`schedule_tracked_since`) | 63 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 62; retry when `dags` is quiet |
-| 064 (DAG callbacks) | 64 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 63; retry when `dag_runs` and `task_instances` are quiet |
-| 065 (`idx_ti_dag_callback_waiting`) | 65 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 64 |
+| 065 (DAG callbacks) | 65 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 64; retry when `dag_runs` and `task_instances` are quiet |
+| 066 (`idx_ti_dag_callback_waiting`) | 66 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 65 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1659,7 +1659,7 @@ back to 0.6.0 restores the old defaults.
 A DAG's own `on_failure_callback` and `on_success_callback`, refused at compile
 before, now run once per settled run as the run's callback attempt (#2568; see
 [DAG-level callbacks](/author-dags/alerting/#dag-level-on_failure_callback-and-on_success_callback)).
-Migrations 064 and 065 add what it needs: `callback_claimed_at` on
+Migrations 065 and 066 add what it needs: `callback_claimed_at` on
 `dag_runs`, a `type` column on `task_instances` (every existing row is a
 `task`), the `control_plane_replicas` table and a partial index that holds only
 callback attempts, so it is empty on upgrade.
@@ -1717,11 +1717,11 @@ the 0.6.2 migrate image or CLI:
 migrate -path migrations -database "$DATABASE_URL" goto 63
 ```
 
-065's down deletes every callback attempt (with its history rows), resets
+066's down deletes every callback attempt (with its history rows), resets
 the runs' callback claims and drops the partial index, in one transaction, so
 a callback that was pending or running does not run: its pod is told to stop
 at its next heartbeat. It reads `task_instances` once, as there is no index on
-`type` alone. 064's down drops `control_plane_replicas`. The `type` and
+`type` alone. 065's down drops `control_plane_replicas`. The `type` and
 `callback_claimed_at` columns stay: 0.6.1 never reads them, and every row it
 inserts is a `task` by the column's default. The rows of every task instance
 are kept.
