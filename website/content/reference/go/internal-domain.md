@@ -1000,7 +1000,7 @@ type CallbacksConfig struct {
 ```
 
 <a name="CallbacksConfig.Scope"></a>
-### func \(\*CallbacksConfig\) [Scope](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L77>)
+### func \(\*CallbacksConfig\) [Scope](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L80>)
 
 ```go
 func (c *CallbacksConfig) Scope() (*DagCallbackScope, error)
@@ -1295,7 +1295,7 @@ type DAGSpec struct {
 ```
 
 <a name="DAGSpec.CallbackStartWithin"></a>
-### func \(\*DAGSpec\) [CallbackStartWithin](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L111>)
+### func \(\*DAGSpec\) [CallbackStartWithin](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L114>)
 
 ```go
 func (d *DAGSpec) CallbackStartWithin() time.Duration
@@ -1304,7 +1304,7 @@ func (d *DAGSpec) CallbackStartWithin() time.Duration
 CallbackStartWithin is how long the callback attempt may wait to start after its claim \(callbacks.start\_within, 30 minutes by default\).
 
 <a name="DAGSpec.CallbackTask"></a>
-### func \(\*DAGSpec\) [CallbackTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L146>)
+### func \(\*DAGSpec\) [CallbackTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L149>)
 
 ```go
 func (d *DAGSpec) CallbackTask() TaskSpec
@@ -1313,7 +1313,7 @@ func (d *DAGSpec) CallbackTask() TaskSpec
 CallbackTask is the synthetic task spec of the run's callback attempt \(ADR 0113\): the reserved task id, the DAG module as its entrypoint, the callback timeout as its execution timeout, its secret scope and no retries. It takes the platform's executor defaults, as no task of the DAG owns it.
 
 <a name="DAGSpec.CallbackTimeoutSeconds"></a>
-### func \(\*DAGSpec\) [CallbackTimeoutSeconds](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L120>)
+### func \(\*DAGSpec\) [CallbackTimeoutSeconds](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L123>)
 
 ```go
 func (d *DAGSpec) CallbackTimeoutSeconds() int
@@ -1331,7 +1331,7 @@ func (d *DAGSpec) CanonicalHash() (string, error)
 CanonicalHash returns the SHA\-256 of the spec's canonical JSON encoding. Go's struct marshaling is deterministic \(fixed field order, sorted map keys\), so identical specs hash identically — used to deduplicate DAG versions.
 
 <a name="DAGSpec.DeclaresCallback"></a>
-### func \(\*DAGSpec\) [DeclaresCallback](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L105>)
+### func \(\*DAGSpec\) [DeclaresCallback](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L108>)
 
 ```go
 func (d *DAGSpec) DeclaresCallback(kind string) bool
