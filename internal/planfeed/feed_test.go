@@ -3,6 +3,8 @@ package planfeed
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -24,6 +26,11 @@ type fakeStore struct {
 	lapsed       int
 	size         int64
 	err          error
+	// identities answers ServerIdentity in order, then repeats the last;
+	// identityErr answers every call when set.
+	identities    []storage.ServerIdentity
+	identityErr   error
+	identityCalls int
 }
 
 type readAnswer struct {
@@ -77,6 +84,21 @@ func (f *fakeStore) PruneLapsed(context.Context, int) (int64, error) {
 
 func (f *fakeStore) Size(context.Context, int) (int64, error) { return f.size, f.err }
 
+func (f *fakeStore) ServerIdentity(context.Context) (storage.ServerIdentity, error) {
+	f.identityCalls++
+	if f.identityErr != nil {
+		return storage.ServerIdentity{}, f.identityErr
+	}
+	if len(f.identities) == 0 {
+		return storage.ServerIdentity{SystemIdentifier: "7", Timeline: 1}, nil
+	}
+	id := f.identities[0]
+	if len(f.identities) > 1 {
+		f.identities = f.identities[1:]
+	}
+	return id, nil
+}
+
 // gauges records the feed's metrics.
 type gauges struct {
 	age  time.Duration
@@ -91,6 +113,7 @@ func newTestFeed(store *fakeStore, now *time.Time) (*Feed, *gauges) {
 	f := New(store, g)
 	f.now = func() time.Time { return *now }
 	f.sleep = func(context.Context, time.Duration) error { return nil }
+	f.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return f, g
 }
 
