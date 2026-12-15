@@ -50,3 +50,14 @@ func TestSweepOptionsRegisterTheFailoverClear(t *testing.T) {
 	}
 	sched.DatabaseFailover()
 }
+
+// scheduler.resync_interval reaches the scheduler in shadow and on.
+func TestWireIncrementalTickSetsTheResyncInterval(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	sched := scheduler.NewScheduler(nil, logger, time.Second)
+	sec := config.SchedulerSection{IncrementalTick: config.IncrementalTickOn, ResyncInterval: 30 * time.Second}
+	wireIncrementalTick(sec, sched, &storage.Postgres{}, nil, logger, nil)
+	if got := sched.ResyncInterval(); got != 30*time.Second {
+		t.Errorf("resync interval = %s, want 30s", got)
+	}
+}

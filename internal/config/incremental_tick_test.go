@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // scheduler.incremental_tick defaults to off, today's tick (ADR 0115
@@ -65,5 +66,49 @@ func TestIncrementalTickRequiresLeaseFencing(t *testing.T) {
 	c.Scheduler.IncrementalTick = IncrementalTickOff
 	if err := c.Validate(); err != nil {
 		t.Errorf("off without lease fencing: Validate() = %v, want nil", err)
+	}
+}
+
+// scheduler.resync_interval defaults to one minute (ADR 0115 section 3).
+func TestResyncIntervalDefaultsToAMinute(t *testing.T) {
+	c, err := LoadServer("", nil)
+	if err != nil {
+		t.Fatalf("LoadServer: %v", err)
+	}
+	if got := c.Scheduler.ResyncInterval; got != time.Minute {
+		t.Errorf("resync_interval = %s, want 1m", got)
+	}
+}
+
+func TestResyncIntervalEnvBindsUnderBothPrefixes(t *testing.T) {
+	for _, prefix := range []string{"DEXAFLOW_", "LEOFLOW_"} {
+		t.Run(prefix, func(t *testing.T) {
+			t.Setenv(prefix+"SCHEDULER_RESYNC_INTERVAL", "30s")
+			c, err := LoadServer("", nil)
+			if err != nil {
+				t.Fatalf("LoadServer: %v", err)
+			}
+			if c.Scheduler.ResyncInterval != 30*time.Second {
+				t.Errorf("resync_interval = %s, want 30s", c.Scheduler.ResyncInterval)
+			}
+		})
+	}
+}
+
+// A resync interval under one second fails boot: the resync reads every
+// active run, so a shorter one would cost more than the full tick it bounds.
+func TestResyncIntervalRefusesLessThanASecond(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Second, 500 * time.Millisecond} {
+		c := validServerConfig(t)
+		c.Scheduler.ResyncInterval = d
+		err := c.Validate()
+		if err == nil || !strings.Contains(err.Error(), "scheduler.resync_interval") {
+			t.Errorf("resync_interval %s: Validate() = %v, want an error naming scheduler.resync_interval", d, err)
+		}
+	}
+	c := validServerConfig(t)
+	c.Scheduler.ResyncInterval = time.Second
+	if err := c.Validate(); err != nil {
+		t.Errorf("resync_interval 1s: Validate() = %v, want nil", err)
 	}
 }

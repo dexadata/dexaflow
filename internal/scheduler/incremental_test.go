@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/dexadata/dexaflow/internal/domain"
 )
@@ -182,5 +183,17 @@ func TestDatabaseFailoverRunsTheHooks(t *testing.T) {
 	s.DatabaseFailover()
 	if ran != 2 {
 		t.Errorf("hooks ran %d times, want 2", ran)
+	}
+}
+
+// The resync interval falls back to its default when unset or not positive.
+func TestResyncIntervalDefaults(t *testing.T) {
+	s := NewScheduler(nil, discardLogger(), time.Second)
+	if got := s.ResyncInterval(); got != DefaultResyncInterval {
+		t.Errorf("unset: %s, want %s", got, DefaultResyncInterval)
+	}
+	s.SetResyncInterval(5 * time.Second)
+	if got := s.ResyncInterval(); got != 5*time.Second {
+		t.Errorf("set: %s, want 5s", got)
 	}
 }
