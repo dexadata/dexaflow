@@ -96,9 +96,9 @@ func TestResyncRepairsARunWhoseFeedRowWasDeletedIntegration(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dsn})
-	if err != nil {
-		t.Fatal(err)
+	pg, perr := storage.NewPostgres(ctx, config.DatabaseSection{URL: dsn})
+	if perr != nil {
+		t.Fatal(perr)
 	}
 	t.Cleanup(pg.Close)
 	var was *time.Time
@@ -116,9 +116,9 @@ func TestResyncRepairsARunWhoseFeedRowWasDeletedIntegration(t *testing.T) {
 	dagID := fmt.Sprintf("resync_repair_%d", time.Now().UnixNano())
 	tasks := []domain.TaskSpec{{TaskID: "a", Type: domain.TaskTypePython, Entrypoint: "dag:a"}}
 	spec := domain.DAGSpec{SchemaVersion: "1.0", DagID: dagID, DagVersion: "v1", Image: "img:v1", Tasks: tasks}
-	hash, err := spec.CanonicalHash()
-	if err != nil {
-		t.Fatal(err)
+	hash, herr := spec.CanonicalHash()
+	if herr != nil {
+		t.Fatal(herr)
 	}
 	if _, err := repo.RegisterDagVersion(ctx, "default", spec, hash); err != nil {
 		t.Fatalf("register: %v", err)
@@ -128,9 +128,9 @@ func TestResyncRepairsARunWhoseFeedRowWasDeletedIntegration(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateDagRun: %v", err)
 	}
-	runs, err := oneDAGStore{store, dagID}.ActiveRuns(ctx)
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("ActiveRuns = %d runs, %v; want the one created", len(runs), err)
+	runs, rerr := oneDAGStore{store, dagID}.ActiveRuns(ctx)
+	if rerr != nil || len(runs) != 1 {
+		t.Fatalf("ActiveRuns = %d runs, %v; want the one created", len(runs), rerr)
 	}
 	runUUID := runs[0].RunID
 	if err := store.MaterializeTasks(ctx, runUUID, tasks); err != nil {
