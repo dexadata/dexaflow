@@ -117,6 +117,58 @@ DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_IMAGES=registry.example.com/team-
 
 Both are empty by default, which allows any service account and any image.
 
+### Per tenant
+
+Every tenant of an install runs its tasks in the same task namespace
+(`executor.task_namespace`), so a global list still lets a DAG
+of one tenant name a ServiceAccount meant for another. With GKE Workload
+Identity or IRSA that ServiceAccount carries a cloud identity, and
+`automountServiceAccountToken: false` does not help: the cloud identity webhook
+works from the ServiceAccount itself. `tenants` narrows both lists per tenant,
+keyed by tenant name, in the server config file:
+
+```yaml
+executor:
+  defaults:
+    execution_allowlist:
+      tenants:
+        team-a:
+          service_accounts: [team-a-runner]
+          images: ["registry.example.com/team-a/*"]
+        team-b:
+          service_accounts: [team-b-runner]
+        "*":
+          service_accounts: [none]
+```
+
+- A key is a tenant name (lowercase letters, digits and `-`) or `"*"`. Any
+  other key stops the boot: an entry no tenant can match would restrict
+  nothing.
+- A task must pass the global lists and its tenant's entry. A kind left out of
+  an entry falls back to the global list. An explicitly empty
+  `service_accounts: []` allows none, like `[none]`; an empty `images: []` is
+  refused, since it would let the tenant run no DAG.
+- `"*"` applies to every tenant without an entry of its own. Without `"*"`, such
+  a tenant gets only the global lists.
+- `service_accounts: [none]` allows no named ServiceAccount: the tenant's tasks
+  run only as the operator's task ServiceAccount, which is never checked. A
+  ServiceAccount actually named `none` cannot be listed.
+- Warm pools follow the entry too: a version whose image its tenant may not
+  run gets no warm workers. A ServiceAccount forced by `executor.policy` must
+  be on every entry that lists ServiceAccounts, or the server refuses to start.
+- The push of a DAG that breaks its tenant's entry answers `400` and names the
+  tenant. A DAG pushed before the entry changed is refused at dispatch, as is a
+  ServiceAccount an [admission hook](/operate/admission-hooks/) sets.
+
+`tenants` is a map whose keys are tenant names, so it is read only from a YAML
+or JSON config file (`DEXAFLOW_CONFIG`), verbatim, and not from environment
+variables. The Helm chart does not render it yet: mount your own config file to
+set it.
+
+The strongest separation is still one install, and so one task namespace, per
+tenant: then no list has to keep the tenants' ServiceAccounts apart. Use
+`tenants` when tenants share an install.
+
 ## Forcing pod fields
 
 The allowlist only refuses. To set a field on every task pod, whatever the DAG

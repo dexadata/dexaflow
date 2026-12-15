@@ -112,7 +112,10 @@ WHERE id = (
     LIMIT 1
 )
   AND state IN ('none', 'scheduled', 'queued')
-RETURNING id, tenant_id, try_number, attempt_epoch
+RETURNING id, tenant_id, try_number, attempt_epoch,
+    -- The tenant's name keys the per-tenant execution allowlist (#2686); a
+    -- primary-key lookup on the claim the dispatcher already makes.
+    (SELECT t.name FROM tenants t WHERE t.id = task_instances.tenant_id)::text AS tenant_name
 `
 
 type ClaimAttemptEpochParams struct {
@@ -125,6 +128,7 @@ type ClaimAttemptEpochRow struct {
 	TenantID     pgtype.UUID `json:"tenant_id"`
 	TryNumber    int32       `json:"try_number"`
 	AttemptEpoch int32       `json:"attempt_epoch"`
+	TenantName   string      `json:"tenant_name"`
 }
 
 // The dispatcher's claim of a new execution attempt (ADR 0051 amendment, A1).
@@ -148,6 +152,7 @@ func (q *Queries) ClaimAttemptEpoch(ctx context.Context, arg ClaimAttemptEpochPa
 		&i.TenantID,
 		&i.TryNumber,
 		&i.AttemptEpoch,
+		&i.TenantName,
 	)
 	return i, err
 }

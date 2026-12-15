@@ -178,7 +178,7 @@ func (d *Dispatcher) admit(ctx context.Context, runID, dagID string, task domain
 		if ch.IsZero() {
 			continue
 		}
-		if err := d.checkChanges(n, ch); err != nil {
+		if err := d.checkChanges(n, ch, d.defaults.ExecutionPolicy.ForTenant(r.TenantName)); err != nil {
 			c.record(AdmissionRefused, start)
 			return task, nil, execution.Refused, err
 		}
@@ -328,8 +328,8 @@ func (d *Dispatcher) admissionRequest(runID, dagID string, task domain.TaskSpec,
 // toleration, or a priority class or service account the allowlist does not
 // list. The operator's default task ServiceAccount is always allowed, as in
 // the executor's re-check. The refusal names the hook, so its owner can fix
-// it.
-func (d *Dispatcher) checkChanges(hook int, ch admission.Changes) error {
+// it. policy is the allowlist narrowed to the run's tenant.
+func (d *Dispatcher) checkChanges(hook int, ch admission.Changes, policy *domain.ExecutionPolicy) error {
 	errs := checkMetadata(ch)
 	for _, t := range ch.Tolerations {
 		if err := checkToleration(t); err != nil {
@@ -339,14 +339,14 @@ func (d *Dispatcher) checkChanges(hook int, ch admission.Changes) error {
 	if pc := ch.PriorityClassName; pc != "" {
 		if msgs := validation.IsDNS1123Subdomain(pc); len(msgs) > 0 {
 			errs = append(errs, fmt.Errorf("priority class %q: %s", pc, strings.Join(msgs, "; ")))
-		} else if err := d.defaults.ExecutionPolicy.CheckPriorityClass(pc); err != nil {
+		} else if err := policy.CheckPriorityClass(pc); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if sa := ch.ServiceAccount; sa != "" && sa != d.defaultTaskServiceAccount {
 		if msgs := validation.IsDNS1123Subdomain(sa); len(msgs) > 0 {
 			errs = append(errs, fmt.Errorf("service account %q: %s", sa, strings.Join(msgs, "; ")))
-		} else if err := d.defaults.ExecutionPolicy.CheckServiceAccount(sa); err != nil {
+		} else if err := policy.CheckServiceAccount(sa); err != nil {
 			errs = append(errs, err)
 		}
 	}

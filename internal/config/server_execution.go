@@ -218,13 +218,18 @@ type ExecutionAllowlistSection struct {
 	// Images, when not empty, lists the DAG images that may run: exact
 	// references or prefixes ending in "*" (issue #537 C2). Empty allows any.
 	Images []string `mapstructure:"images"`
+	// Tenants narrows ServiceAccounts and Images per tenant, keyed by tenant
+	// name, with "*" for every tenant without an entry (issue #2686). Read only
+	// from a YAML or JSON config file, verbatim: viper would lowercase a tenant
+	// name and split one with a dot.
+	Tenants map[string]domain.TenantExecutionAllowlist `mapstructure:"-" yaml:"tenants"`
 }
 
 // ExecutionPolicyConfig is the section as the domain parser takes it.
 func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolicyConfig {
 	return domain.ExecutionPolicyConfig{
 		Fields: s.Fields, PriorityClasses: s.PriorityClasses,
-		ServiceAccounts: s.ServiceAccounts, Images: s.Images,
+		ServiceAccounts: s.ServiceAccounts, Images: s.Images, Tenants: s.Tenants,
 	}
 }
 
