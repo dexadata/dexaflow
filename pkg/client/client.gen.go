@@ -505,7 +505,7 @@ type DagCallbackTry struct {
 	Duration *float32   `json:"duration,omitempty"`
 	EndDate  *time.Time `json:"end_date,omitempty"`
 
-	// ErrorMessage Why the try failed
+	// ErrorMessage Why the try failed, when it did.
 	ErrorMessage *string `json:"error_message,omitempty"`
 
 	// Kind The callback the run's settle claimed; known for the current try only.

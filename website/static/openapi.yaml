@@ -2275,7 +2275,7 @@ components:
         start_date: { type: string, format: date-time, nullable: true }
         end_date: { type: string, format: date-time, nullable: true }
         duration: { type: number, nullable: true, description: Seconds the try ran. }
-        error_message: { type: string, nullable: true, description: Why the try failed, when it did. }
+        error_message: { type: string, nullable: true, description: "Why the try failed, when it did." }
         log_url: { type: string, description: The path of the try's log under /api/v2. }
 
     DagCurrentVersionRequest:
