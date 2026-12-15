@@ -1670,3 +1670,15 @@ was bound under. It is additive: 0.6.1 neither reads nor writes it, so a
 rollback keeps working. An attempt bound before the upgrade has no identity,
 so its outcome is never applied from the stream and its infra mark is
 confirmed as before.
+
+Run the migration before the new control plane rolls out, as the chart's
+migration Job does: 0.6.2 writes the column every time it binds a warm
+attempt, so a 0.6.2 replica on a schema without it fails each binding and
+runs those attempts unbound. The migration takes its lock with a 5 s
+`lock_timeout`; if it gives up on a busy `task_instances`, it leaves version
+67 dirty and nothing changed: run `migrate force 66` (or the last version
+your database had) and retry when the table is quiet. Every statement can be
+repeated.
+
+Under the token exchange transport, a warm worker whose registration names a
+pod other than its exchanged identity is now refused.
