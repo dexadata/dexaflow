@@ -965,16 +965,27 @@ about what the changed runs cost.
 
 The leader falls back to the full read on its own:
 
-- After it becomes leader, until every transaction older than the switch has
-  ended: `view_not_ready` in `dexaflow_scheduler_decisions_total`. A
+- After it becomes leader, until every transaction that may have read the
+  switch as off has ended: `view_not_ready` in
+  `dexaflow_scheduler_decisions_total`. The leader sets the switch, then
+  takes a new transaction id in a transaction of its own and waits until the
+  oldest running transaction is past it. Waiting only for the switch's own
+  transaction is not enough: a writer given a later id can still run its
+  trigger before the switch commits and record nothing. A
   transaction held open for a long time keeps the leader here; see
   [DexaflowPlanFeedXminStuck](/operate/runbooks/plan-feed-xmin-stuck/).
-- When the transaction counter goes backwards or the server's identity
-  (`pg_control_system()`) changes, which means the database failed over to a
-  replica that may have lost commits: it loads the view again
-  (`view_reload`), clears the pod sweep's memory of settled pods, and counts
-  `database_failover`. A role that may not read `pg_control_system()` logs
-  that once and relies on the counter alone.
+- When the transaction counter goes backwards, the current timeline changes
+  (read as the first eight characters of
+  `pg_walfile_name(pg_current_wal_lsn())`, which a promotion moves at once),
+  or the server's start time (`pg_postmaster_start_time()`) changes, which
+  means the database failed over to a replica that may have lost commits or
+  restarted: it loads the view again (`view_reload`), clears the pod sweep's
+  memory of settled pods, and counts `database_failover`. The system
+  identifier (`pg_control_system()`) is compared too, but it only tells
+  another cluster apart: a promoted replica keeps the primary's. A role that
+  may not call `pg_control_system()` logs that once and compares the rest; a
+  role that may not read the timeline or the start time logs that once and
+  relies on the counter alone.
 - When a tick fails, the next tick loads the view again.
 
 A failed prune of the feed is counted as `plan_feed_prune_error` and retried

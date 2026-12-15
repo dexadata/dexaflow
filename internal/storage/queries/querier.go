@@ -1060,10 +1060,6 @@ type Querier interface {
 	// The number of feed rows, counted up to row_limit so a feed a stuck
 	// transaction let grow costs a bounded read, for the size metric.
 	PlanChangesSize(ctx context.Context, rowLimit int32) (int64, error)
-	// The system identifier and the timeline of the server, which change on a
-	// failover a connection pool does not report otherwise (ADR 0115 section 2).
-	// Some managed offerings do not grant these functions to an application role.
-	PlanFeedControl(ctx context.Context) (PlanFeedControlRow, error)
 	// Whether every transaction up to xid has ended: the horizon of the current
 	// snapshot is past it.
 	PlanFeedHorizonPassed(ctx context.Context, xid string) (bool, error)
@@ -1076,6 +1072,18 @@ type Querier interface {
 	// this one. A writer with an id above the switch's own can still have read
 	// it as off, so the switch's id is not a safe horizon.
 	PlanFeedHorizonXid(ctx context.Context) (string, error)
+	// What a failover or a restart a connection pool hides changes (ADR 0115
+	// section 2): the current timeline, from the WAL file name of the current
+	// WAL position (a promotion moves to a new timeline at once, while
+	// pg_control_checkpoint reports it only after the next checkpoint), and the
+	// server's start time. A server in recovery (a standby) has no current WAL
+	// position to read, so its timeline is reported empty. Every function here
+	// is granted to PUBLIC by default.
+	PlanFeedServerIdentity(ctx context.Context) (PlanFeedServerIdentityRow, error)
+	// The cluster's system identifier, which tells another cluster from this
+	// one; a promoted replica keeps it. Some managed offerings do not grant
+	// pg_control_system to an application role.
+	PlanFeedSystemIdentifier(ctx context.Context) (string, error)
 	// A wait whose target is not met yet sleeps until next_at (ADR 0103 item 2).
 	// No try is consumed. Guarded on deferred and on the attempt_epoch the tick
 	// read, so a clear or a mark that came between wins. One statement for every

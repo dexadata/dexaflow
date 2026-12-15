@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -142,6 +143,9 @@ func (w *FeedWatermark) XminAge(now time.Time) time.Duration {
 // its prune and switch writes are fenced.
 type PlanFeedStore struct {
 	q *queries.Queries
+	// controlRefused remembers that the role may not call
+	// pg_control_system, so it is not asked on every tick.
+	controlRefused atomic.Bool
 }
 
 // NewPlanFeedStore builds the feed's store on pg.
@@ -232,28 +236,68 @@ const (
 	maxSizeCount  = 10_000_000
 )
 
-// ServerIdentity is what a failover a connection pool hides changes: the
-// server's system identifier and its timeline (ADR 0115 section 2).
+// ServerIdentity is what a failover or a restart a connection pool hides
+// changes (ADR 0115 section 2): the current timeline, which a promotion
+// moves, the server's start time, which a restart moves, and the system
+// identifier, which tells another cluster apart (a promoted replica keeps
+// it).
 type ServerIdentity struct {
+	// SystemIdentifier is empty when the role may not call
+	// pg_control_system.
 	SystemIdentifier string
-	Timeline         int64
+	// Timeline is the current timeline, 0 on a server in recovery.
+	Timeline  int64
+	StartedAt time.Time
 }
 
-// ErrControlRefused reports that the role may not call pg_control_system or
-// pg_control_checkpoint, as some managed offerings do not grant them; the
-// leader then relies on the transaction counter alone.
-var ErrControlRefused = errors.New("pg_control functions are not granted to this role")
+// Equal reports whether a and b name the same server in the same life.
+func (a ServerIdentity) Equal(b ServerIdentity) bool {
+	return a.SystemIdentifier == b.SystemIdentifier && a.Timeline == b.Timeline && a.StartedAt.Equal(b.StartedAt)
+}
 
-// ServerIdentity reads the server's system identifier and timeline. A role
-// refused the functions gets ErrControlRefused.
+// ErrControlRefused reports that the role may not read the server's
+// timeline or start time; the leader then relies on the transaction counter
+// alone.
+var ErrControlRefused = errors.New("the server identity functions are not granted to this role")
+
+// ServerIdentity reads the server's current timeline, start time and system
+// identifier. A role refused the timeline or the start time gets
+// ErrControlRefused; a role refused only pg_control_system gets an empty
+// system identifier, and the store does not ask for it again.
 func (s *PlanFeedStore) ServerIdentity(ctx context.Context) (ServerIdentity, error) {
-	row, err := s.q.PlanFeedControl(ctx)
+	row, err := s.q.PlanFeedServerIdentity(ctx)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "42501" {
+		if pgErr, ok := asPgError(err); ok && pgErr.Code == pgInsufficientPrivilege {
 			return ServerIdentity{}, fmt.Errorf("%w: %s", ErrControlRefused, pgErr.Message)
 		}
 		return ServerIdentity{}, fmt.Errorf("reading the server identity: %w", err)
 	}
-	return ServerIdentity{SystemIdentifier: row.SystemIdentifier, Timeline: row.TimelineID}, nil
+	id := ServerIdentity{StartedAt: row.StartedAt.Time}
+	if row.Timeline != "" {
+		if id.Timeline, err = strconv.ParseInt(row.Timeline, 16, 64); err != nil {
+			return ServerIdentity{}, fmt.Errorf("reading the server identity: timeline %q: %w", row.Timeline, err)
+		}
+	}
+	if s.controlRefused.Load() {
+		return id, nil
+	}
+	sys, err := s.q.PlanFeedSystemIdentifier(ctx)
+	if err != nil {
+		if pgErr, ok := asPgError(err); ok && pgErr.Code == pgInsufficientPrivilege {
+			s.controlRefused.Store(true)
+			return id, nil
+		}
+		return ServerIdentity{}, fmt.Errorf("reading the system identifier: %w", err)
+	}
+	id.SystemIdentifier = sys
+	return id, nil
+}
+
+// pgInsufficientPrivilege is SQLSTATE 42501.
+const pgInsufficientPrivilege = "42501"
+
+func asPgError(err error) (*pgconn.PgError, bool) {
+	var pgErr *pgconn.PgError
+	ok := errors.As(err, &pgErr)
+	return pgErr, ok
 }

@@ -127,9 +127,20 @@ LIMIT sqlc.arg(page_size)::int;
 -- one REPEATABLE READ transaction.
 SELECT pg_current_snapshot()::text AS snapshot;
 
--- name: PlanFeedControl :one
--- The system identifier and the timeline of the server, which change on a
--- failover a connection pool does not report otherwise (ADR 0115 section 2).
--- Some managed offerings do not grant these functions to an application role.
-SELECT (SELECT s.system_identifier FROM pg_control_system() s)::text AS system_identifier,
-       (SELECT c.timeline_id FROM pg_control_checkpoint() c)::bigint AS timeline_id;
+-- name: PlanFeedServerIdentity :one
+-- What a failover or a restart a connection pool hides changes (ADR 0115
+-- section 2): the current timeline, from the WAL file name of the current
+-- WAL position (a promotion moves to a new timeline at once, while
+-- pg_control_checkpoint reports it only after the next checkpoint), and the
+-- server's start time. A server in recovery (a standby) has no current WAL
+-- position to read, so its timeline is reported empty. Every function here
+-- is granted to PUBLIC by default.
+SELECT pg_postmaster_start_time()::timestamptz AS started_at,
+       (CASE WHEN pg_is_in_recovery() THEN ''
+             ELSE substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8) END)::text AS timeline;
+
+-- name: PlanFeedSystemIdentifier :one
+-- The cluster's system identifier, which tells another cluster from this
+-- one; a promoted replica keeps it. Some managed offerings do not grant
+-- pg_control_system to an application role.
+SELECT s.system_identifier::text AS system_identifier FROM pg_control_system() s;

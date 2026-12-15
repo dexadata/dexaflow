@@ -218,26 +218,6 @@ func (q *Queries) PlanChangesSize(ctx context.Context, rowLimit int32) (int64, e
 	return size, err
 }
 
-const planFeedControl = `-- name: PlanFeedControl :one
-SELECT (SELECT s.system_identifier FROM pg_control_system() s)::text AS system_identifier,
-       (SELECT c.timeline_id FROM pg_control_checkpoint() c)::bigint AS timeline_id
-`
-
-type PlanFeedControlRow struct {
-	SystemIdentifier string `json:"system_identifier"`
-	TimelineID       int64  `json:"timeline_id"`
-}
-
-// The system identifier and the timeline of the server, which change on a
-// failover a connection pool does not report otherwise (ADR 0115 section 2).
-// Some managed offerings do not grant these functions to an application role.
-func (q *Queries) PlanFeedControl(ctx context.Context) (PlanFeedControlRow, error) {
-	row := q.db.QueryRow(ctx, planFeedControl)
-	var i PlanFeedControlRow
-	err := row.Scan(&i.SystemIdentifier, &i.TimelineID)
-	return i, err
-}
-
 const planFeedHorizonPassed = `-- name: PlanFeedHorizonPassed :one
 SELECT pg_snapshot_xmin(pg_current_snapshot()) > $1::text::xid8 AS passed
 `
@@ -268,6 +248,45 @@ func (q *Queries) PlanFeedHorizonXid(ctx context.Context) (string, error) {
 	var xid string
 	err := row.Scan(&xid)
 	return xid, err
+}
+
+const planFeedServerIdentity = `-- name: PlanFeedServerIdentity :one
+SELECT pg_postmaster_start_time()::timestamptz AS started_at,
+       (CASE WHEN pg_is_in_recovery() THEN ''
+             ELSE substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8) END)::text AS timeline
+`
+
+type PlanFeedServerIdentityRow struct {
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+	Timeline  string             `json:"timeline"`
+}
+
+// What a failover or a restart a connection pool hides changes (ADR 0115
+// section 2): the current timeline, from the WAL file name of the current
+// WAL position (a promotion moves to a new timeline at once, while
+// pg_control_checkpoint reports it only after the next checkpoint), and the
+// server's start time. A server in recovery (a standby) has no current WAL
+// position to read, so its timeline is reported empty. Every function here
+// is granted to PUBLIC by default.
+func (q *Queries) PlanFeedServerIdentity(ctx context.Context) (PlanFeedServerIdentityRow, error) {
+	row := q.db.QueryRow(ctx, planFeedServerIdentity)
+	var i PlanFeedServerIdentityRow
+	err := row.Scan(&i.StartedAt, &i.Timeline)
+	return i, err
+}
+
+const planFeedSystemIdentifier = `-- name: PlanFeedSystemIdentifier :one
+SELECT s.system_identifier::text AS system_identifier FROM pg_control_system() s
+`
+
+// The cluster's system identifier, which tells another cluster from this
+// one; a promoted replica keeps it. Some managed offerings do not grant
+// pg_control_system to an application role.
+func (q *Queries) PlanFeedSystemIdentifier(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, planFeedSystemIdentifier)
+	var system_identifier string
+	err := row.Scan(&system_identifier)
+	return system_identifier, err
 }
 
 const pruneLapsedPlanChanges = `-- name: PruneLapsedPlanChanges :execrows

@@ -69,17 +69,18 @@ type Feed struct {
 	renewedAt  time.Time
 	onFailover func()
 	mu         sync.Mutex
-	// identity is the server's system identifier and timeline when the horizon passed,
-	// compared on every read while the role may call pg_control_system and
-	// pg_control_checkpoint (control). refusedLogged keeps the log of a
-	// refusal to one line per process.
+	// identity is the server's current timeline, start time and system
+	// identifier when the horizon passed, compared on every read while the
+	// role may read them (control). refusedLogged and sysRefusedLogged keep
+	// the log of a refusal to one line per process.
 	identity storage.ServerIdentity
 	control  bool
 	// pendingXid is the transaction id Begin waits for the horizon to pass,
 	// taken after the switch committed; 0 when none is pending.
-	pendingXid    uint64
-	refusedLogged bool
-	logger        *slog.Logger
+	pendingXid       uint64
+	refusedLogged    bool
+	sysRefusedLogged bool
+	logger           *slog.Logger
 }
 
 // New builds a feed on store; a nil rec records nothing.
@@ -155,12 +156,16 @@ func (f *Feed) probeIdentity(ctx context.Context) error {
 		f.control = false
 		if !f.refusedLogged {
 			f.refusedLogged = true
-			f.logger.Warn("the database role may not read pg_control_system or pg_control_checkpoint; the scheduler detects a failover by the transaction counter alone",
+			f.logger.Warn("the database role may not read the server's timeline or start time; the scheduler detects a failover by the transaction counter alone",
 				"error", err)
 		}
 		return nil
 	case err != nil:
 		return err
+	}
+	if id.SystemIdentifier == "" && !f.sysRefusedLogged {
+		f.sysRefusedLogged = true
+		f.logger.Warn("the database role may not call pg_control_system; the scheduler detects a failover by the timeline, the server start time and the transaction counter")
 	}
 	f.identity, f.control = id, true
 	return nil
@@ -192,10 +197,11 @@ func (f *Feed) Prepare(ctx context.Context) (reload bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if id != f.identity {
-		f.logger.Warn("the database server changed under the scheduler (a failover); reloading its view",
-			"system_identifier", id.SystemIdentifier, "timeline", id.Timeline,
-			"was_system_identifier", f.identity.SystemIdentifier, "was_timeline", f.identity.Timeline)
+	if !id.Equal(f.identity) {
+		f.logger.Warn("the database server changed under the scheduler (a failover or a restart); reloading its view",
+			"system_identifier", id.SystemIdentifier, "timeline", id.Timeline, "started_at", id.StartedAt,
+			"was_system_identifier", f.identity.SystemIdentifier, "was_timeline", f.identity.Timeline,
+			"was_started_at", f.identity.StartedAt)
 		f.failover()
 		return true, nil
 	}
