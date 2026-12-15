@@ -500,3 +500,17 @@ func TestBeginWaitsForAWriterThatReadTheSwitchAsOff(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// Migration 068 can be applied again over itself, as its header says: a
+// retry after a lock timeout, or a forced version, never fails on what a
+// first pass created.
+func TestPlanChangesMigrationCanBeRepeated(t *testing.T) {
+	pg, _, _, _, ctx := openExecPG(t)
+	up, err := os.ReadFile("../../migrations/068_plan_changes.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool.Exec(ctx, string(up)); err != nil {
+		t.Fatalf("applying 068 again: %v", err)
+	}
+}
