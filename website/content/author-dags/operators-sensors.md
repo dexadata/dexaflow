@@ -563,6 +563,47 @@ kick = TriggerDagRunOperator(
 )
 ```
 
+### Clearing across DAGs (ExternalTaskMarker)
+
+`ExternalTaskMarker` does nothing when it runs: it compiles to a task that runs
+`true`, like `EmptyOperator`. What it changes is the clear. When a clear (the
+task instance Clear action, the run's Clear action, or
+`POST /api/v2/dags/{dag_id}/clearTaskInstances`) resets the marker, it also
+resets `external_task_id` and every task downstream of it in each run of
+`external_dag_id` at the same logical date, in the same tenant. A marker in that
+DAG is followed the same way. The dry run lists every task instance the clear
+reaches, the other DAGs' included.
+
+```python
+from airflow.providers.standard.sensors.external_task import ExternalTaskMarker
+
+mark = ExternalTaskMarker(
+    task_id="mark_reports",
+    external_dag_id="reports",
+    external_task_id="wait_for_ingest",   # usually the ExternalTaskSensor waiting on this DAG
+)
+```
+
+- The other DAG's runs are found by the logical date of the run being cleared.
+  `logical_date` (or `execution_date`) may only be left at its default, the
+  run's own logical date; any other value is refused at compile.
+- Only a marker the clear itself resets is followed, as in Airflow. With
+  `only_failed` (the default of the task instance clear) a marker that
+  succeeded is not reset, so nothing in the other DAG is either. In the other
+  DAG `only_failed` applies too.
+- `recursion_depth` (default 10, from 2 to 100) bounds how many DAGs deep the
+  clear goes, counted from the first marker it follows. A clear that would go
+  deeper is refused with nothing written, which is how a cycle of markers
+  shows up. A run is reached at most once per clear; one clear reaches at
+  most 500 runs, and at most 100 runs of one DAG at one logical date.
+- The other DAGs' runs keep their own version: `run_on_latest_version` applies
+  to the DAG the clear was sent for.
+- A DAG or task the marker names that does not exist in the tenant is passed
+  over.
+- Each task instance reset in another DAG is recorded in the audit log under
+  its own DAG. The clear writes the DAG it was sent for first, then each DAG
+  a marker reaches: if a later write fails, the earlier ones stay.
+
 ### Operators that need the Airflow metadata database
 
 A few standard operators do their work by reading or writing Airflow's metadata
@@ -573,7 +614,7 @@ failed on their first attempt, with the error in the last column:
 
 | Operator | What it needs | Error a task saw before 0.5.10 |
 | --- | --- | --- |
-| `ExternalTaskMarker` | the same cross-DAG lookup | `the task instance has no attribute 'get_ti_count'` |
+| A subclass of `ExternalTaskMarker` | the same cross-DAG lookup, through its own `execute` | `the task instance has no attribute 'get_ti_count'` |
 | A subclass of `TriggerDagRunOperator` | a new run of another DAG, through its own `execute` | `DagRunTriggerException` |
 | A subclass of `LatestOnlyOperator` | the DAG's run history, through its own decision | `Operator <Task(LatestOnlyOperator): ...> has not been assigned to a Dag yet` |
 
@@ -584,12 +625,8 @@ name: the compiler refuses it with the branching message.
 
 `TriggerDagRunOperator` itself is supported from 0.6.3; see
 [Triggering another DAG](#triggering-another-dag-triggerdagrunoperator).
-`ExternalTaskMarker` is planned the same way
-([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-[#2344](https://github.com/dexadata/dexaflow/issues/2344)).
-Until then, run the dependent work in the same DAG, or wait on the upstream DAG's output (a file, a table, an
-API) with a sensor that checks it, such as `S3KeySensor` or `SqlSensor` with
-`mode="reschedule"`.
+`ExternalTaskMarker` itself is supported from 0.6.3; see
+[Clearing across DAGs](#clearing-across-dags-externaltaskmarker).
 
 **Reschedule-mode sensors *are* supported.** Set `mode="reschedule"` and the
 scheduler persists the next-poke time, frees the pod between pokes, and

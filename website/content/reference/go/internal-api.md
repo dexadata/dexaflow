@@ -72,6 +72,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type IssuerDeps](<#IssuerDeps>)
 - [type LivenessCheck](<#LivenessCheck>)
 - [type LogReader](<#LogReader>)
+- [type MarkerRunFinder](<#MarkerRunFinder>)
 - [type Metrics](<#Metrics>)
 - [type OIDCSettings](<#OIDCSettings>)
 - [type OIDCUserStore](<#OIDCUserStore>)
@@ -678,7 +679,7 @@ type DagRunRepository interface {
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L292-L294>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L298-L300>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -988,6 +989,17 @@ LogReader streams a task attempt's stored logs and, for running tasks, tails new
 type LogReader interface {
     ReadLogs(ctx context.Context, tenant, dagID, runID, taskID string, tryNumber int) (io.ReadCloser, error)
     Tail(ctx context.Context, tenant, dagID, runID, taskID string, tryNumber int) (<-chan string, func(), error)
+}
+```
+
+<a name="MarkerRunFinder"></a>
+## type [MarkerRunFinder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/clear_markers.go#L23-L25>)
+
+MarkerRunFinder lists the runs of a DAG at one logical date, in the tenant only: the runs a clear reaches through an ExternalTaskMarker.
+
+```go
+type MarkerRunFinder interface {
+    DagRunIDsAtLogicalDate(ctx context.Context, tenant, dagID string, logicalDate time.Time) ([]string, error)
 }
 ```
 

@@ -210,6 +210,9 @@ type TaskSpec struct {
 	// TriggerDagRun is the run a trigger_dag_run task creates (ADR 0103 item
 	// 4, #2343); set only on that type.
 	TriggerDagRun *TriggerDagRunSpec `json:"trigger_dag_run,omitempty"`
+	// ExternalTaskMarker is the DAG and task a clear of this task also
+	// clears (ADR 0103 item 6, #2344); set only on a bash task.
+	ExternalTaskMarker *ExternalTaskMarkerSpec `json:"external_task_marker,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -433,10 +436,7 @@ func (d *DAGSpec) Validate() error {
 	if err := d.validateGraph(); err != nil {
 		return err
 	}
-	if err := d.validateExternalWaits(); err != nil {
-		return err
-	}
-	if err := d.validateTriggerDagRuns(); err != nil {
+	if err := d.validateCrossDagTasks(); err != nil {
 		return err
 	}
 	if err := d.validateTaskGroups(); err != nil {

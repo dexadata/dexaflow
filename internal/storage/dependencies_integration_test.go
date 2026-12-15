@@ -54,3 +54,37 @@ func TestCrossDagDependenciesIntegration(t *testing.T) {
 		t.Error("an unknown tenant was answered")
 	}
 }
+
+// TestDagRunIDsAtLogicalDateIntegration (#2344): the runs a clear reaches
+// through an ExternalTaskMarker are every run of the DAG at that logical
+// date, in the tenant only.
+func TestDagRunIDsAtLogicalDateIntegration(t *testing.T) {
+	_, repo, _, _, ctx := openExecPG(t)
+	dagID := fmt.Sprintf("marker_target_%d", time.Now().UnixNano())
+	registerValid(t, ctx, repo, domain.DAGSpec{SchemaVersion: "1.0", DagID: dagID, DagVersion: "v1", Image: "img:v1",
+		Tasks: []domain.TaskSpec{{TaskID: "load", Type: domain.TaskTypeBash, Entrypoint: "true"}}})
+	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for _, r := range []struct {
+		id string
+		at time.Time
+	}{{"a", day}, {"b", day.In(time.FixedZone("BRT", -3*3600))}, {"c", day.Add(24 * time.Hour)}, {"d", day.Add(time.Second)}} {
+		if _, err := repo.CreateDagRun(ctx, "default", dagID, domain.DagRun{
+			RunID: r.id, State: domain.DagRunStateSuccess, RunType: "manual", LogicalDate: r.at,
+		}); err != nil {
+			t.Fatalf("create run %s: %v", r.id, err)
+		}
+	}
+	ids, err := repo.DagRunIDsAtLogicalDate(ctx, "default", dagID, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 2 || ids[0] != "a" || ids[1] != "b" {
+		t.Errorf("runs at %s = %v, want [a b]", day, ids)
+	}
+	if _, err := repo.DagRunIDsAtLogicalDate(ctx, "default", dagID+"_missing", day); err == nil {
+		t.Error("a missing DAG was answered")
+	}
+	if _, err := repo.DagRunIDsAtLogicalDate(ctx, "no_such_tenant", dagID, day); err == nil {
+		t.Error("an unknown tenant was answered")
+	}
+}
