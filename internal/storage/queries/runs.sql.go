@@ -5331,6 +5331,27 @@ func (q *Queries) SetDagNextRunAt(ctx context.Context, arg SetDagNextRunAtParams
 	return err
 }
 
+const setDagRunNoteByUser = `-- name: SetDagRunNoteByUser :execrows
+UPDATE dag_runs
+SET note = $1::text
+WHERE tenant_id = $2 AND id = $3
+`
+
+type SetDagRunNoteByUserParams struct {
+	Note     *string     `json:"note"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ID       pgtype.UUID `json:"id"`
+}
+
+// A user's note on a run, from the UI's note editor (#2755). Null clears it.
+func (q *Queries) SetDagRunNoteByUser(ctx context.Context, arg SetDagRunNoteByUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setDagRunNoteByUser, arg.Note, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setTaskInstanceNote = `-- name: SetTaskInstanceNote :exec
 UPDATE task_instances
 SET note = $3
@@ -5346,6 +5367,39 @@ type SetTaskInstanceNoteParams struct {
 func (q *Queries) SetTaskInstanceNote(ctx context.Context, arg SetTaskInstanceNoteParams) error {
 	_, err := q.db.Exec(ctx, setTaskInstanceNote, arg.DagRunID, arg.TaskID, arg.Note)
 	return err
+}
+
+const setTaskInstanceNoteByUser = `-- name: SetTaskInstanceNoteByUser :execrows
+UPDATE task_instances
+SET note = $1::text
+WHERE tenant_id = $2 AND dag_run_id = $3 AND task_id = $4
+  AND type = 'task'
+  AND ($5::int IS NULL OR map_index = $5::int)
+`
+
+type SetTaskInstanceNoteByUserParams struct {
+	Note     *string     `json:"note"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskID   string      `json:"task_id"`
+	MapIndex *int32      `json:"map_index"`
+}
+
+// A user's note on a task instance, from the UI's note editor (#2755). Null
+// clears it. A null map_index writes every map index of the task, as the
+// mark-state write does; a number writes that one.
+func (q *Queries) SetTaskInstanceNoteByUser(ctx context.Context, arg SetTaskInstanceNoteByUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTaskInstanceNoteByUser,
+		arg.Note,
+		arg.TenantID,
+		arg.DagRunID,
+		arg.TaskID,
+		arg.MapIndex,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setTaskInstanceStateByUser = `-- name: SetTaskInstanceStateByUser :exec

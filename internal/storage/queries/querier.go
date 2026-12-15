@@ -1454,7 +1454,13 @@ type Querier interface {
 	// slots (#2631): the slots that passed while it was paused were meant not to
 	// run, so none is recorded as missed.
 	SetDagPaused(ctx context.Context, arg SetDagPausedParams) (Dag, error)
+	// A user's note on a run, from the UI's note editor (#2755). Null clears it.
+	SetDagRunNoteByUser(ctx context.Context, arg SetDagRunNoteByUserParams) (int64, error)
 	SetTaskInstanceNote(ctx context.Context, arg SetTaskInstanceNoteParams) error
+	// A user's note on a task instance, from the UI's note editor (#2755). Null
+	// clears it. A null map_index writes every map index of the task, as the
+	// mark-state write does; a number writes that one.
+	SetTaskInstanceNoteByUser(ctx context.Context, arg SetTaskInstanceNoteByUserParams) (int64, error)
 	// The mark-state endpoint's write (mark success / mark failed). Same stamping
 	// as UpdateTaskInstanceStateByRunTask, and a user's state is a verdict, not a
 	// guess: it clears last_failure_kind and confirms the row, so a reaped task a

@@ -19,21 +19,22 @@ type TaskSummaryReader interface {
 	TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
 }
 
-// lightTISummaryDTO is the Airflow 3.3 LightGridTaskInstanceSummary. child_states
-// is null in the MVP (no dynamic task mapping); state is null for un-run tasks.
+// lightTISummaryDTO is the Airflow 3.3 LightGridTaskInstanceSummary. A task row
+// keeps child_states null (no dynamic task mapping); a task group row counts the
+// states of the tasks under it (#2753). state is null for un-run tasks.
 //
 // dag_version_number is the version the cell's run is pinned to. The 3.3 grid
 // links a cell to its task instance only when it is set: a null number sends
 // the click to the run-less task page, which has no Logs tab. It also drives
 // the version-change markers between runs.
 type lightTISummaryDTO struct {
-	TaskID           string     `json:"task_id"`
-	TaskDisplayName  string     `json:"task_display_name"`
-	State            *string    `json:"state"`
-	ChildStates      *struct{}  `json:"child_states"`
-	MinStartDate     *time.Time `json:"min_start_date"`
-	MaxEndDate       *time.Time `json:"max_end_date"`
-	DagVersionNumber *int       `json:"dag_version_number"`
+	TaskID           string         `json:"task_id"`
+	TaskDisplayName  string         `json:"task_display_name"`
+	State            *string        `json:"state"`
+	ChildStates      map[string]int `json:"child_states"`
+	MinStartDate     *time.Time     `json:"min_start_date"`
+	MaxEndDate       *time.Time     `json:"max_end_date"`
+	DagVersionNumber *int           `json:"dag_version_number"`
 }
 
 // gridTISummariesDTO is one Airflow 3.3 GridTISummaries, the NDJSON record
@@ -153,7 +154,7 @@ func stateOrNil(s domain.TaskState) *string {
 // conditional GETs. With revalidate (ui.etag_revalidation) the response is
 // marked private, no-cache instead of the surface-wide no-store, so a browser
 // can actually send that ETag back.
-func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, revalidate bool) gin.HandlerFunc {
+func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, specs DagSpecReader, revalidate bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		dagID := c.Param("dag_id")
 		runIDs := parseRunIDs(c)
@@ -162,6 +163,7 @@ func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, version
 			handleRepoError(c, err)
 			return
 		}
+		groups := summaryGroups(c, specs, dagID, len(tis) > 0)
 		// The ETag reads the rows as they are; they are grouped only for a
 		// response that is sent, so a 304 skips it (#1620).
 		latest, withRows := summaryFreshness(tis)
@@ -175,7 +177,9 @@ func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, version
 		// of every row into the ETag so any change invalidates it.
 		// The run's version number is folded in too: a clear that re-pins a run
 		// to the latest version changes it without touching any row.
-		etag := fmt.Sprintf(`W/"%d-%d-%x-%x"`, count, latest.UnixNano(), gridFingerprint(tis), versionFingerprint(runIDs, runVersions))
+		// The task groups are folded in too: they come from the current spec,
+		// which can change while every row stays the same.
+		etag := fmt.Sprintf(`W/"%d-%d-%x-%x-%x"`, count, latest.UnixNano(), gridFingerprint(tis), versionFingerprint(runIDs, runVersions), groups.fingerprint())
 		c.Header("ETag", etag)
 		if revalidate {
 			// The browser may keep a private copy but must revalidate it on
@@ -206,6 +210,7 @@ func tiSummariesHandler(reader TaskSummaryReader, runs DagRunRepository, version
 					DagVersionNumber: number,
 				})
 			}
+			rec.TaskInstances = append(rec.TaskInstances, groups.summaries(byRun[runID], number)...)
 			if err := enc.Encode(rec); err != nil {
 				return // client disconnected mid-stream.
 			}
@@ -292,11 +297,12 @@ func versionFingerprint(runIDs []string, numbers map[string]*int) uint64 {
 
 // registerUISummaries mounts the grid ti-summaries stream when a reader is set.
 // runs and versions may be nil; the cells then carry no dag_version_number.
-func registerUISummaries(r gin.IRouter, reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, revalidate bool) {
+// specs may be nil; the stream then carries no task group rows.
+func registerUISummaries(r gin.IRouter, reader TaskSummaryReader, runs DagRunRepository, versions DagVersionLister, specs DagSpecReader, revalidate bool) {
 	if reader == nil {
 		return
 	}
-	r.GET("/ui/grid/ti_summaries/:dag_id", RequirePermission("read", "task_instance"), tiSummariesHandler(reader, runs, versions, revalidate))
+	r.GET("/ui/grid/ti_summaries/:dag_id", RequirePermission("read", "task_instance"), tiSummariesHandler(reader, runs, versions, specs, revalidate))
 }
 
 // FNV-1a 64-bit parameters, inlined so the fingerprint hashes without

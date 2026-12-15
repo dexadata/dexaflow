@@ -681,6 +681,55 @@ func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, ru
 	return nil
 }
 
+// SetDagRunNote stores a user's note on a run, from the UI's note editor
+// (#2755); a nil note clears it.
+func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error {
+	dag, err := r.resolveDag(ctx, tenant, dagID)
+	if err != nil {
+		return err
+	}
+	run, err := r.q.GetDagRun(ctx, queries.GetDagRunParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
+	if err != nil {
+		return mapNotFound(err)
+	}
+	if _, err := r.q.SetDagRunNoteByUser(ctx, queries.SetDagRunNoteByUserParams{
+		Note: note, TenantID: run.TenantID, ID: run.ID,
+	}); err != nil {
+		return fmt.Errorf("setting dag run note: %w", err)
+	}
+	return nil
+}
+
+// SetTaskInstanceNote stores a user's note on a task instance, from the UI's
+// note editor (#2755): on the map index given, or on every map index of the
+// task when mapIndex is nil. A nil note clears it. A task the run does not
+// have is domain.ErrNotFound.
+func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error {
+	dag, err := r.resolveDag(ctx, tenant, dagID)
+	if err != nil {
+		return err
+	}
+	run, err := r.q.GetDagRun(ctx, queries.GetDagRunParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
+	if err != nil {
+		return mapNotFound(err)
+	}
+	var idx *int32
+	if mapIndex != nil {
+		v := int32(*mapIndex) //nolint:gosec // a map index is far below the int32 range
+		idx = &v
+	}
+	n, err := r.q.SetTaskInstanceNoteByUser(ctx, queries.SetTaskInstanceNoteByUserParams{
+		Note: note, TenantID: run.TenantID, DagRunID: run.ID, TaskID: taskID, MapIndex: idx,
+	})
+	if err != nil {
+		return fmt.Errorf("setting task %q note: %w", taskID, err)
+	}
+	if n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
 // TaskInstancesForRuns returns the task instances of the given runs of a DAG in
 // one query, ordered by run_id, task_id, try_number, for the grid summaries.
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error) {

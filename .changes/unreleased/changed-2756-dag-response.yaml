@@ -1,0 +1,8 @@
+kind: Changed
+body: |-
+  `GET /api/v2/dags` and `GET /api/v2/dags/{dag_id}` answer every field of
+  Airflow 3.3's `DAGResponse`, as the UI list and the details route do, and
+  keep `is_active`, `schedule_interval`, `catchup` and a string `description`.
+  `owners` is `["airflow"]` when the DAG declares no owner, and each tag also
+  carries `dag_id` and `dag_display_name` (#2756).
+time: 2026-12-15T09:42:00.000000000+00:00
