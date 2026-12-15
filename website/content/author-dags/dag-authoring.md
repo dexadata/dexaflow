@@ -298,6 +298,72 @@ runs of a DAG, or across DAGs, use a [pool](/operate/pools/). Before 0.5.10
 the compiler dropped `max_active_tasks`, so a DAG that set it ran without a
 cap ([#2427](https://github.com/dexadata/dexaflow/issues/2427)).
 
+### Waiting on the previous run (`depends_on_past`)
+
+`depends_on_past=True` on a task, or in the DAG's `default_args`, makes the
+task wait until its instance in the previous run of the DAG succeeded or was
+skipped, as in Airflow. Until then it stays in `none`, and so do the tasks
+after it. Once the previous instance succeeds, after a clear and a new try or
+a mark as success, the task starts on the next scheduler tick.
+
+<!-- docs-example: skip (a fragment: the task bodies are elided) -->
+```python
+with DAG("ledger", schedule="@daily", catchup=True,
+         default_args={"depends_on_past": True}):
+    ...  # each day's load starts after the previous day's load succeeded
+```
+
+The rules follow Airflow's:
+
+- The previous run is the run of the DAG with the latest earlier logical date.
+  With `catchup=True`, manual runs are passed over, and a previous run before
+  the DAG's `start_date` does not hold the task; with `catchup=False`, any run
+  counts.
+- A first run, with no previous run, starts at once.
+- When the previous run has no instance of the task (a task added in a later
+  version of the DAG), the task waits, unless
+  `ignore_first_depends_on_past=True` is set and the task has no instance in
+  any earlier run.
+- `wait_for_downstream=True` also waits for the task's direct downstream tasks
+  in the previous run to succeed or be skipped. It implies `depends_on_past`.
+- Only the start waits. A task whose upstream failed is still marked
+  `upstream_failed`, and a task its branch did not follow is still skipped,
+  whatever the previous run did.
+
+Where Dexaflow differs from Airflow:
+
+- A run triggered without a logical date gets the trigger time as its logical
+  date, so it takes part like any other run: it waits on the run before it,
+  and with `catchup=False` the next scheduled run waits on it. In Airflow 3
+  such a run has no logical date and is left out of both.
+- Dexaflow can hold two runs on one logical date (a manual run next to a
+  scheduled one). The one created later waits on the other, where Airflow
+  allows only one run per date.
+- A slot a DAG with `catchup=False` skipped is recorded as a failed run with
+  no task instances. It is not a previous run, as Airflow has no run there.
+- `wait_for_past_depends_before_skipping=True` is refused at compile: a skip
+  never waits here.
+
+A wait can last for good, so know how to release it:
+
+- A task added to the DAG later, without `ignore_first_depends_on_past`,
+  waits on an instance its previous run will never have. Mark the waiting
+  instance as success, or set `ignore_first_depends_on_past=True` and
+  deploy.
+- A failed previous instance holds every later run. Clear it so it runs
+  again, or mark it as success.
+- A run with an earlier logical date created after later runs started (a
+  manual run with a past date, or an old run cleared back to `queued`)
+  becomes their previous run, and they wait on it. With `max_active_runs`
+  reached by the waiting runs, the earlier run cannot start: lower the
+  number of active runs, or mark the waiting instances.
+
+Every scheduler replica must run 0.6.2 or later before a DAG that sets these
+flags is deployed: an older scheduler reads `dag.json` without them and
+starts the task without waiting. Before 0.6.2 the compiler refused
+`depends_on_past=True` and `wait_for_downstream=True`
+([#2350](https://github.com/dexadata/dexaflow/issues/2350)).
+
 ### Supported task types
 
 Dexaflow runs the common types on a **native fast path** and everything else — any
@@ -585,12 +651,13 @@ issue.
   (`EventsTimetable`, `MultipleCronTriggerTimetable`, `DeltaTriggerTimetable`,
   the data interval timetables, custom ones) is refused; use a cron string, a
   preset such as `@daily`, or `CronTriggerTimetable`.
-- **`depends_on_past=True`, `wait_for_downstream=True` and a `priority_weight`
-  other than 1**: refused at compile, on a task or in the DAG's `default_args`,
-  because the scheduler does not honor them and the run would proceed as if
-  they were not set. Their default values (`False`, `False`, `1`) still
-  compile. `depends_on_past` and `wait_for_downstream` are planned in
-  [#2350](https://github.com/dexadata/dexaflow/issues/2350).
+- **A `priority_weight` other than 1, and
+  `wait_for_past_depends_before_skipping=True`**: refused at compile, on a
+  task or in the DAG's `default_args`, because the scheduler does not honor
+  them and the run would proceed as if they were not set. Their default
+  values (`1`, `False`) still compile. `depends_on_past` and
+  `wait_for_downstream` compile from 0.6.2; see
+  [Waiting on the previous run](#waiting-on-the-previous-run-depends_on_past).
 - **`dagrun_timeout` and `max_consecutive_failed_dag_runs`** on the DAG:
   refused at compile from 0.5.10. A run never timed out and the DAG never
   paused after failed runs, so the DAG behaved as if they were unset. Their
