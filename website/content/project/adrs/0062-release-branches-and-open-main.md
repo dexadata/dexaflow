@@ -5,9 +5,21 @@ weight: 620
 description: "ADR 0062: main stays open for every change; each minor gets a release-X.Y branch that tags its patches; fixes land on main first and are cherry-picked after review."
 ---
 
-**Status:** Accepted
+**Status:** Accepted, section 5 narrowed (see "Status update" below)
 **Date:** 2026-10-02
 **Accepted:** 2026-10-02
+
+## Status update (2026-12-12): specialist review only where a regression shows
+
+With one maintainer, a separate specialist review of every change in a
+sensitive area (section 5) became a step that waited on the same person who
+wrote the change. From 2026-12-12 it is required only when the evidence asks
+for it: the Benchmarks workflow (benchstat against the base) shows a
+slowdown in the scheduler, dispatch or storage packages, or the change adds a
+migration whose down loses data. Every other change in those areas is still
+read against the five questions of the table by its author, in the pull
+request's "How it was tested", and the tests and benchmarks of the area
+still run on it. The rest of this ADR stands.
 **Relates:** ADR 0033 (RC tags and E2E gates), ADR 0037 (version scheme). This ADR keeps both: the RC discipline and SemVer are unchanged. It changes only which branch a tag is cut from and how a change reaches a release.
 
 ## Context

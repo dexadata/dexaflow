@@ -321,7 +321,7 @@ build_policy_args() { # <allowMetadataEgress value or empty>
     --set "taskNamespace=$TASK_NS"
     --set taskNetworkPolicy.enabled=true
     --set "database.url=postgres://unused" --set "redis.url=redis://unused"
-    --set-string auth.jwtSecret=unused --set-string bootstrap.password=unused)
+    --set-string auth.jwtSecret="$(openssl rand -hex 32)" --set-string bootstrap.password=unused)
   if [ -n "$hatch" ]; then
     POLICY_ARGS+=(--set "taskNetworkPolicy.allowMetadataEgress={$hatch}")
   fi

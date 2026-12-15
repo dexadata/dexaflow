@@ -44,7 +44,7 @@ func TestValidateAgentTokenTransport(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &ServerConfig{}
-			c.Auth.JWT.Secret = "set"
+			c.Auth.JWT.Secret = testJWTSecret
 			c.Auth.AgentTokenTransport = tc.transport
 			err := c.Validate()
 			if tc.wantErr && err == nil {

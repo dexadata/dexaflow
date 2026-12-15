@@ -108,7 +108,7 @@ func TestRequireDigestYAMLBoolInConfigFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadServer: %v", err)
 	}
-	c.Auth.JWT.Secret = "set"
+	c.Auth.JWT.Secret = testJWTSecret
 	if verr := c.Validate(); verr == nil || !strings.Contains(verr.Error(), `deploy.require_digest "true"`) {
 		t.Errorf("require_digest: true Validate = %v, want a refusal naming the value true", verr)
 	}

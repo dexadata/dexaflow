@@ -7,6 +7,8 @@ description: "ADR 0072: amends ADR 0014's CodeQL policy. A dedicated job fails a
 
 **Status:** Accepted
 **Date:** 2026-10-13
+**Status update (2026-12-12):** on a pull request to `main`, the CodeQL analysis and this gate run only when the pull request changes dependencies, a Dockerfile, a lock or `security.yaml` (the Security scope job). Every push to `main` and `release-*`, every pull request to a release branch and the weekly run still analyze, so an alert introduced by a merged change shows on `main` and the branch red watch reports it. The gate itself is unchanged where it runs.
+
 **Amends:** ADR 0014 (supply chain security stack), its CodeQL section and the CodeQL line of its CI gate summary. Everything else in ADR 0014 stands.
 **Issues:** #494 (this change), #491 (the high alert that sat unnoticed).
 
