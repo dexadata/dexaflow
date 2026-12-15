@@ -757,6 +757,7 @@ func (s *ExecutionStore) ResolveTask(ctx context.Context, runID, taskID string) 
 	return dispatch.Resolved{
 		TaskInstanceID:  uuidToString(ti.ID),
 		TenantID:        uuidToString(ti.TenantID),
+		TenantName:      ti.TenantName,
 		Image:           image,
 		ImagePullPolicy: pullPolicy,
 		TryNumber:       int(ti.TryNumber),

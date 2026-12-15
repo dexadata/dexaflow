@@ -176,7 +176,7 @@ type specAdmission struct {
 // or the warnings of an admitted spec. stage is stageRegister or
 // stageSetCurrent. A dry run (#1705) gets the same refusals and warnings, and
 // records nothing.
-func (a specAdmission) checkWarn(spec *domain.DAGSpec, stage string, dryRun bool) ([]string, error) {
+func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, dryRun bool) ([]string, error) {
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
@@ -198,8 +198,9 @@ func (a specAdmission) checkWarn(spec *domain.DAGSpec, stage string, dryRun bool
 		return nil, fmt.Errorf("source mode: DAG %q names %s, a previous runtime image (execution.source_mode.previous_images) that only versions registered before the switch run on; deploy it on the current runtime image %s", spec.DagID, spec.Image, a.sourceModeImage)
 	}
 	// The operator's execution allowlist (issue #629): refuse at push what
-	// dispatch would refuse anyway, so the author learns it now.
-	if err := a.policy.CheckSpec(spec); err != nil {
+	// dispatch would refuse anyway, so the author learns it now, narrowed to
+	// the pushing tenant (issue #2686).
+	if err := a.policy.ForTenant(tenant).CheckSpec(spec); err != nil {
 		return nil, err
 	}
 	return warnings, nil
@@ -312,7 +313,7 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 		AbortProblem(c, http.StatusBadRequest, "bad request", "dag_id in path does not match spec")
 		return
 	}
-	warnings, aerr := admission.checkWarn(&spec, stageRegister, dryRun != nil)
+	warnings, aerr := admission.checkWarn(&spec, tenantOf(c), stageRegister, dryRun != nil)
 	if aerr != nil {
 		AbortProblem(c, http.StatusBadRequest, "invalid dag spec", aerr.Error())
 		return

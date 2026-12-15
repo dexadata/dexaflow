@@ -179,6 +179,11 @@ func TestResolveTaskClaimsAttemptEpoch(t *testing.T) {
 	if row := f.attemptEpoch(t); row != second.AttemptEpoch {
 		t.Errorf("the resolved epoch must be the row's claimed value: resolved=%d row=%d", second.AttemptEpoch, row)
 	}
+	// The tenant's name rides on the claim: the per-tenant execution
+	// allowlist is keyed by it (issue #2686).
+	if first.TenantName != "default" || first.TenantID != defaultTenantID() {
+		t.Errorf("resolved tenant = %q (%s), want the default tenant", first.TenantName, first.TenantID)
+	}
 	if second.TryNumber != first.TryNumber || second.TaskInstanceID != f.tiID {
 		t.Errorf("the claim must not change the attempt's try or row: %+v", second)
 	}

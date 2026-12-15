@@ -116,3 +116,9 @@ SET runs_day_count = CASE WHEN runs_day = (now() AT TIME ZONE 'UTC')::date THEN 
 WHERE id = $1
   AND max_runs_per_day > 0
   AND (runs_day IS DISTINCT FROM (now() AT TIME ZONE 'UTC')::date OR runs_day_count < max_runs_per_day);
+
+-- name: ListTenantNames :many
+-- Every tenant's id and name, for the warm pool reconcile when the execution
+-- allowlist has per-tenant entries (#2686). Not tenant scoped: it maps ids the
+-- caller already holds to names, and the table holds one row per tenant.
+SELECT id, name FROM tenants ORDER BY id;
