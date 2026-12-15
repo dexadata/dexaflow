@@ -1,5 +1,5 @@
 -- rollback: lossless
--- 064_dag_callbacks.down.sql
+-- 065_dag_callbacks.down.sql
 -- Drops the replica registry (ADR 0113, section 6). Every replica of this
 -- release writes it again within a beat, so nothing is lost that a restore
 -- would bring back. The columns 065 added stay (ADR 0090): the previous
