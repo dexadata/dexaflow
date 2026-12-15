@@ -305,3 +305,28 @@ func TestExchangeWarmWorkerRegistersUnderItsOwnPod(t *testing.T) {
 		t.Fatalf("AwaitAssignment = %v, want PermissionDenied for a pod name that is not the identity", err)
 	}
 }
+
+// TestRegistryForgetsHeartbeatsOfAPreviousLeaderTerm: a replica that lost
+// leadership and won it back starts its term with no heartbeats, as a new
+// leader would, so a pod's record from the previous term never stands for
+// what the pod holds now.
+func TestRegistryForgetsHeartbeatsOfAPreviousLeaderTerm(t *testing.T) {
+	reg := NewWorkerRegistry(nil)
+	term := time.Unix(1_700_000_000, 0)
+	reg.SetLeaderTerm(func() time.Time { return term })
+	reg.RecordHeartbeat("id-a", "warm-pod-1", holdMsg(3).GetRegister())
+	if _, ok := reg.LastHeartbeat("id-a", "warm-pod-1"); !ok {
+		t.Fatal("a heartbeat of the current term must be kept")
+	}
+	term = term.Add(time.Hour)
+	if _, ok := reg.LastHeartbeat("id-a", "warm-pod-1"); ok {
+		t.Fatal("a heartbeat of the previous term must be forgotten")
+	}
+	if n := reg.HeartbeatsReceived(); n != 0 {
+		t.Fatalf("HeartbeatsReceived = %d in a new term, want 0", n)
+	}
+	reg.RecordHeartbeat("id-a", "warm-pod-1", holdMsg(4).GetRegister())
+	if hb, ok := reg.LastHeartbeat("id-a", "warm-pod-1"); !ok || hb.Sequence != 4 || hb.Received != 1 {
+		t.Fatalf("heartbeat = %+v, %v; want sequence 4, received 1", hb, ok)
+	}
+}
