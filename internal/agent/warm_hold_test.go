@@ -5,7 +5,9 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -387,4 +389,74 @@ func TestWarmWorkerAtTheCapWithholdsSlotFree(t *testing.T) {
 	waitFor(t, "SlotFree once there is room", func() bool { return slotFrees(s) == 1 })
 	s.recv <- recvResult{err: io.EOF}
 	<-done
+}
+
+// namesEpoch reports whether reg names the attempt of epoch in either list.
+func namesEpoch(reg *agentv1.WorkerRegister, epoch int64) bool {
+	for _, r := range reg.GetRunningAttempts() {
+		if r.GetAttemptEpoch() == epoch {
+			return true
+		}
+	}
+	for _, p := range reg.GetPendingOutcomes() {
+		if p.GetAttempt().GetAttemptEpoch() == epoch {
+			return true
+		}
+	}
+	return false
+}
+
+// TestWarmHeartbeatNeverMissesAnAttemptBetweenKeepAndEnd: a heartbeat built
+// while the serve loop keeps an attempt's outcome and clears it as running
+// names the attempt in one of its two lists. Read under two locks, a
+// heartbeat could see the hold before the keep and the running attempt after
+// it ended, name the attempt in neither, and confirm its mark.
+func TestWarmHeartbeatNeverMissesAnAttemptBetweenKeepAndEnd(t *testing.T) {
+	w := &WarmRunner{PodName: "warm-pod-1"}
+	h := w.outcomes()
+	now := time.Unix(1_700_000_000, 0)
+	var live atomic.Int64
+	live.Store(-1)
+	stop := make(chan struct{})
+	missed := make(chan int64, 1)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			before := live.Load()
+			reg := w.registerMessage("dagver-1").GetRegister()
+			if after := live.Load(); before >= 0 && before == after && !namesEpoch(reg, before) {
+				select {
+				case missed <- before:
+				default:
+				}
+				return
+			}
+		}
+	}()
+	for i := int64(0); i < 200_000; i++ {
+		h.setRunning(heldRef(i))
+		live.Store(i)
+		h.keep(heldSuccess(i), now)
+		h.setRunning(nil)
+		runtime.Gosched()
+		live.Store(-1)
+		h.acknowledge(ackOf(i, agentv1.OutcomeAckKind_OUTCOME_ACK_KIND_APPLIED), now)
+		if len(missed) > 0 {
+			break
+		}
+	}
+	close(stop)
+	wg.Wait()
+	select {
+	case e := <-missed:
+		t.Fatalf("a heartbeat named attempt %d in neither list while it was held or running", e)
+	default:
+	}
 }
