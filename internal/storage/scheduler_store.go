@@ -378,6 +378,9 @@ func (s *SchedulerStore) ListProvisionalInfraFailures(ctx context.Context) ([]ex
 			TaskID:         r.TaskID,
 			TryNumber:      int(r.TryNumber),
 			AttemptEpoch:   int(r.AttemptEpoch),
+			WarmWorkerID:   r.WarmWorkerID,
+			// The identity the attempt was bound under (ADR 0116).
+			WarmWorkerIdentity: r.WarmWorkerIdentity,
 		})
 	}
 	return out, nil

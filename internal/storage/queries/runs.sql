@@ -1229,7 +1229,13 @@ SELECT ti.id AS task_instance_id,
        ti.dag_run_id,
        ti.task_id,
        ti.try_number,
-       ti.attempt_epoch
+       ti.attempt_epoch,
+       -- The warm worker the attempt was bound to, empty for a dedicated
+       -- attempt: a warm-bound mark waits for its worker's evidence (ADR 0116).
+       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id,
+       -- The binding stream's authenticated identity: the pass reads the
+       -- heartbeat of that identity on that pod only (ADR 0116).
+       COALESCE(ti.warm_worker_identity, '')::text AS warm_worker_identity
 FROM task_instances ti
 JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.state IN ('queued', 'running')
 WHERE ti.state = 'failed'
@@ -1385,6 +1391,9 @@ WHERE id = sqlc.arg(id) AND try_number = sqlc.arg(try_number)
 -- clears the infra kind) and every other state are left alone. Returns the
 -- overridden mark (the reaper's reason prefix) and the attempt's log location;
 -- no row means nothing was overridden.
+-- tenant_id is NULL for the reconciler, which acts for every tenant, and the
+-- token's tenant when a late report of the attempt lands over its own mark
+-- (ADR 0116, section 1).
 UPDATE task_instances ti
 SET state = 'success', ended_at = now(), error_message = NULL,
     exit_code = 0, last_failure_kind = NULL
@@ -1396,10 +1405,62 @@ WHERE ti.id = sqlc.arg(id) AND prev.id = ti.id
   AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
   AND ti.infra_confirmed_at IS NULL
   AND ti.ended_at > now() - make_interval(secs => sqlc.arg(confirm_max_wait_seconds)::float8)
+  AND ti.tenant_id = COALESCE(sqlc.narg(tenant_id)::uuid, ti.tenant_id)
   AND dr.id = ti.dag_run_id AND dr.state = 'running'
   AND d.id = dr.dag_id
 RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark,
           ti.tenant_id, d.dag_id AS dag_id_text, ti.dag_run_id, ti.task_id;
+
+-- name: SucceedBranchTaskInstanceOverInfraMark :one
+-- SucceedTaskInstanceOverInfraMark for a branch task (ADR 0116, section 1):
+-- the decision the late report or the kept outcome carries is set in the same
+-- guarded write, as SucceedBranchTaskInstanceIfActive does, so a branch task
+-- never settles success without one. Same guards and return.
+UPDATE task_instances ti
+SET state = 'success', ended_at = now(), error_message = NULL,
+    exit_code = 0, last_failure_kind = NULL,
+    branch_decision = sqlc.arg(branch_decision)::jsonb
+FROM dag_runs dr, dags d,
+     (SELECT p.id, p.error_message FROM task_instances p WHERE p.id = sqlc.arg(id)) prev
+WHERE ti.id = sqlc.arg(id) AND prev.id = ti.id
+  AND ti.try_number = sqlc.arg(try_number)
+  AND ti.attempt_epoch = sqlc.arg(attempt_epoch)
+  AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
+  AND ti.infra_confirmed_at IS NULL
+  AND ti.ended_at > now() - make_interval(secs => sqlc.arg(confirm_max_wait_seconds)::float8)
+  AND ti.tenant_id = COALESCE(sqlc.narg(tenant_id)::uuid, ti.tenant_id)
+  AND dr.id = ti.dag_run_id AND dr.state = 'running'
+  AND d.id = dr.dag_id
+RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark,
+          ti.tenant_id, d.dag_id AS dag_id_text, ti.dag_run_id, ti.task_id;
+
+-- name: FailTaskInstanceOverInfraMark :one
+-- A warm attempt's own held FAILED outcome over a reaper's provisional infra
+-- mark of exactly that attempt (ADR 0116, sections 1 and 2): only the held
+-- outcome path calls it, never a plain FAILED report. Its code ran and failed, so
+-- the mark becomes an application failure (last_failure_kind NULL) and the
+-- retry policy counts the try, instead of the planner re-placing it off the
+-- budget and running the code again. Only a warm-bound attempt
+-- (warm_worker_id set): for a dedicated pod only a SUCCESS overrides the mark
+-- (ADR 0052). Same window as SucceedTaskInstanceOverInfraMark: unconfirmed,
+-- inside the confirmation valve, on a running run. tenant_id is the caller's
+-- token tenant. Returns the overridden mark; no row means nothing changed.
+UPDATE task_instances ti
+SET ended_at = now(), exit_code = sqlc.arg(exit_code),
+    error_message = sqlc.narg(error_message),
+    last_failure_kind = NULL, infra_confirmed_at = NULL
+FROM dag_runs dr,
+     (SELECT p.id, p.error_message FROM task_instances p WHERE p.id = sqlc.arg(id)) prev
+WHERE ti.id = sqlc.arg(id) AND prev.id = ti.id
+  AND ti.try_number = sqlc.arg(try_number)
+  AND ti.attempt_epoch = sqlc.arg(attempt_epoch)
+  AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
+  AND ti.infra_confirmed_at IS NULL
+  AND ti.warm_worker_id IS NOT NULL
+  AND ti.ended_at > now() - make_interval(secs => sqlc.arg(confirm_max_wait_seconds)::float8)
+  AND ti.tenant_id = sqlc.arg(tenant_id)
+  AND dr.id = ti.dag_run_id AND dr.state = 'running'
+RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark;
 
 -- name: RescheduleTaskInstanceByIDIfActive :exec
 -- Settle a lost reschedule from the durable outcome record (ADR 0052): park the TI
@@ -1916,8 +1977,14 @@ RETURNING id, tenant_id, try_number, attempt_epoch,
 -- attempt_epoch) to match exactly the attempt the assignment named. Returns the
 -- affected row count; zero means the attempt already moved on (terminal or
 -- superseded), and the caller treats that as a benign no-op, never an error.
+--
+-- warm_worker_identity is the binding stream's authenticated identity (the
+-- worker token's WorkerID), written in the same statement (ADR 0116): an
+-- outcome the worker re-sends on its stream is applied only under that
+-- identity, since warm_worker_id is a locator the worker reports itself.
 UPDATE task_instances
-SET warm_worker_id = $4
+SET warm_worker_id = $4,
+    warm_worker_identity = sqlc.narg(warm_worker_identity)
 WHERE dag_run_id = $1
   AND task_id = $2
   AND try_number = $3
@@ -2685,3 +2752,28 @@ WHERE EXISTS (
     AND ti.tenant_id = cur.tenant_id
     AND r.logical_date < cur.logical_date
 );
+
+-- name: WarmOutcomeTarget :one
+-- The attempt a warm worker's held outcome names (ADR 0116, section 5), read
+-- inside the worker token's tenant: the row's state and attempt, its warm
+-- binding (the pod name and the binding stream's identity), its run's pool,
+-- whether it carries an unconfirmed infra mark, and the exit code a report
+-- or an earlier copy of the outcome wrote (a user's mark writes none). The caller checks the
+-- guards and then writes through the attempt-guarded report or over-mark
+-- statements, so a row that moves between this read and the write is left
+-- alone.
+SELECT ti.id,
+       ti.state::text AS state,
+       ti.try_number,
+       ti.attempt_epoch,
+       COALESCE(ti.warm_worker_id, '')::text AS warm_worker_id,
+       COALESCE(ti.warm_worker_identity, '')::text AS warm_worker_identity,
+       dr.dag_version_id,
+       COALESCE(ti.last_failure_kind, '')::text AS last_failure_kind,
+       (ti.infra_confirmed_at IS NULL)::boolean AS unconfirmed,
+       ti.exit_code
+FROM task_instances ti
+JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.tenant_id = ti.tenant_id
+WHERE ti.tenant_id = sqlc.arg(tenant_id)
+  AND ti.dag_run_id = sqlc.arg(dag_run_id)
+  AND ti.task_id = sqlc.arg(task_id);

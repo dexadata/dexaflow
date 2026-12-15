@@ -35,6 +35,11 @@ type Querier interface {
 	// attempt_epoch) to match exactly the attempt the assignment named. Returns the
 	// affected row count; zero means the attempt already moved on (terminal or
 	// superseded), and the caller treats that as a benign no-op, never an error.
+	//
+	// warm_worker_identity is the binding stream's authenticated identity (the
+	// worker token's WorkerID), written in the same statement (ADR 0116): an
+	// outcome the worker re-sends on its stream is applied only under that
+	// identity, since warm_worker_id is a locator the worker reports itself.
 	BindWarmAttempt(ctx context.Context, arg BindWarmAttemptParams) (int64, error)
 	// Atomically claim one on-failure ATTEMPT for a run, returning the row iff this
 	// call won it. Replaces the old claim-then-send (#431), which set alerted_at
@@ -383,6 +388,17 @@ type Querier interface {
 	// FailTaskInstanceIfActive on id, try_number, attempt_epoch and the active
 	// states.
 	FailTaskInstanceInfraIfActive(ctx context.Context, arg FailTaskInstanceInfraIfActiveParams) error
+	// A warm attempt's own held FAILED outcome over a reaper's provisional infra
+	// mark of exactly that attempt (ADR 0116, sections 1 and 2): only the held
+	// outcome path calls it, never a plain FAILED report. Its code ran and failed, so
+	// the mark becomes an application failure (last_failure_kind NULL) and the
+	// retry policy counts the try, instead of the planner re-placing it off the
+	// budget and running the code again. Only a warm-bound attempt
+	// (warm_worker_id set): for a dedicated pod only a SUCCESS overrides the mark
+	// (ADR 0052). Same window as SucceedTaskInstanceOverInfraMark: unconfirmed,
+	// inside the confirmation valve, on a running run. tenant_id is the caller's
+	// token tenant. Returns the overridden mark; no row means nothing changed.
+	FailTaskInstanceOverInfraMark(ctx context.Context, arg FailTaskInstanceOverInfraMarkParams) (string, error)
 	// A time wait whose target lies beyond the sensor's timeout ends at once,
 	// in one write and without waiting: failed, or skipped under soft_fail,
 	// spending the retry budget as AirflowSensorTimeout does. Guarded like
@@ -1546,6 +1562,11 @@ type Querier interface {
 	// recovered from the durable record carries the branch decision, set in the
 	// same guarded write, so a branch task never settles success without one.
 	SucceedBranchTaskInstanceIfActive(ctx context.Context, arg SucceedBranchTaskInstanceIfActiveParams) (int64, error)
+	// SucceedTaskInstanceOverInfraMark for a branch task (ADR 0116, section 1):
+	// the decision the late report or the kept outcome carries is set in the same
+	// guarded write, as SucceedBranchTaskInstanceIfActive does, so a branch task
+	// never settles success without one. Same guards and return.
+	SucceedBranchTaskInstanceOverInfraMark(ctx context.Context, arg SucceedBranchTaskInstanceOverInfraMarkParams) (SucceedBranchTaskInstanceOverInfraMarkRow, error)
 	// Settle a task instance succeeded from its durable outcome record (ADR 0052),
 	// recovering a success whose report was lost. Guarded by id, try_number and
 	// attempt_epoch so a stale reconciler never marks a LIVE retry or re-place
@@ -1565,6 +1586,9 @@ type Querier interface {
 	// clears the infra kind) and every other state are left alone. Returns the
 	// overridden mark (the reaper's reason prefix) and the attempt's log location;
 	// no row means nothing was overridden.
+	// tenant_id is NULL for the reconciler, which acts for every tenant, and the
+	// token's tenant when a late report of the attempt lands over its own mark
+	// (ADR 0116, section 1).
 	SucceedTaskInstanceOverInfraMark(ctx context.Context, arg SucceedTaskInstanceOverInfraMarkParams) (SucceedTaskInstanceOverInfraMarkRow, error)
 	// The deferred time waits of a run whose target has passed on the database's
 	// clock succeed (ADR 0103 item 8). A wait cleared or marked in between is no
@@ -1694,6 +1718,15 @@ type Querier interface {
 	// The age in seconds of the oldest event the route cannot serve yet, because
 	// a transaction older than it is still open; 0 when there is none.
 	UsageEventsLagSeconds(ctx context.Context) (float64, error)
+	// The attempt a warm worker's held outcome names (ADR 0116, section 5), read
+	// inside the worker token's tenant: the row's state and attempt, its warm
+	// binding (the pod name and the binding stream's identity), its run's pool,
+	// whether it carries an unconfirmed infra mark, and the exit code a report
+	// or an earlier copy of the outcome wrote (a user's mark writes none). The caller checks the
+	// guards and then writes through the attempt-guarded report or over-mark
+	// statements, so a row that moves between this read and the write is left
+	// alone.
+	WarmOutcomeTarget(ctx context.Context, arg WarmOutcomeTargetParams) (WarmOutcomeTargetRow, error)
 }
 
 var _ Querier = (*Queries)(nil)
