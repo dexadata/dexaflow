@@ -60,12 +60,15 @@ provisional infra mark of exactly the reporting attempt (same try and epoch,
 `infra_confirmed_at` still null), applies the report over the mark instead of
 answering it as stale: a SUCCESS through `SucceedTaskInstanceOverInfraMark`
 (a branch task through a new branch variant that writes the decision in the
-same guarded write, as `SucceedTaskInstanceIfActive` does), and a FAILED
-through a new `FailTaskInstanceOverInfraMark` that turns the mark into an
-application failure and counts the try, since the task did run and fail. Any
-other moved-on row keeps today's answer. The agent therefore never needs to
-detect a refusal caused by the mark: a late report of its own attempt simply
-lands.
+same guarded write, as `SucceedTaskInstanceIfActive` does). A FAILED lands
+over the mark only when it is a held outcome (section 2), through a new
+`FailTaskInstanceOverInfraMark` that turns the mark into an application
+failure and counts the try, since the task's code ran and exited on its own.
+Any other FAILED report over a mark (a settle of an unreported attempt, a
+watchdog or teardown failure) keeps today's answer, because re-placing the
+attempt is right for those. Any other moved-on row keeps today's answer too.
+The agent therefore never needs to detect a refusal caused by the mark: a late
+report of its own attempt that the worker kept simply lands.
 
 ### 2. The worker keeps an outcome until the control plane takes it
 
