@@ -27,6 +27,7 @@ type fakeStore struct {
 	lapsedLeft []int64
 	lapsed     int
 	size       int64
+	sizeCalls  int
 	err        error
 	// identities answers ServerIdentity in order, then repeats the last;
 	// identityErr answers every call when set.
@@ -75,7 +76,10 @@ func (f *fakeStore) PruneLapsed(context.Context, int) (int64, error) {
 	return pop(&f.lapsedLeft), f.err
 }
 
-func (f *fakeStore) Size(context.Context, int) (int64, error) { return f.size, f.err }
+func (f *fakeStore) Size(context.Context, int) (int64, error) {
+	f.sizeCalls++
+	return f.size, f.err
+}
 
 func (f *fakeStore) ServerIdentity(context.Context) (storage.ServerIdentity, error) {
 	f.identityCalls++
@@ -311,5 +315,132 @@ func TestLapseClearsTheSwitchAndEmptiesTheFeed(t *testing.T) {
 	store.err = errors.New("down")
 	if done, err := f.Lapse(context.Background()); err == nil || done {
 		t.Errorf("Lapse with the store down = %v, %v; want an error", done, err)
+	}
+}
+
+// A tick error drops the scheduler's view, and its next load calls Begin
+// again: while the switch stayed on since the horizon passed in this
+// leadership, no writer can have read it as off, so Begin is ready at once,
+// without a new horizon.
+func TestBeginAfterATickErrorSkipsTheHorizonWhileTheSwitchStayedOn(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &fakeStore{wasOn: true, horizonAfter: 1}
+	f, _ := newTestFeed(store, &now)
+	if err := begin(t, f); err != nil {
+		t.Fatal(err)
+	}
+	f.Reset(storage.FeedSnapshot{Xmin: 10, Xmax: 20})
+	xids, checks := store.xids, store.horizonCalls
+	now = now.Add(time.Second)
+	ready, err := f.Begin(context.Background())
+	if err != nil || !ready {
+		t.Fatalf("Begin after a tick error = %v, %v; want ready at once", ready, err)
+	}
+	if store.xids != xids || store.horizonCalls != checks {
+		t.Errorf("Begin took %d ids and checked the horizon %d times; want none", store.xids-xids, store.horizonCalls-checks)
+	}
+	// Past the renewal interval it renews, and a switch still on keeps it
+	// ready.
+	now = now.Add(RenewEvery)
+	if ready, err := f.Begin(context.Background()); err != nil || !ready || len(store.enables) != 2 {
+		t.Errorf("Begin at a renewal = %v, %v, %d switch writes; want ready and a renewal", ready, err, len(store.enables))
+	}
+}
+
+// A lapsed switch, a failover or a new leadership each ask for a new horizon.
+func TestBeginWaitsAgainAfterALapseAFailoverOrForget(t *testing.T) {
+	cases := map[string]func(f *Feed, store *fakeStore, now *time.Time){
+		"lapse": func(_ *Feed, store *fakeStore, now *time.Time) {
+			store.wasOn = false
+			*now = now.Add(RenewEvery)
+		},
+		"failover": func(f *Feed, _ *fakeStore, _ *time.Time) {
+			f.Accept(storage.FeedSnapshot{Xmin: 1, Xmax: 2})
+		},
+		"forget": func(f *Feed, _ *fakeStore, _ *time.Time) { f.Forget() },
+	}
+	for name, gap := range cases {
+		t.Run(name, func(t *testing.T) {
+			now := time.Unix(1000, 0)
+			store := &fakeStore{wasOn: true}
+			f, _ := newTestFeed(store, &now)
+			if err := begin(t, f); err != nil {
+				t.Fatal(err)
+			}
+			f.Reset(storage.FeedSnapshot{Xmin: 10, Xmax: 20})
+			gap(f, store, &now)
+			xids := store.xids
+			store.horizonAfter = store.horizonCalls + 100
+			if ready, err := f.Begin(context.Background()); err != nil || ready {
+				t.Errorf("Begin = %v, %v; want not ready until a new horizon passes", ready, err)
+			}
+			if store.xids != xids+1 {
+				t.Errorf("ids taken = %d, want a new horizon", store.xids-xids)
+			}
+		})
+	}
+}
+
+// While Begin waits on the horizon the gauges still move: the xmin age is
+// how long the wait has lasted, and the feed's size is counted, since the
+// feed grows while nothing prunes it.
+func TestBeginExportsTheGaugesWhileItWaits(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &fakeStore{horizonAfter: 100, size: 9}
+	f, g := newTestFeed(store, &now)
+	if _, err := f.Begin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if _, err := f.Begin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if g.age != time.Minute || g.rows != 9 {
+		t.Errorf("gauges while waiting = %+v, want a one minute age and 9 rows", g)
+	}
+}
+
+// Forget, on a follower, zeroes the gauges: a replica that does not lead
+// reports no feed of its own.
+func TestForgetZeroesTheGauges(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &fakeStore{wasOn: true, size: 9}
+	f, g := newTestFeed(store, &now)
+	f.Reset(storage.FeedSnapshot{Xmin: 10, Xmax: 20})
+	now = now.Add(time.Minute)
+	if err := f.Prune(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.Forget()
+	if g.age != 0 || g.rows != 0 {
+		t.Errorf("gauges after Forget = %+v, want zero", g)
+	}
+	if reload, err := f.Prepare(context.Background()); err != nil || !reload {
+		t.Errorf("Prepare after Forget = %v, %v; want a reload", reload, err)
+	}
+}
+
+// The feed's size is counted at most every SizeEvery, not every tick: the
+// count reads every row up to its limit.
+func TestTheSizeIsCountedAtMostEverySizeEvery(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &fakeStore{wasOn: true, size: 9}
+	f, g := newTestFeed(store, &now)
+	f.Reset(storage.FeedSnapshot{Xmin: 10, Xmax: 20})
+	for range 3 {
+		if err := f.Prune(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Second)
+	}
+	if store.sizeCalls != 1 || g.rows != 9 {
+		t.Fatalf("size counted %d times in three ticks a second apart, rows %d; want once", store.sizeCalls, g.rows)
+	}
+	now = now.Add(SizeEvery)
+	if err := f.Prune(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if store.sizeCalls != 2 {
+		t.Errorf("size counted %d times, want again once SizeEvery passed", store.sizeCalls)
 	}
 }

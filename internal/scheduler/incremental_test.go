@@ -20,7 +20,10 @@ type fakeSource struct {
 	requests   []ChangeRequest
 	prunes     int
 	pruneErr   error
+	forgets    int
 }
+
+func (f *fakeSource) Forget() { f.forgets++ }
 
 func (f *fakeSource) Load(context.Context) ([]RunState, error) {
 	f.loads++
@@ -195,5 +198,41 @@ func TestResyncIntervalDefaults(t *testing.T) {
 	s.SetResyncInterval(5 * time.Second)
 	if got := s.ResyncInterval(); got != 5*time.Second {
 		t.Errorf("set: %s, want 5s", got)
+	}
+}
+
+// A follower's tick drops what the source holds of a leadership (the feed's
+// switch horizon, its watermark, its gauges), and so does a leadership
+// regained between two ticks, which no follower tick saw.
+func TestIncrementalTickForgetsTheSourceBetweenLeaderships(t *testing.T) {
+	store := newFakeStore()
+	src := &fakeSource{loaded: []RunState{oneReadyRun("r1")}}
+	s := newScheduler(store)
+	s.SetIncrementalTick(IncrementalOn, src)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.SetLeading(false)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if src.forgets == 0 {
+		t.Fatal("a follower tick kept the source's leadership state")
+	}
+	s.SetLeading(true)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before, loads := src.forgets, src.loads
+	// Lost and regained with no tick in between: a new leadership all the
+	// same.
+	s.SetLeading(false)
+	time.Sleep(time.Millisecond)
+	s.SetLeading(true)
+	if err := s.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if src.forgets != before+1 || src.loads != loads+1 {
+		t.Errorf("forgets %d (was %d), loads %d (was %d); want the source forgotten and the view loaded again", src.forgets, before, src.loads, loads)
 	}
 }
