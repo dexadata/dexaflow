@@ -125,6 +125,7 @@ this page.
 - [ADR 0109: a GA publishes the images its last rc validated instead of rebuilding them](/project/adrs/0109-ga-promotes-the-rc-images/)
 - [ADR 0110: SSO sign-out ends the identity provider session, and the browser keeps the ID token for it](/project/adrs/0110-sso-sign-out-ends-the-idp-session/)
 - [ADR 0112: dbt artifacts are stored with the DAG version and the task attempt](/project/adrs/0112-dbt-artifacts-with-the-dag-version/) (Accepted)
+- [ADR 0114: A warm worker keeps its bootstrap token in a container the task does not run in](/project/adrs/0114-warm-worker-token-in-its-own-container/) (Proposed)
 
 ## Template
 
