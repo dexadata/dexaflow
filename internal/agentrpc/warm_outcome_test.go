@@ -37,6 +37,14 @@ func (s *outcomeStore) ApplyWarmOutcome(ctx context.Context, o WarmOutcome) (War
 			return 0, ctx.Err()
 		}
 	}
+	// As the real store: the judge runs only for a row the guards passed.
+	if s.result == WarmOutcomeApplied && s.err == nil && o.Judge != nil {
+		if _, err := o.Judge(ctx, o); errors.Is(err, ErrWarmOutcomeGone) {
+			return WarmOutcomeDropped, nil
+		} else if err != nil {
+			return 0, err
+		}
+	}
 	return s.result, s.err
 }
 

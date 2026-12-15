@@ -2,6 +2,8 @@ package agentrpc
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 
@@ -55,7 +57,18 @@ type WarmOutcome struct {
 	ErrorMessage string
 	// Branch is the decision of a branch task's SUCCESS, nil otherwise.
 	Branch *domain.BranchDecision
+	// Judge, when set, is what the store runs on the outcome once the row
+	// passed every guard and before it writes: it judges a branch task's
+	// decision against the task's spec, as ReportState does. An error
+	// wrapping ErrWarmOutcomeGone drops the outcome; any other is a store
+	// error.
+	Judge func(context.Context, WarmOutcome) (WarmOutcome, error)
 }
+
+// ErrWarmOutcomeGone is what a WarmOutcome's Judge answers when the task the
+// outcome names is no longer in its run's spec: the outcome can never be
+// applied, so it is dropped rather than left not settled.
+var ErrWarmOutcomeGone = errors.New("the held outcome's task is no longer in its run's spec")
 
 // WarmOutcomeResult is what applying a held outcome did, when the store
 // answered.
@@ -206,24 +219,36 @@ func (a *outcomeApplier) ack(k AttemptKey, kind agentv1.OutcomeAckKind) {
 func (a *outcomeApplier) wait() { a.wg.Wait() }
 
 // applyWarmOutcome is the write the applier runs for one held outcome on a
-// stream authenticated as id: a branch task's SUCCESS is judged against its
-// spec first, as ReportState judges it, then the store applies it with the
-// stream's identity.
+// stream authenticated as id: the store applies it with the stream's
+// identity, and a SUCCESS carries the judge that reads the task's spec, which
+// the store runs only for a row that passed its guards. A row of another
+// tenant, a missing run or a moved-on row is so dropped without the spec
+// being read.
 func (s *Server) applyWarmOutcome(ctx context.Context, store WarmOutcomeStore, id *auth.AgentIdentity, podName string, o WarmOutcome) (WarmOutcomeResult, error) {
 	o.TenantID, o.WorkerID, o.DagVersionID, o.PodName = id.TenantID, id.WorkerID, id.DagVersionID, podName
 	if o.State == domain.TaskStateSuccess {
-		attempt := auth.AgentIdentity{
-			TenantID: id.TenantID, RunID: o.Attempt.RunID, TaskID: o.Attempt.TaskID,
-			TryNumber: o.Attempt.TryNumber, AttemptEpoch: o.Attempt.AttemptEpoch, HasAttemptEpoch: true,
-		}
-		spec, err := s.xcomSpec(ctx, &attempt)
-		if err != nil {
-			return 0, err
-		}
-		s.attemptSpecs.drop(attempt)
-		o = judgeHeldBranch(spec, o, &attempt)
+		o.Judge = s.judgeHeldOutcome
 	}
 	return store.ApplyWarmOutcome(ctx, o)
+}
+
+// judgeHeldOutcome judges a held SUCCESS against its task's spec, as
+// ReportState judges a report (judgeHeldBranch). A task its run's spec no
+// longer declares answers ErrWarmOutcomeGone.
+func (s *Server) judgeHeldOutcome(ctx context.Context, o WarmOutcome) (WarmOutcome, error) {
+	attempt := auth.AgentIdentity{
+		TenantID: o.TenantID, RunID: o.Attempt.RunID, TaskID: o.Attempt.TaskID,
+		TryNumber: o.Attempt.TryNumber, AttemptEpoch: o.Attempt.AttemptEpoch, HasAttemptEpoch: true,
+	}
+	spec, err := s.xcomSpec(ctx, &attempt)
+	if errors.Is(err, domain.ErrNotFound) {
+		return o, fmt.Errorf("%w: %w", ErrWarmOutcomeGone, err)
+	}
+	if err != nil {
+		return o, err
+	}
+	s.attemptSpecs.drop(attempt)
+	return judgeHeldBranch(spec, o, &attempt), nil
 }
 
 // judgeHeldBranch applies judgeBranch to a held SUCCESS: a branch task's

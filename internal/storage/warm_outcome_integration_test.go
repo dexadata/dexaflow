@@ -7,7 +7,9 @@
 package storage_test
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -300,4 +302,28 @@ func TestApplyWarmOutcomeGuards(t *testing.T) {
 			f.wantState(t, name, tc.want)
 		})
 	}
+}
+
+// TestApplyWarmOutcomeJudgesOnlyAGuardedRow: the outcome's judge runs only
+// for a row that passed the guards, and a judge that finds the task gone
+// from its spec drops the outcome and leaves the row alone.
+func TestApplyWarmOutcomeJudgesOnlyAGuardedRow(t *testing.T) {
+	f := seedStaleHeartbeat(t, "warm_apply_judge")
+	f.sched.SetProvisionalInfraMarks(true)
+	f.bindWarm(t, "warm-pod-w", "id-w")
+	judged := 0
+	o := f.warmOutcome(t, domain.TaskStateSuccess)
+	o.Judge = func(_ context.Context, o agentrpc.WarmOutcome) (agentrpc.WarmOutcome, error) {
+		judged++
+		return o, fmt.Errorf("%w: task gone", agentrpc.ErrWarmOutcomeGone)
+	}
+	other := o
+	other.TenantID = uuid.NewString()
+	if got, err := f.exec.ApplyWarmOutcome(f.ctx, other); err != nil || got != agentrpc.WarmOutcomeDropped || judged != 0 {
+		t.Fatalf("another tenant: ApplyWarmOutcome = %v, %v, judged %d; want dropped, unjudged", got, err, judged)
+	}
+	if got, err := f.exec.ApplyWarmOutcome(f.ctx, o); err != nil || got != agentrpc.WarmOutcomeDropped || judged != 1 {
+		t.Fatalf("a task gone: ApplyWarmOutcome = %v, %v, judged %d; want dropped, judged once", got, err, judged)
+	}
+	f.wantState(t, "after a gone task's outcome", "running")
 }

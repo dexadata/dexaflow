@@ -96,7 +96,9 @@ func (s *ExecutionStore) applyOverInfraMark(ctx context.Context, t overMarkTarge
 // token's tenant and applies the outcome only when the attempt is bound to
 // the pod the stream registered with, under the token's WorkerID and pool, on
 // the same try and epoch, and the row is running or carries an unconfirmed
-// provisional infra mark of exactly that attempt. A running row takes it as
+// provisional infra mark of exactly that attempt. Only then does it run the
+// outcome's Judge (a branch task's decision against its spec), dropping an
+// outcome whose task is gone. A running row takes it as
 // its report would have; a marked row through the over-mark writes. A row
 // already in the outcome's terminal state for that attempt counts as applied
 // (an earlier copy, or the report itself, landed). Anything else is dropped
@@ -123,6 +125,16 @@ func (s *ExecutionStore) ApplyWarmOutcome(ctx context.Context, o agentrpc.WarmOu
 	}
 	if row.State != string(domain.TaskStateRunning) && !provisionallyMarked(row) {
 		return dropWarmOutcome(ctx, o, "the attempt moved on to "+row.State)
+	}
+	if o.Judge != nil {
+		judged, jerr := o.Judge(ctx, o)
+		if errors.Is(jerr, agentrpc.ErrWarmOutcomeGone) {
+			return dropWarmOutcome(ctx, o, "its task is no longer in its run's spec")
+		}
+		if jerr != nil {
+			return 0, fmt.Errorf("judging a held warm outcome: %w", jerr)
+		}
+		o = judged
 	}
 	return s.writeWarmOutcome(ctx, o, row)
 }
