@@ -534,6 +534,12 @@ type Scheduler struct {
 	// wake carries Wake requests to the loop. Capacity 1 coalesces a burst of
 	// them into one pending tick; the loop only reads it with eagerPromotion on.
 	wake chan struct{}
+	// view is the incremental tick's state (ADR 0115); its zero value is
+	// scheduler.incremental_tick off. Tick goroutine only.
+	view incrementalView
+	// failover holds what a database failover must clear
+	// (OnDatabaseFailover).
+	failover failoverHooks
 }
 
 // NewScheduler builds a Scheduler over the given store, ticking every interval.
@@ -866,12 +872,22 @@ func (s *Scheduler) Step(ctx context.Context) error {
 	// mean?" puzzle.
 	if !s.leading.Load() {
 		s.forgetPoolWaits()
+		s.forgetView()
 		return nil
+	}
+	if s.view.on() {
+		return s.stepIncremental(ctx)
 	}
 	runs, err := s.store.ActiveRuns(ctx)
 	if err != nil {
 		return fmt.Errorf("listing active runs: %w", err)
 	}
+	return s.stepRuns(ctx, runs)
+}
+
+// stepRuns plans and applies one tick over runs, the active runs the tick
+// read: every phase of Step after the read.
+func (s *Scheduler) stepRuns(ctx context.Context, runs []RunState) error {
 	// A tick with active runs is a root span; the buffered dispatcher carries
 	// it to its workers, so each task's dispatch shows under the tick that
 	// decided it (#2517). An idle tick, every loop interval on a quiet

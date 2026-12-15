@@ -30,11 +30,17 @@ func NewSource(feed *Feed, views ViewReader) *Source {
 	return &Source{feed: feed, views: views}
 }
 
-// Load starts the feed (the switch and the horizon wait), loads every active
-// run in one snapshot and makes that snapshot the watermark.
+// Load starts the feed (the switch, then the horizon), loads every active
+// run in one snapshot and makes that snapshot the watermark. It does not
+// wait for the horizon: while it has not passed it answers
+// scheduler.ErrViewNotReady, and the tick reads in full meanwhile.
 func (s *Source) Load(ctx context.Context) ([]scheduler.RunState, error) {
-	if err := s.feed.Start(ctx); err != nil {
+	ready, err := s.feed.Begin(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if !ready {
+		return nil, scheduler.ErrViewNotReady
 	}
 	runs, snap, err := s.views.LoadView(ctx)
 	if err != nil {

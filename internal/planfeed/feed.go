@@ -77,8 +77,11 @@ type Feed struct {
 	// compared on every read while the role may call pg_control_system and
 	// pg_control_checkpoint (control). refusedLogged keeps the log of a
 	// refusal to one line per process.
-	identity      storage.ServerIdentity
-	control       bool
+	identity storage.ServerIdentity
+	control  bool
+	// pendingXid is the switch's transaction Begin waits for the horizon to
+	// pass, 0 when none is pending.
+	pendingXid    uint64
 	refusedLogged bool
 	logger        *slog.Logger
 }
@@ -130,6 +133,33 @@ func (f *Feed) Start(ctx context.Context) error {
 	}
 }
 
+// Begin is Start that does not wait: it sets the switch when this
+// leadership has not, renews it when due, and checks the horizon once.
+// ready is false while a transaction older than the switch's may still be
+// running; the caller tries again later, and the horizon it waits for stays
+// the first switch's, so a stream of short transactions cannot hold it back.
+func (f *Feed) Begin(ctx context.Context) (ready bool, err error) {
+	f.ready = false
+	if f.pendingXid == 0 || f.now().Sub(f.renewedAt) >= RenewEvery {
+		wasOn, xid, serr := f.store.EnableRecording(ctx, f.now().Add(SwitchLease))
+		if serr != nil {
+			return false, serr
+		}
+		f.renewedAt = f.now()
+		// The first switch of this attempt, or a switch that lapsed while
+		// waiting, sets the horizon to wait for.
+		if f.pendingXid == 0 || !wasOn {
+			f.pendingXid = xid
+		}
+	}
+	passed, err := f.store.HorizonPassed(ctx, f.pendingXid)
+	if err != nil || !passed {
+		return false, err
+	}
+	f.pendingXid = 0
+	return true, f.probeIdentity(ctx)
+}
+
 // probeIdentity records the server's identity, or turns the check off when
 // the role may not read it.
 func (f *Feed) probeIdentity(ctx context.Context) error {
@@ -164,8 +194,8 @@ func (f *Feed) Reset(snap storage.FeedSnapshot) {
 // (its gap lost feed rows), or a failover (the xid counter went backwards, or
 // the server's identity changed).
 func (f *Feed) Next(ctx context.Context) (changes []storage.PlanChange, reload bool, err error) {
-	if reload, err := f.Prepare(ctx); err != nil || reload {
-		return nil, reload, err
+	if reload, perr := f.Prepare(ctx); perr != nil || reload {
+		return nil, reload, perr
 	}
 	changes, snap, err := f.store.Read(ctx, f.wm.Snapshot())
 	if err != nil {

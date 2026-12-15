@@ -231,6 +231,9 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		metrics,
 		logger,
 	))
+	// scheduler.incremental_tick (ADR 0115): read the active runs through the
+	// plan_changes feed on this primary pool, fenced by the lease term.
+	wireIncrementalTick(cfg.Scheduler, sched, pg, store, logger, metrics)
 	podDispatch, dispatchCloser, err := setupDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, podCaches, logSink, extraHooks, logger, metrics)
 	if err != nil {
 		return nil, false, nil, err

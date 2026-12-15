@@ -247,6 +247,17 @@ type sweepOptions struct {
 	// finished receives dexaflow_executor_finished_pods; nil when metrics
 	// are off.
 	finished executor.FinishedPodsRecorder
+	// onFailover, when set, registers the clear of the memory of settled
+	// pods to run on a database failover the incremental tick detects: the
+	// settles it remembers may be among the commits the failover lost (ADR
+	// 0115 sections 2 and 5). Scheduler.OnDatabaseFailover.
+	onFailover func(func())
+}
+
+// withFailover returns o with the failover registration set.
+func (o sweepOptions) withFailover(register func(func())) sweepOptions {
+	o.onFailover = register
+	return o
 }
 
 // newSweepOptions builds the sweep's options from the executor settings.
@@ -276,6 +287,9 @@ func (o sweepOptions) wire(rec *executor.Reconciler) {
 	rec.SetPodGC(o.gcBudget, o.gcWorkers)
 	if o.finished != nil {
 		rec.SetFinishedPodsRecorder(o.finished)
+	}
+	if o.onFailover != nil {
+		o.onFailover(rec.ForgetSettledPods)
 	}
 }
 

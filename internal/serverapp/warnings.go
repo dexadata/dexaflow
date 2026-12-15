@@ -71,10 +71,6 @@ func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
 	for _, w := range logPersistenceWarnings(cfg.Logs) {
 		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
 	}
-	if mode := cfg.Scheduler.IncrementalTickMode(); mode != config.IncrementalTickOff {
-		logger.Warn("scheduler.incremental_tick is accepted but the incremental tick is not part of this release: the scheduler runs the full tick",
-			"config_key", "scheduler.incremental_tick", "value", mode)
-	}
 	if cfg.Executor.Type == "kubernetes" {
 		for _, w := range maintenanceClientWarnings(cfg.Executor.KubeClient) {
 			logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
