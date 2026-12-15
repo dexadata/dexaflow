@@ -329,7 +329,7 @@ func (s *Server) pumpWorkerMessages(stream agentv1.AgentService_AwaitAssignmentS
 // write applies or the stream ends. It is still never fatal to the live stream:
 // once the retries are spent the error is logged and the worker keeps serving.
 func (s *Server) bindWarmAttempt(ctx context.Context, b *WarmBinding) {
-	err := s.store.BindWarmAttempt(ctx, b.RunID, b.TaskID, b.TryNumber, b.AttemptEpoch, b.PodName)
+	err := s.store.BindWarmAttempt(ctx, b.RunID, b.TaskID, b.TryNumber, b.AttemptEpoch, b.PodName, b.WorkerID)
 	for _, d := range s.bindRetryDelays {
 		if err == nil {
 			return
@@ -338,7 +338,7 @@ func (s *Server) bindWarmAttempt(ctx context.Context, b *WarmBinding) {
 			err = errors.Join(err, werr)
 			break
 		}
-		err = s.store.BindWarmAttempt(ctx, b.RunID, b.TaskID, b.TryNumber, b.AttemptEpoch, b.PodName)
+		err = s.store.BindWarmAttempt(ctx, b.RunID, b.TaskID, b.TryNumber, b.AttemptEpoch, b.PodName, b.WorkerID)
 	}
 	if err != nil {
 		slog.Error("persisting warm attempt binding failed after retries; the attempt runs unbound",

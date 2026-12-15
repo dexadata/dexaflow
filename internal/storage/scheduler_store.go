@@ -377,6 +377,7 @@ func (s *SchedulerStore) ListProvisionalInfraFailures(ctx context.Context) ([]ex
 			TaskID:         r.TaskID,
 			TryNumber:      int(r.TryNumber),
 			AttemptEpoch:   int(r.AttemptEpoch),
+			WarmWorkerID:   r.WarmWorkerID,
 		})
 	}
 	return out, nil

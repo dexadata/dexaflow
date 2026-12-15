@@ -420,7 +420,7 @@ func TestLateStartedAckBindsAndWorkerIsNotReoffered(t *testing.T) {
 	if !ok || binding == nil {
 		t.Fatalf("late started Ack = (%+v, %v), want a binding", binding, ok)
 	}
-	want := WarmBinding{RunID: "r", TaskID: "t1", TryNumber: 1, AttemptEpoch: 2, PodName: "warm-pod-1"}
+	want := WarmBinding{RunID: "r", TaskID: "t1", TryNumber: 1, AttemptEpoch: 2, PodName: "warm-pod-1", WorkerID: "w1"}
 	if *binding != want {
 		t.Fatalf("late binding = %+v, want %+v", *binding, want)
 	}

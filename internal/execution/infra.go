@@ -11,6 +11,10 @@ type ProvisionalInfraFailure struct {
 	TaskID         string
 	TryNumber      int
 	AttemptEpoch   int
+	// WarmWorkerID is the pod name of the warm worker the attempt was bound
+	// to, empty for a dedicated attempt. A warm-bound mark waits for that
+	// worker's evidence before it is confirmed (ADR 0116).
+	WarmWorkerID string
 }
 
 // Attempt is the execution the mark names, for matching its pods.

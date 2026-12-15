@@ -165,8 +165,10 @@ type Store interface {
 	// tryNumber) as started. The write is guarded on active state, so a settled
 	// attempt is never bound (a benign no-op, not an error). Called only on a warm
 	// ack — with warm pools off no assignment is ever acked, so it is never called
-	// and warm_worker_id stays NULL.
-	BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod string) error
+	// and warm_worker_id stays NULL. workerIdentity is the binding stream's
+	// authenticated identity (the token's WorkerID), recorded with the pod name
+	// so an outcome re-sent on the stream is applied only under it (ADR 0116).
+	BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod, workerIdentity string) error
 }
 
 // XComService stores and retrieves XCom values for the agent.

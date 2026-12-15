@@ -56,6 +56,9 @@ type WarmBinding struct {
 	// amendment), so an ack never binds a worker onto a later attempt.
 	AttemptEpoch int
 	PodName      string
+	// WorkerID is the registry's authenticated identity of the worker (the
+	// stream token's WorkerID), recorded with the pod name (ADR 0116).
+	WorkerID string
 }
 
 // registeredWorker is one warm worker's registry entry. send is the handler's
@@ -485,6 +488,7 @@ func (r *WorkerRegistry) Ack(assignmentID string, started bool) (*WarmBinding, b
 			TryNumber:    ls.tryNumber,
 			AttemptEpoch: ls.attemptEpoch,
 			PodName:      ls.worker.podName,
+			WorkerID:     ls.worker.identity,
 		}
 		r.mu.Unlock()
 		return binding, true

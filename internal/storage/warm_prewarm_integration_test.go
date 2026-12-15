@@ -113,7 +113,7 @@ func TestPrewarmFollowsTheCurrentVersionIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	busyPod, idlePod := fmt.Sprintf("warm-busy-%d", stamp), fmt.Sprintf("warm-idle-%d", stamp)
-	if err := exec.BindWarmAttempt(ctx, runUUID, "load", 1, 0, busyPod); err != nil {
+	if err := exec.BindWarmAttempt(ctx, runUUID, "load", 1, 0, busyPod, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := sched.ApplyTransition(ctx, runUUID, "load", domain.TaskStateRunning); err != nil {
