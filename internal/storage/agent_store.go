@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -279,12 +280,16 @@ func maxTries(task domain.TaskSpec) int {
 // ReportState records a state transition reported by the agent, persisting the
 // exit code and error message and stamping started/ended/duration timestamps.
 func (s *ExecutionStore) ReportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string) error {
-	return s.reportState(ctx, id, state, exitCode, errMsg, nil)
+	return s.reportState(ctx, id, state, exitCode, errMsg, nil, false)
 }
 
 // reportState is ReportState carrying a success's branch decision, nil for
-// every other report.
-func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string, branch []byte) error {
+// every other report. held is set for a warm worker's held outcome (ADR
+// 0116), the one origin whose FAILED may land over its attempt's infra mark:
+// the worker keeps a FAILED only when the attempt's code exited on its own,
+// while the report path also carries failures for code that never started,
+// a watchdog kill or a teardown, which the re-place must decide.
+func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string, branch []byte, held bool) error {
 	tid, rid, err := agentAttemptRef(id)
 	if err != nil {
 		return err
@@ -309,14 +314,41 @@ func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity,
 	}
 	// The UPDATE is guarded on the source state and the attempt, so zero rows
 	// means the report arrived after the row moved on — not that anything
-	// failed. Surface it as a distinct condition so the caller can acknowledge
+	// failed. A reaper's provisional infra mark of exactly this attempt is the
+	// one moved-on row the report still settles (ADR 0116, section 1). Any
+	// other is surfaced as a distinct condition so the caller can acknowledge
 	// the agent without pretending the write happened.
 	if len(rows) == 0 {
-		return agentrpc.ErrStaleReport
+		if state == domain.TaskStateFailed && !held {
+			return agentrpc.ErrStaleReport
+		}
+		return s.reportOverInfraMark(ctx, id, tid, state, exitCode, errMsg, branch)
 	}
 	if row := rows[0]; row.FirstStart && s.queueWait != nil {
 		s.queueWait(row.TenantName, row.QueueWaitSeconds)
 	}
+	return nil
+}
+
+// reportOverInfraMark applies a late terminal report over an unconfirmed
+// provisional infra mark of exactly the reporting attempt (ADR 0116, section
+// 1), so a report that outlived the agent-lost reaper still settles its own
+// attempt instead of letting the planner run the task's code again. It
+// returns agentrpc.ErrStaleReport when there is no such mark, as before.
+func (s *ExecutionStore) reportOverInfraMark(ctx context.Context, id auth.AgentIdentity, tenant pgtype.UUID, state domain.TaskState, exitCode int, errMsg string, branch []byte) error {
+	t, ok := overMarkTargetOf(id, tenant)
+	if !ok {
+		return agentrpc.ErrStaleReport
+	}
+	mark, applied, err := s.applyOverInfraMark(ctx, t, state, exitCode, errMsg, branch)
+	if err != nil {
+		return err
+	}
+	if !applied {
+		return agentrpc.ErrStaleReport
+	}
+	slog.InfoContext(ctx, "a late report settled its own attempt over a provisional infra mark",
+		"ti", id.TaskInstanceID, "try", id.TryNumber, "attempt_epoch", id.AttemptEpoch, "state", state, "mark", mark)
 	return nil
 }
 
@@ -329,7 +361,7 @@ func (s *ExecutionStore) ReportBranchSuccess(ctx context.Context, id auth.AgentI
 	if err != nil {
 		return fmt.Errorf("encoding branch decision: %w", err)
 	}
-	return s.reportState(ctx, id, domain.TaskStateSuccess, 0, "", raw)
+	return s.reportState(ctx, id, domain.TaskStateSuccess, 0, "", raw, false)
 }
 
 // Reschedule parks an active task instance in up_for_reschedule with its next-poke
@@ -399,22 +431,32 @@ func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdent
 // still binds (#1600). It is written ONLY on a warm ack; a dedicated-pod attempt (and every
 // attempt while warm pools are off) leaves warm_worker_id NULL.
 //
+// workerIdentity is the binding stream's authenticated identity (the worker
+// token's WorkerID), written in the same statement as warm_worker_id (ADR
+// 0116); empty leaves it NULL, and no outcome the worker re-sends on its
+// stream is then applied for the attempt.
+//
 // N1d-a2 deferral: warm_worker_id is intentionally NOT cleared when the attempt
 // settles. The consuming reaper filters on state, so a lingering value on a
 // terminal TI is harmless; a settle-time clear is left to that increment.
-func (s *ExecutionStore) BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod string) error {
+func (s *ExecutionStore) BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod, workerIdentity string) error {
 	rid, err := parseUUID(runID)
 	if err != nil {
 		return err
 	}
 	pod := workerPod
 	epoch := toInt32(attemptEpoch)
+	var identity *string
+	if workerIdentity != "" {
+		identity = &workerIdentity
+	}
 	_, err = s.q.BindWarmAttempt(ctx, queries.BindWarmAttemptParams{
-		DagRunID:     rid,
-		TaskID:       taskID,
-		TryNumber:    toInt32(tryNumber),
-		AttemptEpoch: &epoch,
-		WarmWorkerID: &pod,
+		DagRunID:           rid,
+		TaskID:             taskID,
+		TryNumber:          toInt32(tryNumber),
+		AttemptEpoch:       &epoch,
+		WarmWorkerID:       &pod,
+		WarmWorkerIdentity: identity,
 	})
 	// Zero rows is the guard working, not a failure: the attempt already moved on
 	// (terminal or superseded), so there is nothing to bind. Only a real DB error

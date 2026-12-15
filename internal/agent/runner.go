@@ -171,6 +171,14 @@ type Runner struct {
 	// settle an acked attempt that ended before any report reached the control
 	// plane (#1603).
 	reportLanded bool
+	// holdable marks the terminal report about to be sent as one a warm
+	// worker keeps when it does not land (ADR 0116): a SUCCESS after its
+	// outputs landed, or the FAILED of code that exited on its own.
+	// lastReportLanded is whether the last report landed, and unlanded is the
+	// kept outcome, without its attempt, which the warm worker adds.
+	holdable         bool
+	lastReportLanded bool
+	unlanded         *agentv1.PendingOutcome
 	// Resolver resolves a declared secret name from an external backend, pod-side
 	// (ADR 0060). Nil = no external backend configured: the resolution chain is the
 	// vault only, byte-identical to the pre-0060 env-export. SecretBackend is the
@@ -217,6 +225,7 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) runOneAttempt(ctx context.Context) error {
 	r.attemptEpoch = 0
 	r.branchTask = false
+	r.holdable, r.unlanded = false, nil
 	r.startPhase, r.outputPhase = retryPhase{}, retryPhase{budget: outputRetryBudget}
 	var spec *agentv1.TaskSpec
 	err := r.withTransientRetry(ctx, &r.startPhase, "GetTaskSpec", func(ctx context.Context) error {
@@ -352,6 +361,9 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 		}
 	}
 	if runErr != nil || exitCode != 0 {
+		// Code that exited on its own, not stopped by the agent, its watchdog
+		// or a shutdown: its FAILED is kept if the report does not land.
+		r.holdable = runErr == nil && timeoutCtx.Err() == nil
 		// An ordinary non-zero exit stays UNCLASSIFIED: the record's own
 		// "task failed (exit N)" rendering is the better operator string, and the
 		// cause is raw error text whose detail belongs in the task logs.
@@ -376,6 +388,8 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	if err := r.pushCustomXComs(ctx); err != nil {
 		return r.fail(ctx, 0, err, reasonOutputUndelivered)
 	}
+	// The outputs landed: a SUCCESS is kept if its report does not land.
+	r.holdable = true
 	return r.reportSuccess(ctx)
 }
 

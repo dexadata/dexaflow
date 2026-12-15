@@ -264,6 +264,7 @@ holds, then re-run.
 | 064 (index build) | 64 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_logical_run;` | 63 |
 | 065 (DAG callbacks) | 65 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 64; retry when `dag_runs` and `task_instances` are quiet |
 | 066 (`idx_ti_dag_callback_waiting`) | 66 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 65 |
+| 067 (`warm_worker_identity`) | 67 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 66; retry when `task_instances` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1741,3 +1742,33 @@ name the same run
 additive: 0.6.1 reads through `idx_dag_runs_dag_logical`, which stays, so a
 rollback keeps working. If the build is interrupted, follow the 064 row of
 [An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 0.6.2: a warm attempt's outcome survives a lost report
+
+A warm worker whose terminal report could not reach the control plane now
+keeps the attempt's outcome and re-sends it on its control stream, so the
+attempt is settled with its real result instead of running again
+([#1610](https://github.com/dexadata/dexaflow/issues/1610), see
+[warm pools](/operate/warm-pools/#a-report-that-does-not-land)). The worker
+side comes with the agent in the task image: a warm pool takes it once its
+image is rebuilt on this runtime, and a worker from an older image behaves as
+before.
+
+Migration `067_task_instance_warm_worker_identity` adds
+`warm_worker_identity` to `task_instances`, the worker identity a warm attempt
+was bound under. It is additive: 0.6.1 neither reads nor writes it, so a
+rollback keeps working. An attempt bound before the upgrade has no identity,
+so its outcome is never applied from the stream and its infra mark is
+confirmed as before.
+
+Run the migration before the new control plane rolls out, as the chart's
+migration Job does: 0.6.2 writes the column every time it binds a warm
+attempt, so a 0.6.2 replica on a schema without it fails each binding and
+runs those attempts unbound. The migration takes its lock with a 5 s
+`lock_timeout`; if it gives up on a busy `task_instances`, it leaves version
+67 dirty and nothing changed: run `migrate force 66` (or the last version
+your database had) and retry when the table is quiet. Every statement can be
+repeated.
+
+Under the token exchange transport, a warm worker whose registration names a
+pod other than its exchanged identity is now refused.
