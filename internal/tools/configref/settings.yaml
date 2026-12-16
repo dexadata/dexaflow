@@ -1795,6 +1795,36 @@ settings:
       in a config file a YAML `false` means `off`. Config key `deploy.require_digest`.
       Helm: `deploy.requireDigest`. See [Require images pinned by
       digest](/operate/cicd-deploy/workflows/#require-images-pinned-by-digest).
+  lineage.enabled:
+    edition: both
+    description: >-
+      Post OpenLineage events (ADR 0059) to `lineage.url`: a `START` when the
+      scheduler starts a DAG run, a `COMPLETE` or `FAIL` when it settles it, and a
+      `COMPLETE` or `FAIL` for each task instance of that run that ran. Events are
+      sent from a queue off the scheduler's tick; when the endpoint is down or slow
+      and the queue is full, events are dropped and counted in
+      `dexaflow_lineage_events_total{result="dropped"}`. Off by default.
+  lineage.url:
+    edition: both
+    description: >-
+      The OpenLineage HTTP endpoint each event is POSTed to, for example
+      `http://openmetadata:8585/api/v1/openlineage/lineage` or Marquez's
+      `http://marquez:5000/api/v1/lineage`. Required when `lineage.enabled` is
+      true; an absolute `http` or `https` URL without credentials, or boot fails.
+  lineage.api_key:
+    edition: both
+    description: >-
+      Sent as `Authorization: Bearer` with each event when set. For OpenMetadata,
+      a bot token whose policy grants `EditLineage`.
+  lineage.namespace:
+    edition: both
+    description: >-
+      The OpenLineage job namespace of every event. A DAG is the job
+      `dag_id` and a task the job `dag_id.task_id` in it.
+  lineage.timeout:
+    edition: both
+    description: >-
+      Bound on one POST, from `1ms` to `1m`. Emission never holds the scheduler.
   observability.log_level:
     edition: both
     description: >-

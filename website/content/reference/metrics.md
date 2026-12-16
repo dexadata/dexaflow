@@ -77,6 +77,7 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_http_request_duration_seconds` | histogram | `method`, `path` | HTTP request duration. |
 | `dexaflow_http_requests_total` | counter | `method`, `path`, `status` | HTTP requests. |
 | `dexaflow_kubernetes_api_calls_total` | counter | `operation`, `result` | Kubernetes API calls. |
+| `dexaflow_lineage_events_total` | counter | `result` | OpenLineage events by result (sent, failed, dropped) when lineage.enabled is on (ADR 0059). dropped means the send queue was full: the endpoint is down or slower than the event rate. |
 | `dexaflow_log_tail_replay_bytes` | gauge | _(none)_ | Bytes of task-log lines the on_demand live-tail gates hold for a follower who may subscribe, across all log streams. Bounded by logs.tail.replay_budget_bytes when set. |
 | `dexaflow_log_tail_replay_evictions_total` | counter | _(none)_ | Live-tail replay rings dropped to keep the total under logs.tail.replay_budget_bytes, the longest silent stream first. A follower of a dropped stream reads the dropped lines from the stored log. |
 | `dexaflow_pod_pending_duration_seconds` | histogram | _(none)_ | Pod pending duration. |

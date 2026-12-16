@@ -488,6 +488,7 @@ type Scheduler struct {
 	planTick        uint64
 	holds           int
 	alerter         Alerter
+	lineage         LineageEmitter
 	// alertSem bounds concurrent on-failure alert dispatches (#424): a mass
 	// failure must not spawn an unbounded burst of alert goroutines/POSTs. A
 	// buffered channel used as a counting semaphore; a saturated slot drops the
@@ -739,6 +740,21 @@ func (s *Scheduler) ConfineUndefinedPools() { s.confineUndefinedPools = true }
 // SetAlerter attaches the on-failure alerter (optional; #424). Without it, or
 // for a DAG with no alert rules, the scheduler finalizes failures silently.
 func (s *Scheduler) SetAlerter(a Alerter) { s.alerter = a }
+
+// LineageEmitter receives the runs the scheduler starts and settles, to emit
+// them as OpenLineage events (ADR 0059). Both calls must return at once: the
+// emitter queues the event and sends it off the tick, and a full queue drops
+// it. Nil (the default) emits nothing.
+type LineageEmitter interface {
+	// RunStarted is a queued run the scheduler just moved to running.
+	RunStarted(run RunState, at time.Time)
+	// RunEnded is a run the scheduler just settled in state, with the final
+	// state of each of its tasks in run.States.
+	RunEnded(run RunState, state domain.DagRunState, at time.Time)
+}
+
+// SetLineageEmitter attaches the OpenLineage emitter (optional).
+func (s *Scheduler) SetLineageEmitter(e LineageEmitter) { s.lineage = e }
 
 // SetAlertConcurrency caps how many on-failure alert dispatches may run at once
 // (#424). n < 1 is treated as 1. Mainly a config/test seam; the default is
@@ -1380,6 +1396,10 @@ func (s *Scheduler) advance(ctx context.Context, run RunState) (res advanced, er
 		if !started {
 			s.logger.Debug("queued run moved on before its start; leaving it", "run", run.RunID, "dag", run.DagID)
 			s.record("start_run_superseded")
+			return res, nil
+		}
+		if s.lineage != nil {
+			s.lineage.RunStarted(run, s.clock())
 		}
 		return res, nil
 	}
@@ -1412,6 +1432,9 @@ func (s *Scheduler) advance(ctx context.Context, run RunState) (res advanced, er
 			return res, nil
 		}
 		s.maybeAlertFailure(ctx, state, run)
+		if s.lineage != nil {
+			s.lineage.RunEnded(run, state, s.clock())
+		}
 	}
 	return res, nil
 }
