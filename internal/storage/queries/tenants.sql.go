@@ -91,6 +91,19 @@ func (q *Queries) GetTenantLimits(ctx context.Context, id pgtype.UUID) (GetTenan
 	return i, err
 }
 
+const hasOtherTenants = `-- name: HasOtherTenants :one
+SELECT EXISTS (SELECT 1 FROM tenants WHERE name <> $1::text)
+`
+
+// Whether any tenant besides the given one exists. Not tenant scoped: tenancy
+// mode single (#2762) asks it before it refuses to create a second tenant.
+func (q *Queries) HasOtherTenants(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOtherTenants, name)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertDefaultPool = `-- name: InsertDefaultPool :exec
 INSERT INTO pools (tenant_id, name, slots, description, is_default)
 SELECT $1::uuid, p.name, p.slots, p.description, true

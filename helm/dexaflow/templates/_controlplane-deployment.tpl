@@ -299,6 +299,12 @@ spec:
             - name: DEXAFLOW_SERVER_POOLS_READ_ONLY
               value: "true"
             {{- end }}
+            {{- if eq ((.ctx.Values.tenancy | default dict).mode | toString) "multi" }}
+            # Lets the service API create tenants besides "default"
+            # (tenancy.mode, #2762). Omitted under single, the server default.
+            - name: DEXAFLOW_TENANCY_MODE
+              value: multi
+            {{- end }}
             # New DAGs start paused unless the DAG says otherwise
             # (dags_are_paused_at_creation, #1705). Rendered either way, so the
             # chart value, not the server build, decides.

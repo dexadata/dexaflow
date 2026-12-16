@@ -5,6 +5,11 @@ INSERT INTO tenants (name, display_name)
 VALUES ($1, $2)
 ON CONFLICT (name) DO NOTHING;
 
+-- name: HasOtherTenants :one
+-- Whether any tenant besides the given one exists. Not tenant scoped: tenancy
+-- mode single (#2762) asks it before it refuses to create a second tenant.
+SELECT EXISTS (SELECT 1 FROM tenants WHERE name <> sqlc.arg(name)::text);
+
 -- name: CopyDefaultSystemRoles :exec
 -- Give a tenant the built-in roles the migrations seed for "default". Copying
 -- keeps every tenant's ladder equal to default's as later migrations change it.

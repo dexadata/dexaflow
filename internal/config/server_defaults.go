@@ -30,6 +30,7 @@ var serverDefaults = map[string]any{
 	// Off by default: pools stay writable through the tenant-facing API under
 	// write:pool. Registered so AutomaticEnv binds the Helm-rendered env var.
 	"server.pools_read_only":  false,
+	"tenancy.mode":            "single", // #2762
 	"database.url":            DefaultDatabaseURL,
 	"database.read_url":       "", // #2331
 	"database.max_open_conns": 25,

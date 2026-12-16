@@ -2,18 +2,34 @@
 title: Multitenancy and tenant limits
 linkTitle: Multitenancy
 weight: 93
-description: What a tenant is, how a request is bound to one, what is kept apart and what is shared, and the limits an operator sets per tenant.
+description: One tenant is the default. How to turn on several, what a tenant is, how a request is bound to one, what is kept apart and what is shared, and the limits an operator sets per tenant.
 ---
 
-One Dexaflow control plane can serve several **tenants**. A tenant is a named
-space with its own DAGs, runs, users and settings, and nothing one tenant does
-is visible to another through the API or the UI. Every install has the tenant
-`default`, created by the first migration; a single-team install never needs
-another.
+An install runs one **tenant**, `default`, which the first migration creates.
+That is the default and the recommended setup: one organization, however many
+teams, with [roles](/operate/users-roles-tokens/) deciding who may do what. If
+that is you, you can skip this page.
+
+One Dexaflow control plane can also serve several tenants, for an operator that
+hosts separate organizations. A tenant is a named space with its own DAGs, runs,
+users and settings, and nothing one tenant does is visible to another through
+the API or the UI. This is an advanced setup that you turn on: you then decide
+how the tenants [share the cluster](#what-is-shared) and
+[what each may use](#per-tenant-limits).
+
+## Turning it on
+
+Set `tenancy.mode` to `multi`: in the chart `tenancy.mode: multi`, elsewhere
+`DEXAFLOW_TENANCY_MODE=multi`. Under the default, `single`, the service API
+refuses to create a tenant with a `403` that names the setting.
+
+An install whose database already holds a second tenant works as under `multi`
+whatever the setting says: its tenants keep running, and it can create more.
+Going back to `single` therefore does not remove or stop any tenant.
 
 ## Creating tenants
 
-Tenants are created by the platform operator through the
+With `tenancy.mode: multi`, the platform operator creates tenants through the
 [operator service API](/reference/configuration/#operator-service-api), which
 is off until `auth.service_token` is set:
 

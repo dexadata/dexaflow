@@ -181,6 +181,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskState](<#TaskState>)
   - [func \(s TaskState\) IsTerminal\(\) bool](<#TaskState.IsTerminal>)
 - [type TaskType](<#TaskType>)
+- [type TenancyMode](<#TenancyMode>)
+  - [func ParseTenancyMode\(s string\) \(TenancyMode, error\)](<#ParseTenancyMode>)
 - [type TenantExecutionAllowlist](<#TenantExecutionAllowlist>)
 - [type TenantLimits](<#TenantLimits>)
 - [type TenantLimitsUpdate](<#TenantLimitsUpdate>)
@@ -349,6 +351,12 @@ const DefaultCallbackTimeout = 10 * time.Minute
 const DefaultPoolName = "default_pool"
 ```
 
+<a name="DefaultTenant"></a>DefaultTenant is the tenant the first migration creates, the only one a single\-tenant install has.
+
+```go
+const DefaultTenant = "default"
+```
+
 <a name="DefaultUnitMaxSize"></a>DefaultUnitMaxSize is the largest pool\_slots a task may have while a unit is set and executor.unit.max\_size is not \(ADR 0066 §3\).
 
 ```go
@@ -458,6 +466,12 @@ var ErrNotFound = errors.New("resource not found")
 
 ```go
 var ErrSchemaNotCurrent = errors.New("database schema is not current")
+```
+
+<a name="ErrSingleTenant"></a>ErrSingleTenant is returned when a write would create a second tenant on a single\-tenant install. The API maps it to 403: the request is well formed, and it succeeds once the operator sets tenancy.mode to multi.
+
+```go
+var ErrSingleTenant = errors.New("single-tenant install")
 ```
 
 <a name="ErrTenantSuspended"></a>ErrTenantSuspended is returned when a write would create work for a tenant the operator suspended through the service API. The API maps it to 409: the request is well formed, and it succeeds once the suspension is lifted.
@@ -3110,6 +3124,37 @@ const TaskTypeExternalWait TaskType = "external_wait"
 ```go
 const TaskTypeTimeWait TaskType = "time_wait"
 ```
+
+<a name="TenancyMode"></a>
+## type [TenancyMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenancy.go#L14>)
+
+TenancyMode is tenancy.mode \(\#2762\): whether the operator service API may create tenants next to DefaultTenant.
+
+```go
+type TenancyMode string
+```
+
+<a name="TenancySingle"></a>The values of tenancy.mode.
+
+```go
+const (
+    // TenancySingle refuses to create a second tenant. The default. A
+    // database that already holds several tenants keeps working as under
+    // TenancyMulti, so an upgrade changes nothing for it.
+    TenancySingle TenancyMode = "single"
+    // TenancyMulti lets the service API create any number of tenants.
+    TenancyMulti TenancyMode = "multi"
+)
+```
+
+<a name="ParseTenancyMode"></a>
+### func [ParseTenancyMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenancy.go#L33>)
+
+```go
+func ParseTenancyMode(s string) (TenancyMode, error)
+```
+
+ParseTenancyMode reads a configured tenancy.mode: "" is TenancySingle, and any value other than single or multi is an error naming the key.
 
 <a name="TenantExecutionAllowlist"></a>
 ## type [TenantExecutionAllowlist](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L76-L82>)

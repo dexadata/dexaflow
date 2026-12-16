@@ -251,6 +251,8 @@ func Run(ctx context.Context, opts Options) error {
 	// right afterwards, and that is how a whole family of warnings gets learned as
 	// noise. Found by installing the chart, not by any test.
 	warnOIDCNames(ctx, repo, cfg, tel.Logger)
+	// Only a log line, so it does not hold the boot.
+	go noteTenancy(ctx, repo, cfg, tel.Logger)
 
 	logSink, closeSink, lerr := selectLogSink(ctx, cfg, opts.LogSink, tel.Logger)
 	if lerr != nil {
@@ -680,7 +682,7 @@ func newServerRepository(ctx context.Context, cfg *config.ServerConfig, pg *stor
 	// A clear deletes the stored XCom of the attempts it clears, not just their
 	// index rows, since agents fetch values by key (#1131).
 	repo, err := storage.NewServerRepository(pg, append(secretOpts,
-		storage.WithXComBackend(xcomBackend), registrationOption(cfg))...)
+		storage.WithXComBackend(xcomBackend), registrationOption(cfg), tenancyOption(cfg))...)
 	if err != nil {
 		return nil, err
 	}

@@ -519,6 +519,16 @@ Key column is the same setting's path in that file.
 
 <!-- END GENERATED configref -->
 
+### Tenancy (`tenancy.*`)
+
+<!-- BEGIN GENERATED configref settings tenancy. -->
+
+| Variable | Key | Type | Default | Edition | Purpose |
+|---|---|---|---|---|---|
+| `DEXAFLOW_TENANCY_MODE` | `tenancy.mode` | string | `single` | both | How many tenants the install may hold (#2762). `single`: the one tenant is `default`, and the [operator service API](#operator-service-api) answers `403` to the creation of another. `multi`: it creates any number. A database that already holds several tenants keeps them and keeps creating them under either value, so upgrading such an install needs no change. Any other value fails boot. Helm: `tenancy.mode`. See [Multitenancy](/operate/multitenancy/). |
+
+<!-- END GENERATED configref -->
+
 ### Database (`database.*`)
 
 <!-- BEGIN GENERATED configref settings database. -->
@@ -1398,7 +1408,8 @@ not a deploy, so an operator can still stop a DAG without the platform.
 
 An operator that serves several organizations from one Dexaflow (a hosting
 provider, an internal platform team) creates tenants and their users from its
-own automation instead of writing to the database. With `auth.service_token`
+own automation instead of writing to the database. Creating a tenant besides
+`default` needs `tenancy.mode: multi` ([Multitenancy](/operate/multitenancy/)). With `auth.service_token`
 set, the endpoints below accept `Authorization: Bearer <service token>`; a
 user session never reaches them. Each is idempotent.
 
@@ -1408,7 +1419,8 @@ digits or `-`) with the same built-in roles, role permissions and default pool
 as the `default` tenant, copied from it so every tenant's ladder stays equal.
 It answers `201` when the tenant is new and `200` when it already existed; a
 second call fills in anything missing and, apart from `default_pool_slots`
-below, changes nothing else.
+below, changes nothing else. On a single-tenant install, a name that does not
+exist yet is refused with `403`.
 
 The same body may carry `"default_pool_slots": 8` to size the tenant's
 `default_pool`, the slot cap every task without an explicit pool shares within

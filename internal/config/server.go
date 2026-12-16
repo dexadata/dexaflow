@@ -33,6 +33,7 @@ type ServerConfig struct {
 	Observability ObservabilitySection `mapstructure:"observability"`
 	UI            UISection            `mapstructure:"ui"`
 	Secrets       SecretsSection       `mapstructure:"secrets"`
+	Tenancy       TenancySection       `mapstructure:"tenancy"`
 	Retention     RetentionSection     `mapstructure:"retention"`
 	Usage         UsageSection         `mapstructure:"usage"`
 	Deploy        DeploySection        `mapstructure:"deploy"`
@@ -647,6 +648,7 @@ func (c *ServerConfig) Validate() error {
 		c.validatePlatformIntegration,
 		c.validateDeployDefaults,
 		c.validateRequireDigest,
+		c.validateTenancy,
 		c.validateCIOIDC,
 		c.validateAPITokenMaxTTL,
 		c.validateMigrateOnBoot,

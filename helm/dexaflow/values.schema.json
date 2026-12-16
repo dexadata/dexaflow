@@ -14,6 +14,24 @@
         "null"
       ]
     },
+    "tenancy": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "mode": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "nameOverride": {
       "type": [
         "string",
