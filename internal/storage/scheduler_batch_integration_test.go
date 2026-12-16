@@ -28,7 +28,7 @@ func runByDag(t *testing.T, sched *storage.SchedulerStore, runs []scheduler.RunS
 }
 
 // TestMaterializeTasksBatchedRowsIntegration pins requirement (b): the batched
-// MaterializeTasks (one COPY) writes exactly the rows the per-task INSERT loop
+// MaterializeTasks (one batched INSERT) writes exactly the rows the per-task INSERT loop
 // used to — state 'none', try_number 1, and max_tries derived from each task's
 // retries (retries+1, defaulting to 1 when unset).
 func TestMaterializeTasksBatchedRowsIntegration(t *testing.T) {

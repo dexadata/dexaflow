@@ -640,17 +640,22 @@ INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries,
 VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8)
 RETURNING *;
 
--- name: CreateTaskInstances :copyfrom
+-- name: CreateTaskInstances :execrows
 -- Batched form of CreateTaskInstance: materializes every task of one run in a
--- single COPY instead of T INSERT round-trips. The caller supplies one param row
--- per task with try_number pinned to 1 (matching CreateTaskInstance's literal)
--- and pool carried through so cross-DAG pool occupancy is attributed correctly;
--- pool_slots carries the task's EffectivePoolSlots so that occupancy is
--- weighted like the admission gate's (#1499). Columns omitted from the list
--- take their table defaults, so the rows are byte-identical to the loop: only
--- the statement count changes (T INSERTs → 1 COPY).
+-- single statement instead of T INSERT round-trips. The arrays hold one element
+-- per task, in the same order. An INSERT and not a COPY: Postgres refuses COPY
+-- FROM on a table whose row level security holds the server's role (ADR 0104).
+-- state and try_number are fixed here, as a task instance starts. An empty pool
+-- is stored as NULL, the implicit default_pool, so cross-DAG pool occupancy is
+-- attributed correctly; pool_slots carries the task's EffectivePoolSlots so
+-- that occupancy is weighted like the admission gate's (#1499).
 INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries, state, pool, try_number, pool_slots)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+SELECT sqlc.arg(tenant_id)::uuid, sqlc.arg(dag_run_id)::uuid, t.task_id, t.operator, t.max_tries, 'none', NULLIF(t.pool, ''), 1, t.pool_slots
+FROM (SELECT unnest(sqlc.arg(task_ids)::text[]) AS task_id,
+             unnest(sqlc.arg(operators)::text[]) AS operator,
+             unnest(sqlc.arg(max_tries)::integer[]) AS max_tries,
+             unnest(sqlc.arg(pools)::text[]) AS pool,
+             unnest(sqlc.arg(pool_slots)::integer[]) AS pool_slots) t;
 
 -- name: ListTaskInstancesByRun :many
 -- The run's task instances, not its callback attempt (ADR 0113): the API, the

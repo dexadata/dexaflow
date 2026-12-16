@@ -18,7 +18,7 @@ import (
 // event log with the acting admin as owner and without the variable's value
 // (#2228), and the other tenant's event log stays without them.
 func TestResourceWritesReachTheEventLogIntegration(t *testing.T) {
-	f := newCrossTenantFixture(t)
+	f := newCrossTenantFixture(t, sharedDatabase(t))
 	if _, err := f.repo.EnsureTenant(f.ctx, f.tenantB, f.tenantB, 0, domain.TenantLimitsUpdate{}); err != nil {
 		t.Fatalf("seeding B's roles: %v", err)
 	}
