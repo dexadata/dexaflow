@@ -338,7 +338,8 @@ Where Dexaflow differs from Airflow:
   such a run has no logical date and is left out of both.
 - Dexaflow can hold two runs on one logical date (a manual run next to a
   scheduled one). The one created later waits on the other, where Airflow
-  allows only one run per date.
+  allows only one run per date. Two runs created in the same millisecond keep
+  a fixed order, which may not be the order they were created in.
 - A slot a DAG with `catchup=False` skipped is recorded as a failed run with
   no task instances. It is not a previous run, as Airflow has no run there.
 - `wait_for_past_depends_before_skipping=True` is refused at compile: a skip

@@ -2712,8 +2712,9 @@ ORDER BY t.try_number;
 -- (get_previous_scheduled_dagrun); otherwise any run counts
 -- (get_previous_dagrun). Airflow has one run per logical date; Dexaflow can
 -- have two (a manual run next to a scheduled one), so runs on one date are
--- ordered by id, which is time ordered (uuidv7), and the later one waits on
--- the earlier. A settled run with no task instances is a slot a DAG with
+-- ordered by id, which is time ordered to the millisecond (uuidv7), and the
+-- later one waits on the earlier. Two made in the same millisecond keep an
+-- order fixed by their ids, so neither ever waits on the other in turn. A settled run with no task instances is a slot a DAG with
 -- catchup off skipped (#2631), where Airflow has no run, so it is passed
 -- over; a queued run has none yet and still counts. A run with no previous
 -- run is absent. The arrays run in parallel: each run comes with its tenant,
