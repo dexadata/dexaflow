@@ -37,6 +37,7 @@ func noteTenancy(ctx context.Context, db tenantCounter, cfg *config.ServerConfig
 	defer cancel()
 	several, err := db.HasOtherTenants(checkCtx)
 	switch {
+	case ctx.Err() != nil: // shutting down
 	case err != nil:
 		logger.Warn("could not check whether the database holds several tenants", "error", err)
 	case several:

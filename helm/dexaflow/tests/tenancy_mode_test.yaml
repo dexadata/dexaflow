@@ -52,3 +52,11 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: tenancy.mode must be single or multi
+
+  - it: refuses false, which is not an unset mode
+    template: deployment.yaml
+    set:
+      tenancy.mode: false
+    asserts:
+      - failedTemplate:
+          errorPattern: tenancy.mode must be single or multi

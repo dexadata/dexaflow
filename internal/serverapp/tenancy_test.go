@@ -34,16 +34,38 @@ func TestTenancyOptionPassesTheMode(t *testing.T) {
 	}
 }
 
+type nopXComValues struct{}
+
+func (nopXComValues) Delete(context.Context, string) error { return nil }
+
+// The repository the server really builds carries the mode, so a default
+// install is single tenant.
+func TestServerRepositoryFollowsTheTenancyMode(t *testing.T) {
+	for mode, want := range map[domain.TenancyMode]bool{domain.TenancySingle: true, domain.TenancyMulti: false} {
+		cfg, err := config.LoadServer("", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode != domain.TenancySingle { // single is the default under test
+			cfg.Tenancy.Mode = mode
+		}
+		cfg.SecretKeyReencryptOnBoot = false // no database here
+		repo, err := newServerRepository(context.Background(), cfg, &storage.Postgres{}, nopXComValues{}, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := repo.SingleTenant(); got != want {
+			t.Errorf("tenancy.mode %s: server repository is single tenant = %v, want %v", mode, got, want)
+		}
+	}
+}
+
 type fakeTenantCounter struct {
 	several bool
 	err     error
-	asked   *bool
 }
 
 func (f fakeTenantCounter) HasOtherTenants(context.Context) (bool, error) {
-	if f.asked != nil {
-		*f.asked = true
-	}
 	return f.several, f.err
 }
 

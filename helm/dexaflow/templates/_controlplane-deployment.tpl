@@ -299,7 +299,7 @@ spec:
             - name: DEXAFLOW_SERVER_POOLS_READ_ONLY
               value: "true"
             {{- end }}
-            {{- if eq ((.ctx.Values.tenancy | default dict).mode | default "single" | toString) "multi" }}
+            {{- if eq ((.ctx.Values.tenancy | default dict).mode | toString) "multi" }}
             # Lets the service API create tenants besides "default"
             # (tenancy.mode, #2762). Omitted under single, the server default.
             - name: DEXAFLOW_TENANCY_MODE

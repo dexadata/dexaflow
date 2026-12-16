@@ -20,13 +20,17 @@ func TestTenancyModeIsSingleByDefault(t *testing.T) {
 
 // The environment is the only override path a Helm install has.
 func TestTenancyModeBindsFromTheEnvironment(t *testing.T) {
-	t.Setenv("DEXAFLOW_TENANCY_MODE", "multi")
-	c, err := LoadServer("", nil)
-	if err != nil {
-		t.Fatalf("LoadServer: %v", err)
-	}
-	if c.Tenancy.Mode != domain.TenancyMulti {
-		t.Errorf("tenancy.mode = %q, want %q", c.Tenancy.Mode, domain.TenancyMulti)
+	for _, prefix := range []string{"DEXAFLOW_", "LEOFLOW_"} {
+		t.Run(prefix, func(t *testing.T) {
+			t.Setenv(prefix+"TENANCY_MODE", "multi")
+			c, err := LoadServer("", nil)
+			if err != nil {
+				t.Fatalf("LoadServer: %v", err)
+			}
+			if c.Tenancy.Mode != domain.TenancyMulti {
+				t.Errorf("tenancy.mode = %q, want %q", c.Tenancy.Mode, domain.TenancyMulti)
+			}
+		})
 	}
 }
 

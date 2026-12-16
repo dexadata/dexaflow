@@ -7,5 +7,5 @@ body: |-
   tenants keeps them and can still create more, with no change. Set `multi`
   if your automation is yet to create its first one; see the
   [version notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-one-tenant-by-default).
-  Rollback: config-only.
+  Rollback: binary swap.
 time: 2026-12-16T21:00:00.000000000+00:00

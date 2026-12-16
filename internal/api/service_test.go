@@ -195,8 +195,9 @@ func TestServiceEnsureTenantRefusedOnASingleTenantInstall(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "tenancy.mode: multi") {
 		t.Errorf("got %d %s, want 403 naming tenancy.mode: multi", rec.Code, rec.Body.String())
 	}
-	if len(audit.events) != 1 || audit.events[0].outcome != "failure" {
-		t.Errorf("audit events = %+v, want one failure", audit.events)
+	if len(audit.events) != 1 || audit.events[0].outcome != "failure" ||
+		audit.events[0].extra["requested_tenant"] != "acme" || audit.events[0].extra["reason"] != "single_tenant" {
+		t.Errorf("audit events = %+v, want one failure naming acme and single_tenant", audit.events)
 	}
 }
 

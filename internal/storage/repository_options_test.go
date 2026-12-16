@@ -13,8 +13,8 @@ type nopXComDeleter struct{}
 func (nopXComDeleter) Delete(context.Context, string) error { return nil }
 
 // The server's repository must be told what a clear does with XCom values,
-// whether new DAGs start paused and whether it may create tenants: leaving one out silently changes behavior,
-// so NewServerRepository refuses to build without them (#1949).
+// whether new DAGs start paused and whether it may create tenants: leaving one
+// out silently changes behavior, so NewServerRepository refuses to build without them (#1949).
 func TestNewServerRepositoryRequiresServerDependencies(t *testing.T) {
 	xcom := storage.WithXComBackend(nopXComDeleter{})
 	paused := storage.WithDagsArePausedAtCreation(true)

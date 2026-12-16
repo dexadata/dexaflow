@@ -16,7 +16,8 @@ at runtime as environment variables, so your task reads them with the **native
 Airflow APIs** *and* as plain env (ADR 0021).
 
 {{% alert title="Tenancy" color="info" %}}
-Tenancy is single-tenant on Lite; Cluster adds multi-tenant isolation. The agent
+An install runs one tenant by default, and can serve
+[several](/operate/multitenancy/) when the operator turns that on. The agent
 injects the current tenant's Variables/Connections per
 [ADR 0019](/project/adrs/0019-secret-encryption-at-rest/).
 {{% /alert %}}

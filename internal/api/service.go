@@ -205,6 +205,11 @@ func ensureTenantHandler(deps Dependencies) gin.HandlerFunc {
 			meta["default_pool_slots"] = strconv.Itoa(poolSlots)
 		}
 		body.audit(meta)
+		if errors.Is(err, domain.ErrSingleTenant) {
+			// The tenant does not exist, so the event lands on "default": say
+			// which one was asked for.
+			meta["requested_tenant"], meta["reason"] = name, "single_tenant"
+		}
 		recordService(c, deps, auditServiceTenantEnsure, name, "", "", err, meta)
 		if errors.Is(err, domain.ErrSingleTenant) {
 			AbortProblem(c, http.StatusForbidden, "forbidden", singleTenantDetail)

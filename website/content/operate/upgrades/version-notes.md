@@ -1824,5 +1824,6 @@ operator service API refuses to create a tenant besides `default`
 
 To see the tenants you have: `SELECT name FROM tenants;`. No migration is
 involved, and rolling back needs no step: an earlier release ignores
-`DEXAFLOW_TENANCY_MODE`. Its chart refuses the `tenancy` value as unknown, so
-take it out of your values file when you roll back the chart.
+`DEXAFLOW_TENANCY_MODE`. Use `helm rollback`, which restores the values of the
+earlier release. An `upgrade` to an earlier chart refuses the `tenancy` value
+as unknown, so take it out of your values file first.
