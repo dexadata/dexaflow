@@ -6,11 +6,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgtype"
-
-	"github.com/dexadata/dexaflow/internal/domain"
-	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
 
 // The usage event trigger of migration 055 fires on UPDATE only (ADR 0096
@@ -20,8 +15,10 @@ import (
 // of under-counting in silence.
 
 // knownTaskInstanceInserts are the queries allowed to insert task instances.
-// Both take the state as a parameter; TestMaterializedTaskInstancesStartInNone
-// and TestNoProductionCallerOfCreateTaskInstance pin what their callers pass.
+// CreateTaskInstance takes the state as a parameter, so
+// TestNoProductionCallerOfCreateTaskInstance keeps it to tests;
+// CreateTaskInstances fixes it to none, which
+// TestMaterializedTaskInstancesStartInNone pins.
 // StampDagRunState inserts a run's callback attempt (ADR 0113) in scheduled,
 // before any attempt starts, so every later end of it is an UPDATE the
 // trigger sees.
@@ -72,20 +69,25 @@ func TestEveryTaskInstanceInsertIsKnown(t *testing.T) {
 	}
 }
 
-// TestMaterializedTaskInstancesStartInNone pins the state the COPY of
-// MaterializeTasks and the rebind of a clear write.
+// TestMaterializedTaskInstancesStartInNone pins the state the insert of
+// MaterializeTasks and of the rebind of a clear writes.
 func TestMaterializedTaskInstancesStartInNone(t *testing.T) {
 	// Arrange
-	tasks := []domain.TaskSpec{{TaskID: "a", Type: domain.TaskTypePython}, {TaskID: "b", Type: domain.TaskTypePython}}
+	src, err := os.ReadFile(filepath.Join("queries", "runs.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, found := strings.Cut(string(src), "-- name: CreateTaskInstances :execrows")
+	if !found {
+		t.Fatal("runs.sql has no CreateTaskInstances query")
+	}
 
 	// Act
-	rows := taskInstanceRows(pgtype.UUID{Valid: true}, pgtype.UUID{Valid: true}, tasks)
+	query, _, _ := strings.Cut(after, "-- name: ")
 
 	// Assert
-	for _, r := range rows {
-		if r.State != queries.TaskStateNone {
-			t.Errorf("task %s is inserted in %q, want none: an attempt-ending state on insert records no usage event (ADR 0096)", r.TaskID, r.State)
-		}
+	if !strings.Contains(query, "'none'") {
+		t.Errorf("CreateTaskInstances must insert the literal state 'none': an attempt-ending state on insert records no usage event (ADR 0096)\n%s", query)
 	}
 }
 

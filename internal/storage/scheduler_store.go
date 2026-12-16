@@ -463,9 +463,8 @@ func hasLiveTask(tis []planTaskInstance) bool {
 }
 
 // MaterializeTasks creates a none-state task instance for each task in the run,
-// in one batched COPY rather than T INSERT round-trips. The rows are identical
-// to the per-task loop this replaced: try_number pinned to 1, state none, and
-// max_tries derived from the task's retries (default 1). An empty task set is a
+// in one batched INSERT rather than T round-trips: try_number 1, state none,
+// and max_tries derived from the task's retries (default 1). An empty task set is a
 // no-op (a DAG with no tasks materializes nothing).
 func (s *SchedulerStore) MaterializeTasks(ctx context.Context, runID string, tasks []domain.TaskSpec) error {
 	rid, err := parseUUID(runID)
@@ -485,43 +484,34 @@ func (s *SchedulerStore) MaterializeTasks(ctx context.Context, runID string, tas
 	return nil
 }
 
-// taskInstanceRows builds the COPY rows MaterializeTasks writes, one per task.
-func taskInstanceRows(tenantID, runID pgtype.UUID, tasks []domain.TaskSpec) []queries.CreateTaskInstancesParams {
-	rows := make([]queries.CreateTaskInstancesParams, len(tasks))
+// taskInstanceRows builds the arguments of the insert MaterializeTasks and the
+// rebind of a clear make, one array element per task.
+func taskInstanceRows(tenantID, runID pgtype.UUID, tasks []domain.TaskSpec) queries.CreateTaskInstancesParams {
+	rows := queries.CreateTaskInstancesParams{
+		TenantID:  tenantID,
+		DagRunID:  runID,
+		TaskIds:   make([]string, len(tasks)),
+		Operators: make([]string, len(tasks)),
+		MaxTries:  make([]int32, len(tasks)),
+		Pools:     make([]string, len(tasks)),
+		PoolSlots: make([]int32, len(tasks)),
+	}
 	for i, t := range tasks {
-		maxTries := int32(1)
+		rows.TaskIds[i] = t.TaskID
+		rows.Operators[i] = string(t.Type)
+		rows.MaxTries[i] = 1
 		if t.Retries != nil {
-			maxTries = toInt32(*t.Retries + 1)
+			rows.MaxTries[i] = toInt32(*t.Retries + 1)
 		}
-		rows[i] = queries.CreateTaskInstancesParams{
-			TenantID: tenantID,
-			DagRunID: runID,
-			TaskID:   t.TaskID,
-			Operator: string(t.Type),
-			MaxTries: maxTries,
-			State:    queries.TaskStateNone,
-			// A NULL pool is the implicit default_pool; the pool-usage query and the
-			// admission gate both resolve it the same way, so an unset pool needs no
-			// sentinel value written here. Carried through the batched COPY path so
-			// pool occupancy is attributed correctly (Wave-2 review HIGH-1).
-			Pool:      poolOrNil(t.Pool),
-			TryNumber: 1,
-			// The size the admission gate charges the task (ADR 0066), so
-			// PoolSlotUsage sums slots rather than counting instances (#1499).
-			PoolSlots: toInt32(t.EffectivePoolSlots()),
-		}
+		// An unset pool is the implicit default_pool: the query stores it as NULL,
+		// and the pool-usage query and the admission gate both resolve it the same
+		// way, so it needs no sentinel value here.
+		rows.Pools[i] = t.Pool
+		// The size the admission gate charges the task (ADR 0066), so
+		// PoolSlotUsage sums slots rather than counting instances (#1499).
+		rows.PoolSlots[i] = toInt32(t.EffectivePoolSlots())
 	}
 	return rows
-}
-
-// poolOrNil maps an unset task pool to a NULL column so a task with no declared
-// pool is stored as the implicit default_pool (resolved at read time), matching
-// the admission gate's default-pool fallback.
-func poolOrNil(pool string) *string {
-	if pool == "" {
-		return nil
-	}
-	return &pool
 }
 
 // PoolBudgets returns every named pool's slot cap keyed by

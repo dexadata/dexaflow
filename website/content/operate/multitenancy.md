@@ -85,6 +85,11 @@ insert into another tenant is refused. Connections that serve no single tenant
 (the scheduler, the reapers and janitors, sign-in before a tenant is known, the
 operator service API) are not bound and see every row, as without it.
 
+Turn it on with 0.6.2 or later. In 0.5.10 to 0.6.1 the scheduler cannot create
+the task instances of a new run while the policies are on, unless the server
+connects as a superuser or a `BYPASSRLS` role. If you are on one of those
+releases with the policies on, run `rls off` until you upgrade.
+
 Turn it on in two steps, after upgrading:
 
 1. Turn the policies on, with the migrate binary of your release and a role
@@ -98,8 +103,11 @@ Turn it on in two steps, after upgrading:
    `tenant_id` column, in one transaction that waits at most 5 seconds for
    each table's lock, and prints each table with the verdict
    `row level security: on`. `rls status` prints the same without changing
-   anything. Until the server binds its connections, nothing changes: an
-   unbound connection passes every policy.
+   anything. Until the server binds its connections, the server sees no
+   change: an unbound connection passes every policy. A `pg_dump` by a role
+   the policies hold is refused from here on: dump as a superuser or a
+   `BYPASSRLS` role, or add `--enable-row-security`
+   ([restore drill](/operate/backup-restore/#cluster-helm-restore-drill)).
 2. Set `database.row_level_security: true` (`DEXAFLOW_DATABASE_ROW_LEVEL_SECURITY=true`,
    or `extraEnv` in Helm) and restart the control plane.
 

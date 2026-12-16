@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/migrator"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/internal/tenantctx"
@@ -199,5 +200,47 @@ func TestCheckRowSecurity(t *testing.T) {
 		if err := f.admin.CheckRowSecurity(ctx); !errors.Is(err, storage.ErrRowSecurityOff) || !strings.Contains(err.Error(), "BYPASSRLS") {
 			t.Fatalf("superuser: err = %v, want a refusal naming BYPASSRLS", err)
 		}
+	}
+}
+
+// TestRowSecurityLetsTheSchedulerMaterializeTasks creates a run's task
+// instances the way a server with the barrier on does: unbound, as a role the
+// policies hold. Postgres refuses COPY FROM to such a role, so a batched
+// insert that goes back to COPY stops every run of the install.
+func TestRowSecurityLetsTheSchedulerMaterializeTasks(t *testing.T) {
+	// Arrange
+	f := newRLSFixture(t)
+	f.rls(t, "on")
+	t.Cleanup(func() { f.rls(t, "off") })
+	ctx := context.Background()
+	var runID string
+	if err := f.admin.Pool.QueryRow(ctx, `
+WITH d AS (SELECT d.id, d.tenant_id FROM dags d JOIN tenants t ON t.id = d.tenant_id WHERE t.name = $1),
+v AS (INSERT INTO dag_versions (dag_id, version, image_reference, spec, spec_hash)
+      SELECT id, 'v1', 'img', '{}', 'h' FROM d RETURNING id)
+INSERT INTO dag_runs (tenant_id, dag_id, dag_version_id, run_id, state, trigger, logical_date)
+SELECT d.tenant_id, d.id, v.id, 'rls_run', 'running', 'manual', now() FROM d, v
+RETURNING id::text`, f.a).Scan(&runID); err != nil {
+		t.Fatalf("seeding the run: %v", err)
+	}
+
+	// Act
+	err := storage.NewSchedulerStore(f.appPool(t)).MaterializeTasks(ctx, runID, []domain.TaskSpec{
+		{TaskID: "big", Type: domain.TaskTypePython, Pool: "gpu", PoolSlots: 4},
+		{TaskID: "small", Type: domain.TaskTypeBash},
+	})
+
+	// Assert
+	if err != nil {
+		t.Fatalf("materializing with row level security on: %v", err)
+	}
+	var got string
+	if err := f.admin.Pool.QueryRow(ctx, `
+SELECT string_agg(concat_ws(' ', task_id, operator, state, COALESCE(pool, 'NULL'), try_number, max_tries, pool_slots), ', ' ORDER BY task_id)
+FROM task_instances WHERE dag_run_id = $1::uuid`, runID).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "big python none gpu 1 1 4, small bash none NULL 1 1 1"; got != want {
+		t.Errorf("task instances = %q, want %q", got, want)
 	}
 }
