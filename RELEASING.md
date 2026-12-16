@@ -659,7 +659,7 @@ A GA publishes the container images its last green rc validated instead of
 building new ones
 ([ADR 0109](https://dexaflow.dexadata.ai/project/adrs/0109-ga-promotes-the-rc-images/)),
 when the GA commit differs from that rc only in release metadata
-(`CHANGELOG.md`, `.changes/`, `helm/`, `test/`, `website/`, root `*.md`;
+(`CHANGELOG.md`, `.changes/`, `helm/`, `test/`, `website/`, root `*.md`, any `*_test.go`;
 `scripts/release-image-plan.sh`). The `image-plan` job decides and says why in
 the run summary. On the promote path, `promote-images` verifies each rc image's
 signature, scans the rc's data image with the day's database (ADR 0108),
