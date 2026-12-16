@@ -1384,7 +1384,7 @@ type TaskSummaryReader interface {
 ```
 
 <a name="TokenRenewer"></a>
-## type [TokenRenewer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/auth_handler.go#L22-L24>)
+## type [TokenRenewer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/auth_handler.go#L23-L25>)
 
 TokenRenewer re\-mints a still\-valid user bearer with a fresh short TTL, bounded by max\_lifetime since first login. \*auth.JWTAuthenticator implements it via RenewUserToken; the handler depends on this narrow interface so the renew route can be tested without a real signing key. It takes a context because renewal re\-proves the principal against the user store, so it must be canceled with the request.
 

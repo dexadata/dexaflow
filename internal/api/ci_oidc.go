@@ -122,6 +122,7 @@ func ciTokenHandler(d *ciTokenDeps) gin.HandlerFunc {
 		}
 		key := auth.AddressBucket(c.ClientIP())
 		if !d.limiter.Allow(key) {
+			setRetryAfter(c, d.limiter, key)
 			AbortProblem(c, http.StatusTooManyRequests, "rate limited", rateLimitedDetail)
 			return
 		}

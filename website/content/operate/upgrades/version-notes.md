@@ -1604,8 +1604,9 @@ upgrade. Two changes in PostgreSQL 18 can matter to the database you run:
   `--no-data-checksums` to the new `initdb` when the old cluster has none.
   Managed services handle this for you.
 
-A Lite install keeps its PostgreSQL 16 datastore; moving Lite to 18 is
-[#2570](https://github.com/dexadata/dexaflow/issues/2570).
+New Lite installs start on PostgreSQL 18. An existing Lite install keeps its
+PostgreSQL 16 datastore until you run `dexaflow lite postgres upgrade`; see
+[moving the Lite datastore from PostgreSQL 16 to 18](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
 
 ## Upgrading to 0.6.1: a skipped schedule slot is a failed run
 
@@ -1728,6 +1729,21 @@ at its next heartbeat. It reads `task_instances` once, as there is no index on
 `callback_claimed_at` columns stay: 0.6.1 never reads them, and every row it
 inserts is a `task` by the column's default. The rows of every task instance
 are kept.
+
+## Upgrading to 0.6.2: a Lite others can reach needs a 32-byte JWT secret
+
+A Lite server that listens beyond loopback (`dexaflow lite --host 0.0.0.0`,
+or any address other machines reach) now holds `auth.jwt.secret` and every
+`auth.jwt.previous_secrets` entry to the 32-byte minimum a server that is not
+Lite already had ([#2723](https://github.com/dexadata/dexaflow/issues/2723)).
+Lite makes its own 64-character secret, so only a secret you set by hand is
+affected.
+
+| Your Lite | What happens on 0.6.2 |
+|---|---|
+| Listens on loopback only (the default) | Nothing changes. |
+| Listens beyond loopback, secret of 32 bytes or more | Nothing changes. |
+| Listens beyond loopback, secret under 32 bytes | Lite refuses to start and names the setting. Set a random one, `openssl rand -hex 32`, and sign in again. |
 
 ## Upgrading to 0.6.2: a new index on dag_runs
 
