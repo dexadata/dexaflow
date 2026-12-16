@@ -178,14 +178,14 @@ type Querier interface {
 	// it via ResetForRetry. pool_slots is the task's EffectivePoolSlots (#1499).
 	CreateTaskInstance(ctx context.Context, arg CreateTaskInstanceParams) (TaskInstance, error)
 	// Batched form of CreateTaskInstance: materializes every task of one run in a
-	// single COPY instead of T INSERT round-trips. The caller supplies one param row
-	// per task with try_number pinned to 1 (matching CreateTaskInstance's literal)
-	// and pool carried through so cross-DAG pool occupancy is attributed correctly;
-	// pool_slots carries the task's EffectivePoolSlots so that occupancy is
-	// weighted like the admission gate's (#1499). Columns omitted from the list
-	// take their table defaults, so the rows are byte-identical to the loop: only
-	// the statement count changes (T INSERTs → 1 COPY).
-	CreateTaskInstances(ctx context.Context, arg []CreateTaskInstancesParams) (int64, error)
+	// single statement instead of T INSERT round-trips. The arrays hold one element
+	// per task, in the same order. An INSERT and not a COPY: Postgres refuses COPY
+	// FROM on a table whose row level security holds the server's role (ADR 0104).
+	// state and try_number are fixed here, as a task instance starts. An empty pool
+	// is stored as NULL, the implicit default_pool, so cross-DAG pool occupancy is
+	// attributed correctly; pool_slots carries the task's EffectivePoolSlots so
+	// that occupancy is weighted like the admission gate's (#1499).
+	CreateTaskInstances(ctx context.Context, arg CreateTaskInstancesParams) (int64, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.UUID, error)
 	// The callback the run's callback attempt was claimed for (ADR 0113):
 	// on_failure or on_success, as the settle recorded it in the operator. No row

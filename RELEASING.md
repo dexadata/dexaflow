@@ -43,6 +43,16 @@ which amends [ADR 0062](https://dexaflow.dexadata.ai/project/adrs/0062-release-b
 
   From then on the minor's patches are cut from `release-X.Y`, and the cut
   refuses a patch from `main` once `main`'s chart names a later minor.
+- **A minor's rc.1 opens its release branch**
+  ([ADR 0118](https://dexaflow.dexadata.ai/project/adrs/0118-a-minor-rc-opens-its-release-branch/),
+  from the next minor on). Right after `vX.Y.0-rc.1` is published, create
+  `release-X.Y` from the rc.1 tag and map it in `.github/patch-branches.txt`.
+  The minor's later candidates and its GA are cut from the branch, so `main`
+  takes the next release's work while the candidate is validated and the GA
+  tags the commit of its last rc.
+
+      git push origin vX.Y.0-rc.1^{commit}:refs/heads/release-X.Y
+
 - **Fixes reach a mapped release branch only as cherry-picks.** Once the
   change is merged to `main`, it goes to `release-X.Y` with
   `git cherry-pick -x <sha>` (the `-x` records the original commit), in one
@@ -625,6 +635,19 @@ PASS, FAIL with the issue opened for it, or NOT VERIFIED when the cluster at
 hand cannot settle it. The cluster run is bounded (a day, not weeks) and does
 not freeze `main`.
 
+**How much cluster validation** (ADR 0118), decided at the minor's rc.1 and
+written in its "Status of testing" issue (opened from the issue template of
+that name, closed at the GA):
+
+| Level | Applies to | What runs | Blocks the GA |
+|---|---|---|---|
+| 1, CI only | every patch | the checks of the tag | as today |
+| 2, short cluster run | every minor | up to 24 hours on GKE spot nodes (`test/soak/cluster/`): the standard faults, the upgrade from the previous minor with runs in flight, the §6 rows | only a finding judged severe; others go to the next patch with an issue |
+| 3, long soak | a minor that changes the scheduler core, the data model or the failover path | level 2, a 7 day soak and the managed Postgres failover and restore drill | yes, on the release branch |
+
+The result goes on the release's validation page
+(`website/content/project/validation/`).
+
 **A patch** (`vX.Y.Z`, Z > 0) needs no validation record and no cluster run
 (from 2026-12-12; v0.5.11 to v0.6.0 patches were gated). A patch with a new
 migration gets an rc first, so the upgrade and rollback of review 7 run on it.
@@ -636,7 +659,7 @@ A GA publishes the container images its last green rc validated instead of
 building new ones
 ([ADR 0109](https://dexaflow.dexadata.ai/project/adrs/0109-ga-promotes-the-rc-images/)),
 when the GA commit differs from that rc only in release metadata
-(`CHANGELOG.md`, `.changes/`, `helm/`, `test/`, `website/`, root `*.md`;
+(`CHANGELOG.md`, `.changes/`, `helm/`, `test/`, `website/`, root `*.md`, any `*_test.go`;
 `scripts/release-image-plan.sh`). The `image-plan` job decides and says why in
 the run summary. On the promote path, `promote-images` verifies each rc image's
 signature, scans the rc's data image with the day's database (ADR 0108),

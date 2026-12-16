@@ -683,16 +683,48 @@ func (q *Queries) CreateTaskInstance(ctx context.Context, arg CreateTaskInstance
 	return i, err
 }
 
+const createTaskInstances = `-- name: CreateTaskInstances :execrows
+INSERT INTO task_instances (tenant_id, dag_run_id, task_id, operator, max_tries, state, pool, try_number, pool_slots)
+SELECT $1::uuid, $2::uuid, t.task_id, t.operator, t.max_tries, 'none', NULLIF(t.pool, ''), 1, t.pool_slots
+FROM (SELECT unnest($3::text[]) AS task_id,
+             unnest($4::text[]) AS operator,
+             unnest($5::integer[]) AS max_tries,
+             unnest($6::text[]) AS pool,
+             unnest($7::integer[]) AS pool_slots) t
+`
+
 type CreateTaskInstancesParams struct {
 	TenantID  pgtype.UUID `json:"tenant_id"`
 	DagRunID  pgtype.UUID `json:"dag_run_id"`
-	TaskID    string      `json:"task_id"`
-	Operator  string      `json:"operator"`
-	MaxTries  int32       `json:"max_tries"`
-	State     TaskState   `json:"state"`
-	Pool      *string     `json:"pool"`
-	TryNumber int32       `json:"try_number"`
-	PoolSlots int32       `json:"pool_slots"`
+	TaskIds   []string    `json:"task_ids"`
+	Operators []string    `json:"operators"`
+	MaxTries  []int32     `json:"max_tries"`
+	Pools     []string    `json:"pools"`
+	PoolSlots []int32     `json:"pool_slots"`
+}
+
+// Batched form of CreateTaskInstance: materializes every task of one run in a
+// single statement instead of T INSERT round-trips. The arrays hold one element
+// per task, in the same order. An INSERT and not a COPY: Postgres refuses COPY
+// FROM on a table whose row level security holds the server's role (ADR 0104).
+// state and try_number are fixed here, as a task instance starts. An empty pool
+// is stored as NULL, the implicit default_pool, so cross-DAG pool occupancy is
+// attributed correctly; pool_slots carries the task's EffectivePoolSlots so
+// that occupancy is weighted like the admission gate's (#1499).
+func (q *Queries) CreateTaskInstances(ctx context.Context, arg CreateTaskInstancesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createTaskInstances,
+		arg.TenantID,
+		arg.DagRunID,
+		arg.TaskIds,
+		arg.Operators,
+		arg.MaxTries,
+		arg.Pools,
+		arg.PoolSlots,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const dagCallbackKind = `-- name: DagCallbackKind :one

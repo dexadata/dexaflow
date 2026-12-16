@@ -36,6 +36,12 @@ The record of how Dexaflow got here and where it is going.
     <span class="lf-card__desc">What a release may change, how long each minor is supported, and how features are deprecated.</span>
     <span class="lf-card__more">Read the policy →</span>
   </a>
+  <a class="lf-card" href="/project/validation/">
+    <span class="lf-card__icon"><i class="fa-solid fa-vial-circle-check"></i></span>
+    <span class="lf-card__title">Release validation</span>
+    <span class="lf-card__desc">What each release was tested on in a real cluster, the numbers, and what was not tested.</span>
+    <span class="lf-card__more">See the results →</span>
+  </a>
   <a class="lf-card" href="/project/planning/">
     <span class="lf-card__icon"><i class="fa-solid fa-clipboard-list"></i></span>
     <span class="lf-card__title">Planning</span>
