@@ -1,0 +1,54 @@
+suite: one tenant by default, several behind tenancy.mode (#2762)
+# The server decides what single means for a database that already holds
+# several tenants, so the chart needs no look at the live release: an upgrade
+# and a GitOps render both leave the variable out.
+templates:
+  # secret.yaml is in scope so the deployment's checksum/secret include resolves.
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: dexaflow
+  namespace: dexaflow
+set:
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: s
+tests:
+  - it: renders nothing by default, which keeps the server default, single
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_TENANCY_MODE}
+          any: true
+
+  - it: an upgrade that reuses values from a chart without the key renders nothing
+    template: deployment.yaml
+    release: {name: dexaflow, namespace: dexaflow, upgrade: true}
+    set:
+      tenancy: null
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_TENANCY_MODE}
+          any: true
+
+  - it: multi reaches both Deployments when the control plane is split
+    template: deployment.yaml
+    set:
+      tenancy.mode: multi
+      split.enabled: true
+      logs.persistence.accessMode: ReadWriteMany
+    asserts:
+      - hasDocuments: {count: 2}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_TENANCY_MODE, value: multi}
+
+  - it: refuses any other mode at render
+    template: deployment.yaml
+    set:
+      tenancy.mode: many
+    asserts:
+      - failedTemplate:
+          errorPattern: tenancy.mode must be single or multi

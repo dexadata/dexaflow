@@ -1,0 +1,11 @@
+kind: Upgrade
+body: |-
+  **An install runs one tenant by default** (#2762). The new `tenancy.mode`
+  (Helm `tenancy.mode`, `DEXAFLOW_TENANCY_MODE`) is `single` unless you set it
+  to `multi`, and under `single` the operator service API answers `403` to the
+  creation of a tenant besides `default`. An install that already has other
+  tenants keeps them and can still create more, with no change. Set `multi`
+  if your automation is yet to create its first one; see the
+  [version notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-one-tenant-by-default).
+  Rollback: config-only.
+time: 2026-12-16T21:00:00.000000000+00:00

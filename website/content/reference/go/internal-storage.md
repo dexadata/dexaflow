@@ -79,6 +79,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func WithCipher\(c secrets.Cipher\) Option](<#WithCipher>)
   - [func WithDagsArePausedAtCreation\(paused bool\) Option](<#WithDagsArePausedAtCreation>)
   - [func WithExternalSecretCoverage\(c externalSecretCoverage\) Option](<#WithExternalSecretCoverage>)
+  - [func WithSingleTenant\(single bool\) Option](<#WithSingleTenant>)
   - [func WithVariableEncryption\(m VariableEncryption\) Option](<#WithVariableEncryption>)
   - [func WithXComBackend\(b XComValueDeleter\) Option](<#WithXComBackend>)
 - [type PlanChange](<#PlanChange>)
@@ -195,6 +196,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) GetPool\(ctx context.Context, tenant, name string\) \(domain.Pool, error\)](<#Repository.GetPool>)
   - [func \(r \*Repository\) GetVariable\(ctx context.Context, tenant, key string\) \(domain.Variable, error\)](<#Repository.GetVariable>)
   - [func \(r \*Repository\) HasCipher\(\) bool](<#Repository.HasCipher>)
+  - [func \(r \*Repository\) HasOtherTenants\(ctx context.Context\) \(bool, error\)](<#Repository.HasOtherTenants>)
   - [func \(r \*Repository\) HistoricalMetrics\(ctx context.Context, tenant string, since, until time.Time\) \(domain.HistoricalMetrics, error\)](<#Repository.HistoricalMetrics>)
   - [func \(r \*Repository\) InvalidateTenant\(name string\)](<#Repository.InvalidateTenant>)
   - [func \(r \*Repository\) LatestRunsForDags\(ctx context.Context, tenant string, dagIDs \[\]string, perDag int\) \(map\[string\]\[\]domain.DagRun, error\)](<#Repository.LatestRunsForDags>)
@@ -266,6 +268,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) SetUserPassword\(ctx context.Context, tenant, email, hash string\) \(bool, error\)](<#Repository.SetUserPassword>)
   - [func \(r \*Repository\) SetVariable\(ctx context.Context, tenant string, v domain.Variable\) error](<#Repository.SetVariable>)
   - [func \(r \*Repository\) SetVariablePatch\(ctx context.Context, tenant string, p domain.VariablePatch\) error](<#Repository.SetVariablePatch>)
+  - [func \(r \*Repository\) SingleTenant\(\) bool](<#Repository.SingleTenant>)
   - [func \(r \*Repository\) SuspendTenant\(ctx context.Context, tenant string, s domain.TenantSuspension\) error](<#Repository.SuspendTenant>)
   - [func \(r \*Repository\) TaskInstancesForRuns\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(\[\]domain.TaskInstance, error\)](<#Repository.TaskInstancesForRuns>)
   - [func \(r \*Repository\) TenantExists\(ctx context.Context, name string\) \(bool, error\)](<#Repository.TenantExists>)
@@ -499,6 +502,7 @@ const VariableCiphertextPrefix = "dexaflow:enc:v1:"
 var (
     ErrNoXComBackend      = errors.New("storage: server repository needs WithXComBackend")
     ErrNoPausedAtCreation = errors.New("storage: server repository needs WithDagsArePausedAtCreation")
+    ErrNoTenancy          = errors.New("storage: server repository needs WithSingleTenant")
 )
 ```
 
@@ -1181,7 +1185,7 @@ type Option func(*repoConfig)
 ```
 
 <a name="WithCipher"></a>
-### func [WithCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L36>)
+### func [WithCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L38>)
 
 ```go
 func WithCipher(c secrets.Cipher) Option
@@ -1190,7 +1194,7 @@ func WithCipher(c secrets.Cipher) Option
 WithCipher sets the encryption cipher used for connection secrets \(ADR 0019\) and sealed Variable values \(\#507\). Without it, connection writes fail rather than storing plaintext.
 
 <a name="WithDagsArePausedAtCreation"></a>
-### func [WithDagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L58>)
+### func [WithDagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L60>)
 
 ```go
 func WithDagsArePausedAtCreation(paused bool) Option
@@ -1199,7 +1203,7 @@ func WithDagsArePausedAtCreation(paused bool) Option
 WithDagsArePausedAtCreation sets whether a DAG registered for the first time starts paused when its spec has no is\_paused\_upon\_creation \(the server's dags\_are\_paused\_at\_creation, \#1705\). It never affects a DAG that exists. Without it, new DAGs are registered active.
 
 <a name="WithExternalSecretCoverage"></a>
-### func [WithExternalSecretCoverage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L50>)
+### func [WithExternalSecretCoverage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L52>)
 
 ```go
 func WithExternalSecretCoverage(c externalSecretCoverage) Option
@@ -1207,8 +1211,17 @@ func WithExternalSecretCoverage(c externalSecretCoverage) Option
 
 WithExternalSecretCoverage sets the operator\-configured external\-backend coverage used by the D6 registration check \(ADR 0060 B1\). Without it, the check is the pre\-0060 vault\-existence check \(a declared name must exist in the vault\). It must be wired from operator/Helm config, never from a DAG.
 
+<a name="WithSingleTenant"></a>
+### func [WithSingleTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L67>)
+
+```go
+func WithSingleTenant(single bool) Option
+```
+
+WithSingleTenant sets whether EnsureTenant refuses to create a second tenant \(tenancy.mode single, \#2762\). It never affects a tenant that exists, nor a database that already holds several. Without it, tenants are created freely.
+
 <a name="WithVariableEncryption"></a>
-### func [WithVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L42>)
+### func [WithVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L44>)
 
 ```go
 func WithVariableEncryption(m VariableEncryption) Option
@@ -1217,7 +1230,7 @@ func WithVariableEncryption(m VariableEncryption) Option
 WithVariableEncryption sets how Variable values are written and which way the boot sweep converges them. The default is off.
 
 <a name="WithXComBackend"></a>
-### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L65>)
+### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L74>)
 
 ```go
 func WithXComBackend(b XComValueDeleter) Option
@@ -1961,7 +1974,7 @@ func (r ReencryptResult) Clean() bool
 Clean reports whether the pass moved everything it found: nothing skipped and nothing unreadable. Only a clean pass completes a rotation.
 
 <a name="Repository"></a>
-## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L31-L51>)
+## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L31-L54>)
 
 Repository implements the API resource and auth user\-store interfaces over Postgres using the sqlc\-generated query set.
 
@@ -1972,7 +1985,7 @@ type Repository struct {
 ```
 
 <a name="NewRepository"></a>
-### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L102>)
+### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L105>)
 
 ```go
 func NewRepository(pg *Postgres, opts ...Option) *Repository
@@ -1981,13 +1994,13 @@ func NewRepository(pg *Postgres, opts ...Option) *Repository
 NewRepository builds a Repository backed by the given Postgres connection, configured by opts. Every option is optional here: tools and tests that need none of them get the zero behavior each option documents. The server builds its repository through NewServerRepository, which also checks that the dependencies it must decide were given.
 
 <a name="NewServerRepository"></a>
-### func [NewServerRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L83>)
+### func [NewServerRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L94>)
 
 ```go
 func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error)
 ```
 
-NewServerRepository builds the control plane's Repository. Unlike NewRepository it refuses to build one whose missing options would silently change behavior: without an XCom backend a clear leaves the values of the cleared attempts behind, and without dags\_are\_paused\_at\_creation new DAGs start active where the server default pauses them. The cipher, Variable encryption and external\-secret coverage stay optional, because running without each is a supported configuration the server already reports.
+NewServerRepository builds the control plane's Repository. Unlike NewRepository it refuses to build one whose missing options would silently change behavior: without an XCom backend a clear leaves the values of the cleared attempts behind, and without dags\_are\_paused\_at\_creation new DAGs start active where the server default pauses them, and without the tenancy mode any number of tenants can be created. The cipher, Variable encryption and external\-secret coverage stay optional, because running without each is a supported configuration the server already reports.
 
 <a name="Repository.AddFavorite"></a>
 ### func \(\*Repository\) [AddFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L286>)
@@ -2144,7 +2157,7 @@ func (r *Repository) DagStats(ctx context.Context, tenant string) (domain.DagSta
 DagStats returns the home dashboard's DAG counters: the total active DAG count plus how many DAGs have a latest run in the failed/running/queued state.
 
 <a name="Repository.DagsArePausedAtCreation"></a>
-### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L113>)
+### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L116>)
 
 ```go
 func (r *Repository) DagsArePausedAtCreation() bool
@@ -2234,13 +2247,15 @@ func (r *Repository) EnsureIssuerUser(ctx context.Context, tenant, email, provid
 EnsureIssuerUser makes sure a passwordless user linked to \(provider, subject\) exists in tenant with exactly roles \(\#1283\). A new user is created with them; an existing one keeps its id and gets its roles reconciled. A subject already linked in another tenant is domain.ErrConflict, an unknown tenant domain.ErrNotFound and an unknown role domain.ErrValidation.
 
 <a name="Repository.EnsureTenant"></a>
-### func \(\*Repository\) [EnsureTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_tenants.go#L58>)
+### func \(\*Repository\) [EnsureTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_tenants.go#L61>)
 
 ```go
 func (r *Repository) EnsureTenant(ctx context.Context, name, displayName string, defaultPoolSlots int, limits domain.TenantLimitsUpdate) (created bool, err error)
 ```
 
 EnsureTenant creates the tenant name with the built\-in roles, their permissions and the default pool copied from the "default" tenant, all in one transaction \(\#1283\). It is idempotent: for an existing tenant it fills in anything missing and reports created=false. A positive defaultPoolSlots sizes the tenant's default pool to that many slots, on creation or later; a non\-positive value leaves an existing pool alone and gives a new one the default tenant's size. limits sets the tenant limits it carries and leaves the others as they are \(a new tenant starts with none\).
+
+With WithSingleTenant, creating a second tenant is domain.ErrSingleTenant and changes nothing.
 
 <a name="Repository.FavoriteDagIDs"></a>
 ### func \(\*Repository\) [FavoriteDagIDs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L302>)
@@ -2367,6 +2382,15 @@ func (r *Repository) HasCipher() bool
 ```
 
 HasCipher reports whether a secret key is configured.
+
+<a name="Repository.HasOtherTenants"></a>
+### func \(\*Repository\) [HasOtherTenants](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_tenants.go#L119>)
+
+```go
+func (r *Repository) HasOtherTenants(ctx context.Context) (bool, error)
+```
+
+HasOtherTenants reports whether the database holds a tenant besides domain.DefaultTenant.
 
 <a name="Repository.HistoricalMetrics"></a>
 ### func \(\*Repository\) [HistoricalMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/dashboard_stats.go#L45>)
@@ -3041,6 +3065,15 @@ func (r *Repository) SetVariablePatch(ctx context.Context, tenant string, p doma
 
 SetVariablePatch upserts a variable with tri\-state semantics on description \(\#887\): a nil Description is preserved \(NULL param → COALESCE\), a non\-nil one is written \("" clears it\). The \`value\` column is NOT NULL, so value cannot be preserved at the SQL layer \(a NULL param is rejected on the INSERT arm before COALESCE\); the API handler therefore resolves an omitted/masked value to the stored value before calling here, and Value is expected non\-nil \(a nil Value defensively clears to empty rather than panicking\).
 
+<a name="Repository.SingleTenant"></a>
+### func \(\*Repository\) [SingleTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_tenants.go#L125>)
+
+```go
+func (r *Repository) SingleTenant() bool
+```
+
+SingleTenant reports whether the repository refuses to create a second tenant \(WithSingleTenant\).
+
 <a name="Repository.SuspendTenant"></a>
 ### func \(\*Repository\) [SuspendTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L72>)
 
@@ -3068,10 +3101,10 @@ func (r *Repository) TenantExists(ctx context.Context, name string) (bool, error
 
 TenantExists reports whether a tenant with this name exists.
 
-It backs the boot\-time check on auth.oidc.tenant\_claims: a claim value mapped to a tenant that does not exist denies every login carrying it, and since the only tenant anything creates is "default" \(migration 001\), a typo there is unrecoverable without direct SQL. A lookup failure is returned rather than folded into false, so the caller can tell "absent" from "could not ask".
+It backs the boot\-time check on auth.oidc.tenant\_claims: a claim value mapped to a tenant that does not exist denies every login carrying it, and since the only tenant a migration creates is "default", any other exists only once the operator creates it through the service API. A lookup failure is returned rather than folded into false, so the caller can tell "absent" from "could not ask".
 
 <a name="Repository.TenantHasDefaultPool"></a>
-### func \(\*Repository\) [TenantHasDefaultPool](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_tenants.go#L120>)
+### func \(\*Repository\) [TenantHasDefaultPool](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_tenants.go#L153>)
 
 ```go
 func (r *Repository) TenantHasDefaultPool(ctx context.Context, tenant string) (bool, error)
@@ -3089,7 +3122,7 @@ func (r *Repository) TenantLimits(ctx context.Context, tenant string) (domain.Te
 TenantLimits returns the limits the operator set for tenant; a zero field is unlimited.
 
 <a name="Repository.TenantRolePermissions"></a>
-### func \(\*Repository\) [TenantRolePermissions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_tenants.go#L115>)
+### func \(\*Repository\) [TenantRolePermissions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_tenants.go#L148>)
 
 ```go
 func (r *Repository) TenantRolePermissions(ctx context.Context, tenant string) ([]string, error)
@@ -3134,7 +3167,7 @@ func (r *Repository) UserEmailInUse(ctx context.Context, tenant, email string) (
 UserEmailInUse reports whether any user of the tenant holds this address, compared case\-insensitively, whatever way it signs in. OIDC just\-in\-time provisioning asks it before inserting so an address that already belongs to an account is refused by name instead of colliding on the exact\-text \(tenant, email\) unique constraint, or slipping past it in another case.
 
 <a name="Repository.XComValues"></a>
-### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L100>)
+### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L114>)
 
 ```go
 func (r *Repository) XComValues() XComValueDeleter
@@ -4395,7 +4428,7 @@ func (r *XComReader) ListXComEntries(ctx context.Context, tenant, dagID, runID, 
 ListXComEntries returns the metadata of every non\-expired XCom pushed by a task instance \(keys and timestamps, no values\), for the XCom list view.
 
 <a name="XComValueDeleter"></a>
-## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L55-L57>)
+## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L58-L60>)
 
 XComValueDeleter deletes a stored XCom value by its backend key. xcom.Backend satisfies it \(Redis in production, xcom\_store under Lite\).
 

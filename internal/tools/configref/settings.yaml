@@ -178,6 +178,15 @@ settings:
       chart sets both). The platform sizes `default_pool` through the service API
       (`default_pool_slots`); other named pools have no platform API yet. Default
       `false` keeps pools writable under `write:pool`. In the chart set `config.poolsReadOnly`.
+  tenancy.mode:
+    edition: both
+    description: >-
+      How many tenants the install may hold (#2762). `single`: the one tenant is `default`,
+      and the [operator service API](#operator-service-api) answers `403` to the creation
+      of another. `multi`: it creates any number. A database that already holds several
+      tenants keeps them and keeps creating them under either value, so upgrading
+      such an install needs no change. Any other value fails boot. Helm: `tenancy.mode`.
+      See [Multitenancy](/operate/multitenancy/).
   database.url:
     edition: both
     description: >-

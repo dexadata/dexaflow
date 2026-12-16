@@ -3,6 +3,10 @@
 # -- Install profile (#2323): `cluster` turns on the defaults the scheduler design assumes (buffered dispatch with 512 slots and 16 workers, Kubernetes client QPS 50 / burst 100 with a separate maintenance client at 100 / 200, `GOMEMLIMIT` at `goMemLimit.percent` of the memory limit, the live log tail published on demand, a 15 minute `executor.pendingTimeoutSeconds`, and leader writes fenced by the lease term); `legacy` keeps the defaults of charts before 0.5.10. Empty (default): a fresh install gets `cluster`, and `helm upgrade` keeps the profile of the live release, so a release installed before profiles stays `legacy`. `helm template` and GitOps renderers cannot see the live release and get `cluster`: set `legacy` there to keep an older release's values. Each value the profile governs wins over it once set. The dedicated database pools (`database.schedulerMaxConns`, `database.agentMaxConns`) are not part of the profile: they add connections on every pod, so size them against the Postgres connection budget and set them together by hand. The lease fencing the profile turns on needs its own scheduler pool, of `database.schedulerMaxConns` connections or 8 when unset, on each pod that runs the scheduler: count it in that budget, or set `config.scheduler.leaseFencing: false`.
 profile: ""
 
+tenancy:
+  # -- How many tenants this install may hold (`tenancy.mode`, #2762): `single` (default) or `multi`. Under `single` the install has the one tenant `default`, and the operator service API refuses to create another. A release whose database already holds several tenants keeps them and keeps creating them under either value, so an upgrade needs no change. `multi` is an advanced setup for one operator serving several organizations from one control plane; read [Multitenancy](https://dexaflow.dexadata.ai/operate/multitenancy/) first. Any other value fails the render.
+  mode: single
+
 # -- Replaces the chart name in generated resource names and labels. Empty (default) uses the chart name.
 nameOverride: ""
 

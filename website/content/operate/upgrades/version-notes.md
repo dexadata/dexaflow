@@ -1808,3 +1808,21 @@ leader clears the switch and empties the feed once per leadership; under
 `shadow` and `on` the leader sets it and prunes the feed every tick. The migration
 takes a short lock on those five tables; run it when they are quiet (see the
 recovery table above if it times out).
+
+## Upgrading to 0.6.2: one tenant by default
+
+`tenancy.mode` (Helm `tenancy.mode`) is new and defaults to `single`: the
+operator service API refuses to create a tenant besides `default`
+([#2762](https://github.com/dexadata/dexaflow/issues/2762),
+[ADR 0119](/project/adrs/0119-one-tenant-by-default/)).
+
+| Your install | What to do |
+|---|---|
+| Only the tenant `default`, and you do not plan another | nothing |
+| Already has other tenants | nothing: they keep working and you can create more. The API logs at boot that `tenancy.mode: multi` makes it explicit |
+| Only `default` today, and your automation will create the first other tenant | set `tenancy.mode: multi` with the upgrade; until then that call answers `403` |
+
+To see the tenants you have: `SELECT name FROM tenants;`. No migration is
+involved, and rolling back needs no step: an earlier release ignores
+`DEXAFLOW_TENANCY_MODE`. Its chart refuses the `tenancy` value as unknown, so
+take it out of your values file when you roll back the chart.

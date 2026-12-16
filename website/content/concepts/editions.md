@@ -42,7 +42,7 @@ edition badge reads CLUSTER either way.
 | Status | **Supported** — single host | **In validation** — Helm on Kubernetes (tested against GKE; pin a tag) |
 | Install | one command (`curl … \| sh`) on one machine | [Helm chart](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md) on your cluster |
 | Command | `dexaflow lite` | the deployed control plane |
-| Auth | a single local **admin** login (password shown once at setup) | SSO/OIDC, full RBAC, multi-tenant |
+| Auth | a single local **admin** login (password shown once at setup) | SSO/OIDC, full RBAC, one tenant by default and [several when turned on](/operate/multitenancy/) |
 | Executors | a local **k3d** mini-cluster (real pods, **requires Docker** to host the cluster) or **subprocess** (dev-only, unsandboxed, no Docker) | **Kubernetes only**, at scale |
 | Deploy | edit + hot-reload | GitOps: `dexaflow compile` in CI → immutable image + `dag.json` |
 | Intended use | local, small, or **light production** projects on a **trusted/internal network** | teams and production workloads at scale |

@@ -779,6 +779,7 @@ auth:
   existingSecret: soak-dexaflow
 $( [ "$SERVICE_TOKEN" = 1 ] && echo "  serviceTokenExistingSecret: soak-dexaflow" )
 $( [ "$WARM_POOLS" = 1 ] && printf '  agentTokenTransport: exchange\n  secretLivenessMode: enforce' )
+$( [ "$SERVICE_TOKEN" = 1 ] && echo "tenancy: {mode: multi}" )
 secretKeyExistingSecret: soak-dexaflow
 bootstrap: {existingSecret: soak-dexaflow}
 execution:

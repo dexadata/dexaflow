@@ -525,6 +525,9 @@ type Querier interface {
 	GetVariable(ctx context.Context, arg GetVariableParams) (GetVariableRow, error)
 	GetXComByNames(ctx context.Context, arg GetXComByNamesParams) (GetXComByNamesRow, error)
 	GetXComEntry(ctx context.Context, arg GetXComEntryParams) (GetXComEntryRow, error)
+	// Whether any tenant besides the given one exists. Not tenant scoped: tenancy
+	// mode single (#2762) asks it before it refuses to create a second tenant.
+	HasOtherTenants(ctx context.Context, name string) (bool, error)
 	// Stores a new API token (ADR 0074). The caller holds LockAPITokenOwner and
 	// has checked the cap in the same transaction.
 	InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) (InsertAPITokenRow, error)

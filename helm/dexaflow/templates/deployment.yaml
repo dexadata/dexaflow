@@ -292,6 +292,14 @@ taskServiceAccount.create, unless extraEnv sets it.
 {{- end -}}
 {{- end -}}
 {{- /*
+Tenancy mode (#2762): the server refuses any other value at boot
+(domain.ParseTenancyMode); refuse the same here.
+*/ -}}
+{{- $tenancy := (.Values.tenancy | default dict).mode | default "single" | toString -}}
+{{- if not (has $tenancy (list "single" "multi")) -}}
+{{- fail (printf "tenancy.mode must be single or multi (got %q). The server refuses to start with any other value." $tenancy) -}}
+{{- end -}}
+{{- /*
 Digest-pinned images at register (#1703). The server refuses at boot any
 deploy.require_digest other than off, warn or enforce
 (domain.ParseDigestRequirement); refuse the same here. A bare `off` in a

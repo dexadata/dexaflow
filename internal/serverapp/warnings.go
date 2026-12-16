@@ -326,7 +326,7 @@ func oidcNameWarnings(ctx context.Context, ck oidcNameChecker, c config.AuthSect
 				Msg: tenantsKey + " maps " + quotedList(claims) + " to the tenant " + quoted(tenant) +
 					", which does not exist. Every login carrying those claim values is denied. The migrations create only " +
 					quoted("default") + "; create " + quoted(tenant) + " through the service API " +
-					"(PUT /api/v2/service/tenants/" + tenant + ", enabled by auth.service_token), or map them to " + quoted("default"),
+					"(PUT /api/v2/service/tenants/" + tenant + ", enabled by auth.service_token, and by tenancy.mode: multi for the first one), or map them to " + quoted("default"),
 				Key:        tenantsKey,
 				Value:      tenant,
 				MissingKey: tenantsKey,
