@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`dexaflow lite restore` no longer writes the workspace into the home the backup was taken under (#2725). A workspace under that home moves to the same place under the current one and the restored `config.yaml` names it; any other path outside the current home is refused unless `--workspace <dir>` says where to restore it. An archive entry that points outside the workspace is refused.'
+time: 2026-12-16T08:00:01.000000000+00:00

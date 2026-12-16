@@ -86,6 +86,16 @@ is left running. It logs each phase:
 ✓ restore complete; run `dexaflow lite` to start.
 ```
 
+The workspace goes to the path the archive's `config.yaml` names when that
+path is under your home. An archive taken under another home (another user,
+or another machine) brings its workspace to the same place under yours: a
+backup of `/home/ana/dexaflow` restored by `bia` writes `/home/bia/dexaflow`,
+and the restored `config.yaml` names that path. A workspace outside the home
+it was taken in is refused before anything is written; choose where it goes
+with `--workspace <dir>`, which also sets the path in the restored
+`config.yaml`. Archives from before 0.6.2 do not record their home, so a
+workspace from another home needs `--workspace`.
+
 The archive always holds a managed-Postgres datastore, since `backup` covers
 that path only. The restore pins the install to the managed Postgres, so a
 plain `dexaflow lite` starts the restored data even on a machine where Docker

@@ -221,7 +221,8 @@ that Secret (several previous secrets comma-separated); the chart refuses
 previous cannot contain a comma or start or end with whitespace, a trailing
 newline included: one created with `kubectl create secret --from-file` from a
 file that ends in a newline has to be recreated without it. A previous secret
-is held to the same strength as the current one: a server that is not Lite
+is held to the same strength as the current one: a server other machines can
+reach (every server that is not Lite, and Lite listening beyond loopback)
 refuses one under 32 bytes or one of the example secrets, since it would keep
 verifying tokens anyone could forge. Replacing a short secret therefore signs
 everyone out once.

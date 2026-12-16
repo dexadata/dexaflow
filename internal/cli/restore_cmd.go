@@ -25,6 +25,7 @@ import (
 func newRestoreCommand() *cobra.Command {
 	var input string
 	var force bool
+	var workspace string
 	cmd := &cobra.Command{
 		Use:   "restore",
 		Short: "Restore a Lite install from an archive produced by `dexaflow lite backup`.",
@@ -40,20 +41,25 @@ func newRestoreCommand() *cobra.Command {
 			"The archive's config is restored as it is: an archive from before this install " +
 			"had a key of its own restores onto the published key, and `dexaflow lite " +
 			"migrate-key` moves it.\n\n" +
+			"The workspace is restored to the path the archive's config names when that path is " +
+			"under this home; a workspace that was under the home the backup was taken in moves to " +
+			"the same place under this one, and the restored config.yaml names the new path. Any " +
+			"other path outside this home is refused unless --workspace says where to restore it.\n\n" +
 			"By default refuses to overwrite an install that already has a datastore (the managed " +
 			"~/.dexaflow/pgdata, or a Docker datastore a Lite run used); pass --force to confirm.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runRestore(cmd, input, force)
+			return runRestore(cmd, input, force, workspace)
 		},
 	}
 	cmd.Flags().StringVarP(&input, "input", "i", "", "path to the archive (required)")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing ~/.dexaflow install that has a datastore")
+	cmd.Flags().StringVar(&workspace, "workspace", "", "directory to restore the workspace to (default: the archive's workspace, moved under this home)")
 	_ = cmd.MarkFlagRequired("input") //nolint:errcheck // Cobra returns nil for a known flag name; the error path is unreachable
 	return cmd
 }
 
-func runRestore(cmd *cobra.Command, input string, force bool) error {
+func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag string) error {
 	out := cmd.OutOrStdout()
 	home := invokingUserHome()
 	if home == "" {
@@ -74,6 +80,13 @@ func runRestore(cmd *cobra.Command, input string, force bool) error {
 	homeHasData := liteHomeHasDatastore(leoflowHome)
 	if serr := decideRestoreSafe(archive.Manifest.SchemaVersion, embedded, homeHasData, force); serr != nil {
 		return serr
+	}
+
+	// Where the workspace goes is settled before anything is written, so a
+	// path this restore refuses leaves the install untouched (#2725).
+	workspaceDir, werr := planRestoreWorkspace(&archive, home, workspaceFlag)
+	if werr != nil {
+		return werr
 	}
 
 	devPrintf(out, "  archive: dexaflow=%s schema=%d created=%s\n",
@@ -117,10 +130,6 @@ func runRestore(cmd *cobra.Command, input string, force bool) error {
 	}
 
 	if len(archive.Workspace) > 0 {
-		workspaceDir, werr := workspaceDirFromConfig(archive.Config)
-		if werr != nil {
-			return fmt.Errorf("resolving workspace dir from restored config: %w", werr)
-		}
 		devPrintf(out, "▸ restoring workspace to %s …\n", workspaceDir)
 		if err := restoreWorkspaceTree(workspaceDir, archive.Workspace); err != nil {
 			return err
@@ -312,6 +321,11 @@ func restoreWorkspaceTree(workspace string, files map[string][]byte) error {
 		return fmt.Errorf("creating workspace dir: %w", err)
 	}
 	for rel, data := range files {
+		// An entry must stay inside the workspace: a crafted archive with
+		// ../ or an absolute name writes nothing outside it.
+		if !filepath.IsLocal(rel) {
+			return fmt.Errorf("archive entry workspace/%s is outside the workspace; refusing it", rel)
+		}
 		dst := filepath.Join(workspace, rel)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 			return err
