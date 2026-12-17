@@ -402,7 +402,7 @@ So the chart splits the delivery:
 
 | What | How |
 |---|---|
-| `issuer`, `clientId`, `redirectUrl`, `tenantClaim`, `scopes`, `groupsClaim`, `defaultRole`, `allowedEmailDomains`, `breakGlassEmails`, `jitProvisioning`, `clockSkewSeconds` | `DEXAFLOW_AUTH_OIDC_*` env vars, the way the rest of this chart delivers server settings |
+| `issuer`, `clientId`, `redirectUrl`, `tenantClaim`, `scopes`, `groupsClaim`, `defaultRole`, `allowedEmailDomains`, `breakGlassEmails`, `jitProvisioning`, `linkByEmail`, `clockSkewSeconds` | `DEXAFLOW_AUTH_OIDC_*` env vars, the way the rest of this chart delivers server settings |
 | `tenantClaims`, `roleMappings` | a ConfigMap mounted read-only at `/etc/dexaflow/oidc`, with `DEXAFLOW_CONFIG` pointing at it |
 | `clientSecret` | the chart-managed Secret (or `auth.oidc.existingSecret`), by `secretKeyRef`: never the ConfigMap |
 
@@ -444,21 +444,24 @@ GitOps sync never shows, since Argo CD does not render `NOTES.txt`:
   the server away from the mounted file and take the tenant pin with it.
 
 `auth.oidc.jitProvisioning` defaults to `true` here, unlike the server's own
-default, because `false` means no SSO login can succeed at all: a login is matched
-to a user by `(oidc_provider, oidc_subject)`, and just-in-time provisioning is the
-only code path that ever writes those two columns, so there is nothing to match
-and every first login is denied (audited `no_user_jit_off`) behind a generic 403.
+default, because `false` means no SSO login can succeed at all unless
+`linkByEmail` is on: a login is matched to a user by `(oidc_provider,
+oidc_subject)`, and only just-in-time provisioning or the link by email write
+those two columns, so there is nothing to match and every first login is denied
+(audited `no_user_jit_off`) behind a generic 403.
 It is not a widening of who may log in: the tenant pin, `email_verified` and
 `allowedEmailDomains` decide that, and a JIT-created row carries only the roles
 `roleMappings`/`defaultRole` resolve, which is none by default. One address it
 cannot serve either way is one that already has a LOCAL password account in the
 same tenant (compared without case): provisioning refuses to create a second
 account for it and the login is denied `email_in_use`, so keep
-`breakGlassEmails` off the domain your users sign in with.
+`breakGlassEmails` off the domain your users sign in with. `linkByEmail: true`
+(off by default) binds such a login to the existing account instead, removing
+its password; it never links an administrator or a `breakGlassEmails` address.
 
 Two more it only warns about, in `NOTES.txt`, because both are legitimate
-configurations that are almost always mistakes: `jitProvisioning: false` (no
-login can succeed), an empty `breakGlassEmails` (SSO
+configurations that are almost always mistakes: `jitProvisioning: false` with
+`linkByEmail: false` (no login can succeed), an empty `breakGlassEmails` (SSO
 becomes the only way in, so an IdP outage or one wrong `tenantClaims` key locks out
 everybody, including whoever has to fix it), and neither `roleMappings` nor
 `defaultRole` set (role resolution is default-deny, so logins succeed into a UI
@@ -544,7 +547,8 @@ differ from what's committed.
 | auth.oidc.existingSecret | string | `""` | Name of a Secret with key `oidcClientSecret` (takes precedence over `clientSecret`). Separate from `auth.existingSecret` on purpose: the JWT signing key and the IdP client secret rotate on different schedules and are usually owned by different people. Like every `existingSecret` in this chart it is outside the `checksum/secret` annotation's visibility, so rotating it needs a manual `kubectl rollout restart`. |
 | auth.oidc.groupsClaim | string | `"groups"` | ID-token claim carrying the user's IdP groups; its values are what `roleMappings` matches on. Entra emits `groups` (object ids unless the app registration is configured to emit names); Okta emits whatever the groups claim is named in the authorization server. |
 | auth.oidc.issuer | string | `""` | The IdP's issuer URL, `https://` only (the ID token's `iss` is pinned to it, a token from any other issuer is rejected). Entra: `https://login.microsoftonline.com/<tenant-id>/v2.0`. Google Workspace: `https://accounts.google.com`. Okta: `https://<org>.okta.com`. |
-| auth.oidc.jitProvisioning | bool | `true` | Create the Dexaflow user row on first successful OIDC login. ON here, unlike the server default, because OFF means no SSO login can succeed at all: a login resolves its user by `(provider, subject)` alone and the only code path that ever writes those two columns is this one, so there is no supported way to pre-provision an account an SSO login will match, and every first login is denied with a generic 403 whose reason (`no_user_jit_off`) reaches only the audit log. Turning it on is not a widening of who may log in: the tenant pin, `email_verified` and `allowedEmailDomains` decide that, and the created row carries only the roles `roleMappings`/`defaultRole` resolve, which is none by default. One case it cannot serve either way: an address that another account of the same tenant already holds (a LOCAL password account, for example), compared without case, is not provisioned a second time and the login is denied `email_in_use`, so do not create local accounts for the addresses your users sign in with. |
+| auth.oidc.jitProvisioning | bool | `true` | Create the Dexaflow user row on first successful OIDC login. ON here, unlike the server default, because OFF means no SSO login can succeed at all: a login resolves its user by `(provider, subject)` alone and the only code path that ever writes those two columns is this one, so there is no supported way to pre-provision an account an SSO login will match, and every first login is denied with a generic 403 whose reason (`no_user_jit_off`) reaches only the audit log. Turning it on is not a widening of who may log in: the tenant pin, `email_verified` and `allowedEmailDomains` decide that, and the created row carries only the roles `roleMappings`/`defaultRole` resolve, which is none by default. One case it cannot serve either way: an address that another account of the same tenant already holds (a LOCAL password account, for example), compared without case, is not provisioned a second time and the login is denied `email_in_use`, so do not create local accounts for the addresses your users sign in with, or turn on `linkByEmail`. |
+| auth.oidc.linkByEmail | bool | `false` | Bind a first SSO login to the existing account of the tenant that holds its verified address, compared without case, instead of refusing it as `email_in_use` (`auth.oidc.link_by_email`). OFF by default: with it on, whoever controls an address at the IdP takes over the Dexaflow account that holds it, so turn it on only for an IdP whose addresses you trust. Only an active account with no SSO identity yet is linked, never one with administrative permissions or an address in `breakGlassEmails`. The link removes the account's local password, ends its sessions and revokes its API tokens, and the login replaces its roles with the ones `roleMappings`/`defaultRole` resolve. Every link is audited as `oidc.link`. With it on, `jitProvisioning` may be off: create the users beforehand with `dexaflow auth create-user` and their first SSO login binds to them. |
 | auth.oidc.logout | string | `"idp"` | What "Sign out" does with the session at the IdP (`auth.oidc.logout`, ADR 0110). `idp` (the default) ends it too: the browser is sent to the IdP's `end_session_endpoint` with the ID token as `id_token_hint`, so the next sign-in asks for credentials again. `local` only clears the Dexaflow session and leaves the IdP signed in, so the next sign-in goes straight through. An IdP that publishes no `end_session_endpoint` (Google, Cognito) falls back to `local` and the server logs a WARN at boot. |
 | auth.oidc.postLogoutRedirectUrl | string | `""` | Where the IdP sends the browser after it ended its session (`auth.oidc.post_logout_redirect_url`), sent as `post_logout_redirect_uri`. Most IdPs only honour a URL registered with the client, so register it there too. Empty (the default) sends none and the IdP shows its own signed-out page. Used only with `logout: idp`. |
 | auth.oidc.redirectUrl | string | `""` | This server's callback URL as registered with the IdP; it must end in `/api/v2/auth/oidc/callback` and be reachable from the browser, not from inside the cluster. `https://` is required except on loopback hosts, so this is the ingress hostname, never the Service name. |
