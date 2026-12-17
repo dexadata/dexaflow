@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ const (
 	auditOIDCLoginFailure = "oidc.login.failure"
 	auditOIDCTenantReject = "oidc.tenant_pin_rejected"
 	auditOIDCJITProvision = "oidc.jit_provision"
+	auditOIDCLink         = "oidc.link"
 	auditBreakGlass       = "auth.break_glass"
 )
 
@@ -46,6 +48,12 @@ type OIDCUserStore interface {
 	// UserEmailInUse reports whether any user of the tenant holds the address,
 	// compared case-insensitively. JIT asks it before inserting.
 	UserEmailInUse(ctx context.Context, tenant, email string) (bool, error)
+	// LinkOIDCIdentityByEmail binds (provider, subject) to the one active
+	// account of the tenant that holds the address, compared without case, has
+	// no OIDC identity yet and no administrative permission, and removes its
+	// local password. auth.ErrUserNotFound means no account holds the address;
+	// the auth.ErrLink* errors name each refusal.
+	LinkOIDCIdentityByEmail(ctx context.Context, tenant, email, provider, subject string) (auth.OIDCLinkResult, error)
 	// CreateOIDCUser JIT-provisions an OIDC-only user with the given roles.
 	CreateOIDCUser(ctx context.Context, tenant, email, provider, subject string, roles []string) (*auth.User, error)
 	// RoleExists reports whether a role name exists for the tenant, used to fail
@@ -81,6 +89,9 @@ type OIDCSettings struct {
 	// JITProvisioning is auth.oidc.jit_provisioning: create a user on first
 	// OIDC login.
 	JITProvisioning bool
+	// LinkByEmail is auth.oidc.link_by_email: bind a first OIDC login to the
+	// existing account that holds its verified address (#1166).
+	LinkByEmail bool
 	// AutoRedirect is auth.oidc.auto_redirect: start the login flow on the
 	// sign-in page instead of rendering it.
 	AutoRedirect bool
@@ -382,9 +393,9 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 		}
 		resolved = &auth.User{ID: user.ID, TenantID: user.TenantID, Email: id.Email, Roles: loginRoles}
 	case errors.Is(err, auth.ErrUserNotFound):
-		resolved, err = d.jitProvision(c, id, loginRoles)
+		resolved, err = d.firstLogin(c, id, loginRoles)
 		if err != nil {
-			return nil, err // jitProvision already audited + answered the rejection
+			return nil, err // firstLogin already audited + answered the rejection
 		}
 	default:
 		d.logger.Error("oidc: resolving user", "error", err)
@@ -403,6 +414,95 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 		return nil, errRejected
 	}
 	return resolved, nil
+}
+
+// firstLogin resolves an identity no account carries yet: it links the
+// account that holds the verified address when auth.oidc.link_by_email is on,
+// and otherwise, or when no account holds it, provisions one per D4. Sign-in
+// through IAP never links: its assertion carries no email_verified claim, so
+// an address alone must not take over an existing account (ADR 0120).
+func (d oidcDeps) firstLogin(c *gin.Context, id *oidc.VerifiedIdentity, loginRoles []string) (*auth.User, error) {
+	if d.cfg.LinkByEmail && d.via != viaIAP {
+		linked, found, err := d.linkByEmail(c, id, loginRoles)
+		if err != nil || found {
+			return linked, err
+		}
+	}
+	return d.jitProvision(c, id, loginRoles)
+}
+
+// Audited reasons of a refused link (auth.oidc.link_by_email).
+const (
+	reasonLinkBreakGlass    = "link_refused_break_glass"
+	reasonLinkPrivileged    = "link_refused_privileged"
+	reasonLinkInactive      = "link_refused_inactive"
+	reasonLinkAlreadyLinked = "link_already_linked"
+	reasonLinkAmbiguous     = "link_ambiguous"
+	reasonLinkFailed        = "link_failed"
+)
+
+// linkByEmail binds the identity to the existing account of the tenant that
+// holds its verified address (ADR 0057, amendment on D3). found is false, with
+// no error, when no account holds the address, so the caller goes on to JIT
+// provisioning.
+//
+// A break-glass address is refused before the store is asked: the hatch is a
+// local password login, and linking would remove that password. The store
+// refuses an inactive, an already linked or an administrative account. An
+// account already carrying an identity is resolved like a JIT conflict: it is
+// this identity when a concurrent login of it linked first, and the address
+// of someone else otherwise (link_already_linked).
+//
+// The link commits before the login's role reconciliation. When that fails,
+// the login is refused with the account already linked and still holding its
+// old roles; the next login reconciles them.
+func (d oidcDeps) linkByEmail(c *gin.Context, id *oidc.VerifiedIdentity, loginRoles []string) (user *auth.User, found bool, err error) {
+	ctx := c.Request.Context()
+	email := normalizeEmail(id.Email)
+	if d.breakGlassAddress(email) {
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonLinkBreakGlass)
+		return nil, true, errRejected
+	}
+	res, err := d.users.LinkOIDCIdentityByEmail(ctx, id.Tenant, email, id.Provider, id.Subject)
+	switch {
+	case err == nil:
+		d.recordCtx(ctx, auditOIDCLink, id.Tenant, res.User.ID, id.Email, "success", map[string]string{
+			"subject":          id.Subject,
+			"password_cleared": strconv.FormatBool(res.PasswordCleared),
+			"tokens_revoked":   strconv.FormatInt(res.TokensRevoked, 10),
+			"previous_roles":   strings.Join(res.User.Roles, ","),
+			"roles":            strings.Join(loginRoles, ","),
+		})
+		return &auth.User{ID: res.User.ID, TenantID: id.Tenant, Email: res.User.Email, Roles: loginRoles}, true, nil
+	case errors.Is(err, auth.ErrUserNotFound):
+		return nil, false, nil
+	case errors.Is(err, auth.ErrLinkAlreadyLinked), errors.Is(err, domain.ErrConflict):
+		user, err = d.resolveProvisionConflict(c, id, loginRoles, reasonLinkAlreadyLinked)
+		return user, true, err
+	case errors.Is(err, auth.ErrLinkInactive):
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonLinkInactive)
+	case errors.Is(err, auth.ErrLinkPrivileged):
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonLinkPrivileged)
+	case errors.Is(err, auth.ErrLinkAmbiguous):
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonLinkAmbiguous)
+	default:
+		// Includes domain.ErrValidation for an empty provider or subject, which
+		// the verifier never lets through, so it has no reason of its own.
+		d.logger.Error("oidc: linking by email", "error", err)
+		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonLinkFailed)
+	}
+	return nil, true, errRejected
+}
+
+// breakGlassAddress reports whether the address is in
+// auth.oidc.break_glass_emails, compared as the password gate compares it.
+func (d oidcDeps) breakGlassAddress(email string) bool {
+	for _, e := range d.cfg.BreakGlassEmails {
+		if normalizeEmail(e) == email {
+			return true
+		}
+	}
+	return false
 }
 
 // jitProvision handles the no-matching-row case per D4: reject when JIT is off,
@@ -438,7 +538,7 @@ func (d oidcDeps) jitProvision(c *gin.Context, id *oidc.VerifiedIdentity, loginR
 			return nil, errRejected
 		}
 		if errors.Is(err, domain.ErrConflict) {
-			return d.resolveProvisionConflict(c, id, loginRoles)
+			return d.resolveProvisionConflict(c, id, loginRoles, reasonEmailInUse)
 		}
 		d.logger.Error("oidc: jit provisioning", "error", err)
 		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "jit_failed")
@@ -457,8 +557,8 @@ const reasonEmailInUse = "email_in_use"
 // only case it may resolve is a concurrent login of the same identity that
 // committed first; that row passes the same checks as a returning user
 // (active, same tenant) before a session is bound to it. No row for the
-// identity means another account took the address after the check.
-func (d oidcDeps) resolveProvisionConflict(c *gin.Context, id *oidc.VerifiedIdentity, loginRoles []string) (*auth.User, error) {
+// identity means another account holds the address, audited as taken.
+func (d oidcDeps) resolveProvisionConflict(c *gin.Context, id *oidc.VerifiedIdentity, loginRoles []string, taken string) (*auth.User, error) {
 	u, active, err := d.users.FindUserByOIDCSubject(c.Request.Context(), id.Provider, id.Subject)
 	switch {
 	case err == nil && !active:
@@ -468,7 +568,7 @@ func (d oidcDeps) resolveProvisionConflict(c *gin.Context, id *oidc.VerifiedIden
 	case err == nil:
 		return &auth.User{ID: u.ID, TenantID: u.TenantID, Email: u.Email, Roles: loginRoles}, nil
 	case errors.Is(err, auth.ErrUserNotFound):
-		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, reasonEmailInUse)
+		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, taken)
 	default:
 		d.logger.Error("oidc: jit provisioning conflict lookup", "error", err)
 		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "jit_failed")

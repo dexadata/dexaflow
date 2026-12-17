@@ -868,15 +868,32 @@ settings:
     edition: Cluster
     description: >-
       Create a user row on first OIDC login when none matches; the new row is granted
-      the roles from `role_mappings` (or `default_role`). **Off means no SSO login
-      can succeed**: a login is matched by `(oidc_provider, oidc_subject)` and JIT
-      is the only path that ever writes those columns, so there is no supported
-      way to pre-provision a matching account and every first login is denied (audited
-      `no_user_jit_off`). The Helm chart therefore defaults `auth.oidc.jitProvisioning`
-      to `true`. An address that another account of the same tenant already
-      holds, compared without case, is not provisioned a second time (audited
-      `email_in_use`). The server logs a WARN at boot when it is off, so the cause
-      is visible before the first login is attempted.
+      the roles from `role_mappings` (or `default_role`). **Off means no first SSO
+      login can succeed unless `link_by_email` is on**: a login is matched by
+      `(oidc_provider, oidc_subject)` and only JIT or the link write those columns, so
+      every other first login is denied (audited `no_user_jit_off`). The Helm chart
+      therefore defaults `auth.oidc.jitProvisioning` to `true`. An address that
+      another account of the same tenant already holds, compared without case, is not
+      provisioned a second time (audited `email_in_use`) unless `link_by_email` is on.
+      The server logs a WARN at boot when both are off, so the cause is visible before
+      the first login is attempted.
+  auth.oidc.link_by_email:
+    edition: Cluster
+    description: >-
+      Bind a first SSO login to the account of the tenant that already holds its
+      verified address, compared without case, instead of refusing it as
+      `email_in_use` or provisioning a second one. **Off by default**: with it on,
+      whoever controls an address at the identity provider takes over the Dexaflow
+      account that holds it, so turn it on only for an IdP whose addresses you trust.
+      Only an active account with no SSO identity yet is linked, and never one with
+      administrative permissions or an address in `break_glass_emails`: those stay
+      local (audited `link_refused_privileged` and `link_refused_break_glass`). The
+      link removes the account's local password, so the identity provider becomes its
+      only sign-in, ends the sessions and revokes the API tokens the account had, and
+      the login's role reconciliation replaces the roles it was created with by the
+      mapped ones. Each link is audited as `oidc.link`. With it on, `jit_provisioning`
+      may stay off: create the users beforehand and their first login binds to them.
+      Helm: `auth.oidc.linkByEmail`.
   auth.oidc.auto_redirect:
     edition: Cluster
     description: >-

@@ -1013,6 +1013,8 @@ spec:
               value: {{ .ctx.Values.auth.oidc.groupsClaim | quote }}
             - name: DEXAFLOW_AUTH_OIDC_JIT_PROVISIONING
               value: {{ .ctx.Values.auth.oidc.jitProvisioning | quote }}
+            - name: DEXAFLOW_AUTH_OIDC_LINK_BY_EMAIL
+              value: {{ .ctx.Values.auth.oidc.linkByEmail | quote }}
             - name: DEXAFLOW_AUTH_OIDC_AUTO_REDIRECT
               value: {{ .ctx.Values.auth.oidc.autoRedirect | quote }}
             - name: DEXAFLOW_AUTH_OIDC_CLOCK_SKEW_SECONDS

@@ -111,6 +111,7 @@ func discoverOIDCFlow(ctx context.Context, cfg *config.ServerConfig, logger *slo
 	logger.Info("oidc login enabled",
 		"issuer", cfg.Auth.OIDC.Issuer,
 		"jit_provisioning", cfg.Auth.OIDC.JITProvisioning,
+		"link_by_email", cfg.Auth.OIDC.LinkByEmail,
 		"break_glass_accounts", len(cfg.Auth.OIDC.BreakGlassEmails),
 		"logout", oidcLogoutMode(cfg.Auth.OIDC, flow.EndSessionEndpoint()))
 	warnLocalOnlyLogout(logger, cfg.Auth.OIDC, flow.EndSessionEndpoint())
@@ -289,6 +290,7 @@ func oidcSettings(o config.OIDCSection) api.OIDCSettings {
 		DefaultRole:      o.DefaultRole,
 		BreakGlassEmails: o.BreakGlassEmails,
 		JITProvisioning:  o.JITProvisioning,
+		LinkByEmail:      o.LinkByEmail,
 		AutoRedirect:     o.AutoRedirect,
 		Logout:           o.Logout,
 	}

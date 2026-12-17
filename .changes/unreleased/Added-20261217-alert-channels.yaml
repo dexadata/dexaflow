@@ -1,0 +1,3 @@
+kind: Added
+body: '**Alerts post to Google Chat, Microsoft Teams and Discord** (#424): an `alerts:` rule in `dexaflow.yaml` takes `type: google_chat`, `teams` or `discord` next to `slack` and `webhook`, and the scheduler sends each channel the body its webhook expects (`teams` sends an Adaptive Card to a Teams Workflows webhook; the retired Office 365 connector webhooks no longer post, so a `webhook` rule pointed at Teams never worked). Upgrade the control plane before deploying a DAG that uses a new type: an older server refuses its `dag.json`.'
+time: 2026-12-17T12:00:00.000000+00:00

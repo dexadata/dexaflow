@@ -109,7 +109,11 @@ Opening the UI sends them through Google sign-in at IAP, then straight in: the
 sign-in page forwards to `/api/v2/auth/iap/login`, which creates the user on the
 first visit (`jitProvisioning`) with `defaultRole`. The assertion carries no
 groups, so any other role is assigned in Dexaflow, and sign-in leaves the roles
-of a returning user as they are. Only Google accounts sign in.
+of a returning user as they are. Only Google accounts sign in. A first IAP
+sign-in never links to an existing account by address, since the assertion
+carries no `email_verified` claim (`auth.oidc.link_by_email` applies to OIDC
+only); an address already held by another account is refused as
+`email_in_use`.
 
 Users are keyed like a Google OIDC sign-in, so a deployment that moves from
 `auth.oidc` with Google to IAP keeps its users. Their roles are kept as they

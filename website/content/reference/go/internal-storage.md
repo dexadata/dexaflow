@@ -2420,7 +2420,7 @@ func (r *Repository) LatestRunsForDags(ctx context.Context, tenant string, dagID
 LatestRunsForDags returns up to perDag most\-recent runs for each named DAG, keyed by dag\_id, in a single windowed query \(no per\-DAG round trips\).
 
 <a name="Repository.LinkOIDCIdentityByEmail"></a>
-### func \(\*Repository\) [LinkOIDCIdentityByEmail](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_oidc_link.go#L31>)
+### func \(\*Repository\) [LinkOIDCIdentityByEmail](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_oidc_link.go#L35>)
 
 ```go
 func (r *Repository) LinkOIDCIdentityByEmail(ctx context.Context, tenant, email, provider, subject string) (auth.OIDCLinkResult, error)
@@ -2428,7 +2428,7 @@ func (r *Repository) LinkOIDCIdentityByEmail(ctx context.Context, tenant, email,
 
 LinkOIDCIdentityByEmail binds an OIDC identity \(provider, subject\) to the one existing account of the tenant that holds the verified address, compared case\-insensitively, and removes that account's local password \(\#1166\).
 
-It refuses, writing nothing, when no account holds the address \(auth.ErrUserNotFound\), when several do \(auth.ErrLinkAmbiguous\), when the account is inactive \(auth.ErrLinkInactive\), already has an OIDC identity \(auth.ErrLinkAlreadyLinked\) or holds an administrative permission \(auth.ErrLinkPrivileged\). A subject already bound to another account surfaces as domain.ErrConflict. The candidates are locked and the update is guarded on the same conditions, in one transaction. The privilege check runs after the lock, so a role grant committed while the link waited is seen, and a grant that starts after it waits for the link to commit.
+It refuses, writing nothing, when no account holds the address \(auth.ErrUserNotFound\), when several do \(auth.ErrLinkAmbiguous\), when the account is inactive \(auth.ErrLinkInactive\), already has an OIDC identity \(auth.ErrLinkAlreadyLinked\) or holds an administrative permission \(auth.ErrLinkPrivileged\). A subject already bound to another account surfaces as domain.ErrConflict. The candidates are locked and the update is guarded on the same conditions, in one transaction. The privilege check runs after the lock, so a role grant committed while the link waited is seen, and a grant that starts after it waits for the link to commit. The account changes hands, so the link also ends its sessions and revokes its live API tokens.
 
 Whether a login may link at all \(an opt\-in setting, the break\-glass list, the trust in the identity provider's email\_verified\) is the caller's decision; this method only enforces what the rows themselves rule out. The returned user carries its roles as they were before the link: the login's role reconciliation replaces them right after.
 

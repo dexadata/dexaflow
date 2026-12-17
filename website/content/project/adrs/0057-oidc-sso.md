@@ -411,3 +411,58 @@ A separate, shorter ceiling for SSO sessions (a claim on the tokens the
 callback mints and an `auth.oidc` lifetime) is left open in #2687: the
 documented deactivation covers offboarding today, and the ceiling would only
 shrink the window for users nobody deactivates.
+
+## Amendment (2026-12-17): D3's verified link key is implemented, behind `auth.oidc.link_by_email`
+
+The amendment on D4 left open the link it described: an administrator
+pre-creates the user, and the first SSO login binds the subject to it. It now
+exists (#1166), as an opt-in setting, `auth.oidc.link_by_email`, off by
+default. It is opt-in because it lets an IdP account claim an existing account
+by address alone: whoever controls an address at the IdP takes over the
+Dexaflow account that holds it. The tenant pin, `email_verified` and
+`allowed_email_domains` (D6) bound who that can be; the operator decides
+whether the IdP's addresses are trustworthy enough for it.
+
+**What the link does.** On a first login (no row for the `(oidc_provider,
+oidc_subject)` pair), with the setting on, the account of the tenant whose
+address matches the verified one (trimmed, then both sides lowercased), is
+given the identity, in one transaction that locks the row. Its local password
+is removed in the same statement, so the IdP becomes its only sign-in. The
+account changes hands, so what the password opened ends with it, as on a
+password change (#2684) and a deactivation: `sessions_valid_after` is set to the
+end of the second before the link, taken on the application clock after the row
+lock (the check compares whole seconds and refuses the cutoff's own second,
+which would also refuse the session the login mints next), and never moved
+back from a later cutoff already stored. A password session opened earlier in
+the link's own second survives it. The account's live API tokens are revoked. The event is audited as
+`oidc.link` with the subject, `password_cleared`, `tokens_revoked` and the roles
+the account had. The login then goes through D5 reconciliation like any
+other: the account's roles become the mapped set. D4's amendment said an
+administrator would pre-create the user "with the roles they intend"; under
+D5 that holds only for roles the IdP mapping also gives, and the operations
+docs say so. No account holding the address means the login continues to JIT
+(D4) as before.
+
+**What it refuses**, each as its own audited reason behind the same generic
+browser denial:
+
+- more than one account holding the address in some spelling
+  (`link_ambiguous`): rows from before addresses were stored lowercased;
+- an inactive account (`link_refused_inactive`): a login must not bring it
+  back;
+- an account that already has an OIDC identity (`link_already_linked`): a
+  second identity never replaces the first. A concurrent login of the same
+  identity that linked first is resolved like the JIT conflict, by subject;
+- an account with administrative permissions (`link_refused_privileged`): a
+  role named `admin`, the admin action, or write on users or on all resources,
+  checked after the row lock so a grant committed during the wait is seen.
+  Those accounts stay local;
+- an address in `break_glass_emails` (`link_refused_break_glass`), before the
+  database is asked: the break-glass hatch is a local password login, and the
+  link would remove the password.
+
+The link commits before D5 reconciliation. If reconciliation fails, the login
+is refused with the account already linked and still holding its old roles; the
+next login reconciles them. The boot warning on `jit_provisioning: false` now
+fires only when the link is off too, since a pre-created account is then the
+supported way in.

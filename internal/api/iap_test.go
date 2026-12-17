@@ -433,3 +433,17 @@ func TestIAPAuthMethods(t *testing.T) {
 		t.Errorf("auth methods under IAP = %s, want sso false and password (break-glass) true", body)
 	}
 }
+
+// Sign-in through IAP never links by address, even with the setting on:
+// the assertion carries no email_verified claim, so the address alone must
+// not bind a Google identity to an account that already exists.
+func TestIAPLoginNeverLinksByEmail(t *testing.T) {
+	env := iapServer(t, true, OIDCSettings{DefaultRole: "viewer", JITProvisioning: false, LinkByEmail: true})
+	rec := iapGet(env.srv, iapLoginPath, "alice", nil)
+	if ck := sessionCookie(rec); ck != nil && ck.Value != "" {
+		t.Fatal("IAP sign-in signed an unknown identity in")
+	}
+	if env.store.linkCalls != 0 {
+		t.Errorf("LinkOIDCIdentityByEmail called %d times under IAP", env.store.linkCalls)
+	}
+}
