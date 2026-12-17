@@ -694,7 +694,7 @@ func TestSourceModeScan(t *testing.T) {
 				t.Fatal(err)
 			}
 			scan := scanSourceMode(dir, cfg)
-			needs := strings.Join(scan.needs, "\n")
+			needs := strings.Join(scan.needsOn(baseRuntimeRef), "\n")
 			if tc.refuse == "" && needs != "" {
 				t.Errorf("needs = %q, want none", needs)
 			}
@@ -793,5 +793,62 @@ func TestDeployWatchInSourceMode(t *testing.T) {
 	specs := fake.specs()
 	if specs[1].Image != runtimeRef || specs[1].Source != changed || builderRan(log) {
 		t.Errorf("redeploy = image %s, source %q, builder ran %v; want the saved dag.py on %s with no build", specs[1].Image, specs[1].Source, builderRan(log), runtimeRef)
+	}
+}
+
+// baseRuntimeRef and dataRuntimeRef are the two published runtime variants.
+const (
+	baseRuntimeRef = "ghcr.io/dexadata/dexaflow-runtime:py3.11-v0.6.2@sha256:" + "0000000000000000000000000000000000000000000000000000000000000000"
+	dataRuntimeRef = "ghcr.io/dexadata/dexaflow-runtime:py3.11-data-v0.6.2@sha256:" + "0000000000000000000000000000000000000000000000000000000000000000"
+)
+
+// #2628: on the data runtime image, connectors whose providers it installs
+// need no build; one it lacks still does and is named; on the base image
+// every connector needs a build, as before.
+func TestSourceModeConnectorsOnTheDataRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml, image, refuse string
+	}{
+		{name: "data image, its providers", yaml: "connectors: [http, postgres]\n", image: dataRuntimeRef},
+		{name: "data image, one missing", yaml: "connectors: [http, slack]\n", image: dataRuntimeRef, refuse: "slack: not on the data runtime image"},
+		{name: "base image", yaml: "connectors: [http]\n", image: baseRuntimeRef, refuse: "connectors in dexaflow.yaml (provider packages to install)"},
+		{name: "data image, dependencies still build", yaml: "connectors: [http]\ndependencies: [requests]\n", image: dataRuntimeRef, refuse: "dependencies in dexaflow.yaml"},
+		{name: "no connectors", image: baseRuntimeRef},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeProjectFile(t, dir, "dexaflow.yaml", "dag_id: etl\n"+tc.yaml)
+			writeProjectFile(t, dir, "dag.py", "x = 1\n")
+			cfg, err := loadDeployProject(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			needs := strings.Join(scanSourceMode(dir, cfg).needsOn(tc.image), "\n")
+			if tc.refuse == "" && needs != "" {
+				t.Errorf("needs = %q, want none", needs)
+			}
+			if tc.refuse != "" && !strings.Contains(needs, tc.refuse) {
+				t.Errorf("needs = %q, want it to name %q", needs, tc.refuse)
+			}
+		})
+	}
+}
+
+// #2628 end to end: a DAG with connectors deploys in source mode on the data
+// runtime image, with no build, and registers that image.
+func TestDeployInSourceModeOnTheDataRuntimeWithConnectors(t *testing.T) {
+	fake := newRecordingServer("")
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	_, _, builder, log := sourceModeWorkspace(t, srv.URL, dataRuntimeRef, "connectors: [http, postgres]\n")
+	out, stderr, err := run(t, "deploy", "etl", "--token", "tok", "--yes", "--builder", builder, "--config", emptyConfig(t))
+	if err != nil {
+		t.Fatalf("deploy: %v\n%s\n%s", err, out, stderr)
+	}
+	if builderRan(log) {
+		t.Error("a source mode deploy ran the builder")
+	}
+	if len(fake.registered) != 1 || fake.registered[0].Image != dataRuntimeRef {
+		t.Fatalf("registered %+v, want one spec on the data runtime image", fake.registered)
 	}
 }

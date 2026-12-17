@@ -15,6 +15,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/connectors"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -171,7 +172,10 @@ func checkSourceModeImage(image string) error {
 // would have copied into the image, which the task will not see, and which
 // it only warns about.
 type sourceModeScan struct {
-	needs  []string
+	needs []string
+	// connectors are the project's connectors, a build need unless the
+	// runtime image already carries their providers (needsOn).
+	connectors []string
 	extras []string
 	// source is the DAG source's project-relative path, for the warning.
 	source string
@@ -187,10 +191,31 @@ func scanSourceMode(dir string, cfg *domain.LeoflowConfig) sourceModeScan {
 	needs = append(needs, fileNeeds(dir)...)
 	files, err := projectFiles(dir, cfg)
 	if err != nil {
-		return sourceModeScan{needs: append(needs, fmt.Sprintf("the project's files (%v)", err))}
+		return sourceModeScan{needs: append(needs, fmt.Sprintf("the project's files (%v)", err)), connectors: cfg.Connectors}
 	}
 	modules, extras := classifyProjectFiles(dir, cfg, files)
-	return sourceModeScan{needs: append(needs, modules...), extras: extras, source: filepath.ToSlash(filepath.Clean(cfg.DagSource))}
+	return sourceModeScan{needs: append(needs, modules...), connectors: cfg.Connectors, extras: extras, source: filepath.ToSlash(filepath.Clean(cfg.DagSource))}
+}
+
+// needsOn is what makes the project need a build on the runtime image
+// image: the needs scanned, and its connectors unless image is the data
+// runtime image and installs every one of their providers (#2628). That
+// image ships them so a DAG of provider operators runs without a build, and
+// the connectors line stays, since compile checks each operator's provider
+// against it.
+func (s sourceModeScan) needsOn(image string) []string {
+	if len(s.connectors) == 0 {
+		return s.needs
+	}
+	if !connectors.IsDataRuntimeImage(image) {
+		return append([]string{"connectors in dexaflow.yaml (provider packages to install)"}, s.needs...)
+	}
+	missing := connectors.NotOnDataRuntime(s.connectors)
+	if len(missing) == 0 {
+		return s.needs
+	}
+	return append([]string{fmt.Sprintf("connectors in dexaflow.yaml (%s: not on the data runtime image)",
+		strings.Join(missing, ", "))}, s.needs...)
 }
 
 // warning words the extras of a source mode deploy of the DAG source
@@ -232,7 +257,6 @@ func configNeeds(cfg *domain.LeoflowConfig) []string {
 		what string
 	}{
 		{len(cfg.Dependencies) > 0, "dependencies in dexaflow.yaml (packages to install)"},
-		{len(cfg.Connectors) > 0, "connectors in dexaflow.yaml (provider packages to install)"},
 		{len(cfg.SystemPackages) > 0, "system_packages in dexaflow.yaml (packages to install)"},
 		{cfg.BaseImage != "", "base_image in dexaflow.yaml (the image to build on)"},
 		{cfg.Build != nil && cfg.Build.Dockerfile != "", "build.dockerfile in dexaflow.yaml (a Dockerfile to build)"},
