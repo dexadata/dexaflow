@@ -65,6 +65,13 @@ on it, cluster/node auto-upgrades stall (platforms that bound the wait override
 it after a while), and the pod still dies to involuntary disruptions. Prefer
 replicaCount > 1 — the PDB then turns itself on — or leave enabled unset (auto).
 {{- end }}
+{{- if and (eq (include "leoflow.serviceAccountName" .) "default") (eq (include "leoflow.taskNamespace" .) .Release.Namespace) (not .Values.taskServiceAccount.create) }}
+
+WARNING: the control plane runs as the namespace's "default" ServiceAccount, and
+task pods that name no ServiceAccount run as it too, in the same namespace. They
+get every cloud identity bound to it. Set serviceAccount.create=true (or
+serviceAccount.name), taskServiceAccount.create=true, or a separate taskNamespace.
+{{- end }}
 {{- $logMounters := include "leoflow.logMounterCeiling" . | int }}
 {{- if and (gt $logMounters 1) (not .Values.logs.persistence.enabled) (eq .Values.logs.sink.provider "disk") }}
 

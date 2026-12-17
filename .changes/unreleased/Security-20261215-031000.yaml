@@ -1,0 +1,3 @@
+kind: Security
+body: '**The server warns at boot when the Redis URL carries no password.** Redis holds the XCom values and live logs of every tenant, and task pods share its network. The Redis requirements page now says how to keep task pods from reaching it: a password, `taskNetworkPolicy.extraExcept` for a managed Redis, or a NetworkPolicy on an in-cluster one.'
+time: 2026-12-15T03:10:00.000000+00:00

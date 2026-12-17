@@ -169,6 +169,30 @@ The strongest separation is still one install, and so one task namespace, per
 tenant: then no list has to keep the tenants' ServiceAccounts apart. Use
 `tenants` when tenants share an install.
 
+## The control plane's identity is never a task's
+
+Two more lists name what no DAG may use, whether or not the lists above are
+set:
+
+- `deniedServiceAccounts`: ServiceAccounts `execution.service_account` may
+  never name, even when `serviceAccounts` lists them. An admission hook that
+  sets one is refused too.
+- `deniedLabels`: pod labels, as `key=value`, `execution.labels` may never
+  carry.
+
+When task pods run in the release namespace (`taskNamespace` empty, the
+default), the chart fills them with the control plane's own ServiceAccounts and
+with `app.kubernetes.io/instance=<release>`. A task running as the control
+plane's account would get its cloud identity (the one the object log sink uses,
+for example), and a pod carrying its instance label would be selected by the
+control plane's Service and NetworkPolicy. Add your own entries under
+`executor.defaults.executionAllowlist.deniedServiceAccounts` and
+`deniedLabels`; outside Helm, set
+`DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS` and
+`DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_LABELS`. A DAG that uses
+one is refused at registration with 400 naming the task, and a version
+registered earlier is refused at dispatch.
+
 ## Forcing pod fields
 
 The allowlist only refuses. To set a field on every task pod, whatever the DAG

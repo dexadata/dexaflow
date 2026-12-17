@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,10 +40,16 @@ type fakeVersionRepo struct {
 	admitErr   error
 	// setRequireDigest is the deploy.require_digest of each set-current.
 	setRequireDigest []domain.DigestRequirement
+	// current is the DAG's current version the secret gate is run against,
+	// and stamped each spec the register's gate let through.
+	current    *domain.DAGSpec
+	stamped    []domain.DAGSpec
+	registered []domain.DAGSpec
 }
 
 func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg domain.DagRegistration) (domain.DagRegistered, error) {
 	f.seen = append(f.seen, reg.SpecHash)
+	f.registered = append(f.registered, reg.Spec)
 	f.actors = append(f.actors, reg.ActorUserID)
 	f.asked = append(f.asked, reg.IsPaused)
 	f.dryRuns = append(f.dryRuns, reg.DryRun)
@@ -51,6 +58,13 @@ func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg 
 	f.requireDigest = append(f.requireDigest, reg.RequireDigest)
 	if f.err != nil {
 		return domain.DagRegistered{}, f.err
+	}
+	if reg.SecretGate != nil {
+		next := reg.Spec
+		if err := reg.SecretGate(f.current, &next); err != nil {
+			return domain.DagRegistered{}, err
+		}
+		f.stamped = append(f.stamped, next)
 	}
 	paused := f.paused
 	if reg.IsPaused != nil {
@@ -72,6 +86,11 @@ func (f *fakeVersionRepo) SetCurrentDagVersionAs(_ context.Context, tenant strin
 		if err := admit(spec); err != nil {
 			f.admitErr = err
 			return domain.CurrentVersionChange{}, fmt.Errorf("admitting: %w", err)
+		}
+		if req.SecretGate != nil {
+			if err := req.SecretGate(f.current, spec); err != nil {
+				return domain.CurrentVersionChange{}, err
+			}
 		}
 	}
 	return f.change, nil
@@ -404,6 +423,45 @@ func TestRegisterVersionRejectsAnImageOrServiceAccountOutsideTheAllowlist(t *tes
 		`{"task_id":"train","type":"python","entrypoint":"dag:a","execution":{"service_account":"etl"}}]}`
 	if rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", ok); rec.Code != http.StatusCreated {
 		t.Errorf("allowed image and service account = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+}
+
+// The control plane's own ServiceAccount and selector label are refused at
+// registration with 400, even with no allowlist configured.
+func TestRegisterVersionRejectsADeniedServiceAccountOrLabel(t *testing.T) {
+	policy, err := domain.ParseExecutionPolicy(domain.ExecutionPolicyConfig{
+		DeniedServiceAccounts: []string{"dexaflow"},
+		DeniedLabels:          []string{"app.kubernetes.io/instance=dexaflow"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(Dependencies{
+		Observability: ObservabilityDeps{Logger: discardLogger()},
+		Server:        ServerDeps{CORSOrigins: []string{"*"}},
+		Auth: AuthDeps{
+			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+			RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+		},
+		Execution: ExecutionDeps{ExecutionPolicy: policy},
+		Stores:    StoreDeps{Versions: &fakeVersionRepo{created: true}},
+	})
+	cases := map[string]string{
+		"denied_service_accounts": `{"schema_version":"1.0","dag_id":"etl","dag_version":"v1","image":"img:v1","tasks":[` +
+			`{"task_id":"train","type":"python","entrypoint":"dag:a","execution":{"service_account":"dexaflow"}}]}`,
+		"denied_labels": `{"schema_version":"1.0","dag_id":"etl","dag_version":"v1","image":"img:v1","tasks":[` +
+			`{"task_id":"train","type":"python","entrypoint":"dag:a","execution":{"labels":{"app.kubernetes.io/instance":"dexaflow"}}}]}`,
+	}
+	for want, body := range cases {
+		rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s = %d %s, want 400 naming it", want, rec.Code, rec.Body.String())
+		}
+	}
+	ok := `{"schema_version":"1.0","dag_id":"etl","dag_version":"v1","image":"img:v1","tasks":[` +
+		`{"task_id":"train","type":"python","entrypoint":"dag:a","execution":{"service_account":"etl","labels":{"app.kubernetes.io/instance":"etl"}}}]}`
+	if rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", ok); rec.Code != http.StatusCreated {
+		t.Errorf("other account and label = %d %s, want 201", rec.Code, rec.Body.String())
 	}
 }
 
@@ -776,5 +834,105 @@ func TestRegisterVersionIsPausedNeedsWriteOnDags(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// secretGateServer serves the version routes to a user of roles, holding
+// perms, under secret scoping policy.
+func secretGateServer(repo DagVersionRepository, policy string, roles []string, perms ...auth.Permission) *gin.Engine {
+	return newTestServer(Dependencies{
+		Observability: ObservabilityDeps{Logger: discardLogger()},
+		Server:        ServerDeps{CORSOrigins: []string{"*"}},
+		Auth: AuthDeps{
+			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: roles, Permissions: perms}},
+			RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+		},
+		Execution: ExecutionDeps{SecretScoping: policy},
+		Stores:    StoreDeps{Versions: repo},
+	})
+}
+
+var deployerGrants = []auth.Permission{{Action: "read", Resource: "dag"}, {Action: "deploy", Resource: "dag"}}
+
+// TestRegisterVersionHoldsADeployerToTheSecretsTheDagReceives: the deployer
+// role may not give a DAG a secret its current version does not receive
+// (403 naming it and the permission), may keep the ones it has, and a new
+// DAG that declares nothing is marked declared-only under permissive
+// instead of receiving the whole vault. A client cannot send the mark.
+func TestRegisterVersionHoldsADeployerToTheSecretsTheDagReceives(t *testing.T) {
+	widen := `{"schema_version":"1.0","dag_id":"etl","dag_version":"v2","image":"img:v1","connections":["db","vault"],"tasks":[` +
+		`{"task_id":"t","type":"python","entrypoint":"dag:a"}]}`
+	keep := `{"schema_version":"1.0","dag_id":"etl","dag_version":"v2","image":"img:v1","connections":["db"],"variables":["v"],"tasks":[` +
+		`{"task_id":"t","type":"python","entrypoint":"dag:a"}]}`
+	current := &domain.DAGSpec{DagID: "etl", Connections: []string{"db"}, Variables: []string{"v"}, Tasks: []domain.TaskSpec{{TaskID: "t"}}}
+
+	repo := &fakeVersionRepo{created: true, current: current}
+	srv := secretGateServer(repo, "enforce", nil, deployerGrants...)
+	rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", widen)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "vault (needs use:connection)") {
+		t.Fatalf("widening register = %d %s, want 403 naming vault", rec.Code, rec.Body.String())
+	}
+	if rec = authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", keep); rec.Code != http.StatusCreated {
+		t.Fatalf("keeping register = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+
+	// The use grants lift it; so does the admin role.
+	withUse := append(slices.Clone(deployerGrants), auth.Permission{Action: "use", Resource: "connection"}, auth.Permission{Action: "use", Resource: "variable"})
+	if rec = authGet(secretGateServer(&fakeVersionRepo{created: true, current: current}, "enforce", nil, withUse...), http.MethodPost, "/api/v2/dags/etl/versions", widen); rec.Code != http.StatusCreated {
+		t.Fatalf("register with use grants = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	if rec = authGet(secretGateServer(&fakeVersionRepo{created: true, current: current}, "enforce", []string{"admin"}), http.MethodPost, "/api/v2/dags/etl/versions", widen); rec.Code != http.StatusCreated {
+		t.Fatalf("admin register = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+
+	// A new DAG that declares nothing, with a forged mark the server drops
+	// before the gate sets its own.
+	fresh := &fakeVersionRepo{created: true}
+	forged := `{"schema_version":"1.0","dag_id":"etl","dag_version":"v1","image":"img:v1","variables_declared_only":false,"tasks":[` +
+		`{"task_id":"t","type":"python","entrypoint":"dag:a"}]}`
+	rec = authGet(secretGateServer(fresh, "permissive", nil, deployerGrants...), http.MethodPost, "/api/v2/dags/etl/versions", forged)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), "receive only the variables they declare") {
+		t.Fatalf("new undeclared dag = %d %s, want 201 warning about the mark", rec.Code, rec.Body.String())
+	}
+	if len(fresh.stamped) != 1 || !fresh.stamped[0].VariablesDeclaredOnly || !fresh.stamped[0].ConnectionsDeclaredOnly {
+		t.Fatalf("stamped = %+v, want declared-only for both kinds", fresh.stamped)
+	}
+	// A deployer's forged mark is dropped too: redeploying a DAG that already
+	// receives the whole vault keeps it unmarked.
+	wholeRepo := &fakeVersionRepo{created: true, current: &domain.DAGSpec{DagID: "etl", Tasks: []domain.TaskSpec{{TaskID: "t"}}}}
+	trueMark := strings.Replace(forged, `"variables_declared_only":false`, `"variables_declared_only":true`, 1)
+	if rec := authGet(secretGateServer(wholeRepo, "permissive", nil, deployerGrants...), http.MethodPost, "/api/v2/dags/etl/versions", trueMark); rec.Code != http.StatusCreated {
+		t.Fatalf("redeploy = %d %s", rec.Code, rec.Body.String())
+	}
+	if len(wholeRepo.stamped) != 1 || wholeRepo.stamped[0].VariablesDeclaredOnly {
+		t.Fatalf("a deployer's forged mark survived: %+v", wholeRepo.stamped)
+	}
+	// An admin's version carries no mark, even one the client sent.
+	adminRepo := &fakeVersionRepo{created: true}
+	sent := strings.Replace(forged, `"variables_declared_only":false`, `"variables_declared_only":true`, 1)
+	if rec := authGet(secretGateServer(adminRepo, "permissive", []string{"admin"}), http.MethodPost, "/api/v2/dags/etl/versions", sent); rec.Code != http.StatusCreated {
+		t.Fatalf("admin register = %d %s", rec.Code, rec.Body.String())
+	}
+	if len(adminRepo.stamped) != 0 {
+		t.Fatalf("an open gate must not reach the repository: %+v", adminRepo.stamped)
+	}
+	if len(adminRepo.registered) != 1 || adminRepo.registered[0].VariablesDeclaredOnly {
+		t.Fatalf("the client's mark reached the repository: %+v", adminRepo.registered)
+	}
+}
+
+// TestSetCurrentVersionHoldsADeployerToTheSecretsTheDagReceives: rolling
+// back to a version that reaches more secrets than the current one is the
+// same widening, refused with 403 for the deployer role.
+func TestSetCurrentVersionHoldsADeployerToTheSecretsTheDagReceives(t *testing.T) {
+	wide := domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1", Tasks: []domain.TaskSpec{{TaskID: "t", Type: "python", Entrypoint: "dag:a"}}}
+	repo := &fakeVersionRepo{
+		current: &domain.DAGSpec{DagID: "etl", Variables: []string{"v"}, Connections: []string{"db"}, Tasks: []domain.TaskSpec{{TaskID: "t"}}},
+		specs:   map[string]domain.DAGSpec{"v1": wide},
+		change:  domain.CurrentVersionChange{Changed: true, To: domain.DagVersion{Version: "v1"}},
+	}
+	rec := authGet(secretGateServer(repo, "permissive", nil, deployerGrants...), http.MethodPut, "/api/v2/dags/etl/currentVersion", `{"version":"v1"}`)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "every variable of the tenant") {
+		t.Fatalf("widening rollback = %d %s, want 403", rec.Code, rec.Body.String())
 	}
 }

@@ -1,0 +1,3 @@
+kind: Changed
+body: '**The chart refuses alert requests to private addresses under the `cluster` profile.** `config.alerts.blockPrivateDestinations` is now unset by default and follows the install profile: on under `cluster` (every fresh install), off under `legacy`. An on-failure alert whose endpoint sits on a private network is refused after the upgrade of a `cluster` release; list its range in `config.alerts.allowedCIDRs`, or set `blockPrivateDestinations: false` to keep the previous behavior. With the block on, alert requests do not go through `HTTP_PROXY`/`HTTPS_PROXY`.'
+time: 2026-12-15T03:00:00.000000+00:00

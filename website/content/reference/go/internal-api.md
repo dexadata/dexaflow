@@ -726,7 +726,7 @@ type DagVersionLister interface {
 ```
 
 <a name="DagVersionRepository"></a>
-## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L19-L30>)
+## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L20-L31>)
 
 DagVersionRepository registers compiled DAG versions and chooses which one is current.
 
@@ -788,7 +788,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L377>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L382>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -797,7 +797,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L269-L323>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L269-L328>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -819,6 +819,11 @@ type ExecutionDeps struct {
     // mode is on: registering a new version that names one with a source
     // answers 400, so new deploys move to SourceModeImage.
     SourceModePrevious []string
+    // SecretScoping is the server's auth.secret_scoping, after the install
+    // default was resolved. Registering a version, or making one current,
+    // by a principal without use:variable or use:connection may not widen
+    // the secrets the DAG's tasks receive under it (domain.SecretUseGate).
+    SecretScoping string
     // RequireDigest is deploy.require_digest (#1703): what registering a
     // version, or making one current again, does with an image not pinned by
     // a full sha256 digest. Off (and the zero value) accepts it; warn accepts
@@ -1311,7 +1316,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L327-L366>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L332-L371>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1584,7 +1589,7 @@ type UIServer interface {
 ```
 
 <a name="UnitMisfitRecorder"></a>
-## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L67-L69>)
+## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L68-L70>)
 
 UnitMisfitRecorder counts a task that does not fit the resource unit but is let through under executor.unit.enforce=warn, by stage. observability.Metrics satisfies it.
 
@@ -1595,7 +1600,7 @@ type UnitMisfitRecorder interface {
 ```
 
 <a name="UnpinnedImageRecorder"></a>
-## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L116-L118>)
+## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L117-L119>)
 
 UnpinnedImageRecorder counts an image not pinned by digest that deploy.require\_digest warned about \(outcome "warned"\) or refused \("refused"\), by stage. observability.Metrics satisfies it.
 

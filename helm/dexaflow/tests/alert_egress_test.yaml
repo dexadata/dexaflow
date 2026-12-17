@@ -14,8 +14,24 @@ set:
   redis.url: redis://h/0
   auth.jwtSecret: jwt
 tests:
-  - it: renders no alert egress env by default (guard off, server default applies)
+  - it: the cluster profile turns the guard on by default
     template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_SCHEDULER_ALERTS_BLOCK_PRIVATE_DESTINATIONS
+            value: "true"
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_SCHEDULER_ALERTS_ALLOWED_CIDRS
+          any: true
+
+  - it: the legacy profile renders no guard env (server default applies)
+    template: deployment.yaml
+    set:
+      profile: legacy
     asserts:
       - notContains:
           path: spec.template.spec.containers[0].env
@@ -52,3 +68,34 @@ tests:
           content:
             name: DEXAFLOW_SCHEDULER_ALERTS_ALLOWED_CIDRS
             value: 10.20.0.0/16,192.168.5.7
+
+  - it: an explicit false wins over the cluster profile
+    template: deployment.yaml
+    set:
+      config.alerts.blockPrivateDestinations: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_SCHEDULER_ALERTS_BLOCK_PRIVATE_DESTINATIONS
+            value: "false"
+
+  - it: an explicit true applies under the legacy profile
+    template: deployment.yaml
+    set:
+      profile: legacy
+      config.alerts.blockPrivateDestinations: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_SCHEDULER_ALERTS_BLOCK_PRIVATE_DESTINATIONS
+            value: "true"
+
+  - it: refuses a value that is not a boolean
+    template: deployment.yaml
+    set:
+      config.alerts.blockPrivateDestinations: "yes"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'blockPrivateDestinations must be true or false \(got "yes"\)'

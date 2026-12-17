@@ -443,6 +443,18 @@
                     "array",
                     "null"
                   ]
+                },
+                "deniedServiceAccounts": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "deniedLabels": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 }
               },
               "additionalProperties": false
@@ -757,14 +769,7 @@
             "null"
           ],
           "properties": {
-            "blockPrivateDestinations": {
-              "type": [
-                "boolean",
-                "string",
-                "null"
-              ],
-              "pattern": "^(true|false)$"
-            },
+            "blockPrivateDestinations": {},
             "allowedCIDRs": {
               "type": [
                 "array",

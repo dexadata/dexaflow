@@ -83,6 +83,7 @@ func setCurrentVersionHandler(repo DagVersionRepository, admission specAdmission
 		}
 		change, err := repo.SetCurrentDagVersionAs(c.Request.Context(), tenantOf(c), domain.DagSetCurrent{
 			DagID: dagID, Selector: sel, ActorUserID: actorOf(c), Admit: admit, RequireDigest: admission.digest.mode,
+			SecretGate: secretCheck(admission.secretUseGate(c)),
 		})
 		var refused admissionError
 		switch {

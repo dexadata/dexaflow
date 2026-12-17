@@ -58,12 +58,12 @@ expect_substring 'secretKey:'                  "secretKey in chart-managed Secre
 expect_substring 'name: DEXAFLOW_EXECUTION_WARM_POOLS_ENABLED'  "warm-pool flag env entry in deployment (ADR 0058)"
 expect_substring 'name: DEXAFLOW_AUTH_AGENT_TOKEN_TRANSPORT'    "agent token transport env entry in deployment (ADR 0055)"
 expect_substring 'name: DEXAFLOW_AUTH_SECRET_LIVENESS_MODE'     "secret liveness mode env entry in deployment (ADR 0055)"
-# The scope-by-declaration policy is stamped for the discoverability reason
-# rather than the coupling one (#803): it participates in no render-time guard,
-# but it is what decides whether a task receives the whole tenant vault, so the
-# chart has to be where an operator finds it and its default.
-expect_substring 'name: DEXAFLOW_AUTH_SECRET_SCOPING'           "secret scoping policy env entry in deployment (ADR 0055)"
-# The attempt credential ceiling is stamped for the same reason (#955).
+# The scope-by-declaration policy is left to the server by default: it
+# resolves the install's default from the database (enforce on a fresh
+# install, permissive on an upgrade with deployed DAGs), so a default render
+# must not stamp it. An explicit value is passed through; both are asserted
+# near the end of this script.
+# The attempt credential ceiling is stamped for discoverability (#955).
 expect_substring 'name: DEXAFLOW_AUTH_MAX_ATTEMPT_CREDENTIAL_LIFETIME' "attempt credential ceiling env entry in deployment (ADR 0055)"
 
 # Migration Job must be hardened the same way as the Deployment (#174):
@@ -292,6 +292,19 @@ for render in "$RENDERED" "$SPLIT_RENDERED"; do
     echo "OK:   every rendered env entry uses the DEXAFLOW_ name (#2156)"
   fi
 done
+
+# Secret scoping (ADR 0055): unset by default so the server picks the
+# install's default from the database; an explicit value reaches the env.
+SCOPING_SET=$(helm template dexaflow-test "$CHART" \
+  --set database.url='postgres://leoflow:p@db:5432/leoflow?sslmode=disable' \
+  --set redis.url='redis://r:6379/0' \
+  --set auth.jwtSecret='helm-template-check-jwt-fixture' \
+  --set secretKey='leoflow-tmpl-check-secret-key-32' \
+  --set agentTLS.serverCertSecret='leoflow-agent-tls-fixture' \
+  --set agentTLS.caConfigMap='leoflow-agent-ca-fixture' \
+  --set auth.secretScoping=enforce)
+refute_in "$RENDERED" 'name: DEXAFLOW_AUTH_SECRET_SCOPING' "no secret scoping env entry on a default render"
+expect_in "$SCOPING_SET" 'name: DEXAFLOW_AUTH_SECRET_SCOPING' "secret scoping env entry when auth.secretScoping is set"
 
 if [ "$fail" -ne 0 ]; then
   echo

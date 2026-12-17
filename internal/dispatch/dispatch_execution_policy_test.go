@@ -90,3 +90,27 @@ func TestDispatchRefusesAnImageOrServiceAccountOutsideTheAllowlist(t *testing.T)
 		t.Fatalf("unlisted service account = %v, %v; want Refused", disp, err)
 	}
 }
+
+// A DAG registered before the control plane's accounts and selector label were
+// denied is refused at dispatch, before a token is minted, when a task names
+// one of them.
+func TestDispatchRefusesADeniedServiceAccountOrLabel(t *testing.T) {
+	cfg := domain.ExecutionPolicyConfig{
+		DeniedServiceAccounts: []string{"dexaflow"},
+		DeniedLabels:          []string{"app.kubernetes.io/instance=dexaflow"},
+	}
+	for name, exe := range map[string]*domain.Execution{
+		"service account": {ServiceAccount: "dexaflow"},
+		"label":           {Labels: map[string]string{"app.kubernetes.io/instance": "dexaflow"}},
+	} {
+		d, exec, _, placer := policyDispatcher(t, cfg)
+		task := domain.TaskSpec{TaskID: "t", Type: domain.TaskTypePython, Entrypoint: "dag:t", Execution: exe}
+		disp, err := d.Dispatch(context.Background(), "run", "etl", "ver", task)
+		if err == nil || disp != executor.Refused || !strings.Contains(err.Error(), "denied_") {
+			t.Fatalf("%s: Dispatch = %v, %v; want Refused naming the denied list", name, disp, err)
+		}
+		if exec.req.TaskID != "" || placer.calls != 0 {
+			t.Errorf("%s: refused task reached the executor or a warm worker", name)
+		}
+	}
+}

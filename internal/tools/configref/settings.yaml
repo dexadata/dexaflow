@@ -556,6 +556,12 @@ settings:
       Connections, with a warning, to a task that declares none of that kind, and
       only the declared names to one that declares some), `enforce` (delivers only the declared subset: empty declaration
       ⇒ nothing), or `off` (no scoping). Operator-scoped, never author-settable.
+      Unset (the default), a cluster server takes the install default its
+      database recorded when it was upgraded to 0.6.2: `enforce` for an install
+      that had registered no DAG yet, `permissive` for one that had; Lite takes
+      `permissive`. Under `permissive` and `enforce`, registering a version or
+      rolling one back without `use:variable` / `use:connection` may not give
+      the DAG's tasks a secret its current version does not receive.
       Helm: `auth.secretScoping`.
   auth.secret_liveness_mode:
     edition: both

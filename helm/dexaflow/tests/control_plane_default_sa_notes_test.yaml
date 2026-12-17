@@ -1,0 +1,38 @@
+suite: NOTES warn when tasks share the control plane's default ServiceAccount
+# A task pod that names no ServiceAccount runs as the namespace's default one.
+# When the control plane also runs as it, in the same namespace, every task
+# carries the control plane's cloud identity, which no allowlist entry blocks.
+templates:
+  - NOTES.txt
+set:
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: jwt
+tests:
+  - it: warns when the control plane and the tasks both run as default
+    set:
+      serviceAccount.create: false
+    asserts:
+      - matchRegexRaw:
+          pattern: "runs as the namespace's \"default\" ServiceAccount"
+
+  - it: stays quiet with a task ServiceAccount
+    set:
+      serviceAccount.create: false
+      taskServiceAccount.create: true
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "\"default\" ServiceAccount"
+
+  - it: stays quiet with a separate task namespace
+    set:
+      serviceAccount.create: false
+      taskNamespace: tasks
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "\"default\" ServiceAccount"
+
+  - it: stays quiet when the control plane has its own account
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "\"default\" ServiceAccount"

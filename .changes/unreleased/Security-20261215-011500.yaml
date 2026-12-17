@@ -1,0 +1,3 @@
+kind: Security
+body: '**A task can no longer run as the control plane''s ServiceAccount or carry its selector label.** `executor.defaults.execution_allowlist.denied_service_accounts` and `denied_labels` list ServiceAccounts and `key=value` pod labels no DAG may use; they apply even when no allowlist is set, at registration (400) and at dispatch. When task pods run in the release namespace (the chart default), the chart fills them with the control plane''s own ServiceAccounts and `app.kubernetes.io/instance=<release>`, so a task cannot take the control plane''s cloud identity and is never selected by its NetworkPolicy or Service. A DAG that names one of them is refused; move it to the task ServiceAccount.'
+time: 2026-12-15T01:15:00.000000+00:00
