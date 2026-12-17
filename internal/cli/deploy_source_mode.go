@@ -176,7 +176,7 @@ type sourceModeScan struct {
 	// connectors are the project's connectors, a build need unless the
 	// runtime image already carries their providers (needsOn).
 	connectors []string
-	extras []string
+	extras     []string
 	// source is the DAG source's project-relative path, for the warning.
 	source string
 }

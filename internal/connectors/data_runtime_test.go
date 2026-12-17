@@ -32,7 +32,7 @@ func TestDataRuntimeProvidersMatchTheImage(t *testing.T) {
 		}
 		inFile = append(inFile, name)
 	}
-	var inCode []string
+	inCode := make([]string, 0, len(dataRuntimeProviders))
 	for p := range dataRuntimeProviders {
 		inCode = append(inCode, p)
 	}
