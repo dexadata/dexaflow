@@ -262,15 +262,20 @@ spec:
             - name: DEXAFLOW_SERVER_PUBLIC_URL
               value: {{ . | quote }}
             {{- end }}
-            {{- with .ctx.Values.config.alerts }}
-            {{- if .blockPrivateDestinations }}
+            {{- $blockPrivate := include "leoflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.config.alerts).blockPrivateDestinations "cluster" true) }}
+            {{- if and $blockPrivate (not (has (toString $blockPrivate) (list "true" "false"))) }}
+            {{- fail (printf "config.alerts.blockPrivateDestinations must be true or false (got %q)" (toString $blockPrivate)) }}
+            {{- end }}
+            {{- if $blockPrivate }}
             # Refuse on-failure alert requests to loopback, private, link-local and
             # metadata addresses (scheduler.alerts.block_private_destinations). An
             # alert URL is a tenant's connection, so on a shared engine it is
-            # untrusted. Omitted when off, which leaves the server default (off).
+            # untrusted. On under the cluster profile; omitted under legacy unless
+            # set, which leaves the server default (off).
             - name: DEXAFLOW_SCHEDULER_ALERTS_BLOCK_PRIVATE_DESTINATIONS
-              value: "true"
+              value: {{ $blockPrivate | quote }}
             {{- end }}
+            {{- with .ctx.Values.config.alerts }}
             {{- if .allowedCIDRs }}
             # Ranges exempted from that block, comma-joined like trustedProxies;
             # viper splits the env var back into scheduler.alerts.allowed_cidrs.
@@ -637,6 +642,19 @@ spec:
               value: {{ join "," .images | quote }}
             {{- end }}
             {{- end }}
+            {{- with include "leoflow.deniedTaskServiceAccounts" .ctx }}
+            # The control plane's own ServiceAccounts, which no DAG may run a
+            # task as while tasks share the release namespace (their cloud
+            # identity would follow the task).
+            - name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with include "leoflow.deniedTaskLabels" .ctx }}
+            # The control plane's selector label, which no DAG may give a task
+            # pod while tasks share the release namespace.
+            - name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_LABELS
+              value: {{ . | quote }}
+            {{- end }}
             # Agent-credential posture (ADR 0055) and warm worker pools (ADR 0058).
             # These three are always stamped, at their defaults too, for the same
             # reason as the task-pod hardening above: they are the security
@@ -658,8 +676,12 @@ spec:
             # other, and guarding this one would fail the render for every operator
             # who already set it through extraEnv. extraEnv renders after this
             # block, so last-wins keeps them working (tests/secret_scoping_test.yaml).
+            # Unset renders nothing: the server takes the install default its
+            # database recorded (migration 069), enforce for a new install.
+            {{- with .ctx.Values.auth.secretScoping }}
             - name: DEXAFLOW_AUTH_SECRET_SCOPING
-              value: {{ .ctx.Values.auth.secretScoping | quote }}
+              value: {{ . | quote }}
+            {{- end }}
             # The attempt credential ceiling (ADR 0055, #955) is stamped for the
             # same reason as the scoping policy: before #955 `extraEnv` was its
             # only route. It is not in the $guarded list either, so an operator

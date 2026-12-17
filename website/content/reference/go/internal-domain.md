@@ -29,6 +29,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [func IsDigestPinned\(image string\) bool](<#IsDigestPinned>)
 - [func IsOnceSchedule\(expr string\) bool](<#IsOnceSchedule>)
 - [func IsReservedMetadataKey\(key string\) bool](<#IsReservedMetadataKey>)
+- [func Marked\(before, after DAGSpec\) \[\]string](<#Marked>)
 - [func MinScheduleInterval\(expr string\) \(time.Duration, bool\)](<#MinScheduleInterval>)
 - [func NewTenantSchemaCompiler\(\) \*jsonschema.Compiler](<#NewTenantSchemaCompiler>)
 - [func ParseCron\(expr string\) \(cron.Schedule, error\)](<#ParseCron>)
@@ -76,8 +77,10 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d \*DAGSpec\) CallbackTask\(\) TaskSpec](<#DAGSpec.CallbackTask>)
   - [func \(d \*DAGSpec\) CallbackTimeoutSeconds\(\) int](<#DAGSpec.CallbackTimeoutSeconds>)
   - [func \(d \*DAGSpec\) CanonicalHash\(\) \(string, error\)](<#DAGSpec.CanonicalHash>)
+  - [func \(d \*DAGSpec\) ClearServerStamps\(\)](<#DAGSpec.ClearServerStamps>)
   - [func \(d \*DAGSpec\) DeclaresCallback\(kind string\) bool](<#DAGSpec.DeclaresCallback>)
   - [func \(d DAGSpec\) RunParams\(task TaskSpec, conf json.RawMessage\) \(json.RawMessage, error\)](<#DAGSpec.RunParams>)
+  - [func \(d \*DAGSpec\) SecretReach\(kind, policy string\) SecretReach](<#DAGSpec.SecretReach>)
   - [func \(d \*DAGSpec\) Validate\(\) error](<#DAGSpec.Validate>)
   - [func \(d \*DAGSpec\) ValidateSchedule\(\) error](<#DAGSpec.ValidateSchedule>)
 - [type DagCallbackScope](<#DagCallbackScope>)
@@ -120,6 +123,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func DenyAllExecutionPolicy\(\) \*ExecutionPolicy](<#DenyAllExecutionPolicy>)
   - [func ParseExecutionPolicy\(c ExecutionPolicyConfig\) \(\*ExecutionPolicy, error\)](<#ParseExecutionPolicy>)
   - [func \(p \*ExecutionPolicy\) CheckImage\(image string\) error](<#ExecutionPolicy.CheckImage>)
+  - [func \(p \*ExecutionPolicy\) CheckLabels\(labels map\[string\]string\) error](<#ExecutionPolicy.CheckLabels>)
   - [func \(p \*ExecutionPolicy\) CheckPriorityClass\(pc string\) error](<#ExecutionPolicy.CheckPriorityClass>)
   - [func \(p \*ExecutionPolicy\) CheckServiceAccount\(sa string\) error](<#ExecutionPolicy.CheckServiceAccount>)
   - [func \(p \*ExecutionPolicy\) CheckSpec\(spec \*DAGSpec\) error](<#ExecutionPolicy.CheckSpec>)
@@ -167,6 +171,11 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(e \*SafeError\) ClientMessage\(\) string](<#SafeError.ClientMessage>)
   - [func \(e \*SafeError\) Error\(\) string](<#SafeError.Error>)
   - [func \(e \*SafeError\) Unwrap\(\) error](<#SafeError.Unwrap>)
+- [type SecretReach](<#SecretReach>)
+- [type SecretUseGate](<#SecretUseGate>)
+  - [func \(g SecretUseGate\) Check\(current \*DAGSpec, target DAGSpec\) error](<#SecretUseGate.Check>)
+  - [func \(g SecretUseGate\) Open\(\) bool](<#SecretUseGate.Open>)
+  - [func \(g SecretUseGate\) Stamp\(current \*DAGSpec, next \*DAGSpec\) error](<#SecretUseGate.Stamp>)
 - [type StagingConfig](<#StagingConfig>)
 - [type StagingVolumeState](<#StagingVolumeState>)
 - [type SuspensionMode](<#SuspensionMode>)
@@ -280,6 +289,15 @@ const (
     // logging and counting it, so an operator can roll a unit out without
     // failing tasks first.
     UnitEnforceWarn = "warn"
+)
+```
+
+<a name="SecretKindVariables"></a>Secret kinds, as the scoping policy and the use permissions name them.
+
+```go
+const (
+    SecretKindVariables   = "variables"
+    SecretKindConnections = "connections"
 )
 ```
 
@@ -468,6 +486,12 @@ var ErrNotFound = errors.New("resource not found")
 var ErrSchemaNotCurrent = errors.New("database schema is not current")
 ```
 
+<a name="ErrSecretUseDenied"></a>ErrSecretUseDenied marks a register or rollback that would give a DAG's tasks a variable or connection its current version does not already receive, by a principal without use:variable or use:connection. The API answers 403; the message names the secrets with domain.Safef.
+
+```go
+var ErrSecretUseDenied = errors.New("secret use denied")
+```
+
 <a name="ErrSingleTenant"></a>ErrSingleTenant is returned when a write would create a second tenant on a single\-tenant install. The API maps it to 403: the request is well formed, and it succeeds once the operator sets tenancy.mode to multi.
 
 ```go
@@ -648,13 +672,22 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L393>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L402>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
 ```
 
 IsReservedMetadataKey reports whether a label or annotation key falls under ReservedMetadataPrefix and therefore may only be set by Dexaflow itself.
+
+<a name="Marked"></a>
+## func [Marked](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L164>)
+
+```go
+func Marked(before, after DAGSpec) []string
+```
+
+Marked reports whether the gate marked next declared\-only for a kind the spec did not already carry, for the register to warn about it.
 
 <a name="MinScheduleInterval"></a>
 ## func [MinScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenant_limits.go#L69>)
@@ -1217,7 +1250,7 @@ type ConnectionPatch struct {
 ```
 
 <a name="CurrentVersionChange"></a>
-## type [CurrentVersionChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L127-L131>)
+## type [CurrentVersionChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L130-L134>)
 
 CurrentVersionChange is the outcome of making a version current: the version that was current before \(From\), the one that is current now \(To\), and whether anything changed \(false when To was already current\).
 
@@ -1260,7 +1293,7 @@ type DAG struct {
 ```
 
 <a name="DAGSpec"></a>
-## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L170>)
+## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L179>)
 
 DAGSpec is the canonical serialized representation of a DAG consumed by the control plane. It mirrors docs/api/dag\-schema.json.
 
@@ -1318,6 +1351,15 @@ type DAGSpec struct {
     // whole tenant vault until enforcement lands on a later increment.
     Variables   []string `json:"variables,omitempty"`
     Connections []string `json:"connections,omitempty"`
+    // VariablesDeclaredOnly and ConnectionsDeclaredOnly are set by the server,
+    // never by the author (the register clears what a client sends): a task of
+    // this version receives only the secrets of that kind it declared, under
+    // auth.secret_scoping: permissive too. The register sets them when a
+    // principal without use:variable or use:connection pushes a version that
+    // would otherwise receive the whole tenant vault of a kind its current
+    // version does not (SecretUseGate).
+    VariablesDeclaredOnly   bool `json:"variables_declared_only,omitempty"`
+    ConnectionsDeclaredOnly bool `json:"connections_declared_only,omitempty"`
     // Params are the DAG's author-declared run parameters (Airflow's params=),
     // keyed by name. Each carries a Default (materialized into a run's conf when
     // the trigger omits that key) and an optional JSON Schema the trigger-time
@@ -1385,6 +1427,15 @@ func (d *DAGSpec) CanonicalHash() (string, error)
 
 CanonicalHash returns the SHA\-256 of the spec's canonical JSON encoding. Go's struct marshaling is deterministic \(fixed field order, sorted map keys\), so identical specs hash identically — used to deduplicate DAG versions.
 
+<a name="DAGSpec.ClearServerStamps"></a>
+### func \(\*DAGSpec\) [ClearServerStamps](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L115>)
+
+```go
+func (d *DAGSpec) ClearServerStamps()
+```
+
+ClearServerStamps drops what only the server may set on a spec, so a client cannot send it.
+
 <a name="DAGSpec.DeclaresCallback"></a>
 ### func \(\*DAGSpec\) [DeclaresCallback](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L108>)
 
@@ -1405,8 +1456,17 @@ RunParams returns the params a task of this DAG runs with, as the JSON object th
 
 When neither the DAG nor the task declares params, conf is returned unchanged. A conf that is not a JSON object \(or null\) is an error.
 
+<a name="DAGSpec.SecretReach"></a>
+### func \(\*DAGSpec\) [SecretReach](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L67>)
+
+```go
+func (d *DAGSpec) SecretReach(kind, policy string) SecretReach
+```
+
+SecretReach is what this version's tasks receive of kind \(SecretKindVariables or SecretKindConnections\) under policy, mirroring the agent's delivery: off delivers the whole vault; permissive delivers it to a task that declares nothing of the kind, unless the version is marked declared\-only for it; enforce delivers only declared names. A task's own declaration wins over the DAG's, which it inherits when it declares none. The DAG\-level declaration counts as reached too: a privileged deploy declared it for the DAG, so a task may take it up later.
+
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L415>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L424>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1484,7 +1544,7 @@ type DagFilter struct {
 ```
 
 <a name="DagPromotion"></a>
-## type [DagPromotion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L164-L167>)
+## type [DagPromotion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L171-L174>)
 
 DagPromotion names where a promoted version came from: the source target's name as the promoting CLI knows it, and the source control plane's URL \(empty when not sent\).
 
@@ -1496,7 +1556,7 @@ type DagPromotion struct {
 ```
 
 <a name="DagRegistered"></a>
-## type [DagRegistered](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L174-L178>)
+## type [DagRegistered](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L181-L188>)
 
 DagRegistered is the outcome of a register: whether a new version was created \(false when the content was already registered\), whether the register created the DAG itself \(its first version\), and the DAG's is\_paused afterwards. For a dry run each field is what the register would have done.
 
@@ -1505,11 +1565,14 @@ type DagRegistered struct {
     Created    bool
     DagCreated bool
     IsPaused   bool
+    // SpecHash is the hash the version is stored under: the request's, or
+    // the hash after SecretGate marked the spec.
+    SpecHash string
 }
 ```
 
 <a name="DagRegistration"></a>
-## type [DagRegistration](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L150-L159>)
+## type [DagRegistration](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L153-L166>)
 
 DagRegistration is one register of a compiled DAG version: the spec, its canonical hash, the registering user \(empty when none\) and an optional is\_paused for the DAG. IsPaused nil keeps Airflow's rule: a DAG the register creates starts paused per its is\_paused\_upon\_creation or the server's dags\_are\_paused\_at\_creation, and an existing DAG keeps its state. IsPaused set is the DAG's state after the register, created or not. DryRun runs every check and step of the register and then undoes it, so the outcome says what the register would do and nothing is written, audit included. PromotedFrom, when set, names the control plane the version was promoted from \(\`dexaflow promote\`\), recorded in the register's audit entry. BuildInfo, when set, is where the version was built, stored with the version the register creates and recorded in its audit entry; a register that creates no version \(the content is already registered\) changes no build info. RequireDigest is the deploy.require\_digest the register was admitted under \(\#1703\); while it is warn or enforce, the audit entry records it and whether the image is pinned by digest.
 
@@ -1523,11 +1586,15 @@ type DagRegistration struct {
     PromotedFrom  *DagPromotion
     BuildInfo     *BuildInfo
     RequireDigest DigestRequirement
+    // SecretGate, when set, admits the version against the DAG's current one
+    // under the DAG's row lock (SecretUseGate.Stamp), and may mark it
+    // declared-only, which changes its hash. Nil admits every version.
+    SecretGate func(current *DAGSpec, next *DAGSpec) error
 }
 ```
 
 <a name="DagRun"></a>
-## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L181-L203>)
+## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L191-L213>)
 
 DagRun is an execution of a DAG, identified by dag\_id \+ run\_id.
 
@@ -1620,7 +1687,7 @@ func (s DagRunState) Valid() bool
 Valid reports whether s is one of the dag\_run\_state values. A raw value the database cannot cast must be refused before the query, as the client's mistake, not a server fault \(\#2202\).
 
 <a name="DagSetCurrent"></a>
-## type [DagSetCurrent](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L116-L122>)
+## type [DagSetCurrent](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L116-L125>)
 
 DagSetCurrent is one request to make a registered version of DagID current again \(\#1702\): the version Selector names, on behalf of ActorUserID \(empty when none\), after Admit accepts its spec. RequireDigest is the deploy.require\_digest it was admitted under \(\#1703\); while it is warn or enforce, the audit entry records it and whether the image is pinned.
 
@@ -1631,6 +1698,9 @@ type DagSetCurrent struct {
     ActorUserID   string
     Admit         func(DAGSpec) error
     RequireDigest DigestRequirement
+    // SecretGate, when set, admits the target against the DAG's current
+    // version under the DAG's row lock (SecretUseGate.Check). Nil admits it.
+    SecretGate func(current *DAGSpec, target DAGSpec) error
 }
 ```
 
@@ -1765,7 +1835,7 @@ type DbtManifestInfo struct {
 ```
 
 <a name="DefaultArgs"></a>
-## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L195-L199>)
+## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L204-L208>)
 
 DefaultArgs holds retry and timeout defaults applied to every task in a DAG.
 
@@ -1970,7 +2040,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L345-L382>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L354-L391>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2034,7 +2104,7 @@ const (
 ```
 
 <a name="ExecutionPolicy"></a>
-## type [ExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L87-L108>)
+## type [ExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L96-L122>)
 
 ExecutionPolicy is the operator's allowlist of task execution fields, service accounts and images \(issues \#629 and \#537 C2\). A nil \*ExecutionPolicy allows everything, so callers need not branch on it.
 
@@ -2045,7 +2115,7 @@ type ExecutionPolicy struct {
 ```
 
 <a name="DenyAllExecutionPolicy"></a>
-### func [DenyAllExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L263>)
+### func [DenyAllExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L306>)
 
 ```go
 func DenyAllExecutionPolicy() *ExecutionPolicy
@@ -2054,7 +2124,7 @@ func DenyAllExecutionPolicy() *ExecutionPolicy
 DenyAllExecutionPolicy allows no governed field. It is the safe reading of a configuration that failed to parse.
 
 <a name="ParseExecutionPolicy"></a>
-### func [ParseExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L112>)
+### func [ParseExecutionPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L126>)
 
 ```go
 func ParseExecutionPolicy(c ExecutionPolicyConfig) (*ExecutionPolicy, error)
@@ -2063,7 +2133,7 @@ func ParseExecutionPolicy(c ExecutionPolicyConfig) (*ExecutionPolicy, error)
 ParseExecutionPolicy validates the configured allowlist. It returns nil \(allow everything\) when nothing is restricted, which is the default.
 
 <a name="ExecutionPolicy.CheckImage"></a>
-### func \(\*ExecutionPolicy\) [CheckImage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L432>)
+### func \(\*ExecutionPolicy\) [CheckImage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L526>)
 
 ```go
 func (p *ExecutionPolicy) CheckImage(image string) error
@@ -2071,8 +2141,17 @@ func (p *ExecutionPolicy) CheckImage(image string) error
 
 CheckImage returns why the DAG image may not run under the policy, or nil. An empty image is not checked: it is refused elsewhere.
 
+<a name="ExecutionPolicy.CheckLabels"></a>
+### func \(\*ExecutionPolicy\) [CheckLabels](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L449>)
+
+```go
+func (p *ExecutionPolicy) CheckLabels(labels map[string]string) error
+```
+
+CheckLabels returns why labels from outside the DAG \(an admission hook's change\) may not be set under the policy: one refusal per denied key=value pair, in key order, or nil.
+
 <a name="ExecutionPolicy.CheckPriorityClass"></a>
-### func \(\*ExecutionPolicy\) [CheckPriorityClass](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L405>)
+### func \(\*ExecutionPolicy\) [CheckPriorityClass](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L499>)
 
 ```go
 func (p *ExecutionPolicy) CheckPriorityClass(pc string) error
@@ -2081,7 +2160,7 @@ func (p *ExecutionPolicy) CheckPriorityClass(pc string) error
 CheckPriorityClass returns why pc may not be used under the policy, or nil. Like CheckServiceAccount, it is for a value that did not come from the DAG.
 
 <a name="ExecutionPolicy.CheckServiceAccount"></a>
-### func \(\*ExecutionPolicy\) [CheckServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L379>)
+### func \(\*ExecutionPolicy\) [CheckServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L470>)
 
 ```go
 func (p *ExecutionPolicy) CheckServiceAccount(sa string) error
@@ -2090,7 +2169,7 @@ func (p *ExecutionPolicy) CheckServiceAccount(sa string) error
 CheckServiceAccount returns why sa may not be used under the policy, or nil. It is the service account rule of CheckTask on its own, for a value that did not come from the DAG \(an admission hook's change, ADR 0100 §4\).
 
 <a name="ExecutionPolicy.CheckSpec"></a>
-### func \(\*ExecutionPolicy\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L414>)
+### func \(\*ExecutionPolicy\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L508>)
 
 ```go
 func (p *ExecutionPolicy) CheckSpec(spec *DAGSpec) error
@@ -2099,7 +2178,7 @@ func (p *ExecutionPolicy) CheckSpec(spec *DAGSpec) error
 CheckSpec returns every refusal across the DAG's tasks, or nil.
 
 <a name="ExecutionPolicy.CheckTask"></a>
-### func \(\*ExecutionPolicy\) [CheckTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L350>)
+### func \(\*ExecutionPolicy\) [CheckTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L393>)
 
 ```go
 func (p *ExecutionPolicy) CheckTask(t TaskSpec) error
@@ -2108,7 +2187,7 @@ func (p *ExecutionPolicy) CheckTask(t TaskSpec) error
 CheckTask returns why the task may not run under the policy, or nil.
 
 <a name="ExecutionPolicy.ForTenant"></a>
-### func \(\*ExecutionPolicy\) [ForTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L224>)
+### func \(\*ExecutionPolicy\) [ForTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L267>)
 
 ```go
 func (p *ExecutionPolicy) ForTenant(tenant string) *ExecutionPolicy
@@ -2117,7 +2196,7 @@ func (p *ExecutionPolicy) ForTenant(tenant string) *ExecutionPolicy
 ForTenant returns the policy for a task of the named tenant: the tenant's entry, else the "\*" entry, else the global policy itself. It allocates nothing, so the dispatcher calls it per attempt.
 
 <a name="ExecutionPolicy.HasTenants"></a>
-### func \(\*ExecutionPolicy\) [HasTenants](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L204>)
+### func \(\*ExecutionPolicy\) [HasTenants](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L247>)
 
 ```go
 func (p *ExecutionPolicy) HasTenants() bool
@@ -2126,7 +2205,7 @@ func (p *ExecutionPolicy) HasTenants() bool
 HasTenants reports whether any per\-tenant entry is configured, so a caller that must look tenant names up does so only then.
 
 <a name="ExecutionPolicy.TenantKeys"></a>
-### func \(\*ExecutionPolicy\) [TenantKeys](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L209>)
+### func \(\*ExecutionPolicy\) [TenantKeys](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L252>)
 
 ```go
 func (p *ExecutionPolicy) TenantKeys() []string
@@ -2135,7 +2214,7 @@ func (p *ExecutionPolicy) TenantKeys() []string
 TenantKeys returns the configured tenant entries' keys, "\*" included.
 
 <a name="ExecutionPolicyConfig"></a>
-## type [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L42-L62>)
+## type [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L42-L71>)
 
 ExecutionPolicyConfig is executor.defaults.execution\_allowlist as configured.
 
@@ -2155,6 +2234,15 @@ type ExecutionPolicyConfig struct {
     // C2): an exact image reference, or a prefix ending in "*" (for example
     // "registry.example.com/team-a/*"). A lone "*" allows any image.
     Images []string
+    // DeniedServiceAccounts lists execution.service_account values no task may
+    // name, whatever ServiceAccounts allows: the control plane's own accounts
+    // when task pods share its namespace, so a DAG cannot take their cloud
+    // identity. Unlike ServiceAccounts, an empty list denies nothing.
+    DeniedServiceAccounts []string
+    // DeniedLabels lists "key=value" pod labels no task may declare: the
+    // control plane's selector labels, so a task pod is never selected by the
+    // control plane's NetworkPolicy or Service.
+    DeniedLabels []string
     // Tenants narrows ServiceAccounts and Images per tenant, by tenant name
     // (issue #2686). A task must pass both the global lists and its tenant's.
     // The key "*" applies to every tenant without an entry of its own; with no
@@ -2420,7 +2508,7 @@ type PageCursor struct {
 ```
 
 <a name="ParamSpec"></a>
-## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L177-L183>)
+## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L186-L192>)
 
 ParamSpec is one author\-declared DAG\-run parameter: a default value and the JSON Schema its trigger\-time conf value is validated against. Both are carried as raw JSON so an arbitrary default and an arbitrary schema round\-trip verbatim. Schema is \{\} \(or absent\) when the author declared a bare default with no constraints, in which case any conf value for that key is accepted.
 
@@ -2546,7 +2634,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L332-L340>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L341-L349>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2649,7 +2737,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L318-L328>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L327-L337>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -2715,8 +2803,65 @@ func (e *SafeError) Unwrap() error
 
 Unwrap returns the sentinel class so errors.Is keeps working.
 
+<a name="SecretReach"></a>
+## type [SecretReach](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L26-L29>)
+
+SecretReach is what the tasks of a DAG version receive of one secret kind under a scoping policy: the whole tenant vault \(All\), or the named secrets.
+
+```go
+type SecretReach struct {
+    All   bool
+    Names []string
+}
+```
+
+<a name="SecretUseGate"></a>
+## type [SecretUseGate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L125-L134>)
+
+SecretUseGate keeps a principal that may deploy but not use secrets \(use:variable, use:connection\) from widening what a DAG's tasks receive: a version it registers, or makes current, may reach only the secrets the DAG's current version already reaches. Deploying runs the author's code with the DAG's secrets, so without it a deploy\-only principal reads every secret of the tenant by deploying a DAG that prints its environment.
+
+```go
+type SecretUseGate struct {
+    // Policy is the server's auth.secret_scoping. Under off every task
+    // receives the whole vault, so the gate has nothing to hold and lets
+    // everything through.
+    Policy string
+    // MayUseVariables and MayUseConnections say the principal holds
+    // use:variable and use:connection, which lift the gate for that kind.
+    MayUseVariables   bool
+    MayUseConnections bool
+}
+```
+
+<a name="SecretUseGate.Check"></a>
+### func \(SecretUseGate\) [Check](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L177>)
+
+```go
+func (g SecretUseGate) Check(current *DAGSpec, target DAGSpec) error
+```
+
+Check admits target, an already registered version, as the DAG's current version in place of current: it may reach only what current reaches.
+
+<a name="SecretUseGate.Open"></a>
+### func \(SecretUseGate\) [Open](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L137>)
+
+```go
+func (g SecretUseGate) Open() bool
+```
+
+Open reports whether the gate lets everything through.
+
+<a name="SecretUseGate.Stamp"></a>
+### func \(SecretUseGate\) [Stamp](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L147>)
+
+```go
+func (g SecretUseGate) Stamp(current *DAGSpec, next *DAGSpec) error
+```
+
+Stamp admits next as a new version of a DAG whose current version is current \(nil for a new DAG\). Under permissive, a version that would receive the whole vault of a kind its current version does not is marked declared\-only for that kind instead of refused, so a deploy\-only principal can still push a DAG that uses no secrets. A version that declares a name its current version does not reach is refused with ErrSecretUseDenied.
+
 <a name="StagingConfig"></a>
-## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L188-L192>)
+## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L197-L201>)
 
 StagingConfig is the opt\-in per\-DAG\-run shared staging volume \(ADR 0022\). Size is a Kubernetes quantity \(e.g. "5Gi"\); StorageClass empty uses the cluster default RWX class.
 
@@ -2810,7 +2955,7 @@ type TaskConfig struct {
 ```
 
 <a name="TaskGroupSpec"></a>
-## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L205-L211>)
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L214-L220>)
 
 TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
 
@@ -2825,7 +2970,7 @@ type TaskGroupSpec struct {
 ```
 
 <a name="TaskInstance"></a>
-## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L206-L244>)
+## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L216-L254>)
 
 TaskInstance is an execution of a task within a DagRun.
 
@@ -2888,7 +3033,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L214-L315>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L223-L324>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -2998,7 +3143,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L399>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L408>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3007,7 +3152,7 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L409>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L418>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -3157,7 +3302,7 @@ func ParseTenancyMode(s string) (TenancyMode, error)
 ParseTenancyMode reads a configured tenancy.mode: "" is TenancySingle, and any value other than single or multi is an error naming the key.
 
 <a name="TenantExecutionAllowlist"></a>
-## type [TenantExecutionAllowlist](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L76-L82>)
+## type [TenantExecutionAllowlist](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L85-L91>)
 
 TenantExecutionAllowlist is one tenant's entry of executor.defaults.execution\_allowlist.tenants. An empty list leaves that kind to the global list.
 

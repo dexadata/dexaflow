@@ -1,6 +1,6 @@
 # Default values for the Dexaflow control plane chart.
 
-# -- Install profile (#2323): `cluster` turns on the defaults the scheduler design assumes (buffered dispatch with 512 slots and 16 workers, Kubernetes client QPS 50 / burst 100 with a separate maintenance client at 100 / 200, `GOMEMLIMIT` at `goMemLimit.percent` of the memory limit, the live log tail published on demand, a 15 minute `executor.pendingTimeoutSeconds`, and leader writes fenced by the lease term); `legacy` keeps the defaults of charts before 0.5.10. Empty (default): a fresh install gets `cluster`, and `helm upgrade` keeps the profile of the live release, so a release installed before profiles stays `legacy`. `helm template` and GitOps renderers cannot see the live release and get `cluster`: set `legacy` there to keep an older release's values. Each value the profile governs wins over it once set. The dedicated database pools (`database.schedulerMaxConns`, `database.agentMaxConns`) are not part of the profile: they add connections on every pod, so size them against the Postgres connection budget and set them together by hand. The lease fencing the profile turns on needs its own scheduler pool, of `database.schedulerMaxConns` connections or 8 when unset, on each pod that runs the scheduler: count it in that budget, or set `config.scheduler.leaseFencing: false`.
+# -- Install profile (#2323): `cluster` turns on the defaults the scheduler design assumes (buffered dispatch with 512 slots and 16 workers, Kubernetes client QPS 50 / burst 100 with a separate maintenance client at 100 / 200, `GOMEMLIMIT` at `goMemLimit.percent` of the memory limit, the live log tail published on demand, a 15 minute `executor.pendingTimeoutSeconds`, leader writes fenced by the lease term, and alert requests to private addresses refused); `legacy` keeps the defaults of charts before 0.5.10. Empty (default): a fresh install gets `cluster`, and `helm upgrade` keeps the profile of the live release, so a release installed before profiles stays `legacy`. `helm template` and GitOps renderers cannot see the live release and get `cluster`: set `legacy` there to keep an older release's values. Each value the profile governs wins over it once set. The dedicated database pools (`database.schedulerMaxConns`, `database.agentMaxConns`) are not part of the profile: they add connections on every pod, so size them against the Postgres connection budget and set them together by hand. The lease fencing the profile turns on needs its own scheduler pool, of `database.schedulerMaxConns` connections or 8 when unset, on each pod that runs the scheduler: count it in that budget, or set `config.scheduler.leaseFencing: false`.
 profile: ""
 
 tenancy:
@@ -174,6 +174,10 @@ executor:
       serviceAccounts: []
       # -- When not empty, the only DAG images that may run: exact references (`busybox:1.36`) or prefixes ending in `*` (`registry.example.com/team-a/*`). Empty (default) allows any.
       images: []
+      # -- ServiceAccounts no DAG may name in `execution.service_account`, even when `serviceAccounts` allows them. The chart always adds the control plane's own ServiceAccounts while task pods run in the release namespace (`taskNamespace` empty or equal to it), so a task cannot run with their cloud identity; list more here.
+      deniedServiceAccounts: []
+      # -- Pod labels, as `key=value`, no DAG may declare in `execution.labels`. The chart always adds `app.kubernetes.io/instance=<release>` while task pods run in the release namespace, so a task pod is never selected by the control plane's Service or NetworkPolicy; list more here.
+      deniedLabels: []
   # Client-side rate limits of the control plane's Kubernetes clients. Unset
   # (null), the `profile` decides: `cluster` renders qps 50, burst 100,
   # maintenanceQps 100, maintenanceBurst 200; `legacy` renders nothing and keeps
@@ -290,8 +294,8 @@ config:
   # -- The address a browser reaches the UI at (`server.public_url`), such as `https://dexaflow.example.com`. Each task attempt gets its log page URL from it, which a failure callback reads as `ti.log_url` to link its alert to the log (#2565). Empty (default) renders nothing, and `ti.log_url` is empty.
   publicUrl: ""
   alerts:
-    # -- Refuse on-failure alert requests to loopback, private, link-local (including the `169.254.169.254` metadata address), shared, unspecified, multicast and broadcast addresses (`scheduler.alerts.block_private_destinations`). An alert's URL and headers come from a tenant's connection, so turn this on when tenants that do not trust each other share the engine. The check runs on the address actually dialed, after DNS resolution and on every redirect; with it on, alert requests ignore `HTTP_PROXY`/`HTTPS_PROXY`. Off by default, so an existing in-cluster alert endpoint keeps working.
-    blockPrivateDestinations: false
+    # -- (bool) Refuse on-failure alert requests to loopback, private, link-local (including the `169.254.169.254` metadata address), shared, unspecified, multicast and broadcast addresses (`scheduler.alerts.block_private_destinations`). An alert's URL and headers come from a tenant's connection, so keep it on when tenants that do not trust each other share the engine. The check runs on the address actually dialed, after DNS resolution and on every redirect; with it on, alert requests ignore `HTTP_PROXY`/`HTTPS_PROXY`. Unset: on under the cluster profile, off under legacy. A set value wins over the profile: set `false` (or list the endpoint in `allowedCIDRs`) to keep an in-cluster alert endpoint reachable.
+    blockPrivateDestinations: null
     # -- CIDRs or single addresses exempted from `blockPrivateDestinations` (`scheduler.alerts.allowed_cidrs`), e.g. an on-premises chat server. Rendered as a comma-joined `DEXAFLOW_SCHEDULER_ALERTS_ALLOWED_CIDRS`. An invalid entry fails server startup.
     allowedCIDRs: []
   # -- Make the tenant-facing pool API (`/api/v2/pools`) read-only (`server.pools_read_only`). Create, resize and delete answer 403 for every role, tenant `admin` included; list and get keep working. Turn it on when one engine serves many tenants and the platform operator sizes each tenant's pools, so no tenant can raise its own slot budget. It also makes a task naming a pool its tenant has not defined draw on `default_pool` instead of running unlimited. False (the default) renders nothing and keeps pools writable under `write:pool`.
@@ -480,18 +484,18 @@ auth:
   sessionCookieName: ""
   # How the in-pod agent obtains its control-plane credential, whether secret
   # delivery is bound to task-instance liveness, and what a task is allowed to
-  # fetch (ADR 0055). All three are stamped into the pod env even at their defaults,
+  # fetch (ADR 0055). The first two are stamped into the pod env even at their defaults,
   # so the chart, not an out-of-band `kubectl set env` that a `helm upgrade`
-  # would never notice, is their source of truth. For the first two that is a
-  # security coupling (ADR 0058 D2 rests on them); for `secretScoping` it is
-  # discoverability: it decides whether a task receives the whole tenant vault,
-  # so the file an operator reads has to show it and its default (#803).
+  # would never notice, is their source of truth: a security coupling (ADR 0058
+  # D2 rests on them). `secretScoping` is listed here for discoverability (#803):
+  # it decides whether a task receives the whole tenant vault. Unset, it is not
+  # stamped, and the server takes the install default its database recorded.
   # -- Agent credential transport: `envvar` (default) puts the task-scoped bearer in a plaintext `LEOFLOW_AGENT_TOKEN` env var on the Pod object; `exchange` mounts a projected ServiceAccount token that the agent trades once, via a control-plane TokenReview, for the task-scoped JWT, so no bearer sits in plaintext on the pod spec. `exchange` needs the cluster-scoped TokenReview grant the chart renders with it (`rbac.create`), and is a hard prerequisite of `execution.warmPoolsEnabled` (ADR 0058 D2). Server-wide: switching it changes how EVERY task pod authenticates, warm or dedicated.
   agentTokenTransport: envvar
   # -- Secret-delivery liveness gate: `enforce` (default) denies secrets to a task instance that is no longer live, so the token of a finished or superseded attempt reads nothing; `observe` logs and audits a would-have-denied but still delivers the secrets. Required at `enforce` by `execution.warmPoolsEnabled` (ADR 0058 D2), a reused pod's superseded attempt would otherwise still resolve secrets.
   secretLivenessMode: enforce
-  # -- Scope-by-declaration policy for secret delivery: `permissive` (default) delivers the WHOLE tenant vault to a task whose `leoflow.yaml` declares nothing of a kind, with a logged and audited warning, and only the declared names to a task that declares some; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. `enforce` denies secrets to a DAG that declares NONE, which is most DAGs while the declaration schema is new, so run `permissive` first and read the scope-warning trail before flipping. The trail records each DAG that declares nothing of a kind, with `declared=0` (#800); it only covers DAGs that ran while you watched. Operator-scoped, never DAG-author-settable.
-  secretScoping: permissive
+  # -- Scope-by-declaration policy for secret delivery: `permissive` delivers the WHOLE tenant vault to a task whose `leoflow.yaml` declares nothing of a kind, with a logged and audited warning, and only the declared names to a task that declares some; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. Empty (the default) renders nothing and the server takes the install default its database recorded when it reached 0.6.2: `enforce` for an install that had registered no DAG yet, `permissive` for one that had, so an upgrade keeps delivering what it delivered. `enforce` denies secrets to a DAG that declares NONE, so on an older install run `permissive` first and read the scope-warning trail before flipping; the trail records each DAG that declares nothing of a kind, with `declared=0` (#800), and only covers DAGs that ran while you watched. Under `permissive` and `enforce`, a register or rollback by a principal without `use:variable` / `use:connection` (the `deployer` role) may not give a DAG's tasks a secret its current version does not receive. Operator-scoped, never DAG-author-settable.
+  secretScoping: ""
   # -- Ceiling on how long one attempt's agent credential may be renewed by heartbeats (ADR 0055), as a Go duration such as `24h` or `90m`. It is also the `activeDeadlineSeconds` floor of a task pod with no `execution_timeout` and the per-attempt watchdog of a warm worker. An attempt still running past it fails with `credential_ceiling`, subject to its retries. A non-positive value such as `0s` disables all three, leaves a wedged task with no wall-clock bound of its own, and logs a `WARN` at boot. Always stamped; an `extraEnv` entry for the same variable still wins. Sets `auth.max_attempt_credential_lifetime`.
   maxAttemptCredentialLifetime: 24h
 

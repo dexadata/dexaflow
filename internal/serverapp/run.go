@@ -202,6 +202,11 @@ func Run(ctx context.Context, opts Options) error {
 	// stops it (ADR 0090 decision 5).
 	ctx, releaseReplaced := stopOnReplaced(ctx, pg)
 	defer releaseReplaced()
+	// An unset auth.secret_scoping takes the install default before the API
+	// and the agent server read it.
+	if serr := resolveSecretScoping(ctx, cfg, databaseSecretScopingDefault(pg), tel.Logger); serr != nil {
+		return serr
+	}
 	// Every replica, in every role, records its release and capabilities, so
 	// the leader claims DAG callbacks only once the whole control plane
 	// handles them (ADR 0113, section 6).
@@ -607,6 +612,9 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 		stopObs()
 		return nil, nil, nil, nil, errors.Join(fmt.Errorf("redis: %w", cerr), rd.Close())
 	}
+	// Redis holds every tenant's XCom values and live logs, and task pods share
+	// its network: a Redis without a password is open to any task that reaches it.
+	storage.WarnUnauthenticatedRedis(redisOptions(cfg.Redis), logger)
 	stopMem := storage.WatchRedisMemory(ctx, rd, metrics, logger, 30*time.Second)
 	cleanup = func() {
 		stopMem()

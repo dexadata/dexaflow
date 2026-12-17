@@ -274,6 +274,11 @@ type ExecutionDeps struct {
 	// mode is on: registering a new version that names one with a source
 	// answers 400, so new deploys move to SourceModeImage.
 	SourceModePrevious []string
+	// SecretScoping is the server's auth.secret_scoping, after the install
+	// default was resolved. Registering a version, or making one current,
+	// by a principal without use:variable or use:connection may not widen
+	// the secrets the DAG's tasks receive under it (domain.SecretUseGate).
+	SecretScoping string
 	// RequireDigest is deploy.require_digest (#1703): what registering a
 	// version, or making one current again, does with an image not pinned by
 	// a full sha256 digest. Off (and the zero value) accepts it; warn accepts

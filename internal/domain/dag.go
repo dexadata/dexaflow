@@ -139,6 +139,15 @@ type DAGSpec struct {
 	// whole tenant vault until enforcement lands on a later increment.
 	Variables   []string `json:"variables,omitempty"`
 	Connections []string `json:"connections,omitempty"`
+	// VariablesDeclaredOnly and ConnectionsDeclaredOnly are set by the server,
+	// never by the author (the register clears what a client sends): a task of
+	// this version receives only the secrets of that kind it declared, under
+	// auth.secret_scoping: permissive too. The register sets them when a
+	// principal without use:variable or use:connection pushes a version that
+	// would otherwise receive the whole tenant vault of a kind its current
+	// version does not (SecretUseGate).
+	VariablesDeclaredOnly   bool `json:"variables_declared_only,omitempty"`
+	ConnectionsDeclaredOnly bool `json:"connections_declared_only,omitempty"`
 	// Params are the DAG's author-declared run parameters (Airflow's params=),
 	// keyed by name. Each carries a Default (materialized into a run's conf when
 	// the trigger omits that key) and an optional JSON Schema the trigger-time

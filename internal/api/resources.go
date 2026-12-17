@@ -217,6 +217,11 @@ func handleRepoError(c *gin.Context, err error) {
 	// A tenant limit the operator set (max_dags, max_runs_per_day,
 	// min_schedule_interval_seconds): the request is valid but not allowed for
 	// this tenant, and the storage layer names the limit with domain.Safef.
+	// A register or rollback that would hand the DAG's tasks secrets its
+	// current version does not receive, by a principal without the use
+	// permission: allowed to deploy, not to widen what the deploy reads.
+	case errors.Is(err, domain.ErrSecretUseDenied):
+		AbortProblemCause(c, http.StatusForbidden, "forbidden", safeDetail(err, detailSecretUseDenied), err)
 	case errors.Is(err, domain.ErrLimitExceeded):
 		AbortProblemCause(c, http.StatusForbidden, "limit exceeded", safeDetail(err, detailLimitExceeded), err)
 	// The operator suspended the tenant (#2181): the request is valid and
@@ -1387,6 +1392,7 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 			sourceModeImage:    deps.Execution.SourceModeImage,
 			sourceModePrevious: deps.Execution.SourceModePrevious,
 			policy:             deps.Execution.ExecutionPolicy,
+			secretScoping:      deps.Execution.SecretScoping,
 		}
 		execution := executionReporter{policy: deps.Execution.WarmPolicy, pools: deps.Execution.WarmPools, absent: deps.Execution.WarmWorkersAbsent}
 		r.POST("/api/v2/dags/:dag_id/versions", RequireDeployPermission(deps.Issuers.DeployViaIssuer), registerVersionHandler(deps.Stores.Versions, admission, execution))

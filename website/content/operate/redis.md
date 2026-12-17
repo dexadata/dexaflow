@@ -58,6 +58,28 @@ During the outage:
 | TLS | `rediss://` URL; `redis.caConfigMap` when the provider signs with its own CA | Memorystore, ElastiCache in-transit encryption and Azure Cache sign with a provider CA ([verified TLS](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#verified-tls-to-managed-redis-312)). |
 | Credentials | in `redis.existingSecret` (key `redisUrl`) | The URL carries the password. |
 
+## Keep task pods away from Redis
+
+Redis holds the XCom values and the live log tail of every tenant in one
+keyspace, and only the control plane connects to it: an agent pushes and pulls
+XCom and streams logs over gRPC. A task pod that can reach a Redis with no
+password can read and overwrite the values of every other tenant's runs. So:
+
+- **Set a password**, or an ACL user with its password, in the URL
+  (`redis://:<password>@host:6379/0`). The server logs a warning at boot when
+  the URL carries none.
+- **Keep task pods off its address.** For a managed Redis outside the cluster
+  (Memorystore, ElastiCache, Azure Cache), add its address to
+  `taskNetworkPolicy.extraExcept` (`[10.0.0.5/32]`); do the same for the
+  Postgres address. For a Redis inside the cluster, an `ipBlock` does not
+  reliably match pod or Service addresses: give Redis its own NetworkPolicy
+  that admits ingress only from the control-plane pods
+  (`app.kubernetes.io/name: dexaflow` and `app.kubernetes.io/instance:
+  <release>`, in the release namespace).
+
+Turning on `taskNetworkPolicy.blockPrivateNetworks` covers a Redis on an
+RFC 1918 address as well, along with every other private service.
+
 ## Supported topologies
 
 - **A single primary** (self-hosted, with persistence).

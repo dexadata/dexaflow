@@ -156,11 +156,22 @@ and the resource defaults apply to all of them.
 The control plane keeps tenants apart; the cluster does not. Tenants that must
 not share nodes or a network belong on separate installs. Within one cluster,
 the [placement allowlist](/operate/placement-allowlist/) limits which node
-selectors, tolerations and service accounts DAG authors may use. Within one
-install, turn on `auth.secret_scoping: enforce` with
-`auth.secret_liveness_mode: enforce`, so a task receives only the secrets its
-DAG declared and only while its attempt runs
-([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)).
+selectors, tolerations and service accounts DAG authors may use. Run task pods
+in a namespace of their own (`taskNamespace`): in the release namespace the
+chart keeps DAGs off the control plane's ServiceAccounts and selector labels,
+but a separate namespace keeps every other object of the control plane out of
+reach too. Within one
+install, keep `auth.secret_scoping: enforce` (the default of a new install)
+with `auth.secret_liveness_mode: enforce`, so a task receives only the secrets
+its DAG declared and only while its attempt runs
+([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)), and give
+CI the `deployer` role, which cannot hand a DAG secrets it does not already
+receive ([deploying and secrets](/operate/users-roles-tokens/#deploying-and-secrets)).
+
+Redis is shared too: it holds the XCom values and the live log tail of every
+tenant, and task pods never talk to it (they go through the control plane).
+Give it a password, and keep task pods from reaching it, as
+[Redis requirements](/operate/redis/#keep-task-pods-away-from-redis) describes.
 
 ## Per-tenant limits
 

@@ -98,7 +98,7 @@ var serverDefaults = map[string]any{
 	// nothing and only its declared set to one that declared some. enforce
 	// liveness stops a finished or superseded attempt's token from reading
 	// secrets; observe only logs that it would have.
-	"auth.secret_scoping":       "permissive",
+	"auth.secret_scoping":       "",
 	"auth.secret_liveness_mode": "enforce",
 	// Agent-token transport (ADR 0055 Fix #3). Ships SAFE by default: envvar keeps
 	// the plaintext LEOFLOW_AGENT_TOKEN env var (today's behavior, byte-identical).
@@ -194,6 +194,10 @@ var serverDefaults = map[string]any{
 	"executor.defaults.execution_allowlist.priority_classes": []string{},
 	"executor.defaults.execution_allowlist.service_accounts": []string{},
 	"executor.defaults.execution_allowlist.images":           []string{},
+	// The control plane's own accounts and selector labels, which no DAG may
+	// use (the chart stamps them when task pods share its namespace).
+	"executor.defaults.execution_allowlist.denied_service_accounts": []string{},
+	"executor.defaults.execution_allowlist.denied_labels":           []string{},
 	// client-go's own defaults for the dispatch client, and a separate
 	// maintenance client (ADR 0115 section 6), so the sweep's deletes never
 	// take a token pod creation needs. maintenance_qps 0 shares the dispatch
