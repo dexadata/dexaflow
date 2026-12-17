@@ -5,7 +5,7 @@ weight: 1200
 description: "ADR 0120: auth.provider iap signs in the person Google Identity-Aware Proxy authenticated, from the ES256 assertion Google signs for this backend only. The user is keyed like a Google OIDC sign-in, every request must keep carrying an assertion for the same person, break-glass password accounts stay, and the CLI reaches the server through IAP with Proxy-Authorization."
 ---
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-17)
 **Date:** 2026-12-17
 **Relates:** ADR 0057 (OIDC sign-in), ADR 0060 (break-glass accounts), ADR 0074 (API tokens), #2721, #1177
 
