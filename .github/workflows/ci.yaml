@@ -511,7 +511,11 @@ jobs:
           set -uo pipefail
           storage=github.com/dexadata/dexaflow/internal/storage
           mapfile -t others < <(go list -tags integration ./... | grep -vx "$storage")
-          go test -tags integration -race -coverpkg=./internal/storage/... \
+          # The storage package takes about 7 of go test's default 10 minutes
+          # on a hosted runner while the other packages run beside it, so a
+          # slow runner timed it out with no test at fault. 18 minutes stays under
+          # the job's 20, so a real hang still prints its goroutine dump.
+          go test -tags integration -race -timeout 18m -coverpkg=./internal/storage/... \
             -coverprofile=storage-integration.out ./internal/storage/ >storage-integration.log 2>&1 &
           pid=$!
           rc=0
