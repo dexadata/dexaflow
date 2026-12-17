@@ -248,7 +248,7 @@ func TaskTransitions() [][2]domain.TaskState
 TaskTransitions lists every legal task state transition as \(from, to\) pairs, sorted, for tests that check the storage queries against the table.
 
 <a name="Alerter"></a>
-## type [Alerter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L775-L780>)
+## type [Alerter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L760-L765>)
 
 Alerter dispatches a DAG's on\-failure alert rules for a run that finalized in the failed state. Implementations resolve each rule's managed connection to an endpoint and send \(Slack/webhook\). The scheduler calls it from a detached goroutine, so an implementation may block on network I/O without stalling the tick; it MUST treat every send as best\-effort, a delivery failure is logged, never propagated, so alerting can never fail a run.
 
@@ -630,7 +630,7 @@ type LeaseTerms interface {
 ```
 
 <a name="LineageEmitter"></a>
-## type [LineageEmitter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L748-L754>)
+## type [LineageEmitter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/lineage.go#L13-L19>)
 
 LineageEmitter receives the runs the scheduler starts and settles, to emit them as OpenLineage events \(ADR 0059\). Both calls must return at once: the emitter queues the event and sends it off the tick, and a full queue drops it. Nil \(the default\) emits nothing.
 
@@ -1083,7 +1083,7 @@ func (s *Scheduler) FencedLeading() bool
 FencedLeading is IsLeading for leader\-only side effects with lease fencing on: leading, and on the lease's current term.
 
 <a name="Scheduler.Heartbeat"></a>
-### func \(\*Scheduler\) [Heartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L858>)
+### func \(\*Scheduler\) [Heartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L843>)
 
 ```go
 func (s *Scheduler) Heartbeat() (bool, time.Time)
@@ -1164,7 +1164,7 @@ func (s *Scheduler) ResyncInterval() time.Duration
 ResyncInterval reports how often the tick in incremental\_tick on resyncs its kept view, DefaultResyncInterval when unset.
 
 <a name="Scheduler.Run"></a>
-### func \(\*Scheduler\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L790>)
+### func \(\*Scheduler\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L775>)
 
 ```go
 func (s *Scheduler) Run(ctx context.Context) error
@@ -1175,7 +1175,7 @@ Run drives the scheduling loop until ctx is canceled. The loop is crash\-proof: 
 With eager promotion on, a Wake also starts a tick, no sooner than wakeGap after the start of the previous one, and restarts the interval so it stays the upper bound between ticks. With it off the wake channel is nil, which never fires, so the loop ticks on the interval alone.
 
 <a name="Scheduler.SetAlertConcurrency"></a>
-### func \(\*Scheduler\) [SetAlertConcurrency](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L762>)
+### func \(\*Scheduler\) [SetAlertConcurrency](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L747>)
 
 ```go
 func (s *Scheduler) SetAlertConcurrency(n int)
@@ -1256,7 +1256,7 @@ func (s *Scheduler) SetLeaseTerms(t LeaseTerms)
 SetLeaseTerms gives the scheduler its lease's terms, for the pod term annotation and the gate in front of leader\-only side effects. Call it before Run.
 
 <a name="Scheduler.SetLineageEmitter"></a>
-### func \(\*Scheduler\) [SetLineageEmitter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L757>)
+### func \(\*Scheduler\) [SetLineageEmitter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/lineage.go#L22>)
 
 ```go
 func (s *Scheduler) SetLineageEmitter(e LineageEmitter)
@@ -1310,7 +1310,7 @@ func (s *Scheduler) SetStepTimeout(d time.Duration)
 SetStepTimeout overrides the per\-tick timeout \(optional; mainly for tests\).
 
 <a name="Scheduler.StalledFor"></a>
-### func \(\*Scheduler\) [StalledFor](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L877>)
+### func \(\*Scheduler\) [StalledFor](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L862>)
 
 ```go
 func (s *Scheduler) StalledFor(limit time.Duration) (bool, time.Time)
@@ -1319,7 +1319,7 @@ func (s *Scheduler) StalledFor(limit time.Duration) (bool, time.Time)
 StalledFor reports whether this process leads and its scheduling loop has not started an iteration for longer than limit, with the time of the last one. A follower, and a leader before its first tick, are never stalled. A database outage does not stall the loop: Step marks its start before it reads anything and fails fast, so only a loop that stopped iterating \(a blocked goroutine\) is reported. It backs the opt\-in liveness check of server.liveness\_scheduler\_stall \(\#539\).
 
 <a name="Scheduler.Step"></a>
-### func \(\*Scheduler\) [Step](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L897>)
+### func \(\*Scheduler\) [Step](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L882>)
 
 ```go
 func (s *Scheduler) Step(ctx context.Context) error
