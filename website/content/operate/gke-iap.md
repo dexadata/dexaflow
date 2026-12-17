@@ -20,10 +20,11 @@ issuer and this deployment's audience. The unsigned
 
 - A GKE cluster, the chart installed with `ingress.enabled` and a hostname
   with a Google-managed or your own certificate. IAP needs HTTPS.
-- The OAuth consent screen configured in the project. For people inside your
-  Google Workspace organization the Google-managed OAuth client is enough; for
-  accounts outside it, create an OAuth client and put its `client_id` and
-  `client_secret` in a Secret named by
+- The OAuth consent screen configured in the project. For browsers of people
+  inside your Google Workspace organization the Google-managed OAuth client is
+  enough. For accounts outside it, and for the CLI or CI (programmatic access
+  needs a client ID to request tokens for), create an OAuth client and put its
+  `client_id` and `client_secret` in a Secret named by
   `auth.iap.backendConfig.oauthClientCredentialsSecret`.
 - At least one local admin account with a password, for
   `auth.iap.breakGlassEmails`. It is the way back in when IAP, Google or a
@@ -107,10 +108,12 @@ together with `auth.oidc.enabled`.
 Opening the UI sends them through Google sign-in at IAP, then straight in: the
 sign-in page forwards to `/api/v2/auth/iap/login`, which creates the user on the
 first visit (`jitProvisioning`) with `defaultRole`. The assertion carries no
-groups, so any other role is assigned in Dexaflow.
+groups, so any other role is assigned in Dexaflow, and sign-in leaves the roles
+of a returning user as they are. Only Google accounts sign in.
 
 Users are keyed like a Google OIDC sign-in, so a deployment that moves from
-`auth.oidc` with Google to IAP keeps its users and their roles.
+`auth.oidc` with Google to IAP keeps its users. Their roles are kept as they
+were at the last OIDC sign-in; from then on an administrator manages them.
 
 **Sign out** clears the Dexaflow session; the next request signs the person in
 again through IAP, without asking anything. To end the IAP session too, open
@@ -138,6 +141,10 @@ closed to everything but Google's health check and proxy ranges
 (`130.211.0.0/22`, `35.191.0.0/16`), which is what the GKE Ingress firewall
 rule does.
 
+The operator service API (`/api/v2/service/`), which authenticates with
+`auth.serviceToken`, is the exception: in-cluster automation calls it without
+the load balancer, so keep that token as closely held as the database password.
+
 A request that reaches the server without IAP, through a port-forward or a
 Service exposed by mistake, is refused with `401` even when it holds a valid
 session cookie, and the refusal is audited as `iap.request.denied`.
@@ -149,7 +156,8 @@ IAP answers the CLI before Dexaflow does, so the CLI sends a Google ID token in
 `Authorization` as usual. Set it in `DEXAFLOW_IAP_TOKEN`:
 
 ```sh
-# A service account (CI): the audience is the OAuth client ID IAP uses.
+# A service account (CI): the audience is the client ID of the OAuth client
+# named by auth.iap.backendConfig.oauthClientCredentialsSecret.
 export DEXAFLOW_IAP_TOKEN="$(gcloud auth print-identity-token \
   --impersonate-service-account=ci@PROJECT.iam.gserviceaccount.com \
   --audiences=OAUTH_CLIENT_ID --include-email)"
@@ -171,6 +179,8 @@ A refused sign-in shows the sign-in page with the error and writes an
 | `missing_assertion` | The request did not come through IAP. |
 | `token_invalid` | Signature, issuer or audience wrong: check `auth.iap.audience`. |
 | `token_expired` | Clock skew larger than `clockSkewSeconds`. |
+| `not_google_account` | The identity is not a Google account (Identity Platform, external). |
+| `email_changed` | The user's stored address is not the account's address any more: update the user. |
 | `tenant_not_allowed` | No `hd` claim (a Gmail account) or a domain not in `tenantClaims`. |
 | `email_domain_not_allowed` | Not in `allowedEmailDomains`. |
 | `break_glass_account` | A break-glass address signs in with its password only. |

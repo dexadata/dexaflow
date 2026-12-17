@@ -84,17 +84,27 @@ func TestVerifyAcceptsAGoogleAccountAndStripsTheSubjectPrefix(t *testing.T) {
 	}
 }
 
-func TestVerifyKeepsANonGoogleSubjectWholeUnderTheIAPIssuer(t *testing.T) {
+// Only a Google account signs in: another identity's email is not one Google
+// verified. VerifyPassage still sees it, under the IAP issuer, so it can never
+// collide with a Google account's row.
+func TestVerifyRefusesIdentitiesThatAreNotGoogleAccounts(t *testing.T) {
 	k := newKey(t)
+	v := verifier(t, pinned(), &k.PublicKey)
 	for _, sub := range []string{"securetoken.google.com/p/t:uid", "accounts.google.com:", "xaccounts.google.com:1"} {
 		c := goodClaims()
 		c["sub"] = sub
-		id, err := verifier(t, pinned(), &k.PublicKey).Verify(context.Background(), sign(t, jose.ES256, k, c))
+		raw := sign(t, jose.ES256, k, c)
+		if _, err := v.Verify(context.Background(), raw); !errors.Is(err, ErrNotGoogleAccount) {
+			t.Errorf("%q: Verify err = %v, want ErrNotGoogleAccount", sub, err)
+		}
+		r, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", http.NoBody)
+		r.Header.Set(Header, raw)
+		id, err := v.VerifyPassage(context.Background(), r)
 		if err != nil {
-			t.Fatalf("%q: %v", sub, err)
+			t.Fatalf("%q: VerifyPassage: %v", sub, err)
 		}
 		if id.Provider != Issuer || id.Subject != sub {
-			t.Fatalf("%q: provider/subject = %q/%q", sub, id.Provider, id.Subject)
+			t.Errorf("%q: provider/subject = %q/%q", sub, id.Provider, id.Subject)
 		}
 	}
 }

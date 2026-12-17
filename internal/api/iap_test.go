@@ -73,9 +73,10 @@ var (
 	rescueU  = &auth.User{ID: "u-rescue", TenantID: "default", Email: "rescue@corp.example", Roles: []string{"admin"}}
 	// rescueB has the break-glass address in another tenant, where a tenant
 	// administrator could create it.
-	rescueB     = &auth.User{ID: "u-rescue-b", TenantID: "tenant-b", Email: "rescue@corp.example", Roles: []string{"admin"}}
-	aliceAPITok = auth.APITokenPrefix + "alice-api"
-	rescueAPI   = auth.APITokenPrefix + "rescue-api"
+	rescueB      = &auth.User{ID: "u-rescue-b", TenantID: "tenant-b", Email: "rescue@corp.example", Roles: []string{"admin"}}
+	aliceAPITok  = auth.APITokenPrefix + "alice-api"
+	rescueAPI    = auth.APITokenPrefix + "rescue-api"
+	ciSessionTok = auth.CISessionPrefix + "ci"
 )
 
 type iapEnv struct {
@@ -90,7 +91,7 @@ func iapServer(t *testing.T, require bool, settings OIDCSettings) iapEnv {
 	audit := &fakeAuthAudit{}
 	authn := iapTokenAuthn{
 		"alice-session": aliceU, "bob-session": bobU, "rescue-session": rescueU, "rescue-b-session": rescueB,
-		aliceAPITok: aliceU, rescueAPI: rescueU,
+		aliceAPITok: aliceU, rescueAPI: rescueU, ciSessionTok: aliceU,
 	}
 	srv := newTestServer(Dependencies{
 		Observability: ObservabilityDeps{Logger: discardLogger(), HealthChecks: map[string]HealthChecker{}},
@@ -322,6 +323,7 @@ func TestIAPReasons(t *testing.T) {
 		iap.ErrNoEmail:               "token_no_email",
 		iap.ErrTenantNotAllowed:      "tenant_not_allowed",
 		iap.ErrEmailDomainNotAllowed: "email_domain_not_allowed",
+		iap.ErrNotGoogleAccount:      "not_google_account",
 		iap.ErrInvalidAssertion:      reasonTokenInvalid,
 	} {
 		if got := iapReason(err); got != want {
@@ -371,5 +373,63 @@ func TestIAPRenewNeedsTheProxy(t *testing.T) {
 	}
 	if code := post("alice"); code != http.StatusOK {
 		t.Fatalf("renew through IAP = %d, want 200 from the renewal handler", code)
+	}
+}
+
+// The assertion carries no groups, so a returning user's roles, which an
+// administrator granted, must survive the sign-in untouched.
+func TestIAPLoginKeepsAReturningUsersRoles(t *testing.T) {
+	env := iapServer(t, true, OIDCSettings{DefaultRole: "viewer", JITProvisioning: true})
+	admin := &auth.User{ID: "u-alice", TenantID: "default", Email: "alice@corp.example", Roles: []string{"admin"}}
+	env.store.seed(iap.GoogleProvider, "1001", admin, true)
+	rec := iapGet(env.srv, iapLoginPath, "alice", nil)
+	ck := sessionCookie(rec)
+	if ck == nil {
+		t.Fatalf("returning user not signed in: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if got := tokenRoles(t, ck.Value); len(got) != 1 || got[0] != "admin" {
+		t.Errorf("session roles = %v, want [admin]", got)
+	}
+	if roles, ok := env.store.lastReconcile("u-alice"); ok {
+		t.Errorf("IAP sign-in reconciled the user's roles to %v", roles)
+	}
+}
+
+// The gate binds requests to the stored address, so a user whose address
+// changed at Google is refused at sign-in with its own reason instead of
+// getting a session every request would refuse (a sign-in loop).
+func TestIAPLoginRefusesAChangedAddress(t *testing.T) {
+	env := iapServer(t, true, OIDCSettings{DefaultRole: "viewer", JITProvisioning: true})
+	old := &auth.User{ID: "u-alice", TenantID: "default", Email: "alice.old@corp.example", Roles: []string{"viewer"}}
+	env.store.seed(iap.GoogleProvider, "1001", old, true)
+	rec := iapGet(env.srv, iapLoginPath, "alice", nil)
+	if setsSessionCookie(rec) {
+		t.Fatal("a user whose address changed was signed in")
+	}
+	if !env.audit.hasReason(auditIAPLoginFailure, "email_changed") {
+		t.Error("refusal not audited as email_changed")
+	}
+}
+
+func TestIAPCISessionTakesThePassageRule(t *testing.T) {
+	env := iapServer(t, true, OIDCSettings{DefaultRole: "viewer"})
+	for assertion, want := range map[string]int{"ci-sa": http.StatusOK, "": http.StatusUnauthorized} {
+		if rec := iapGet(env.srv, "/api/v2/version", assertion, withBearer(ciSessionTok)); rec.Code != want {
+			t.Errorf("CI session with assertion %q = %d, want %d", assertion, rec.Code, want)
+		}
+	}
+}
+
+// The IAP sign-in is a browser one: the CLI is told single sign-on is off and
+// the password form is for break-glass accounts only.
+func TestIAPAuthMethods(t *testing.T) {
+	env := iapServer(t, true, OIDCSettings{BreakGlassEmails: []string{"rescue@corp.example"}})
+	rec := do(env.srv, http.MethodGet, authMethodsPath, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("auth methods = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"sso":false`) || !strings.Contains(body, `"password":true`) {
+		t.Errorf("auth methods under IAP = %s, want sso false and password (break-glass) true", body)
 	}
 }

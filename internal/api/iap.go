@@ -123,6 +123,21 @@ func iapLoginHandler(d iapDeps) gin.HandlerFunc {
 	}
 }
 
+// returningIAPUser signs in a user the IAP identity already has a row for.
+// Its roles are left as they are: the assertion carries no groups, so it has
+// nothing to reconcile them with, and default_role is granted only when the
+// user is created. The stored address must still be the assertion's, because
+// iapGate binds every later request to it; a changed address is refused with
+// its own reason, which an administrator fixes on the user, rather than a
+// session the gate would then refuse on every request.
+func (d oidcDeps) returningIAPUser(c *gin.Context, id *oidc.VerifiedIdentity, user *auth.User) (*auth.User, error) {
+	if !strings.EqualFold(strings.TrimSpace(user.Email), strings.TrimSpace(id.Email)) {
+		d.deny(c, d.loginFailureAction(), id.Tenant, user.ID, id.Email, "email_changed")
+		return nil, errRejected
+	}
+	return &auth.User{ID: user.ID, TenantID: user.TenantID, Email: user.Email, Roles: user.Roles}, nil
+}
+
 // iapReason is the audited reason of a refused assertion.
 func iapReason(err error) string {
 	switch {
@@ -138,6 +153,8 @@ func iapReason(err error) string {
 		return "tenant_not_allowed"
 	case errors.Is(err, iap.ErrEmailDomainNotAllowed):
 		return "email_domain_not_allowed"
+	case errors.Is(err, iap.ErrNotGoogleAccount):
+		return "not_google_account"
 	default:
 		return reasonTokenInvalid
 	}

@@ -953,9 +953,10 @@ settings:
   auth.iap.default_role:
     edition: Cluster
     description: >-
-      The role a person gets when signing in for the first time. The assertion carries
-      no groups, so this is the only role sign-in grants; an administrator assigns
-      others. Empty grants none, and the server warns at boot. Must name an existing
+      The role a person gets when the user is created at the first sign-in. The
+      assertion carries no groups, so this is the only role sign-in grants; an
+      administrator assigns others, and later sign-ins leave a user's roles as they
+      are. Empty grants none, and the server warns at boot. Must name an existing
       role of the resolved tenant.
   auth.iap.break_glass_emails:
     edition: Cluster
@@ -971,12 +972,13 @@ settings:
     description: >-
       Create the user on the first visit. The user is keyed like a Google OIDC sign-in
       (`https://accounts.google.com` plus the Google account id), so a deployment that
-      moves from `provider: oidc` with Google keeps the same users. Off refuses every
-      person without a user row (audited `no_user_jit_off`).
+      moves from `provider: oidc` with Google keeps the same users. Only Google accounts
+      sign in. Off refuses every person without a user row (audited `no_user_jit_off`).
   auth.iap.clock_skew_seconds:
     edition: Cluster
     description: >-
-      Tolerance (seconds, 0 to 300) on the assertion's `exp` and `iat`.
+      Tolerance (seconds, up to 300) on the assertion's `exp` and `iat`. 0 means the
+      default, 30.
   auth.iap.require_assertion:
     edition: Cluster
     description: >-
@@ -987,7 +989,8 @@ settings:
       reach the server without passing through IAP (a port-forward, a Service exposed
       by mistake) and ends a session within a request once IAP stops admitting its
       owner. An API token or CI session needs a valid assertion but not the same
-      person, so CI can call through IAP as a service account. Leave it on; the server
+      person, so CI can call through IAP as a service account. The operator service API
+      (`/api/v2/service/`, `auth.service_token`) is outside it. Leave it on; the server
       warns at boot when it is off.
   scheduler.enabled:
     edition: both

@@ -63,6 +63,10 @@ var (
 	ErrTenantNotAllowed = errors.New("iap: tenant claim not allowed")
 	// ErrEmailDomainNotAllowed is an email outside allowed_email_domains.
 	ErrEmailDomainNotAllowed = errors.New("iap: email domain not allowed")
+	// ErrNotGoogleAccount is an identity that is not a Google account, such as
+	// an Identity Platform or external identity: its email is not one Google
+	// has verified, so it does not sign in.
+	ErrNotGoogleAccount = errors.New("iap: identity is not a Google account")
 )
 
 // Settings is what the verifier needs. serverapp builds it from auth.iap.
@@ -187,12 +191,17 @@ func (v *Verifier) VerifyPassage(ctx context.Context, r *http.Request) (*Identit
 	return &Identity{Provider: provider, Subject: subject, Email: email}, nil
 }
 
-// Verify checks one assertion: signature and algorithm, issuer, audience,
-// validity window, subject and email, then the tenant and the domain list.
+// Verify checks one assertion for a sign-in: signature and algorithm, issuer,
+// audience, validity window, subject and email, that the identity is a Google
+// account, then the tenant and the domain list.
 func (v *Verifier) Verify(ctx context.Context, raw string) (*Identity, error) {
 	tok, email, err := v.verifyToken(ctx, raw)
 	if err != nil {
 		return nil, err
+	}
+	provider, subject := splitSubject(tok.Subject)
+	if provider != GoogleProvider {
+		return nil, ErrNotGoogleAccount
 	}
 	tenant, err := v.tenant(tok)
 	if err != nil {
@@ -201,7 +210,6 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Identity, error) {
 	if !domainAllowed(email, v.settings.AllowedEmailDomains) {
 		return nil, ErrEmailDomainNotAllowed
 	}
-	provider, subject := splitSubject(tok.Subject)
 	return &Identity{Provider: provider, Subject: subject, Email: email, Tenant: tenant}, nil
 }
 

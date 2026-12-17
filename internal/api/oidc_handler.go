@@ -377,6 +377,9 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 			d.deny(c, d.loginFailureAction(), id.Tenant, user.ID, id.Email, "tenant_mismatch")
 			return nil, errRejected
 		}
+		if d.via == viaIAP {
+			return d.returningIAPUser(c, id, user)
+		}
 		resolved = &auth.User{ID: user.ID, TenantID: user.TenantID, Email: id.Email, Roles: loginRoles}
 	case errors.Is(err, auth.ErrUserNotFound):
 		resolved, err = d.jitProvision(c, id, loginRoles)

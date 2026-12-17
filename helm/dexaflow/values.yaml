@@ -568,7 +568,7 @@ auth:
   # person in at the Google load balancer, and the server signs in the person the
   # signed assertion names. Mutually exclusive with `auth.oidc.enabled`.
   iap:
-    # -- Turn on sign-in through Identity-Aware Proxy (sets `auth.provider: iap`). Needs a GKE Ingress (`gce` class) or Gateway in front of the server with IAP on its backend service, and the load balancer's address in `config.trustedProxies`. While off, none of the keys below render. See the "Run on GKE behind Identity-Aware Proxy" page.
+    # -- Turn on sign-in through Identity-Aware Proxy (sets `auth.provider: iap`). Needs a GKE Ingress (`gce` class) or Gateway in front of the server with IAP on its backend service. Put the load balancer's address in `config.trustedProxies` so the audit log records the client rather than the load balancer. While both this and `loadBalancerOnly` are off, none of the keys below render. See the "Run on GKE behind Identity-Aware Proxy" page.
     enabled: false
     # -- The `aud` IAP signs for this deployment's backend service: `/projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID` (`gcloud compute backend-services describe`). REQUIRED with `enabled: true`. The backend service exists only after the first install, so the usual flow is install with IAP at the load balancer, read the id, then set this and upgrade.
     audience: ""
@@ -580,13 +580,13 @@ auth:
     tenantClaims: {}
     # -- When not empty, only these email domains sign in, on top of the tenant decision. Rendered comma-joined, omitted when empty.
     allowedEmailDomains: []
-    # -- The role a person gets on the first sign-in. The assertion carries no groups, so this is the only role sign-in grants; an administrator assigns others. Must name a role that exists.
+    # -- The role a person gets when the user is created at the first sign-in. The assertion carries no groups, so this is the only role sign-in grants; an administrator assigns others, and later sign-ins leave them as they are. Must name a role that exists.
     defaultRole: viewer
     # -- Local password logins that stay on while IAP is the sign-in, for when IAP or Google is what is broken. Put at least one admin address with a LOCAL PASSWORD account here. Rendered comma-joined, omitted when empty.
     breakGlassEmails: []
     # -- Create the user on the first visit.
     jitProvisioning: true
-    # -- Tolerance in seconds on the assertion's `exp` and `iat` (0 to 300).
+    # -- Tolerance in seconds on the assertion's `exp` and `iat` (1 to 300; 0 means the default, 30).
     clockSkewSeconds: 30
     # -- Refuse every authenticated request without a valid assertion (break-glass accounts excepted) and any session cookie whose user is not the person IAP names. Closes the paths around the load balancer (port-forward, a Service exposed by mistake). Leave it on.
     requireAssertion: true
