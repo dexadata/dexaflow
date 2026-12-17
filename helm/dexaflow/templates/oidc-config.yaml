@@ -26,7 +26,7 @@ Not a helm hook, unlike secret.yaml: the migration Job has no use for OIDC confi
 so this only has to exist before the Deployment's pods start, which the normal
 manifest ordering already guarantees.
 */}}
-{{- if .Values.auth.oidc.enabled -}}
+{{- if include "leoflow.ssoConfigFile" . -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -40,6 +40,13 @@ data:
     # setting arrives as a DEXAFLOW_* environment variable, which outranks this
     # file. Edit helm values, not this ConfigMap, a `helm upgrade` replaces it.
     auth:
+      {{- if .Values.auth.iap.enabled }}
+      iap:
+        tenant_claims:
+          {{- range $claimValue, $tenant := .Values.auth.iap.tenantClaims }}
+          {{ $claimValue | quote }}: {{ $tenant | quote }}
+          {{- end }}
+      {{- else }}
       oidc:
         tenant_claims:
           {{- range $claimValue, $tenant := .Values.auth.oidc.tenantClaims }}
@@ -51,4 +58,5 @@ data:
           {{ $group | quote }}: {{ $role | quote }}
           {{- end }}
         {{- end }}
+      {{- end }}
 {{- end -}}

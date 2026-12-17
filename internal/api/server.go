@@ -101,10 +101,20 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.Use(CORS(deps.Server.CORSOrigins))
 	r.Use(NoStoreOnVolatileRoutes())
 	r.Use(optionalMiddleware(deps.Server)...)
+	ssoEnabled := deps.Auth.OIDCEnabled || deps.Auth.IAPVerifier != nil
+	// Under OIDC or IAP the credential path is break-glass-only (D8): every non-allowlisted
+	// password login is rejected and audited, and an EMPTY allowlist means SSO-only
+	// (all password logins rejected), not ungated. In JWT mode the credential path
+	// is the primary auth, so newBreakGlass returns nil (unchanged).
+	bg := newBreakGlass(deps.Auth.OIDCSettings.BreakGlassEmails, deps.Auth.AuthAudit, ssoEnabled)
+	iapSignIn := newIAPDeps(deps, bg)
 	if deps.Auth.DevNoAuth {
 		r.Use(DevLoopbackOnly(), DevBypassAuth())
 	} else {
 		r.Use(jwtAuth(deps.Auth.Authenticator, newIssuerBearerAuth(deps), deps.sessionCookie(), binding))
+		if iapSignIn != nil && iapSignIn.require {
+			r.Use(iapGate(*iapSignIn))
+		}
 	}
 
 	r.GET("/healthz", livenessHandlerWith(deps.Observability.Liveness))
@@ -115,11 +125,6 @@ func newServer(deps Dependencies) *gin.Engine {
 	// public API/UI surface. deps.Registry is retained for that listener's wiring.
 	registerDocs(r)
 
-	// Under OIDC the credential path is break-glass-only (D8): every non-allowlisted
-	// password login is rejected and audited, and an EMPTY allowlist means SSO-only
-	// (all password logins rejected) — not ungated. In JWT mode the credential path
-	// is the primary auth, so newBreakGlass returns nil (unchanged).
-	bg := newBreakGlass(deps.Auth.OIDCSettings.BreakGlassEmails, deps.Auth.AuthAudit, deps.Auth.OIDCEnabled)
 	r.POST("/auth/token", authRequest(), authTokenHandler(deps.Auth.Authenticator, deps.Auth.RateLimiter, deps.Auth.TokenTTLSecs, bg, deps.Auth.AuthAudit, deps.sessionCookie()))
 	// Transparent renewal (aresta #5): a still-valid bearer is re-minted with a
 	// fresh short TTL, bounded by max_lifetime. Under the public /api/v2/auth/
@@ -139,11 +144,19 @@ func newServer(deps Dependencies) *gin.Engine {
 		autoRedirect:   deps.Auth.OIDCSettings.AutoRedirect,
 		externalSignIn: deps.Auth.ExternalSignInURL,
 	}
-	r.GET("/api/v2/auth/login", loginPageHandler(pageOpts))
 	// What the CLI reads before it chooses how to sign in (#1704): the same
-	// facts the sign-in page renders from.
+	// facts the sign-in page renders from. The IAP sign-in is a browser one,
+	// so the CLI is told about OIDC only.
 	device := newCLIDeviceDeps(deps)
-	r.GET(authMethodsPath, authMethodsHandler(pageOpts, deps.Auth.OIDCEnabled, device != nil))
+	r.GET(authMethodsPath, authMethodsHandler(pageOpts, ssoEnabled, device != nil))
+	if iapSignIn != nil {
+		// The page sends the browser straight to the IAP sign-in (ADR 0120):
+		// the person already authenticated at IAP, so there is nothing to ask.
+		pageOpts.sso, pageOpts.ssoPath, pageOpts.autoRedirect = true, iapLoginPath, true
+		iapLimiter := deps.rateLimiter(oidcRateLimitPerMinute, "iap")
+		r.GET(iapLoginPath, authRequest(), rateLimitByIP(iapLimiter), iapLoginHandler(*iapSignIn))
+	}
+	r.GET("/api/v2/auth/login", loginPageHandler(pageOpts))
 	// Operator service API (#1283): registered only when a service token is
 	// configured. /api/v2/service/ is outside the user-session middleware's
 	// scope (alwaysPublic) because the group authenticates its own callers.

@@ -52,6 +52,7 @@ func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
 		oidcWarnings = append(oidcWarnings, oidcClientSecretWarnings(cfg.Auth)...)
 		oidcWarnings = append(oidcWarnings, oidcJITWarnings(cfg.Auth)...)
 		oidcWarnings = append(oidcWarnings, oidcBreakGlassWarnings(cfg.Auth)...)
+		oidcWarnings = append(oidcWarnings, iapWarnings(cfg.Auth)...)
 		// Not OIDC-specific, but API-side for the same reason: the process that
 		// serves the sign-in page and the callback is the one that sets the cookie.
 		oidcWarnings = append(oidcWarnings, sessionCookieWarnings(cfg.Auth)...)

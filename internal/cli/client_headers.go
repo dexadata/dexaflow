@@ -47,7 +47,8 @@ func setClientHeaders(h http.Header) {
 	}
 }
 
-// cliTransport sets the headers that name the CLI (setClientHeaders) on a
+// cliTransport sets the headers that name the CLI (setClientHeaders), and
+// the Identity-Aware Proxy credential when one is set (setIAPHeader), on a
 // copy of every request, then sends it with base. Every client the CLI
 // builds goes through it (cliHTTPClient), so no request can leave without
 // them.
@@ -60,6 +61,7 @@ type cliTransport struct {
 func (t cliTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r := req.Clone(req.Context())
 	setClientHeaders(r.Header)
+	setIAPHeader(r)
 	return t.base.RoundTrip(r)
 }
 
@@ -98,4 +100,34 @@ func cliAPIClient(baseURL, token string, opts ...apiclient.ClientOption) (*apicl
 // cliHTTPClient with the given timeout.
 func cliBareAPIClient(serverURL string, timeout time.Duration) (*apiclient.Client, error) {
 	return apiclient.NewClient(serverURL, apiclient.WithHTTPClient(cliHTTPClient(timeout)))
+}
+
+// iapTokenVars hold a Google-signed OIDC ID token for a control plane behind
+// Identity-Aware Proxy (ADR 0120), such as the output of
+// `gcloud auth print-identity-token --audiences=OAUTH_CLIENT_ID`. The CLI
+// sends it as Proxy-Authorization, which IAP consumes, so the Authorization
+// header still carries the Dexaflow token to the server.
+var iapTokenVars = []string{"DEXAFLOW_IAP_TOKEN", "LEOFLOW_IAP_TOKEN"}
+
+// iapToken returns the first non-empty iapTokenVars value.
+func iapToken() string {
+	for _, k := range iapTokenVars {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// setIAPHeader adds Proxy-Authorization for Identity-Aware Proxy to r when an
+// IAP token is set and r goes over https. Over plain http, which IAP never
+// serves, the Google credential would travel in the clear to whatever answers,
+// so it is left off.
+func setIAPHeader(r *http.Request) {
+	if r.URL == nil || r.URL.Scheme != "https" || r.Header.Get("Proxy-Authorization") != "" {
+		return
+	}
+	if tok := iapToken(); tok != "" {
+		r.Header.Set("Proxy-Authorization", "Bearer "+tok)
+	}
 }

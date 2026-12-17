@@ -108,6 +108,26 @@ type oidcDeps struct {
 	// idTokenTTL (see oidc_logout.go). False when sign-out stays local.
 	keepIDToken bool
 	idTokenTTL  time.Duration
+	// via names the sign-in in audit actions: "" is OIDC, "iap" the IAP
+	// sign-in (ADR 0120), which shares resolveUser but must be told apart in
+	// the audit log.
+	via string
+}
+
+// loginFailureAction is the audit action of a refused sign-in.
+func (d oidcDeps) loginFailureAction() string {
+	if d.via == viaIAP {
+		return auditIAPLoginFailure
+	}
+	return auditOIDCLoginFailure
+}
+
+// jitProvisionAction is the audit action of a user created at first sign-in.
+func (d oidcDeps) jitProvisionAction() string {
+	if d.via == viaIAP {
+		return auditIAPJITProvision
+	}
+	return auditOIDCJITProvision
 }
 
 // randomURLToken returns a cryptographically random, URL-safe token used for the
@@ -327,15 +347,15 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 			// one-character typo in tenant_claims from a database outage. Boot names
 			// the typo precisely now; login has to agree with it.
 			if errors.Is(err, domain.ErrNotFound) {
-				d.denyWithCause(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "unknown_tenant", err)
+				d.denyWithCause(c, d.loginFailureAction(), id.Tenant, "", id.Email, "unknown_tenant", err)
 				return nil, errRejected
 			}
 			d.logger.Error("oidc: checking role", "error", err)
-			d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "role_check_failed")
+			d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "role_check_failed")
 			return nil, errRejected
 		}
 		if !exists {
-			d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "unknown_role:"+role)
+			d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "unknown_role:"+role)
 			return nil, errRejected
 		}
 	}
@@ -345,7 +365,7 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 	switch {
 	case err == nil:
 		if !active {
-			d.deny(c, auditOIDCLoginFailure, id.Tenant, user.ID, id.Email, "inactive")
+			d.deny(c, d.loginFailureAction(), id.Tenant, user.ID, id.Email, "inactive")
 			return nil, errRejected
 		}
 		// Defense-in-depth (H1 residual): never mint a session against a tenant the
@@ -354,7 +374,7 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 		// tenant while discarding the stored one is a latent confused-deputy path;
 		// reject a mismatch explicitly and bind the session to the stored tenant.
 		if user.TenantID != id.Tenant {
-			d.deny(c, auditOIDCLoginFailure, id.Tenant, user.ID, id.Email, "tenant_mismatch")
+			d.deny(c, d.loginFailureAction(), id.Tenant, user.ID, id.Email, "tenant_mismatch")
 			return nil, errRejected
 		}
 		resolved = &auth.User{ID: user.ID, TenantID: user.TenantID, Email: id.Email, Roles: loginRoles}
@@ -365,7 +385,7 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 		}
 	default:
 		d.logger.Error("oidc: resolving user", "error", err)
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "user_lookup_failed")
+		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "user_lookup_failed")
 		return nil, errRejected
 	}
 
@@ -376,7 +396,7 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 	// here rejects the login rather than minting a token the DB does not back.
 	if rerr := d.users.ReconcileUserRoles(ctx, resolved.ID, loginRoles); rerr != nil {
 		d.logger.Error("oidc: reconciling roles", "error", rerr)
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, resolved.ID, id.Email, "role_reconcile_failed")
+		d.deny(c, d.loginFailureAction(), id.Tenant, resolved.ID, id.Email, "role_reconcile_failed")
 		return nil, errRejected
 	}
 	return resolved, nil
@@ -394,34 +414,34 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 func (d oidcDeps) jitProvision(c *gin.Context, id *oidc.VerifiedIdentity, loginRoles []string) (*auth.User, error) {
 	ctx := c.Request.Context()
 	if !d.cfg.JITProvisioning {
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "no_user_jit_off")
+		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "no_user_jit_off")
 		return nil, errRejected
 	}
 	email := normalizeEmail(id.Email)
 	inUse, err := d.users.UserEmailInUse(ctx, id.Tenant, email)
 	if err != nil {
 		d.logger.Error("oidc: checking email in use", "error", err)
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "user_lookup_failed")
+		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "user_lookup_failed")
 		return nil, errRejected
 	}
 	if inUse {
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonEmailInUse)
+		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, reasonEmailInUse)
 		return nil, errRejected
 	}
 	created, err := d.users.CreateOIDCUser(ctx, id.Tenant, email, id.Provider, id.Subject, loginRoles)
 	if err != nil {
 		if errors.Is(err, domain.ErrValidation) {
-			d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "unknown_role")
+			d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "unknown_role")
 			return nil, errRejected
 		}
 		if errors.Is(err, domain.ErrConflict) {
 			return d.resolveProvisionConflict(c, id, loginRoles)
 		}
 		d.logger.Error("oidc: jit provisioning", "error", err)
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "jit_failed")
+		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "jit_failed")
 		return nil, errRejected
 	}
-	d.recordCtx(ctx, auditOIDCJITProvision, id.Tenant, created.ID, id.Email, "success",
+	d.recordCtx(ctx, d.jitProvisionAction(), id.Tenant, created.ID, id.Email, "success",
 		map[string]string{"subject": id.Subject, "roles": strings.Join(loginRoles, ",")})
 	return &auth.User{ID: created.ID, TenantID: id.Tenant, Email: created.Email, Roles: loginRoles}, nil
 }
@@ -439,16 +459,16 @@ func (d oidcDeps) resolveProvisionConflict(c *gin.Context, id *oidc.VerifiedIden
 	u, active, err := d.users.FindUserByOIDCSubject(c.Request.Context(), id.Provider, id.Subject)
 	switch {
 	case err == nil && !active:
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, u.ID, id.Email, "inactive")
+		d.deny(c, d.loginFailureAction(), id.Tenant, u.ID, id.Email, "inactive")
 	case err == nil && u.TenantID != id.Tenant:
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, u.ID, id.Email, "tenant_mismatch")
+		d.deny(c, d.loginFailureAction(), id.Tenant, u.ID, id.Email, "tenant_mismatch")
 	case err == nil:
 		return &auth.User{ID: u.ID, TenantID: u.TenantID, Email: u.Email, Roles: loginRoles}, nil
 	case errors.Is(err, auth.ErrUserNotFound):
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, reasonEmailInUse)
+		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, reasonEmailInUse)
 	default:
 		d.logger.Error("oidc: jit provisioning conflict lookup", "error", err)
-		d.deny(c, auditOIDCLoginFailure, id.Tenant, "", id.Email, "jit_failed")
+		d.deny(c, d.loginFailureAction(), id.Tenant, "", id.Email, "jit_failed")
 	}
 	return nil, errRejected
 }

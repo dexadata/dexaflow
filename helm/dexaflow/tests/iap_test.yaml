@@ -1,0 +1,208 @@
+# Chart contract for sign-in behind Identity-Aware Proxy (ADR 0120).
+#   1. OFF renders nothing.
+#   2. ON sets auth.provider iap with its scalars as env, the hd pin as a
+#      mounted file, a BackendConfig with IAP on and a /readyz health check,
+#      and points the Service's http port at it.
+#   3. A config the server would refuse is refused at render.
+suite: Identity-Aware Proxy sign-in (ADR 0120)
+templates:
+  - deployment.yaml
+  - secret.yaml
+  - oidc-config.yaml
+  - service.yaml
+  - ingress.yaml
+  - iap-backendconfig.yaml
+release:
+  name: leoflow
+  namespace: leoflow
+set:
+  nameOverride: leoflow
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: jwt
+  agentTLS.enabled: true
+  agentTLS.serverCertSecret: leoflow-tls
+  agentTLS.caConfigMap: leoflow-ca
+tests:
+  - it: renders no IAP object or env while off
+    template: iap-backendconfig.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: leaves the Service without a backend-config while off
+    template: service.yaml
+    asserts:
+      - notExists:
+          path: metadata.annotations["cloud.google.com/backend-config"]
+
+  - it: sets provider iap and its settings as env
+    template: deployment.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+      auth.iap.breakGlassEmails: [rescue@corp.example]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_AUTH_PROVIDER, value: iap}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_AUTH_IAP_AUDIENCE, value: /projects/123/global/backendServices/456}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_AUTH_IAP_TENANT, value: default}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_AUTH_IAP_REQUIRE_ASSERTION, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_AUTH_IAP_BREAK_GLASS_EMAILS, value: rescue@corp.example}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_AUTH_PROVIDER, value: oidc}
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: oidc-config, mountPath: /etc/dexaflow/oidc, readOnly: true}
+
+  - it: writes the hd pin into the mounted config file, keys quoted
+    template: oidc-config.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenantClaim: hd
+      auth.iap.tenantClaims: {"corp.example": "default"}
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'iap:\s+tenant_claims:\s+"corp\.example": "default"'
+      - notMatchRegex:
+          path: data["config.yaml"]
+          pattern: 'oidc:'
+
+  - it: renders a BackendConfig with IAP on and a readyz health check
+    template: iap-backendconfig.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+    asserts:
+      - isKind:
+          of: BackendConfig
+      - equal:
+          path: spec.iap.enabled
+          value: true
+      - notExists:
+          path: spec.iap.oauthclientCredentials
+      - equal:
+          path: spec.healthCheck.requestPath
+          value: /readyz
+
+  - it: uses an own OAuth client when named
+    template: iap-backendconfig.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+      auth.iap.backendConfig.oauthClientCredentialsSecret: iap-client
+    asserts:
+      - equal:
+          path: spec.iap.oauthclientCredentials.secretName
+          value: iap-client
+
+  - it: points the Service's http port at the BackendConfig
+    template: service.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+    asserts:
+      - equal:
+          path: metadata.annotations["cloud.google.com/backend-config"]
+          value: '{"ports": {"http": "leoflow-iap"}}'
+
+  - it: asks for the GKE Ingress controller when no class is chosen
+    template: ingress.yaml
+    set:
+      ingress.enabled: true
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+    asserts:
+      - equal:
+          path: metadata.annotations["kubernetes.io/ingress.class"]
+          value: gce
+
+  - it: refuses IAP together with OIDC
+    template: deployment.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+      auth.oidc.enabled: true
+      auth.oidc.issuer: https://accounts.google.com
+      auth.oidc.clientId: c
+      auth.oidc.redirectUrl: https://x/api/v2/auth/oidc/callback
+      auth.oidc.tenantClaim: hd
+      auth.oidc.tenantClaims: {"corp.example": "default"}
+    asserts:
+      - failedTemplate:
+          errorPattern: mutually exclusive
+
+  - it: refuses a missing or wrong audience
+    template: deployment.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: 123-abc.apps.googleusercontent.com
+      auth.iap.tenant: default
+    asserts:
+      - failedTemplate:
+          errorPattern: auth.iap.audience must be
+
+  - it: refuses no tenant decision
+    template: deployment.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+    asserts:
+      - failedTemplate:
+          errorPattern: requires auth.iap.tenant
+
+  - it: refuses both tenant modes
+    template: deployment.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+      auth.iap.tenantClaim: hd
+      auth.iap.tenantClaims: {"corp.example": "default"}
+    asserts:
+      - failedTemplate:
+          errorPattern: not both
+
+  - it: puts IAP on the load balancer only, before the audience is known
+    template: iap-backendconfig.yaml
+    set:
+      auth.iap.loadBalancerOnly: true
+    asserts:
+      - isKind:
+          of: BackendConfig
+  - it: keeps the server sign-in off under loadBalancerOnly
+    template: deployment.yaml
+    set:
+      auth.iap.loadBalancerOnly: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_AUTH_PROVIDER, value: iap}
+  - it: renders no BackendConfig when IAP is set up elsewhere
+    template: iap-backendconfig.yaml
+    set:
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+      auth.iap.backendConfig.create: false
+    asserts:
+      - hasDocuments:
+          count: 0

@@ -71,7 +71,7 @@ spec:
         # `*.existingSecret` are outside the chart's visibility and still
         # require a manual restart on rotation (callout in chart README).
         checksum/secret: {{ include (print .ctx.Template.BasePath "/secret.yaml") .ctx | sha256sum }}
-        {{- if .ctx.Values.auth.oidc.enabled }}
+        {{- if include "leoflow.ssoConfigFile" .ctx }}
         # Same reason, for the other rendered object a pod's config depends on.
         # The OIDC tenant pin and role mappings live in a mounted ConfigMap (env
         # vars cannot carry a map), and a ConfigMap volume's projection is NOT
@@ -1057,6 +1057,42 @@ spec:
                   key: oidcClientSecret
             {{- end }}
             {{- end }}
+            {{- if .ctx.Values.auth.iap.enabled }}
+            # Identity-Aware Proxy sign-in (ADR 0120). Scalars on the env path;
+            # the tenant pin map, when used, is in the mounted config file.
+            - name: DEXAFLOW_AUTH_PROVIDER
+              value: "iap"
+            - name: DEXAFLOW_CONFIG
+              value: {{ printf "%s/config.yaml" $oidcMountPath | quote }}
+            - name: DEXAFLOW_AUTH_IAP_AUDIENCE
+              value: {{ .ctx.Values.auth.iap.audience | quote }}
+            {{- with .ctx.Values.auth.iap.tenant }}
+            - name: DEXAFLOW_AUTH_IAP_TENANT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.auth.iap.tenantClaim }}
+            - name: DEXAFLOW_AUTH_IAP_TENANT_CLAIM
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.auth.iap.allowedEmailDomains }}
+            - name: DEXAFLOW_AUTH_IAP_ALLOWED_EMAIL_DOMAINS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.auth.iap.defaultRole }}
+            - name: DEXAFLOW_AUTH_IAP_DEFAULT_ROLE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.auth.iap.breakGlassEmails }}
+            - name: DEXAFLOW_AUTH_IAP_BREAK_GLASS_EMAILS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            - name: DEXAFLOW_AUTH_IAP_JIT_PROVISIONING
+              value: {{ .ctx.Values.auth.iap.jitProvisioning | quote }}
+            - name: DEXAFLOW_AUTH_IAP_CLOCK_SKEW_SECONDS
+              value: {{ .ctx.Values.auth.iap.clockSkewSeconds | quote }}
+            - name: DEXAFLOW_AUTH_IAP_REQUIRE_ASSERTION
+              value: {{ .ctx.Values.auth.iap.requireAssertion | quote }}
+            {{- end }}
             {{- if or .ctx.Values.secretKeyExistingSecret .ctx.Values.secretKey }}
             # DEXAFLOW_SECRET_KEY (ADR 0019): Connection password / Extra
             # encryption-at-rest key. Without it, the API refuses Connection
@@ -1239,7 +1275,7 @@ spec:
               mountPath: /etc/dexaflow/admission-token
               readOnly: true
             {{- end }}
-            {{- if .ctx.Values.auth.oidc.enabled }}
+            {{- if include "leoflow.ssoConfigFile" .ctx }}
             # The only server config FILE this chart mounts, and it holds only
             # the two OIDC maps no env var can carry (see the env block above).
             # Read-only: the server parses it once at boot and never writes it.
@@ -1309,7 +1345,7 @@ spec:
               - key: token
                 path: token
         {{- end }}
-        {{- if .ctx.Values.auth.oidc.enabled }}
+        {{- if include "leoflow.ssoConfigFile" .ctx }}
         # `items` pins the projection to the single key the server is pointed at,
         # so a future key added to this ConfigMap for some other purpose cannot
         # appear inside the directory DEXAFLOW_CONFIG resolves against.
