@@ -206,3 +206,14 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: refuses a LoadBalancer Service, a path around IAP
+    template: deployment.yaml
+    set:
+      service.type: LoadBalancer
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+    asserts:
+      - failedTemplate:
+          errorPattern: does not pass through Identity-Aware Proxy

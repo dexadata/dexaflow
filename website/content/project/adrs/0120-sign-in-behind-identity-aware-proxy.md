@@ -60,28 +60,33 @@ that does not exist today.
    email is the Google account's own address, which Google has verified for the
    account to sign in at all.
 6. **Every authenticated request keeps carrying an assertion**
-   (`auth.iap.require_assertion`, on by default). A request authenticated by
-   the session cookie is refused, and the cookie cleared, unless it carries a
-   valid assertion under the sign-in policy for the same email as the session.
-   A request authenticated by an API token only needs a valid assertion for
-   this backend, for any caller: the token is its own credential, and a CI
-   service account has no Workspace domain. This closes the paths that reach
-   the server without passing through IAP, such as a port-forward or a Service
-   exposed by mistake, and ends a session within a request once IAM stops
-   admitting its owner, instead of at the end of the token's lifetime.
+   (`auth.iap.require_assertion`, on by default). A person's session token,
+   from the cookie or sent as a bearer, is refused unless the request carries
+   a valid assertion under the sign-in policy for the same email as the
+   session; a refused cookie is cleared. A machine credential, an API token
+   (ADR 0074) or a CI session (ADR 0092), only needs a valid assertion for this
+   backend, for any caller: it is its own credential, and a CI service account
+   has no Workspace domain. Token renewal, which authenticates its own token,
+   needs a request that came through IAP. This closes the paths that reach the
+   server without passing through IAP, such as a port-forward or a Service
+   exposed by mistake, stops a copied session token from working for anyone
+   but its owner, and ends a session within a request once IAM stops admitting
+   its owner, instead of at the end of the token's lifetime.
 7. **Break-glass accounts stay** (`auth.iap.break_glass_emails`): password
-   sign-in is refused for every other account, as under OIDC. Their sessions
-   need no assertion, so they still work when IAP is what is broken, and the
-   IAP sign-in refuses a break-glass address so that such a session can only
-   come from the password login.
+   sign-in is refused for every other account, as under OIDC. Their sessions in
+   tenant `default`, the only tenant a password login lands in, need no
+   assertion, so they still work when IAP is what is broken; their API tokens
+   do. The IAP sign-in refuses a break-glass address so that such a session
+   can only come from the password login.
 8. **The CLI reaches the server through IAP** by sending a Google ID token from
    `DEXAFLOW_IAP_TOKEN` as `Proxy-Authorization`, which IAP consumes, so
    `Authorization` keeps carrying the Dexaflow token. It is sent only over
-   https.
+   https and never on a redirect to another host.
 9. **The chart** renders a GKE `BackendConfig` with IAP on and a `/readyz`
    health check, points the control-plane Service's `http` port at it, asks for
-   the `gce` Ingress class when none is chosen, and refuses at render what the
-   server would refuse at boot. The agent gRPC port is not behind the load
+   the `gce` Ingress class when none is chosen, refuses a `LoadBalancer`
+   Service, which would be an address around IAP, and refuses at render what
+   the server would refuse at boot. The agent gRPC port is not behind the load
    balancer and is not affected.
 
 ## Consequences

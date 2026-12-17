@@ -297,3 +297,36 @@ func TestCLITransportSendsIAPTokenOnlyOverHTTPS(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The Google ID token must not follow a redirect to another host, which Go's
+// client does not strip because the transport adds the header on every hop.
+func TestCLIIAPTokenDoesNotFollowACrossHostRedirect(t *testing.T) {
+	t.Setenv("DEXAFLOW_IAP_TOKEN", "google-id-token")
+	got := map[string]string{}
+	base := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		got[r.URL.Host+r.URL.Path] = r.Header.Get("Proxy-Authorization")
+		switch r.URL.Host + r.URL.Path {
+		case "flow.example.com/start":
+			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {"https://flow.example.com/next"}}, Body: http.NoBody, Request: r}, nil
+		case "flow.example.com/next":
+			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {"https://evil.example/steal"}}, Body: http.NoBody, Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: r}, nil
+	})
+	client := &http.Client{Transport: cliTransport{base: base}}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://flow.example.com/start", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got["flow.example.com/start"] == "" || got["flow.example.com/next"] == "" {
+		t.Errorf("same-host hops lost the IAP token: %v", got)
+	}
+	if v := got["evil.example/steal"]; v != "" {
+		t.Errorf("cross-host redirect received Proxy-Authorization %q", v)
+	}
+}

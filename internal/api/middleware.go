@@ -301,7 +301,7 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 					return
 				}
 				c.Set(contextKeyUser, user)
-				c.Set(contextKeyAuthFromHeader, header)
+				c.Set(contextKeyMachineCredential, isMachineCredential(header, token))
 				// Bind the request's queries to its tenant, so row level
 				// security (ADR 0104), when on, hides every other tenant's rows.
 				c.Request = c.Request.WithContext(tenantctx.With(c.Request.Context(), user.TenantID))

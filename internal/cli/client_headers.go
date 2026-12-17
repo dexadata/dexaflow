@@ -120,11 +120,19 @@ func iapToken() string {
 }
 
 // setIAPHeader adds Proxy-Authorization for Identity-Aware Proxy to r when an
-// IAP token is set and r goes over https. Over plain http, which IAP never
-// serves, the Google credential would travel in the clear to whatever answers,
-// so it is left off.
+// IAP token is set, r goes over https, and r is not a redirect to another host
+// than the request that started it. Over plain http, which IAP never serves,
+// the Google credential would travel in the clear to whatever answers, and a
+// redirect elsewhere would hand it to a host it was not meant for.
 func setIAPHeader(r *http.Request) {
 	if r.URL == nil || r.URL.Scheme != "https" || r.Header.Get("Proxy-Authorization") != "" {
+		return
+	}
+	origin := r
+	for origin.Response != nil && origin.Response.Request != nil {
+		origin = origin.Response.Request
+	}
+	if origin.URL == nil || !strings.EqualFold(origin.URL.Host, r.URL.Host) {
 		return
 	}
 	if tok := iapToken(); tok != "" {

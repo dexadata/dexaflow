@@ -71,6 +71,11 @@ var (
 	aliceU   = &auth.User{ID: "u-alice", TenantID: "default", Email: "Alice@corp.example", Roles: []string{"viewer"}}
 	bobU     = &auth.User{ID: "u-bob", TenantID: "default", Email: "bob@corp.example", Roles: []string{"viewer"}}
 	rescueU  = &auth.User{ID: "u-rescue", TenantID: "default", Email: "rescue@corp.example", Roles: []string{"admin"}}
+	// rescueB has the break-glass address in another tenant, where a tenant
+	// administrator could create it.
+	rescueB     = &auth.User{ID: "u-rescue-b", TenantID: "tenant-b", Email: "rescue@corp.example", Roles: []string{"admin"}}
+	aliceAPITok = auth.APITokenPrefix + "alice-api"
+	rescueAPI   = auth.APITokenPrefix + "rescue-api"
 )
 
 type iapEnv struct {
@@ -83,7 +88,10 @@ func iapServer(t *testing.T, require bool, settings OIDCSettings) iapEnv {
 	t.Helper()
 	store := newFakeOIDCStore()
 	audit := &fakeAuthAudit{}
-	authn := iapTokenAuthn{"alice-session": aliceU, "bob-session": bobU, "rescue-session": rescueU}
+	authn := iapTokenAuthn{
+		"alice-session": aliceU, "bob-session": bobU, "rescue-session": rescueU, "rescue-b-session": rescueB,
+		aliceAPITok: aliceU, rescueAPI: rescueU,
+	}
 	srv := newTestServer(Dependencies{
 		Observability: ObservabilityDeps{Logger: discardLogger(), HealthChecks: map[string]HealthChecker{}},
 		Server:        ServerDeps{CORSOrigins: []string{"*"}},
@@ -97,6 +105,7 @@ func iapServer(t *testing.T, require bool, settings OIDCSettings) iapEnv {
 			JWTSecret:           testHS256Secret,
 			IAPVerifier:         &fakeIAP{ids: map[string]*iap.Identity{"alice": aliceIAP, "bob": bobIAP}},
 			IAPRequireAssertion: require,
+			TokenRenewer:        &fakeRenewer{renewed: "renewed", ok: true},
 		},
 	})
 	return iapEnv{srv: srv, store: store, audit: audit}
@@ -247,17 +256,22 @@ func TestIAPGate(t *testing.T) {
 			withCookie("alice-session")(r)
 			r.Header.Set("X-Goog-Authenticated-User-Email", "accounts.google.com:alice@corp.example")
 		}, http.StatusUnauthorized},
-		{"api token with any valid assertion", "bob", withBearer("alice-session"), http.StatusOK},
-		{"api token without assertion", "", withBearer("alice-session"), http.StatusUnauthorized},
-		{"api token from a service account outside the sign-in policy", "ci-sa", withBearer("alice-session"), http.StatusOK},
+		{"api token with any valid assertion", "bob", withBearer(aliceAPITok), http.StatusOK},
+		{"api token without assertion", "", withBearer(aliceAPITok), http.StatusUnauthorized},
+		{"api token from a service account outside the sign-in policy", "ci-sa", withBearer(aliceAPITok), http.StatusOK},
+		{"api token with forged assertion", "forged", withBearer(aliceAPITok), http.StatusUnauthorized},
+		{"session JWT as bearer with another person's assertion", "bob", withBearer("alice-session"), http.StatusUnauthorized},
+		{"session JWT as bearer with its owner's assertion", "alice", withBearer("alice-session"), http.StatusOK},
+		{"session JWT as bearer from a service account", "ci-sa", withBearer("alice-session"), http.StatusUnauthorized},
 		{"cookie with an assertion the sign-in policy refuses", "ci-sa", withCookie("alice-session"), http.StatusUnauthorized},
 		{"cookie whose owner the sign-in policy now refuses", "alice-outside-policy", withCookie("alice-session"), http.StatusUnauthorized},
-		{"api token with forged assertion", "forged", withBearer("alice-session"), http.StatusUnauthorized},
 		{"bad bearer falls back to cookie of another person", "bob", func(r *http.Request) {
 			withBearer("garbage")(r)
 			withCookie("alice-session")(r)
 		}, http.StatusUnauthorized},
 		{"break-glass without assertion", "", withCookie("rescue-session"), http.StatusOK},
+		{"break-glass address in another tenant without assertion", "", withCookie("rescue-b-session"), http.StatusUnauthorized},
+		{"break-glass owner's api token without assertion", "", withBearer(rescueAPI), http.StatusUnauthorized},
 		{"no credentials", "alice", nil, http.StatusUnauthorized},
 	}
 	for _, tc := range cases {
@@ -271,8 +285,11 @@ func TestIAPGate(t *testing.T) {
 				if !env.audit.has(auditIAPRequestDeny, "denied") {
 					t.Error("gate refusal was not audited")
 				}
-				if !clearsSessionCookie(rec) {
-					t.Error("gate refusal did not clear the session cookie")
+				probe := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", http.NoBody)
+				tc.mutate(probe)
+				machine := strings.HasPrefix(probe.Header.Get("Authorization"), "Bearer "+auth.APITokenPrefix)
+				if cleared := clearsSessionCookie(rec); cleared == machine {
+					t.Errorf("cleared the session cookie = %v, want %v (only a person's session is cleared)", cleared, !machine)
 				}
 			}
 		})
@@ -326,5 +343,33 @@ func TestIAPLoginRefusesBreakGlassAddress(t *testing.T) {
 	}
 	if !env.audit.hasReason(auditIAPLoginFailure, "break_glass_account") {
 		t.Error("refusal not audited as break_glass_account")
+	}
+}
+
+// Renewal is public to jwtAuth and authenticates its own token, so under
+// require_assertion it must still have come through IAP.
+func TestIAPRenewNeedsTheProxy(t *testing.T) {
+	env := iapServer(t, true, OIDCSettings{DefaultRole: "viewer"})
+	post := func(assertion string) int {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v2/auth/token/renew", http.NoBody)
+		req.Header.Set("Authorization", "Bearer alice-session")
+		if assertion != "" {
+			req.Header.Set(iap.Header, assertion)
+		}
+		rec := httptest.NewRecorder()
+		env.srv.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := post(""); code != http.StatusUnauthorized {
+		t.Fatalf("renew without assertion = %d, want 401", code)
+	}
+	if code := post("forged"); code != http.StatusUnauthorized {
+		t.Fatalf("renew with forged assertion = %d, want 401", code)
+	}
+	if !env.audit.has(auditIAPRequestDeny, "denied") {
+		t.Error("renew refusal was not audited")
+	}
+	if code := post("alice"); code != http.StatusOK {
+		t.Fatalf("renew through IAP = %d, want 200 from the renewal handler", code)
 	}
 }

@@ -29,9 +29,34 @@ const (
 // viaIAP marks oidcDeps used by the IAP sign-in.
 const viaIAP = "iap"
 
-// contextKeyAuthFromHeader records whether jwtAuth authenticated the request
-// from the Authorization header (true) or from the session cookie (false).
-const contextKeyAuthFromHeader = "leoflow.auth_from_header"
+// contextKeyMachineCredential records whether jwtAuth authenticated the
+// request with a machine credential in the Authorization header: an API token
+// (ADR 0074) or a CI session (ADR 0092). A session JWT is a person's
+// credential wherever it is sent, cookie or header.
+const contextKeyMachineCredential = "leoflow.machine_credential"
+
+// isMachineCredential reports whether token, authenticated from the
+// Authorization header when header is true, is a machine credential.
+func isMachineCredential(header bool, token string) bool {
+	return header && (auth.IsAPIToken(token) || auth.IsCISession(token))
+}
+
+// registerIAPSignIn sends the sign-in page straight to the IAP sign-in and
+// registers that route, when d is set (ADR 0120): the person already
+// authenticated at IAP, so there is nothing to ask.
+func registerIAPSignIn(r *gin.Engine, deps Dependencies, d *iapDeps, page *loginPageOpts) {
+	if d == nil {
+		return
+	}
+	page.sso, page.ssoPath, page.autoRedirect = true, iapLoginPath, true
+	limiter := deps.rateLimiter(oidcRateLimitPerMinute, "iap")
+	r.GET(iapLoginPath, authRequest(), rateLimitByIP(limiter), iapLoginHandler(*d))
+}
+
+// breakGlassTenant is the only tenant a password login lands in (the sign-in
+// page sends none and authTokenHandler defaults it), so it is the only tenant
+// whose users the break-glass list names.
+const breakGlassTenant = "default"
 
 // IAPVerifier verifies the signed assertion of Google Identity-Aware Proxy.
 // *iap.Verifier implements it; the interface lives with its consumer.
@@ -57,6 +82,9 @@ type iapDeps struct {
 	// password login.
 	breakGlass *breakGlass
 }
+
+// requireAssertion reports whether d is set and gates every request.
+func (d *iapDeps) requireAssertion() bool { return d != nil && d.require }
 
 // iapLoginHandler implements GET /api/v2/auth/iap/login: it verifies the
 // assertion IAP added to this request, resolves or creates the user exactly
@@ -139,40 +167,61 @@ func iapGate(d iapDeps) gin.HandlerFunc {
 			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "unrecognized principal")
 			return
 		}
-		if bg != nil && bg.allows(user.Email) {
-			c.Next()
-			return
-		}
-		fromHeader, _ := c.Get(contextKeyAuthFromHeader)
-		if h, isBool := fromHeader.(bool); isBool && h {
-			// An API token is its own credential: the caller only has to have
-			// come through IAP, as whoever IAM admits (a CI service account
-			// has no Workspace domain and is not the token's owner).
+		machine, _ := c.Get(contextKeyMachineCredential)
+		if isMachine, ok := machine.(bool); ok && isMachine {
+			// An API token or CI session is its own credential: the caller
+			// only has to have come through IAP, as whoever IAM admits (a CI
+			// service account has no Workspace domain and is not the token's
+			// owner).
 			if _, err := d.verifier.VerifyPassage(c.Request.Context(), c.Request); err != nil {
-				d.refuse(c, user, iapReason(err), err)
+				d.refuse(c, user, iapReason(err), err, false)
 				return
 			}
 			c.Next()
 			return
 		}
-		// A session cookie must belong to the person IAP names now, under
-		// the sign-in policy as it stands now.
+		// A person's session, from the cookie or sent as a bearer. A
+		// break-glass account of the password login's tenant needs no
+		// assertion, so it still works when IAP is what is broken.
+		if bg != nil && user.TenantID == breakGlassTenant && bg.allows(user.Email) {
+			c.Next()
+			return
+		}
+		// Anyone else's session must belong to the person IAP names now,
+		// under the sign-in policy as it stands now.
 		id, err := d.verifier.VerifyRequest(c.Request.Context(), c.Request)
 		if err != nil {
-			d.refuse(c, user, iapReason(err), err)
+			d.refuse(c, user, iapReason(err), err, true)
 			return
 		}
 		if !strings.EqualFold(strings.TrimSpace(user.Email), strings.TrimSpace(id.Email)) {
-			d.refuse(c, user, "session_identity_mismatch", nil)
+			d.refuse(c, user, "session_identity_mismatch", nil, true)
 			return
 		}
 		c.Next()
 	}
 }
 
-// refuse answers 401, clears the session cookie so the browser signs in
-// again through IAP, and audits the refusal.
-func (d iapDeps) refuse(c *gin.Context, user *auth.User, reason string, cause error) {
+// iapRenewGate runs in front of the token renewal route under
+// require_assertion. That route authenticates its own token and is public to
+// jwtAuth, so without this a session could be kept alive from outside IAP.
+// It asks only that the request came through IAP: the renewed token is
+// checked against the person on every later request by iapGate. A
+// break-glass account signs in again with its password when IAP is down.
+func iapRenewGate(d iapDeps) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if _, err := d.verifier.VerifyPassage(c.Request.Context(), c.Request); err != nil {
+			d.refuse(c, &auth.User{}, iapReason(err), err, false)
+			return
+		}
+		c.Next()
+	}
+}
+
+// refuse answers 401 and audits the refusal. With clearCookie, which a
+// person's session gets, it also clears the session cookie so the browser
+// signs in again through IAP.
+func (d iapDeps) refuse(c *gin.Context, user *auth.User, reason string, cause error, clearCookie bool) {
 	d.oidc.recordCtx(c.Request.Context(), auditIAPRequestDeny, user.TenantID, user.ID, user.Email, "denied",
 		map[string]string{"reason": reason, "path": c.FullPath()})
 	if d.oidc.logger != nil {
@@ -182,7 +231,9 @@ func (d iapDeps) refuse(c *gin.Context, user *auth.User, reason string, cause er
 		}
 		d.oidc.logger.Warn("iap: request denied", attrs...)
 	}
-	clearSessionCookie(c, d.oidc.session)
+	if clearCookie {
+		clearSessionCookie(c, d.oidc.session)
+	}
 	AbortProblem(c, http.StatusUnauthorized, "unauthorized", "this request must come through Identity-Aware Proxy as the signed-in user")
 }
 

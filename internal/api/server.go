@@ -112,7 +112,7 @@ func newServer(deps Dependencies) *gin.Engine {
 		r.Use(DevLoopbackOnly(), DevBypassAuth())
 	} else {
 		r.Use(jwtAuth(deps.Auth.Authenticator, newIssuerBearerAuth(deps), deps.sessionCookie(), binding))
-		if iapSignIn != nil && iapSignIn.require {
+		if iapSignIn.requireAssertion() {
 			r.Use(iapGate(*iapSignIn))
 		}
 	}
@@ -134,7 +134,11 @@ func newServer(deps Dependencies) *gin.Engine {
 	// cannot spend an address's password-login budget.
 	if deps.Auth.TokenRenewer != nil {
 		renewLimiter := deps.rateLimiter(renewRateLimitPerMinute, "renew")
-		r.POST("/api/v2/auth/token/renew", authRequest(), rateLimitByIP(renewLimiter), renewTokenHandler(deps.Auth.TokenRenewer, deps.Auth.TokenTTLSecs, deps.Auth.TokenMaxLifetimeSecs, deps.sessionCookie()))
+		renew := []gin.HandlerFunc{authRequest(), rateLimitByIP(renewLimiter)}
+		if iapSignIn.requireAssertion() {
+			renew = append(renew, iapRenewGate(*iapSignIn))
+		}
+		r.POST("/api/v2/auth/token/renew", append(renew, renewTokenHandler(deps.Auth.TokenRenewer, deps.Auth.TokenTTLSecs, deps.Auth.TokenMaxLifetimeSecs, deps.sessionCookie()))...)
 	}
 	// The Airflow UI redirects unauthenticated users to GET /api/v2/auth/login.
 	r.GET("/api/v2/auth/logout", logoutHandler(deps.sessionCookie(), deps.Auth.ExternalSignOutURL, idpLogoutFlow(deps.Auth.OIDCFlow, deps.Auth.OIDCSettings)))
@@ -149,13 +153,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	// so the CLI is told about OIDC only.
 	device := newCLIDeviceDeps(deps)
 	r.GET(authMethodsPath, authMethodsHandler(pageOpts, ssoEnabled, device != nil))
-	if iapSignIn != nil {
-		// The page sends the browser straight to the IAP sign-in (ADR 0120):
-		// the person already authenticated at IAP, so there is nothing to ask.
-		pageOpts.sso, pageOpts.ssoPath, pageOpts.autoRedirect = true, iapLoginPath, true
-		iapLimiter := deps.rateLimiter(oidcRateLimitPerMinute, "iap")
-		r.GET(iapLoginPath, authRequest(), rateLimitByIP(iapLimiter), iapLoginHandler(*iapSignIn))
-	}
+	registerIAPSignIn(r, deps, iapSignIn, &pageOpts)
 	r.GET("/api/v2/auth/login", loginPageHandler(pageOpts))
 	// Operator service API (#1283): registered only when a service token is
 	// configured. /api/v2/service/ is outside the user-session middleware's

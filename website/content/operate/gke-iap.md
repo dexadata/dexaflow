@@ -124,9 +124,19 @@ must carry a valid assertion:
 - A browser session must belong to the person the assertion names, under the
   tenant and domain rules as they are now. When IAM stops admitting someone,
   their session stops working at the next request, and the cookie is cleared.
-- An API token needs an assertion for this backend from whoever IAM admitted,
-  so CI can call as a service account.
-- A break-glass account's session needs none, so it works with IAP down.
+- A session token sent as a bearer is held to the same rule: it is a person's
+  credential wherever it travels.
+- An API token or CI session needs an assertion for this backend from whoever
+  IAM admitted, so CI can call as a service account.
+- A break-glass account's session (tenant `default`, password login) needs
+  none, so it works with IAP down. Its API tokens still need IAP.
+- Renewing a session token needs a request that came through IAP.
+
+The chart refuses `service.type: LoadBalancer` with IAP on, because that
+address does not pass through IAP. With `NodePort`, keep the nodes' ports
+closed to everything but Google's health check and proxy ranges
+(`130.211.0.0/22`, `35.191.0.0/16`), which is what the GKE Ingress firewall
+rule does.
 
 A request that reaches the server without IAP, through a port-forward or a
 Service exposed by mistake, is refused with `401` even when it holds a valid

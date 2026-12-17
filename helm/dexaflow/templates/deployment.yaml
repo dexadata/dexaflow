@@ -453,6 +453,9 @@ CrashLoopBackOff.
 {{- if not (and (hasPrefix "/projects/" (toString $iap.audience)) (contains "/backendServices/" (toString $iap.audience))) -}}
 {{- fail (printf "auth.iap.audience must be /projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID (got %q): the server refuses every assertion signed for another audience and refuses to boot without one. Read it with gcloud compute backend-services describe after the load balancer exists." (toString $iap.audience)) -}}
 {{- end -}}
+{{- if eq (toString .Values.service.type) "LoadBalancer" -}}
+{{- fail "auth.iap.enabled with service.type: LoadBalancer exposes the server, its password sign-in and the agent gRPC port on an address that does not pass through Identity-Aware Proxy. Use ClusterIP (container-native load balancing) or NodePort behind the GKE Ingress." -}}
+{{- end -}}
 {{- $pinned := or $iap.tenantClaim $iap.tenantClaims -}}
 {{- if and $iap.tenant $pinned -}}
 {{- fail "set auth.iap.tenant or auth.iap.tenantClaim with auth.iap.tenantClaims, not both" -}}
