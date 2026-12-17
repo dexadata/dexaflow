@@ -137,14 +137,27 @@ var serverDefaults = map[string]any{
 	"auth.oidc.allowed_email_domains": []string{},
 	"auth.oidc.break_glass_emails":    []string{},
 	"auth.oidc.jit_provisioning":      false,
+	"auth.oidc.link_by_email":         false,
 	// Registered so viper binds LEOFLOW_AUTH_OIDC_AUTO_REDIRECT. Without an entry
 	// here the chart renders the variable and the server ignores it: a setting
 	// that looks configured and is not. TestDocumentedEnvVarsBind caught this
 	// once before, and the rebase onto the session-cookie fix dropped it again.
-	"auth.oidc.auto_redirect":             false,
-	"auth.oidc.logout":                    OIDCLogoutIDP,
-	"auth.oidc.post_logout_redirect_url":  "",
-	"auth.oidc.clock_skew_seconds":        60,
+	"auth.oidc.auto_redirect":            false,
+	"auth.oidc.logout":                   OIDCLogoutIDP,
+	"auth.oidc.post_logout_redirect_url": "",
+	"auth.oidc.clock_skew_seconds":       60,
+	// ADR 0120. auth.iap.tenant_claims is file-only for the same reason as
+	// the OIDC maps above.
+	"auth.iap.audience":                   "",
+	"auth.iap.jwks_url":                   "",
+	"auth.iap.tenant":                     "",
+	"auth.iap.tenant_claim":               "",
+	"auth.iap.allowed_email_domains":      []string{},
+	"auth.iap.default_role":               "",
+	"auth.iap.break_glass_emails":         []string{},
+	"auth.iap.jit_provisioning":           true,
+	"auth.iap.clock_skew_seconds":         30,
+	"auth.iap.require_assertion":          true,
 	"scheduler.loop_interval_ms":          1000,
 	"scheduler.enabled":                   true,
 	"scheduler.pool_starvation_threshold": "60s",

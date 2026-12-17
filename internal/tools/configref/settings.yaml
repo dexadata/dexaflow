@@ -410,9 +410,11 @@ settings:
     edition: both
     description: >-
       Credential authenticator: `jwt` (default: username/password issues an HS256
-      token) or `oidc` (adds the OIDC/SSO login flow on top; the JWT authenticator
-      stays the request-path verifier in both modes). `oidc` is Cluster-gated and fails
-      boot closed unless its prerequisites are met (see [OIDC / SSO](#oidc--sso-authoidc)).
+      token), `oidc` (adds the OIDC/SSO login flow on top) or `iap` (signs in the
+      person Google Identity-Aware Proxy authenticated, see
+      [Identity-Aware Proxy](#identity-aware-proxy-authiap)); the JWT authenticator
+      stays the request-path verifier in every mode. `oidc` and `iap` are Cluster-gated
+      and fail boot closed unless their prerequisites are met (see [OIDC / SSO](#oidc--sso-authoidc)).
   auth.jwt.secret:
     edition: both
     default_note: required
@@ -872,15 +874,32 @@ settings:
     edition: Cluster
     description: >-
       Create a user row on first OIDC login when none matches; the new row is granted
-      the roles from `role_mappings` (or `default_role`). **Off means no SSO login
-      can succeed**: a login is matched by `(oidc_provider, oidc_subject)` and JIT
-      is the only path that ever writes those columns, so there is no supported
-      way to pre-provision a matching account and every first login is denied (audited
-      `no_user_jit_off`). The Helm chart therefore defaults `auth.oidc.jitProvisioning`
-      to `true`. An address that another account of the same tenant already
-      holds, compared without case, is not provisioned a second time (audited
-      `email_in_use`). The server logs a WARN at boot when it is off, so the cause
-      is visible before the first login is attempted.
+      the roles from `role_mappings` (or `default_role`). **Off means no first SSO
+      login can succeed unless `link_by_email` is on**: a login is matched by
+      `(oidc_provider, oidc_subject)` and only JIT or the link write those columns, so
+      every other first login is denied (audited `no_user_jit_off`). The Helm chart
+      therefore defaults `auth.oidc.jitProvisioning` to `true`. An address that
+      another account of the same tenant already holds, compared without case, is not
+      provisioned a second time (audited `email_in_use`) unless `link_by_email` is on.
+      The server logs a WARN at boot when both are off, so the cause is visible before
+      the first login is attempted.
+  auth.oidc.link_by_email:
+    edition: Cluster
+    description: >-
+      Bind a first SSO login to the account of the tenant that already holds its
+      verified address, compared without case, instead of refusing it as
+      `email_in_use` or provisioning a second one. **Off by default**: with it on,
+      whoever controls an address at the identity provider takes over the Dexaflow
+      account that holds it, so turn it on only for an IdP whose addresses you trust.
+      Only an active account with no SSO identity yet is linked, and never one with
+      administrative permissions or an address in `break_glass_emails`: those stay
+      local (audited `link_refused_privileged` and `link_refused_break_glass`). The
+      link removes the account's local password, so the identity provider becomes its
+      only sign-in, ends the sessions and revokes the API tokens the account had, and
+      the login's role reconciliation replaces the roles it was created with by the
+      mapped ones. Each link is audited as `oidc.link`. With it on, `jit_provisioning`
+      may stay off: create the users beforehand and their first login binds to them.
+      Helm: `auth.oidc.linkByEmail`.
   auth.oidc.auto_redirect:
     edition: Cluster
     description: >-
@@ -915,6 +934,87 @@ settings:
     description: >-
       Tolerance (seconds) on the ID token's `exp`/`iat`/`nbf` checks to absorb clock
       differences between the IdP and this server.
+  auth.iap.audience:
+    edition: Cluster
+    description: >-
+      **Required with `provider: iap`** (boot fails otherwise). The `aud` Identity-Aware
+      Proxy signs for this deployment's backend service,
+      `/projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID` (shown by
+      `gcloud compute backend-services describe`). An assertion signed for any other
+      backend is refused, so a token issued for another application behind IAP in
+      the same project cannot sign in here. Helm: `auth.iap.audience`.
+  auth.iap.jwks_url:
+    edition: Cluster
+    description: >-
+      Where the assertion's signing keys are fetched. Empty is Google's published key
+      set, `https://www.gstatic.com/iap/verify/public_key-jwk`. Must be `https`. Only
+      ES256 keys are accepted.
+  auth.iap.tenant:
+    edition: Cluster
+    description: >-
+      The tenant every person IAP admits signs in to, so IAM on the backend service
+      alone decides who gets in. Set exactly one of this or the `tenant_claim` pin. It
+      is the setting for Google accounts outside a Workspace domain (Gmail), whose
+      assertion carries no `hd` claim. Must name a tenant that exists.
+  auth.iap.tenant_claim:
+    edition: Cluster
+    description: >-
+      The assertion claim pinned against `tenant_claims` when `tenant` is empty: `hd`,
+      the Google Workspace domain. A missing or unmapped value is refused and never
+      falls back to `default`.
+  auth.iap.tenant_claims:
+    edition: Cluster
+    description: >-
+      Maps a `tenant_claim` value (a Workspace domain) to a tenant name. Required with
+      `tenant_claim`, with at least one entry. Config file only (a map does not bind
+      from an env var). Helm: `auth.iap.tenantClaims`.
+  auth.iap.allowed_email_domains:
+    edition: Cluster
+    description: >-
+      When not empty, only an assertion whose email is in one of these domains signs
+      in, on top of the tenant decision. A list, set as a comma-separated env var.
+  auth.iap.default_role:
+    edition: Cluster
+    description: >-
+      The role a person gets when the user is created at the first sign-in. The
+      assertion carries no groups, so this is the only role sign-in grants; an
+      administrator assigns others, and later sign-ins leave a user's roles as they
+      are. Empty grants none, and the server warns at boot. Must name an existing
+      role of the resolved tenant.
+  auth.iap.break_glass_emails:
+    edition: Cluster
+    description: >-
+      Local password logins that stay on while provider is `iap`; every other password
+      login is refused. **Empty means an IAP or Google outage, or a wrong audience,
+      locks everyone out**; the server warns at boot. A break-glass account never signs
+      in through IAP, and with `require_assertion` its session in tenant `default` is
+      accepted without an assertion, so it still works when IAP is what is broken. A list, set as a
+      comma-separated env var.
+  auth.iap.jit_provisioning:
+    edition: Cluster
+    description: >-
+      Create the user on the first visit. The user is keyed like a Google OIDC sign-in
+      (`https://accounts.google.com` plus the Google account id), so a deployment that
+      moves from `provider: oidc` with Google keeps the same users. Only Google accounts
+      sign in. Off refuses every person without a user row (audited `no_user_jit_off`).
+  auth.iap.clock_skew_seconds:
+    edition: Cluster
+    description: >-
+      Tolerance (seconds, up to 300) on the assertion's `exp` and `iat`. 0 means the
+      default, 30.
+  auth.iap.require_assertion:
+    edition: Cluster
+    description: >-
+      Refuse every authenticated request that does not carry a valid assertion, except
+      a break-glass account's session, and refuse a session token (cookie or bearer)
+      whose user is not the person the assertion names (a cookie is then cleared).
+      Token renewal needs a request that came through IAP. It closes the paths that
+      reach the server without passing through IAP (a port-forward, a Service exposed
+      by mistake) and ends a session within a request once IAP stops admitting its
+      owner. An API token or CI session needs a valid assertion but not the same
+      person, so CI can call through IAP as a service account. The operator service API
+      (`/api/v2/service/`, `auth.service_token`) is outside it. Leave it on; the server
+      warns at boot when it is off.
   scheduler.enabled:
     edition: both
     description: >-
@@ -2297,6 +2397,14 @@ environment:
     description: >-
       Default of `--password` for `dexaflow auth create-token` and `dexaflow
       auth create-user`. Prefer `--password-stdin`.
+  - name: IAP_TOKEN
+    group: cli
+    description: >-
+      A Google ID token for a control plane behind Identity-Aware Proxy, sent as
+      `Proxy-Authorization` over `https` only, so IAP lets the request through
+      and `Authorization` keeps carrying the Dexaflow token (ADR 0120). For a
+      service account: `gcloud auth print-identity-token --audiences=OAUTH_CLIENT_ID
+      --include-email`. See [Run on GKE behind Identity-Aware Proxy](/operate/gke-iap/).
   - name: TARGET
     group: cli
     description: >-

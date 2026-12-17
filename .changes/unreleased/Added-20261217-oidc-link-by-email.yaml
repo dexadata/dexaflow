@@ -1,0 +1,3 @@
+kind: Added
+body: '**`auth.oidc.link_by_email`** (#1166): a first SSO login binds to the existing account of the tenant that holds its verified address, compared without case, instead of being refused as `email_in_use`, so users created beforehand with `dexaflow auth create-user` can sign in with SSO, and `jit_provisioning` may stay off. Off by default (Helm: `auth.oidc.linkByEmail`). The link removes the account''s local password, ends its sessions and revokes its API tokens, and the login replaces its roles with the mapped ones; it never links an inactive account, one that already has an SSO identity, one with administrative permissions, or an address in `break_glass_emails`. Each link is audited as `oidc.link`.'
+time: 2026-12-17T13:30:00.000000+00:00

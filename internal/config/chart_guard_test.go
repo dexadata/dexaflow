@@ -154,6 +154,7 @@ func contains(list []string, s string) bool {
 var configFileOnly = map[string]string{
 	"auth.oidc.role_mappings": "auth.oidc.roleMappings",
 	"auth.oidc.tenant_claims": "auth.oidc.tenantClaims",
+	"auth.iap.tenant_claims":  "auth.iap.tenantClaims",
 }
 
 // chartPending lists the config-file settings the chart cannot render yet,

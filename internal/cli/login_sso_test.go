@@ -159,6 +159,12 @@ func (s *ssoUsers) CreateOIDCUser(_ context.Context, tenant, email, _, _ string,
 // fresh user and never pre-creates its address.
 func (s *ssoUsers) UserEmailInUse(context.Context, string, string) (bool, error) { return false, nil }
 
+// LinkOIDCIdentityByEmail finds no account: the CLI sign-in test never
+// pre-creates one, and its server leaves the link off anyway.
+func (s *ssoUsers) LinkOIDCIdentityByEmail(context.Context, string, string, string, string) (auth.OIDCLinkResult, error) {
+	return auth.OIDCLinkResult{}, auth.ErrUserNotFound
+}
+
 func (s *ssoUsers) RoleExists(context.Context, string, string) (bool, error) { return true, nil }
 
 func (s *ssoUsers) ReconcileUserRoles(context.Context, string, []string) error { return nil }

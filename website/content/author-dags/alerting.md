@@ -6,12 +6,13 @@ aliases:
 title: On-failure alerting
 linkTitle: Alerting
 weight: 50
-description: "Notify on run failure from dexaflow.yaml — Slack or a generic webhook, no extra task and no Python."
+description: "Notify on run failure from dexaflow.yaml: Slack, Google Chat, Microsoft Teams, Discord or a generic webhook, with no extra task and no Python."
 ---
 
-Dexaflow can **notify you when a run fails** — Slack or a generic webhook — with no
-extra task and no Python. You declare the rules in `dexaflow.yaml`; the **scheduler
-fires them in Go** the moment a DagRun reaches the terminal `failed` state.
+Dexaflow can **notify you when a run fails** on Slack, Google Chat, Microsoft
+Teams, Discord or any generic webhook, with no extra task and no Python. You
+declare the rules in `dexaflow.yaml`; the **scheduler fires them in Go** the
+moment a DagRun reaches the terminal `failed` state.
 
 ```yaml
 # dexaflow.yaml
@@ -20,12 +21,19 @@ alerts:
     - type: slack
       conn: slack_prod
       message: "🚨 {{dag}} run {{run_id}} failed on {{task}}"
+    - type: google_chat
+      conn: gchat_oncall
     - type: webhook
       conn: pagerduty
 ```
 
 That's it. Compile and deploy as usual — when a run of this DAG fails, both the
-Slack message and the PagerDuty webhook fire.
+Slack message, the Google Chat message and the PagerDuty webhook fire.
+
+**Which DAGs.** The block works the same for every DAG a project compiles: an
+Airflow `dag.py` (TaskFlow or classic operators) and a dbt project declared with
+`dbt:` alike. `dexaflow compile` copies it into the compiled `dag.json`, so the
+DAG's code needs no change and no import.
 
 > **Native, not a task.** This runs in the control plane on the terminal failure —
 > no task pod, no Python in the hot path, and it can't be skipped by an upstream
@@ -39,7 +47,7 @@ flowchart TB
   A["dexaflow.yaml<br/>alerts:"] -->|"compile<br/>(validate + overlay)"| B["dag.json<br/>(alerts baked in)"]
   B --> C["scheduler sees the run reach <code>failed</code>"]
   C -->|"off the tick, in a goroutine"| D["for each rule:<br/>resolve connection → endpoint URL,<br/>render the message, POST it"]
-  D --> E["Slack / PagerDuty / Opsgenie / Teams …"]
+  D --> E["Slack, Google Chat, Teams, Discord, PagerDuty, Opsgenie"]
 ```
 
 Three guarantees hold by design:
@@ -47,9 +55,12 @@ Three guarantees hold by design:
 - 🔒 **The secret stays in the connection.** The webhook URL (which *is* a secret)
   lives encrypted in a managed connection — never in `dexaflow.yaml` and never in
   the compiled `dag.json`.
-- 🛟 **Best-effort.** A delivery that fails (a 500, a bad URL, a missing
-  connection) is logged and dropped — it can **never** fail the run, and one bad
-  rule never stops the others.
+- 🛟 **Best-effort, retried.** A delivery that fails (a 500, a bad URL, a missing
+  connection) is logged and can **never** fail the run, and one bad rule never
+  stops the others. The scheduler tries the run's rules again every 2 minutes,
+  up to 5 attempts in all, and logs `on-failure alert GAVE UP` when the last one
+  fails too. A retry sends every rule again, so a rule that already landed may
+  post twice: a duplicate beats a missed page.
 - ⚡ **Off the tick path.** Alerts dispatch in a detached goroutine, so a slow
   endpoint can't stall the scheduler.
 
@@ -70,16 +81,61 @@ $ curl -X POST .../api/v2/connections -d '{
     "password":"https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXX"}'
 ```
 {{% /tab %}}
+{{% tab header="Google Chat" %}}
+
+In the Google Chat space, open **Apps & integrations**, add a **webhook** and
+copy its URL (it carries the `key` and `token` that authorize posting):
+
+```console
+$ curl -X POST .../api/v2/connections -d '{
+    "connection_id":"gchat_oncall","conn_type":"http",
+    "password":"https://chat.googleapis.com/v1/spaces/AAAA/messages?key=XXXX&token=YYYY"}'
+```
+
+Use `type: google_chat` in the rule.
+{{% /tab %}}
+{{% tab header="Microsoft Teams" %}}
+
+Teams posts through a **Workflows** webhook: in the channel, open **Workflows**,
+pick the template that posts to a channel when a webhook request is received,
+and copy the URL it gives. The Office 365 connector webhooks Teams used before
+are retired and no longer post.
+
+```console
+$ curl -X POST .../api/v2/connections -d '{
+    "connection_id":"teams_oncall","conn_type":"http",
+    "password":"https://prod-00.westus.logic.azure.com/workflows/..."}'
+```
+
+Use `type: teams` in the rule.
+{{% /tab %}}
+{{% tab header="Discord" %}}
+
+In the Discord channel settings, open **Integrations**, create a **webhook** and
+copy its URL:
+
+```console
+$ curl -X POST .../api/v2/connections -d '{
+    "connection_id":"discord_oncall","conn_type":"http",
+    "password":"https://discord.com/api/webhooks/000000000000000000/XXXXXXXX"}'
+```
+
+Use `type: discord` in the rule.
+{{% /tab %}}
 {{% tab header="Generic webhook" %}}
 
-Any endpoint that accepts a JSON `POST` (PagerDuty Events v2, Opsgenie, a
-Microsoft Teams incoming webhook, your own service):
+Any endpoint that accepts a JSON `POST` (PagerDuty Events v2, Opsgenie, your
+own service):
 
 ```console
 $ curl -X POST .../api/v2/connections -d '{
     "connection_id":"pagerduty","conn_type":"http",
     "password":"https://events.pagerduty.com/v2/enqueue"}'
 ```
+
+An endpoint that wants a token outside the URL reads it from a `headers` object
+in the connection's `extra`, for example
+`"extra":"{\"headers\":{\"Authorization\":\"GenieKey abc\"}}"`.
 {{% /tab %}}
 {{< /tabpane >}}
 
@@ -112,7 +168,13 @@ explain an outage.
 
 **What each channel receives:**
 
-- **`slack`** → Slack's incoming-webhook shape: `{"text": "<your message>"}`.
+- **`slack`** and **`google_chat`**: the incoming-webhook shape both accept,
+  `{"text": "<your message>"}`.
+- **`teams`**: a message carrying one Adaptive Card whose only element is a
+  wrapped text block with your message, the shape a Teams Workflows webhook
+  posts to the channel.
+- **`discord`**: `{"content": "<your message>"}`. Discord refuses a message
+  longer than 2000 characters, so keep the template short.
 - **`webhook`** → a structured JSON body, so your service can route on it:
 
   ```json
@@ -310,7 +372,7 @@ requires running the down migrations first; see the
 
 | Field                      | Required | Notes                                              |
 | -------------------------- | -------- | -------------------------------------------------- |
-| `alerts.on_failure[].type` | yes      | `slack` or `webhook`                               |
+| `alerts.on_failure[].type` | yes      | `slack`, `google_chat`, `teams`, `discord` or `webhook` |
 | `alerts.on_failure[].conn` | yes      | managed connection id; its secret = the endpoint URL |
 | `alerts.on_failure[].message` | no    | templated (see above); empty → default summary     |
 

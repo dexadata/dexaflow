@@ -34,7 +34,13 @@ A **single sign-on user** has no password. With OIDC
 [Cognito](/operate/sso-cognito/)), the user row is created at the first sign-in
 when `auth.oidc.jit_provisioning` is on, with the roles that
 `auth.oidc.role_mappings` gives the user's groups, or `auth.oidc.default_role`
-when none match. With a [trusted issuer](/reference/configuration/#trusted-issuer-bearer-tokens),
+when none match. To create SSO users beforehand instead, turn on
+`auth.oidc.link_by_email` and create them with `dexaflow auth create-user`:
+the first SSO sign-in with the same verified address binds to that account,
+removes its password, ends the sessions and revokes the API tokens it had, and
+replaces its roles with the mapped ones. An account
+with administrative permissions, an inactive one, or one whose address is in
+`auth.oidc.break_glass_emails` is never linked. With a [trusted issuer](/reference/configuration/#trusted-issuer-bearer-tokens),
 the platform in front of Dexaflow creates the user and sets its roles through
 the operator service API. While OIDC is on, password sign-in is refused except
 for the emails in `auth.oidc.break_glass_emails`.

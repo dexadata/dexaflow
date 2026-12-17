@@ -15,7 +15,13 @@ metadata:
   namespace: {{ .ctx.Release.Namespace }}
   labels:
     {{- include "leoflow.labels" .ctx | nindent 4 }}
-  {{- with .ctx.Values.service.annotations }}
+  {{- $annotations := deepCopy (.ctx.Values.service.annotations | default dict) -}}
+  {{- /* ADR 0120: the http port's backend service gets IAP and a /readyz
+  health check. Only the roles that serve http carry it. */ -}}
+  {{- if and (include "leoflow.iapLoadBalancer" .ctx) (or (eq .role "all") (eq .role "api")) -}}
+    {{- $_ := set $annotations "cloud.google.com/backend-config" (printf "{\"ports\": {\"http\": \"%s\"}}" (include "leoflow.iapBackendConfigName" .ctx)) -}}
+  {{- end }}
+  {{- with $annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}

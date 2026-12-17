@@ -95,8 +95,8 @@ yet: whoever runs `scripts/cut-release.sh` for the rc checks them by hand first.
      same thing (#2303).
    - `leoflow.yaml`, `LEOFLOW_*` variables and `~/.leoflow` still work next to
      `dexaflow.yaml`, `DEXAFLOW_*` and `~/.dexaflow`.
-   - No commit in the range carries a `Co-Authored-By` trailer, a session link
-     or an attribution footer (see section 2).
+   - No commit in the range carries a `Co-Authored-By` trailer for a tool or a
+     bot, a session link or an attribution footer (see section 2).
 
 ## 2. Working rules
 
@@ -218,15 +218,17 @@ about ninety minutes: fix, pick, prepare, tag, release run).
 ### Commits, pull requests and text
 
 - **No attribution trailers or footers.** Commits, PR descriptions and PR
-  comments carry no `Co-Authored-By` lines, no session links and no generated-by
-  footers. Commit messages describe the change and nothing else.
+  comments carry no session links and no generated-by footers, and no
+  `Co-Authored-By` line for a tool or a bot. A `Co-Authored-By` line for a
+  person who wrote part of the change is credit and is welcome. Commit messages
+  describe the change and nothing else.
 - **Everything in the repository is in English**: code, comments, commit
   messages, PR descriptions, docs and changelog entries.
 - **No em dashes** in new text written to the repository or to its PRs and
   issues. Use a comma, a colon, parentheses or two sentences instead.
 - `scripts/lint-new-text.sh` checks the two rules above that a script can
   check, an em dash in an added line and an attribution trailer in a commit
-  message, on every pull request ("Text rules") and in the hooks `make setup`
+  message (a co-author whose address is a service no-reply or a bot account), on every pull request ("Text rules") and in the hooks `make setup`
   installs.
 - Follow the PR template (`.github/PULL_REQUEST_TEMPLATE.md`): one logical change
   per PR, a changelog fragment (`make changelog`) or the `skip-changelog` label,

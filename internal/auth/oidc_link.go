@@ -30,4 +30,7 @@ type OIDCLinkResult struct {
 	// PasswordCleared reports whether the account had a local password, which
 	// the link removed: from then on the identity provider is its only sign-in.
 	PasswordCleared bool
+	// TokensRevoked is how many live API tokens of the account the link
+	// revoked. Its sessions end too (sessions_valid_after).
+	TokensRevoked int64
 }

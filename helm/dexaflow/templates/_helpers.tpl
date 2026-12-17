@@ -809,6 +809,26 @@ Suffixed off fullname rather than roleName: the maps are identical for every
 role, so the split api and scheduler Deployments mount one object instead of two
 copies that could drift apart on a partial upgrade.
 */}}
+{{- define "leoflow.iapBackendConfigName" -}}
+{{- printf "%s-iap" (include "leoflow.fullname" .) -}}
+{{- end -}}
+
+{{/*
+Whether the chart puts IAP on the load balancer (ADR 0120): a BackendConfig
+and the gce Ingress class.
+*/}}
+{{- define "leoflow.iapLoadBalancer" -}}
+{{- if and (or .Values.auth.iap.enabled .Values.auth.iap.loadBalancerOnly) .Values.auth.iap.backendConfig.create -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Whether the server reads the chart's partial config file: the OIDC maps, or the
+IAP tenant pin (ADR 0120), neither of which an env var can carry.
+*/}}
+{{- define "leoflow.ssoConfigFile" -}}
+{{- if or .Values.auth.oidc.enabled .Values.auth.iap.enabled -}}true{{- end -}}
+{{- end -}}
+
 {{- define "leoflow.oidcConfigMapName" -}}
 {{- printf "%s-oidc" (include "leoflow.fullname" .) -}}
 {{- end -}}

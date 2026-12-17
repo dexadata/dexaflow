@@ -1,0 +1,10 @@
+kind: Added
+body: |-
+  Sign-in behind Google Identity-Aware Proxy on GKE (`auth.provider: iap`,
+  Helm `auth.iap.*`, ADR 0120, #2721). The server signs in the person IAP
+  authenticated from the assertion Google signs for this backend, so people
+  sign in once with Google and IAM decides who gets in. Every authenticated
+  request must keep carrying an assertion for the same person, break-glass
+  password accounts stay, and the chart renders the GKE `BackendConfig`.
+  The CLI reaches a server behind IAP with `DEXAFLOW_IAP_TOKEN`.
+time: 2026-12-17T00:40:00.000000000+00:00

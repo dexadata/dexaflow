@@ -146,6 +146,15 @@ type AuthDeps struct {
 	// OIDCSettings carries the role mappings, JIT policy, default_role, and
 	// break-glass allowlist the login flow and the credential gate read.
 	OIDCSettings OIDCSettings
+	// IAPVerifier verifies the assertion of Google Identity-Aware Proxy under
+	// auth.provider: iap (ADR 0120). When set, /api/v2/auth/iap/login signs
+	// users in from it with the default role, JIT policy and break-glass list
+	// of OIDCSettings, which serverapp fills from auth.iap. Nil leaves the
+	// route unregistered.
+	IAPVerifier IAPVerifier
+	// IAPRequireAssertion is auth.iap.require_assertion: every authenticated
+	// request must carry a valid assertion naming its user (see iapGate).
+	IAPRequireAssertion bool
 	// ExternalSignInURL and ExternalSignOutURL are auth.external_signin_url and
 	// auth.external_signout_url (#1288): the operator's own sign-in and
 	// sign-out, used in place of Dexaflow's pages. Empty keeps Dexaflow's.
