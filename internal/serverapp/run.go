@@ -295,14 +295,10 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer stopScheduler()
 
-	agentAddr := cfg.Executor.AgentControlPlaneAddr
-	if agentAddr == "" {
-		agentAddr = cfg.Server.GRPCAddr
-	}
 	executorInfo := api.ExecutorInfo{
 		PodDispatchEnabled:    executorDispatchEnabled(cfg, servesScheduler, podDispatch),
 		TaskNamespace:         cfg.Executor.TaskNamespace,
-		AgentControlPlaneAddr: agentAddr,
+		AgentControlPlaneAddr: agentControlPlaneAddr(cfg),
 	}
 
 	// Dependency health probes (Postgres, and Redis when configured). Built once
@@ -772,4 +768,13 @@ func replicaFallbackObserver(tel *observability.Telemetry) func(reason string, e
 // #1705). A DAG's own is_paused_upon_creation still wins over it.
 func registrationOption(cfg *config.ServerConfig) storage.Option {
 	return storage.WithDagsArePausedAtCreation(cfg.DagsArePausedAtCreation)
+}
+
+// agentControlPlaneAddr is the address task agents dial: the configured
+// executor override, else the server's own gRPC address.
+func agentControlPlaneAddr(cfg *config.ServerConfig) string {
+	if addr := cfg.Executor.AgentControlPlaneAddr; addr != "" {
+		return addr
+	}
+	return cfg.Server.GRPCAddr
 }
