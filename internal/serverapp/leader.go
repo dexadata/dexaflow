@@ -222,7 +222,7 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		sched.EnableEagerPromotion()
 		logger.Info("scheduler eager promotion enabled: same-tick promotion and early ticks on task completion")
 	}
-	// Native on-failure alerting (#424): the scheduler fires Slack/webhook rules
+	// Native on-failure alerting (#424): the scheduler fires the channel rules
 	// declared in dexaflow.yaml when a run finalizes failed, resolving each rule's
 	// managed connection to its endpoint URL. Best-effort, off the tick path.
 	sched.SetAlerter(failurealert.New(

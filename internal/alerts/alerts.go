@@ -1,6 +1,7 @@
 // Package alerts sends native on-failure notifications (#424). The scheduler
 // resolves each dexaflow.yaml alert rule's connection to an endpoint URL and calls
-// a Notifier — Slack incoming webhooks and generic HTTP webhooks — entirely in
+// a Notifier (Slack, Google Chat, Microsoft Teams and Discord webhooks, and
+// generic HTTP webhooks) entirely in
 // Go, with no task pod and no Python in the hot path. Connection lookup lives in
 // the caller; this package only renders the message and performs the HTTP POST,
 // so it stays trivially testable and free of storage dependencies.
@@ -105,29 +106,21 @@ func NewNotifier(client *http.Client) *Notifier {
 	return &Notifier{client: client}
 }
 
-// Send posts message to url for the given channel type: "slack" sends Slack's
-// {"text": …} incoming-webhook shape; "webhook" sends a structured JSON payload
-// carrying the run context. Any headers are applied to the request (e.g. an
-// Authorization header for an endpoint whose token is not in the URL). A non-2xx
-// response or an unknown channel type is an error; the caller decides whether
-// that is fatal (it should not be — an alert failure must not fail the run).
+// Send posts message to url for the given channel type. "slack" and
+// "google_chat" send the {"text": …} incoming-webhook shape both accept;
+// "discord" sends {"content": …}; "teams" sends a message activity carrying an
+// Adaptive Card, the shape a Teams Workflows webhook takes; "webhook" sends a
+// structured JSON payload carrying the run context. Any headers are applied to
+// the request (e.g. an Authorization header for an endpoint whose token is not
+// in the URL). A non-2xx response or an unknown channel type is an error; the
+// caller decides whether that is fatal (it should not be: an alert failure must
+// not fail the run).
 func (n *Notifier) Send(ctx context.Context, channelType, url string, headers map[string]string, message string, ev Event) error {
-	var payload any
-	switch channelType {
-	case "slack":
-		payload = map[string]string{"text": message}
-	case "webhook":
-		payload = map[string]any{
-			"dag_id":       ev.DagID,
-			"run_id":       ev.RunID,
-			"logical_date": ev.LogicalDate,
-			"failed_tasks": ev.FailedTasks,
-			"message":      message,
-		}
-	default:
-		return fmt.Errorf("unknown alert channel type %q", channelType)
+	doc, err := payload(channelType, message, ev)
+	if err != nil {
+		return err
 	}
-	body, err := json.Marshal(payload)
+	body, err := json.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("encoding %s alert payload: %w", channelType, err)
 	}
@@ -150,6 +143,61 @@ func (n *Notifier) Send(ctx context.Context, channelType, url string, headers ma
 		return fmt.Errorf("%s alert endpoint returned %s", channelType, resp.Status)
 	}
 	return nil
+}
+
+// Channel types the notifier speaks. They are the enum of an alert rule's type
+// in the dexaflow.yaml and dag.json schemas.
+const (
+	ChannelSlack      = "slack"
+	ChannelGoogleChat = "google_chat"
+	ChannelTeams      = "teams"
+	ChannelDiscord    = "discord"
+	ChannelWebhook    = "webhook"
+)
+
+// payload builds the JSON body channelType expects for message. An unknown
+// channel type is an error.
+func payload(channelType, message string, ev Event) (any, error) {
+	switch channelType {
+	case ChannelSlack, ChannelGoogleChat:
+		return map[string]string{"text": message}, nil
+	case ChannelDiscord:
+		return map[string]string{"content": message}, nil
+	case ChannelTeams:
+		return teamsPayload(message), nil
+	case ChannelWebhook:
+		return map[string]any{
+			"dag_id":       ev.DagID,
+			"run_id":       ev.RunID,
+			"logical_date": ev.LogicalDate,
+			"failed_tasks": ev.FailedTasks,
+			"message":      message,
+		}, nil
+	default:
+		return nil, fmt.Errorf("unknown alert channel type %q", channelType)
+	}
+}
+
+// teamsPayload wraps message in the message activity a Microsoft Teams
+// Workflows webhook posts to a channel: one Adaptive Card holding one wrapped
+// TextBlock. Office 365 connector webhooks, which took {"text": …}, are retired.
+func teamsPayload(message string) map[string]any {
+	return map[string]any{
+		"type": "message",
+		"attachments": []any{map[string]any{
+			"contentType": "application/vnd.microsoft.card.adaptive",
+			"content": map[string]any{
+				"type":    "AdaptiveCard",
+				"$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+				"version": "1.4",
+				"body": []any{map[string]any{
+					"type": "TextBlock",
+					"text": message,
+					"wrap": true,
+				}},
+			},
+		}},
+	}
 }
 
 // redactURLError replaces the URL a *url.Error carries with its scheme and
