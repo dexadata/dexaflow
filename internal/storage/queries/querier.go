@@ -587,6 +587,14 @@ type Querier interface {
 	// a concurrent link or deactivation makes it a no-op the caller reports. A
 	// subject already bound elsewhere fails the (oidc_provider, oidc_subject)
 	// unique and surfaces as a conflict.
+	//
+	// The account changes hands, so the sessions it had end, as on a password
+	// change (#2684): sessions_valid_after becomes the caller's cutoff, the end of
+	// the second before the link, taken on the application clock that mints the
+	// login's session. The check compares whole seconds and refuses a session from
+	// the cutoff's own second, so a cutoff in the link's own second would refuse
+	// that session too. A later cutoff already stored (a deactivation or password
+	// change in the same second) is never moved back.
 	LinkOIDCIdentity(ctx context.Context, arg LinkOIDCIdentityParams) (int64, error)
 	// The tenant's unrevoked tokens, newest first; owner_id NULL lists every
 	// owner's. Never selects token_hash.

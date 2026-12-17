@@ -137,6 +137,7 @@ var serverDefaults = map[string]any{
 	"auth.oidc.allowed_email_domains": []string{},
 	"auth.oidc.break_glass_emails":    []string{},
 	"auth.oidc.jit_provisioning":      false,
+	"auth.oidc.link_by_email":         false,
 	// Registered so viper binds LEOFLOW_AUTH_OIDC_AUTO_REDIRECT. Without an entry
 	// here the chart renders the variable and the server ignores it: a setting
 	// that looks configured and is not. TestDocumentedEnvVarsBind caught this

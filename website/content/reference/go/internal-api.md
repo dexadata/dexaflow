@@ -446,7 +446,7 @@ type AuditWriter interface {
 ```
 
 <a name="AuthAuditWriter"></a>
-## type [AuthAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L62-L64>)
+## type [AuthAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L70-L72>)
 
 AuthAuditWriter records authentication events to the audit sink \(H5\). It is best\-effort: a write error never changes the auth outcome.
 
@@ -1008,7 +1008,7 @@ type Metrics interface {
 ```
 
 <a name="OIDCSettings"></a>
-## type [OIDCSettings](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L68-L90>)
+## type [OIDCSettings](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L76-L101>)
 
 OIDCSettings are the auth.oidc settings the login flow and the credential gate read; the ID token checks live in the oidc.Flow.
 
@@ -1029,6 +1029,9 @@ type OIDCSettings struct {
     // JITProvisioning is auth.oidc.jit_provisioning: create a user on first
     // OIDC login.
     JITProvisioning bool
+    // LinkByEmail is auth.oidc.link_by_email: bind a first OIDC login to the
+    // existing account that holds its verified address (#1166).
+    LinkByEmail bool
     // AutoRedirect is auth.oidc.auto_redirect: start the login flow on the
     // sign-in page instead of rendering it.
     AutoRedirect bool
@@ -1039,7 +1042,7 @@ type OIDCSettings struct {
 ```
 
 <a name="OIDCUserStore"></a>
-## type [OIDCUserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L41-L58>)
+## type [OIDCUserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L43-L66>)
 
 OIDCUserStore resolves and just\-in\-time\-provisions OIDC identities. storage implements it. The interface lives with its consumer \(the callback handler\).
 
@@ -1052,6 +1055,12 @@ type OIDCUserStore interface {
     // UserEmailInUse reports whether any user of the tenant holds the address,
     // compared case-insensitively. JIT asks it before inserting.
     UserEmailInUse(ctx context.Context, tenant, email string) (bool, error)
+    // LinkOIDCIdentityByEmail binds (provider, subject) to the one active
+    // account of the tenant that holds the address, compared without case, has
+    // no OIDC identity yet and no administrative permission, and removes its
+    // local password. auth.ErrUserNotFound means no account holds the address;
+    // the auth.ErrLink* errors name each refusal.
+    LinkOIDCIdentityByEmail(ctx context.Context, tenant, email, provider, subject string) (auth.OIDCLinkResult, error)
     // CreateOIDCUser JIT-provisions an OIDC-only user with the given roles.
     CreateOIDCUser(ctx context.Context, tenant, email, provider, subject string, roles []string) (*auth.User, error)
     // RoleExists reports whether a role name exists for the tenant, used to fail

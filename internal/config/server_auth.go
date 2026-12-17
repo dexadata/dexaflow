@@ -306,12 +306,24 @@ type OIDCSection struct {
 	// JITProvisioning creates a user row on first OIDC login when no matching one
 	// exists; the new row is granted the roles from RoleMappings. OFF by default.
 	//
-	// OFF denies every first login. A login matches a user only by
-	// (oidc_provider, oidc_subject) and CreateOIDCUser, reached only from this
-	// path, is the sole statement that writes those columns, so no API, CLI or
-	// migration can pre-create an OIDC identity (ADR 0057, amendment on D4).
-	// internal/serverapp warns about this at boot.
+	// OFF denies every first login unless LinkByEmail is on. A login matches a
+	// user only by (oidc_provider, oidc_subject), and only this path and the
+	// LinkByEmail link write those columns, so no API, CLI or migration can
+	// pre-create an OIDC identity (ADR 0057, amendments on D4 and D3).
+	// internal/serverapp warns at boot when both are off.
 	JITProvisioning bool `mapstructure:"jit_provisioning"`
+	// LinkByEmail binds a first OIDC login to the existing account of the
+	// tenant that holds its verified address, compared without case, instead
+	// of refusing it or provisioning a second one (#1166, ADR 0057 amendment
+	// on D3). OFF by default: with it on, whoever controls an address at the
+	// IdP takes over the account that holds it.
+	//
+	// Only an active account with no OIDC identity yet is linked, and never
+	// one with administrative permissions or an address in BreakGlassEmails:
+	// those stay local. The link removes the account's local password and
+	// the login's role reconciliation then replaces its roles with the mapped
+	// ones, as on every SSO login.
+	LinkByEmail bool `mapstructure:"link_by_email"`
 	// AutoRedirect starts the login flow on the sign-in page instead of rendering
 	// it, for a deployment where that page is a screen to acknowledge for nothing
 	// (an edge proxy has already authenticated, or SSO is the only way in).
