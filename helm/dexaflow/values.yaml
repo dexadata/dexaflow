@@ -566,6 +566,39 @@ auth:
     logout: idp
     # -- Where the IdP sends the browser after it ended its session (`auth.oidc.post_logout_redirect_url`), sent as `post_logout_redirect_uri`. Most IdPs only honour a URL registered with the client, so register it there too. Empty (the default) sends none and the IdP shows its own signed-out page. Used only with `logout: idp`.
     postLogoutRedirectUrl: ""
+  # Sign-in behind Google Identity-Aware Proxy on GKE (ADR 0120). IAP signs every
+  # person in at the Google load balancer, and the server signs in the person the
+  # signed assertion names. Mutually exclusive with `auth.oidc.enabled`.
+  iap:
+    # -- Turn on sign-in through Identity-Aware Proxy (sets `auth.provider: iap`). Needs a GKE Ingress (`gce` class) or Gateway in front of the server with IAP on its backend service. Put the load balancer's address in `config.trustedProxies` so the audit log records the client rather than the load balancer. While both this and `loadBalancerOnly` are off, none of the keys below render. See the "Run on GKE behind Identity-Aware Proxy" page.
+    enabled: false
+    # -- The `aud` IAP signs for this deployment's backend service: `/projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID` (`gcloud compute backend-services describe`). REQUIRED with `enabled: true`. The backend service exists only after the first install, so the usual flow is install with IAP at the load balancer, read the id, then set this and upgrade.
+    audience: ""
+    # -- The tenant every person IAP admits signs in to, so IAM on the backend service alone decides who gets in. Set this OR `tenantClaim` + `tenantClaims`, not both. The setting for Google accounts outside a Workspace domain (Gmail), whose assertion has no `hd` claim.
+    tenant: ""
+    # -- The assertion claim pinned against `tenantClaims` when `tenant` is empty: `hd`, the Google Workspace domain.
+    tenantClaim: ""
+    # -- Maps each accepted `tenantClaim` value (a Workspace domain) to a tenant name. Written into the mounted `config.yaml` with its keys quoted, because no env var can carry a map. Example: `{"example.com": "default"}`.
+    tenantClaims: {}
+    # -- When not empty, only these email domains sign in, on top of the tenant decision. Rendered comma-joined, omitted when empty.
+    allowedEmailDomains: []
+    # -- The role a person gets when the user is created at the first sign-in. The assertion carries no groups, so this is the only role sign-in grants; an administrator assigns others, and later sign-ins leave them as they are. Must name a role that exists.
+    defaultRole: viewer
+    # -- Local password logins that stay on while IAP is the sign-in, for when IAP or Google is what is broken. Put at least one admin address with a LOCAL PASSWORD account here. Rendered comma-joined, omitted when empty.
+    breakGlassEmails: []
+    # -- Create the user on the first visit.
+    jitProvisioning: true
+    # -- Tolerance in seconds on the assertion's `exp` and `iat` (1 to 300; 0 means the default, 30).
+    clockSkewSeconds: 30
+    # -- Refuse every authenticated request without a valid assertion (break-glass accounts excepted) and any session cookie whose user is not the person IAP names. Closes the paths around the load balancer (port-forward, a Service exposed by mistake). Leave it on.
+    requireAssertion: true
+    # -- Turn IAP on at the load balancer only (the `BackendConfig` and the `gce` Ingress class below), without the server sign-in. For the first install: the audience names the backend service the GKE Ingress creates, which exists only after it, so install with this, read the audience, then set `enabled` and `audience`. The server keeps its password sign-in meanwhile.
+    loadBalancerOnly: false
+    backendConfig:
+      # -- Under `enabled` or `loadBalancerOnly`, render a GKE `BackendConfig` with IAP on and a `/readyz` health check, and point the control-plane Service's `http` port at it (`cloud.google.com/backend-config`). Turn off when IAP is configured on a Gateway (`GCPBackendPolicy`) or by hand.
+      create: true
+      # -- Name of a Secret with keys `client_id` and `client_secret` of your own OAuth client. Empty uses the Google-managed OAuth client, which is enough for people in your organization.
+      oauthClientCredentialsSecret: ""
 
 # Warm worker pools (ADR 0058), reuse one task pod across many attempts of the
 # SAME dag_version, instead of one pod per attempt. OFF by default: every attempt

@@ -1,0 +1,27 @@
+{{- /*
+GKE BackendConfig for sign-in behind Identity-Aware Proxy (ADR 0120). The
+control-plane Service points its http port at it, so the backend service the
+GKE Ingress creates has IAP on and checks /readyz instead of /, which answers
+a redirect to the sign-in page. Without oauthclientCredentials IAP uses the
+Google-managed OAuth client.
+*/ -}}
+{{- if include "leoflow.iapLoadBalancer" . }}
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: {{ include "leoflow.iapBackendConfigName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "leoflow.labels" . | nindent 4 }}
+spec:
+  iap:
+    enabled: true
+    {{- with .Values.auth.iap.backendConfig.oauthClientCredentialsSecret }}
+    oauthclientCredentials:
+      secretName: {{ . | quote }}
+    {{- end }}
+  healthCheck:
+    type: HTTP
+    requestPath: /readyz
+    port: {{ .Values.ports.http }}
+{{- end }}

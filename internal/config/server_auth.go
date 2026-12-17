@@ -84,6 +84,9 @@ type AuthSection struct {
 	// "oidc" (Pro-gated); the JWT authenticator remains the request-path verifier
 	// in both modes.
 	OIDC OIDCSection `mapstructure:"oidc"`
+	// IAP signs users in from the assertion Google Identity-Aware Proxy adds
+	// to each request (ADR 0120). It is read only when Provider is "iap".
+	IAP IAPSection `mapstructure:"iap"`
 	// TrustedIssuer lets a platform that already authenticates its users open a
 	// UI session for them with a token its own issuer signed (#1284). Empty
 	// Issuer disables it.
@@ -363,6 +366,10 @@ const (
 	// AuthProviderOIDC enables the OIDC/SSO login flow. It is Pro-gated and
 	// requires the auth.oidc.* configuration; boot fails closed otherwise.
 	AuthProviderOIDC = "oidc"
+	// AuthProviderIAP signs users in from the signed assertion of Google
+	// Identity-Aware Proxy (ADR 0120). It requires the cluster edition and
+	// auth.iap.audience; boot fails closed otherwise.
+	AuthProviderIAP = "iap"
 )
 
 // validateProvider rejects an unknown auth.provider, failing closed at boot
@@ -377,9 +384,11 @@ func (c *ServerConfig) validateProvider() error {
 		return nil
 	case AuthProviderOIDC:
 		return c.validateOIDC()
+	case AuthProviderIAP:
+		return c.validateIAP()
 	default:
-		return fmt.Errorf("invalid auth.provider %q: must be %q or %q (or empty = %q)",
-			c.Auth.Provider, AuthProviderJWT, AuthProviderOIDC, AuthProviderJWT)
+		return fmt.Errorf("invalid auth.provider %q: must be %q, %q or %q (or empty = %q)",
+			c.Auth.Provider, AuthProviderJWT, AuthProviderOIDC, AuthProviderIAP, AuthProviderJWT)
 	}
 }
 

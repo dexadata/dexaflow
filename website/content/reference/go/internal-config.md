@@ -60,6 +60,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
 - [type HTTPExecutorSection](<#HTTPExecutorSection>)
 - [type HelmSection](<#HelmSection>)
 - [type HomeLinkSection](<#HomeLinkSection>)
+- [type IAPSection](<#IAPSection>)
 - [type JWTSection](<#JWTSection>)
 - [type KubeClientSection](<#KubeClientSection>)
   - [func \(k KubeClientSection\) ExchangeLimits\(\) KubeClientSection](<#KubeClientSection.ExchangeLimits>)
@@ -194,6 +195,10 @@ const (
     // AuthProviderOIDC enables the OIDC/SSO login flow. It is Pro-gated and
     // requires the auth.oidc.* configuration; boot fails closed otherwise.
     AuthProviderOIDC = "oidc"
+    // AuthProviderIAP signs users in from the signed assertion of Google
+    // Identity-Aware Proxy (ADR 0120). It requires the cluster edition and
+    // auth.iap.audience; boot fails closed otherwise.
+    AuthProviderIAP = "iap"
 )
 ```
 
@@ -376,7 +381,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L712>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L716>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -385,7 +390,7 @@ func ValidOrigins(list []string) bool
 ValidOrigins reports whether list holds at least one origin and every entry is an http or https scheme://host\[:port\] with nothing after it: the rule auth.trusted\_issuer.allowed\_origins follows, for origins that come from elsewhere than the configuration.
 
 <a name="APITokensSection"></a>
-## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L200-L215>)
+## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L203-L218>)
 
 APITokensSection configures the API tokens of ADR 0074 \(\#2056\).
 
@@ -495,7 +500,7 @@ type AlertsSection struct {
 ```
 
 <a name="AuthSection"></a>
-## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L197>)
+## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L200>)
 
 AuthSection configures authentication.
 
@@ -507,6 +512,9 @@ type AuthSection struct {
     // "oidc" (Pro-gated); the JWT authenticator remains the request-path verifier
     // in both modes.
     OIDC OIDCSection `mapstructure:"oidc"`
+    // IAP signs users in from the assertion Google Identity-Aware Proxy adds
+    // to each request (ADR 0120). It is read only when Provider is "iap".
+    IAP IAPSection `mapstructure:"iap"`
     // TrustedIssuer lets a platform that already authenticates its users open a
     // UI session for them with a token its own issuer signed (#1284). Empty
     // Issuer disables it.
@@ -1354,8 +1362,57 @@ type HomeLinkSection struct {
 }
 ```
 
+<a name="IAPSection"></a>
+## type [IAPSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth_iap.go#L17-L55>)
+
+IAPSection configures sign\-in behind Google Identity\-Aware Proxy \(ADR 0120\).
+
+IAP authenticates every request at the load balancer and adds a JWT that Google signs with ES256. The server verifies that assertion against Google's published keys, the pinned issuer and Audience, and signs the person in as the user it names, creating the user on the first visit when JITProvisioning is on. No client secret is involved: IAM on the backend service decides who reaches the server at all.
+
+```go
+type IAPSection struct {
+    // Audience is the aud IAP puts in the assertion for this deployment's
+    // backend service: /projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID.
+    // An assertion for any other backend is refused.
+    Audience string `mapstructure:"audience"`
+    // JWKSURL is where the signing keys are fetched. Empty is Google's
+    // published key set.
+    JWKSURL string `mapstructure:"jwks_url"`
+    // Tenant, when set, is the tenant of every person IAP lets through, so
+    // IAM alone decides who signs in. It is the setting for Google accounts
+    // outside a Workspace domain, which carry no hd claim.
+    Tenant string `mapstructure:"tenant"`
+    // TenantClaim names the assertion claim pinned against TenantClaims when
+    // Tenant is empty: hd, the Google Workspace domain.
+    TenantClaim string `mapstructure:"tenant_claim"`
+    // TenantClaims maps a TenantClaim value to a tenant. A value not listed is
+    // refused, never sent to a default tenant. Its keys are domains, so like
+    // auth.oidc.tenant_claims it is read from the config file only.
+    TenantClaims map[string]string `mapstructure:"-" yaml:"tenant_claims"`
+    // AllowedEmailDomains, when not empty, limits sign-in to these domains on
+    // top of the tenant decision.
+    AllowedEmailDomains []string `mapstructure:"allowed_email_domains"`
+    // DefaultRole is granted to every person who signs in. The assertion
+    // carries no groups, so it is the only role sign-in grants; an
+    // administrator assigns others.
+    DefaultRole string `mapstructure:"default_role"`
+    // BreakGlassEmails are the local accounts whose password login stays on,
+    // for when IAP or Google is the thing that is broken.
+    BreakGlassEmails []string `mapstructure:"break_glass_emails"`
+    // JITProvisioning creates the user on the first visit.
+    JITProvisioning bool `mapstructure:"jit_provisioning"`
+    // ClockSkewSeconds is the tolerance on the assertion's exp and iat.
+    ClockSkewSeconds int `mapstructure:"clock_skew_seconds"`
+    // RequireAssertion refuses every authenticated request that does not carry
+    // a valid assertion, unless its user is a break-glass account, and refuses
+    // a session cookie whose user is not the person IAP names. It closes the
+    // paths that reach the server without passing through IAP.
+    RequireAssertion bool `mapstructure:"require_assertion"`
+}
+```
+
 <a name="JWTSection"></a>
-## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L218-L235>)
+## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L221-L238>)
 
 JWTSection configures JWT issuance and validation.
 
@@ -1503,7 +1560,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L246-L355>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L249-L358>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 
@@ -2152,7 +2209,7 @@ ResolveLegacyPaths keeps an install upgraded in place on the paths the leoflow d
 It returns one warning per path it kept, naming the setting to pin. Neither executor.task\_namespace nor database.url has such a fallback: a namespace or a database cannot be probed safely from here, so the upgrade notes ask an install that relies on the old defaults to pin them.
 
 <a name="ServerConfig.Validate"></a>
-### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L628>)
+### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L632>)
 
 ```go
 func (c *ServerConfig) Validate() error

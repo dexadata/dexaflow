@@ -440,6 +440,36 @@ that does not depend on this chart's file.
 {{- end -}}
 {{- end -}}
 
+{{- /*
+Sign-in behind Identity-Aware Proxy (ADR 0120): the same prerequisites the
+server's validateIAP enforces, reported at render instead of as a
+CrashLoopBackOff.
+*/ -}}
+{{- $iap := .Values.auth.iap -}}
+{{- if $iap.enabled -}}
+{{- if .Values.auth.oidc.enabled -}}
+{{- fail "auth.iap.enabled and auth.oidc.enabled are mutually exclusive: the server has one sign-in provider. Behind Identity-Aware Proxy turn auth.oidc off; IAP already signed the person in with Google." -}}
+{{- end -}}
+{{- if not (and (hasPrefix "/projects/" (toString $iap.audience)) (contains "/backendServices/" (toString $iap.audience))) -}}
+{{- fail (printf "auth.iap.audience must be /projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID (got %q): the server refuses every assertion signed for another audience and refuses to boot without one. Read it with gcloud compute backend-services describe after the load balancer exists." (toString $iap.audience)) -}}
+{{- end -}}
+{{- if eq (toString .Values.service.type) "LoadBalancer" -}}
+{{- fail "auth.iap.enabled with service.type: LoadBalancer exposes the server, its password sign-in and the agent gRPC port on an address that does not pass through Identity-Aware Proxy. Use ClusterIP (container-native load balancing) or NodePort behind the GKE Ingress." -}}
+{{- end -}}
+{{- $pinned := or $iap.tenantClaim $iap.tenantClaims -}}
+{{- if and $iap.tenant $pinned -}}
+{{- fail "set auth.iap.tenant or auth.iap.tenantClaim with auth.iap.tenantClaims, not both" -}}
+{{- end -}}
+{{- if and (not $iap.tenant) (not (and $iap.tenantClaim $iap.tenantClaims)) -}}
+{{- fail "auth.iap.enabled requires auth.iap.tenant, or auth.iap.tenantClaim (hd) with auth.iap.tenantClaims: every sign-in must resolve a tenant, and the server refuses to boot without one" -}}
+{{- end -}}
+{{- range .Values.extraEnv -}}
+{{- if has .name (list "DEXAFLOW_CONFIG" "LEOFLOW_CONFIG") -}}
+{{- fail "extraEnv must not set DEXAFLOW_CONFIG (or LEOFLOW_CONFIG) while auth.iap.enabled: it repoints the server away from the mounted config file that carries auth.iap.tenantClaims." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- if and .Values.database.readUrl .Values.database.existingSecret }}
 {{- fail "database.readUrl is ignored when database.existingSecret is set: the server reads the replica URL from that Secret. Put it in the Secret's databaseReadUrl key and leave database.readUrl empty. See #2331." -}}
 {{- end }}
