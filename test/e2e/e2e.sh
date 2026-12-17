@@ -76,7 +76,17 @@ sed -i.bak 's/^dependencies: \[\]/dependencies: [apache-airflow-providers-http]/
 # on an arm64 dev/Lima host the DAG image must build for the host arch, else its
 # base-image FROM mismatches (InvalidBaseImagePlatform) and the pods ErrImagePull.
 case "$(uname -m)" in arm64|aarch64) HOST_PLATFORM="linux/arm64" ;; *) HOST_PLATFORM="linux/amd64" ;; esac
+# A fresh install delivers only the secrets a DAG declares (ADR 0055), so the
+# DAG names every connection and variable its tasks read.
 cat >> "$WORKDIR/$DAG_ID/dexaflow.yaml" <<YAML
+connections:
+  - cp
+  - gcp_ui
+  - aws_ui
+  - azure_ui
+variables:
+  - e2e_greeting
+  - wait_until
 build:
   platforms:
     - ${HOST_PLATFORM}
