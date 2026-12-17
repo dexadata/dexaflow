@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
@@ -188,7 +189,8 @@ func TestVerifyPassageSkipsOnlyTheSignInPolicy(t *testing.T) {
 
 // unsigned builds an alg=none token by hand: go-jose refuses to make one.
 func unsigned() string {
-	return "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2Nsb3VkLmdvb2dsZS5jb20vaWFwIn0."
+	enc := base64.RawURLEncoding.EncodeToString
+	return enc([]byte(`{"alg":"none","typ":"JWT"}`)) + "." + enc([]byte(`{"iss":"`+Issuer+`"}`)) + "."
 }
 
 func TestVerifyWithinTheSkewPasses(t *testing.T) {
