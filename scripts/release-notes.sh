@@ -316,7 +316,7 @@ self_test() {
 	_eq "$(printf '%s' "$op" | grep -A2 '^### Action required' | tail -1)" "- run the migration" "Upgrade entries are the Action required section"
 	_eq "$(printf '%s' "$op" | grep -c 'a fix')" "0" "the opening carries no other kind"
 	rest="$(without_kinds "$b2" Highlights Breaking Upgrade)"
-	_eq "$(printf '%s' "$rest" | grep -c 'why this release\|run the migration')" "0" "an opening entry is not printed twice"
+	_eq "$(printf '%s' "$rest" | grep -cE 'why this release|run the migration')" "0" "an opening entry is not printed twice"
 	_eq "$(printf '%s' "$rest" | head -1)" "### Fixed" "the other kinds follow, edges trimmed"
 	op="$(opening "$ga")"
 	_eq "$(printf '%s' "$op" | grep -c '^### Highlights')" "0" "no Highlights heading when none were written"
@@ -376,7 +376,7 @@ self_test() {
 	_eq "$(RELEASE_NOTES_REGRESSIONS=none regression_issues; echo "rc=$?")" "rc=0" "the override none is an empty list"
 	_eq "$(RELEASE_NOTES_REGRESSIONS=$'7\tx' regression_issues)" $'7\tx' "the override stands in for the lookup"
 	op="$(opening "$ga" schema "None known.")"
-	_eq "$(printf '%s' "$op" | grep -c '^### Rollback$\|^### Known issues$')" "2" "the opening carries Rollback and Known issues"
+	_eq "$(printf '%s' "$op" | grep -cE '^### (Rollback|Known issues)$')" "2" "the opening carries Rollback and Known issues"
 	_eq "$(printf '%s' "$op" | grep -A2 '^### Known issues' | tail -1)" "None known." "Known issues reads None known."
 	_eq "$(printf '%s' "$op" | grep -n '^### ' | tail -1 | cut -d: -f2)" "### Known issues" "Known issues closes the opening"
 
