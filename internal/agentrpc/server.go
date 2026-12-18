@@ -107,6 +107,12 @@ type TaskSpec struct {
 	// name of that kind.
 	DeclaredVariables   []string
 	DeclaredConnections []string
+	// VariablesDeclaredOnly and ConnectionsDeclaredOnly hold delivery of that
+	// kind to the declared names under permissive too: the register set them
+	// on a version a principal without the use permission pushed
+	// (domain.SecretUseGate). Server-side only, never sent to the agent.
+	VariablesDeclaredOnly   bool
+	ConnectionsDeclaredOnly bool
 	// Branch is the task's BranchSpec when it is a branch or short-circuit
 	// task (ADR 0064), nil otherwise. DagTaskIDs and DownstreamTaskIDs are
 	// filled for such a task only: the runtime checks a decision against the

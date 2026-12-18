@@ -155,9 +155,13 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		// can scope delivery. Data only here — no secret is filtered by it yet.
 		DeclaredVariables:   declaredVariables(task, spec),
 		DeclaredConnections: declaredConnections(task, spec),
-		Branch:              task.Branch,
-		DagTaskIDs:          branchTaskIDs(task, spec),
-		DownstreamTaskIDs:   branchChildren(task, spec),
+		// Set by the register for a version a principal without the use
+		// permission pushed (domain.SecretUseGate).
+		VariablesDeclaredOnly:   spec.VariablesDeclaredOnly,
+		ConnectionsDeclaredOnly: spec.ConnectionsDeclaredOnly,
+		Branch:                  task.Branch,
+		DagTaskIDs:              branchTaskIDs(task, spec),
+		DownstreamTaskIDs:       branchChildren(task, spec),
 	}, nil
 }
 

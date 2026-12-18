@@ -54,6 +54,15 @@ type ExecutionPolicyConfig struct {
 	// C2): an exact image reference, or a prefix ending in "*" (for example
 	// "registry.example.com/team-a/*"). A lone "*" allows any image.
 	Images []string
+	// DeniedServiceAccounts lists execution.service_account values no task may
+	// name, whatever ServiceAccounts allows: the control plane's own accounts
+	// when task pods share its namespace, so a DAG cannot take their cloud
+	// identity. Unlike ServiceAccounts, an empty list denies nothing.
+	DeniedServiceAccounts []string
+	// DeniedLabels lists "key=value" pod labels no task may declare: the
+	// control plane's selector labels, so a task pod is never selected by the
+	// control plane's NetworkPolicy or Service.
+	DeniedLabels []string
 	// Tenants narrows ServiceAccounts and Images per tenant, by tenant name
 	// (issue #2686). A task must pass both the global lists and its tenant's.
 	// The key "*" applies to every tenant without an entry of its own; with no
@@ -96,6 +105,11 @@ type ExecutionPolicy struct {
 	// images is the list of allowed image references and "*"-terminated
 	// prefixes; nil allows any.
 	images []string
+	// deniedServiceAccounts is the list of service_account values refused even
+	// when serviceAccounts allows them.
+	deniedServiceAccounts []string
+	// deniedLabels maps a label key to the value a task may not declare for it.
+	deniedLabels map[string]string
 	// tenants holds each configured tenant's narrowed policy, by tenant name,
 	// built once at parse so ForTenant allocates nothing on the dispatch path.
 	tenants map[string]*ExecutionPolicy
@@ -126,14 +140,42 @@ func ParseExecutionPolicy(c ExecutionPolicyConfig) (*ExecutionPolicy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if fields == nil && classes == nil && sas == nil && images == nil && len(c.Tenants) == 0 {
+	deniedSAs, err := allowedValues("denied_service_accounts", c.DeniedServiceAccounts)
+	if err != nil {
+		return nil, err
+	}
+	deniedLabels, err := parseDeniedLabels(c.DeniedLabels)
+	if err != nil {
+		return nil, err
+	}
+	if fields == nil && classes == nil && sas == nil && images == nil && deniedSAs == nil && deniedLabels == nil && len(c.Tenants) == 0 {
 		return nil, nil //nolint:nilnil // no restriction is the default, not an error; nil is the allow-all policy
 	}
-	p := &ExecutionPolicy{fields: fields, priorityClasses: classes, serviceAccounts: sas, images: images}
+	p := &ExecutionPolicy{fields: fields, priorityClasses: classes, serviceAccounts: sas, images: images,
+		deniedServiceAccounts: deniedSAs, deniedLabels: deniedLabels}
 	if p.tenants, err = p.parseTenants(c.Tenants); err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+// parseDeniedLabels reads "key=value" entries into a map, nil when empty. An
+// entry without a key or without "=" is an error, so a typo fails at boot
+// instead of silently denying nothing.
+func parseDeniedLabels(configured []string) (map[string]string, error) {
+	entries := trimAll(configured)
+	if len(entries) == 0 {
+		return nil, nil //nolint:nilnil // nil denies nothing
+	}
+	denied := make(map[string]string, len(entries))
+	for _, e := range entries {
+		k, v, ok := strings.Cut(e, "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			return nil, fmt.Errorf("executor.defaults.execution_allowlist.denied_labels: %q is not key=value", e)
+		}
+		denied[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	}
+	return denied, nil
 }
 
 // parseTenants builds the narrowed policy of each tenant entry.
@@ -195,6 +237,7 @@ func (p *ExecutionPolicy) narrow(tenant string, entry TenantExecutionAllowlist) 
 	}
 	return &ExecutionPolicy{
 		fields: p.fields, priorityClasses: p.priorityClasses, serviceAccounts: p.serviceAccounts, images: p.images,
+		deniedServiceAccounts: p.deniedServiceAccounts, deniedLabels: p.deniedLabels,
 		tenant: tenant, tenantServiceAccounts: sas, tenantImages: images,
 	}, nil
 }
@@ -364,11 +407,59 @@ func (p *ExecutionPolicy) CheckTask(t TaskSpec) error {
 		errs = append(errs, fmt.Errorf("task %q sets execution.priority_class_name %q, which is not in executor.defaults.execution_allowlist.priority_classes (%s)",
 			t.TaskID, pc, strings.Join(p.priorityClasses, ", ")))
 	}
-	if sa := t.Execution.ServiceAccount; sa != "" && p.serviceAccounts != nil && !slices.Contains(p.serviceAccounts, sa) {
+	if sa := t.Execution.ServiceAccount; sa != "" && slices.Contains(p.deniedServiceAccounts, sa) {
+		errs = append(errs, deniedServiceAccountError(t.TaskID, sa))
+	} else if sa != "" && p.serviceAccounts != nil && !slices.Contains(p.serviceAccounts, sa) {
 		errs = append(errs, fmt.Errorf("task %q sets execution.service_account %q, which is not in executor.defaults.execution_allowlist.service_accounts (%s)",
 			t.TaskID, sa, strings.Join(p.serviceAccounts, ", ")))
 	} else if err := p.checkTenantServiceAccount(sa); err != nil {
 		errs = append(errs, fmt.Errorf("task %q sets execution.service_account: %w", t.TaskID, err))
+	}
+	errs = append(errs, p.deniedLabelErrors(t)...)
+	return errors.Join(errs...)
+}
+
+// deniedServiceAccountError is the refusal of a task naming a denied account.
+func deniedServiceAccountError(taskID, sa string) error {
+	return fmt.Errorf("task %q sets execution.service_account %q, which is in executor.defaults.execution_allowlist.denied_service_accounts: it is an account of the control plane",
+		taskID, sa)
+}
+
+// deniedLabelErrors returns a refusal for each declared label equal to a
+// denied key=value pair, in key order.
+func (p *ExecutionPolicy) deniedLabelErrors(t TaskSpec) []error {
+	var errs []error
+	keys := make([]string, 0, len(t.Execution.Labels))
+	for k := range t.Execution.Labels {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if v, denied := p.deniedLabels[k]; denied && t.Execution.Labels[k] == v {
+			errs = append(errs, fmt.Errorf("task %q sets execution.labels %s=%s, which is in executor.defaults.execution_allowlist.denied_labels: it selects the control plane",
+				t.TaskID, k, v))
+		}
+	}
+	return errs
+}
+
+// CheckLabels returns why labels from outside the DAG (an admission hook's
+// change) may not be set under the policy: one refusal per denied key=value
+// pair, in key order, or nil.
+func (p *ExecutionPolicy) CheckLabels(labels map[string]string) error {
+	if p == nil || len(p.deniedLabels) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var errs []error
+	for _, k := range keys {
+		if v, denied := p.deniedLabels[k]; denied && labels[k] == v {
+			errs = append(errs, fmt.Errorf("label %s=%s is in executor.defaults.execution_allowlist.denied_labels: it selects the control plane", k, v))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -377,6 +468,9 @@ func (p *ExecutionPolicy) CheckTask(t TaskSpec) error {
 // It is the service account rule of CheckTask on its own, for a value that
 // did not come from the DAG (an admission hook's change, ADR 0100 §4).
 func (p *ExecutionPolicy) CheckServiceAccount(sa string) error {
+	if p != nil && sa != "" && slices.Contains(p.deniedServiceAccounts, sa) {
+		return fmt.Errorf("service account %q is in executor.defaults.execution_allowlist.denied_service_accounts: it is an account of the control plane", sa)
+	}
 	if p == nil || sa == "" {
 		return nil
 	}

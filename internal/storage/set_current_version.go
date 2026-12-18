@@ -124,6 +124,15 @@ func setCurrentDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtyp
 	if err != nil {
 		return domain.CurrentVersionChange{}, err
 	}
+	if req.SecretGate != nil {
+		current, cerr := currentSpecOf(ctx, qtx, tid, dag)
+		if cerr != nil {
+			return domain.CurrentVersionChange{}, cerr
+		}
+		if gerr := req.SecretGate(current, spec); gerr != nil {
+			return domain.CurrentVersionChange{}, gerr
+		}
+	}
 	meta := dagMetadataOf(spec)
 	meta.ID, meta.TenantID = dag.ID, tid
 	if err := qtx.UpdateDagMetadata(ctx, meta); err != nil {

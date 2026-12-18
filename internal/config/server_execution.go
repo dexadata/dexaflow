@@ -246,6 +246,13 @@ type ExecutionAllowlistSection struct {
 	// Images, when not empty, lists the DAG images that may run: exact
 	// references or prefixes ending in "*" (issue #537 C2). Empty allows any.
 	Images []string `mapstructure:"images"`
+	// DeniedServiceAccounts lists execution.service_account values no DAG may
+	// name, even when ServiceAccounts allows them: the control plane's own
+	// accounts when task pods share its namespace (the chart stamps them).
+	DeniedServiceAccounts []string `mapstructure:"denied_service_accounts"`
+	// DeniedLabels lists "key=value" pod labels no DAG may declare: the control
+	// plane's selector labels (the chart stamps them).
+	DeniedLabels []string `mapstructure:"denied_labels"`
 	// Tenants narrows ServiceAccounts and Images per tenant, keyed by tenant
 	// name, with "*" for every tenant without an entry (issue #2686). Read only
 	// from a YAML or JSON config file, verbatim: viper would lowercase a tenant
@@ -258,6 +265,7 @@ func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolic
 	return domain.ExecutionPolicyConfig{
 		Fields: s.Fields, PriorityClasses: s.PriorityClasses,
 		ServiceAccounts: s.ServiceAccounts, Images: s.Images, Tenants: s.Tenants,
+		DeniedServiceAccounts: s.DeniedServiceAccounts, DeniedLabels: s.DeniedLabels,
 	}
 }
 
