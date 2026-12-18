@@ -20,6 +20,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [func KeyMigrationLockHeld\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#KeyMigrationLockHeld>)
 - [func NewCacheRedisClient\(cfg RedisOptions\) \(redis.UniversalClient, error\)](<#NewCacheRedisClient>)
 - [func NewLeaderPool\(ctx context.Context, cfg DatabaseOptions\) \(\*pgxpool.Pool, error\)](<#NewLeaderPool>)
+- [func NewTailReadClient\(cfg RedisOptions\) \(redis.UniversalClient, error\)](<#NewTailReadClient>)
 - [func RedisURLHasPassword\(rawURL string\) bool](<#RedisURLHasPassword>)
 - [func SecretScopingDefault\(ctx context.Context, pg \*Postgres\) \(policy string, found bool, err error\)](<#SecretScopingDefault>)
 - [func TryKeyMigrationLockExclusive\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockExclusive>)
@@ -600,6 +601,15 @@ NewLeaderPool opens a dedicated single\-connection pool for the scheduler adviso
 It is not theoretical. A 15.7\-hour soak recorded 15 step\-downs, one per hour, in a single\-process deployment where nothing was contending for the lock \(\#1199\). On one replica the cost is a pause; on several it moves leadership, and everything the leader was in the middle of, on a timer nobody chose.
 
 Recycling buys this pool nothing anyway. watchLeadership queries every 5s, so a connection that really dies is caught within a tick and the step\-down that follows is a true one.
+
+<a name="NewTailReadClient"></a>
+## func [NewTailReadClient](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L174>)
+
+```go
+func NewTailReadClient(cfg RedisOptions) (redis.UniversalClient, error)
+```
+
+NewTailReadClient builds the client the live tail's blocking stream reads use, apart from the main client so they never hold the connections XCom and the counters use. It does not dial: the first read does.
 
 <a name="RedisURLHasPassword"></a>
 ## func [RedisURLHasPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_auth.go#L20>)

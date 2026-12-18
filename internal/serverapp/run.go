@@ -612,9 +612,19 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 	// its network: a Redis without a password is open to any task that reaches it.
 	storage.WarnUnauthenticatedRedis(redisOptions(cfg.Redis), logger)
 	stopMem := storage.WatchRedisMemory(ctx, rd, metrics, logger, 30*time.Second)
+	// The live tail's blocking stream reads get a client of their own (#2738).
+	tailReads, terr := storage.NewTailReadClient(redisOptions(cfg.Redis))
+	if terr != nil {
+		stopMem()
+		stopObs()
+		return nil, nil, nil, nil, errors.Join(fmt.Errorf("redis tail client: %w", terr), rd.Close())
+	}
 	cleanup = func() {
 		stopMem()
 		stopObs()
+		if cerr := tailReads.Close(); cerr != nil {
+			logger.Error("closing the redis tail client", "error", cerr)
+		}
 		if cerr := rd.Close(); cerr != nil {
 			logger.Error("closing redis", "error", cerr)
 		}
@@ -623,7 +633,7 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 	if fromOptions != nil {
 		backend = fromOptions
 	}
-	return backend, logs.NewRedisTailer(rd.Client), rd, cleanup, nil
+	return backend, logs.NewRedisTailer(rd.Client, logs.WithTailReadClient(tailReads)), rd, cleanup, nil
 }
 
 // healthChecks builds the health checks read by /readyz and
