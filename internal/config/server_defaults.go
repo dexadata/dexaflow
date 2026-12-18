@@ -62,6 +62,8 @@ var serverDefaults = map[string]any{
 	// XCom on Postgres, in-process log tailer, ADR 0026). Production sets this
 	// explicitly via the Helm chart (external Redis).
 	"redis.url": "",
+	// ADR 0117: empty means redis when redis.* is set, postgres otherwise.
+	"datastore": "",
 	// Registered so AutomaticEnv binds LEOFLOW_REDIS_CA_FILE (the Helm chart sets
 	// it when redis.caConfigMap is configured); without it, verified TLS to a
 	// managed rediss:// endpoint silently falls back to system roots only (#725).

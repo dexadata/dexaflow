@@ -1043,6 +1043,15 @@
       },
       "additionalProperties": false
     },
+    "datastore": {
+      "type": [
+        "string",
+        "number",
+        "integer",
+        "boolean",
+        "null"
+      ]
+    },
     "redis": {
       "type": [
         "object",
