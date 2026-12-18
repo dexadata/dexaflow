@@ -1,5 +1,0 @@
-kind: Fixed
-body: |-
-  The DAG routes report the next scheduled run in `next_dagrun_logical_date`,
-  `next_dagrun_run_after` and the next data interval, instead of `null` (#2758).
-time: 2026-12-15T09:44:00.000000000+00:00

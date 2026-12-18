@@ -1,3 +1,0 @@
-kind: Fixed
-body: '`dexaflow deploy` in source mode on the data runtime image (`dexaflow-runtime:py3.11-data-*`) accepts `connectors` whose providers that image installs, so a DAG of provider operators registers without a build (#2628). Before, source mode refused `connectors` and compile refused the operators without them. A connector the image lacks still needs a build and is named.'
-time: 2026-12-17T18:30:00.000000000+00:00
