@@ -30,7 +30,7 @@ func TestSelectDatastorePostgresMovesOffRedis(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dbURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: dbURL})
 	if err != nil {
 		t.Fatal(err)
 	}
