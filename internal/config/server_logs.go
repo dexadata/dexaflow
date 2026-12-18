@@ -43,8 +43,9 @@ type LogTailSection struct {
 	// Publish is "on_demand" (lines are published only while someone follows
 	// the attempt; a new follower may see its first live lines up to about a
 	// second late) or "always" (every line is published). Empty, the default
-	// from 0.6.1, is on_demand on a server with Redis and always without one
-	// (Lite), see OnDemand; the default until 0.6.0 was always.
+	// from 0.6.1, is on_demand on a server with Redis or a Cluster server
+	// without it (the Postgres tail, #2733) and always in Lite, see OnDemand;
+	// the default until 0.6.0 was always. The Postgres tail refuses always.
 	// Bind via DEXAFLOW_LOGS_TAIL_PUBLISH (legacy LEOFLOW_LOGS_TAIL_PUBLISH).
 	Publish string `mapstructure:"publish"`
 	// ReplayBudgetBytes bounds what the on_demand gates of all log streams hold
@@ -59,12 +60,25 @@ type LogTailSection struct {
 }
 
 // OnDemand reports whether the live tail publishes on demand: when Publish
-// says so, or, unset, when the server has Redis (#2356). Without Redis the
-// in-process tailer publishes for next to nothing, and its subscribers'
-// buffers are smaller than a replay burst, so Lite keeps publishing every
-// line.
-func (t LogTailSection) OnDemand(redis bool) bool {
-	return t.Publish == LogTailPublishOnDemand || (t.Publish == "" && redis)
+// says so, or, unset, when the tail is shared between processes, through
+// Redis (#2356) or Postgres (#2733). The in-process tailer of Lite publishes
+// for next to nothing, and its subscribers' buffers are smaller than a replay
+// burst, so Lite keeps publishing every line.
+func (t LogTailSection) OnDemand(shared bool) bool {
+	return t.Publish == LogTailPublishOnDemand || (t.Publish == "" && shared)
+}
+
+// PostgresTail reports whether the live tail runs on Postgres LISTEN/NOTIFY:
+// a Cluster server with no Redis configured (ADR 0117, #2733). Lite keeps the
+// in-process tailer.
+func (c *ServerConfig) PostgresTail() bool {
+	return !c.Redis.Configured() && c.ClusterEdition()
+}
+
+// SharedTail reports whether the live tail crosses processes, through Redis
+// or Postgres, which makes on_demand the default publish mode.
+func (c *ServerConfig) SharedTail() bool {
+	return c.Redis.Configured() || c.PostgresTail()
 }
 
 // ObjectLogSection configures the object-store log backend for both the "s3" and
@@ -137,6 +151,9 @@ func (c *ServerConfig) validateLogs() error {
 	case "", LogTailPublishAlways, LogTailPublishOnDemand:
 	default:
 		return fmt.Errorf(`unknown logs.tail.publish %q (want %q or %q)`, c.Logs.Tail.Publish, LogTailPublishAlways, LogTailPublishOnDemand)
+	}
+	if c.Logs.Tail.Publish == LogTailPublishAlways && c.PostgresTail() {
+		return fmt.Errorf(`logs.tail.publish %q needs Redis: on the Postgres datastore every NOTIFY takes the database's commit lock, so the live tail publishes only while someone follows (leave it unset or set %q, ADR 0117)`, LogTailPublishAlways, LogTailPublishOnDemand)
 	}
 	if c.Logs.Tail.ReplayBudgetBytes < 0 {
 		return fmt.Errorf("logs.tail.replay_budget_bytes must not be negative (got %d); 0 means no budget", c.Logs.Tail.ReplayBudgetBytes)

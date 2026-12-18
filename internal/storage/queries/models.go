@@ -316,6 +316,12 @@ type Installation struct {
 	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
+type LogTailFollower struct {
+	Channel   string             `json:"channel"`
+	Replica   string             `json:"replica"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Permission struct {
 	ID          pgtype.UUID `json:"id"`
 	Action      string      `json:"action"`
@@ -366,6 +372,12 @@ type SchedulerLease struct {
 	Holder     string             `json:"holder"`
 	AcquiredAt pgtype.Timestamptz `json:"acquired_at"`
 	RenewedAt  pgtype.Timestamptz `json:"renewed_at"`
+}
+
+type SecretScopingDefault struct {
+	Singleton  bool               `json:"singleton"`
+	Policy     string             `json:"policy"`
+	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
 type StagingVolume struct {
