@@ -116,6 +116,9 @@ func newServer(deps Dependencies) *gin.Engine {
 			r.Use(iapGate(*iapSignIn))
 		}
 	}
+	if deps.Server.RequestLimits.on() {
+		r.Use(requestLimitsMiddleware(deps.Server.RequestLimits))
+	}
 
 	r.GET("/healthz", livenessHandlerWith(deps.Observability.Liveness))
 	r.GET("/readyz", readinessHandler(deps.Observability.HealthChecks, deps.Observability.ProbeBudget))

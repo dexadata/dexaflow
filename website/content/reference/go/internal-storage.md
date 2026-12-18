@@ -152,6 +152,9 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*RedisRateCounter\) Decr\(ctx context.Context, key string\) error](<#RedisRateCounter.Decr>)
   - [func \(r \*RedisRateCounter\) Get\(ctx context.Context, key string\) \(int64, error\)](<#RedisRateCounter.Get>)
   - [func \(r \*RedisRateCounter\) Incr\(ctx context.Context, key string, ttl time.Duration\) \(int64, error\)](<#RedisRateCounter.Incr>)
+- [type RedisRequestLimiter](<#RedisRequestLimiter>)
+  - [func NewRedisRequestLimiter\(client redis.UniversalClient\) \*RedisRequestLimiter](<#NewRedisRequestLimiter>)
+  - [func \(r \*RedisRequestLimiter\) Allow\(ctx context.Context, checks \[\]reqlimit.Check\) \(reqlimit.Decision, error\)](<#RedisRequestLimiter.Allow>)
 - [type RedisSentinelOptions](<#RedisSentinelOptions>)
 - [type ReencryptResult](<#ReencryptResult>)
   - [func \(r ReencryptResult\) Clean\(\) bool](<#ReencryptResult.Clean>)
@@ -1960,6 +1963,35 @@ func (r *RedisRateCounter) Incr(ctx context.Context, key string, ttl time.Durati
 ```
 
 Incr counts one event of key and returns the count. key expires after ttl, which outlives the window the key names, since the key is created inside it.
+
+<a name="RedisRequestLimiter"></a>
+## type [RedisRequestLimiter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_request_limit.go#L62-L64>)
+
+RedisRequestLimiter keeps the API's request budgets in Redis, so every replica and the HPA spend one budget per key. The keys of one request must share a hash slot on a Redis Cluster: the API names them by tenant in a hash tag.
+
+```go
+type RedisRequestLimiter struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewRedisRequestLimiter"></a>
+### func [NewRedisRequestLimiter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_request_limit.go#L67>)
+
+```go
+func NewRedisRequestLimiter(client redis.UniversalClient) *RedisRequestLimiter
+```
+
+NewRedisRequestLimiter builds the shared request limiter over client.
+
+<a name="RedisRequestLimiter.Allow"></a>
+### func \(\*RedisRequestLimiter\) [Allow](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_request_limit.go#L72>)
+
+```go
+func (r *RedisRequestLimiter) Allow(ctx context.Context, checks []reqlimit.Check) (reqlimit.Decision, error)
+```
+
+Allow spends one token from every check's bucket, all or none.
 
 <a name="RedisSentinelOptions"></a>
 ## type [RedisSentinelOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L70-L77>)

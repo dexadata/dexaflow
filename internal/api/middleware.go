@@ -121,7 +121,7 @@ func CORS(allowed []string) gin.HandlerFunc {
 			c.Header("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS")
 			c.Header("Access-Control-Allow-Headers", "Authorization,Content-Type")
 			// Paging headers a cross-origin client needs to walk a list.
-			c.Header("Access-Control-Expose-Headers", "Link,"+nextCursorHeader)
+			c.Header("Access-Control-Expose-Headers", "Link,Retry-After,"+nextCursorHeader)
 		}
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
@@ -301,6 +301,10 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 					return
 				}
 				c.Set(contextKeyUser, user)
+				// The credential that signed the request in, for the
+				// per-credential request limit (#2739): never a header that
+				// did not authenticate.
+				c.Set(contextKeyCredential, token)
 				c.Set(contextKeyMachineCredential, isMachineCredential(header, token))
 				// Bind the request's queries to its tenant, so row level
 				// security (ADR 0104), when on, hides every other tenant's rows.

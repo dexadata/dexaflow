@@ -93,6 +93,14 @@ var serverDefaults = map[string]any{
 	// age. A non-positive value disables the ceiling.
 	"auth.jwt.max_lifetime_seconds":    86400,
 	"auth.login_rate_limit_per_minute": 5,
+	// #2739: per-tenant and per-token request limits, off by default.
+	"server.rate_limit.per_tenant.rate":  0.0,
+	"server.rate_limit.per_tenant.burst": 0,
+	"server.rate_limit.per_token.rate":   0.0,
+	"server.rate_limit.per_token.burst":  0,
+	"server.rate_limit.writes.rate":      0.0,
+	"server.rate_limit.writes.burst":     0,
+	"server.rate_limit.replicas":         1,
 	// Secret scope-by-declaration and token-liveness policies (ADR 0055).
 	// permissive delivers the whole tenant vault to a task that declared
 	// nothing and only its declared set to one that declared some. enforce
