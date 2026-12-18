@@ -1,4 +1,4 @@
--- 064_rate_limit_counters.up.sql
+-- 070_rate_limit_counters.up.sql
 -- The sign-in rate limit counters the API replicas share when Redis is not
 -- configured (ADR 0117, #2734): one row per scope, key and window (stored as
 -- the SHA-256 of the limiter key, which may hold a NUL byte), one upsert

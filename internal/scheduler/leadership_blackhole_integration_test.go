@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/scheduler"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -96,7 +95,7 @@ func blackholedLeader(t *testing.T) (*storage.SchedulerLease, *freezeProxy) {
 	p := newFreezeProxy(t, u.Host)
 	u.Host = p.ln.Addr().String()
 	ctx := context.Background()
-	pool, err := storage.NewLeaderPool(ctx, config.DatabaseSection{URL: u.String()})
+	pool, err := storage.NewLeaderPool(ctx, storage.DatabaseOptions{URL: u.String()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +111,7 @@ func blackholedLeader(t *testing.T) (*storage.SchedulerLease, *freezeProxy) {
 		// holds it on the server, so later tests can lead.
 		rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		pg, err := storage.NewLeaderPool(rctx, config.DatabaseSection{URL: dsn})
+		pg, err := storage.NewLeaderPool(rctx, storage.DatabaseOptions{URL: dsn})
 		if err != nil {
 			return
 		}

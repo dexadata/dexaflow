@@ -6,7 +6,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
@@ -45,17 +44,20 @@ type activeWarmVersion struct {
 	// warm workers would serve none of its tasks, so it gets no target
 	// (#2065).
 	noWarmTask bool
+	// tenantName is the owning tenant's name, set only when the execution
+	// allowlist has per-tenant entries (#2686).
+	tenantName string
 }
 
 // warmTargets dedupes the active versions (many runs share one immutable
 // dag_version) and resolves each to its effective warm target through the
-// operator's clamp/fallback/flag gate (config.ExecutionSection.EffectiveMinIdle).
+// operator's clamp/fallback/flag gate (domain.WarmPoolDefaults.EffectiveMinIdle).
 // A version whose image the operator's execution allowlist refuses gets no
 // target (issue #537 C2), nor does a version with no warm-eligible task
 // (#2065), and a prewarm version (current, no active run) gets
 // one only when its DAG declares min_idle_workers (ADR 0082 D3). The result is the
 // execution.WarmTargetSource contract: one entry per distinct dag_version kept.
-func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, policy *domain.ExecutionPolicy) []execution.WarmTarget {
+func warmTargets(versions []activeWarmVersion, exec WarmExecution, policy *domain.ExecutionPolicy) []execution.WarmTarget {
 	seen := make(map[string]bool, len(versions))
 	out := make([]execution.WarmTarget, 0, len(versions))
 	for _, v := range versions {
@@ -67,22 +69,23 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 			// ADR 0058 D5: staging versions never get a warm pool.
 			continue
 		}
-		if !exec.SourceMode.WarmPoolsOn() && domain.SourceModeApplies(exec.SourceMode.RuntimeImage(), v.image, v.hasSource, exec.SourceMode.PreviousRuntimeImages()...) {
+		if !exec.SourceWarmPools && domain.SourceModeApplies(exec.SourceRuntimeImage, v.image, v.hasSource, exec.SourcePreviousRuntimeImages...) {
 			// ADR 0067 §3: source-mode versions run on cold pods unless
 			// execution.source_mode.warm_pools delivers their dag.py to warm
 			// workers (ADR 0095).
 			continue
 		}
-		if policy.CheckImage(v.image) != nil {
-			// Issue #537 C2: dispatch refuses this version's tasks, and a warm
-			// pod would run the disallowed image before any task reached it.
+		if policy.ForTenant(v.tenantName).CheckImage(v.image) != nil {
+			// Issue #537 C2 and #2686: dispatch refuses this version's tasks,
+			// and a warm pod would run the disallowed image before any task
+			// reached it.
 			continue
 		}
 		if v.noWarmTask {
 			// #2065: dispatch places none of its tasks on a warm worker.
 			continue
 		}
-		minIdle := exec.EffectiveMinIdle(v.dagMinIdle)
+		minIdle := exec.Pools.EffectiveMinIdle(v.dagMinIdle)
 		if v.prewarm && (v.dagMinIdle <= 0 || minIdle == 0) {
 			// ADR 0082 D3: only a DAG that declares min_idle_workers is
 			// prewarmed; the operator floor alone keeps no pool for a DAG
@@ -99,10 +102,11 @@ func warmTargets(versions []activeWarmVersion, exec config.ExecutionSection, pol
 			// MaxPoolSize is the operator's total ceiling of warm workers per
 			// dag_version (model A2, ADR 0058 N1d-b). The reconciler grows the pool
 			// past min_idle under load up to this cap and never beyond it.
-			MaxPoolSize: exec.MaxPoolSize,
+			MaxPoolSize: exec.Pools.MaxPoolSize,
 			// TenantID owns this dag_version; the reconciler sums a tenant's idle
 			// floors and rations its aggregate budget across versions (M4).
-			TenantID: v.tenantID,
+			TenantID:   v.tenantID,
+			TenantName: v.tenantName,
 		})
 	}
 	return out
@@ -145,7 +149,7 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 		}
 	}
 	currents, err := s.q.ListWarmCurrentVersions(ctx, queries.ListWarmCurrentVersionsParams{
-		Prewarm: s.warmExec.WarmPoolsEnabled, DagIds: dagIDs,
+		Prewarm: s.warmExec.Pools.Enabled, DagIds: dagIDs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listing current dag versions: %w", err)
@@ -156,7 +160,11 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 		ids = append(ids, c.versionID)
 	}
 	// One query for every cold version, not one per prewarmed DAG (#1707).
-	if err := s.specs.prefetch(ctx, s.q, ids); err != nil {
+	if perr := s.specs.prefetch(ctx, s.q, ids); perr != nil {
+		return nil, perr
+	}
+	names, err := s.warmTenantNames(ctx)
+	if err != nil {
 		return nil, err
 	}
 	versions := make([]activeWarmVersion, 0, len(cands))
@@ -165,7 +173,9 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 		if err != nil {
 			return nil, err
 		}
+		tenantName := names[c.tenantID]
 		versions = append(versions, activeWarmVersion{
+			tenantName:   tenantName,
 			dagVersionID: uuidToString(c.versionID),
 			dagID:        spec.DagID,
 			image:        spec.Image,
@@ -177,10 +187,28 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 			hasSource: spec.Source != "",
 			prewarm:   c.prewarm,
 			// #2065: the per-task half of the decision dispatch places with.
-			noWarmTask: noWarmTask(s.warmPlacement, s.warmPolicy, spec.Tasks),
+			noWarmTask: noWarmTask(s.warmPlacement, s.warmPolicy.ForTenant(tenantName), spec.Tasks),
 		})
 	}
 	return warmTargets(versions, s.warmExec, s.warmPolicy), nil
+}
+
+// warmTenantNames maps tenant ids to names, read only when the execution
+// allowlist has per-tenant entries (#2686): the tenants table is small and
+// the warm reconcile is not on the dispatch path.
+func (s *SchedulerStore) warmTenantNames(ctx context.Context) (map[pgtype.UUID]string, error) {
+	if !s.warmPolicy.HasTenants() {
+		return nil, nil //nolint:nilnil // no tenant entries: every version reads the global policy
+	}
+	rows, err := s.q.ListTenantNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing tenant names: %w", err)
+	}
+	names := make(map[pgtype.UUID]string, len(rows))
+	for _, r := range rows {
+		names[r.ID] = r.Name
+	}
+	return names, nil
 }
 
 // noWarmTask reports whether dispatch would place none of tasks on a warm
@@ -279,7 +307,7 @@ func (s *SchedulerStore) warmRuns(ctx context.Context, rows []queries.ListActive
 			waiting = append(waiting, row)
 		}
 	}
-	tisByRun, err := s.taskInstancesByRun(ctx, waiting, 0)
+	tisByRun, err := s.taskInstancesByRun(ctx, s.q, waiting, 0)
 	if err != nil {
 		return nil, err
 	}

@@ -87,6 +87,7 @@ type fakeStore struct {
 	// poolBudgetsCalls counts PoolBudgets invocations so a Lite/pools-disabled tick
 	// can be asserted to never query pool budgets (ADR 0053 Stage 3).
 	poolBudgets      map[string]int
+	poolBudgetsErr   error
 	poolBudgetsCalls int
 	// queuedExpect records the next_dispatch_at each guarded queued write was
 	// conditioned on; queuedSuperseded makes that write find the row already
@@ -108,7 +109,9 @@ type fakeStore struct {
 	// finalizeFrom records the run state each finalize write was guarded on;
 	// finalizeSuperseded makes that guard find the run already moved on (a
 	// clear re-opened it, a user marked it) so the write changes nothing.
-	finalizeFrom       map[string]domain.DagRunState
+	finalizeFrom map[string]domain.DagRunState
+	// settles records the last settle written for each run, with its claim.
+	settles            map[string]RunSettle
 	finalizeSuperseded map[string]bool
 }
 
@@ -147,7 +150,7 @@ func (f *fakeStore) ScheduledDAGs(_ context.Context, now time.Time) ([]Scheduled
 }
 func (f *fakeStore) PoolBudgets(context.Context) (map[string]int, error) {
 	f.poolBudgetsCalls++
-	return f.poolBudgets, nil
+	return f.poolBudgets, f.poolBudgetsErr
 }
 func (f *fakeStore) CreateScheduledRun(_ context.Context, tenantID, dagID string, logical time.Time) error {
 	if f.createErr {
@@ -311,7 +314,12 @@ func (f *fakeStore) RedispatchReschedule(_ context.Context, runID, taskID string
 	f.redispatched = append(f.redispatched, transition{runID, taskID, domain.TaskStateNone})
 	return nil
 }
-func (f *fakeStore) SetRunState(_ context.Context, runID string, from, to domain.DagRunState) (bool, error) {
+func (f *fakeStore) SettleRun(_ context.Context, settle RunSettle) (bool, error) {
+	runID, from, to := settle.RunID, settle.From, settle.To
+	if f.settles == nil {
+		f.settles = map[string]RunSettle{}
+	}
+	f.settles[runID] = settle
 	if f.finalizeFrom == nil {
 		f.finalizeFrom = map[string]domain.DagRunState{}
 	}

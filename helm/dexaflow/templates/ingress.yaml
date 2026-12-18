@@ -15,6 +15,12 @@ metadata:
     {{- $_ := set $annotations "nginx.ingress.kubernetes.io/custom-http-errors" "502,504" -}}
     {{- $_ := set $annotations "nginx.ingress.kubernetes.io/default-backend" (include "leoflow.suffixRole" (dict "base" (include "leoflow.fullname" .) "role" "maintenance")) -}}
   {{- end -}}
+  {{- /* ADR 0120: IAP through a BackendConfig works only on the GKE Ingress
+  controller. With no class chosen, ask for it, so a cluster whose default
+  class is another controller does not serve the app without IAP. */ -}}
+  {{- if and (include "leoflow.iapLoadBalancer" .) (not .Values.ingress.className) -}}
+    {{- $_ := set $annotations "kubernetes.io/ingress.class" "gce" -}}
+  {{- end -}}
   {{- with .Values.ingress.annotations -}}
     {{- $annotations = merge (deepCopy .) $annotations -}}
   {{- end }}

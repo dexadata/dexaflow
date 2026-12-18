@@ -27,7 +27,7 @@ func TestLeaseFencingWiring(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestLeaseFencingWiring(t *testing.T) {
 				if schedPG == pg {
 					t.Fatal("fencing on, but the scheduler shares the main pool")
 				}
-				if want := fmt.Sprint(lease.Term()); tag != want || app != "dexaflow-leader/"+want {
+				if want := fmt.Sprint(lease.Term()); tag != want || app != "dexaflow-leader/"+want+";caps=dag_callbacks" {
 					t.Fatalf("scheduler session tag=%q app=%q, want term %s", tag, app, want)
 				}
 				return

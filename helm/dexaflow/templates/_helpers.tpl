@@ -201,6 +201,51 @@ operator using create=false must pre-provision (IRSA / Workload Identity). */ -}
 {{- end -}}
 
 {{/*
+The control plane's own ServiceAccounts, comma-separated, that no DAG may name
+in execution.service_account while task pods run in the release namespace: a
+task running as one of them would get its cloud identity (IRSA, Workload
+Identity, Pod Identity). Empty when tasks run in a namespace of their own, where
+those names are other accounts. Operator additions from
+executor.defaults.executionAllowlist.deniedServiceAccounts are always kept.
+*/}}
+{{- define "leoflow.deniedTaskServiceAccounts" -}}
+{{- $names := list -}}
+{{- if eq (include "leoflow.taskNamespace" .) .Release.Namespace -}}
+{{- $names = append $names (include "leoflow.serviceAccountName" .) -}}
+{{- if .Values.split.enabled -}}
+{{- $names = append $names (include "leoflow.roleServiceAccountName" (dict "ctx" . "role" "api")) -}}
+{{- $names = append $names (include "leoflow.roleServiceAccountName" (dict "ctx" . "role" "scheduler")) -}}
+{{- end -}}
+{{- if .Values.migrations.enabled -}}
+{{- $names = append $names (include "leoflow.migrateServiceAccountName" .) -}}
+{{- end -}}
+{{- end -}}
+{{- $names = concat $names (.Values.executor.defaults.executionAllowlist.deniedServiceAccounts | default list) -}}
+{{- join "," (uniq $names) -}}
+{{- end -}}
+
+{{/*
+Pod labels, comma-separated key=value, that no DAG may declare while task pods
+run in the release namespace: the instance label every control-plane selector
+(Service, NetworkPolicy, PodDisruptionBudget) matches on, so a task pod is never
+selected as part of the control plane. Operator additions from
+executor.defaults.executionAllowlist.deniedLabels are always kept.
+*/}}
+{{- define "leoflow.deniedTaskLabels" -}}
+{{- $labels := list -}}
+{{- if eq (include "leoflow.taskNamespace" .) .Release.Namespace -}}
+{{- $labels = append $labels (printf "app.kubernetes.io/instance=%s" .Release.Name) -}}
+{{- end -}}
+{{- range (.Values.executor.defaults.executionAllowlist.deniedLabels | default list) -}}
+{{- if not (regexMatch "^[^=]+=" (toString .)) -}}
+{{- fail (printf "executor.defaults.executionAllowlist.deniedLabels: %q is not key=value" (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- $labels = concat $labels (.Values.executor.defaults.executionAllowlist.deniedLabels | default list) -}}
+{{- join "," (uniq $labels) -}}
+{{- end -}}
+
+{{/*
 Name of the cluster-scoped TokenReview ClusterRole + ClusterRoleBinding. Cluster
 scope means one global namespace for these names, so the name carries BOTH the
 release name and the namespace it was installed into: two Dexaflow releases in one
@@ -764,6 +809,26 @@ Suffixed off fullname rather than roleName: the maps are identical for every
 role, so the split api and scheduler Deployments mount one object instead of two
 copies that could drift apart on a partial upgrade.
 */}}
+{{- define "leoflow.iapBackendConfigName" -}}
+{{- printf "%s-iap" (include "leoflow.fullname" .) -}}
+{{- end -}}
+
+{{/*
+Whether the chart puts IAP on the load balancer (ADR 0120): a BackendConfig
+and the gce Ingress class.
+*/}}
+{{- define "leoflow.iapLoadBalancer" -}}
+{{- if and (or .Values.auth.iap.enabled .Values.auth.iap.loadBalancerOnly) .Values.auth.iap.backendConfig.create -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Whether the server reads the chart's partial config file: the OIDC maps, or the
+IAP tenant pin (ADR 0120), neither of which an env var can carry.
+*/}}
+{{- define "leoflow.ssoConfigFile" -}}
+{{- if or .Values.auth.oidc.enabled .Values.auth.iap.enabled -}}true{{- end -}}
+{{- end -}}
+
 {{- define "leoflow.oidcConfigMapName" -}}
 {{- printf "%s-oidc" (include "leoflow.fullname" .) -}}
 {{- end -}}

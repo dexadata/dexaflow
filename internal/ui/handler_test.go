@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -406,5 +407,87 @@ func TestEmbeddedBundleFaviconIsRebranded(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, `<link rel="icon" href="/brand/favicon.svg" />`) || strings.Contains(body, "pin_32.png") {
 		t.Errorf("embedded bundle favicon was not rewritten:\n%s", body)
+	}
+}
+
+// TestStaticHonoursGzipQualityZero (#1620, M-17): Accept-Encoding is a list of
+// codings with optional weights, and q=0 means "not acceptable" (RFC 9110
+// 12.5.3). A substring match served gzip to a client that refused it.
+func TestStaticHonoursGzipQualityZero(t *testing.T) {
+	for _, tc := range []struct {
+		header string
+		gzip   bool
+	}{
+		{"gzip", true},
+		{"gzip, deflate, br", true},
+		{"GZIP", true},
+		{"deflate, gzip;q=0.5", true},
+		{"x-gzip", true},
+		{"*", true},
+		{"gzip;q=0", false},
+		{"gzip;q=", true},
+		{"gzip; q=0.000", false},
+		{"deflate, gzip;q=0", false},
+		{"gzip;q=0, *", false},
+		{"*;q=0", false},
+		{"identity", false},
+		{"br", false},
+		{"notgzip", false},
+		{"", false},
+	} {
+		t.Run(tc.header, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/app-abc123.js", http.NoBody)
+			if tc.header != "" {
+				req.Header.Set("Accept-Encoding", tc.header)
+			}
+			fixture().StaticHandler().ServeHTTP(rec, req)
+			if got := rec.Header().Get("Content-Encoding") == "gzip"; got != tc.gzip {
+				t.Errorf("Accept-Encoding %q: gzip = %v, want %v", tc.header, got, tc.gzip)
+			}
+		})
+	}
+}
+
+// TestStaticGzipHasContentLength: a gzipped response carries its length, so a
+// client or proxy does not fall back to chunked transfer for a fixed body.
+func TestStaticGzipHasContentLength(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/assets/app-abc123.js", http.NoBody)
+	req.Header.Set("Accept-Encoding", "gzip")
+	fixture().StaticHandler().ServeHTTP(rec, req)
+	if cl := rec.Header().Get("Content-Length"); cl == "" || cl != strconv.Itoa(rec.Body.Len()) {
+		t.Errorf("Content-Length = %q, want %d", cl, rec.Body.Len())
+	}
+}
+
+// TestStaticGzipLengthOnlyOnTheFullBody: the length the gzip path adds is the
+// whole body's, so it goes on a HEAD (no body sent), never on a range (206
+// keeps the range's length) or a 304 (no body, no length).
+func TestStaticGzipLengthOnlyOnTheFullBody(t *testing.T) {
+	serve := func(method string, hdr map[string]string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(context.Background(), method, "/assets/app-abc123.js", http.NoBody)
+		req.Header.Set("Accept-Encoding", "gzip")
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		fixture().StaticHandler().ServeHTTP(rec, req)
+		return rec
+	}
+	full := serve(http.MethodGet, nil)
+	size := strconv.Itoa(full.Body.Len())
+
+	head := serve(http.MethodHead, nil)
+	if head.Code != http.StatusOK || head.Header().Get("Content-Length") != size || head.Body.Len() != 0 {
+		t.Errorf("HEAD = %d, Content-Length %q, body %d; want 200, %s, empty", head.Code, head.Header().Get("Content-Length"), head.Body.Len(), size)
+	}
+	part := serve(http.MethodGet, map[string]string{"Range": "bytes=0-9"})
+	if part.Code != http.StatusPartialContent || part.Header().Get("Content-Length") != "10" || part.Body.Len() != 10 {
+		t.Errorf("range = %d, Content-Length %q, body %d; want 206, 10, 10", part.Code, part.Header().Get("Content-Length"), part.Body.Len())
+	}
+	cached := serve(http.MethodGet, map[string]string{"If-None-Match": full.Header().Get("ETag")})
+	if cached.Code != http.StatusNotModified || cached.Header().Get("Content-Length") != "" {
+		t.Errorf("revalidation = %d, Content-Length %q; want 304 with no length", cached.Code, cached.Header().Get("Content-Length"))
 	}
 }

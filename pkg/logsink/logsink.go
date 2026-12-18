@@ -24,6 +24,8 @@ package logsink
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"time"
 )
@@ -40,6 +42,41 @@ type Event struct {
 	Stream string `json:"stream"`
 	// Message is the text of the line, without a trailing newline.
 	Message string `json:"msg"`
+	// Logger, Filename and Lineno name where a Python logging record came
+	// from, when the task runtime reported one (#2754); empty otherwise.
+	Logger   string `json:"logger,omitempty"`
+	Filename string `json:"filename,omitempty"`
+	Lineno   int    `json:"lineno,omitempty"`
+	// ErrorDetail is the exception a record carries, as Airflow's structured
+	// logs describe it: a JSON array of {exc_type, exc_value, exc_notes,
+	// syntax_error, is_cause, frames: [{filename, lineno, name}]}. Nil when
+	// the line carries none.
+	ErrorDetail RawJSON `json:"error_detail,omitempty"`
+}
+
+// RawJSON is JSON text an Event keeps as is, encoded and decoded verbatim. It
+// is a string, rather than a json.RawMessage, so Event stays comparable.
+type RawJSON string
+
+// MarshalJSON returns the text itself, or null when it is empty.
+func (r RawJSON) MarshalJSON() ([]byte, error) {
+	if r == "" {
+		return []byte("null"), nil
+	}
+	if !json.Valid([]byte(r)) {
+		return nil, fmt.Errorf("logsink: RawJSON holds invalid JSON")
+	}
+	return []byte(r), nil
+}
+
+// UnmarshalJSON keeps the JSON text as it came; null reads as empty.
+func (r *RawJSON) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*r = ""
+		return nil
+	}
+	*r = RawJSON(b)
+	return nil
 }
 
 // Ref identifies the log stream of one execution of one task try.

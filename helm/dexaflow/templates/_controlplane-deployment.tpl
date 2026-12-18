@@ -71,7 +71,7 @@ spec:
         # `*.existingSecret` are outside the chart's visibility and still
         # require a manual restart on rotation (callout in chart README).
         checksum/secret: {{ include (print .ctx.Template.BasePath "/secret.yaml") .ctx | sha256sum }}
-        {{- if .ctx.Values.auth.oidc.enabled }}
+        {{- if include "leoflow.ssoConfigFile" .ctx }}
         # Same reason, for the other rendered object a pod's config depends on.
         # The OIDC tenant pin and role mappings live in a mounted ConfigMap (env
         # vars cannot carry a map), and a ConfigMap volume's projection is NOT
@@ -262,15 +262,20 @@ spec:
             - name: DEXAFLOW_SERVER_PUBLIC_URL
               value: {{ . | quote }}
             {{- end }}
-            {{- with .ctx.Values.config.alerts }}
-            {{- if .blockPrivateDestinations }}
+            {{- $blockPrivate := include "leoflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.config.alerts).blockPrivateDestinations "cluster" true) }}
+            {{- if and $blockPrivate (not (has (toString $blockPrivate) (list "true" "false"))) }}
+            {{- fail (printf "config.alerts.blockPrivateDestinations must be true or false (got %q)" (toString $blockPrivate)) }}
+            {{- end }}
+            {{- if $blockPrivate }}
             # Refuse on-failure alert requests to loopback, private, link-local and
             # metadata addresses (scheduler.alerts.block_private_destinations). An
             # alert URL is a tenant's connection, so on a shared engine it is
-            # untrusted. Omitted when off, which leaves the server default (off).
+            # untrusted. On under the cluster profile; omitted under legacy unless
+            # set, which leaves the server default (off).
             - name: DEXAFLOW_SCHEDULER_ALERTS_BLOCK_PRIVATE_DESTINATIONS
-              value: "true"
+              value: {{ $blockPrivate | quote }}
             {{- end }}
+            {{- with .ctx.Values.config.alerts }}
             {{- if .allowedCIDRs }}
             # Ranges exempted from that block, comma-joined like trustedProxies;
             # viper splits the env var back into scheduler.alerts.allowed_cidrs.
@@ -298,6 +303,12 @@ spec:
             # Omitted when false, which keeps the server default (writable).
             - name: DEXAFLOW_SERVER_POOLS_READ_ONLY
               value: "true"
+            {{- end }}
+            {{- if eq ((.ctx.Values.tenancy | default dict).mode | toString) "multi" }}
+            # Lets the service API create tenants besides "default"
+            # (tenancy.mode, #2762). Omitted under single, the server default.
+            - name: DEXAFLOW_TENANCY_MODE
+              value: multi
             {{- end }}
             # New DAGs start paused unless the DAG says otherwise
             # (dags_are_paused_at_creation, #1705). Rendered either way, so the
@@ -356,13 +367,15 @@ spec:
               value: {{ .ctx.Values.executor.defaults.staging.storageClass | quote }}
             {{- end }}
             {{- /* Kubernetes client rate limits (executor.kube_client). Unset under
-                 the legacy profile keeps client-go's QPS 5 / burst 10 on one shared
-                 client; the cluster profile (#2323) raises them and gives
-                 maintenance work its own client and token bucket. 0 renders nothing. */}}
+                 the legacy profile keeps the server defaults: client-go's QPS 5 /
+                 burst 10 for dispatch and a separate maintenance client of 100 /
+                 200 (ADR 0115); the cluster profile (#2323) raises the dispatch
+                 limits. 0 renders nothing, except maintenanceQps, where 0 is how
+                 maintenance shares the dispatch client. */}}
             {{- $kc := .ctx.Values.executor.kubeClient | default dict }}
-            {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 20) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 40) }}
+            {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 200) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS" "exchangeQps" 0) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_BURST" "exchangeBurst" 0) }}
             {{- $v := include "leoflow.profiled" (dict "ctx" $.ctx "value" (get $kc (index $k 1)) "cluster" (index $k 2)) }}
-            {{- if and $v (ne $v "0") }}
+            {{- if and $v (or (ne $v "0") (eq (index $k 1) "maintenanceQps")) }}
             - name: {{ index $k 0 }}
               value: {{ $v | quote }}
             {{- end }}
@@ -373,12 +386,11 @@ spec:
             - name: DEXAFLOW_EXECUTOR_PENDING_TIMEOUT_SECONDS
               value: {{ $pto | quote }}
             {{- end }}
-            {{- if .ctx.Values.executor.collectSettledRunPods }}
-            # Opt-in: collect a settled run's finished task pods in one
-            # DeleteCollection instead of one delete per pod after the grace period.
+            # Collect a settled run's finished task pods in one DeleteCollection
+            # instead of one delete per pod after the grace period (ADR 0115).
+            # Always rendered, so the Role's verbs and the server agree.
             - name: DEXAFLOW_EXECUTOR_COLLECT_SETTLED_RUN_PODS
-              value: "true"
-            {{- end }}
+              value: {{ ne (toString .ctx.Values.executor.collectSettledRunPods) "false" | quote }}
             - name: DEXAFLOW_LOGS_DIR
               value: {{ .ctx.Values.config.logsDir | quote }}
             {{- /* Live-tail publish mode (#2356): the cluster profile publishes only
@@ -630,6 +642,19 @@ spec:
               value: {{ join "," .images | quote }}
             {{- end }}
             {{- end }}
+            {{- with include "leoflow.deniedTaskServiceAccounts" .ctx }}
+            # The control plane's own ServiceAccounts, which no DAG may run a
+            # task as while tasks share the release namespace (their cloud
+            # identity would follow the task).
+            - name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with include "leoflow.deniedTaskLabels" .ctx }}
+            # The control plane's selector label, which no DAG may give a task
+            # pod while tasks share the release namespace.
+            - name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_LABELS
+              value: {{ . | quote }}
+            {{- end }}
             # Agent-credential posture (ADR 0055) and warm worker pools (ADR 0058).
             # These three are always stamped, at their defaults too, for the same
             # reason as the task-pod hardening above: they are the security
@@ -651,8 +676,12 @@ spec:
             # other, and guarding this one would fail the render for every operator
             # who already set it through extraEnv. extraEnv renders after this
             # block, so last-wins keeps them working (tests/secret_scoping_test.yaml).
+            # Unset renders nothing: the server takes the install default its
+            # database recorded (migration 069), enforce for a new install.
+            {{- with .ctx.Values.auth.secretScoping }}
             - name: DEXAFLOW_AUTH_SECRET_SCOPING
-              value: {{ .ctx.Values.auth.secretScoping | quote }}
+              value: {{ . | quote }}
+            {{- end }}
             # The attempt credential ceiling (ADR 0055, #955) is stamped for the
             # same reason as the scoping policy: before #955 `extraEnv` was its
             # only route. It is not in the $guarded list either, so an operator
@@ -1006,6 +1035,8 @@ spec:
               value: {{ .ctx.Values.auth.oidc.groupsClaim | quote }}
             - name: DEXAFLOW_AUTH_OIDC_JIT_PROVISIONING
               value: {{ .ctx.Values.auth.oidc.jitProvisioning | quote }}
+            - name: DEXAFLOW_AUTH_OIDC_LINK_BY_EMAIL
+              value: {{ .ctx.Values.auth.oidc.linkByEmail | quote }}
             - name: DEXAFLOW_AUTH_OIDC_AUTO_REDIRECT
               value: {{ .ctx.Values.auth.oidc.autoRedirect | quote }}
             - name: DEXAFLOW_AUTH_OIDC_CLOCK_SKEW_SECONDS
@@ -1049,6 +1080,42 @@ spec:
                   name: {{ .ctx.Values.auth.oidc.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
                   key: oidcClientSecret
             {{- end }}
+            {{- end }}
+            {{- if .ctx.Values.auth.iap.enabled }}
+            # Identity-Aware Proxy sign-in (ADR 0120). Scalars on the env path;
+            # the tenant pin map, when used, is in the mounted config file.
+            - name: DEXAFLOW_AUTH_PROVIDER
+              value: "iap"
+            - name: DEXAFLOW_CONFIG
+              value: {{ printf "%s/config.yaml" $oidcMountPath | quote }}
+            - name: DEXAFLOW_AUTH_IAP_AUDIENCE
+              value: {{ .ctx.Values.auth.iap.audience | quote }}
+            {{- with .ctx.Values.auth.iap.tenant }}
+            - name: DEXAFLOW_AUTH_IAP_TENANT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.auth.iap.tenantClaim }}
+            - name: DEXAFLOW_AUTH_IAP_TENANT_CLAIM
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.auth.iap.allowedEmailDomains }}
+            - name: DEXAFLOW_AUTH_IAP_ALLOWED_EMAIL_DOMAINS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.auth.iap.defaultRole }}
+            - name: DEXAFLOW_AUTH_IAP_DEFAULT_ROLE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .ctx.Values.auth.iap.breakGlassEmails }}
+            - name: DEXAFLOW_AUTH_IAP_BREAK_GLASS_EMAILS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            - name: DEXAFLOW_AUTH_IAP_JIT_PROVISIONING
+              value: {{ .ctx.Values.auth.iap.jitProvisioning | quote }}
+            - name: DEXAFLOW_AUTH_IAP_CLOCK_SKEW_SECONDS
+              value: {{ .ctx.Values.auth.iap.clockSkewSeconds | quote }}
+            - name: DEXAFLOW_AUTH_IAP_REQUIRE_ASSERTION
+              value: {{ .ctx.Values.auth.iap.requireAssertion | quote }}
             {{- end }}
             {{- if or .ctx.Values.secretKeyExistingSecret .ctx.Values.secretKey }}
             # DEXAFLOW_SECRET_KEY (ADR 0019): Connection password / Extra
@@ -1232,7 +1299,7 @@ spec:
               mountPath: /etc/dexaflow/admission-token
               readOnly: true
             {{- end }}
-            {{- if .ctx.Values.auth.oidc.enabled }}
+            {{- if include "leoflow.ssoConfigFile" .ctx }}
             # The only server config FILE this chart mounts, and it holds only
             # the two OIDC maps no env var can carry (see the env block above).
             # Read-only: the server parses it once at boot and never writes it.
@@ -1302,7 +1369,7 @@ spec:
               - key: token
                 path: token
         {{- end }}
-        {{- if .ctx.Values.auth.oidc.enabled }}
+        {{- if include "leoflow.ssoConfigFile" .ctx }}
         # `items` pins the projection to the single key the server is pointed at,
         # so a future key added to this ConfigMap for some other purpose cannot
         # appear inside the directory DEXAFLOW_CONFIG resolves against.

@@ -24,8 +24,8 @@ func (r *Repository) InvalidateTenant(name string) {
 //
 // It backs the boot-time check on auth.oidc.tenant_claims: a claim value mapped
 // to a tenant that does not exist denies every login carrying it, and since the
-// only tenant anything creates is "default" (migration 001), a typo there is
-// unrecoverable without direct SQL. A lookup failure is returned rather than
+// only tenant a migration creates is "default", any other exists only once the
+// operator creates it through the service API. A lookup failure is returned rather than
 // folded into false, so the caller can tell "absent" from "could not ask".
 func (r *Repository) TenantExists(ctx context.Context, name string) (bool, error) {
 	if _, err := r.tenantID(ctx, name); err != nil {
@@ -55,7 +55,13 @@ func (r *Repository) TenantUUID(ctx context.Context, name string) (string, error
 // non-positive value leaves an existing pool alone and gives a new one the
 // default tenant's size. limits sets the tenant limits it carries and leaves
 // the others as they are (a new tenant starts with none).
+//
+// With WithSingleTenant, creating a second tenant is domain.ErrSingleTenant
+// and changes nothing.
 func (r *Repository) EnsureTenant(ctx context.Context, name, displayName string, defaultPoolSlots int, limits domain.TenantLimitsUpdate) (created bool, err error) {
+	if cerr := r.mayEnsureTenant(ctx, name); cerr != nil {
+		return false, cerr
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("beginning ensure-tenant tx: %w", err)
@@ -90,6 +96,33 @@ func (r *Repository) EnsureTenant(ctx context.Context, name, displayName string,
 	}
 	return n > 0, nil
 }
+
+// mayEnsureTenant returns domain.ErrSingleTenant when ensuring name would give
+// a single-tenant install its second tenant. A database that already holds
+// several was multi-tenant before the setting existed, and stays so.
+func (r *Repository) mayEnsureTenant(ctx context.Context, name string) error {
+	if !r.singleTenant || name == domain.DefaultTenant {
+		return nil
+	}
+	several, err := r.HasOtherTenants(ctx)
+	if err != nil {
+		return fmt.Errorf("checking for other tenants: %w", err)
+	}
+	if !several {
+		return domain.ErrSingleTenant
+	}
+	return nil
+}
+
+// HasOtherTenants reports whether the database holds a tenant besides
+// domain.DefaultTenant.
+func (r *Repository) HasOtherTenants(ctx context.Context) (bool, error) {
+	return r.q.HasOtherTenants(ctx, domain.DefaultTenant)
+}
+
+// SingleTenant reports whether the repository refuses to create a second
+// tenant (WithSingleTenant).
+func (r *Repository) SingleTenant() bool { return r.singleTenant }
 
 // ensureDefaultPool gives the tenant its default pool: sized to slots when
 // slots is positive, otherwise copied from the default tenant if missing (a

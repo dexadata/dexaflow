@@ -15,6 +15,10 @@ func appendEventJSON(dst []byte, ev Event) (out []byte, ok bool) {
 	if ev.Time.Location() != time.UTC || !jsonEncodableTime(ev.Time) {
 		return dst, false
 	}
+	// A runtime event's source and error detail go through encoding/json.
+	if ev.Logger != "" || ev.Filename != "" || ev.Lineno != 0 || ev.ErrorDetail != "" {
+		return dst, false
+	}
 	dst = append(dst, `{"ts":"`...)
 	dst = ev.Time.AppendFormat(dst, time.RFC3339Nano)
 	dst = append(dst, `","level":`...)

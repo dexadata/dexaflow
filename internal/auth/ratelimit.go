@@ -152,6 +152,33 @@ func (r *RateLimiter) Allow(key string) bool {
 	return true
 }
 
+// RetryAfter is how long key waits until its window ends and its budget is
+// whole again, rounded up to whole seconds and at least one, for the
+// Retry-After header of a refusal. With a shared counter the windows are
+// aligned to the window length, so the end is the next multiple of it; in
+// process it is the key's own window end.
+func (r *RateLimiter) RetryAfter(key string) time.Duration {
+	now := r.now()
+	var left time.Duration
+	if r.shared != nil {
+		left = r.window - time.Duration(now.UnixNano()%int64(r.window))
+	} else {
+		r.mu.Lock()
+		if st, ok := r.buckets[key]; ok {
+			left = st.resetAt.Sub(now)
+		}
+		r.mu.Unlock()
+	}
+	if left <= 0 {
+		left = r.window
+	}
+	whole := left.Truncate(time.Second)
+	if whole != left {
+		whole += time.Second
+	}
+	return max(whole, time.Second)
+}
+
 // Refund gives back one event of key's window, never going below zero. A
 // window that ended needs none: the next Allow starts a fresh one.
 func (r *RateLimiter) Refund(key string) {

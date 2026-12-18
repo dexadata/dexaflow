@@ -101,7 +101,7 @@ func TestRestoreWithAFailedReplayKeepsTheCurrentConfig(t *testing.T) {
 	d.psqlRestore = func(context.Context, string, []byte) error { return errors.New("disk full") }
 
 	cmd, _ := restoreCmd(d)
-	if err := runRestore(cmd, archive, true); err == nil {
+	if err := runRestore(cmd, archive, true, ""); err == nil {
 		t.Fatal("a failed replay must fail the restore")
 	}
 	after, _ := os.ReadFile(filepath.Join(dexaHome, "config.yaml"))
@@ -120,7 +120,7 @@ func TestRestoreKeepsThePreviousConfigAsPreRestore(t *testing.T) {
 	d.psqlRestore = func(context.Context, string, []byte) error { return nil }
 
 	cmd, out := restoreCmd(d)
-	if err := runRestore(cmd, archive, true); err != nil {
+	if err := runRestore(cmd, archive, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(dexaHome, "config.yaml")
@@ -157,7 +157,7 @@ func TestRestoreRefusesWhileTheConfigIsLocked(t *testing.T) {
 	replayed := false
 	d.psqlRestore = func(context.Context, string, []byte) error { replayed = true; return nil }
 	cmd, _ := restoreCmd(d)
-	if rerr := runRestore(cmd, archive, true); !errors.Is(rerr, errConfigLocked) {
+	if rerr := runRestore(cmd, archive, true, ""); !errors.Is(rerr, errConfigLocked) {
 		t.Errorf("restore during a config write: %v, want errConfigLocked", rerr)
 	}
 	if replayed {

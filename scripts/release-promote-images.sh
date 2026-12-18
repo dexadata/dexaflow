@@ -66,7 +66,7 @@ self_test() {
   _eq "$(printf '%s\n' "$out" | grep '^ghcr.io/o/dexaflow-cli:v0.6.0-rc.2-arm64 ')" \
     "ghcr.io/o/dexaflow-cli:v0.6.0-rc.2-arm64 ghcr.io/o/dexaflow-cli:v0.6.0-arm64 ghcr.io/o/dexaflow-cli:0.6.0-arm64" \
     "the per-architecture CLI image"
-  _eq "$(printf '%s\n' "$out" | grep -c 'leoflow-mcp\|leoflow-cli')" 0 "no legacy name for mcp and cli"
+  _eq "$(printf '%s\n' "$out" | grep -cE 'leoflow-mcp|leoflow-cli')" 0 "no legacy name for mcp and cli"
   _eq "$(printf '%s\n' "$out" | grep '^ghcr.io/o/dexaflow-migrate:')" \
     "ghcr.io/o/dexaflow-migrate:v0.6.0-rc.2 ghcr.io/o/dexaflow-migrate:v0.6.0 ghcr.io/o/dexaflow-migrate:0.6.0 ghcr.io/o/leoflow-migrate:v0.6.0 ghcr.io/o/leoflow-migrate:0.6.0" \
     "the migrate image"

@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -21,7 +20,7 @@ func TestPostgresAndRedisConnectivity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dbURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: dbURL})
 	if err != nil {
 		t.Fatalf("NewPostgres: %v", err)
 	}
@@ -30,7 +29,7 @@ func TestPostgresAndRedisConnectivity(t *testing.T) {
 		t.Errorf("postgres ping: %v", err)
 	}
 
-	rd, err := storage.NewRedis(ctx, config.RedisSection{URL: redisURL})
+	rd, err := storage.NewRedis(ctx, storage.RedisOptions{URL: redisURL})
 	if err != nil {
 		t.Fatalf("NewRedis: %v", err)
 	}
