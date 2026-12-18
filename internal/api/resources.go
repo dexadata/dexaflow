@@ -81,6 +81,11 @@ type AuditWriter interface {
 // recordTaskAudit writes a best-effort audit entry for a task action; an audit
 // failure must not fail the action the user requested.
 func recordTaskAudit(c *gin.Context, audit AuditWriter, action, runID, taskID string, tryNumber int) {
+	recordTaskAuditOf(c, audit, action, c.Param("dag_id"), runID, taskID, tryNumber)
+}
+
+// recordTaskAuditOf is recordTaskAudit for an explicit DAG.
+func recordTaskAuditOf(c *gin.Context, audit AuditWriter, action, dagID, runID, taskID string, tryNumber int) {
 	if audit == nil {
 		return
 	}
@@ -89,7 +94,7 @@ func recordTaskAudit(c *gin.Context, audit AuditWriter, action, runID, taskID st
 		userID = u.ID
 	}
 	if err := audit.RecordTaskActionAudit(c.Request.Context(), tenantOf(c), userID, action,
-		c.Param("dag_id"), runID, taskID, tryNumber); err != nil {
+		dagID, runID, taskID, tryNumber); err != nil {
 		slog.Warn("recording task audit", "action", action, "task", taskID, "error", err)
 	}
 }
@@ -655,7 +660,13 @@ type pinnedVersions struct {
 
 // pinnedDagVersions reads the DAG's versions once, for one run or a page of them.
 func pinnedDagVersions(c *gin.Context, versions DagVersionLister) pinnedVersions {
-	p := pinnedVersions{dagID: c.Param("dag_id")}
+	return pinnedDagVersionsOf(c, versions, c.Param("dag_id"))
+}
+
+// pinnedDagVersionsOf is pinnedDagVersions for an explicit DAG, the one a
+// clear reaches through an ExternalTaskMarker (#2344).
+func pinnedDagVersionsOf(c *gin.Context, versions DagVersionLister, dagID string) pinnedVersions {
+	p := pinnedVersions{dagID: dagID}
 	if versions == nil {
 		return p
 	}
@@ -1237,7 +1248,11 @@ func resolveRunContext(c *gin.Context, runs DagRunRepository, versions DagVersio
 // resolveRunContextFor is resolveRunContext for an explicit run id (clear posts
 // the run in its body rather than the path).
 func resolveRunContextFor(c *gin.Context, runs DagRunRepository, versions DagVersionLister, runID string) (*time.Time, *dagVersionDTO) {
-	dagID := c.Param("dag_id")
+	return resolveRunContextOf(c, runs, versions, c.Param("dag_id"), runID)
+}
+
+// resolveRunContextOf is resolveRunContextFor for an explicit DAG.
+func resolveRunContextOf(c *gin.Context, runs DagRunRepository, versions DagVersionLister, dagID, runID string) (*time.Time, *dagVersionDTO) {
 	var logical *time.Time
 	var pinned string
 	if runs != nil && runID != "" {
@@ -1246,7 +1261,7 @@ func resolveRunContextFor(c *gin.Context, runs DagRunRepository, versions DagVer
 			pinned = run.Version
 		}
 	}
-	return logical, runDagVersion(c, versions, pinned)
+	return logical, runDagVersion(c, versions, dagID, pinned)
 }
 
 // runDagVersion is the dag_version of a run's task instances: the version the
@@ -1270,8 +1285,8 @@ func resolveRunContextFor(c *gin.Context, runs DagRunRepository, versions DagVer
 // Dexaflow) and dag_version is this one. A null bundle_version here hides
 // the last case, and the newest version's label would make it compare the
 // wrong version.
-func runDagVersion(c *gin.Context, versions DagVersionLister, pinned string) *dagVersionDTO {
-	p := pinnedDagVersions(c, versions)
+func runDagVersion(c *gin.Context, versions DagVersionLister, dagID, pinned string) *dagVersionDTO {
+	p := pinnedDagVersionsOf(c, versions, dagID)
 	if p.newest == nil {
 		return nil
 	}
