@@ -2,18 +2,34 @@
 title: Multitenancy and tenant limits
 linkTitle: Multitenancy
 weight: 93
-description: What a tenant is, how a request is bound to one, what is kept apart and what is shared, and the limits an operator sets per tenant.
+description: One tenant is the default. How to turn on several, what a tenant is, how a request is bound to one, what is kept apart and what is shared, and the limits an operator sets per tenant.
 ---
 
-One Dexaflow control plane can serve several **tenants**. A tenant is a named
-space with its own DAGs, runs, users and settings, and nothing one tenant does
-is visible to another through the API or the UI. Every install has the tenant
-`default`, created by the first migration; a single-team install never needs
-another.
+An install runs one **tenant**, `default`, which the first migration creates.
+That is the default and the recommended setup: one organization, however many
+teams, with [roles](/operate/users-roles-tokens/) deciding who may do what. If
+that is you, you can skip this page.
+
+One Dexaflow control plane can also serve several tenants, for an operator that
+hosts separate organizations. A tenant is a named space with its own DAGs, runs,
+users and settings, and nothing one tenant does is visible to another through
+the API or the UI. This is an advanced setup that you turn on: you then decide
+how the tenants [share the cluster](#what-is-shared) and
+[what each may use](#per-tenant-limits).
+
+## Turning it on
+
+Set `tenancy.mode` to `multi`: in the chart `tenancy.mode: multi`, elsewhere
+`DEXAFLOW_TENANCY_MODE=multi`. Under the default, `single`, the service API
+refuses to create a tenant with a `403` that names the setting.
+
+An install whose database already holds a second tenant works as under `multi`
+whatever the setting says: its tenants keep running, and it can create more.
+Going back to `single` therefore does not remove or stop any tenant.
 
 ## Creating tenants
 
-Tenants are created by the platform operator through the
+With `tenancy.mode: multi`, the platform operator creates tenants through the
 [operator service API](/reference/configuration/#operator-service-api), which
 is off until `auth.service_token` is set:
 
@@ -85,6 +101,11 @@ insert into another tenant is refused. Connections that serve no single tenant
 (the scheduler, the reapers and janitors, sign-in before a tenant is known, the
 operator service API) are not bound and see every row, as without it.
 
+Turn it on with 0.6.2 or later. In 0.5.10 to 0.6.1 the scheduler cannot create
+the task instances of a new run while the policies are on, unless the server
+connects as a superuser or a `BYPASSRLS` role. If you are on one of those
+releases with the policies on, run `rls off` until you upgrade.
+
 Turn it on in two steps, after upgrading:
 
 1. Turn the policies on, with the migrate binary of your release and a role
@@ -98,8 +119,11 @@ Turn it on in two steps, after upgrading:
    `tenant_id` column, in one transaction that waits at most 5 seconds for
    each table's lock, and prints each table with the verdict
    `row level security: on`. `rls status` prints the same without changing
-   anything. Until the server binds its connections, nothing changes: an
-   unbound connection passes every policy.
+   anything. Until the server binds its connections, the server sees no
+   change: an unbound connection passes every policy. A `pg_dump` by a role
+   the policies hold is refused from here on: dump as a superuser or a
+   `BYPASSRLS` role, or add `--enable-row-security`
+   ([restore drill](/operate/backup-restore/#cluster-helm-restore-drill)).
 2. Set `database.row_level_security: true` (`DEXAFLOW_DATABASE_ROW_LEVEL_SECURITY=true`,
    or `extraEnv` in Helm) and restart the control plane.
 
@@ -132,11 +156,22 @@ and the resource defaults apply to all of them.
 The control plane keeps tenants apart; the cluster does not. Tenants that must
 not share nodes or a network belong on separate installs. Within one cluster,
 the [placement allowlist](/operate/placement-allowlist/) limits which node
-selectors, tolerations and service accounts DAG authors may use. Within one
-install, turn on `auth.secret_scoping: enforce` with
-`auth.secret_liveness_mode: enforce`, so a task receives only the secrets its
-DAG declared and only while its attempt runs
-([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)).
+selectors, tolerations and service accounts DAG authors may use. Run task pods
+in a namespace of their own (`taskNamespace`): in the release namespace the
+chart keeps DAGs off the control plane's ServiceAccounts and selector labels,
+but a separate namespace keeps every other object of the control plane out of
+reach too. Within one
+install, keep `auth.secret_scoping: enforce` (the default of a new install)
+with `auth.secret_liveness_mode: enforce`, so a task receives only the secrets
+its DAG declared and only while its attempt runs
+([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)), and give
+CI the `deployer` role, which cannot hand a DAG secrets it does not already
+receive ([deploying and secrets](/operate/users-roles-tokens/#deploying-and-secrets)).
+
+Redis is shared too: it holds the XCom values and the live log tail of every
+tenant, and task pods never talk to it (they go through the control plane).
+Give it a password, and keep task pods from reaching it, as
+[Redis requirements](/operate/redis/#keep-task-pods-away-from-redis) describes.
 
 ## Per-tenant limits
 

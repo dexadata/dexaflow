@@ -1,4 +1,4 @@
--- 064_log_tail_followers.up.sql
+-- 070_log_tail_followers.up.sql
 -- The followers of the live log tail on the Postgres datastore (ADR 0117,
 -- #2733): each API replica keeps one row per attempt it follows, refreshed
 -- while the follow lasts, so the agent stream of any replica can ask whether

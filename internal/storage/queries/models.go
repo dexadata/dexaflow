@@ -212,6 +212,13 @@ type Connection struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ControlPlaneReplica struct {
+	Replica      string             `json:"replica"`
+	Release      string             `json:"release"`
+	Capabilities []string           `json:"capabilities"`
+	SeenAt       pgtype.Timestamptz `json:"seen_at"`
+}
+
 type Dag struct {
 	ID                   pgtype.UUID        `json:"id"`
 	TenantID             pgtype.UUID        `json:"tenant_id"`
@@ -263,6 +270,7 @@ type DagRun struct {
 	AlertedAt          pgtype.Timestamptz `json:"alerted_at"`
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
+	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
 }
 
 type DagVersion struct {
@@ -308,11 +316,28 @@ type Installation struct {
 	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
+type LogTailFollower struct {
+	Channel   string             `json:"channel"`
+	Replica   string             `json:"replica"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Permission struct {
 	ID          pgtype.UUID `json:"id"`
 	Action      string      `json:"action"`
 	Resource    string      `json:"resource"`
 	Description *string     `json:"description"`
+}
+
+type PlanChange struct {
+	Xid  pgtype.Uint64 `json:"xid"`
+	Kind int16         `json:"kind"`
+	Key  pgtype.UUID   `json:"key"`
+}
+
+type PlanChangesSwitch struct {
+	ID           bool               `json:"id"`
+	EnabledUntil pgtype.Timestamptz `json:"enabled_until"`
 }
 
 type Pool struct {
@@ -347,6 +372,12 @@ type SchedulerLease struct {
 	Holder     string             `json:"holder"`
 	AcquiredAt pgtype.Timestamptz `json:"acquired_at"`
 	RenewedAt  pgtype.Timestamptz `json:"renewed_at"`
+}
+
+type SecretScopingDefault struct {
+	Singleton  bool               `json:"singleton"`
+	Policy     string             `json:"policy"`
+	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
 type StagingVolume struct {
@@ -399,6 +430,8 @@ type TaskInstance struct {
 	PoolSlots                int32              `json:"pool_slots"`
 	DispatchUnavailableSince pgtype.Timestamptz `json:"dispatch_unavailable_since"`
 	BranchDecision           []byte             `json:"branch_decision"`
+	Type                     string             `json:"type"`
+	WarmWorkerIdentity       *string            `json:"warm_worker_identity"`
 }
 
 type TaskInstanceHistory struct {

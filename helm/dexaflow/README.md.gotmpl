@@ -402,7 +402,7 @@ So the chart splits the delivery:
 
 | What | How |
 |---|---|
-| `issuer`, `clientId`, `redirectUrl`, `tenantClaim`, `scopes`, `groupsClaim`, `defaultRole`, `allowedEmailDomains`, `breakGlassEmails`, `jitProvisioning`, `clockSkewSeconds` | `DEXAFLOW_AUTH_OIDC_*` env vars, the way the rest of this chart delivers server settings |
+| `issuer`, `clientId`, `redirectUrl`, `tenantClaim`, `scopes`, `groupsClaim`, `defaultRole`, `allowedEmailDomains`, `breakGlassEmails`, `jitProvisioning`, `linkByEmail`, `clockSkewSeconds` | `DEXAFLOW_AUTH_OIDC_*` env vars, the way the rest of this chart delivers server settings |
 | `tenantClaims`, `roleMappings` | a ConfigMap mounted read-only at `/etc/dexaflow/oidc`, with `DEXAFLOW_CONFIG` pointing at it |
 | `clientSecret` | the chart-managed Secret (or `auth.oidc.existingSecret`), by `secretKeyRef`: never the ConfigMap |
 
@@ -444,21 +444,24 @@ GitOps sync never shows, since Argo CD does not render `NOTES.txt`:
   the server away from the mounted file and take the tenant pin with it.
 
 `auth.oidc.jitProvisioning` defaults to `true` here, unlike the server's own
-default, because `false` means no SSO login can succeed at all: a login is matched
-to a user by `(oidc_provider, oidc_subject)`, and just-in-time provisioning is the
-only code path that ever writes those two columns, so there is nothing to match
-and every first login is denied (audited `no_user_jit_off`) behind a generic 403.
+default, because `false` means no SSO login can succeed at all unless
+`linkByEmail` is on: a login is matched to a user by `(oidc_provider,
+oidc_subject)`, and only just-in-time provisioning or the link by email write
+those two columns, so there is nothing to match and every first login is denied
+(audited `no_user_jit_off`) behind a generic 403.
 It is not a widening of who may log in: the tenant pin, `email_verified` and
 `allowedEmailDomains` decide that, and a JIT-created row carries only the roles
 `roleMappings`/`defaultRole` resolve, which is none by default. One address it
 cannot serve either way is one that already has a LOCAL password account in the
 same tenant (compared without case): provisioning refuses to create a second
 account for it and the login is denied `email_in_use`, so keep
-`breakGlassEmails` off the domain your users sign in with.
+`breakGlassEmails` off the domain your users sign in with. `linkByEmail: true`
+(off by default) binds such a login to the existing account instead, removing
+its password; it never links an administrator or a `breakGlassEmails` address.
 
 Two more it only warns about, in `NOTES.txt`, because both are legitimate
-configurations that are almost always mistakes: `jitProvisioning: false` (no
-login can succeed), an empty `breakGlassEmails` (SSO
+configurations that are almost always mistakes: `jitProvisioning: false` with
+`linkByEmail: false` (no login can succeed), an empty `breakGlassEmails` (SSO
 becomes the only way in, so an IdP outage or one wrong `tenantClaims` key locks out
 everybody, including whoever has to fix it), and neither `roleMappings` nor
 `defaultRole` set (role resolution is default-deny, so logins succeed into a UI

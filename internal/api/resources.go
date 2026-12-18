@@ -43,6 +43,8 @@ type DagRunRepository interface {
 	GetDagRun(ctx context.Context, tenant, dagID, runID string) (domain.DagRun, error)
 	CreateDagRun(ctx context.Context, tenant, dagID string, run domain.DagRun) (domain.DagRun, error)
 	SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
+	// SetDagRunNote stores a user's note on the run; nil clears it (#2755).
+	SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
 	DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error
 }
 
@@ -62,6 +64,9 @@ type TaskInstanceRepository interface {
 	// tenant does not have.
 	RunsKeepingVersion(ctx context.Context, tenant, dagID string, runIDs []string, opts domain.ClearOptions) ([]domain.ClearVersionKept, error)
 	SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
+	// SetTaskInstanceNote stores a user's note on the task instance, on every
+	// map index when mapIndex is nil; a nil note clears it (#2755).
+	SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
 }
 
 // AuditWriter records task-level actions (clear, mark state) for the Audit Log
@@ -212,6 +217,11 @@ func handleRepoError(c *gin.Context, err error) {
 	// A tenant limit the operator set (max_dags, max_runs_per_day,
 	// min_schedule_interval_seconds): the request is valid but not allowed for
 	// this tenant, and the storage layer names the limit with domain.Safef.
+	// A register or rollback that would hand the DAG's tasks secrets its
+	// current version does not receive, by a principal without the use
+	// permission: allowed to deploy, not to widen what the deploy reads.
+	case errors.Is(err, domain.ErrSecretUseDenied):
+		AbortProblemCause(c, http.StatusForbidden, "forbidden", safeDetail(err, detailSecretUseDenied), err)
 	case errors.Is(err, domain.ErrLimitExceeded):
 		AbortProblemCause(c, http.StatusForbidden, "limit exceeded", safeDetail(err, detailLimitExceeded), err)
 	// The operator suspended the tenant (#2181): the request is valid and
@@ -252,7 +262,7 @@ func listDagsHandler(repo DagRepository) gin.HandlerFunc {
 		}
 		out := dagCollectionDTO{Dags: make([]dagDTO, 0, len(dags)), TotalEntries: total}
 		for _, d := range dags {
-			out.Dags = append(out.Dags, toDagDTO(d))
+			out.Dags = append(out.Dags, toDagDTO(d, time.Now()))
 		}
 		setPaginationLinks(c, total, limit, offset)
 		c.JSON(http.StatusOK, out)
@@ -301,7 +311,7 @@ func getDagHandler(repo DagRepository) gin.HandlerFunc {
 			handleRepoError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, toDagDTO(d))
+		c.JSON(http.StatusOK, toDagDTO(d, time.Now()))
 	}
 }
 
@@ -326,7 +336,7 @@ func patchDagHandler(repo DagRepository) gin.HandlerFunc {
 			handleRepoError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, toDagDTO(d))
+		c.JSON(http.StatusOK, toDagDTO(d, time.Now()))
 	}
 }
 
@@ -409,25 +419,39 @@ func narrowsBeyondState(f domain.DagRunFilter) bool {
 const maxRunScan = 10000
 
 // patchDagRunHandler implements PATCH /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}:
-// the UI's mark-run-success/failed action. It sets the run state (and audits the
-// action with the acting user); note updates are a follow-up.
+// the UI's mark-run-success/failed action and its note editor. It sets the run
+// state (and audits the action with the acting user) and stores the note when
+// the body carries one; update_mask, as in Airflow, limits the write to the
+// fields it names.
 func patchDagRunHandler(repo DagRunRepository, audit AuditWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body struct {
-			State string `json:"state"`
-			Note  string `json:"note"`
+			State string          `json:"state"`
+			Note  json.RawMessage `json:"note"`
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
+		note, hasNote, err := optionalNote(body.Note)
+		if err != nil {
+			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
+			return
+		}
+		mask := updateMask(c)
 		runID := c.Param("dag_run_id")
-		if body.State != "" {
+		if body.State != "" && mask.allows("state") {
 			if !validRunState(body.State) {
 				AbortProblem(c, http.StatusBadRequest, "bad request", "state must be queued, success, or failed")
 				return
 			}
 			if !applyPatchedRunState(c, repo, audit, runID, body.State) {
+				return
+			}
+		}
+		if hasNote && mask.allows("note") {
+			if nerr := repo.SetDagRunNote(c.Request.Context(), tenantOf(c), c.Param("dag_id"), runID, note); nerr != nil {
+				handleRepoError(c, nerr)
 				return
 			}
 		}
@@ -438,6 +462,43 @@ func patchDagRunHandler(repo DagRunRepository, audit AuditWriter) gin.HandlerFun
 		}
 		c.JSON(http.StatusOK, toDagRunDTO(run))
 	}
+}
+
+// fieldMask is a PATCH's update_mask: the fields the write is limited to, or
+// every field when the request names none.
+type fieldMask []string
+
+// updateMask reads the update_mask query parameter, repeated or comma separated.
+func updateMask(c *gin.Context) fieldMask {
+	return fieldMask(parseQueryStrings(c, "update_mask"))
+}
+
+// allows reports whether the mask lets the PATCH write field.
+func (m fieldMask) allows(field string) bool {
+	if len(m) == 0 {
+		return true
+	}
+	for _, f := range m {
+		if f == field {
+			return true
+		}
+	}
+	return false
+}
+
+// optionalNote reads a PATCH body's note: whether the body carries one at all,
+// and its text, nil for null or an empty string (both clear the note).
+func optionalNote(raw json.RawMessage) (note *string, present bool, err error) {
+	if len(raw) == 0 {
+		return nil, false, nil
+	}
+	if err := json.Unmarshal(raw, &note); err != nil {
+		return nil, false, fmt.Errorf("note must be a string or null")
+	}
+	if note != nil && *note == "" {
+		note = nil
+	}
+	return note, true, nil
 }
 
 // applyPatchedRunState stores the state a valid PATCH asked for and audits it,
@@ -873,9 +934,11 @@ func listTaskInstancesHandler(repo TaskInstanceRepository, runs DagRunRepository
 	}
 }
 
-// markStateRequest is the body of the mark-success/failed PATCH.
+// markStateRequest is the body of the task instance PATCH: the state of the
+// mark-success/failed action, the note of the note editor, or both.
 type markStateRequest struct {
-	NewState string `json:"new_state"`
+	NewState string          `json:"new_state"`
+	Note     json.RawMessage `json:"note"`
 }
 
 // patchTaskInstanceHandler implements the UI's mark-success/failed PATCH on
@@ -904,21 +967,16 @@ func patchTaskInstanceHandler(repo TaskInstanceRepository, runs DagRunRepository
 			return
 		}
 		dryRun := action == "dry_run" || strings.HasSuffix(action, "/dry_run")
-		var body markStateRequest
-		if err := c.ShouldBindJSON(&body); err != nil {
-			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
-			return
-		}
-		if !validMarkState(body.NewState) {
-			AbortProblem(c, http.StatusBadRequest, "bad request", "new_state must be success, failed, or skipped")
+		patch, ok := readTaskInstancePatch(c)
+		if !ok {
 			return
 		}
 		dagID, runID, taskID := c.Param("dag_id"), c.Param("dag_run_id"), c.Param("task_id")
-		if !dryRun {
-			if err := repo.SetTaskInstanceState(c.Request.Context(), tenantOf(c), dagID, runID, taskID, body.NewState); err != nil {
-				handleRepoError(c, err)
-				return
-			}
+		if refuseDagCallbackTaskID(c, taskID) {
+			return
+		}
+		if !dryRun && !applyTaskInstancePatch(c, repo, action, patch) {
+			return
 		}
 		writeMs := time.Since(t0).Milliseconds()
 		dto, ok := findTaskInstanceDTO(c, repo, runs, versions, runID, taskID)
@@ -926,21 +984,105 @@ func patchTaskInstanceHandler(repo TaskInstanceRepository, runs DagRunRepository
 			AbortProblem(c, http.StatusNotFound, "not found", "task instance not found")
 			return
 		}
-		if dryRun {
-			s := body.NewState
+		switch {
+		case dryRun && patch.setState:
+			s := patch.state
 			dto.State = &s // preview the state the confirm would apply
-		} else {
-			recordTaskAudit(c, audit, "taskinstance.mark."+body.NewState, runID, taskID, dto.TryNumber)
+		case !dryRun && patch.setState:
+			recordTaskAudit(c, audit, "taskinstance.mark."+patch.state, runID, taskID, dto.TryNumber)
 		}
 		slog.Info("PATCH /taskInstances mark-state",
 			"tenant", logSafe(tenantOf(c)), "dag", logSafe(dagID), "run", logSafe(runID), "task", logSafe(taskID),
-			"new_state", logSafe(body.NewState), "dry_run", dryRun,
+			"new_state", logSafe(patch.state), "dry_run", dryRun,
 			"write_ms", writeMs, "total_ms", time.Since(t0).Milliseconds())
 		// Airflow declares TaskInstanceCollectionResponse for the PATCH and its
 		// dry_run (the affected set). The 3.3 UI's Mark-as dialog reads
 		// task_instances.length from the preview, so a bare instance crashed it.
 		c.JSON(http.StatusOK, taskInstanceCollectionDTO{TaskInstances: []taskInstanceDTO{dto}, TotalEntries: 1})
 	}
+}
+
+// taskInstancePatch is what a task instance PATCH asks to write: the state,
+// the note or both.
+type taskInstancePatch struct {
+	setState bool
+	state    string
+	setNote  bool
+	note     *string
+}
+
+// readTaskInstancePatch reads and validates the body and update_mask of a
+// task instance PATCH, reporting false when it already answered with an
+// error. A body with no note is a state write, so it needs a valid new_state.
+func readTaskInstancePatch(c *gin.Context) (taskInstancePatch, bool) {
+	var body markStateRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
+		return taskInstancePatch{}, false
+	}
+	note, hasNote, err := optionalNote(body.Note)
+	if err != nil {
+		AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
+		return taskInstancePatch{}, false
+	}
+	mask := updateMask(c)
+	p := taskInstancePatch{
+		setState: (body.NewState != "" || !hasNote) && mask.allows("new_state"),
+		state:    body.NewState,
+		setNote:  hasNote && mask.allows("note"),
+		note:     note,
+	}
+	if p.setState && !validMarkState(p.state) {
+		AbortProblem(c, http.StatusBadRequest, "bad request", "new_state must be success, failed, or skipped")
+		return taskInstancePatch{}, false
+	}
+	return p, true
+}
+
+// applyTaskInstancePatch writes what a task instance PATCH asked for, the
+// state, the note or both, reporting false when it already answered with an
+// error. The note goes to the map index the path or the map_index query names,
+// or to every map index when neither does, as the state write does.
+func applyTaskInstancePatch(c *gin.Context, repo TaskInstanceRepository, action string, p taskInstancePatch) bool {
+	ctx, tenant := c.Request.Context(), tenantOf(c)
+	dagID, runID, taskID := c.Param("dag_id"), c.Param("dag_run_id"), c.Param("task_id")
+	if p.setState {
+		if err := repo.SetTaskInstanceState(ctx, tenant, dagID, runID, taskID, p.state); err != nil {
+			handleRepoError(c, err)
+			return false
+		}
+	}
+	if p.setNote {
+		mapIndex, err := patchMapIndex(c, action)
+		if err != nil {
+			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
+			return false
+		}
+		if err := repo.SetTaskInstanceNote(ctx, tenant, dagID, runID, taskID, mapIndex, p.note); err != nil {
+			handleRepoError(c, err)
+			return false
+		}
+	}
+	return true
+}
+
+// patchMapIndex is the map index a task instance PATCH names, in its path
+// (.../{task_id}/{map_index}) or, as the 3.3 SPA sends it, in the map_index
+// query parameter; nil when it names none. A map index that is not a number
+// is an error, so a typo never widens the write to every map index.
+func patchMapIndex(c *gin.Context, action string) (mapIndex *int, err error) {
+	raw := strings.TrimSuffix(action, "/dry_run")
+	if raw == "" || raw == "dry_run" {
+		raw = c.Query("map_index")
+	}
+	if raw == "" {
+		return mapIndex, err // none named: every map index
+	}
+	n, aerr := strconv.Atoi(raw)
+	if aerr != nil {
+		return nil, fmt.Errorf("map_index must be an integer, got %q", raw)
+	}
+	return &n, nil
 }
 
 // validMarkState reports whether s is a state the UI may set a task to directly.
@@ -1250,6 +1392,7 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 			sourceModeImage:    deps.Execution.SourceModeImage,
 			sourceModePrevious: deps.Execution.SourceModePrevious,
 			policy:             deps.Execution.ExecutionPolicy,
+			secretScoping:      deps.Execution.SecretScoping,
 		}
 		execution := executionReporter{policy: deps.Execution.WarmPolicy, pools: deps.Execution.WarmPools, absent: deps.Execution.WarmWorkersAbsent}
 		r.POST("/api/v2/dags/:dag_id/versions", RequireDeployPermission(deps.Issuers.DeployViaIssuer), registerVersionHandler(deps.Stores.Versions, admission, execution))

@@ -382,4 +382,19 @@ func podTerminal(p *corev1.Pod) bool {
 	return p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed
 }
 
+// CachedPod returns the named warm pod from the cache, or false when the cache
+// does not hold it. The pod is the cache's own object: callers read it and
+// never modify it. The token exchange reads reviewed pods here before a live
+// GET (#1623).
+func (w *WarmPodInformer) CachedPod(namespace, name string) (*corev1.Pod, bool) {
+	if namespace != w.namespace || !w.informer.HasSynced() {
+		return nil, false
+	}
+	pod, err := w.lister.Pods(namespace).Get(name)
+	if err != nil {
+		return nil, false
+	}
+	return pod, true
+}
+
 var _ WarmPodCache = (*WarmPodInformer)(nil)

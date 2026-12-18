@@ -86,6 +86,16 @@ is left running. It logs each phase:
 ✓ restore complete; run `dexaflow lite` to start.
 ```
 
+The workspace goes to the path the archive's `config.yaml` names when that
+path is under your home. An archive taken under another home (another user,
+or another machine) brings its workspace to the same place under yours: a
+backup of `/home/ana/dexaflow` restored by `bia` writes `/home/bia/dexaflow`,
+and the restored `config.yaml` names that path. A workspace outside the home
+it was taken in is refused before anything is written; choose where it goes
+with `--workspace <dir>`, which also sets the path in the restored
+`config.yaml`. Archives from before 0.6.2 do not record their home, so a
+workspace from another home needs `--workspace`.
+
 The archive always holds a managed-Postgres datastore, since `backup` covers
 that path only. The restore pins the install to the managed Postgres, so a
 plain `dexaflow lite` starts the restored data even on a machine where Docker
@@ -278,6 +288,8 @@ release has the same `secretKey` and can decrypt the restored connections.
 # Dump the production database and restore it into an empty scratch database.
 # Use the pg_dump of the server's major version: a newer one writes settings an
 # older server refuses on restore (pg_dump 17+ emits transaction_timeout).
+# With row level security on, add --enable-row-security, or dump as a superuser
+# or a BYPASSRLS role: pg_dump refuses to run as the server's role otherwise.
 pg_dump --clean --if-exists -d "$DATABASE_URL" > /tmp/drill-backup.sql
 psql "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 < /tmp/drill-backup.sql
 

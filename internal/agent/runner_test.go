@@ -42,7 +42,10 @@ type fakeClient struct {
 	// failReportState, when set, makes ReportState fail for that state only (e.g.
 	// fail the terminal SUCCESS report but let the earlier RUNNING report land) —
 	// used to prove the outcome record is durable even when its report is lost.
-	failReportState    agentv1.TaskState
+	failReportState agentv1.TaskState
+	// failReportCode is the code failReportState fails with; Internal when
+	// unset.
+	failReportCode     codes.Code
 	heartbeatTerminate bool
 	vars               map[string]string
 	conns              map[string]string
@@ -156,7 +159,11 @@ func (f *fakeClient) ReportState(_ context.Context, in *agentv1.ReportStateReque
 		return nil, status.Error(f.reportFailCode, "injected report failure")
 	}
 	if f.failReportState != agentv1.TaskState_TASK_STATE_UNSPECIFIED && in.GetState() == f.failReportState {
-		return nil, status.Error(codes.Internal, "injected terminal report failure")
+		code := f.failReportCode
+		if code == codes.OK {
+			code = codes.Internal
+		}
+		return nil, status.Error(code, "injected terminal report failure")
 	}
 	f.states = append(f.states, in.GetState())
 	f.reports = append(f.reports, in)

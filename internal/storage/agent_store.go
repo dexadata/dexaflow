@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -67,27 +68,10 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 	if err != nil {
 		return agentrpc.TaskSpec{}, err
 	}
-	// The DagRun's logical date, RFC3339, for the runtime's ds/ts (ADR 0040). Empty
-	// when unset so the agent leaves LEOFLOW_TS/DS unset rather than stamping a zero.
-	var logicalDate string
-	if run.LogicalDate.Valid {
-		logicalDate = run.LogicalDate.Time.UTC().Format(time.RFC3339)
+	if task.Type == domain.TaskTypeDagCallback {
+		return s.dagCallbackSpec(ctx, run, task, spec)
 	}
-	// The DagRun's data interval, RFC3339, for the runtime's data_interval_start/end
-	// context (ADR 0040). Empty when unset so the agent leaves them unset.
-	// A run created before #2446 has no stored interval: it falls back
-	// to the logical date at both ends, which is what such a run now stores.
-	var dataIntervalStart, dataIntervalEnd string
-	if run.DataIntervalStart.Valid {
-		dataIntervalStart = run.DataIntervalStart.Time.UTC().Format(time.RFC3339)
-	} else {
-		dataIntervalStart = logicalDate
-	}
-	if run.DataIntervalEnd.Valid {
-		dataIntervalEnd = run.DataIntervalEnd.Time.UTC().Format(time.RFC3339)
-	} else {
-		dataIntervalEnd = logicalDate
-	}
+	logicalDate, dataIntervalStart, dataIntervalEnd := runDates(run)
 	// The task's params for the runtime's context['params'] (#148): the DAG's param
 	// defaults, then the task's own params, then the run conf (#1841). Layered here,
 	// not at trigger time, so a run created without conf (a scheduled run) still
@@ -171,10 +155,33 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		// can scope delivery. Data only here — no secret is filtered by it yet.
 		DeclaredVariables:   declaredVariables(task, spec),
 		DeclaredConnections: declaredConnections(task, spec),
-		Branch:              task.Branch,
-		DagTaskIDs:          branchTaskIDs(task, spec),
-		DownstreamTaskIDs:   branchChildren(task, spec),
+		// Set by the register for a version a principal without the use
+		// permission pushed (domain.SecretUseGate).
+		VariablesDeclaredOnly:   spec.VariablesDeclaredOnly,
+		ConnectionsDeclaredOnly: spec.ConnectionsDeclaredOnly,
+		Branch:                  task.Branch,
+		DagTaskIDs:              branchTaskIDs(task, spec),
+		DownstreamTaskIDs:       branchChildren(task, spec),
 	}, nil
+}
+
+// runDates is the DagRun's logical date and data interval, RFC3339, for the
+// runtime's ds/ts and data_interval_start/end (ADR 0040). The logical date is
+// empty when unset so the agent leaves LEOFLOW_TS/DS unset rather than stamping
+// a zero. A run created before #2446 has no stored interval: it falls back to
+// the logical date at both ends, which is what such a run now stores.
+func runDates(run queries.DagRun) (logicalDate, dataIntervalStart, dataIntervalEnd string) {
+	if run.LogicalDate.Valid {
+		logicalDate = run.LogicalDate.Time.UTC().Format(time.RFC3339)
+	}
+	dataIntervalStart, dataIntervalEnd = logicalDate, logicalDate
+	if run.DataIntervalStart.Valid {
+		dataIntervalStart = run.DataIntervalStart.Time.UTC().Format(time.RFC3339)
+	}
+	if run.DataIntervalEnd.Valid {
+		dataIntervalEnd = run.DataIntervalEnd.Time.UTC().Format(time.RFC3339)
+	}
+	return logicalDate, dataIntervalStart, dataIntervalEnd
 }
 
 // branchTaskIDs is every task id of the DAG, for a branch task only (ADR 0064
@@ -277,12 +284,16 @@ func maxTries(task domain.TaskSpec) int {
 // ReportState records a state transition reported by the agent, persisting the
 // exit code and error message and stamping started/ended/duration timestamps.
 func (s *ExecutionStore) ReportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string) error {
-	return s.reportState(ctx, id, state, exitCode, errMsg, nil)
+	return s.reportState(ctx, id, state, exitCode, errMsg, nil, false)
 }
 
 // reportState is ReportState carrying a success's branch decision, nil for
-// every other report.
-func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string, branch []byte) error {
+// every other report. held is set for a warm worker's held outcome (ADR
+// 0116), the one origin whose FAILED may land over its attempt's infra mark:
+// the worker keeps a FAILED only when the attempt's code exited on its own,
+// while the report path also carries failures for code that never started,
+// a watchdog kill or a teardown, which the re-place must decide.
+func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string, branch []byte, held bool) error {
 	tid, rid, err := agentAttemptRef(id)
 	if err != nil {
 		return err
@@ -307,14 +318,41 @@ func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity,
 	}
 	// The UPDATE is guarded on the source state and the attempt, so zero rows
 	// means the report arrived after the row moved on — not that anything
-	// failed. Surface it as a distinct condition so the caller can acknowledge
+	// failed. A reaper's provisional infra mark of exactly this attempt is the
+	// one moved-on row the report still settles (ADR 0116, section 1). Any
+	// other is surfaced as a distinct condition so the caller can acknowledge
 	// the agent without pretending the write happened.
 	if len(rows) == 0 {
-		return agentrpc.ErrStaleReport
+		if state == domain.TaskStateFailed && !held {
+			return agentrpc.ErrStaleReport
+		}
+		return s.reportOverInfraMark(ctx, id, tid, state, exitCode, errMsg, branch)
 	}
 	if row := rows[0]; row.FirstStart && s.queueWait != nil {
 		s.queueWait(row.TenantName, row.QueueWaitSeconds)
 	}
+	return nil
+}
+
+// reportOverInfraMark applies a late terminal report over an unconfirmed
+// provisional infra mark of exactly the reporting attempt (ADR 0116, section
+// 1), so a report that outlived the agent-lost reaper still settles its own
+// attempt instead of letting the planner run the task's code again. It
+// returns agentrpc.ErrStaleReport when there is no such mark, as before.
+func (s *ExecutionStore) reportOverInfraMark(ctx context.Context, id auth.AgentIdentity, tenant pgtype.UUID, state domain.TaskState, exitCode int, errMsg string, branch []byte) error {
+	t, ok := overMarkTargetOf(id, tenant)
+	if !ok {
+		return agentrpc.ErrStaleReport
+	}
+	mark, applied, err := s.applyOverInfraMark(ctx, t, state, exitCode, errMsg, branch)
+	if err != nil {
+		return err
+	}
+	if !applied {
+		return agentrpc.ErrStaleReport
+	}
+	slog.InfoContext(ctx, "a late report settled its own attempt over a provisional infra mark",
+		"ti", id.TaskInstanceID, "try", id.TryNumber, "attempt_epoch", id.AttemptEpoch, "state", state, "mark", mark)
 	return nil
 }
 
@@ -327,7 +365,7 @@ func (s *ExecutionStore) ReportBranchSuccess(ctx context.Context, id auth.AgentI
 	if err != nil {
 		return fmt.Errorf("encoding branch decision: %w", err)
 	}
-	return s.reportState(ctx, id, domain.TaskStateSuccess, 0, "", raw)
+	return s.reportState(ctx, id, domain.TaskStateSuccess, 0, "", raw, false)
 }
 
 // Reschedule parks an active task instance in up_for_reschedule with its next-poke
@@ -397,22 +435,32 @@ func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdent
 // still binds (#1600). It is written ONLY on a warm ack; a dedicated-pod attempt (and every
 // attempt while warm pools are off) leaves warm_worker_id NULL.
 //
+// workerIdentity is the binding stream's authenticated identity (the worker
+// token's WorkerID), written in the same statement as warm_worker_id (ADR
+// 0116); empty leaves it NULL, and no outcome the worker re-sends on its
+// stream is then applied for the attempt.
+//
 // N1d-a2 deferral: warm_worker_id is intentionally NOT cleared when the attempt
 // settles. The consuming reaper filters on state, so a lingering value on a
 // terminal TI is harmless; a settle-time clear is left to that increment.
-func (s *ExecutionStore) BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod string) error {
+func (s *ExecutionStore) BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod, workerIdentity string) error {
 	rid, err := parseUUID(runID)
 	if err != nil {
 		return err
 	}
 	pod := workerPod
 	epoch := toInt32(attemptEpoch)
+	var identity *string
+	if workerIdentity != "" {
+		identity = &workerIdentity
+	}
 	_, err = s.q.BindWarmAttempt(ctx, queries.BindWarmAttemptParams{
-		DagRunID:     rid,
-		TaskID:       taskID,
-		TryNumber:    toInt32(tryNumber),
-		AttemptEpoch: &epoch,
-		WarmWorkerID: &pod,
+		DagRunID:           rid,
+		TaskID:             taskID,
+		TryNumber:          toInt32(tryNumber),
+		AttemptEpoch:       &epoch,
+		WarmWorkerID:       &pod,
+		WarmWorkerIdentity: identity,
 	})
 	// Zero rows is the guard working, not a failure: the attempt already moved on
 	// (terminal or superseded), so there is nothing to bind. Only a real DB error
@@ -755,6 +803,7 @@ func (s *ExecutionStore) ResolveTask(ctx context.Context, runID, taskID string) 
 	return dispatch.Resolved{
 		TaskInstanceID:  uuidToString(ti.ID),
 		TenantID:        uuidToString(ti.TenantID),
+		TenantName:      ti.TenantName,
 		Image:           image,
 		ImagePullPolicy: pullPolicy,
 		TryNumber:       int(ti.TryNumber),
@@ -798,6 +847,12 @@ func (s *ExecutionStore) taskOfRun(ctx context.Context, run queries.DagRun, runI
 		if t.TaskID == taskID {
 			return t, spec, ver, nil
 		}
+	}
+	// The run's callback attempt (ADR 0113) has no task in the spec: it runs
+	// the synthetic one, when the version declares a DAG-level callback.
+	if taskID == domain.DagCallbackTaskID && len(spec.DagCallbacks) > 0 {
+		task := spec.CallbackTask()
+		return task, spec, ver, nil
 	}
 	// The one failure on this path an agent can act on, so it is composed as a
 	// SafeError and reaches the task pod verbatim while every driver error behind

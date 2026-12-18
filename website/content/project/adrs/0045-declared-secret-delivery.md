@@ -9,17 +9,33 @@ weight: 450
 description: "ADR 0045: Secrets reach a task because it declared them"
 ---
 
-**Status:** Accepted — not yet implemented. The decision (deliver a task only
-the secrets it declares) stands; **no code ships it yet.** The runtime still
-hands every task its whole tenant vault — `GetVariables`/`GetConnections` pass
-only the tenant id (`internal/agentrpc/secrets.go`), exactly the behaviour the
-Context section describes. An external audit of v0.2.0 re-confirmed the C1
-exfiltration this ADR exists to close is live. Do not read "Accepted" as "a task
-only receives what it declares" — that guarantee does not exist until #59 lands.
+**Status:** Accepted, **implemented through ADR 0055** (see "Status update" below)
 **Date:** 2026-07-30
 **Accepted:** 2026-07-31
 **Relates:** ADR 0019 (encryption at rest), ADR 0021 (exposing variables/connections to pods), ADR 0004 (thin agent), ADR 0035 (Leoflow is not a key manager)
 **Issues:** #59, #388, #476, #486
+
+## Status update (2026-12-14): implemented through ADR 0055
+
+ADR 0055 kept this Decision and added the token, liveness and transport
+fixes it deferred. Its secret scoping policy (`auth.secret_scoping`,
+`internal/agentrpc/secrets.go`) shipped in 0.4.0 (#663), and #59 closed on
+2026-10-06. The policy is operator-set, never author-settable:
+
+- `enforce` is the guarantee of this ADR: a task receives only the
+  Variables and Connections it declared (its own list, else its DAG's),
+  filtered in the query, and nothing when it declares none.
+- `permissive`, the default, delivers only the declared names of a kind
+  when the task declares some (since 0.6.1, #2715), and the whole tenant
+  set of a kind it declares nothing of, with a `secret.scope_warning` audit
+  event, once per DAG version and kind, naming that DAG.
+- `off` delivers the whole tenant set without a warning.
+
+Read "a task only receives what it declares" as true under `enforce`, and
+under the default for each kind a task declares. The Context below
+describes the runtime before 0.4.0, and the default (`permissive`) one
+before 0.6.1. Until this update the status read "Accepted, not yet
+implemented", which ADR 0055 quotes.
 
 > **This completes the follow-up ADR 0021 scheduled**, not a defect it missed.
 > ADR 0021 (Accepted) chose on-demand fetch, shipped fetch-all as its MVP, and

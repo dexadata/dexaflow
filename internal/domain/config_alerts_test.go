@@ -62,3 +62,16 @@ func TestAlertsConfigRequiresConn(t *testing.T) {
 		t.Fatal("expected alert rule without conn to be rejected")
 	}
 }
+
+// Every channel the notifier speaks is accepted by the dexaflow.yaml schema.
+func TestAlertsConfigAcceptsEveryChannel(t *testing.T) {
+	for _, typ := range []string{"slack", "google_chat", "teams", "discord", "webhook"} {
+		c := &LeoflowConfig{
+			DagID:  "sales",
+			Alerts: &AlertsConfig{OnFailure: []AlertRule{{Type: typ, Conn: "x"}}},
+		}
+		if err := c.Validate(); err != nil {
+			t.Errorf("alert type %q rejected: %v", typ, err)
+		}
+	}
+}

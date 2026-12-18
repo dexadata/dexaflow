@@ -44,6 +44,20 @@ type PoolWait struct {
 	Slots  int
 }
 
+// undispatchedScheduled plans a scheduled task of a type the scheduler settles
+// itself. A replica of an older release may have scheduled it during a rolling
+// upgrade: a latest_only task is settled here (#2348) and a time_wait task
+// waits here (#2345), neither is dispatched.
+func undispatchedScheduled(run RunState, g *TaskGraph, s int, t domain.TaskSpec) (PlannedTransition, bool) {
+	if t.Type == domain.TaskTypeLatestOnly {
+		return settleLatestOnlyTransition(run, g, s, t.TaskID), true
+	}
+	if t.Type == domain.TaskTypeTimeWait {
+		return PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateDeferred}, true
+	}
+	return PlannedTransition{}, false
+}
+
 // planRun is PlanRun that also returns the tasks held only by their pool.
 func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 	g := run.taskGraph()
@@ -92,14 +106,12 @@ func planRun(run RunState) ([]PlannedTransition, []PoolWait) {
 		switch effective[s] {
 		case domain.TaskStateNone:
 			upstreamStates = g.upstreamStates(run, s, effective, upstreamStates[:0])
-			if to, ok := decideNone(t, skips.has(s), upstreamStates); ok {
+			if to, ok := decideNone(t, skips.has(s), upstreamStates); ok && pastAllows(&run, &run.Tasks[i], to) {
 				out = append(out, settleWithoutDispatch(run, g, s, PlannedTransition{TaskID: t.TaskID, To: withoutDispatch(t, to)}))
 			}
 		case domain.TaskStateScheduled:
-			if t.Type == domain.TaskTypeLatestOnly {
-				// Scheduled by a replica of an older release during a rolling
-				// upgrade: settle it here too, never dispatch it (#2348).
-				out = append(out, settleLatestOnlyTransition(run, g, s, t.TaskID))
+			if tr, ok := undispatchedScheduled(run, g, s, t); ok {
+				out = append(out, tr)
 				continue
 			}
 			// A previous dispatch may have failed; hold off re-dispatch until the
@@ -472,6 +484,13 @@ func decideNone(t domain.TaskSpec, branchSkipped bool, upstreamStates []domain.T
 	return decideStart(t, upstreamStates)
 }
 
+// pastAllows reports whether a none task may take the state its trigger rule
+// decided: only a start waits for depends_on_past (#2350), a skip or
+// upstream_failed does not. Kept small so it inlines into the planner loop.
+func pastAllows(run *RunState, t *domain.TaskSpec, to domain.TaskState) bool {
+	return to != domain.TaskStateScheduled || !t.WaitsOnPast() || pastAllowsStart(run, t)
+}
+
 func decideStart(t domain.TaskSpec, upstreamStates []domain.TaskState) (domain.TaskState, bool) {
 	switch EvaluateTriggerRule(triggerRuleOf(t), upstreamStates) {
 	case DecisionSchedule:
@@ -589,9 +608,10 @@ func FinalizeRun(run RunState) (domain.DagRunState, bool) {
 }
 
 // withoutDispatch turns the scheduled of a task the scheduler evaluates itself
-// into deferred: an external wait is never dispatched (ADR 0103).
+// into deferred: an external wait or a time wait is never dispatched (ADR
+// 0103).
 func withoutDispatch(t domain.TaskSpec, to domain.TaskState) domain.TaskState {
-	if to == domain.TaskStateScheduled && t.Type == domain.TaskTypeExternalWait {
+	if to == domain.TaskStateScheduled && (t.Type == domain.TaskTypeExternalWait || t.Type == domain.TaskTypeTimeWait) {
 		return domain.TaskStateDeferred
 	}
 	return to

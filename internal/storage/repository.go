@@ -43,8 +43,11 @@ type Repository struct {
 	// sets it from its configuration (default true) through
 	// WithDagsArePausedAtCreation.
 	pausedAtCreation bool
-	xcomValues       XComValueDeleter
-	specs            *specCache
+	// singleTenant refuses the creation of a second tenant (#2762): see
+	// WithSingleTenant.
+	singleTenant bool
+	xcomValues   XComValueDeleter
+	specs        *specCache
 	// tenants caches tenant name -> id (see tenantID). Bounded by the number
 	// of tenants that exist, since only successful lookups are stored.
 	tenants *sync.Map

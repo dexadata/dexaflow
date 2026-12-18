@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/migrations"
 )
 
@@ -30,7 +29,7 @@ func TestSchemaWaitStateRereadsAMigrationThatFinished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admin, err := NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	admin, err := NewPostgres(ctx, DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -53,7 +52,7 @@ func TestSchemaWaitStateRereadsAMigrationThatFinished(t *testing.T) {
 	q := u.Query()
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
-	pg, err := NewPostgres(ctx, config.DatabaseSection{URL: u.String()})
+	pg, err := NewPostgres(ctx, DatabaseOptions{URL: u.String()})
 	if err != nil {
 		t.Fatalf("connect with search_path %s: %v", schema, err)
 	}

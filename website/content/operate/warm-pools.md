@@ -562,6 +562,82 @@ index cannot drive incorrect reaps. A double-run is bounded to wasted compute by
 `try_number`-guarded idempotent settle — and is harmless only for idempotent tasks
 (stated as a precondition above).
 
+### A worker that does not start
+
+A warm pod counts toward `min_idle_workers` while it starts, so a normal image
+pull does not make the pool create a second worker for the same slot. A pod
+whose worker has not started is deleted and replaced **5 minutes** after its
+creation when its container waits on an error the kubelet only retries
+(`ErrImagePull`, `ImagePullBackOff`, `InvalidImageName`,
+`CreateContainerConfigError`, `CreateContainerError`, in the worker or in an
+init container), and **20 minutes**
+after it otherwise (unschedulable, or still creating its container on a node
+the autoscaler adds). A pod being deleted (for example `Terminating` on a lost
+node) no longer counts as idle, nor toward `maxPoolSize` or the per-tenant
+cap, so it never blocks its own replacement. Before 0.6.2
+such a pod counted as idle forever: the pool looked full, and every task went
+to a dedicated pod.
+
+A worker that fails within a minute of starting, or a pod deleted for not
+starting, is a **start failure**. A pod the cluster took away (evicted, its
+node lost or drained) is not one. After one, the pool waits 30 seconds before
+it creates the next worker of that DAG version, and the wait doubles with each
+consecutive failure up to 10 minutes, so an image that crashes on start is no
+longer recreated on every reconcile. A worker of the version that runs for a
+minute, idle or busy, clears the wait, and a failure more than 10 minutes
+after the previous one starts again at 30 seconds. The count is kept by the
+leader, so a leader change starts it over. Each failure logs a `WARN` line
+`warm worker failed to start` with the pod and the reason
+(`ImageOrConfigError`, `Unschedulable`, `Starting`, or the container's
+terminated reason), and
+counts in
+`dexaflow_scheduler_decisions_total{decision_type="warm_pool_start_failure"}`;
+each tick that holds a create counts in `decision_type="warm_pool_start_backoff"`.
+
+"Started" means the worker container is running. A worker whose container
+runs but whose agent never registers with the control plane is not caught by
+this deadline; dispatch never places an attempt on an unregistered worker, so
+such a pod only holds a slot of the pool until its idle TTL. The deadlines are
+measured against the control plane's clock from the pod's creation time, so
+the cluster's clocks need to be in sync (NTP).
+
+### A report that does not land
+
+A worker that is alive but cannot deliver an attempt's terminal report (a
+database failover, a long leader change) keeps the attempt's outcome instead
+of letting the attempt run again
+(ADR 0116).
+It keeps a `SUCCESS` once the attempt's XComs landed, and a `FAILED` only when
+the task's code started and exited on its own: a task that never started, a
+watchdog kill or a teardown is re-placed as before. It re-sends what it holds
+with every stream heartbeat until the control plane writes it and acknowledges
+it. The control plane applies an outcome only to the attempt bound to that
+worker's pod, under the worker's own token, on the same try and epoch, while
+the attempt is still running or carries an unconfirmed infra mark of its own;
+a `FAILED` written over such a mark counts the try. A late `SUCCESS` report
+of the attempt itself lands over its own mark the same way; a late `FAILED`
+report does not, since the report alone does not say the code exited on its
+own, and the attempt is re-placed.
+
+Meanwhile:
+
+- The infra mark of an attempt bound to a live worker is not confirmed until a
+  heartbeat sent after the mark leaves the attempt out of what the worker runs
+  and holds, the worker's pod is gone, or the two minute confirmation valve
+  passes.
+- The worker reconnects on `Unavailable`, a broken connection or a refusal
+  because the control plane still holds its previous stream, instead of
+  exiting, without spending its reconnect budget, and holds off its idle
+  recycle and drain until what it holds is taken or dropped.
+- It keeps at most 16 outcomes and 64 KiB. At that cap it takes no new work
+  until one is acknowledged.
+- An outcome is dropped two minutes after the control plane last saw it
+  without being able to write it, and in any case after `maxWorkerLifetime`
+  (at least 12 minutes) from when it was kept.
+
+A worker built on an older runtime keeps nothing, and its attempts' infra
+marks are confirmed as before.
+
 ## Per-tenant cap
 
 On a shared, multi-team cluster one tenant must not pin unlimited idle pods and

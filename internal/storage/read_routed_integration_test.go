@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/readroute"
 	"github.com/dexadata/dexaflow/internal/storage"
@@ -28,13 +27,13 @@ func TestReadRoutedListsReadOnlyTheReplica(t *testing.T) {
 	dagID := fmt.Sprintf("read_routed_%d", time.Now().UnixNano())
 	runID, _ := seedInfraFailed(t, repo, sched, pg, ctx, dagID)
 
-	primary, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	primary, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A standby refuses writes; read-only sessions make the replica refuse them
 	// too, so a routed method that writes fails here.
-	replica, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: withOption(url, "options=-c%20default_transaction_read_only%3Don")})
+	replica, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: withOption(url, "options=-c%20default_transaction_read_only%3Don")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +121,7 @@ func TestReadRoutedFallsBackWhenTheReplicaIsDown(t *testing.T) {
 	}
 	addr := ln.Addr().String()
 	_ = ln.Close()
-	replica, err := storage.NewReplicaPostgres(ctx, config.DatabaseSection{URL: "postgres://nobody@" + addr + "/none?sslmode=disable", MaxOpenConns: 2})
+	replica, err := storage.NewReplicaPostgres(ctx, storage.DatabaseOptions{URL: "postgres://nobody@" + addr + "/none?sslmode=disable", MaxOpenConns: 2})
 	if err != nil {
 		t.Fatalf("a replica that is down must not fail the pool's creation: %v", err)
 	}

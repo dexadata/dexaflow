@@ -72,6 +72,43 @@ func BuildCommand(operator, entrypoint, operatorClass string) ([]string, error) 
 	}
 }
 
+// commandFor returns the argv for the spec the control plane served: a run's
+// callback attempt (ADR 0113) runs the runtime's --dag-callback mode on the DAG
+// module, every task the command BuildCommand builds for its operator.
+func commandFor(spec *agentv1.TaskSpec) ([]string, error) {
+	if spec.GetOperator() != dagCallbackOperator {
+		return BuildCommand(spec.GetOperator(), spec.GetEntrypoint(), spec.GetOperatorClass())
+	}
+	kind := spec.GetDagCallback()
+	if kind != "on_failure" && kind != "on_success" {
+		return nil, fmt.Errorf("dag callback kind must be on_failure or on_success, got %q", kind)
+	}
+	if spec.GetEntrypoint() == "" {
+		return nil, errors.New("dag callback requires the DAG module")
+	}
+	return []string{pythonInterpreter(), "-u", "-m", "leoflow_runtime", "--dag-callback", kind, spec.GetEntrypoint()}, nil
+}
+
+// dagCallbackOperator is the operator of a run's callback attempt (ADR 0113).
+const dagCallbackOperator = "dag_callback"
+
+// dagCallbackEnv renders what the runtime's --dag-callback mode reads: the
+// callback kind, the relevant task instance and the run's end. A task gets
+// none of them.
+func dagCallbackEnv(spec *agentv1.TaskSpec) []string {
+	var env []string
+	for _, f := range []struct{ name, value string }{
+		{"LEOFLOW_DAG_CALLBACK=", spec.GetDagCallback()},
+		{"LEOFLOW_DAG_CALLBACK_TI=", spec.GetDagCallbackTiJson()},
+		{"LEOFLOW_RUN_END_DATE=", spec.GetRunEndDate()},
+	} {
+		if f.value != "" {
+			env = append(env, f.name+f.value)
+		}
+	}
+	return env
+}
+
 // onFailureCallbackEnv signals the runtime to run the task's on_failure_callback
 // on its final failure (#424); the runtime imports dag.py for the callable only
 // when it is set. A captured operator is built from its args, which cannot carry

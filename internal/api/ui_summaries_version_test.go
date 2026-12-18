@@ -154,10 +154,12 @@ type batchRunRepo struct {
 	err        error
 	batchCalls int
 	getCalls   int
+	asked      []string
 }
 
 func (b *batchRunRepo) DagRunVersionLabels(_ context.Context, _, _ string, runIDs []string) (map[string]string, error) {
 	b.batchCalls++
+	b.asked = append(b.asked, runIDs...)
 	if b.err != nil {
 		return nil, b.err
 	}
@@ -210,5 +212,17 @@ func TestTISummariesReadRunVersionsInOneQuery(t *testing.T) {
 		if n != nil {
 			t.Errorf("run %s with a failed label read = %d, want null", run, *n)
 		}
+	}
+}
+
+// TestTISummariesLookUpOnlyRunsWithRows: a requested run with no task
+// instance has no cell to label, so its version label is not read (#1620).
+func TestTISummariesLookUpOnlyRunsWithRows(t *testing.T) {
+	reader := &fakeTaskSummary{tis: []domain.TaskInstance{{RunID: "old", TaskID: "x", State: domain.TaskStateSuccess}}}
+	versions := &fakeVersionLister{versions: []domain.DagVersion{{ID: "a", VersionNumber: 1, Version: "v1"}}}
+	runs := &batchRunRepo{labels: map[string]string{"old": "v1", "empty": "v1"}}
+	summaryVersions(t, versionedSummariesServer(reader, runs, versions), "run_ids=old,empty")
+	if len(runs.asked) != 1 || runs.asked[0] != "old" {
+		t.Errorf("labels read for %v, want only [old]", runs.asked)
 	}
 }

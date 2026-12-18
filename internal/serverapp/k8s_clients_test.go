@@ -23,9 +23,9 @@ func testBaseConfig() *rest.Config {
 	return &rest.Config{Host: "https://127.0.0.1:6443", Timeout: k8sClientTimeout}
 }
 
-// With no maintenance limits set, dispatch and maintenance share ONE client and
-// therefore one rate limiter, exactly as before the split: the effective
-// apiserver budget of an unconfigured install does not change.
+// With executor.kube_client.maintenance_qps set to 0, dispatch and
+// maintenance share ONE client and therefore one rate limiter, as before the
+// split (the server default gives maintenance its own client, ADR 0115).
 func TestNewK8sClients_DefaultSharesOneLimiter(t *testing.T) {
 	clients, err := newK8sClients(testBaseConfig(), config.KubeClientSection{QPS: 5, Burst: 10})
 	if err != nil {

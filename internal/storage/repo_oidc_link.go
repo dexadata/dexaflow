@@ -3,6 +3,9 @@ package storage
 import (
 	"context"
 	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -21,7 +24,8 @@ import (
 // as domain.ErrConflict. The candidates are locked and the update is guarded on
 // the same conditions, in one transaction. The privilege check runs after the
 // lock, so a role grant committed while the link waited is seen, and a grant
-// that starts after it waits for the link to commit.
+// that starts after it waits for the link to commit. The account changes
+// hands, so the link also ends its sessions and revokes its live API tokens.
 //
 // Whether a login may link at all (an opt-in setting, the break-glass list,
 // the trust in the identity provider's email_verified) is the caller's
@@ -62,8 +66,13 @@ func (r *Repository) LinkOIDCIdentityByEmail(ctx context.Context, tenant, email,
 	if err != nil {
 		return auth.OIDCLinkResult{}, fmt.Errorf("reading roles before oidc link: %w", err)
 	}
+	// The cutoff is taken now, after the row lock, on the clock that mints the
+	// login's session: a password session opened while the link waited for the
+	// lock is still before it.
+	cutoff := time.Now().Truncate(time.Second).Add(-time.Microsecond)
 	n, err := qtx.LinkOIDCIdentity(ctx, queries.LinkOIDCIdentityParams{
 		ID: target.ID, TenantID: tid, OidcProvider: strPtr(provider), OidcSubject: strPtr(subject),
+		SessionsCutoff: pgtype.Timestamptz{Time: cutoff, Valid: true},
 	})
 	if err != nil {
 		return auth.OIDCLinkResult{}, mapConflict(err)
@@ -73,12 +82,19 @@ func (r *Repository) LinkOIDCIdentityByEmail(ctx context.Context, tenant, email,
 		// guard can never report a link that did not happen.
 		return auth.OIDCLinkResult{}, fmt.Errorf("oidc link updated %d rows, want 1", n)
 	}
+	// The API tokens the account had go with its sessions, as when it is
+	// deactivated: they were created by whoever held the password.
+	revoked, err := qtx.RevokeUserAPITokens(ctx, queries.RevokeUserAPITokensParams{UserID: target.ID, TenantID: tid})
+	if err != nil {
+		return auth.OIDCLinkResult{}, fmt.Errorf("revoking api tokens on oidc link: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return auth.OIDCLinkResult{}, fmt.Errorf("committing oidc link tx: %w", err)
 	}
 	return auth.OIDCLinkResult{
 		User:            &auth.User{ID: uuidToString(target.ID), TenantID: tenant, Email: target.Email, Roles: roles},
 		PasswordCleared: target.HasPassword,
+		TokensRevoked:   revoked,
 	}, nil
 }
 
