@@ -92,6 +92,14 @@ flowchart LR
    Only a pod in the task namespace (`executor.task_namespace`) resolves: a token
    whose ServiceAccount lives in another namespace is refused before any pod is
    read, since the control plane creates task pods only there.
+   The pod is read from the control plane's pod informers when they hold it with the
+   UID the `TokenReview` bound the token to, and from the API server otherwise (a pod
+   created a moment ago, or a cache not synced yet), so a bootstrap usually costs one
+   API call, the `TokenReview`. The exchange has its own Kubernetes client; it takes
+   the dispatch client's limits unless `executor.kube_client.exchange_qps` and
+   `exchange_burst` (Helm `executor.kubeClient.exchangeQps` and `exchangeBurst`) are
+   set, which paces a mass restart of warm workers without touching pod creation's
+   budget.
 4. **Mint a task-scoped JWT.** The control plane returns a **task-scoped Dexaflow JWT**
    — the identity that secret scoping filters on and that liveness enforcement checks.
    Its attempt origin is the pod's creation time, so a pod that exchanges again

@@ -34,6 +34,7 @@ var LargeTables = []string{
 	"xcom_values",
 	"audit_log",
 	"usage_events",
+	"plan_changes",
 	"dag_versions",
 }
 

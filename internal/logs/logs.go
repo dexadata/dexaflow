@@ -28,6 +28,9 @@ const flushThreshold = 1 << 20 // 1 MB
 // instead of guessing. It is defined by the public contract (ADR 0099).
 type Event = logsink.Event
 
+// RawJSON is JSON text an Event keeps verbatim (logsink.RawJSON).
+type RawJSON = logsink.RawJSON
+
 // DecodeLine parses a stored log line into an Event. Lines that are not JSON
 // (legacy plain-text logs written before structured storage) decode as a
 // stdout message with a level inferred from the text, so the reader serves both

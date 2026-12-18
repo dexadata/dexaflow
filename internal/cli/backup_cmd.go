@@ -78,6 +78,7 @@ func runBackup(cmd *cobra.Command, output string) error {
 	}
 	pgVersion := detectPostgresVersion(cmd.Context(), leoflowHome)
 	manifest := newBackupManifest(version.Get().Version, schema, pgVersion)
+	manifest.Home = home
 	manifestBytes, err := marshalManifest(manifest)
 	if err != nil {
 		return fmt.Errorf("encoding manifest: %w", err)

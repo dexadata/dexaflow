@@ -1,4 +1,4 @@
--- 064_xcom_values.up.sql
+-- 070_xcom_values.up.sql
 -- The XCom value table of the Postgres datastore, fit for the Cluster edition
 -- (ADR 0117, #2732):
 --

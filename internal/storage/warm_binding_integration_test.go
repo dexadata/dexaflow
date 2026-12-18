@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -33,7 +32,7 @@ func openExecPG(t *testing.T) (*storage.Postgres, *storage.Repository, *storage.
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -66,7 +65,7 @@ func TestBindWarmAttemptStampsRunningTI(t *testing.T) {
 	// Seed our own worker-pod name so the assertion is on a value this test owns,
 	// never on whatever another test may have left in a shared table.
 	wantPod := fmt.Sprintf("leoflow-warm-%d", time.Now().UnixNano())
-	if err := exec.BindWarmAttempt(ctx, runUUID, "load", 1, 0, wantPod); err != nil {
+	if err := exec.BindWarmAttempt(ctx, runUUID, "load", 1, 0, wantPod, ""); err != nil {
 		t.Fatalf("BindWarmAttempt on a running TI = %v, want nil", err)
 	}
 
@@ -90,7 +89,7 @@ func TestBindWarmAttemptNoOpOnTerminalTI(t *testing.T) {
 	}
 
 	wantPod := fmt.Sprintf("leoflow-warm-%d", time.Now().UnixNano())
-	if err := exec.BindWarmAttempt(ctx, runUUID, "load", 1, 0, wantPod); err != nil {
+	if err := exec.BindWarmAttempt(ctx, runUUID, "load", 1, 0, wantPod, ""); err != nil {
 		t.Fatalf("BindWarmAttempt on a terminal TI = %v, want nil (a guarded no-op is not an error)", err)
 	}
 

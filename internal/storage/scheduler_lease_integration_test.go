@@ -13,7 +13,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/scheduler"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -265,7 +264,7 @@ func TestFencedSchedulerPoolRefusesAnOlderTerm(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cfg := config.DatabaseSection{URL: url, MaxOpenConns: 4}
+	cfg := storage.DatabaseOptions{URL: url, MaxOpenConns: 4}
 	main, err := storage.NewPostgres(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +303,7 @@ func TestFencedSchedulerPoolRefusesAnOlderTerm(t *testing.T) {
 		t.Fatalf("the current leader's write was refused: %v", err)
 	}
 	var app string
-	if err := schedA.Pool.QueryRow(ctx, `SELECT current_setting('application_name')`).Scan(&app); err != nil || app != fmt.Sprintf("dexaflow-leader/%d", a.Term()) {
+	if err := schedA.Pool.QueryRow(ctx, `SELECT current_setting('application_name')`).Scan(&app); err != nil || app != fmt.Sprintf("dexaflow-leader/%d;caps=dag_callbacks", a.Term()) {
 		t.Fatalf("A's session is named %q (%v), want dexaflow-leader/%d", app, err, a.Term())
 	}
 	inflight, err := schedA.Pool.Begin(ctx)

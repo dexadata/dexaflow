@@ -21,6 +21,7 @@ const (
 	detailClientClosed    = "the client closed the request before it completed"
 	detailInvalidInput    = "the request was rejected by a validation rule"
 	detailLimitExceeded   = "the request would exceed a limit set for this tenant"
+	detailSecretUseDenied = "the version would receive secrets its current version does not; a principal with use:variable or use:connection must deploy it"
 	detailTenantSuspended = "the tenant is suspended"
 	detailInternal        = "the request could not be completed; see the server logs"
 )

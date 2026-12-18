@@ -261,7 +261,13 @@ holds, then re-run.
 | 061 (`branch_decision`) | 61 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 60; retry when `task_instances` is quiet |
 | 062 (dbt manifests) | 62 | nothing: one transaction, rolled back, so neither table is there yet | 61 |
 | 063 (`schedule_tracked_since`) | 63 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 62; retry when `dags` is quiet |
-| 064 (`xcom_values`) | 64 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 63 |
+| 064 (index build) | 64 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_logical_run;` | 63 |
+| 065 (DAG callbacks) | 65 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 64; retry when `dag_runs` and `task_instances` are quiet |
+| 066 (`idx_ti_dag_callback_waiting`) | 66 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 65 |
+| 067 (`warm_worker_identity`) | 67 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 66; retry when `task_instances` is quiet |
+| 068 (`plan_changes` feed) | 68 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so neither table nor trigger is there yet | 67; retry when `task_instances`, `dag_runs`, `dags`, `pools` and `tenants` are quiet, with the scheduler scaled down or idle |
+| 069 (secret use grants) | 69 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 68 |
+| 070 (`xcom_values`) | 70 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 69 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1600,8 +1606,9 @@ upgrade. Two changes in PostgreSQL 18 can matter to the database you run:
   `--no-data-checksums` to the new `initdb` when the old cluster has none.
   Managed services handle this for you.
 
-A Lite install keeps its PostgreSQL 16 datastore; moving Lite to 18 is
-[#2570](https://github.com/dexadata/dexaflow/issues/2570).
+New Lite installs start on PostgreSQL 18. An existing Lite install keeps its
+PostgreSQL 16 datastore until you run `dexaflow lite postgres upgrade`; see
+[moving the Lite datastore from PostgreSQL 16 to 18](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
 
 ## Upgrading to 0.6.1: a skipped schedule slot is a failed run
 
@@ -1652,3 +1659,224 @@ over-broad credentials. Check these before the upgrade:
 
 All of these are configuration checks: no migration is involved, and rolling
 back to 0.6.0 restores the old defaults.
+
+## Upgrading to 0.6.2: DAG-level callbacks
+
+A DAG's own `on_failure_callback` and `on_success_callback`, refused at compile
+before, now run once per settled run as the run's callback attempt (#2568; see
+[DAG-level callbacks](/author-dags/alerting/#dag-level-on_failure_callback-and-on_success_callback)).
+Migrations 065 and 066 add what it needs: `callback_claimed_at` on
+`dag_runs`, a `type` column on `task_instances` (every existing row is a
+`task`), the `control_plane_replicas` table and a partial index that holds only
+callback attempts, so it is empty on upgrade.
+
+**Callbacks start once the rollout is over.** The leader runs a callback only
+while the whole control plane handles them, and it checks two things before
+each claim:
+
+- every scheduler and API replica records its release in
+  `control_plane_replicas`, and every replica seen in the last minute must
+  report the `dag_callbacks` capability;
+- every connection of 0.6.2 names its session
+  `dexaflow/<release>;caps=dag_callbacks` (a fenced leader's,
+  `dexaflow-leader/<term>;caps=dag_callbacks`; an `application_name` set in
+  the database URL is kept after it as `;app=<name>`), and no other session of
+  the same database and database role may be connected. Replicas of 0.6.1 and
+  earlier never write the registry, so their sessions, which carry no such
+  name, are what keep the gate closed while they run.
+
+Runs that settle while a replica of the previous release is still connected
+get no callback, and none is run later for them. Sessions named by `psql`,
+`pg_dump`, `pg_restore`, `pg_basebackup`, `pgcli`, pgAdmin, DBeaver, DataGrip,
+TablePlus or Navicat are not counted, so an operator's session does not hold
+callbacks back; any other client that connects as the control plane's role (a
+script, a migration run, a connection pooler's server connection) does, for as
+long as it stays connected. To see what holds the gate closed, run, as that
+role:
+
+```sql
+SELECT pid, application_name, backend_start FROM pg_stat_activity
+WHERE datname = current_database() AND usename = current_user
+  AND application_name NOT LIKE '%;caps=%dag_callbacks%';
+```
+
+A role reads the `application_name` of its own sessions in `pg_stat_activity`
+on every Postgres, managed ones (RDS, Cloud SQL, Azure) included, with no
+grant. Behind PgBouncer in transaction mode, a server connection keeps the
+name of the last client that used it, so the check is only as precise as the
+pooler's tracking of `application_name`; the replica registry still applies.
+A 0.6.1 leader that takes the lease back during a rollback does not end the
+sessions of an older term that 0.6.2 named, since it does not recognise the
+new name; the lease fence (ADR 0106) still refuses their writes.
+
+**Rebuild the DAG's image.** The callback attempt runs the agent and runtime
+of the DAG's image. An image built on an earlier base image fails it with
+`unsupported operator "dag_callback"`, and only the callback attempt fails:
+the run keeps its state.
+
+**Rolling back to 0.6.1 needs the down migrations first.** 0.6.1 does not know
+callback attempts: its clear would reset one like a task, and its task lists
+would show it. Before rolling the binaries back, run the down migrations with
+the 0.6.2 migrate image or CLI:
+
+```sh
+migrate -path migrations -database "$DATABASE_URL" goto 63
+```
+
+066's down deletes every callback attempt (with its history rows), resets
+the runs' callback claims and drops the partial index, in one transaction, so
+a callback that was pending or running does not run: its pod is told to stop
+at its next heartbeat. It reads `task_instances` once, as there is no index on
+`type` alone. 065's down drops `control_plane_replicas`. The `type` and
+`callback_claimed_at` columns stay: 0.6.1 never reads them, and every row it
+inserts is a `task` by the column's default. The rows of every task instance
+are kept.
+
+## Upgrading to 0.6.2: a Lite others can reach needs a 32-byte JWT secret
+
+A Lite server that listens beyond loopback (`dexaflow lite --host 0.0.0.0`,
+or any address other machines reach) now holds `auth.jwt.secret` and every
+`auth.jwt.previous_secrets` entry to the 32-byte minimum a server that is not
+Lite already had ([#2723](https://github.com/dexadata/dexaflow/issues/2723)).
+Lite makes its own 64-character secret, so only a secret you set by hand is
+affected.
+
+| Your Lite | What happens on 0.6.2 |
+|---|---|
+| Listens on loopback only (the default) | Nothing changes. |
+| Listens beyond loopback, secret of 32 bytes or more | Nothing changes. |
+| Listens beyond loopback, secret under 32 bytes | Lite refuses to start and names the setting. Set a random one, `openssl rand -hex 32`, and sign in again. |
+
+## Upgrading to 0.6.2: a new index on dag_runs
+
+Migration `064_dag_runs_dag_logical_run_index` builds
+`idx_dag_runs_dag_logical_run` on `dag_runs (dag_id, logical_date DESC,
+run_id DESC)` with `CREATE INDEX CONCURRENTLY`, so runs keep being written
+while it builds; on a large `dag_runs` table the hook Job takes longer than
+usual. Every lookup of a DAG's newest run now breaks a tie between two runs
+with the same logical date by `run_id`, the order the runs list already
+used, so the DAG list, its last-run filter and the dashboard counts always
+name the same run
+([#1620](https://github.com/dexadata/dexaflow/issues/1620)). The index is
+additive: 0.6.1 reads through `idx_dag_runs_dag_logical`, which stays, so a
+rollback keeps working. If the build is interrupted, follow the 064 row of
+[An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 0.6.2: a warm attempt's outcome survives a lost report
+
+A warm worker whose terminal report could not reach the control plane now
+keeps the attempt's outcome and re-sends it on its control stream, so the
+attempt is settled with its real result instead of running again
+([#1610](https://github.com/dexadata/dexaflow/issues/1610), see
+[warm pools](/operate/warm-pools/#a-report-that-does-not-land)). The worker
+side comes with the agent in the task image: a warm pool takes it once its
+image is rebuilt on this runtime, and a worker from an older image behaves as
+before.
+
+Migration `067_task_instance_warm_worker_identity` adds
+`warm_worker_identity` to `task_instances`, the worker identity a warm attempt
+was bound under. It is additive: 0.6.1 neither reads nor writes it, so a
+rollback keeps working. An attempt bound before the upgrade has no identity,
+so its outcome is never applied from the stream and its infra mark is
+confirmed as before.
+
+Run the migration before the new control plane rolls out, as the chart's
+migration Job does: 0.6.2 writes the column every time it binds a warm
+attempt, so a 0.6.2 replica on a schema without it fails each binding and
+runs those attempts unbound. The migration takes its lock with a 5 s
+`lock_timeout`; if it gives up on a busy `task_instances`, it leaves version
+67 dirty and nothing changed: run `migrate force 66` (or the last version
+your database had) and retry when the table is quiet. Every statement can be
+repeated.
+
+Under the token exchange transport, a warm worker whose registration names a
+pod other than its exchanged identity is now refused.
+
+## Upgrading to 0.6.2: the pod sweep collects on its own client
+
+The leader's pod sweep changes three defaults
+([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/),
+[#1610](https://github.com/dexadata/dexaflow/issues/1610)):
+
+| Setting | Before | Now |
+|---|---|---|
+| `executor.kube_client.maintenance_qps` / `maintenance_burst` (Helm `executor.kubeClient.maintenanceQps` / `maintenanceBurst`) | `0` (maintenance shares the dispatch client) under `legacy`, 20 / 40 under the `cluster` profile | 100 / 200, a separate client under both profiles |
+| `executor.collect_settled_run_pods` (Helm `executor.collectSettledRunPods`) | `false` | `true`, and the chart's executor Role grants `deletecollection` on pods |
+| `executor.pod_gc_share`, `executor.pod_gc_workers` | (new) | `0.6`, `4` |
+
+The apiserver can see up to 100 requests per second more from the control
+plane during a busy sweep; pod creation keeps its own token bucket. A failed
+pod of a settled run is deleted at the next sweep instead of after ten
+minutes, so `kubectl` no longer shows it; its logs and outcome stay in
+Dexaflow. To keep the previous behavior set `maintenanceQps: 0` (the server
+then warns that the sweep's deletes spend the dispatch budget) and
+`collectSettledRunPods: false`. A Role managed by hand without
+`deletecollection` keeps working: the server falls back to deleting pod by
+pod. `scheduler.incremental_tick` stays `off` by default and needs
+`scheduler.lease_fencing` for any other value; see
+[The incremental tick](/operate/scheduler-resilience/#the-incremental-tick)
+for running it in `shadow` before turning it `on`.
+
+Migration 068 adds the `plan_changes` feed the incremental tick will read:
+a switch table, the feed table, and row triggers on `task_instances`,
+`dag_runs`, `dags`, `pools` and `tenants` that fire only when a column the
+planner reads changes. While the switch is off, which it stays under the
+default `off`, a trigger reads one row and writes nothing. Under `off` the
+leader clears the switch and empties the feed once per leadership; under
+`shadow` and `on` the leader sets it and prunes the feed every tick. The migration
+takes a short lock on those five tables; run it when they are quiet (see the
+recovery table above if it times out).
+
+## Upgrading to 0.6.2: one tenant by default
+
+`tenancy.mode` (Helm `tenancy.mode`) is new and defaults to `single`: the
+operator service API refuses to create a tenant besides `default`
+([#2762](https://github.com/dexadata/dexaflow/issues/2762),
+[ADR 0119](/project/adrs/0119-one-tenant-by-default/)).
+
+| Your install | What to do |
+|---|---|
+| Only the tenant `default`, and you do not plan another | nothing |
+| Already has other tenants | nothing: they keep working and you can create more. The API logs at boot that `tenancy.mode: multi` makes it explicit |
+| Only `default` today, and your automation will create the first other tenant | set `tenancy.mode: multi` with the upgrade; until then that call answers `403` |
+
+To see the tenants you have: `SELECT name FROM tenants;`. No migration is
+involved, and rolling back needs no step: an earlier release ignores
+`DEXAFLOW_TENANCY_MODE`. Use `helm rollback`, which restores the values of the
+earlier release. An `upgrade` to an earlier chart refuses the `tenancy` value
+as unknown, so take it out of your values file first.
+
+## Upgrading to 0.6.2: deploying keeps the secrets a DAG receives
+
+Migration 069 adds the `use:variable` and `use:connection` permissions and
+grants them to the built-in `editor` and `operator` roles; `admin` holds every
+permission. A register or rollback by a principal without them, such as the
+`deployer` role, may give a DAG's tasks only the secrets its current version
+already receives
+([deploying and secrets](/operate/users-roles-tokens/#deploying-and-secrets)).
+
+- A CI job on the `deployer` role, or on a custom role, that adds a secret to
+  a DAG now gets `403` naming it. Deploy that version once as a user who holds
+  the permission, or grant `use:variable` / `use:connection` to the custom
+  role.
+- A new DAG that declares nothing, pushed without the permission, is stored
+  declared-only: its tasks receive no secret until a version that declares
+  them is deployed by someone who holds the permission. The register answers
+  with a warning saying so. An existing DAG that already receives the whole
+  vault keeps it on every redeploy, so this limit does not protect an install
+  that stays on `permissive`: turn on `enforce` for that.
+- `auth.secret_scoping` is no longer set by the chart. Unset, the server takes
+  the install default migration 069 records: `permissive` on an install that
+  had registered a DAG before the upgrade, `enforce` on one that had not. Set
+  `auth.secretScoping` to pin a policy. Lite stays `permissive`.
+- The cluster install profile now turns on `config.alerts.blockPrivateDestinations`:
+  an alert endpoint on a private address, or reached through
+  `HTTP_PROXY`/`HTTPS_PROXY`, needs `config.alerts.allowedCIDRs` or
+  `blockPrivateDestinations: false`.
+
+Rolling back to 0.6.1 keeps the `use` grants but drops the recorded install
+default, and going up again records it afresh: `permissive` once DAGs exist,
+so set `auth.secretScoping: enforce` first on an install that ran `enforce` by
+default. A 0.6.1 server ignores the declared-only mark, so under `permissive`
+a marked version receives the whole vault again: pause the DAGs a deploy-only
+principal created since the upgrade, or set `enforce`, before rolling back.

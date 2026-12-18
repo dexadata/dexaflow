@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -73,8 +74,13 @@ func TestLoginRateLimitCountsOnlyFailures(t *testing.T) {
 		for i := 0; i < 3; i++ {
 			do(srv, http.MethodPost, "/auth/token", bad)
 		}
-		if code := do(srv, http.MethodPost, "/auth/token", good).Code; code != http.StatusTooManyRequests {
-			t.Fatalf("after exhausting the budget with failures, login = %d, want 429", code)
+		rec := do(srv, http.MethodPost, "/auth/token", good)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("after exhausting the budget with failures, login = %d, want 429", rec.Code)
+		}
+		// The refusal says how long to wait (#2726): the rest of the window.
+		if ra, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || ra < 1 || ra > 60 {
+			t.Errorf("Retry-After = %q, want whole seconds in 1..60", rec.Header().Get("Retry-After"))
 		}
 	})
 }

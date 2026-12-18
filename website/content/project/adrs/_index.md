@@ -125,6 +125,11 @@ this page.
 - [ADR 0109: a GA publishes the images its last rc validated instead of rebuilding them](/project/adrs/0109-ga-promotes-the-rc-images/)
 - [ADR 0110: SSO sign-out ends the identity provider session, and the browser keeps the ID token for it](/project/adrs/0110-sso-sign-out-ends-the-idp-session/)
 - [ADR 0112: dbt artifacts are stored with the DAG version and the task attempt](/project/adrs/0112-dbt-artifacts-with-the-dag-version/) (Accepted)
+- [ADR 0113: a DAG's on_failure_callback and on_success_callback run once per settled run, as a callback attempt in the DAG's image](/project/adrs/0113-dag-level-callbacks-run-once-per-run/) (Accepted)
+- [ADR 0115: the scheduler tick and the pod sweep cost what changed, not what exists](/project/adrs/0115-control-plane-loops-cost-what-changed/) (Accepted)
+- [ADR 0116: a warm attempt's outcome survives a lost report](/project/adrs/0116-a-warm-attempt-outcome-survives-a-lost-report/) (Accepted)
+- [ADR 0117: Redis is optional in the Cluster edition, and Postgres is the default datastore](/project/adrs/0117-redis-optional-in-the-cluster-edition/) (Accepted)
+- [ADR 0118: A minor's first candidate opens its release branch, and cluster validation is sized to the change](/project/adrs/0118-a-minor-rc-opens-its-release-branch/) (Accepted)
 
 ## Template
 

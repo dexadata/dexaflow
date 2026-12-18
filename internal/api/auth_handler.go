@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,6 +65,12 @@ func rateLimitByIP(limiter *auth.RateLimiter) gin.HandlerFunc {
 	})
 }
 
+// setRetryAfter tells a caller over limiter's budget for key how many
+// seconds remain until it is whole again (RFC 9110 section 10.2.3).
+func setRetryAfter(c *gin.Context, limiter *auth.RateLimiter, key string) {
+	c.Header("Retry-After", strconv.Itoa(int(limiter.RetryAfter(key)/time.Second)))
+}
+
 // rateLimitedDetail is what a caller over a per-IP limit is told.
 const rateLimitedDetail = "too many requests; wait about a minute and try again"
 
@@ -74,7 +81,9 @@ func rateLimitByIPWith(limiter *auth.RateLimiter, blocked gin.HandlerFunc) gin.H
 		// Allow checks and spends in one step, so concurrent requests cannot
 		// all pass a peek before the first is counted (#2681). An IPv6 client
 		// is keyed by its /64, so rotating addresses buys no fresh budget.
-		if !limiter.Allow(auth.AddressBucket(c.ClientIP())) {
+		key := auth.AddressBucket(c.ClientIP())
+		if !limiter.Allow(key) {
+			setRetryAfter(c, limiter, key)
 			blocked(c)
 			c.Abort() // a refusal must stop the chain even if blocked forgets to
 			return
@@ -134,6 +143,7 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 		}
 		key := auth.AddressBucket(c.ClientIP())
 		if !limiter.Allow(key) {
+			setRetryAfter(c, limiter, key)
 			AbortProblem(c, http.StatusTooManyRequests, "rate limited",
 				"too many failed login attempts; wait about a minute and try again")
 			return

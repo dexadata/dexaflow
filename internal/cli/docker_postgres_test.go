@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	dexaflow "github.com/dexadata/dexaflow"
@@ -101,5 +102,37 @@ func TestEmbeddedComposeKeepsTheLegacyServiceOutOfAPlainUp(t *testing.T) {
 	if legacy.Image != "postgres:"+setup.PostgresMajor16 || len(legacy.Profiles) != 1 || legacy.Profiles[0] != dockerPG16Profile ||
 		len(legacy.Volumes) != 1 || legacy.Volumes[0] != dockerPG16Volume+":/var/lib/postgresql/data" {
 		t.Errorf("postgres16 service = %+v", legacy)
+	}
+}
+
+// TestEmbeddedComposePublishesPostgresOnLoopback: the embedded compose has a
+// fixed Postgres user and password and a Redis without one, so every service
+// publishes its port on 127.0.0.1 only, never on every interface.
+func TestEmbeddedComposePublishesPostgresOnLoopback(t *testing.T) {
+	var doc struct {
+		Services map[string]struct {
+			Image string   `yaml:"image"`
+			Ports []string `yaml:"ports"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(dexaflow.DevCompose(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for name, svc := range doc.Services {
+		if strings.HasPrefix(svc.Image, "postgres") {
+			seen++
+			if len(svc.Ports) == 0 {
+				t.Errorf("%s publishes no port", name)
+			}
+		}
+		for _, p := range svc.Ports {
+			if !strings.HasPrefix(p, "127.0.0.1:") {
+				t.Errorf("%s publishes %q; want a 127.0.0.1 host address", name, p)
+			}
+		}
+	}
+	if seen < 2 {
+		t.Errorf("found %d Postgres services; want postgres and postgres16", seen)
 	}
 }
