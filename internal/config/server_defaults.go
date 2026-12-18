@@ -292,6 +292,7 @@ var serverDefaults = map[string]any{
 	"ui.stylesheet_urls":                 []string{},
 	"ui.etag_revalidation":               false,
 	"ui.dashboard_cache_ttl":             "2s", // #2359
+	"ui.grid_cache_ttl":                  "1s", // #2737
 	"ui.plugins_dir":                     "",
 	// Must appear here even though the zero value is meaningful (the handler
 	// falls back to api.DefaultUIAutoRefreshIntervalSeconds when ≤ 0): viper's

@@ -2028,6 +2028,23 @@ settings:
       database answers. `0` reads the database on every poll; a negative value
       fails boot. Helm: set it through `extraEnv`. Hits and misses are counted
       in `dexaflow_aggregate_cache_lookups_total`.
+  ui.grid_cache_ttl:
+    edition: both
+    description: >-
+      How long the grid's task summaries of one DAG and set of runs
+      (`/ui/grid/ti_summaries`) are shared by every open grid before the
+      database is read again (#2737), in the same store as
+      `ui.dashboard_cache_ttl`: Redis when the server has it, process memory
+      otherwise. Each poll of each open tab otherwise runs its own queries, so
+      fifty tabs on one DAG cost fifty reads a second; with the cache they cost
+      one per key per TTL on each replica (one in all with Redis). The auth
+      chain still runs on every request, and the key names the tenant, so a
+      user only ever gets the summaries of what they may read. A browser that
+      just wrote (a mark-state, a clear) reads past the cache for a few
+      seconds, so it sees its own change at once; other viewers see it about
+      one TTL later. `0` reads the database on every poll; a negative value fails boot. Helm: set it through
+      `extraEnv`. Hits and misses are counted in
+      `dexaflow_aggregate_cache_lookups_total` with `kind="grid_summaries"`.
   ui.plugins_dir:
     edition: both
     description: >-

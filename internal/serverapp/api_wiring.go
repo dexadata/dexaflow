@@ -391,6 +391,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			AutoRefreshIntervalSeconds: cfg.UI.AutoRefreshIntervalSeconds,
 			Theme:                      uiTheme(cfg),
 			ETagRevalidation:           cfg.UI.ETagRevalidation,
+			GridSummaries:              gridSummaryCache(cfg, extras.aggregates, tel),
 			SPA:                        uiSrv,
 			Plugins:                    plugins,
 			Workspace:                  editorFS,
@@ -511,9 +512,10 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, servesAPI bool, apiSrv,
 // aggregateStore picks the store the dashboard's aggregates are shared
 // through: Redis when the server has it, through a client of its own that
 // fails fast, so every API replica shares one value per key; else process
-// memory (Lite, a single process). The returned func closes what it opened.
+// memory (Lite, a single process). The grid summaries (#2737) share it. The
+// returned func closes what it opened.
 func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcache.Store, closeStore func()) {
-	if !cfg.Redis.Configured() || cfg.UI.DashboardCacheTTL <= 0 {
+	if !cfg.Redis.Configured() || (cfg.UI.DashboardCacheTTL <= 0 && cfg.UI.GridCacheTTL <= 0) {
 		return aggcache.NewMemoryStore(), func() {}
 	}
 	client, err := storage.NewCacheRedisClient(redisOptions(cfg.Redis))
@@ -535,6 +537,22 @@ func dashboardStats(cfg *config.ServerConfig, base api.DashboardStatsReader, sto
 		rec = tel.Metrics
 	}
 	return aggcache.NewDashboard(base, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
+}
+
+// gridSummaryCache shares the grid's task summaries through store for
+// ui.grid_cache_ttl (#2737); nil when the TTL is 0 or there is no store.
+func gridSummaryCache(cfg *config.ServerConfig, store aggcache.Store, tel *observability.Telemetry) api.GridSummaryCache {
+	if cfg.UI.GridCacheTTL <= 0 || store == nil {
+		return nil
+	}
+	var rec aggcache.Recorder
+	if tel.Metrics != nil {
+		rec = tel.Metrics
+	}
+	cache := aggcache.New(store, cfg.UI.GridCacheTTL, tel.Logger, rec)
+	return func(ctx context.Context, key string, load func(context.Context) (api.GridSummaries, error)) (api.GridSummaries, error) {
+		return aggcache.Load(ctx, cache, "grid_summaries", key, load)
+	}
 }
 
 // sharedRateLimits returns the Redis counter the sign-in rate limits share
