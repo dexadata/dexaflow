@@ -343,6 +343,9 @@ func (d *Dispatcher) checkChanges(hook int, ch admission.Changes, policy *domain
 			errs = append(errs, err)
 		}
 	}
+	if err := policy.CheckLabels(ch.Labels); err != nil {
+		errs = append(errs, err)
+	}
 	if sa := ch.ServiceAccount; sa != "" && sa != d.defaultTaskServiceAccount {
 		if msgs := validation.IsDNS1123Subdomain(sa); len(msgs) > 0 {
 			errs = append(errs, fmt.Errorf("service account %q: %s", sa, strings.Join(msgs, "; ")))

@@ -137,14 +137,13 @@ func TestWarnStartupEmitsEveryOIDCWarningOnAnAPIReplica(t *testing.T) {
 // report landed on: auth.oidc.jit_provisioning defaults to false, and the docs
 // describe that as "a pre-provisioned user is required".
 //
-// No pre-provisioning path exists. A login is resolved ONLY by
-// FindUserByOIDCSubject (internal/api/oidc_handler.go), so a row matches only if
-// it carries oidc_provider and oidc_subject, and the sole statement that writes
-// those two columns is CreateOIDCUser (internal/storage/queries/users.sql),
-// reached only from jitProvision, which runs only when the flag is on. No API,
-// no CLI and no migration writes them. With the flag off, every first login is
-// denied as no_user_jit_off, and there is nothing an operator can do to create a
-// user that would match.
+// A login is resolved ONLY by FindUserByOIDCSubject
+// (internal/api/oidc_handler.go), so a row matches only if it carries
+// oidc_provider and oidc_subject, and only jitProvision and the opt-in link by
+// email (auth.oidc.link_by_email) write those two columns. No API, no CLI and
+// no migration writes them. With both off, every first login is denied as
+// no_user_jit_off, and there is nothing an operator can do to create a user
+// that would match.
 //
 // It is a WARN and not a boot failure because an operator who wrote the two
 // columns with SQL by hand has a deployment that works, and boot must not break
@@ -163,6 +162,23 @@ func TestJITWarningNamesTheOnlyProvisioningPath(t *testing.T) {
 	t.Run("jit on: silent", func(t *testing.T) {
 		if w := oidcJITWarnings(oidcAuth(func(a *config.AuthSection) { a.OIDC.JITProvisioning = true })); len(w) != 0 {
 			t.Errorf("warned with provisioning enabled: %s", w[0].Msg)
+		}
+	})
+
+	t.Run("jit off, link on: silent", func(t *testing.T) {
+		w := oidcJITWarnings(oidcAuth(func(a *config.AuthSection) {
+			a.OIDC.JITProvisioning = false
+			a.OIDC.LinkByEmail = true
+		}))
+		if len(w) != 0 {
+			t.Errorf("warned although a pre-created account links on its first login: %s", w[0].Msg)
+		}
+	})
+
+	t.Run("jit off names the link as the other way in", func(t *testing.T) {
+		w := oidcJITWarnings(oidcAuth(func(a *config.AuthSection) { a.OIDC.JITProvisioning = false }))
+		if len(w) == 0 || !strings.Contains(w[0].Msg, "link_by_email") {
+			t.Errorf("the warning does not name auth.oidc.link_by_email: %v", w)
 		}
 	})
 

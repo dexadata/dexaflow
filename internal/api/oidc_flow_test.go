@@ -167,6 +167,19 @@ type fakeOIDCStore struct {
 	// beforeCreate runs at the start of CreateOIDCUser, so a test can stage a
 	// concurrent login that committed between the lookup and the insert.
 	beforeCreate func(*fakeOIDCStore)
+	// inactive marks local users (by ID) as deactivated, admin as holding an
+	// administrative permission, the two accounts a link must refuse.
+	inactive map[string]bool
+	// linkErr is what LinkOIDCIdentityByEmail returns, standing in for a
+	// database fault; beforeLink runs first, to stage a concurrent login.
+	linkErr    error
+	beforeLink func(*fakeOIDCStore)
+	linkCalls  int
+	linked     []string // IDs of the local users a link bound
+	// noPassword marks local users (by ID) created without a password, and
+	// tokens counts each local user's live API tokens, both reported by a link.
+	noPassword map[string]bool
+	tokens     map[string]int64
 }
 
 type createdOIDC struct {
@@ -181,10 +194,13 @@ type reconcileCall struct {
 
 func newFakeOIDCStore() *fakeOIDCStore {
 	return &fakeOIDCStore{
-		users:  map[string]*auth.User{},
-		active: map[string]bool{},
-		local:  map[string]*auth.User{},
-		roles:  map[string]bool{"viewer": true, "editor": true, "operator": true, "admin": true},
+		users:      map[string]*auth.User{},
+		active:     map[string]bool{},
+		local:      map[string]*auth.User{},
+		inactive:   map[string]bool{},
+		noPassword: map[string]bool{},
+		tokens:     map[string]int64{},
+		roles:      map[string]bool{"viewer": true, "editor": true, "operator": true, "admin": true},
 	}
 }
 
@@ -255,6 +271,60 @@ func (s *fakeOIDCStore) CreateOIDCUser(_ context.Context, tenant, email, provide
 	u := &auth.User{ID: "jit-" + subject, TenantID: tenant, Email: email, Roles: roles}
 	s.seed(provider, subject, u, true)
 	return u, nil
+}
+
+// LinkOIDCIdentityByEmail mirrors the repository: the address is compared
+// without case over every account of the tenant, linked or not, and the one
+// match must be active, unlinked and hold no admin role.
+func (s *fakeOIDCStore) LinkOIDCIdentityByEmail(_ context.Context, tenant, email, provider, subject string) (auth.OIDCLinkResult, error) {
+	s.linkCalls++
+	if s.beforeLink != nil {
+		s.beforeLink(s)
+	}
+	if s.linkErr != nil {
+		return auth.OIDCLinkResult{}, s.linkErr
+	}
+	// The repository compares lower(email) with lower($2): only the caller
+	// trims, so an address with spaces matches nothing.
+	var hits []string
+	for k, u := range s.local {
+		if u.TenantID == tenant && strings.EqualFold(u.Email, email) {
+			hits = append(hits, k)
+		}
+	}
+	linkedHits, linkedActive := 0, false
+	for k, u := range s.users {
+		if u.TenantID == tenant && strings.EqualFold(u.Email, email) {
+			linkedHits++
+			linkedActive = s.active[k]
+		}
+	}
+	// The repository names an inactive row before a linked one (linkTarget).
+	switch {
+	case len(hits)+linkedHits == 0:
+		return auth.OIDCLinkResult{}, auth.ErrUserNotFound
+	case len(hits)+linkedHits > 1:
+		return auth.OIDCLinkResult{}, auth.ErrLinkAmbiguous
+	case linkedHits == 1 && !linkedActive:
+		return auth.OIDCLinkResult{}, auth.ErrLinkInactive
+	case linkedHits == 1:
+		return auth.OIDCLinkResult{}, auth.ErrLinkAlreadyLinked
+	}
+	u := s.local[hits[0]]
+	if s.inactive[u.ID] {
+		return auth.OIDCLinkResult{}, auth.ErrLinkInactive
+	}
+	for _, r := range u.Roles {
+		if r == "admin" {
+			return auth.OIDCLinkResult{}, auth.ErrLinkPrivileged
+		}
+	}
+	delete(s.local, hits[0])
+	s.seed(provider, subject, u, true)
+	s.linked = append(s.linked, u.ID)
+	prior := *u
+	prior.Roles = append([]string(nil), u.Roles...)
+	return auth.OIDCLinkResult{User: &prior, PasswordCleared: !s.noPassword[u.ID], TokensRevoked: s.tokens[u.ID]}, nil
 }
 
 func (s *fakeOIDCStore) RoleExists(_ context.Context, _ string, role string) (bool, error) {
@@ -361,6 +431,7 @@ func testOIDCSettings(c config.OIDCSection) OIDCSettings {
 		DefaultRole:      c.DefaultRole,
 		BreakGlassEmails: c.BreakGlassEmails,
 		JITProvisioning:  c.JITProvisioning,
+		LinkByEmail:      c.LinkByEmail,
 		AutoRedirect:     c.AutoRedirect,
 		Logout:           c.Logout,
 	}

@@ -116,7 +116,6 @@ func sharedServerEnv(p liteEnvParams) []string {
 	host, port, adminHash, adminEmail, jwtSecret := p.host, p.port, p.adminHash, p.adminEmail, p.jwtSecret
 	env := []string{
 		fmt.Sprintf("LEOFLOW_SERVER_HTTP_ADDR=%s:%d", resolveBindHost(host, adminHash), port),
-		"LEOFLOW_SERVER_GRPC_ADDR=" + devGRPCBindAddr(port),
 		"LEOFLOW_SERVER_METRICS_ADDR=" + devMetricsBindAddr(port),
 		// Lite has no OTLP collector locally; disabling the exporter avoids a noisy
 		// "connection refused to :4317" every export interval. Prometheus metrics
@@ -268,13 +267,14 @@ func loadLiteAdmin(cmd *cobra.Command) liteEnvParams {
 // the project workdir (so dag.py imports), the venv Python (boot fallback when
 // the per-DAG venv lookup misses), the per-DAG venvs root (LEOFLOW_LITE_VENVS_ROOT:
 // the subprocess executor consults <root>/<dag_id>/bin/python to override the
-// fallback per task), and a dialable control-plane address (the server binds
-// 0.0.0.0, which is not a dial target).
+// fallback per task), and the gRPC listener on loopback, which is also the
+// address the local agents dial.
 func subprocessServerEnv(p liteEnvParams, agentBin, workDir, venvPython, venvsRoot string) []string {
 	return append(sharedServerEnv(p),
+		"LEOFLOW_SERVER_GRPC_ADDR="+devGRPCBindAddr(p.port),
 		"LEOFLOW_EXECUTOR_TYPE=subprocess",
 		"LEOFLOW_EXECUTOR_AGENT_PATH="+agentBin,
-		"LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR=127.0.0.1"+devGRPCBindAddr(p.port),
+		"LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="+devGRPCBindAddr(p.port),
 		"LEOFLOW_EXECUTOR_SUBPROCESS_WORKDIR="+workDir,
 		"LEOFLOW_PYTHON="+venvPython,
 		"LEOFLOW_LITE_VENVS_ROOT="+venvsRoot,
@@ -286,6 +286,7 @@ func subprocessServerEnv(p liteEnvParams, agentBin, workDir, venvPython, venvsRo
 // product cluster) and the host address task pods dial back for gRPC.
 func clusterServerEnv(p liteEnvParams, kubeconfig string) []string {
 	return append(sharedServerEnv(p),
+		"LEOFLOW_SERVER_GRPC_ADDR="+devClusterGRPCBindAddr(p.port),
 		"LEOFLOW_EXECUTOR_TYPE=kubernetes",
 		"KUBECONFIG="+kubeconfig,
 		"LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="+devHostGRPCAddr(p.port),

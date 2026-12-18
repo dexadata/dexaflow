@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'A login refused by the rate limit, and every other per-address limit of the API, now answers `429` with a `Retry-After` header naming the seconds until the budget is whole again (#2726).'
-time: 2026-12-16T08:00:00.000000000+00:00

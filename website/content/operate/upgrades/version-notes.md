@@ -266,6 +266,7 @@ holds, then re-run.
 | 066 (`idx_ti_dag_callback_waiting`) | 66 | an INVALID `idx_ti_dag_callback_waiting`: run `DROP INDEX CONCURRENTLY IF EXISTS idx_ti_dag_callback_waiting;` | 65 |
 | 067 (`warm_worker_identity`) | 67 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 66; retry when `task_instances` is quiet |
 | 068 (`plan_changes` feed) | 68 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so neither table nor trigger is there yet | 67; retry when `task_instances`, `dag_runs`, `dags`, `pools` and `tenants` are quiet, with the scheduler scaled down or idle |
+| 069 (secret use grants) | 69 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 68 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1843,3 +1844,38 @@ involved, and rolling back needs no step: an earlier release ignores
 `DEXAFLOW_TENANCY_MODE`. Use `helm rollback`, which restores the values of the
 earlier release. An `upgrade` to an earlier chart refuses the `tenancy` value
 as unknown, so take it out of your values file first.
+
+## Upgrading to 0.6.2: deploying keeps the secrets a DAG receives
+
+Migration 069 adds the `use:variable` and `use:connection` permissions and
+grants them to the built-in `editor` and `operator` roles; `admin` holds every
+permission. A register or rollback by a principal without them, such as the
+`deployer` role, may give a DAG's tasks only the secrets its current version
+already receives
+([deploying and secrets](/operate/users-roles-tokens/#deploying-and-secrets)).
+
+- A CI job on the `deployer` role, or on a custom role, that adds a secret to
+  a DAG now gets `403` naming it. Deploy that version once as a user who holds
+  the permission, or grant `use:variable` / `use:connection` to the custom
+  role.
+- A new DAG that declares nothing, pushed without the permission, is stored
+  declared-only: its tasks receive no secret until a version that declares
+  them is deployed by someone who holds the permission. The register answers
+  with a warning saying so. An existing DAG that already receives the whole
+  vault keeps it on every redeploy, so this limit does not protect an install
+  that stays on `permissive`: turn on `enforce` for that.
+- `auth.secret_scoping` is no longer set by the chart. Unset, the server takes
+  the install default migration 069 records: `permissive` on an install that
+  had registered a DAG before the upgrade, `enforce` on one that had not. Set
+  `auth.secretScoping` to pin a policy. Lite stays `permissive`.
+- The cluster install profile now turns on `config.alerts.blockPrivateDestinations`:
+  an alert endpoint on a private address, or reached through
+  `HTTP_PROXY`/`HTTPS_PROXY`, needs `config.alerts.allowedCIDRs` or
+  `blockPrivateDestinations: false`.
+
+Rolling back to 0.6.1 keeps the `use` grants but drops the recorded install
+default, and going up again records it afresh: `permissive` once DAGs exist,
+so set `auth.secretScoping: enforce` first on an install that ran `enforce` by
+default. A 0.6.1 server ignores the declared-only mark, so under `permissive`
+a marked version receives the whole vault again: pause the DAGs a deploy-only
+principal created since the upgrade, or set `enforce`, before rolling back.

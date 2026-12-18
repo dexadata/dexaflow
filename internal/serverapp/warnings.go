@@ -52,6 +52,7 @@ func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
 		oidcWarnings = append(oidcWarnings, oidcClientSecretWarnings(cfg.Auth)...)
 		oidcWarnings = append(oidcWarnings, oidcJITWarnings(cfg.Auth)...)
 		oidcWarnings = append(oidcWarnings, oidcBreakGlassWarnings(cfg.Auth)...)
+		oidcWarnings = append(oidcWarnings, iapWarnings(cfg.Auth)...)
 		// Not OIDC-specific, but API-side for the same reason: the process that
 		// serves the sign-in page and the callback is the one that sets the cookie.
 		oidcWarnings = append(oidcWarnings, sessionCookieWarnings(cfg.Auth)...)
@@ -587,31 +588,32 @@ func sortedPairs(m map[string]string) iter.Seq2[string, string] {
 	}
 }
 
-// oidcJITWarnings reports an OIDC deployment with just-in-time provisioning off.
+// oidcJITWarnings reports an OIDC deployment where no first login can succeed:
+// just-in-time provisioning and the link by email both off.
 //
-// The flag reads as "require a pre-provisioned user", but no pre-provisioning
-// path exists. A login resolves a user ONLY through FindUserByOIDCSubject, so a
-// row matches only if it carries oidc_provider and oidc_subject, and the sole
-// statement that writes those two columns is CreateOIDCUser, reached only from
-// the JIT path. No API endpoint, CLI command or migration writes them. With the
-// flag off, every first login is denied (audited no_user_jit_off) and the
-// operator has no supported way to create a user that would ever match.
+// The flag reads as "require a pre-provisioned user", but a login resolves a
+// user ONLY through FindUserByOIDCSubject, so a row matches only if it carries
+// oidc_provider and oidc_subject, and the statements that write those columns
+// run only from the JIT path and from auth.oidc.link_by_email. No API
+// endpoint, CLI command or migration writes them. With both off, every first
+// login is denied (audited no_user_jit_off). With the link on, an account the
+// operator creates beforehand is matched by its address, which is the
+// pre-provisioning D4 describes (ADR 0057, amendment on D3).
 //
 // It is a WARN and not a boot failure because an operator who wrote the two
 // columns directly with SQL has a working deployment, and boot must not break
-// it. Closing the gap properly is linking an existing user by verified email
-// (ADR 0057 D3), which is a behavior change and not an RC fix.
+// it.
 func oidcJITWarnings(c config.AuthSection) []configWarning {
 	const key = "auth.oidc.jit_provisioning"
-	if c.Provider != config.AuthProviderOIDC || c.OIDC.JITProvisioning {
+	if c.Provider != config.AuthProviderOIDC || c.OIDC.JITProvisioning || c.OIDC.LinkByEmail {
 		return nil
 	}
 	return []configWarning{{
-		Msg: "auth.provider: oidc with " + key + " disabled denies every first login (audited no_user_jit_off): " +
-			"a login matches a user only by (oidc_provider, oidc_subject), and the only statement that writes those " +
-			"columns is the just-in-time provisioning this flag disables. No API, CLI or migration can pre-provision " +
-			"an OIDC identity, so with this off nobody can sign in for the first time. Set " + key + " to true, " +
-			"together with " + defaultRoleKey + " or auth.oidc.role_mappings so a provisioned user gets the roles you intend",
+		Msg: "auth.provider: oidc with " + key + " and auth.oidc.link_by_email disabled denies every first login " +
+			"(audited no_user_jit_off): a login matches a user only by (oidc_provider, oidc_subject), and only " +
+			"just-in-time provisioning or the link by email write those columns. Set " + key + " to true, together " +
+			"with " + defaultRoleKey + " or auth.oidc.role_mappings so a provisioned user gets the roles you intend, " +
+			"or set auth.oidc.link_by_email to true and create the users beforehand",
 		Key:        key,
 		Value:      "false",
 		MissingKey: key,

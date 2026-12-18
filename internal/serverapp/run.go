@@ -202,6 +202,11 @@ func Run(ctx context.Context, opts Options) error {
 	// stops it (ADR 0090 decision 5).
 	ctx, releaseReplaced := stopOnReplaced(ctx, pg)
 	defer releaseReplaced()
+	// An unset auth.secret_scoping takes the install default before the API
+	// and the agent server read it.
+	if serr := resolveSecretScoping(ctx, cfg, databaseSecretScopingDefault(pg), tel.Logger); serr != nil {
+		return serr
+	}
 	// Every replica, in every role, records its release and capabilities, so
 	// the leader claims DAG callbacks only once the whole control plane
 	// handles them (ADR 0113, section 6).
@@ -290,14 +295,10 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer stopScheduler()
 
-	agentAddr := cfg.Executor.AgentControlPlaneAddr
-	if agentAddr == "" {
-		agentAddr = cfg.Server.GRPCAddr
-	}
 	executorInfo := api.ExecutorInfo{
 		PodDispatchEnabled:    executorDispatchEnabled(cfg, servesScheduler, podDispatch),
 		TaskNamespace:         cfg.Executor.TaskNamespace,
-		AgentControlPlaneAddr: agentAddr,
+		AgentControlPlaneAddr: agentControlPlaneAddr(cfg),
 	}
 
 	// Dependency health probes (Postgres, and Redis when configured). Built once
@@ -607,6 +608,9 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 		stopObs()
 		return nil, nil, nil, nil, errors.Join(fmt.Errorf("redis: %w", cerr), rd.Close())
 	}
+	// Redis holds every tenant's XCom values and live logs, and task pods share
+	// its network: a Redis without a password is open to any task that reaches it.
+	storage.WarnUnauthenticatedRedis(redisOptions(cfg.Redis), logger)
 	stopMem := storage.WatchRedisMemory(ctx, rd, metrics, logger, 30*time.Second)
 	cleanup = func() {
 		stopMem()
@@ -764,4 +768,13 @@ func replicaFallbackObserver(tel *observability.Telemetry) func(reason string, e
 // #1705). A DAG's own is_paused_upon_creation still wins over it.
 func registrationOption(cfg *config.ServerConfig) storage.Option {
 	return storage.WithDagsArePausedAtCreation(cfg.DagsArePausedAtCreation)
+}
+
+// agentControlPlaneAddr is the address task agents dial: the configured
+// executor override, else the server's own gRPC address.
+func agentControlPlaneAddr(cfg *config.ServerConfig) string {
+	if addr := cfg.Executor.AgentControlPlaneAddr; addr != "" {
+		return addr
+	}
+	return cfg.Server.GRPCAddr
 }

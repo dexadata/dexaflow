@@ -108,8 +108,9 @@ type AlertsConfig struct {
 // token in dexaflow.yaml: that keeps credentials out of the compiled dag.json and
 // mirrors the env-ref secret discipline.
 type AlertRule struct {
-	// Type is the channel: "slack" (Slack incoming webhook) or "webhook" (a generic
-	// HTTP POST, e.g. PagerDuty/Opsgenie/Teams). Validated by the schema enum.
+	// Type is the channel: "slack", "google_chat", "teams" (a Workflows webhook)
+	// or "discord" (each channel's incoming webhook), or "webhook" (a generic
+	// HTTP POST, e.g. PagerDuty or Opsgenie). Validated by the schema enum.
 	Type string `json:"type" yaml:"type"`
 	// Conn is the managed Dexaflow connection id holding the endpoint (and secret).
 	Conn string `json:"conn" yaml:"conn"`

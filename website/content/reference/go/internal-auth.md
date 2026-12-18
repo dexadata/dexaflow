@@ -839,7 +839,7 @@ An invalid incoming token \(bad signature, wrong audience, expired\) returns an 
 Renewal RE\-PROVES the principal: after the claims check and the ceiling check it reloads the user from the store, exactly as Authenticate does, and refuses \(ErrInvalidToken\) when the account is inactive or its row is gone. Issuing a credential is not weaker than using one, so a deactivated user must stop receiving fresh tokens, not merely stop being able to spend them. The same two carve\-outs Authenticate makes apply verbatim: a nil store \(no data plane bound, the trusted in\-process minting context\) and the dev\-token subject, which has no backing row by design. Any other store failure fails closed; that adds no failure mode, because a database blip that refuses this renewal would refuse the following request anyway, and the client's refresh is best\-effort. Roles on the re\-minted token come from the reload, so a role revoked mid\-session is reflected at once rather than carried forward from the old claims.
 
 <a name="OIDCLinkResult"></a>
-## type [OIDCLinkResult](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/oidc_link.go#L26-L33>)
+## type [OIDCLinkResult](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/oidc_link.go#L26-L36>)
 
 OIDCLinkResult describes an identity bound to an existing account.
 
@@ -851,6 +851,9 @@ type OIDCLinkResult struct {
     // PasswordCleared reports whether the account had a local password, which
     // the link removed: from then on the identity provider is its only sign-in.
     PasswordCleared bool
+    // TokensRevoked is how many live API tokens of the account the link
+    // revoked. Its sessions end too (sessions_valid_after).
+    TokensRevoked int64
 }
 ```
 

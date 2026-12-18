@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'The upgrade docs name the managed Lite datastore at `~/.dexaflow/pgdata` and point the PostgreSQL 18 note at `dexaflow lite postgres upgrade` (#2724).'
-time: 2026-12-16T08:00:02.000000000+00:00

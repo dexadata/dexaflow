@@ -306,7 +306,9 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 
 // deliversDeclaredOnly reports whether the task receives only the secrets it
 // declared: always under enforce, and under permissive when the task declared
-// any of this kind. Only a task that declared nothing of a kind gets the whole
+// any of this kind or its version is declared-only for the kind (a version a
+// principal without the use permission registered, domain.SecretUseGate).
+// Only a task that declared nothing of a kind gets the whole
 // tenant vault of that kind under permissive, so code that runs in a declaring
 // task (a library it imports, a compromised dependency) cannot read the
 // tenant's other secrets of that kind. The kinds are scoped apart: a task that
@@ -326,9 +328,9 @@ func (s *Server) deliversDeclaredOnly(ctx context.Context, id *auth.AgentIdentit
 			return false, status.Error(codes.Unavailable, "loading task spec for secret scoping")
 		}
 		if kind == "connections" {
-			return len(spec.DeclaredConnections) > 0, nil
+			return len(spec.DeclaredConnections) > 0 || spec.ConnectionsDeclaredOnly, nil
 		}
-		return len(spec.DeclaredVariables) > 0, nil
+		return len(spec.DeclaredVariables) > 0 || spec.VariablesDeclaredOnly, nil
 	default:
 		return false, nil
 	}

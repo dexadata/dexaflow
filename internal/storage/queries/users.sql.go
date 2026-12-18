@@ -500,17 +500,19 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (InsertU
 
 const linkOIDCIdentity = `-- name: LinkOIDCIdentity :execrows
 UPDATE users
-SET oidc_provider = $3, oidc_subject = $4, password_hash = NULL
+SET oidc_provider = $3, oidc_subject = $4, password_hash = NULL,
+    sessions_valid_after = GREATEST(sessions_valid_after, $5::timestamptz)
 WHERE id = $1 AND tenant_id = $2
   AND is_active
   AND oidc_provider IS NULL AND oidc_subject IS NULL
 `
 
 type LinkOIDCIdentityParams struct {
-	ID           pgtype.UUID `json:"id"`
-	TenantID     pgtype.UUID `json:"tenant_id"`
-	OidcProvider *string     `json:"oidc_provider"`
-	OidcSubject  *string     `json:"oidc_subject"`
+	ID             pgtype.UUID        `json:"id"`
+	TenantID       pgtype.UUID        `json:"tenant_id"`
+	OidcProvider   *string            `json:"oidc_provider"`
+	OidcSubject    *string            `json:"oidc_subject"`
+	SessionsCutoff pgtype.Timestamptz `json:"sessions_cutoff"`
 }
 
 // Bind an OIDC identity to one existing account and remove its local
@@ -519,12 +521,21 @@ type LinkOIDCIdentityParams struct {
 // a concurrent link or deactivation makes it a no-op the caller reports. A
 // subject already bound elsewhere fails the (oidc_provider, oidc_subject)
 // unique and surfaces as a conflict.
+//
+// The account changes hands, so the sessions it had end, as on a password
+// change (#2684): sessions_valid_after becomes the caller's cutoff, the end of
+// the second before the link, taken on the application clock that mints the
+// login's session. The check compares whole seconds and refuses a session from
+// the cutoff's own second, so a cutoff in the link's own second would refuse
+// that session too. A later cutoff already stored (a deactivation or password
+// change in the same second) is never moved back.
 func (q *Queries) LinkOIDCIdentity(ctx context.Context, arg LinkOIDCIdentityParams) (int64, error) {
 	result, err := q.db.Exec(ctx, linkOIDCIdentity,
 		arg.ID,
 		arg.TenantID,
 		arg.OidcProvider,
 		arg.OidcSubject,
+		arg.SessionsCutoff,
 	)
 	if err != nil {
 		return 0, err

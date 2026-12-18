@@ -284,7 +284,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "type": { "type": "string", "enum": ["slack", "webhook"], "description": "Channel: slack (incoming webhook) or webhook (generic HTTP POST)." },
+              "type": { "type": "string", "enum": ["slack", "google_chat", "teams", "discord", "webhook"], "description": "Channel: slack, google_chat, teams (Workflows webhook) or discord incoming webhook, or webhook (generic HTTP POST)." },
               "conn": { "type": "string", "minLength": 1, "description": "Managed Dexaflow connection id holding the endpoint and its secret. Required — no literal URLs/tokens in leoflow.yaml." },
               "message": { "type": "string", "description": "Optional notification body, templated with run context ({{dag}}, {{run_id}}, {{task}})." }
             },

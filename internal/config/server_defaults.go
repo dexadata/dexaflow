@@ -98,7 +98,7 @@ var serverDefaults = map[string]any{
 	// nothing and only its declared set to one that declared some. enforce
 	// liveness stops a finished or superseded attempt's token from reading
 	// secrets; observe only logs that it would have.
-	"auth.secret_scoping":       "permissive",
+	"auth.secret_scoping":       "",
 	"auth.secret_liveness_mode": "enforce",
 	// Agent-token transport (ADR 0055 Fix #3). Ships SAFE by default: envvar keeps
 	// the plaintext LEOFLOW_AGENT_TOKEN env var (today's behavior, byte-identical).
@@ -137,14 +137,27 @@ var serverDefaults = map[string]any{
 	"auth.oidc.allowed_email_domains": []string{},
 	"auth.oidc.break_glass_emails":    []string{},
 	"auth.oidc.jit_provisioning":      false,
+	"auth.oidc.link_by_email":         false,
 	// Registered so viper binds LEOFLOW_AUTH_OIDC_AUTO_REDIRECT. Without an entry
 	// here the chart renders the variable and the server ignores it: a setting
 	// that looks configured and is not. TestDocumentedEnvVarsBind caught this
 	// once before, and the rebase onto the session-cookie fix dropped it again.
-	"auth.oidc.auto_redirect":             false,
-	"auth.oidc.logout":                    OIDCLogoutIDP,
-	"auth.oidc.post_logout_redirect_url":  "",
-	"auth.oidc.clock_skew_seconds":        60,
+	"auth.oidc.auto_redirect":            false,
+	"auth.oidc.logout":                   OIDCLogoutIDP,
+	"auth.oidc.post_logout_redirect_url": "",
+	"auth.oidc.clock_skew_seconds":       60,
+	// ADR 0120. auth.iap.tenant_claims is file-only for the same reason as
+	// the OIDC maps above.
+	"auth.iap.audience":                   "",
+	"auth.iap.jwks_url":                   "",
+	"auth.iap.tenant":                     "",
+	"auth.iap.tenant_claim":               "",
+	"auth.iap.allowed_email_domains":      []string{},
+	"auth.iap.default_role":               "",
+	"auth.iap.break_glass_emails":         []string{},
+	"auth.iap.jit_provisioning":           true,
+	"auth.iap.clock_skew_seconds":         30,
+	"auth.iap.require_assertion":          true,
 	"scheduler.loop_interval_ms":          1000,
 	"scheduler.enabled":                   true,
 	"scheduler.pool_starvation_threshold": "60s",
@@ -194,6 +207,10 @@ var serverDefaults = map[string]any{
 	"executor.defaults.execution_allowlist.priority_classes": []string{},
 	"executor.defaults.execution_allowlist.service_accounts": []string{},
 	"executor.defaults.execution_allowlist.images":           []string{},
+	// The control plane's own accounts and selector labels, which no DAG may
+	// use (the chart stamps them when task pods share its namespace).
+	"executor.defaults.execution_allowlist.denied_service_accounts": []string{},
+	"executor.defaults.execution_allowlist.denied_labels":           []string{},
 	// client-go's own defaults for the dispatch client, and a separate
 	// maintenance client (ADR 0115 section 6), so the sweep's deletes never
 	// take a token pod creation needs. maintenance_qps 0 shares the dispatch

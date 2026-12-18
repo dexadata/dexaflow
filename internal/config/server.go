@@ -580,6 +580,9 @@ func decodeDottedOIDCMaps(configFile string, c *ServerConfig) error {
 				RoleMappings map[string]string `yaml:"role_mappings"`
 				TenantClaims map[string]string `yaml:"tenant_claims"`
 			} `yaml:"oidc"`
+			IAP struct {
+				TenantClaims map[string]string `yaml:"tenant_claims"`
+			} `yaml:"iap"`
 		} `yaml:"auth"`
 	}
 	if err := yaml.Unmarshal(data, &raw); err != nil {
@@ -587,6 +590,7 @@ func decodeDottedOIDCMaps(configFile string, c *ServerConfig) error {
 	}
 	c.Auth.OIDC.RoleMappings = raw.Auth.OIDC.RoleMappings
 	c.Auth.OIDC.TenantClaims = raw.Auth.OIDC.TenantClaims
+	c.Auth.IAP.TenantClaims = raw.Auth.IAP.TenantClaims
 	return nil
 }
 
@@ -663,9 +667,9 @@ func (c *ServerConfig) Validate() error {
 	if _, err := egress.NewPolicy(c.Scheduler.Alerts.AllowedCIDRs); err != nil {
 		return fmt.Errorf("scheduler.alerts.allowed_cidrs: %w", err)
 	}
-	// Both providers mint the app's own HS256 _token (oidc mints it after the IdP
-	// verify), so the JWT secret is required for either.
-	if (c.Auth.Provider == AuthProviderJWT || c.Auth.Provider == AuthProviderOIDC) && c.Auth.JWT.Secret == "" {
+	// Every provider mints the app's own HS256 _token (oidc and iap mint it
+	// after verifying the IdP's token), so the JWT secret is required for each.
+	if (c.Auth.Provider == AuthProviderJWT || c.Auth.Provider == AuthProviderOIDC || c.Auth.Provider == AuthProviderIAP) && c.Auth.JWT.Secret == "" {
 		return errors.New("auth.jwt.secret is required (set DEXAFLOW_AUTH_JWT_SECRET)")
 	}
 	if err := c.validateJWTSecretStrength(); err != nil {
