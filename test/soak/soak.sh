@@ -130,13 +130,30 @@ _selftest_final_code() {
   return "$rc"
 }
 
+# _selftest_free_base prints a port base whose five ports (base, +1, +2 and
+# Lite's +1010 and +1011) have no listener, so a busy port on the machine never
+# fails the self-test. Bases stay below 32768: Linux and macOS hand out client
+# ports above that (macOS from 49152), and a service listening there is common.
+_selftest_free_base() {
+  local base port busy
+  for _ in $(seq 1 50); do
+    base=$((20000 + RANDOM % 10000))
+    busy=0
+    for port in "$base" "$((base + 1))" "$((base + 2))" "$((base + 1010))" "$((base + 1011))"; do
+      if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then busy=1; break; fi
+    done
+    [ "$busy" = 0 ] && { echo "$base"; return 0; }
+  done
+  return 1
+}
+
 # _selftest_interrupt runs one interrupted soak: <tmp> <case> <signal>
 # <group|harness> <seconds the stubbed build blocks>.
 _selftest_interrupt() {
   local tmp="$1" name="$2" sig="$3" target="$4" build_s="$5" dir code teardowns rc=0
   dir="$tmp/$name"; mkdir -p "$dir/home"
-  # High ports picked at random, so the preflight's port checks pass anywhere.
-  local base=$((40000 + RANDOM % 10000))
+  local base
+  base="$(_selftest_free_base)" || { echo "FAIL $name: no free port set found for the run"; return 1; }
   (
     # Job control gives the run its own process group and, unlike a plain `&`
     # in a script, leaves SIGINT deliverable to it.
