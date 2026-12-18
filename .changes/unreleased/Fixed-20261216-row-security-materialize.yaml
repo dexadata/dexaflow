@@ -1,9 +1,0 @@
-kind: Fixed
-body: |-
-  Runs make progress again with row level security on (ADR 0104). The
-  scheduler created a run's task instances with `COPY FROM`, which Postgres
-  refuses to a role the policies hold, so after `dexaflow-migrate rls on` no
-  task of a new run started, and a clear onto a version that adds tasks
-  failed (0.5.10 to 0.6.1). Both now use one batched `INSERT`. Row level security is off by default; installs that never turned
-  it on were not affected.
-time: 2026-12-16T09:00:00.000000000+00:00

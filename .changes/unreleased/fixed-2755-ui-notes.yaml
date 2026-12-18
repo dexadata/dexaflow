@@ -1,6 +1,0 @@
-kind: Fixed
-body: |-
-  Run and task instance notes typed in the UI are stored. The run PATCH used to
-  answer 200 and drop the note, and the task instance PATCH refused a body with
-  a note and no state (#2755).
-time: 2026-12-15T09:41:00.000000000+00:00

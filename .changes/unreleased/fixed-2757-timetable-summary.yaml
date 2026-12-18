@@ -1,6 +1,0 @@
-kind: Fixed
-body: |-
-  An unscheduled DAG reports a `null` `timetable_summary` and "Never, external
-  triggers only" as its `timetable_description`, so the Trigger dialog no longer
-  offers it a data interval (#2757).
-time: 2026-12-15T09:43:00.000000000+00:00
