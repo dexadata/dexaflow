@@ -271,6 +271,9 @@ type DagRun struct {
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
 	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
+	TriggeredByRunID   pgtype.UUID        `json:"triggered_by_run_id"`
+	TriggeredByTaskID  *string            `json:"triggered_by_task_id"`
+	TriggeredByEpoch   *int32             `json:"triggered_by_epoch"`
 }
 
 type DagVersion struct {
@@ -366,6 +369,12 @@ type SchedulerLease struct {
 	Holder     string             `json:"holder"`
 	AcquiredAt pgtype.Timestamptz `json:"acquired_at"`
 	RenewedAt  pgtype.Timestamptz `json:"renewed_at"`
+}
+
+type SecretScopingDefault struct {
+	Singleton  bool               `json:"singleton"`
+	Policy     string             `json:"policy"`
+	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
 type StagingVolume struct {

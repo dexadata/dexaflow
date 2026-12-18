@@ -719,6 +719,121 @@ def _whole_seconds(where: str, field: str, value) -> int:
     return int(seconds)
 
 
+# TriggerDagRunOperator compiles to a trigger_dag_run task: the scheduler
+# creates the run itself, with no pod (ADR 0103 item 4, #2343). Only the
+# provider's own class: a subclass may override execute(), so it stays refused.
+_TRIGGER_DAG_RUN = "airflow.providers.standard.operators.trigger_dagrun.TriggerDagRunOperator"
+
+# The operator arguments that would need author code or something Dexaflow does
+# not have, refused by name.
+_TRIGGER_REFUSED = {
+    "trigger_run_id_fn": "a callable, which the scheduler would have to run",
+    "openlineage_inject_parent_info": "not supported",
+}
+# The template spellings of the source run's own logical date, the one
+# template the scheduler resolves without rendering anything.
+_SOURCE_LOGICAL_DATE = {
+    "{{ logical_date }}", "{{logical_date}}", "{{ ts }}", "{{ts}}",
+    "{{ dag_run.logical_date }}", "{{dag_run.logical_date}}",
+}
+
+
+def _is_trigger_dag_run(task) -> bool:
+    klass = type(task)
+    captured = klass.__dict__.get("__leoflow_operator_class__")
+    if captured is not None:
+        return captured == _TRIGGER_DAG_RUN
+    return f"{klass.__module__}.{klass.__qualname__}" == _TRIGGER_DAG_RUN
+
+
+def _trigger_dag_run_spec(task, dag) -> dict[str, Any]:
+    """Capture a TriggerDagRunOperator as JSON literals (ADR 0103 item 1). A
+    callable or a Jinja template would make the scheduler run the author's
+    code, so it is refused naming the field; the one exception is a logical
+    date set to the source run's own ({{ logical_date }} and its spellings)."""
+    args = dict(getattr(dag, "default_args", None) or {})
+    args.update(getattr(task, "__leoflow_args__", None) or {})
+    where = f"TriggerDagRunOperator on task {task.task_id!r}"
+
+    def refuse(field: str, why: str):
+        raise ValueError(f"{where}: {field} is {why} (ADR 0103).")
+
+    for field, why in _TRIGGER_REFUSED.items():
+        value = args.get(field)
+        if value is not None and value is not False:
+            refuse(field, why)
+
+    def literal(field: str, value):
+        if callable(value):
+            refuse(field, "a callable, which the scheduler would have to run")
+        if isinstance(value, str) and ("{{" in value or "{%" in value):
+            refuse(field, "a Jinja template, which the scheduler would have to render; "
+                          "use a literal value")
+        if isinstance(value, dict):
+            for k, v in value.items():
+                literal(f"{field}[{k!r}]", v)
+        elif isinstance(value, (list, tuple)):
+            for i, v in enumerate(value):
+                literal(f"{field}[{i}]", v)
+        return value
+
+    def text(field: str, value) -> str:
+        if not isinstance(value, str) or not value:
+            refuse(field, f"{value!r}; it must be a non-empty string")
+        return literal(field, value)
+
+    spec: dict[str, Any] = {"trigger_dag_id": text("trigger_dag_id", args.get("trigger_dag_id"))}
+    run_id = args.get("trigger_run_id")
+    if run_id is not None:
+        spec["trigger_run_id"] = text("trigger_run_id", run_id)
+    conf = args.get("conf")
+    if conf is not None:
+        if not isinstance(conf, dict):
+            refuse("conf", f"{conf!r}; it must be a dict")
+        literal("conf", conf)
+        try:
+            spec["conf"] = json.loads(json.dumps(conf))
+        except (TypeError, ValueError):
+            refuse("conf", "not JSON serializable")
+    logical = args.get("logical_date")
+    if isinstance(logical, str) and logical.strip() in _SOURCE_LOGICAL_DATE:
+        spec["logical_date_from_run"] = True
+    elif isinstance(logical, datetime):
+        if logical.tzinfo is None:
+            refuse("logical_date", f"{logical!r}, a naive datetime; give a timezone")
+        spec["logical_date"] = logical.isoformat()
+    elif isinstance(logical, str):
+        literal("logical_date", logical)
+        try:
+            parsed = datetime.fromisoformat(logical)
+        except ValueError:
+            refuse("logical_date", f"{logical!r}, not an ISO 8601 time")
+        if parsed.tzinfo is None:
+            refuse("logical_date", f"{logical!r}, a time with no timezone")
+        spec["logical_date"] = parsed.isoformat()
+    elif logical is not None:
+        refuse("logical_date", f"{logical!r}; give a datetime, an ISO 8601 string or "
+                               "\"{{ logical_date }}\"")
+    for field in ("reset_dag_run", "wait_for_completion", "skip_when_already_exists",
+                  "fail_when_dag_is_paused"):
+        if args.get(field):
+            spec[field] = True
+    for field in ("allowed_states", "failed_states"):
+        states = args.get(field)
+        if states is None:
+            continue
+        if isinstance(states, str) or not isinstance(states, (list, tuple, set, frozenset)):
+            refuse(field, f"{states!r}; it must be a list of states")
+        spec[field] = [text(field, str(getattr(st, "value", st))) for st in states]
+    poke = args.get("poke_interval")
+    if poke is not None:
+        seconds = _whole_seconds(where, "poke_interval", poke)
+        if seconds < 0:
+            refuse("poke_interval", "negative")
+        spec["poke_interval_seconds"] = seconds
+    return spec
+
+
 # The standard time sensors compile to a time_wait the scheduler waits on its
 # own clock, with no pod (ADR 0103 item 8, #2345). Only the provider's own
 # classes: a subclass may override poke(), so it stays refused below.
@@ -894,8 +1009,11 @@ _METADATA_DB_OPERATORS = {
                            "#2340"),
     "ExternalTaskMarker": ("the state of another DAG's runs and tasks", _CROSS_DAG_ADVICE,
                            "#2340"),
+    # Reached only by a subclass: the class itself compiles to trigger_dag_run.
     "TriggerDagRunOperator": ("a new run of another DAG, created by the scheduler",
-                              _CROSS_DAG_ADVICE, "#2340"),
+                              "Use TriggerDagRunOperator itself, which the Dexaflow "
+                              "scheduler runs; a subclass's own execute would never run",
+                              "#2343"),
     # Reached only by a subclass: the class itself compiles to latest_only.
     "LatestOnlyOperator": ("the DAG's run history",
                            "Use LatestOnlyOperator itself, which the Dexaflow scheduler "
@@ -1181,6 +1299,11 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         # The scheduler answers it with no pod (#2348), so the metadata
         # database refusal does not apply to this class.
         task_type = "latest_only"
+    elif _is_trigger_dag_run(task):
+        # The scheduler creates the run with no pod (ADR 0103, #2343), so
+        # deferrable=True is honored as is and the metadata database refusal
+        # does not apply to this class.
+        task_type = "trigger_dag_run"
     elif _waits_in_scheduler(task, dag):
         # The scheduler waits on its own clock with no pod (ADR 0103 item 8,
         # #2345), so deferrable=True is honored as is.
@@ -1238,6 +1361,8 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
             _downgrade_deferrable(task, entry)
     elif task_type == "external_wait":
         entry["external_wait"] = _external_wait_spec(task, dag)
+    elif task_type == "trigger_dag_run":
+        entry["trigger_dag_run"] = _trigger_dag_run_spec(task, dag)
     elif task_type == "time_wait":
         entry["time_wait"] = _time_wait_spec(task, dag, *_time_sensor(task))
     _check_callbacks(task, task_type, entry, dag)

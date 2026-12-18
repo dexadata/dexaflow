@@ -194,6 +194,11 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		time.Duration(cfg.Scheduler.LoopIntervalMS)*time.Millisecond)
 	sched.SetRecorder(metrics)
 	sched.SetLeaseTerms(lease)
+	// TriggerDagRunOperator tasks create their runs through the repository,
+	// with the API trigger's tenant limits (ADR 0103 item 4).
+	if repo != nil {
+		sched.SetRunTriggerer(repo)
+	}
 	// Bound the dispatch work of one tick, and of one tenant in a tick, so a
 	// wide fan-out cannot stall every other run and cron creation (#1596).
 	sched.SetDispatchTickBudget(cfg.Scheduler.Dispatch.TickBudget)
