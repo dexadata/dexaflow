@@ -16,6 +16,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/api"
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
+	"github.com/dexadata/dexaflow/internal/iap"
 	"github.com/dexadata/dexaflow/internal/issuer"
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/observability"
@@ -57,6 +58,13 @@ func startAPISide(ctx context.Context, cfg *config.ServerConfig, tel *observabil
 	}
 	if oidcFlow != nil {
 		startCLIDeviceSweep(ctx, repo, tel.Logger)
+	}
+	if cfg.Auth.Provider == config.AuthProviderIAP {
+		v, err := iap.NewVerifier(ctx, iapVerifierSettings(cfg.Auth.IAP))
+		if err != nil {
+			return nil, fmt.Errorf("auth.iap: %w", err)
+		}
+		extras.iap = v
 	}
 	//nolint:contextcheck // buildAPIServer wires per-request handlers; each request carries its own context
 	srv, err := buildAPIServer(cfg, tel, authn, pg, repo, xcomReader, logSink, logTailer, checks, executorInfo, schedulerHealth, oidcFlow, extras.withConfiguredIssuer(ctx, cfg))
@@ -103,6 +111,7 @@ func discoverOIDCFlow(ctx context.Context, cfg *config.ServerConfig, logger *slo
 	logger.Info("oidc login enabled",
 		"issuer", cfg.Auth.OIDC.Issuer,
 		"jit_provisioning", cfg.Auth.OIDC.JITProvisioning,
+		"link_by_email", cfg.Auth.OIDC.LinkByEmail,
 		"break_glass_accounts", len(cfg.Auth.OIDC.BreakGlassEmails),
 		"logout", oidcLogoutMode(cfg.Auth.OIDC, flow.EndSessionEndpoint()))
 	warnLocalOnlyLogout(logger, cfg.Auth.OIDC, flow.EndSessionEndpoint())
@@ -147,6 +156,9 @@ type apiExtras struct {
 	// aggregates is the store the dashboard's aggregates are shared through
 	// (#2359): Redis across API replicas, process memory without Redis.
 	aggregates aggcache.Store
+	// iap verifies the Identity-Aware Proxy assertion under auth.provider:
+	// iap (ADR 0120), nil otherwise.
+	iap api.IAPVerifier
 }
 
 // withConfiguredIssuer returns e with the trusted issuer auth.trusted_issuer
@@ -241,6 +253,34 @@ func uiTheme(cfg *config.ServerConfig) json.RawMessage {
 	return json.RawMessage(cfg.UI.Theme)
 }
 
+// iapVerifierSettings maps auth.iap onto the verifier's settings.
+func iapVerifierSettings(c config.IAPSection) iap.Settings {
+	return iap.Settings{
+		Audience:            c.Audience,
+		JWKSURL:             c.JWKSURL,
+		Tenant:              c.Tenant,
+		TenantClaim:         c.TenantClaim,
+		TenantClaims:        c.TenantClaims,
+		AllowedEmailDomains: c.AllowedEmailDomains,
+		ClockSkew:           time.Duration(c.ClockSkewSeconds) * time.Second,
+	}
+}
+
+// signInSettings is what the API's sign-in reads: auth.iap's under
+// auth.provider: iap, which signs in through the same user resolution as
+// OIDC with no role mappings (the assertion carries no groups), and
+// auth.oidc's otherwise.
+func signInSettings(a config.AuthSection) api.OIDCSettings {
+	if a.Provider == config.AuthProviderIAP {
+		return api.OIDCSettings{
+			DefaultRole:      a.IAP.DefaultRole,
+			BreakGlassEmails: a.IAP.BreakGlassEmails,
+			JITProvisioning:  a.IAP.JITProvisioning,
+		}
+	}
+	return oidcSettings(a.OIDC)
+}
+
 // oidcSettings maps auth.oidc onto the settings the API reads.
 func oidcSettings(o config.OIDCSection) api.OIDCSettings {
 	return api.OIDCSettings{
@@ -250,6 +290,7 @@ func oidcSettings(o config.OIDCSection) api.OIDCSettings {
 		DefaultRole:      o.DefaultRole,
 		BreakGlassEmails: o.BreakGlassEmails,
 		JITProvisioning:  o.JITProvisioning,
+		LinkByEmail:      o.LinkByEmail,
 		AutoRedirect:     o.AutoRedirect,
 		Logout:           o.Logout,
 	}
@@ -303,15 +344,18 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 
 			// OIDC/SSO login flow (nil in JWT mode → routes not registered). The repo
 			// resolves/JIT-provisions identities and records auth-event audit.
-			OIDCFlow:           oidcFlow,
-			OIDCEnabled:        cfg.Auth.Provider == config.AuthProviderOIDC,
-			OIDCSettings:       oidcSettings(cfg.Auth.OIDC),
-			ExternalSignInURL:  cfg.Auth.ExternalSignInURL,
-			ExternalSignOutURL: cfg.Auth.ExternalSignOutURL,
-			OIDCUsers:          repo,
-			AuthAudit:          repo,
-			APITokenMaxTTL:     cfg.Auth.APITokens.MaxTTL,
-			JWTSecret:          cfg.Auth.JWT.Secret,
+			OIDCFlow:     oidcFlow,
+			OIDCEnabled:  cfg.Auth.Provider == config.AuthProviderOIDC,
+			OIDCSettings: signInSettings(cfg.Auth),
+			// IAP sign-in (ADR 0120): nil unless auth.provider is iap.
+			IAPVerifier:         extras.iap,
+			IAPRequireAssertion: cfg.Auth.IAP.RequireAssertion,
+			ExternalSignInURL:   cfg.Auth.ExternalSignInURL,
+			ExternalSignOutURL:  cfg.Auth.ExternalSignOutURL,
+			OIDCUsers:           repo,
+			AuthAudit:           repo,
+			APITokenMaxTTL:      cfg.Auth.APITokens.MaxTTL,
+			JWTSecret:           cfg.Auth.JWT.Secret,
 			// The device sign-in of the CLI (ADR 0081) keeps its pending
 			// sign-ins in the database, shared by every replica.
 			CLIDevices: repo,
@@ -359,6 +403,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			UnitMisfits:        unitMisfits(tel.Metrics),
 			SourceModeImage:    cfg.Execution.SourceMode.RuntimeImage(),
 			SourceModePrevious: cfg.Execution.SourceMode.PreviousRuntimeImages(),
+			SecretScoping:      cfg.Auth.SecretScoping,
 			ExecutionPolicy:    executionPolicy(cfg.Executor.Defaults),
 			DeployDefaults:     cfg.AdvertisedDeployDefaults(),
 			RequireDigest:      cfg.Deploy.RequireDigest,
@@ -393,6 +438,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			Favorites:      repo,
 			ImportErrors:   repo,
 			DbtManifests:   repo,
+			DagCallbacks:   repo,
 			Audit:          repo,
 		},
 	}, cfg, repo), cfg, repo, tel.Metrics))
@@ -472,7 +518,7 @@ func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcac
 	if !cfg.Redis.Configured() || (cfg.UI.DashboardCacheTTL <= 0 && cfg.UI.GridCacheTTL <= 0) {
 		return aggcache.NewMemoryStore(), func() {}
 	}
-	client, err := storage.NewCacheRedisClient(cfg.Redis)
+	client, err := storage.NewCacheRedisClient(redisOptions(cfg.Redis))
 	if err != nil {
 		logger.Warn("dashboard cache: no Redis client; caching in process", "error", err)
 		return aggcache.NewMemoryStore(), func() {}

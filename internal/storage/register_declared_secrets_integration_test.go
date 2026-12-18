@@ -135,3 +135,30 @@ func TestRegisterRejectsUnknownTaskLevelDeclarationIntegration(t *testing.T) {
 		t.Errorf("error %q should name the unknown variable", rerr.Error())
 	}
 }
+
+// The callbacks: scope (ADR 0113) is checked like a task's narrowing: a
+// connection or variable only the callback declares must exist too.
+func TestRegisterRejectsUnknownCallbackDeclarationIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	withTestCipher(t, repo)
+	suffix := time.Now().UnixNano()
+	for kind, scope := range map[string]*domain.DagCallbackScope{
+		"callback_only_conn": {Connections: []string{"callback_only_conn"}},
+		"callback_only_var":  {Variables: []string{"callback_only_var"}},
+	} {
+		spec := domain.DAGSpec{
+			SchemaVersion: "1.0", DagID: fmt.Sprintf("dec_cb_%s_%d", kind, suffix), DagVersion: "v1", Image: "img:v1",
+			DagCallbacks: []string{domain.DagCallbackOnFailure}, DagModule: "dag",
+			Callbacks: scope,
+			Tasks:     []domain.TaskSpec{{TaskID: "t", Type: domain.TaskTypePython}},
+		}
+		hash, err := spec.CanonicalHash()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rerr := repo.RegisterDagVersion(ctx, "default", spec, hash)
+		if rerr == nil || !strings.Contains(rerr.Error(), kind) {
+			t.Errorf("register with callbacks %s = %v, want an error naming it", kind, rerr)
+		}
+	}
+}

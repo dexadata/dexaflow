@@ -283,3 +283,66 @@ func TestOverlayProjectCarriesAlerts(t *testing.T) {
 		t.Errorf("first rule = %+v", got.Alerts.OnFailure[0])
 	}
 }
+
+// writeCallbackDagJSON is writeDagJSON for a DAG that declares a DAG-level
+// on_failure_callback (ADR 0113).
+func writeCallbackDagJSON(t *testing.T) string {
+	t.Helper()
+	path := writeDagJSON(t)
+	spec := readSpec(t, path)
+	spec.DagCallbacks = []string{domain.DagCallbackOnFailure}
+	spec.DagModule = "dag"
+	data, err := json.Marshal(&spec)
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+	if werr := os.WriteFile(path, data, 0o600); werr != nil {
+		t.Fatalf("write fixture: %v", werr)
+	}
+	return path
+}
+
+func TestOverlayProjectCarriesCallbacksScope(t *testing.T) {
+	t.Parallel()
+	path := writeCallbackDagJSON(t)
+	cfg := &domain.LeoflowConfig{
+		DagID: "proj",
+		Callbacks: &domain.CallbacksConfig{
+			Connections: []string{"slack_alerts"},
+			Variables:   []string{"oncall_channel"},
+			StartWithin: "1h",
+			Timeout:     "90s",
+		},
+	}
+	if err := overlayProject(path, cfg); err != nil {
+		t.Fatalf("overlayProject: %v", err)
+	}
+	got := readSpec(t, path)
+	if got.Callbacks == nil {
+		t.Fatal("callbacks scope not carried")
+	}
+	if got.Callbacks.StartWithinSeconds != 3600 || got.Callbacks.TimeoutSeconds != 90 {
+		t.Errorf("deadlines = %+v", got.Callbacks)
+	}
+	if len(got.Callbacks.Connections) != 1 || got.Callbacks.Connections[0] != "slack_alerts" {
+		t.Errorf("connections = %v", got.Callbacks.Connections)
+	}
+	if len(got.DagCallbacks) != 1 || got.DagModule != "dag" {
+		t.Errorf("dag_callbacks lost: %v %q", got.DagCallbacks, got.DagModule)
+	}
+}
+
+// A callbacks: block for a DAG that declares no DAG-level callback would scope
+// nothing; the compile refuses it instead of dropping it.
+func TestOverlayProjectRefusesCallbacksWithoutADagCallback(t *testing.T) {
+	t.Parallel()
+	path := writeDagJSON(t)
+	cfg := &domain.LeoflowConfig{
+		DagID:     "proj",
+		Callbacks: &domain.CallbacksConfig{Connections: []string{"slack_alerts"}},
+	}
+	err := overlayProject(path, cfg)
+	if err == nil || !strings.Contains(err.Error(), "callbacks") {
+		t.Fatalf("overlayProject() = %v, want a callbacks error", err)
+	}
+}

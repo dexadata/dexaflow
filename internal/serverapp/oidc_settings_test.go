@@ -18,6 +18,7 @@ func TestOIDCSettingsCarriesEveryField(t *testing.T) {
 		DefaultRole:      "viewer",
 		BreakGlassEmails: []string{"root@example.com"},
 		JITProvisioning:  true,
+		LinkByEmail:      true,
 		AutoRedirect:     true,
 		Logout:           "local",
 	}

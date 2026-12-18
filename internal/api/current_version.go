@@ -74,7 +74,7 @@ func setCurrentVersionHandler(repo DagVersionRepository, admission specAdmission
 		dagID := c.Param("dag_id")
 		var warnings []string
 		admit := func(spec domain.DAGSpec) error {
-			w, aerr := admission.checkWarn(&spec, stageSetCurrent, false)
+			w, aerr := admission.checkWarn(&spec, tenantOf(c), stageSetCurrent, false)
 			if aerr != nil {
 				return admissionError{aerr}
 			}
@@ -83,6 +83,7 @@ func setCurrentVersionHandler(repo DagVersionRepository, admission specAdmission
 		}
 		change, err := repo.SetCurrentDagVersionAs(c.Request.Context(), tenantOf(c), domain.DagSetCurrent{
 			DagID: dagID, Selector: sel, ActorUserID: actorOf(c), Admit: admit, RequireDigest: admission.digest.mode,
+			SecretGate: secretCheck(admission.secretUseGate(c)),
 		})
 		var refused admissionError
 		switch {

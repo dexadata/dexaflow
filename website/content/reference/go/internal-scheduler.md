@@ -33,11 +33,18 @@ Package scheduler implements the Dexaflow scheduling state machine and loop.
 - [type AsyncDispatchStore](<#AsyncDispatchStore>)
 - [type BackpressureSignal](<#BackpressureSignal>)
   - [func \(b \*BackpressureSignal\) Mark\(at time.Time\)](<#BackpressureSignal.Mark>)
+- [type CallbackGate](<#CallbackGate>)
+- [type ChangeRequest](<#ChangeRequest>)
+- [type ChangeSet](<#ChangeSet>)
+- [type ClaimedRun](<#ClaimedRun>)
+- [type DagCallbackAttempt](<#DagCallbackAttempt>)
+- [type DagCallbackStore](<#DagCallbackStore>)
 - [type Dispatcher](<#Dispatcher>)
 - [type ExternalTarget](<#ExternalTarget>)
 - [type ExternalWaitPoll](<#ExternalWaitPoll>)
 - [type ExternalWaitStore](<#ExternalWaitStore>)
 - [type ExternalWaiter](<#ExternalWaiter>)
+- [type IncrementalMode](<#IncrementalMode>)
 - [type Lease](<#Lease>)
 - [type LeaseTerms](<#LeaseTerms>)
 - [type PastRun](<#PastRun>)
@@ -46,6 +53,7 @@ Package scheduler implements the Dexaflow scheduling state machine and loop.
 - [type PoolReservation](<#PoolReservation>)
 - [type PoolWait](<#PoolWait>)
 - [type Recorder](<#Recorder>)
+- [type RunSettle](<#RunSettle>)
 - [type RunState](<#RunState>)
 - [type ScheduledDAG](<#ScheduledDAG>)
 - [type Scheduler](<#Scheduler>)
@@ -53,26 +61,33 @@ Package scheduler implements the Dexaflow scheduling state machine and loop.
   - [func \(s \*Scheduler\) Backpressure\(\) \*BackpressureSignal](<#Scheduler.Backpressure>)
   - [func \(s \*Scheduler\) ClearSteppingDown\(\)](<#Scheduler.ClearSteppingDown>)
   - [func \(s \*Scheduler\) ConfineUndefinedPools\(\)](<#Scheduler.ConfineUndefinedPools>)
+  - [func \(s \*Scheduler\) DatabaseFailover\(\)](<#Scheduler.DatabaseFailover>)
   - [func \(s \*Scheduler\) EnableEagerPromotion\(\)](<#Scheduler.EnableEagerPromotion>)
   - [func \(s \*Scheduler\) EnablePools\(\)](<#Scheduler.EnablePools>)
   - [func \(s \*Scheduler\) FencedLeading\(\) bool](<#Scheduler.FencedLeading>)
   - [func \(s \*Scheduler\) Heartbeat\(\) \(bool, time.Time\)](<#Scheduler.Heartbeat>)
+  - [func \(s \*Scheduler\) IncrementalTick\(\) IncrementalMode](<#Scheduler.IncrementalTick>)
   - [func \(s \*Scheduler\) IsLeading\(\) bool](<#Scheduler.IsLeading>)
   - [func \(s \*Scheduler\) LeaderSince\(\) time.Time](<#Scheduler.LeaderSince>)
   - [func \(s \*Scheduler\) LeaderTerm\(\) int64](<#Scheduler.LeaderTerm>)
   - [func \(s \*Scheduler\) MarkSteppingDown\(reason string\)](<#Scheduler.MarkSteppingDown>)
+  - [func \(s \*Scheduler\) OnDatabaseFailover\(fn func\(\)\)](<#Scheduler.OnDatabaseFailover>)
   - [func \(s \*Scheduler\) RecordReacquireSince\(stepDownAt time.Time\)](<#Scheduler.RecordReacquireSince>)
+  - [func \(s \*Scheduler\) ResyncInterval\(\) time.Duration](<#Scheduler.ResyncInterval>)
   - [func \(s \*Scheduler\) Run\(ctx context.Context\) error](<#Scheduler.Run>)
   - [func \(s \*Scheduler\) SetAlertConcurrency\(n int\)](<#Scheduler.SetAlertConcurrency>)
   - [func \(s \*Scheduler\) SetAlerter\(a Alerter\)](<#Scheduler.SetAlerter>)
+  - [func \(s \*Scheduler\) SetDagCallbacks\(store DagCallbackStore, gate CallbackGate\)](<#Scheduler.SetDagCallbacks>)
   - [func \(s \*Scheduler\) SetDispatchTenantLimit\(n int\)](<#Scheduler.SetDispatchTenantLimit>)
   - [func \(s \*Scheduler\) SetDispatchTickBudget\(d time.Duration\)](<#Scheduler.SetDispatchTickBudget>)
   - [func \(s \*Scheduler\) SetDispatcher\(d Dispatcher\)](<#Scheduler.SetDispatcher>)
+  - [func \(s \*Scheduler\) SetIncrementalTick\(mode IncrementalMode, source ViewSource\)](<#Scheduler.SetIncrementalTick>)
   - [func \(s \*Scheduler\) SetLeading\(on bool\)](<#Scheduler.SetLeading>)
   - [func \(s \*Scheduler\) SetLeaseTerms\(t LeaseTerms\)](<#Scheduler.SetLeaseTerms>)
   - [func \(s \*Scheduler\) SetPlanTenantLimit\(n int\)](<#Scheduler.SetPlanTenantLimit>)
   - [func \(s \*Scheduler\) SetPoolStarvationThreshold\(d time.Duration\)](<#Scheduler.SetPoolStarvationThreshold>)
   - [func \(s \*Scheduler\) SetRecorder\(r Recorder\)](<#Scheduler.SetRecorder>)
+  - [func \(s \*Scheduler\) SetResyncInterval\(d time.Duration\)](<#Scheduler.SetResyncInterval>)
   - [func \(s \*Scheduler\) SetStepTimeout\(d time.Duration\)](<#Scheduler.SetStepTimeout>)
   - [func \(s \*Scheduler\) StalledFor\(limit time.Duration\) \(bool, time.Time\)](<#Scheduler.StalledFor>)
   - [func \(s \*Scheduler\) Step\(ctx context.Context\) error](<#Scheduler.Step>)
@@ -85,16 +100,31 @@ Package scheduler implements the Dexaflow scheduling state machine and loop.
   - [func \(g \*TaskGraph\) Lookup\(taskID string\) \(int, bool\)](<#TaskGraph.Lookup>)
 - [type TenantStopper](<#TenantStopper>)
 - [type TenantTickRecorder](<#TenantTickRecorder>)
+- [type TimeWaitStore](<#TimeWaitStore>)
 - [type TriggerDecision](<#TriggerDecision>)
   - [func EvaluateTriggerRule\(rule domain.TriggerRule, upstreams \[\]domain.TaskState\) TriggerDecision](<#EvaluateTriggerRule>)
+- [type ViewDriftRecorder](<#ViewDriftRecorder>)
+- [type ViewSource](<#ViewSource>)
 
 
 ## Constants
+
+<a name="CallbackInvariantEvery"></a>CallbackInvariantEvery is how often the dispatch step checks that every claimed run has its callback attempt \(ADR 0113, section 2\).
+
+```go
+const CallbackInvariantEvery = 5 * time.Minute
+```
 
 <a name="DefaultDispatchTickBudget"></a>DefaultDispatchTickBudget is the default for scheduler.dispatch.tick\_budget: the wall time one tick may spend dispatching before it stops and leaves the rest for the next tick \(\#1596\). Well below the 30 s step timeout, so a tick that dispatches a wide fan\-out under the Kubernetes client's rate limit still reaches every other run and finishes in seconds; long enough that a healthy tick, which dispatches in milliseconds, never meets it.
 
 ```go
 const DefaultDispatchTickBudget = 5 * time.Second
+```
+
+<a name="DefaultResyncInterval"></a>DefaultResyncInterval is the default of scheduler.resync\_interval: how often a leader in incremental\_tick on compares its kept view with a fresh read of every active run \(ADR 0115 section 3\).
+
+```go
+const DefaultResyncInterval = time.Minute
 ```
 
 <a name="InfraConfirmMaxWait"></a>InfraConfirmMaxWait is the liveness valve of the infra confirmation gate \(ADR 0052 amendment, part 2\): how long after a provisional infra mark's ended\_at the planner keeps the task active waiting for the pod reconciler to confirm the mark or settle a durable SUCCESS over it. Past it the planner acts on the guess as before. It must exceed a stopped task pod's termination grace plus two maintenance intervals \(the reconciler needs the container to exit and then one sweep\), and stay below the orphan\-run threshold; both orderings are rungs of the boot\-time resilience ladder. The store reads it too, to guard the re\-place rail.
@@ -117,6 +147,12 @@ const MaxRetryDelay = 24 * time.Hour
 var ErrLeaseSuperseded = errors.New("scheduler lease superseded by a newer term")
 ```
 
+<a name="ErrViewNotReady"></a>ErrViewNotReady is what a ViewSource's Load answers while the change feed cannot be trusted yet: its switch is set, but a transaction that read it as off may still be running. The tick then reads every active run, as the full tick does, and the next tick tries the load again, so a long transaction delays the incremental tick but never scheduling.
+
+```go
+var ErrViewNotReady = errors.New("the change feed is not ready yet")
+```
+
 <a name="CampaignAndRun"></a>
 ## func [CampaignAndRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/leadership.go#L68>)
 
@@ -127,7 +163,7 @@ func CampaignAndRun(ctx context.Context, leader Lease, sched *Scheduler, logger 
 CampaignAndRun acquires scheduler leadership \(polling every leaderCheckInterval\) and runs the loop only while leader, so a single replica schedules at a time \(ADR 0009\). If leadership is lost mid\-run \(the advisory lock dropped because the connection blipped, was idle\-reaped, or recycled\), it steps down and re\-campaigns rather than scheduling alongside the new leader. It returns when ctx is done.
 
 <a name="CanTransition"></a>
-## func [CanTransition](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L102>)
+## func [CanTransition](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L111>)
 
 ```go
 func CanTransition(from, to domain.TaskState) bool
@@ -136,7 +172,7 @@ func CanTransition(from, to domain.TaskState) bool
 CanTransition reports whether a task instance may move from one state to another under the Dexaflow state machine.
 
 <a name="CanTransitionDagRun"></a>
-## func [CanTransitionDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L107>)
+## func [CanTransitionDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L116>)
 
 ```go
 func CanTransitionDagRun(from, to domain.DagRunState) bool
@@ -145,7 +181,7 @@ func CanTransitionDagRun(from, to domain.DagRunState) bool
 CanTransitionDagRun reports whether a dag run may move from one state to another.
 
 <a name="DagRunTransitions"></a>
-## func [DagRunTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L319>)
+## func [DagRunTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L329>)
 
 ```go
 func DagRunTransitions() [][2]domain.DagRunState
@@ -154,7 +190,7 @@ func DagRunTransitions() [][2]domain.DagRunState
 DagRunTransitions lists every legal dag run state transition as \(from, to\) pairs, sorted.
 
 <a name="FinalizeRun"></a>
-## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L568>)
+## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L580>)
 
 ```go
 func FinalizeRun(run RunState) (domain.DagRunState, bool)
@@ -172,7 +208,7 @@ func InfraReplaceMaxDelay() time.Duration
 InfraReplaceMaxDelay is the longest the planner may park an infra\-failed task before re\-placing it: the backoff before the last permitted re\-place \(attempt infraMaxAttempts\) plus the full de\-synchronizing jitter window. It is the upper bound on how long a run whose only live task is infra\-parked shows no activity, so the executor's orphan\-run threshold must sit above it or the orphan reaper fails a run that is still recovering. The two values live in packages that depend in one direction only \(the scheduler imports the executor\), so this is exported for the server to hand to the executor's boot\-time resilience ladder rather than read from there.
 
 <a name="PlannerTransitions"></a>
-## func [PlannerTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L307>)
+## func [PlannerTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L317>)
 
 ```go
 func PlannerTransitions() [][2]domain.TaskState
@@ -181,7 +217,7 @@ func PlannerTransitions() [][2]domain.TaskState
 PlannerTransitions lists the task state transitions the planner can ask for, as \(from, to\) pairs, sorted.
 
 <a name="PoolKey"></a>
-## func [PoolKey](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L192>)
+## func [PoolKey](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L204>)
 
 ```go
 func PoolKey(tenant, pool string) string
@@ -190,7 +226,7 @@ func PoolKey(tenant, pool string) string
 PoolKey composes the cross\-DAG admission\-budget key for a \(tenant, pool\) pair. Pools are tenant\-scoped, so a pool name is only meaningful within its tenant; the key namespaces the pool budget and occupancy maps by tenant. The NUL separator cannot occur in a tenant UUID or an Airflow pool name, so the join is unambiguous. The scheduler store builds its budget map with the same key.
 
 <a name="RetryDelay"></a>
-## func [RetryDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L396>)
+## func [RetryDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L408>)
 
 ```go
 func RetryDelay(run RunState, taskID string) time.Duration
@@ -201,7 +237,7 @@ RetryDelay is how long a task waits in up\_for\_retry after its failed try, comp
 Without a backoff multiplier \(0, 1 or unset\) it is retry\_delay\_seconds. With one, the floor is retry\_delay times multiplier to the power of the failed try minus one, at least one second; the delay is that floor plus a deterministic jitter below it, so tasks that failed together do not all come back in the same tick. It is capped by MaxRetryDelay, then by the task's max\_retry\_delay. As in Airflow, max\_retry\_delay applies only with a multiplier.
 
 <a name="TaskTransitions"></a>
-## func [TaskTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L313>)
+## func [TaskTransitions](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L323>)
 
 ```go
 func TaskTransitions() [][2]domain.TaskState
@@ -210,7 +246,7 @@ func TaskTransitions() [][2]domain.TaskState
 TaskTransitions lists every legal task state transition as \(from, to\) pairs, sorted, for tests that check the storage queries against the table.
 
 <a name="Alerter"></a>
-## type [Alerter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L731-L736>)
+## type [Alerter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L759-L764>)
 
 Alerter dispatches a DAG's on\-failure alert rules for a run that finalized in the failed state. Implementations resolve each rule's managed connection to an endpoint and send \(Slack/webhook\). The scheduler calls it from a detached goroutine, so an implementation may block on network I/O without stalling the tick; it MUST treat every send as best\-effort, a delivery failure is logged, never propagated, so alerting can never fail a run.
 
@@ -315,8 +351,129 @@ func (b *BackpressureSignal) Mark(at time.Time)
 
 Mark records cluster backpressure at at.
 
+<a name="CallbackGate"></a>
+## type [CallbackGate](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/dag_callbacks.go#L81-L83>)
+
+CallbackGate reports whether every control plane replica seen recently handles callback attempts \(ADR 0113, section 6\). Until it does, runs settle with no callback.
+
+```go
+type CallbackGate interface {
+    CallbacksEnabled(ctx context.Context) (bool, error)
+}
+```
+
+<a name="ChangeRequest"></a>
+## type [ChangeRequest](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/view_source.go#L47-L58>)
+
+ChangeRequest is what a tick asks of ViewSource.Changes besides the feed.
+
+```go
+type ChangeRequest struct {
+    // Reload lists runs to read again whatever the feed says: the runs whose
+    // planning reads their previous run (depends_on_past), which the view
+    // does not hold.
+    Reload []string
+    // Full also returns every active run, in the store's order, read in the
+    // same snapshot: the full tick of shadow mode.
+    Full bool
+    // Resync, when set, is called with every active run, a page at a time,
+    // read in the same snapshot: the resync of ADR 0115 section 3.
+    Resync func(page []RunState) error
+}
+```
+
+<a name="ChangeSet"></a>
+## type [ChangeSet](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/view_source.go#L61-L76>)
+
+ChangeSet is what ViewSource.Changes found.
+
+```go
+type ChangeSet struct {
+    // Reload reports that the changes cannot be trusted to be complete (the
+    // switch had lapsed, or a failover moved the transaction counter back or
+    // changed the server): the caller loads its full view again.
+    Reload bool
+    // Runs are the active runs the feed named or the request asked for, in
+    // the store's order.
+    Runs []RunState
+    // Gone lists the runs the feed named, or the request asked for, that are
+    // no longer active (finished, deleted).
+    Gone []string
+    // PoolsChanged reports that a pool's slots changed.
+    PoolsChanged bool
+    // Full is every active run, when the request asked for it.
+    Full []RunState
+}
+```
+
+<a name="ClaimedRun"></a>
+## type [ClaimedRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/dag_callbacks.go#L53-L56>)
+
+ClaimedRun is a settled run whose callback is claimed, by its id and tenant.
+
+```go
+type ClaimedRun struct {
+    RunID    string
+    TenantID string
+}
+```
+
+<a name="DagCallbackAttempt"></a>
+## type [DagCallbackAttempt](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/dag_callbacks.go#L29-L50>)
+
+DagCallbackAttempt is a callback attempt that waits to start \(ADR 0113\): a row of the dispatch page, which the settled\-run dispatch step dispatches, or of the deadline sweep, which it fails.
+
+```go
+type DagCallbackAttempt struct {
+    RunID        string
+    TenantID     string
+    DagID        string
+    DagVersionID string
+    State        domain.TaskState
+    TryNumber    int
+    // DispatchAttempts and NextDispatchAt back a failed dispatch off as for a
+    // task (ADR 0031 Amendment A).
+    DispatchAttempts int
+    NextDispatchAt   *time.Time
+    // ClaimedAt is when the settle claimed the callback, zero when the run
+    // has no claim time; StartWithin is the DAG's callbacks.start_within.
+    ClaimedAt   time.Time
+    StartWithin time.Duration
+    // Suspension is the tenant's suspension mode, empty when it is not
+    // suspended. The dispatch page holds no suspended tenant's callback; the
+    // step still holds one it is handed.
+    Suspension domain.SuspensionMode
+    // Task is the synthetic spec the dispatcher launches (DAGSpec.CallbackTask).
+    Task domain.TaskSpec
+}
+```
+
+<a name="DagCallbackStore"></a>
+## type [DagCallbackStore](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/dag_callbacks.go#L61-L76>)
+
+DagCallbackStore is what the scheduler reads and writes for callback attempts. internal/storage implements it. Each read is bounded and judges time by the database's clock.
+
+```go
+type DagCallbackStore interface {
+    // DispatchableDagCallbacks lists up to limit callback attempts that can
+    // start now: scheduled, of a tenant that is not suspended, past their
+    // dispatch backoff, oldest claim first.
+    DispatchableDagCallbacks(ctx context.Context, limit int) ([]DagCallbackAttempt, error)
+    // DagCallbacksPastStartDeadline lists up to limit callback attempts in
+    // none, scheduled or queued that waited past their start deadline since
+    // their claim. A run with no claim time is never listed.
+    DagCallbacksPastStartDeadline(ctx context.Context, limit int) ([]DagCallbackAttempt, error)
+    // FailDagCallbackNotStarted fails cb with reason when it is still waiting
+    // on the try the caller read, and reports whether it did.
+    FailDagCallbackNotStarted(ctx context.Context, cb DagCallbackAttempt, reason string) (bool, error)
+    // ClaimedRunsWithoutCallback lists up to limit recently settled runs whose
+    // callback is claimed and that have no live callback attempt.
+    ClaimedRunsWithoutCallback(ctx context.Context, limit int) ([]ClaimedRun, error)
+}
+```
+
 <a name="Dispatcher"></a>
-## type [Dispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L402-L404>)
+## type [Dispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L414-L416>)
 
 Dispatcher launches a task instance for execution. The scheduler dispatches a task as it becomes queued; the concrete implementation builds the executor request and routes it to the right executor.
 
@@ -418,6 +575,29 @@ type ExternalWaiter struct {
 }
 ```
 
+<a name="IncrementalMode"></a>
+## type [IncrementalMode](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/view_source.go#L9>)
+
+IncrementalMode is scheduler.incremental\_tick \(ADR 0115 section 4\).
+
+```go
+type IncrementalMode string
+```
+
+<a name="IncrementalOff"></a>Modes of the incremental tick.
+
+```go
+const (
+    // IncrementalOff reads every active run each tick, as before.
+    IncrementalOff IncrementalMode = "off"
+    // IncrementalShadow keeps the view and computes the incremental plan next
+    // to the full tick, compares the two and applies the full one.
+    IncrementalShadow IncrementalMode = "shadow"
+    // IncrementalOn plans from the kept view and the change feed.
+    IncrementalOn IncrementalMode = "on"
+)
+```
+
 <a name="Lease"></a>
 ## type [Lease](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/leadership.go#L28-L34>)
 
@@ -496,7 +676,7 @@ func PlanRun(run RunState) []PlannedTransition
 PlanRun computes the task transitions for one dag run. It first handles retries — a failed task with retry budget moves to up\_for\_retry, and an up\_for\_retry task resets \(none, try\_number\+1\) — then plans the rest off the resulting effective states: none \-\> scheduled \(or skipped / upstream\_failed per the trigger rule\) and scheduled \-\> queued. A failed task that can still recover — app\-retriable, or infra\-failed with re\-place budget left \(even while parked in its re\-place backoff\) — is treated as still active, so downstream tasks wait rather than seeing a failure; a downstream is condemned to upstream\_failed only once its upstream is terminally failed. The result is deterministic: identical inputs yield identical output.
 
 <a name="PoolReservation"></a>
-## type [PoolReservation](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L153-L156>)
+## type [PoolReservation](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L165-L168>)
 
 PoolReservation names the task a pool is reserved for \(ADR 0066 §4\).
 
@@ -521,7 +701,7 @@ type PoolWait struct {
 ```
 
 <a name="Recorder"></a>
-## type [Recorder](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L368-L397>)
+## type [Recorder](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L380-L409>)
 
 Recorder records scheduler metrics. observability.Metrics implements it.
 
@@ -558,8 +738,25 @@ type Recorder interface {
 }
 ```
 
+<a name="RunSettle"></a>
+## type [RunSettle](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/dag_callbacks.go#L16-L24>)
+
+RunSettle is one write of a run's state by the leader: from the state the tick read to the next one, inside the run's tenant. ClaimCallback asks the same statement to claim the run's DAG\-level callback and create its callback attempt \(ADR 0113, section 2\).
+
+```go
+type RunSettle struct {
+    RunID    string
+    TenantID string
+    From     domain.DagRunState
+    To       domain.DagRunState
+    // ClaimCallback is set only when the run settles in success or failed, its
+    // version declares the matching callback and the capability gate is open.
+    ClaimCallback bool
+}
+```
+
 <a name="RunState"></a>
-## type [RunState](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L46-L212>)
+## type [RunState](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L46-L222>)
 
 RunState is the scheduler's snapshot of a dag run: its topology and the current state of each task.
 
@@ -577,6 +774,9 @@ type RunState struct {
     // run. Carried here so an alert can say which interval failed without a
     // second query.
     LogicalDate string
+    // DataIntervalEnd is the run's data interval end in RFC3339, empty when
+    // it has none. A TimeDeltaSensor counts from it (#2345).
+    DataIntervalEnd string
     // Trigger is the run's dag_runs.trigger (scheduled, manual, backfill or
     // dataset). With Schedule and ScheduleTimezone, the DAG version's schedule,
     // it is what a latest_only task decides on (#2348).
@@ -590,8 +790,12 @@ type RunState struct {
     // version it compiled against. Empty for runs loaded by paths that do not set
     // it; the dedicated pod path ignores it.
     DagVersionID string
-    TenantID     string
-    State        domain.DagRunState
+    // QueuedAt is the run's dag_runs.queued_at, the order the store lists
+    // active runs in. The incremental tick keeps its view in that order
+    // (ADR 0115).
+    QueuedAt time.Time
+    TenantID string
+    State    domain.DagRunState
     // Held reports that the run's DAG is paused. A held run that is still
     // queued waits: the tick does not start it, materialize its task instances
     // or dispatch anything for it until the DAG is unpaused, as Airflow 3 does
@@ -613,7 +817,10 @@ type RunState struct {
     // date first, as Airflow's _start_queued_dagruns does (#1766). Zero or
     // negative means unlimited.
     MaxActiveRuns int
-    Tasks         []domain.TaskSpec
+    // DagCallbacks is the version's dag_callbacks (ADR 0113): the DAG-level
+    // callbacks a settle of the run may claim.
+    DagCallbacks []string
+    Tasks        []domain.TaskSpec
     // Graph is the task index for Tasks, built once per dag_version by the store
     // and shared read-only by every run of that version. Nil means "build it
     // when needed", so callers that construct a RunState by hand need not set it.
@@ -734,7 +941,7 @@ type RunState struct {
 ```
 
 <a name="ScheduledDAG"></a>
-## type [ScheduledDAG](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L218-L251>)
+## type [ScheduledDAG](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L228-L261>)
 
 ScheduledDAG is a cron\-scheduled DAG and the logical date of its latest run. Catchup and StartDate drive the per\-tick catchup decision \(\#129\): when a leader has been down across multiple slots, catchup=true backfills every missed slot while catchup=false jumps straight to the most recent one.
 
@@ -776,7 +983,7 @@ type ScheduledDAG struct {
 ```
 
 <a name="Scheduler"></a>
-## type [Scheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L421-L533>)
+## type [Scheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L433-L561>)
 
 Scheduler advances dag runs by applying the planning rules each tick.
 
@@ -787,7 +994,7 @@ type Scheduler struct {
 ```
 
 <a name="NewScheduler"></a>
-### func [NewScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L536>)
+### func [NewScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L564>)
 
 ```go
 func NewScheduler(store Store, logger *slog.Logger, interval time.Duration) *Scheduler
@@ -805,7 +1012,7 @@ func (s *Scheduler) Backpressure() *BackpressureSignal
 Backpressure is the scheduler's backpressure signal, for the buffered dispatch failure handler to mark \(NewAsyncDispatchFailures\).
 
 <a name="Scheduler.ClearSteppingDown"></a>
-### func \(\*Scheduler\) [ClearSteppingDown](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L673>)
+### func \(\*Scheduler\) [ClearSteppingDown](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L701>)
 
 ```go
 func (s *Scheduler) ClearSteppingDown()
@@ -814,13 +1021,22 @@ func (s *Scheduler) ClearSteppingDown()
 ClearSteppingDown ends the step\-down window opened by MarkSteppingDown. Idempotent, calling it when no step\-down is active is a no\-op.
 
 <a name="Scheduler.ConfineUndefinedPools"></a>
-### func \(\*Scheduler\) [ConfineUndefinedPools](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L709>)
+### func \(\*Scheduler\) [ConfineUndefinedPools](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L737>)
 
 ```go
 func (s *Scheduler) ConfineUndefinedPools()
 ```
 
 ConfineUndefinedPools makes tasks that name an undefined pool draw on their tenant's default\_pool \(see RunState.ConfineUndefinedPools\). Main calls it when server.pools\_read\_only is on. Call once before the scheduler ticks.
+
+<a name="Scheduler.DatabaseFailover"></a>
+### func \(\*Scheduler\) [DatabaseFailover](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L296>)
+
+```go
+func (s *Scheduler) DatabaseFailover()
+```
+
+DatabaseFailover runs the hooks OnDatabaseFailover registered. The source calls it when it sees the transaction counter move back or the server's identity change.
 
 <a name="Scheduler.EnableEagerPromotion"></a>
 ### func \(\*Scheduler\) [EnableEagerPromotion](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/eager_promotion.go#L37>)
@@ -832,7 +1048,7 @@ func (s *Scheduler) EnableEagerPromotion()
 EnableEagerPromotion turns on scheduler.eager\_promotion: same\-tick re\-planning of a run after its own state changes, and early ticks on Wake. Off by default \(ADR 0062\), in which case the tick promotes one step per interval and Wake is inert. Call once before the scheduler starts running.
 
 <a name="Scheduler.EnablePools"></a>
-### func \(\*Scheduler\) [EnablePools](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L704>)
+### func \(\*Scheduler\) [EnablePools](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L732>)
 
 ```go
 func (s *Scheduler) EnablePools()
@@ -850,7 +1066,7 @@ func (s *Scheduler) FencedLeading() bool
 FencedLeading is IsLeading for leader\-only side effects with lease fencing on: leading, and on the lease's current term.
 
 <a name="Scheduler.Heartbeat"></a>
-### func \(\*Scheduler\) [Heartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L814>)
+### func \(\*Scheduler\) [Heartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L842>)
 
 ```go
 func (s *Scheduler) Heartbeat() (bool, time.Time)
@@ -858,8 +1074,17 @@ func (s *Scheduler) Heartbeat() (bool, time.Time)
 
 Heartbeat reports whether the scheduling loop is live and when it last ticked. Only a leader is expected to tick, so a non\-leader \(a follower, or an instance that stepped down after losing the lock\) reports healthy without ticking, it is correctly idle, not stalled. A leader is healthy during the startup grace \(before its first tick\) and while ticks stay within a small multiple of the loop interval; a stalled leader goes unhealthy so the UI/monitor surfaces it.
 
+<a name="Scheduler.IncrementalTick"></a>
+### func \(\*Scheduler\) [IncrementalTick](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L88>)
+
+```go
+func (s *Scheduler) IncrementalTick() IncrementalMode
+```
+
+IncrementalTick reports the tick's mode.
+
 <a name="Scheduler.IsLeading"></a>
-### func \(\*Scheduler\) [IsLeading](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L652>)
+### func \(\*Scheduler\) [IsLeading](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L680>)
 
 ```go
 func (s *Scheduler) IsLeading() bool
@@ -868,7 +1093,7 @@ func (s *Scheduler) IsLeading() bool
 IsLeading reports whether this instance currently holds scheduler leadership. Background sweeps that mutate cluster state, the pod reconciler and the staging\-volume GC, gate on this so that at replicaCount\>1 only the leader sweeps; otherwise every replica would reconcile and delete the same pods.
 
 <a name="Scheduler.LeaderSince"></a>
-### func \(\*Scheduler\) [LeaderSince](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L640>)
+### func \(\*Scheduler\) [LeaderSince](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L668>)
 
 ```go
 func (s *Scheduler) LeaderSince() time.Time
@@ -886,7 +1111,7 @@ func (s *Scheduler) LeaderTerm() int64
 LeaderTerm is the lease term of this replica's latest leadership, 0 without a lease.
 
 <a name="Scheduler.MarkSteppingDown"></a>
-### func \(\*Scheduler\) [MarkSteppingDown](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L664>)
+### func \(\*Scheduler\) [MarkSteppingDown](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L692>)
 
 ```go
 func (s *Scheduler) MarkSteppingDown(reason string)
@@ -894,8 +1119,17 @@ func (s *Scheduler) MarkSteppingDown(reason string)
 
 MarkSteppingDown records that a graceful step\-down has begun. The campaign loop calls this BEFORE canceling the scheduler's run\-context, so any in\-flight reaper/Step that returns "context canceled" inside the window logs at WARN \(expected\) instead of ERROR. It also increments the step\-down counter labeled by reason, so operators can alert on the \*rate\* of churn \(rate\(...\[5m\]\)\) instead of grep'ing log content. ClearSteppingDown closes the window; outside it, context.Canceled stays ERROR, the tripwire that catches an unexpected cancel a flat downgrade would silently swallow.
 
+<a name="Scheduler.OnDatabaseFailover"></a>
+### func \(\*Scheduler\) [OnDatabaseFailover](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L287>)
+
+```go
+func (s *Scheduler) OnDatabaseFailover(fn func())
+```
+
+OnDatabaseFailover registers fn to run when the incremental tick's source detects a database failover \(ADR 0115 section 2\): the pod sweep's memory of settled pods is cleared then, since the settles it remembers may be among the commits the failover lost \(section 5\). Safe for concurrent use.
+
 <a name="Scheduler.RecordReacquireSince"></a>
-### func \(\*Scheduler\) [RecordReacquireSince](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L679>)
+### func \(\*Scheduler\) [RecordReacquireSince](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L707>)
 
 ```go
 func (s *Scheduler) RecordReacquireSince(stepDownAt time.Time)
@@ -903,8 +1137,17 @@ func (s *Scheduler) RecordReacquireSince(stepDownAt time.Time)
 
 RecordReacquireSince records the time spent stepped down \(\#311\). It is called by the campaign loop immediately after a successful re\-acquire, with the timestamp captured at the moment of step\-down. A zero stepDownAt \(no prior step\-down, first acquisition at boot\) is ignored.
 
+<a name="Scheduler.ResyncInterval"></a>
+### func \(\*Scheduler\) [ResyncInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L76>)
+
+```go
+func (s *Scheduler) ResyncInterval() time.Duration
+```
+
+ResyncInterval reports how often the tick in incremental\_tick on resyncs its kept view, DefaultResyncInterval when unset.
+
 <a name="Scheduler.Run"></a>
-### func \(\*Scheduler\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L746>)
+### func \(\*Scheduler\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L774>)
 
 ```go
 func (s *Scheduler) Run(ctx context.Context) error
@@ -915,7 +1158,7 @@ Run drives the scheduling loop until ctx is canceled. The loop is crash\-proof: 
 With eager promotion on, a Wake also starts a tick, no sooner than wakeGap after the start of the previous one, and restarts the interval so it stays the upper bound between ticks. With it off the wake channel is nil, which never fires, so the loop ticks on the interval alone.
 
 <a name="Scheduler.SetAlertConcurrency"></a>
-### func \(\*Scheduler\) [SetAlertConcurrency](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L718>)
+### func \(\*Scheduler\) [SetAlertConcurrency](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L746>)
 
 ```go
 func (s *Scheduler) SetAlertConcurrency(n int)
@@ -924,7 +1167,7 @@ func (s *Scheduler) SetAlertConcurrency(n int)
 SetAlertConcurrency caps how many on\-failure alert dispatches may run at once \(\#424\). n \< 1 is treated as 1. Mainly a config/test seam; the default is defaultAlertConcurrency.
 
 <a name="Scheduler.SetAlerter"></a>
-### func \(\*Scheduler\) [SetAlerter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L713>)
+### func \(\*Scheduler\) [SetAlerter](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L741>)
 
 ```go
 func (s *Scheduler) SetAlerter(a Alerter)
@@ -932,8 +1175,17 @@ func (s *Scheduler) SetAlerter(a Alerter)
 
 SetAlerter attaches the on\-failure alerter \(optional; \#424\). Without it, or for a DAG with no alert rules, the scheduler finalizes failures silently.
 
+<a name="Scheduler.SetDagCallbacks"></a>
+### func \(\*Scheduler\) [SetDagCallbacks](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/dag_callbacks.go#L100>)
+
+```go
+func (s *Scheduler) SetDagCallbacks(store DagCallbackStore, gate CallbackGate)
+```
+
+SetDagCallbacks wires DAG\-level callbacks \(ADR 0113\): store lists and fails callback attempts, gate says whether every replica handles them. Unset, the default, a settle claims no callback and the tick dispatches none.
+
 <a name="Scheduler.SetDispatchTenantLimit"></a>
-### func \(\*Scheduler\) [SetDispatchTenantLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L581>)
+### func \(\*Scheduler\) [SetDispatchTenantLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L609>)
 
 ```go
 func (s *Scheduler) SetDispatchTenantLimit(n int)
@@ -942,7 +1194,7 @@ func (s *Scheduler) SetDispatchTenantLimit(n int)
 SetDispatchTenantLimit caps how many tasks one tenant may dispatch in one tick \(scheduler.dispatch.max\_per\_tenant\_per\_tick\), so a tenant with a wide fan\-out or many runs leaves dispatch room for the others. 0 or less means no cap. Call before the scheduler starts ticking.
 
 <a name="Scheduler.SetDispatchTickBudget"></a>
-### func \(\*Scheduler\) [SetDispatchTickBudget](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L570>)
+### func \(\*Scheduler\) [SetDispatchTickBudget](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L598>)
 
 ```go
 func (s *Scheduler) SetDispatchTickBudget(d time.Duration)
@@ -951,7 +1203,7 @@ func (s *Scheduler) SetDispatchTickBudget(d time.Duration)
 SetDispatchTickBudget sets how long one tick may spend dispatching \(scheduler.dispatch.tick\_budget\). 0 or less disables the budget, which dispatches every ready task in the tick however long it takes. Call before the scheduler starts ticking.
 
 <a name="Scheduler.SetDispatcher"></a>
-### func \(\*Scheduler\) [SetDispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L697>)
+### func \(\*Scheduler\) [SetDispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L725>)
 
 ```go
 func (s *Scheduler) SetDispatcher(d Dispatcher)
@@ -959,8 +1211,17 @@ func (s *Scheduler) SetDispatcher(d Dispatcher)
 
 SetDispatcher attaches the executor dispatcher \(optional; without it the scheduler advances state only and launches nothing\).
 
+<a name="Scheduler.SetIncrementalTick"></a>
+### func \(\*Scheduler\) [SetIncrementalTick](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L61>)
+
+```go
+func (s *Scheduler) SetIncrementalTick(mode IncrementalMode, source ViewSource)
+```
+
+SetIncrementalTick selects the tick of ADR 0115 \(scheduler.incremental\_tick\) and the source it reads through. Off, or a nil source, keeps the full tick. Call before the scheduler starts ticking.
+
 <a name="Scheduler.SetLeading"></a>
-### func \(\*Scheduler\) [SetLeading](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L624>)
+### func \(\*Scheduler\) [SetLeading](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L652>)
 
 ```go
 func (s *Scheduler) SetLeading(on bool)
@@ -978,7 +1239,7 @@ func (s *Scheduler) SetLeaseTerms(t LeaseTerms)
 SetLeaseTerms gives the scheduler its lease's terms, for the pod term annotation and the gate in front of leader\-only side effects. Call it before Run.
 
 <a name="Scheduler.SetPlanTenantLimit"></a>
-### func \(\*Scheduler\) [SetPlanTenantLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L591>)
+### func \(\*Scheduler\) [SetPlanTenantLimit](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L619>)
 
 ```go
 func (s *Scheduler) SetPlanTenantLimit(n int)
@@ -996,7 +1257,7 @@ func (s *Scheduler) SetPoolStarvationThreshold(d time.Duration)
 SetPoolStarvationThreshold sets scheduler.pool\_starvation\_threshold: how long a task held only by its pool waits before the pool is reserved for it. Zero \(the default for a Scheduler built without it\) disables reservations. Call before the scheduler ticks.
 
 <a name="Scheduler.SetRecorder"></a>
-### func \(\*Scheduler\) [SetRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L693>)
+### func \(\*Scheduler\) [SetRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L721>)
 
 ```go
 func (s *Scheduler) SetRecorder(r Recorder)
@@ -1004,8 +1265,17 @@ func (s *Scheduler) SetRecorder(r Recorder)
 
 SetRecorder attaches a metrics recorder \(optional\).
 
+<a name="Scheduler.SetResyncInterval"></a>
+### func \(\*Scheduler\) [SetResyncInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L70>)
+
+```go
+func (s *Scheduler) SetResyncInterval(d time.Duration)
+```
+
+SetResyncInterval sets scheduler.resync\_interval, how often the tick in incremental\_tick on compares its view with a fresh read of every active run \(ADR 0115 section 3\). 0 or less keeps DefaultResyncInterval. Call before the scheduler starts ticking.
+
 <a name="Scheduler.SetStepTimeout"></a>
-### func \(\*Scheduler\) [SetStepTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L617>)
+### func \(\*Scheduler\) [SetStepTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L645>)
 
 ```go
 func (s *Scheduler) SetStepTimeout(d time.Duration)
@@ -1014,7 +1284,7 @@ func (s *Scheduler) SetStepTimeout(d time.Duration)
 SetStepTimeout overrides the per\-tick timeout \(optional; mainly for tests\).
 
 <a name="Scheduler.StalledFor"></a>
-### func \(\*Scheduler\) [StalledFor](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L833>)
+### func \(\*Scheduler\) [StalledFor](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L861>)
 
 ```go
 func (s *Scheduler) StalledFor(limit time.Duration) (bool, time.Time)
@@ -1023,7 +1293,7 @@ func (s *Scheduler) StalledFor(limit time.Duration) (bool, time.Time)
 StalledFor reports whether this process leads and its scheduling loop has not started an iteration for longer than limit, with the time of the last one. A follower, and a leader before its first tick, are never stalled. A database outage does not stall the loop: Step marks its start before it reads anything and fails fast, so only a loop that stopped iterating \(a blocked goroutine\) is reported. It backs the opt\-in liveness check of server.liveness\_scheduler\_stall \(\#539\).
 
 <a name="Scheduler.Step"></a>
-### func \(\*Scheduler\) [Step](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L853>)
+### func \(\*Scheduler\) [Step](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L881>)
 
 ```go
 func (s *Scheduler) Step(ctx context.Context) error
@@ -1032,7 +1302,7 @@ func (s *Scheduler) Step(ctx context.Context) error
 Step runs one deterministic scheduling iteration over every active run. Each run is advanced in isolation \(see advanceSafely\): a panic or error in one run is contained, so it never blocks the other runs or new\-run creation. The reaper runs independently of createDueRuns success, they share no dependency, and silencing the reaper when scheduling has a hiccup would let orphans accumulate exactly when the operator is most likely to notice the counter is wrong. The first non\-nil infra\-level error is returned \(logged by the caller\); the later phases still execute.
 
 <a name="Scheduler.SteppingDown"></a>
-### func \(\*Scheduler\) [SteppingDown](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L690>)
+### func \(\*Scheduler\) [SteppingDown](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L718>)
 
 ```go
 func (s *Scheduler) SteppingDown() bool
@@ -1059,7 +1329,7 @@ func (s *Scheduler) Wake()
 Wake asks the loop to tick now instead of at the next interval, typically because a task just settled and its downstreams may be ready. It never blocks: wakes coalesce into at most one pending tick. With eager promotion off the loop does not listen and Wake does nothing. A woken follower runs its usual empty tick, so leader\-only semantics are unchanged.
 
 <a name="Store"></a>
-## type [Store](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L255-L365>)
+## type [Store](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L265-L377>)
 
 Store is the scheduler's view of persistent state. The concrete implementation is sqlc\-backed; tests use a fake.
 
@@ -1134,11 +1404,13 @@ type Store interface {
     // 0066 section 3) and spends its retry budget: the refusal is permanent, so
     // the planner must not retry it.
     FailDispatchRefused(ctx context.Context, runID, taskID, reason string) error
-    // SetRunState moves a run from the state the tick's snapshot read to
-    // another one, and reports whether it moved. False means the run moved on
-    // after the tick read it (a clear re-opened it, a user marked it), so the
-    // tick leaves it alone (#2047).
-    SetRunState(ctx context.Context, runID string, from, to domain.DagRunState) (bool, error)
+    // SettleRun moves a run from the state the tick's snapshot read to
+    // another one, inside its tenant, and reports whether it moved. False
+    // means the run moved on after the tick read it (a clear re-opened it, a
+    // user marked it), so the tick leaves it alone (#2047). With
+    // ClaimCallback the same write claims the run's DAG-level callback and
+    // creates its callback attempt (ADR 0113).
+    SettleRun(ctx context.Context, settle RunSettle) (bool, error)
     // StartQueuedRun moves a queued run to running, guarded on the run still
     // being queued, and reports whether it moved. False means the run moved on
     // after the tick read it (a user marked or deleted it), so the tick leaves
@@ -1211,7 +1483,7 @@ func (g *TaskGraph) Lookup(taskID string) (int, bool)
 Lookup returns the position of the task with the given id \(its first occurrence\), or false when the task is not in the list.
 
 <a name="TenantStopper"></a>
-## type [TenantStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L1335-L1337>)
+## type [TenantStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/tenant_stop.go#L13-L15>)
 
 TenantStopper is the optional store seam of the stop suspension mode \(\#2181\): it fails the queued and running task instances of a tenant suspended in stop mode and returns how many it failed. A store without it leaves stop applying only what drain does.
 
@@ -1222,13 +1494,34 @@ type TenantStopper interface {
 ```
 
 <a name="TenantTickRecorder"></a>
-## type [TenantTickRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L602-L604>)
+## type [TenantTickRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/scheduler.go#L630-L632>)
 
 TenantTickRecorder is an optional Recorder extension: the time one tick spent advancing one tenant's runs and the task instances of those runs \(\#2327\). It is called once per tenant per tick, and only with a tenant cap set, so an install that does not use the cap gets no per tenant series.
 
 ```go
 type TenantTickRecorder interface {
     RecordSchedulerTenantTick(tenant string, d time.Duration, taskInstances int)
+}
+```
+
+<a name="TimeWaitStore"></a>
+## type [TimeWaitStore](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/time_wait.go#L13-L25>)
+
+TimeWaitStore is the store side of time\_wait tasks \(ADR 0103 item 8, \#2345\). A store without it never defers such a task, so it stays in none.
+
+```go
+type TimeWaitStore interface {
+    // DeferTimeWait moves a none (or scheduled) task of a run to deferred
+    // until at. It reports false when the task is in neither state.
+    DeferTimeWait(ctx context.Context, runID, taskID string, at time.Time) (bool, error)
+    // FailTimeWait ends a none (or scheduled) task at once in state to,
+    // spending the retry budget: a target beyond the timeout, which no retry
+    // can change. It reports false when the task is in neither state.
+    FailTimeWait(ctx context.Context, runID, taskID string, to domain.TaskState, reason string) (bool, error)
+    // SucceedTimeWaits ends, in one write, the listed deferred waits of a run
+    // whose target has passed on the database's clock, and returns the ids
+    // that moved.
+    SucceedTimeWaits(ctx context.Context, runID string, taskIDs []string) ([]string, error)
 }
 ```
 
@@ -1257,7 +1550,7 @@ const (
 ```
 
 <a name="EvaluateTriggerRule"></a>
-### func [EvaluateTriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L150>)
+### func [EvaluateTriggerRule](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/state_machine.go#L159>)
 
 ```go
 func EvaluateTriggerRule(rule domain.TriggerRule, upstreams []domain.TaskState) TriggerDecision
@@ -1266,5 +1559,39 @@ func EvaluateTriggerRule(rule domain.TriggerRule, upstreams []domain.TaskState) 
 EvaluateTriggerRule decides what to do with a task given its trigger rule and the current states of its upstream tasks. A task with no upstreams \(a root task\) is always scheduled.
 
 Each rule follows Airflow 3.2 \(ADR 0064 D2\): every evaluator owns its handling of upstream\_failed, so an upstream\_failed upstream counts as a failure for the rules that look at failures \(all\_failed and one\_failed run on it\) instead of condemning every rule. An unknown rule waits, so a DAG the schema let through with a rule this build does not know never runs a task it was not meant to.
+
+<a name="ViewDriftRecorder"></a>
+## type [ViewDriftRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/incremental.go#L23-L26>)
+
+ViewDriftRecorder is an optional Recorder extension: the differences the resync found between the kept view and a fresh read \(dexaflow\_scheduler\_resync\_drift\_total, by field\) and the differences shadow mode found between the incremental and the full tick \(dexaflow\_scheduler\_shadow\_drift\_total, by kind\). Drift is a bug.
+
+```go
+type ViewDriftRecorder interface {
+    RecordSchedulerResyncDrift(field string)
+    RecordSchedulerShadowDrift(kind string)
+}
+```
+
+<a name="ViewSource"></a>
+## type [ViewSource](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/view_source.go#L31-L44>)
+
+ViewSource is what the incremental tick reads through \(ADR 0115 section 2\): the full view, loaded once per leadership and after a gap, then the runs the change feed names since the previous read. Every read goes to the primary; internal/serverapp wires a source over the plan\_changes feed.
+
+```go
+type ViewSource interface {
+    // Load sets the feed's switch, waits until no transaction that read it as
+    // off is running, and loads every active run in one REPEATABLE READ
+    // transaction, whose snapshot becomes the watermark.
+    Load(ctx context.Context) ([]RunState, error)
+    // Changes reads the feed rows committed since the watermark and, in the
+    // same snapshot, the active runs they name (a run, or every run of a named
+    // DAG or tenant) and the runs req asks for. The watermark moves to that
+    // snapshot.
+    Changes(ctx context.Context, req ChangeRequest) (ChangeSet, error)
+    // Prune deletes the feed rows below the watermark's xmin and exports the
+    // feed's health.
+    Prune(ctx context.Context) error
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

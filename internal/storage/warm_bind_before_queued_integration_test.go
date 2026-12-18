@@ -62,7 +62,7 @@ func TestWarmAckBeforeQueuedKeepsBindingIntegration(t *testing.T) {
 	}
 	// The worker acks started=true while the row is still scheduled.
 	pod := fmt.Sprintf("dexaflow-warm-%d", time.Now().UnixNano())
-	if err := exec.BindWarmAttempt(ctx, runUUID, "load", res.TryNumber, res.AttemptEpoch, pod); err != nil {
+	if err := exec.BindWarmAttempt(ctx, runUUID, "load", res.TryNumber, res.AttemptEpoch, pod, ""); err != nil {
 		t.Fatalf("BindWarmAttempt: %v", err)
 	}
 	if got := warmWorkerID(t, pg, ctx, runUUID, "load", res.TryNumber); got == nil || *got != pod {

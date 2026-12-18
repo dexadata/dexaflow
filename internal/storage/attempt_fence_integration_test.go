@@ -216,7 +216,7 @@ func TestWarmBindingAndRequeueAreGuardedOnTheEpoch(t *testing.T) {
 	live := f.dispatch(t)
 	f.transition(t, domain.TaskStateQueued)
 
-	if err := f.exec.BindWarmAttempt(f.ctx, f.runUUID, "t", stale.TryNumber, stale.AttemptEpoch, "warm-stale"); err != nil {
+	if err := f.exec.BindWarmAttempt(f.ctx, f.runUUID, "t", stale.TryNumber, stale.AttemptEpoch, "warm-stale", ""); err != nil {
 		t.Fatalf("BindWarmAttempt(stale): %v", err)
 	}
 	var bound *string
@@ -237,7 +237,7 @@ func TestWarmBindingAndRequeueAreGuardedOnTheEpoch(t *testing.T) {
 		t.Errorf("a stale-epoch reclaim must not requeue the live attempt, state=%s", state)
 	}
 
-	if err := f.exec.BindWarmAttempt(f.ctx, f.runUUID, "t", live.TryNumber, live.AttemptEpoch, "warm-live"); err != nil {
+	if err := f.exec.BindWarmAttempt(f.ctx, f.runUUID, "t", live.TryNumber, live.AttemptEpoch, "warm-live", ""); err != nil {
 		t.Fatalf("BindWarmAttempt(live): %v", err)
 	}
 	if err := f.pg.Pool.QueryRow(f.ctx, "SELECT warm_worker_id FROM task_instances WHERE id=$1::uuid", f.tiID).Scan(&bound); err != nil {

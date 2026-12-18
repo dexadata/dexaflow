@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -179,6 +180,24 @@ func TestServiceEnsureTenant(t *testing.T) {
 				t.Errorf("got %d %s, want %d containing %q", rec.Code, rec.Body.String(), tc.want, tc.wantBody)
 			}
 		})
+	}
+}
+
+// TestServiceEnsureTenantRefusedOnASingleTenantInstall: the refusal of #2762
+// is a 403 that names the setting to change, and it is audited.
+func TestServiceEnsureTenantRefusedOnASingleTenantInstall(t *testing.T) {
+	audit := &fakeAuthAudit{}
+	store := &fakeServiceStore{tenantErr: fmt.Errorf("inserting tenant: %w", domain.ErrSingleTenant)}
+	h := serviceServerWith(t, store, true, []string{"*"}, audit)
+
+	rec := callService(h, http.MethodPut, "/api/v2/service/tenants/acme", testServiceToken, `{}`)
+
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "tenancy.mode: multi") {
+		t.Errorf("got %d %s, want 403 naming tenancy.mode: multi", rec.Code, rec.Body.String())
+	}
+	if len(audit.events) != 1 || audit.events[0].outcome != "failure" ||
+		audit.events[0].extra["requested_tenant"] != "acme" || audit.events[0].extra["reason"] != "single_tenant" {
+		t.Errorf("audit events = %+v, want one failure naming acme and single_tenant", audit.events)
 	}
 }
 

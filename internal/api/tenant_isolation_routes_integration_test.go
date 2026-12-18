@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -17,7 +16,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/dexadata/dexaflow/internal/auth"
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/secrets"
@@ -162,14 +160,10 @@ func (f *routeWalkFixture) spec(version string) string {
 		f.dagID, version, version, "desc "+f.marker, "tag_"+f.marker)
 }
 
-func newRouteWalkFixture(t *testing.T) *routeWalkFixture {
+func newRouteWalkFixture(t *testing.T, db storage.DatabaseOptions) *routeWalkFixture {
 	t.Helper()
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
-	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dbURL})
+	pg, err := storage.NewPostgres(ctx, db)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -247,6 +241,7 @@ func newRouteWalkFixture(t *testing.T) *routeWalkFixture {
 				Favorites:      repo,
 				ImportErrors:   repo,
 				DbtManifests:   repo,
+				DagCallbacks:   repo,
 				Audit:          repo,
 			},
 		})
@@ -460,7 +455,12 @@ func phase(ri gin.RouteInfo) int {
 // TestTenantIsolationEveryRouteIntegration walks the whole route table as
 // tenant A against tenant B's objects (#2315).
 func TestTenantIsolationEveryRouteIntegration(t *testing.T) {
-	f := newRouteWalkFixture(t)
+	newRouteWalkFixture(t, sharedDatabase(t)).walk(t)
+}
+
+// walk calls every route as tenant A with B's ids, then checks B's objects.
+func (f *routeWalkFixture) walk(t *testing.T) {
+	t.Helper()
 	bodies := xtWriteBodies(f)
 	routes := f.a.Routes()
 	sort.SliceStable(routes, func(i, j int) bool { return phase(routes[i]) < phase(routes[j]) })

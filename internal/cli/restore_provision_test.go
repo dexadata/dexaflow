@@ -33,7 +33,7 @@ func TestRestoreOnAFreshInstallProvisionsTheManagedPostgres(t *testing.T) {
 	}
 
 	cmd, out := restoreCmd(d)
-	if err := runRestore(cmd, archive, false); err != nil {
+	if err := runRestore(cmd, archive, false, ""); err != nil {
 		t.Fatalf("restore on a fresh install: %v\n%s", err, out.String())
 	}
 	if got := strings.Join(f.events, ","); got != "provision,replay,stop" {
@@ -71,7 +71,7 @@ func TestRestoreStopsWhenProvisioningFails(t *testing.T) {
 	d.psqlRestore = func(context.Context, string, []byte) error { replayed = true; return nil }
 
 	cmd, _ := restoreCmd(d)
-	err := runRestore(cmd, archive, false)
+	err := runRestore(cmd, archive, false, "")
 	if err == nil || !strings.Contains(err.Error(), "no libicu") {
 		t.Fatalf("restore with a failed provisioning: %v, want the provisioning error", err)
 	}
@@ -92,7 +92,7 @@ func TestRestoreStopsThePostgresItStartedWhenTheReplayFails(t *testing.T) {
 	d.psqlRestore = func(context.Context, string, []byte) error { return errors.New("disk full") }
 
 	cmd, _ := restoreCmd(d)
-	if err := runRestore(cmd, archive, false); err == nil {
+	if err := runRestore(cmd, archive, false, ""); err == nil {
 		t.Fatal("a failed replay must fail the restore")
 	}
 	if got := strings.Join(f.events, ","); got != "provision,stop" {
@@ -119,7 +119,7 @@ func TestRestoreRefusesAHomeWithADatastoreWithoutForce(t *testing.T) {
 			}
 			f := fakeRestoreDatastore(t, d, nil)
 			cmd, _ := restoreCmd(d)
-			err := runRestore(cmd, archive, false)
+			err := runRestore(cmd, archive, false, "")
 			if err == nil || !strings.Contains(err.Error(), "would overwrite an existing install") {
 				t.Fatalf("restore over a %s datastore without --force: %v", name, err)
 			}
@@ -141,7 +141,7 @@ func TestRestorePinsTheManagedDatastore(t *testing.T) {
 	d.psqlRestore = func(context.Context, string, []byte) error { return nil }
 
 	cmd, out := restoreCmd(d)
-	if err := runRestore(cmd, archive, false); err != nil {
+	if err := runRestore(cmd, archive, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := readDatastorePin(filepath.Join(dexaHome, "dev")); got != datastoreManaged {

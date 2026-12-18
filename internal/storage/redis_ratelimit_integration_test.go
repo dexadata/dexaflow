@@ -12,7 +12,6 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/dexadata/dexaflow/internal/auth"
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -27,7 +26,7 @@ func TestRedisRateLimitAcrossReplicasIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	rd, err := storage.NewRedis(ctx, config.RedisSection{URL: redisURL})
+	rd, err := storage.NewRedis(ctx, storage.RedisOptions{URL: redisURL})
 	if err != nil {
 		t.Fatalf("NewRedis: %v", err)
 	}

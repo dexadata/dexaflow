@@ -8,6 +8,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/dispatch"
+	"github.com/dexadata/dexaflow/internal/domain"
 )
 
 // forcePolicy parses executor.policy (ADR 0063) and checks it against the
@@ -33,8 +34,28 @@ func forcePolicy(cfg *config.ServerConfig) (*dispatch.ForcePolicy, error) {
 		if len(allowed) > 0 && !slices.Contains(allowed, sa) {
 			return nil, fmt.Errorf("executor.policy force.service_account %q is not in executor.defaults.execution_allowlist.service_accounts", sa)
 		}
+		if err := forcedServiceAccountPassesTenants(cfg, sa); err != nil {
+			return nil, err
+		}
 	}
 	return p, nil
+}
+
+// forcedServiceAccountPassesTenants refuses a forced service account that a
+// tenant entry of the execution allowlist does not list (#2686): the
+// executor re-checks the account against the run's tenant, so it would
+// refuse every task of that tenant after its token was minted.
+func forcedServiceAccountPassesTenants(cfg *config.ServerConfig, sa string) error {
+	allow, err := domain.ParseExecutionPolicy(cfg.Executor.Defaults.ExecutionAllowlist.ExecutionPolicyConfig())
+	if err != nil {
+		return err
+	}
+	for _, tenant := range allow.TenantKeys() {
+		if err := allow.ForTenant(tenant).CheckServiceAccount(sa); err != nil {
+			return fmt.Errorf("executor.policy force.service_account: %w", err)
+		}
+	}
+	return nil
 }
 
 // applyForcePolicy installs the executor policy on a pod dispatcher.

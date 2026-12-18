@@ -71,109 +71,47 @@ func everyN(field string) (int, bool) {
 	return n, true
 }
 
-// dagDetailsDTO is the Airflow 3.2.1 DAGDetailsResponse. As with the DAG list,
-// every spec-required field is present; values Dexaflow does not yet model are
-// null or sensible defaults. See docs/ui-compatibility.md.
+// dagDetailsDTO is the Airflow 3.3 DAGDetailsResponse: the shared DAGResponse
+// plus the fields only the details route carries. Values Dexaflow does not yet
+// model are null or sensible defaults. See docs/ui-compatibility.md.
 type dagDetailsDTO struct {
-	DagID          string `json:"dag_id"`
-	DagDisplayName string `json:"dag_display_name"`
-	IsPaused       bool   `json:"is_paused"`
-	IsStale        bool   `json:"is_stale"`
+	dagResponseDTO
 	// IsFavorite drives the star in the DAG page header, which reads it from
 	// details rather than the DAG list: without it the star always offers
 	// "favorite", even on a DAG the user already starred.
-	IsFavorite                  bool             `json:"is_favorite"`
-	LastParsedTime              *string          `json:"last_parsed_time"`
-	LastParseDuration           *float64         `json:"last_parse_duration"`
-	LastExpired                 *string          `json:"last_expired"`
-	BundleName                  *string          `json:"bundle_name"`
-	BundleVersion               *string          `json:"bundle_version"`
-	RelativeFileloc             *string          `json:"relative_fileloc"`
-	Fileloc                     string           `json:"fileloc"`
-	Description                 *string          `json:"description"`
-	TimetableSummary            *string          `json:"timetable_summary"`
-	TimetableDescription        *string          `json:"timetable_description"`
-	TimetablePartitioned        bool             `json:"timetable_partitioned"`
-	Tags                        []dagTagDTO      `json:"tags"`
-	MaxActiveTasks              *int             `json:"max_active_tasks"`
-	MaxActiveRuns               *int             `json:"max_active_runs"`
-	MaxConsecutiveFailedDagRuns int              `json:"max_consecutive_failed_dag_runs"`
-	HasTaskConcurrencyLimits    bool             `json:"has_task_concurrency_limits"`
-	HasImportErrors             bool             `json:"has_import_errors"`
-	NextDagrunLogicalDate       *string          `json:"next_dagrun_logical_date"`
-	NextDagrunDataIntervalStart *string          `json:"next_dagrun_data_interval_start"`
-	NextDagrunDataIntervalEnd   *string          `json:"next_dagrun_data_interval_end"`
-	NextDagrunRunAfter          *string          `json:"next_dagrun_run_after"`
-	AllowedRunTypes             []string         `json:"allowed_run_types"`
-	Owners                      []string         `json:"owners"`
-	Catchup                     bool             `json:"catchup"`
-	DagRunTimeout               *string          `json:"dag_run_timeout"`
-	AssetExpression             *json.RawMessage `json:"asset_expression"`
-	DocMd                       *string          `json:"doc_md"`
-	StartDate                   *string          `json:"start_date"`
-	EndDate                     *string          `json:"end_date"`
-	IsPausedUponCreation        *bool            `json:"is_paused_upon_creation"`
-	Params                      *json.RawMessage `json:"params"`
-	RenderTemplateAsNativeObj   bool             `json:"render_template_as_native_obj"`
-	TemplateSearchPath          *[]string        `json:"template_search_path"`
-	Timezone                    *string          `json:"timezone"`
-	LastParsed                  *string          `json:"last_parsed"`
-	DefaultArgs                 *json.RawMessage `json:"default_args"`
-	FileToken                   string           `json:"file_token"`
-	Concurrency                 *int             `json:"concurrency"`
-	LatestDagVersion            *dagVersionDTO   `json:"latest_dag_version"`
+	IsFavorite                bool             `json:"is_favorite"`
+	Catchup                   bool             `json:"catchup"`
+	DagRunTimeout             *string          `json:"dag_run_timeout"`
+	AssetExpression           *json.RawMessage `json:"asset_expression"`
+	DocMd                     *string          `json:"doc_md"`
+	StartDate                 *string          `json:"start_date"`
+	EndDate                   *string          `json:"end_date"`
+	IsPausedUponCreation      *bool            `json:"is_paused_upon_creation"`
+	Params                    *json.RawMessage `json:"params"`
+	RenderTemplateAsNativeObj bool             `json:"render_template_as_native_obj"`
+	TemplateSearchPath        *[]string        `json:"template_search_path"`
+	Timezone                  *string          `json:"timezone"`
+	LastParsed                *string          `json:"last_parsed"`
+	DefaultArgs               *json.RawMessage `json:"default_args"`
+	Concurrency               *int             `json:"concurrency"`
+	LatestDagVersion          *dagVersionDTO   `json:"latest_dag_version"`
 }
 
-func toDagDetailsDTO(d domain.DAG) dagDetailsDTO {
-	tags := make([]dagTagDTO, 0, len(d.Tags))
-	for _, t := range d.Tags {
-		tags = append(tags, dagTagDTO{Name: t, DagID: d.DagID})
-	}
-	// A DAG always has an owner in the UI; default to "airflow" (Airflow's
-	// default) when the spec declares none, so the field is never blank.
-	owner := d.Owner
-	if owner == "" {
-		owner = "airflow"
-	}
-	maxRuns := d.MaxActiveRuns
-	summary := d.Schedule
-	if summary == nil {
-		s := "Never, external triggers only"
-		summary = &s
-	}
+func toDagDetailsDTO(d domain.DAG, now time.Time) dagDetailsDTO {
 	tz := d.ScheduleTZ
 	if tz == "" {
 		tz = "UTC"
 	}
-	bundle := "leoflow"
-	fileloc := d.DagID + "/dag.py"
 	emptyObj := json.RawMessage("{}")
 	return dagDetailsDTO{
-		DagID:                d.DagID,
-		DagDisplayName:       d.DagID,
-		IsPaused:             d.IsPaused,
-		IsStale:              !d.IsActive,
-		LastParsedTime:       rfc3339Ptr(d.LastParsedTime),
-		LastParsed:           rfc3339Ptr(d.LastParsedTime),
-		BundleName:           &bundle,
-		RelativeFileloc:      &fileloc,
-		Description:          strPtrOrNil(d.Description),
-		TimetableSummary:     summary,
-		TimetableDescription: timetableDescription(d.Schedule),
-		TimetablePartitioned: false,
-		Tags:                 tags,
-		MaxActiveTasks:       maxActiveTasksOf(d),
-		MaxActiveRuns:        &maxRuns,
-		AllowedRunTypes:      []string{"manual", "scheduled"},
-		Owners:               []string{owner},
-		Catchup:              d.Catchup,
-		StartDate:            rfc3339Ptr(d.StartDate),
-		Params:               &emptyObj,
-		DefaultArgs:          &emptyObj,
-		Timezone:             &tz,
-		Concurrency:          maxActiveTasksOf(d),
-		Fileloc:              fileloc,
-		FileToken:            synthID(d.DagID, "fileloc"),
+		dagResponseDTO: toDagResponse(d, now),
+		LastParsed:     rfc3339Ptr(d.LastParsedTime),
+		Catchup:        d.Catchup,
+		StartDate:      rfc3339Ptr(d.StartDate),
+		Params:         &emptyObj,
+		DefaultArgs:    &emptyObj,
+		Timezone:       &tz,
+		Concurrency:    maxActiveTasksOf(d),
 	}
 }
 
@@ -240,7 +178,7 @@ func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagS
 			handleRepoError(c, err)
 			return
 		}
-		dto := toDagDetailsDTO(d)
+		dto := toDagDetailsDTO(d, time.Now())
 		// Serve the DAG's author-declared params in Airflow's param-dict shape so
 		// the trigger dialog renders its native typed form. This read is
 		// best-effort: any spec-read failure leaves params as {} and the dialog

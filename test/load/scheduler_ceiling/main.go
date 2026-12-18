@@ -40,7 +40,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/observability"
 	"github.com/dexadata/dexaflow/internal/scheduler"
@@ -74,7 +73,7 @@ func run() error {
 	}
 
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: *dbURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: *dbURL})
 	if err != nil {
 		return fmt.Errorf("connecting to Postgres (is it up and migrated? `dexaflow db reset --yes`): %w", err)
 	}

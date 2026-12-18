@@ -7,7 +7,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -23,7 +22,7 @@ func TestRoleLadderSeedIntegration(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -33,8 +32,8 @@ func TestRoleLadderSeedIntegration(t *testing.T) {
 	// tenant, and grant the expected number of permissions.
 	wantGrants := map[string]int{
 		"viewer":   9,  // read on dag, dag_run, task_instance, task, xcom, pool, connection, variable, config
-		"editor":   12, // viewer + write on dag, variable, connection
-		"operator": 16, // editor + write on dag_run, task_instance, pool + execute on dag
+		"editor":   14, // viewer + write on dag, variable, connection + use on variable, connection (069)
+		"operator": 18, // editor + write on dag_run, task_instance, pool + execute on dag
 	}
 
 	for role, want := range wantGrants {

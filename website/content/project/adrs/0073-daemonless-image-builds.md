@@ -5,10 +5,25 @@ weight: 730
 description: "ADR 0073: the CLI resolves a builder in a fixed order (skip, code layer, daemonless dependency layer, remote builder, local daemon), talks to registries through a pure Go client (go-containerregistry, never the Docker SDK), and addresses dependency images by the hash of what they contain."
 ---
 
-**Status:** Accepted. Sections 1 and 5 are implemented by #1760; the rest is v0.6 work (section 6).
+**Status:** Accepted, **implemented**. Section 6 is replaced, and the digest and platform check of section 5 are changed, by ADR 0075 (see "Status update" below)
 **Date:** 2026-10-13
 **Relates:** ADR 0003 (a DAG is a `dag.json` and an image), ADR 0014 (supply chain gates), ADR 0015 (no Docker SDK), ADR 0041 (`deploy`, digest pinning and `--platform`, amended here), ADR 0048 (no user code in the control plane), ADR 0068 (patch content)
 **Issues:** #1706
+
+## Status update (2026-12-14): shipped in 0.5.4 and 0.5.5, not in v0.6
+
+Sections 1 and 5 shipped with #1760. ADR 0075 replaced section 6 the same
+day: the registry client, the skip path, the image split with the code
+layer, the daemonless dependency layer and the remote builder all shipped
+in 0.5.4, each behind the builder seam, instead of waiting for v0.6. ADR
+0076 to ADR 0078, ADR 0083 and ADR 0087 record the details decided while
+they were built. The in-cluster BuildKit backend of path 4, build args,
+build secrets and a private package index, and the buildx, podman and
+nerdctl specifics of the fallback followed in 0.5.5 (#1883, #1884, #1885).
+
+Read section 6 below as the plan that ADR 0075 changed, and the
+`<tool> inspect` and `manifest inspect` of section 5 as replaced by reads
+from the registry (ADR 0075, ADR 0087).
 
 ## Context
 

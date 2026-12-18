@@ -660,7 +660,8 @@ func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 	// and checked against a local source mode setting before the server is
 	// asked anything.
 	scan := scanSourceMode(dir, cfg)
-	if lerr := localSourceMode(cmd, dir).check(dir, scan.needs); lerr != nil {
+	local := localSourceMode(cmd, dir)
+	if lerr := local.check(dir, scan.needsOn(local.image)); lerr != nil {
 		return lerr
 	}
 	choice, token, serr := deployServerChoice(cmd, o)
@@ -677,7 +678,7 @@ func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 	if perr != nil {
 		return perr
 	}
-	if merr := prov.sourceMode.check(dir, scan.needs); merr != nil {
+	if merr := prov.sourceMode.check(dir, scan.needsOn(prov.sourceMode.image)); merr != nil {
 		// The cluster's setting: read with the deploy defaults.
 		return merr
 	}

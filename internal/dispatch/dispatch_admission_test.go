@@ -294,6 +294,30 @@ func TestAdmissionServiceAccountMustBeAllowed(t *testing.T) {
 	}
 }
 
+// A hook may not set a label the policy denies to tasks: copying DAG
+// metadata into labels would otherwise put the control plane's selector on
+// a task pod.
+func TestAdmissionLabelsMustNotBeDenied(t *testing.T) {
+	policy, err := domain.ParseExecutionPolicy(domain.ExecutionPolicyConfig{DeniedLabels: []string{"app.kubernetes.io/instance=dexaflow"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for value, want := range map[string]executor.Disposition{
+		"etl":      executor.Dispatched,
+		"dexaflow": executor.Refused,
+	} {
+		d, exec, _, _ := admissionDispatcher(t, AdmissionOptions{}, admit(admission.AdmitWith(admission.Changes{Labels: map[string]string{"app.kubernetes.io/instance": value}})))
+		d.SetPlatformDefaults(PlatformDefaults{ExecutionPolicy: policy})
+		disp, err := d.Dispatch(context.Background(), "run", "etl", "ver", pythonTask())
+		if disp != want {
+			t.Errorf("%s: Dispatch = %v, %v; want %v", value, disp, err, want)
+		}
+		if want == executor.Refused && (err == nil || !strings.Contains(err.Error(), "denied_labels") || exec.req.TaskID != "") {
+			t.Errorf("%s: err %v, reached executor %q", value, err, exec.req.TaskID)
+		}
+	}
+}
+
 // A hook's changes do not go through the field allowlist: the operator wrote
 // the hook. The task's own fields still do, before the hook runs.
 func TestAdmissionChangesBypassTheFieldAllowlistButTheTaskDoesNot(t *testing.T) {
