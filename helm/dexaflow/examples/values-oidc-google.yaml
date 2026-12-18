@@ -107,9 +107,9 @@ auth:
     defaultRole: "viewer"
     roleMappings: {}
 
-    # Create the Dexaflow user row on first login. There is no alternative today:
-    # a login is matched by (provider, subject) and nothing else writes those
-    # columns, so with this off every first SSO login is denied no_user_jit_off.
+    # Create the Dexaflow user row on first login. A login is matched by
+    # (provider, subject), and only this or linkByEmail write those columns, so
+    # with both off every first SSO login is denied no_user_jit_off.
     # Safe here BECAUSE the two gates above are narrow: only a verified
     # example.com Workspace account reaches this point, and it gets `viewer`,
     # nothing more.

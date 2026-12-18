@@ -3,6 +3,7 @@ package xcom
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -94,3 +95,93 @@ func TestFetchManyPropagatesBackendErrors(t *testing.T) {
 		t.Fatal("FetchMany hid a backend error")
 	}
 }
+
+// corruptBackend is a batchingBackend whose entry at bad cannot be decoded:
+// the batch read fails with ErrCorruptEntry, as RedisBackend's MGET does, and
+// so does a single Fetch of bad.
+type corruptBackend struct {
+	*batchingBackend
+	bad string
+}
+
+func (b *corruptBackend) Fetch(ctx context.Context, key string) (Entry, error) {
+	if key == b.bad {
+		b.fetches++
+		return Entry{}, fmt.Errorf("%w: bad envelope", ErrCorruptEntry)
+	}
+	return b.batchingBackend.Fetch(ctx, key)
+}
+
+func (b *corruptBackend) FetchMany(ctx context.Context, keys []string) (entries []Entry, found []bool, err error) {
+	for _, k := range keys {
+		if k == b.bad {
+			b.batches++
+			return nil, nil, fmt.Errorf("decoding xcom entry: %w", ErrCorruptEntry)
+		}
+	}
+	return b.batchingBackend.FetchMany(ctx, keys)
+}
+
+// TestFetchManyIsolatesACorruptEntry (#1620): one entry that cannot be decoded
+// used to fail the whole batch, so every value of the pull failed with it. The
+// batch now reads key by key after such a failure and marks only that entry
+// unreadable, for the caller to read alone and report on its own.
+func TestFetchManyIsolatesACorruptEntry(t *testing.T) {
+	keys := manyKeys()
+	b := &corruptBackend{batchingBackend: &batchingBackend{fakeBackend: newFakeBackend()}, bad: keys[1].String()}
+	seed(b.fakeBackend)
+	got, err := newService(b, &fakeIndex{}).FetchMany(context.Background(), keys)
+	if err != nil {
+		t.Fatalf("FetchMany: %v", err)
+	}
+	if !got[0].Found || got[0].Unreadable || string(got[0].Entry.Value) != `1` {
+		t.Errorf("result 0 = %+v, want found 1", got[0])
+	}
+	if !got[1].Found || !got[1].Unreadable || got[1].Entry.Value != nil {
+		t.Errorf("result 1 = %+v, want found but unreadable, with no value", got[1])
+	}
+	if got[2].Found || got[2].Unreadable {
+		t.Errorf("result 2 = %+v, want not found", got[2])
+	}
+	if b.batches != 1 || b.fetches != 3 {
+		t.Errorf("batches=%d fetches=%d, want one batch then one read per key", b.batches, b.fetches)
+	}
+}
+
+// TestFetchManyFailsWholeOnAReadError: any other failure of the batch read (a
+// lost connection) still fails the batch, without a retry key by key that
+// would multiply the load on a backend that is down.
+func TestFetchManyFailsWholeOnAReadError(t *testing.T) {
+	boom := errors.New("connection refused")
+	b := &batchingBackend{fakeBackend: newFakeBackend(), err: boom}
+	seed(b.fakeBackend)
+	if _, err := newService(b, &fakeIndex{}).FetchMany(context.Background(), manyKeys()); !errors.Is(err, boom) {
+		t.Fatalf("FetchMany error = %v, want %v", err, boom)
+	}
+	if b.fetches != 0 {
+		t.Errorf("fetches = %d after a failed batch, want 0", b.fetches)
+	}
+}
+
+// TestFetchManyKeyByKeyMarksACorruptEntry: a backend without batch reads gets
+// the same answer, the corrupt entry unreadable and the rest served.
+func TestFetchManyKeyByKeyMarksACorruptEntry(t *testing.T) {
+	keys := manyKeys()
+	inner := &corruptBackend{batchingBackend: &batchingBackend{fakeBackend: newFakeBackend()}, bad: keys[0].String()}
+	seed(inner.fakeBackend)
+	got, err := newService(fetchOnly{inner}, &fakeIndex{}).FetchMany(context.Background(), keys)
+	if err != nil {
+		t.Fatalf("FetchMany: %v", err)
+	}
+	if !got[0].Found || !got[0].Unreadable {
+		t.Errorf("result 0 = %+v, want found but unreadable", got[0])
+	}
+	if !got[1].Found || got[1].Unreadable || string(got[1].Entry.Value) != `2` {
+		t.Errorf("result 1 = %+v, want found 2", got[1])
+	}
+}
+
+// fetchOnly hides FetchMany, so the service reads key by key.
+type fetchOnly struct{ *corruptBackend }
+
+func (fetchOnly) FetchMany() {}

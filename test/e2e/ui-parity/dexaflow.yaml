@@ -1,0 +1,8 @@
+schema_version: "1.0"
+dag_id: ui_parity
+description: A branch into task groups with one failing task, for the UI parity steps of the UI smoke.
+owner: e2e
+tags:
+  - e2e
+python_version: "3.11"
+dependencies: []

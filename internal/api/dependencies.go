@@ -149,6 +149,15 @@ type AuthDeps struct {
 	// OIDCSettings carries the role mappings, JIT policy, default_role, and
 	// break-glass allowlist the login flow and the credential gate read.
 	OIDCSettings OIDCSettings
+	// IAPVerifier verifies the assertion of Google Identity-Aware Proxy under
+	// auth.provider: iap (ADR 0120). When set, /api/v2/auth/iap/login signs
+	// users in from it with the default role, JIT policy and break-glass list
+	// of OIDCSettings, which serverapp fills from auth.iap. Nil leaves the
+	// route unregistered.
+	IAPVerifier IAPVerifier
+	// IAPRequireAssertion is auth.iap.require_assertion: every authenticated
+	// request must carry a valid assertion naming its user (see iapGate).
+	IAPRequireAssertion bool
 	// ExternalSignInURL and ExternalSignOutURL are auth.external_signin_url and
 	// auth.external_signout_url (#1288): the operator's own sign-in and
 	// sign-out, used in place of Dexaflow's pages. Empty keeps Dexaflow's.
@@ -277,6 +286,11 @@ type ExecutionDeps struct {
 	// mode is on: registering a new version that names one with a source
 	// answers 400, so new deploys move to SourceModeImage.
 	SourceModePrevious []string
+	// SecretScoping is the server's auth.secret_scoping, after the install
+	// default was resolved. Registering a version, or making one current,
+	// by a principal without use:variable or use:connection may not widen
+	// the secrets the DAG's tasks receive under it (domain.SecretUseGate).
+	SecretScoping string
 	// RequireDigest is deploy.require_digest (#1703): what registering a
 	// version, or making one current again, does with an image not pinned by
 	// a full sha256 digest. Off (and the zero value) accepts it; warn accepts
@@ -354,6 +368,9 @@ type StoreDeps struct {
 	// DbtManifests keeps the dbt manifests stored with DAG versions (ADR
 	// 0112, #570). Nil leaves the dbt manifest routes unregistered.
 	DbtManifests DbtManifestStore
+	// DagCallbacks reads the tries of a run's callback attempt (ADR 0113).
+	// Nil leaves the run's callbacks route unregistered.
+	DagCallbacks DagCallbackReader
 }
 
 // ErrMissingDependency is wrapped by the error NewServer returns for a

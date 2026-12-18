@@ -11,7 +11,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/reqlimit"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -28,7 +27,7 @@ func TestRedisRequestLimitAcrossReplicasIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	newReplica := func() *reqlimit.Fallback {
-		rd, err := storage.NewRedis(ctx, config.RedisSection{URL: redisURL})
+		rd, err := storage.NewRedis(ctx, storage.RedisOptions{URL: redisURL})
 		if err != nil {
 			t.Fatalf("NewRedis: %v", err)
 		}
@@ -109,7 +108,7 @@ func TestRedisRequestLimitAllOrNoneIntegration(t *testing.T) {
 		t.Skip("REDIS_URL must be set for the integration test")
 	}
 	ctx := context.Background()
-	rd, err := storage.NewRedis(ctx, config.RedisSection{URL: redisURL})
+	rd, err := storage.NewRedis(ctx, storage.RedisOptions{URL: redisURL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +154,7 @@ func TestRedisRequestLimitExtremeRateIntegration(t *testing.T) {
 		t.Skip("REDIS_URL must be set for the integration test")
 	}
 	ctx := context.Background()
-	rd, err := storage.NewRedis(ctx, config.RedisSection{URL: redisURL})
+	rd, err := storage.NewRedis(ctx, storage.RedisOptions{URL: redisURL})
 	if err != nil {
 		t.Fatal(err)
 	}

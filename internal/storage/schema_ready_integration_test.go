@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
@@ -45,7 +44,7 @@ func TestSchemaReadyAgainstLiveDatabase(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -214,7 +213,7 @@ func connectAsInstallation(ctx context.Context, t *testing.T, admin *storage.Pos
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
 
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: u.String(), InstallationID: installationID})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: u.String(), InstallationID: installationID})
 	if err != nil {
 		t.Fatalf("connecting with search_path=%s: %v", schema, err)
 	}
@@ -239,7 +238,7 @@ func TestSchemaReadyFollowsTheDatabaseUnderOnePool(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	admin, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	admin, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

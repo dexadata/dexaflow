@@ -153,6 +153,26 @@ type Metrics struct {
 	TaskQueueWait     *prometheus.HistogramVec
 	TaskOldestWaiting *prometheus.GaugeVec
 
+	// ExecutorFinishedPods is the number of finished task pods the last
+	// reconciler sweep saw, collected or not (ADR 0115 section 6). A vector
+	// without labels, so a process that never swept serves no series.
+	ExecutorFinishedPods *prometheus.GaugeVec
+
+	// PlanFeedXminAge is how long the plan feed watermark's xmin has not
+	// moved (ADR 0115 section 2); PlanFeedRows is the feed's rows. Vectors
+	// without labels: a leader whose tick does not read the feed serves
+	// neither.
+	PlanFeedXminAge *prometheus.GaugeVec
+	// PlanFeedRows is the rows in plan_changes the last prune left.
+	PlanFeedRows *prometheus.GaugeVec
+	// SchedulerResyncDrift counts the differences the incremental tick's
+	// resync found between its kept view and a fresh read, by field (ADR
+	// 0115 section 3); SchedulerShadowDrift the differences shadow mode found
+	// between the incremental and the full tick, by kind (section 4).
+	SchedulerResyncDrift *prometheus.CounterVec
+	// SchedulerShadowDrift: see SchedulerResyncDrift.
+	SchedulerShadowDrift *prometheus.CounterVec
+
 	// BuildInfo is dexaflow_build_info: one series per process, value 1,
 	// labeled with the version, commit, Go version and role it runs (#2299).
 	BuildInfo *prometheus.GaugeVec
@@ -409,6 +429,32 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 				"Set by the scheduler leader every 15 seconds; a tenant with nothing waiting has no series.",
 		}, []string{"tenant", "state"}),
 
+		ExecutorFinishedPods: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "dexaflow_executor_finished_pods",
+			Help: "Finished task pods the last reconciler sweep of the leader saw, collected in that sweep or not. " +
+				"Growing for minutes means the sweep's delete budget (executor.pod_gc_share) falls behind the finish rate.",
+		}, nil),
+
+		PlanFeedXminAge: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "dexaflow_scheduler_plan_feed_xmin_age_seconds",
+			Help: "Seconds the xmin of the plan feed watermark has not moved, or, while a new leader waits for the horizon before it loads its view, how long it has waited. " +
+				"Growing means a long transaction holds the horizon back and the feed cannot be pruned below it. A replica that does not lead reports 0.",
+		}, nil),
+		PlanFeedRows: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "dexaflow_scheduler_plan_feed_rows",
+			Help: "Rows in the plan_changes feed, counted up to ten million at most every 30 seconds by the leader, after a prune or while it waits for the horizon. A replica that does not lead reports 0.",
+		}, nil),
+		SchedulerResyncDrift: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_scheduler_resync_drift_total",
+			Help: "Differences the incremental tick's resync found between the leader's kept view and a fresh read, by field. " +
+				"Any increase is a bug: the fresh value replaced the kept one, so its effect lasted one resync interval at most.",
+		}, []string{"field"}),
+		SchedulerShadowDrift: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_scheduler_shadow_drift_total",
+			Help: "Runs that scheduler.incremental_tick shadow found planned differently by the incremental and the full tick, by kind. " +
+				"Shadow applies the full tick; the incremental tick may be turned on only while this stays at zero.",
+		}, []string{"kind"}),
+
 		BuildInfo: f.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "dexaflow_build_info",
 			Help: "Always 1, labeled with the version, commit and Go version of the binary and the role the process runs. " +
@@ -466,6 +512,47 @@ func (m *Metrics) SetOldestWaiting(ages []WaitingAge) {
 	for _, a := range ages {
 		m.TaskOldestWaiting.WithLabelValues(a.Tenant, a.State).Set(a.AgeSeconds)
 	}
+}
+
+// SetExecutorFinishedPods sets dexaflow_executor_finished_pods to the
+// finished task pods the last sweep saw.
+func (m *Metrics) SetExecutorFinishedPods(n int) {
+	if m == nil || m.ExecutorFinishedPods == nil {
+		return
+	}
+	m.ExecutorFinishedPods.WithLabelValues().Set(float64(n))
+}
+
+// SetPlanFeedXminAge sets dexaflow_scheduler_plan_feed_xmin_age_seconds.
+func (m *Metrics) SetPlanFeedXminAge(d time.Duration) {
+	if m == nil || m.PlanFeedXminAge == nil {
+		return
+	}
+	m.PlanFeedXminAge.WithLabelValues().Set(d.Seconds())
+}
+
+// RecordSchedulerResyncDrift counts one drifted field the resync repaired.
+func (m *Metrics) RecordSchedulerResyncDrift(field string) {
+	if m == nil || m.SchedulerResyncDrift == nil {
+		return
+	}
+	m.SchedulerResyncDrift.WithLabelValues(field).Inc()
+}
+
+// RecordSchedulerShadowDrift counts one difference shadow mode found.
+func (m *Metrics) RecordSchedulerShadowDrift(kind string) {
+	if m == nil || m.SchedulerShadowDrift == nil {
+		return
+	}
+	m.SchedulerShadowDrift.WithLabelValues(kind).Inc()
+}
+
+// SetPlanFeedRows sets dexaflow_scheduler_plan_feed_rows.
+func (m *Metrics) SetPlanFeedRows(n int64) {
+	if m == nil || m.PlanFeedRows == nil {
+		return
+	}
+	m.PlanFeedRows.WithLabelValues().Set(float64(n))
 }
 
 // RecordBuildInfo sets dexaflow_build_info for this process. It replaces any

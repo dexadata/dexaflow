@@ -61,7 +61,7 @@ var loginPageTemplate = template.Must(template.New("login").Parse(`<!doctype htm
 {{ end }}{{ if .SSORefused }} <p class="ssoerr" role="alert">Single sign-on did not complete, so you are not signed in.
  Try again. If it keeps failing, ask whoever administers this Dexaflow: the reason is recorded in
  the control plane's server log and audit trail, and is deliberately not shown here.</p>
-{{ end }}{{ if .SSO }} <a class="sso" href="/api/v2/auth/oidc/login?next={{ .NextQuery }}">Sign in with single sign-on</a>
+{{ end }}{{ if .SSO }} <a class="sso" href="{{ .SSOPath }}?next={{ .NextQuery }}">Sign in with single sign-on</a>
 {{ end }}
 {{ if .Collapse }} <details>
  <summary>Break-glass sign-in</summary>
@@ -128,8 +128,12 @@ var loginPageTemplate = template.Must(template.New("login").Parse(`<!doctype htm
 // how the form is presented under both.
 type loginPageOpts struct {
 	// sso is whether an OIDC flow was discovered at boot, which is the same
-	// condition the router uses to register /api/v2/auth/oidc/login.
+	// condition the router uses to register /api/v2/auth/oidc/login, or whether
+	// the IAP sign-in is registered.
 	sso bool
+	// ssoPath is the route the single sign-on control starts; empty is
+	// /api/v2/auth/oidc/login.
+	ssoPath string
 	// breakGlass is whether any address may use the password form while SSO is on.
 	breakGlass bool
 	// autoRedirect starts the flow instead of rendering the page, for deployments
@@ -172,7 +176,15 @@ func (o loginPageOpts) autoRedirectTarget(c *gin.Context) (string, bool) {
 	if !o.autoRedirect || !o.sso {
 		return "", false
 	}
-	return "/api/v2/auth/oidc/login?next=" + url.QueryEscape(next), true
+	return o.ssoStart() + "?next=" + url.QueryEscape(next), true
+}
+
+// ssoStart is the route that starts single sign-on.
+func (o loginPageOpts) ssoStart() string {
+	if o.ssoPath != "" {
+		return o.ssoPath
+	}
+	return "/api/v2/auth/oidc/login"
 }
 
 // withNext appends next to the operator's URL as the `next` query parameter,
@@ -258,6 +270,8 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			Next      template.JS
 			NextQuery string
 			SSO       bool
+			// SSOPath is the route the single sign-on control starts.
+			SSOPath string
 			// SSORefused says the user arrived from a single sign-on this
 			// deployment refused, and SSOFailed from one that broke on our side.
 			// They are separate because they send the user to different places:
@@ -276,6 +290,7 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			Next:       template.JS("'" + template.JSEscapeString(next) + "'"),
 			NextQuery:  next,
 			SSO:        o.sso,
+			SSOPath:    o.ssoStart(),
 			SSORefused: o.sso && c.Query(ssoErrorParam) == ssoErrorRefused,
 			SSOFailed:  o.sso && c.Query(ssoErrorParam) == ssoErrorServer,
 			Collapse:   o.sso && !o.breakGlass,

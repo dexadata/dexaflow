@@ -70,6 +70,7 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
   - [func \(r \*RateLimiter\) Allow\(key string\) bool](<#RateLimiter.Allow>)
   - [func \(r \*RateLimiter\) Blocked\(key string\) bool](<#RateLimiter.Blocked>)
   - [func \(r \*RateLimiter\) Refund\(key string\)](<#RateLimiter.Refund>)
+  - [func \(r \*RateLimiter\) RetryAfter\(key string\) time.Duration](<#RateLimiter.RetryAfter>)
   - [func \(r \*RateLimiter\) Share\(counter SharedCounter, scope string\) \*RateLimiter](<#RateLimiter.Share>)
 - [type RolePermissionStore](<#RolePermissionStore>)
 - [type SharedCounter](<#SharedCounter>)
@@ -238,7 +239,7 @@ func APITokenScopes(scope string) ([]string, bool)
 APITokenScopes returns the scopes an API token created for scope carries, and false when scope is not one a token may be created for.
 
 <a name="AddressBlock"></a>
-## func [AddressBlock](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L204>)
+## func [AddressBlock](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L231>)
 
 ```go
 func AddressBlock(ip string, v6Bits int) string
@@ -247,7 +248,7 @@ func AddressBlock(ip string, v6Bits int) string
 AddressBlock is AddressBucket with the IPv6 prefix length v6Bits: an IPv4 address as is, an IPv6 one by its /v6Bits, anything else as is.
 
 <a name="AddressBucket"></a>
-## func [AddressBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L198>)
+## func [AddressBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L225>)
 
 ```go
 func AddressBucket(ip string) string
@@ -838,7 +839,7 @@ An invalid incoming token \(bad signature, wrong audience, expired\) returns an 
 Renewal RE\-PROVES the principal: after the claims check and the ceiling check it reloads the user from the store, exactly as Authenticate does, and refuses \(ErrInvalidToken\) when the account is inactive or its row is gone. Issuing a credential is not weaker than using one, so a deactivated user must stop receiving fresh tokens, not merely stop being able to spend them. The same two carve\-outs Authenticate makes apply verbatim: a nil store \(no data plane bound, the trusted in\-process minting context\) and the dev\-token subject, which has no backing row by design. Any other store failure fails closed; that adds no failure mode, because a database blip that refuses this renewal would refuse the following request anyway, and the client's refresh is best\-effort. Roles on the re\-minted token come from the reload, so a role revoked mid\-session is reflected at once rather than carried forward from the old claims.
 
 <a name="OIDCLinkResult"></a>
-## type [OIDCLinkResult](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/oidc_link.go#L26-L33>)
+## type [OIDCLinkResult](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/oidc_link.go#L26-L36>)
 
 OIDCLinkResult describes an identity bound to an existing account.
 
@@ -850,6 +851,9 @@ type OIDCLinkResult struct {
     // PasswordCleared reports whether the account had a local password, which
     // the link removed: from then on the identity provider is its only sign-in.
     PasswordCleared bool
+    // TokensRevoked is how many live API tokens of the account the link
+    // revoked. Its sessions end too (sessions_valid_after).
+    TokensRevoked int64
 }
 ```
 
@@ -903,13 +907,22 @@ func (r *RateLimiter) Blocked(key string) bool
 Blocked reports whether key has already reached its limit in the current window, WITHOUT recording an attempt \(a peek\). The login handler uses it to reject an over\-limit caller up front while calling Allow only for actual failures — so a successful login never consumes the budget and a user who mistypes a few times is not locked out the moment they finally get it right.
 
 <a name="RateLimiter.Refund"></a>
-### func \(\*RateLimiter\) [Refund](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L157>)
+### func \(\*RateLimiter\) [Refund](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L184>)
 
 ```go
 func (r *RateLimiter) Refund(key string)
 ```
 
 Refund gives back one event of key's window, never going below zero. A window that ended needs none: the next Allow starts a fresh one.
+
+<a name="RateLimiter.RetryAfter"></a>
+### func \(\*RateLimiter\) [RetryAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L160>)
+
+```go
+func (r *RateLimiter) RetryAfter(key string) time.Duration
+```
+
+RetryAfter is how long key waits until its window ends and its budget is whole again, rounded up to whole seconds and at least one, for the Retry\-After header of a refusal. With a shared counter the windows are aligned to the window length, so the end is the next multiple of it; in process it is the key's own window end.
 
 <a name="RateLimiter.Share"></a>
 ### func \(\*RateLimiter\) [Share](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L71>)

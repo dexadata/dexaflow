@@ -6,6 +6,150 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Upgrade
+
+- **Runs with the same logical date order by run_id** (#1620): the DAG list,
+  its last-run filter, the dashboard counts and the recent runs of each DAG
+  now pick the same newest run when two runs share a logical date. Migration
+  064 builds `idx_dag_runs_dag_logical_run` concurrently, so on a large
+  `dag_runs` table the migration Job runs longer than usual. See [Upgrading to
+  0.6.2: a new index on
+  dag_runs](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-a-new-index-on-dag_runs).
+  Rollback: schema step.
+- **Migrations 065 and 066 add DAG-level callbacks** (#2568): two columns, a
+  small table and an index that is empty on upgrade, so they are quick.
+  Callbacks start only once every scheduler and API replica runs this
+  release and no session of an earlier release is connected to the database
+  (this release names its sessions `dexaflow/<release>;caps=dag_callbacks`),
+  and a DAG's image must be rebuilt on this release's base image to run
+  them. Rolling back requires running the down migrations to 063 first;
+  see the [version notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-dag-level-callbacks).
+  Rollback: restore.
+- **A Lite server that listens beyond loopback needs a JWT secret of at least
+  32 bytes** (#2723), the minimum every other server already had, for
+  `auth.jwt.secret` and each `auth.jwt.previous_secrets` entry. Lite makes its
+  own 64-character secret, so only a short secret set by hand is refused; set
+  a random one with `openssl rand -hex 32`. See the [version notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-a-lite-others-can-reach-needs-a-32-byte-jwt-secret).
+  Rollback: binary swap.
+- **An install runs one tenant by default** (#2762). The new `tenancy.mode`
+  (Helm `tenancy.mode`, `DEXAFLOW_TENANCY_MODE`) is `single` unless you set it
+  to `multi`, and under `single` the operator service API answers `403` to the
+  creation of a tenant besides `default`. An install that already has other
+  tenants keeps them and can still create more, with no change. Set `multi`
+  if your automation is yet to create its first one; see the
+  [version notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-one-tenant-by-default).
+
+### Added
+
+- **Rollback and Known issues in every release body** (#2671): the GitHub Release page now says how to undo the upgrade, as a binary swap (no new migration), a schema step (run the down migrations, then `helm rollback`) or a restore of the pre-upgrade backup, and lists the open issues labeled `regression`, or "None known.".
+- `allow_baked_files` in `dexaflow.yaml` acknowledges a credential-shaped
+  file the image needs on purpose, such as a `.env` read by `load_dotenv()`:
+  the build stops warning about it and the file still ships (#1063). Before,
+  only `exclude_paths` silenced the warning, which removed the file.
+- **`depends_on_past`, `wait_for_downstream` and `ignore_first_depends_on_past`** (#2350): a task that sets them, or inherits them from `default_args`, waits in `none` until its instance in the previous run of the DAG succeeded or was skipped, and with `wait_for_downstream` until its direct downstream tasks there did too, following Airflow's rules for which run is the previous one (manual runs are passed over under `catchup=True`). They were refused at compile before. `wait_for_past_depends_before_skipping=True` stays refused: a skip or `upstream_failed` never waits. Upgrade every scheduler replica before deploying a DAG that sets these flags: an older scheduler starts the task without waiting.
+- **Per-tenant ServiceAccount and image allowlist** (#2686): `executor.defaults.execution_allowlist.tenants` maps a tenant name to the `service_accounts` and `images` its DAGs may use, with `"*"` for every tenant without an entry, on top of the global lists. A DAG of one tenant can no longer name another tenant's ServiceAccount (and with it the cloud identity that account carries) when tenants share an install, and so one task namespace. It is checked at push and at dispatch, including a ServiceAccount an admission hook sets. Read only from a YAML or JSON config file (`DEXAFLOW_CONFIG`) for now; the Helm value is a follow-up.
+- **A `plan_changes` feed of the planner writes** (ADR 0115, #2332): migration 068 adds a switch table, the feed table ordered by `xid8`, and row triggers on `task_instances`, `dag_runs`, `dags`, `pools` and `tenants` that record the key of a run, DAG, pool or tenant only when a column the planner reads changes and only while the leader keeps the switch set; the switch stays off under the default `scheduler.incremental_tick: off`, whose leader clears it and empties the feed once per leadership. `dexaflow_scheduler_plan_feed_xmin_age_seconds`, `dexaflow_scheduler_plan_feed_rows` and the `DexaflowPlanFeedXminStuck` and `DexaflowPlanFeedRowsHigh` alerts (thresholds `planFeedXminAgeSeconds`, `planFeedRows`) report the feed while the incremental tick reads it.
+- **The scheduler can plan only what changed** (ADR 0115, #2332): `scheduler.incremental_tick` takes `off` (default, every tick reads and plans every active run as before), `shadow` and `on`, and anything but `off` requires `scheduler.lease_fencing`. In `on` the leader keeps its view of active runs between ticks and plans only the runs the `plan_changes` feed or a due timer names, reading the feed, the named runs and every `scheduler.resync_interval` (60 s) a full resync in one snapshot; a difference the resync finds is logged, counted in `dexaflow_scheduler_resync_drift_total{field}` and repaired. In `shadow` the leader also reads every run, counts each run the two ticks plan differently in `dexaflow_scheduler_shadow_drift_total{kind}` and applies the full tick, so run `shadow` until that counter stays at zero before turning `on`. The leader reads in full until older transactions end (`view_not_ready`), loads its view again when the transaction counter goes backwards, or the current timeline (read from the WAL file name of the current WAL position) or the server's start time changes, which a promotion or a restart does (`database_failover`), and then also clears the pod sweep's memory of settled pods. See [The incremental tick](https://dexaflow.dexadata.ai/operate/scheduler-resilience/#the-incremental-tick).
+- **A DAG's `on_failure_callback` and `on_success_callback` run once per
+  settled run** (#2568). They were refused at compile. When a run settles in
+  that state, the scheduler starts the run's callback attempt in the DAG's
+  image, which calls every callable with Airflow 3.2's callback context:
+  the task context of the failed (or succeeded) task instance that ended
+  last plus `reason`, or `dag`, `run_id` and `reason` when there is none. It
+  never changes the run's state and is not retried. A `callbacks:` block in
+  `dexaflow.yaml` scopes its connections and variables and sets its
+  `start_within` and `timeout` deadlines. A clear of the run runs it again on
+  the next settle; the task id `__dag_callback__` is reserved.
+  `GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks` lists its tries
+  with their state, timestamps and log.
+- Sign-in behind Google Identity-Aware Proxy on GKE (`auth.provider: iap`,
+  Helm `auth.iap.*`, ADR 0120, #2721). The server signs in the person IAP
+  authenticated from the assertion Google signs for this backend, so people
+  sign in once with Google and IAM decides who gets in. Every authenticated
+  request must keep carrying an assertion for the same person, break-glass
+  password accounts stay, and the chart renders the GKE `BackendConfig`.
+  The CLI reaches a server behind IAP with `DEXAFLOW_IAP_TOKEN`.
+- **Alerts post to Google Chat, Microsoft Teams and Discord** (#424): an `alerts:` rule in `dexaflow.yaml` takes `type: google_chat`, `teams` or `discord` next to `slack` and `webhook`, and the scheduler sends each channel the body its webhook expects (`teams` sends an Adaptive Card to a Teams Workflows webhook; the retired Office 365 connector webhooks no longer post, so a `webhook` rule pointed at Teams never worked). Upgrade the control plane before deploying a DAG that uses a new type: an older server refuses its `dag.json`.
+- **`auth.oidc.link_by_email`** (#1166): a first SSO login binds to the existing account of the tenant that holds its verified address, compared without case, instead of being refused as `email_in_use`, so users created beforehand with `dexaflow auth create-user` can sign in with SSO, and `jit_provisioning` may stay off. Off by default (Helm: `auth.oidc.linkByEmail`). The link removes the account's local password, ends its sessions and revokes its API tokens, and the login replaces its roles with the mapped ones; it never links an inactive account, one that already has an SSO identity, one with administrative permissions, or an address in `break_glass_emails`. Each link is audited as `oidc.link`.
+
+### Changed
+
+- A batched XCom fetch authorizes from the attempt's cached spec, like a
+  single fetch, instead of reloading the whole task spec on every call
+  (#1620).
+- A grid summaries poll answered with 304 no longer groups every task
+  instance before comparing the ETag (#1620).
+- **A token exchange bootstrap costs one Kubernetes API call instead of two** (#1623): under `auth.agent_token_transport=exchange`, the control plane reads the reviewed pod from its task pod and warm pod informers when they hold it with the UID the TokenReview bound the token to, and only GETs it otherwise. The exchange's own client can be given its own rate limits with `executor.kube_client.exchange_qps` and `exchange_burst` (`DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS`, Helm `executor.kubeClient.exchangeQps` and `exchangeBurst`); unset, it keeps the dispatch client's limits as before.
+- **The standard time sensors wait without a pod.** `TimeDeltaSensor`,
+  `WaitSensor`, `TimeSensor` and `DateTimeSensor` (and their `...Async`
+  variants) used to start a pod that polled the clock (#2345). They now compile
+  to a `time_wait` task that the scheduler holds in `deferred` until its target
+  time, computed once as the provider computes it, and marks `success` on the
+  first tick past it: no pod, no polling, no try consumed. A target further
+  than the sensor's `timeout` from the start of the wait fails the task at
+  once (or skips it with `soft_fail=True`) instead of after the timeout.
+  Recompile a DAG to get the new task type. A sensor with a Jinja
+  `target_time` or `delta` keeps running in its pod.
+- **The chart refuses alert requests to private addresses under the `cluster` profile.** `config.alerts.blockPrivateDestinations` is now unset by default and follows the install profile: on under `cluster` (every fresh install), off under `legacy`. An on-failure alert whose endpoint sits on a private network is refused after the upgrade of a `cluster` release; list its range in `config.alerts.allowedCIDRs`, or set `blockPrivateDestinations: false` to keep the previous behavior. With the block on, alert requests do not go through `HTTP_PROXY`/`HTTPS_PROXY`.
+- **The pod sweep stops re-settling pods it already settled and collects finished pods on its own client within a budget** (ADR 0115, #1610): the reconciler remembers by pod UID the finished pods it settled under the current leadership and skips their database call; finished pods past the grace period are deleted oldest first on `executor.pod_gc_workers` workers (4) within `executor.pod_gc_share` (0.6) of what the maintenance client refills per 30 s sweep; `executor.kube_client.maintenance_qps` and `maintenance_burst` now default to 100 and 200 (the chart's `cluster` profile too), so maintenance has its own token bucket, and 0 still shares the dispatch client with a warning at start; `executor.collect_settled_run_pods` defaults to true and the chart grants `deletecollection` on pods to match; `dexaflow_executor_finished_pods` and the `DexaflowFinishedPodsBacklog` alert show a backlog. A database failover the incremental tick detects clears that memory of settled pods, and in every mode a remembered pod is settled once more right before it is deleted, so the memory never decides a delete. See [Upgrading to 0.6.2: the pod sweep collects on its own client](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-062-the-pod-sweep-collects-on-its-own-client).
+- **`pkg/client`: `ClientInterface` and `ClientWithResponsesInterface` gain the DAG run callbacks method** (#2568): `ListDagRunCallbacks` and `ListDagRunCallbacksWithResponse` are new methods of the generated interfaces, for the new `GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks`. Code that only calls the client is unaffected; a type of your own that implements one of these interfaces (a hand-written mock, for example) must add the new methods, or embed the interface, to keep compiling.
+- `GET /api/v2/dags` and `GET /api/v2/dags/{dag_id}` answer every field of
+  Airflow 3.3's `DAGResponse`, as the UI list and the details route do, and
+  keep `is_active`, `schedule_interval`, `catchup` and a string `description`.
+  `owners` is `["airflow"]` when the DAG declares no owner, and each tag also
+  carries `dag_id` and `dag_display_name` (#2756).
+
+### Fixed
+
+- One XCom entry in Redis that cannot be decoded no longer fails every value
+  of a batched pull: the other values are served and only the pull of that
+  entry fails (#1620). A backend registered
+  with `pkg/server` gets the same by wrapping `xcomstore.ErrCorruptEntry`.
+- The UI's static assets are no longer gzipped for a client that sends
+  `gzip;q=0`, and a gzipped asset now carries its `Content-Length` (#1620).
+- **A warm worker that never starts no longer fills the pool** (#1622): a warm pod stuck unschedulable or in `ImagePullBackOff` counted toward `min_idle_workers` forever, so the pool looked full and every task went to a dedicated pod. A pod whose worker has not started is now deleted and replaced, 5 minutes after its creation when its image cannot be pulled or its container config is wrong and 20 minutes after it otherwise, and a pod being deleted no longer counts as idle. A worker image that crashes on start is no longer recreated on every reconcile: creates for that DAG version back off from 30 seconds, doubling up to 10 minutes, with a `warm worker failed to start` warning naming the reason and the `warm_pool_start_failure` and `warm_pool_start_backoff` decision metrics.
+- A warm attempt whose terminal report could not reach the control plane
+  is no longer run a second time (#1610). The warm worker keeps the
+  outcome and re-sends it on its control stream until the control plane
+  writes it, an infra mark on the attempt waits for the worker's
+  evidence, and a late SUCCESS report of an attempt lands over its own
+  infra mark. A held FAILED outcome written over such a mark counts the
+  try. The
+  worker side takes effect once a task image is rebuilt on this runtime;
+  an older worker keeps nothing and its marks are confirmed as before.
+- The grid and the graph nest task groups again, with each group's aggregated
+  state and child state counts, as Airflow 3.3 shows them (#2753).
+- Run and task instance notes typed in the UI are stored. The run PATCH used to
+  answer 200 and drop the note, and the task instance PATCH refused a body with
+  a note and no state (#2755).
+- An unscheduled DAG reports a `null` `timetable_summary` and "Never, external
+  triggers only" as its `timetable_description`, so the Trigger dialog no longer
+  offers it a data interval (#2757).
+- The DAG routes report the next scheduled run in `next_dagrun_logical_date`,
+  `next_dagrun_run_after` and the next data interval, instead of `null` (#2758).
+- Task logs keep the level, logger and source of each Python logging record,
+  and a task that fails shows its error as one entry with a folded traceback
+  of the user's code, as the Airflow log viewer shows them. Records used to
+  read as plain text at the level of their stream, and a traceback as one
+  error line per frame, runtime frames included (#2754).
+- A login refused by the rate limit, and every other per-address limit of the API, now answers `429` with a `Retry-After` header naming the seconds until the budget is whole again (#2726).
+- `dexaflow lite restore` no longer writes the workspace into the home the backup was taken under (#2725). A workspace under that home moves to the same place under the current one and the restored `config.yaml` names it; any other path outside the current home is refused unless `--workspace <dir>` says where to restore it. An archive entry that points outside the workspace is refused.
+- The upgrade docs name the managed Lite datastore at `~/.dexaflow/pgdata` and point the PostgreSQL 18 note at `dexaflow lite postgres upgrade` (#2724).
+- Runs make progress again with row level security on (ADR 0104). The
+  scheduler created a run's task instances with `COPY FROM`, which Postgres
+  refuses to a role the policies hold, so after `dexaflow-migrate rls on` no
+  task of a new run started, and a clear onto a version that adds tasks
+  failed (0.5.10 to 0.6.1). Both now use one batched `INSERT`. Row level security is off by default; installs that never turned
+  it on were not affected.
+- `dexaflow deploy` in source mode on the data runtime image (`dexaflow-runtime:py3.11-data-*`) accepts `connectors` whose providers that image installs, so a DAG of provider operators registers without a build (#2628). Before, source mode refused `connectors` and compile refused the operators without them. A connector the image lacks still needs a build and is named.
+
+### Security
+
+- **Lite keeps its local listeners on loopback**: the Docker Postgres that `dexaflow lite` starts (and the Redis of the same compose) publishes its port on 127.0.0.1 only, the metrics endpoint listens on 127.0.0.1 whatever `--host` the UI uses, and with the subprocess executor the agent gRPC listener does too. Cluster mode still listens on every interface for gRPC, since its task pods dial the Docker bridge, and every agent call there needs a token signed with that run's secret. An existing Lite picks the new compose up on its next start unless the compose file under `~/.dexaflow` was edited by hand. To reach the Lite database from another machine, publish the port yourself in your own compose file (`--compose`).
+- **A task can no longer run as the control plane's ServiceAccount or carry its selector label.** `executor.defaults.execution_allowlist.denied_service_accounts` and `denied_labels` list ServiceAccounts and `key=value` pod labels no DAG may use; they apply even when no allowlist is set, at registration (400) and at dispatch. When task pods run in the release namespace (the chart default), the chart fills them with the control plane's own ServiceAccounts and `app.kubernetes.io/instance=<release>`, so a task cannot take the control plane's cloud identity and is never selected by its NetworkPolicy or Service. A DAG that names one of them is refused; move it to the task ServiceAccount.
+- **The server warns at boot when the Redis URL carries no password.** Redis holds the XCom values and live logs of every tenant, and task pods share its network. The Redis requirements page now says how to keep task pods from reaching it: a password, `taskNetworkPolicy.extraExcept` for a managed Redis, or a NetworkPolicy on an in-cluster one.
+- **Deploying no longer hands a DAG secrets it does not already receive.** New permissions `use:variable` and `use:connection` (held by `editor`, `operator` and `admin`, not by `deployer`): a register or rollback by a principal without them may give the DAG's tasks only the secrets its current version receives, or answers 403 naming the secret. Under `permissive`, such a version that would newly receive the whole vault (a new DAG that declares nothing) receives only what it declares. `auth.secret_scoping` is now unset by default (the chart no longer stamps `permissive`): the server takes the install default migration 069 records, `enforce` for an install with no DAG registered yet and `permissive` for one that has, so an upgrade keeps delivering what it delivered. Lite stays `permissive`. Set `auth.secretScoping` explicitly to pin a policy, and grant `use:*` to a custom CI role that must add secrets to DAGs.
+
 ## [0.6.1] - 2026-12-14
 
 ### Breaking

@@ -34,7 +34,13 @@ A **single sign-on user** has no password. With OIDC
 [Cognito](/operate/sso-cognito/)), the user row is created at the first sign-in
 when `auth.oidc.jit_provisioning` is on, with the roles that
 `auth.oidc.role_mappings` gives the user's groups, or `auth.oidc.default_role`
-when none match. With a [trusted issuer](/reference/configuration/#trusted-issuer-bearer-tokens),
+when none match. To create SSO users beforehand instead, turn on
+`auth.oidc.link_by_email` and create them with `dexaflow auth create-user`:
+the first SSO sign-in with the same verified address binds to that account,
+removes its password, ends the sessions and revokes the API tokens it had, and
+replaces its roles with the mapped ones. An account
+with administrative permissions, an inactive one, or one whose address is in
+`auth.oidc.break_glass_emails` is never linked. With a [trusted issuer](/reference/configuration/#trusted-issuer-bearer-tokens),
 the platform in front of Dexaflow creates the user and sets its roles through
 the operator service API. While OIDC is on, password sign-in is refused except
 for the emails in `auth.oidc.break_glass_emails`.
@@ -67,14 +73,43 @@ and an upgrade does not assign them to anyone.
 | Role | Can |
 |---|---|
 | `viewer` | Read DAGs, runs, task instances, XComs, pools, connections, variables and the configuration. |
-| `editor` | What `viewer` can, plus author DAGs and write connections and variables. |
+| `editor` | What `viewer` can, plus author DAGs, write connections and variables, and give a DAG's tasks secrets (`use:variable`, `use:connection`). |
 | `operator` | What `editor` can, plus trigger runs, set run and task states, clear tasks, and write pools. |
-| `deployer` | Read DAGs and their versions, register versions and set the current version. Nothing else: meant for CI. |
+| `deployer` | Read DAGs and their versions, register versions and set the current version, keeping the secrets each DAG already receives. Nothing else: meant for CI. |
 | `admin` | Everything in its tenant, including users, every user's API tokens and the [audit log](/operate/audit-log/). |
 
 Permissions are pairs such as `read:dag` or `write:pool`; a route that a role
 lacks the permission for answers `403`. A user with several roles gets every
 permission of each.
+
+### Deploying and secrets
+
+Deploying a DAG runs its code with the variables and connections its tasks
+receive, so a principal that may deploy could otherwise read every secret of
+the tenant by deploying a DAG that prints them. `use:variable` and
+`use:connection` close that: a register or a rollback (`PUT
+.../currentVersion`) by a principal without them may give the DAG's tasks only
+the secrets of that kind its current version already receives.
+
+- A version that declares a secret the current version does not reach, or a
+  rollback to such a version, answers `403` and names the secret and the
+  permission. Someone with the permission deploys it once; after that the
+  deployer keeps deploying it.
+- Under `auth.secret_scoping: permissive`, a task that declares nothing
+  receives the whole vault. A version pushed without the permission that would
+  newly receive it, such as a new DAG that declares nothing, is stored
+  declared-only for that kind: its tasks receive only what they declare, as
+  under `enforce`. A DAG that already received the whole vault keeps it, so
+  CI keeps deploying the DAGs it deploys today, and the deployer can change
+  their code: on an install that stays `permissive` this limit protects only
+  the secrets a DAG does not already receive. Turn on `enforce` to end that.
+  The register answers with a warning when it marks a version, and a version
+  pushed by a principal with the permission is never marked.
+- Under `off` every task receives the whole vault and nothing is gated.
+
+Roles decide, not token scopes: a deploy token of a user whose role holds
+`use:*` deploys with them. `editor` and `operator` hold both; `admin` holds
+every permission; `deployer` and custom roles hold neither until you grant it.
 
 ## Sessions
 
@@ -221,7 +256,8 @@ that Secret (several previous secrets comma-separated); the chart refuses
 previous cannot contain a comma or start or end with whitespace, a trailing
 newline included: one created with `kubectl create secret --from-file` from a
 file that ends in a newline has to be recreated without it. A previous secret
-is held to the same strength as the current one: a server that is not Lite
+is held to the same strength as the current one: a server other machines can
+reach (every server that is not Lite, and Lite listening beyond loopback)
 refuses one under 32 bytes or one of the example secrets, since it would keep
 verifying tokens anyone could forge. Replacing a short secret therefore signs
 everyone out once.

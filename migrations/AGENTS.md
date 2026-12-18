@@ -47,6 +47,11 @@ applies too; the step by step is in the
   immediate database downgrade. Removals, renames, and new non-null columns
   without defaults take place in a contract step at least one minor release
   later, after all supported binaries no longer read the old schema structure.
+- **Every down file declares its rollback class** (#2671), from 064 on: a
+  line `-- rollback: lossless` when running it loses no data the previous
+  release had, or `-- rollback: restore` when undoing the migration needs the
+  pre-upgrade backup (`rollback_marker_test.go`). The release body's Rollback
+  section is the most severe class of the release's new migrations.
 - **Every migration has a recovery row.** Add it to the table under
   "An interrupted migration" in `website/content/operate/upgrades/version-notes.md`: the
   version left dirty, what to do before `force`, and the version to force,

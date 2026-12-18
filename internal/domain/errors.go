@@ -36,6 +36,12 @@ var ErrDatabaseReplaced = errors.New("database replaced")
 // the tenant's usage changes.
 var ErrLimitExceeded = errors.New("tenant limit exceeded")
 
+// ErrSecretUseDenied marks a register or rollback that would give a DAG's
+// tasks a variable or connection its current version does not already
+// receive, by a principal without use:variable or use:connection. The API
+// answers 403; the message names the secrets with domain.Safef.
+var ErrSecretUseDenied = errors.New("secret use denied")
+
 // ErrTenantSuspended is returned when a write would create work for a tenant
 // the operator suspended through the service API. The API maps it to 409: the
 // request is well formed, and it succeeds once the suspension is lifted.

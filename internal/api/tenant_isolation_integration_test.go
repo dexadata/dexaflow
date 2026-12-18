@@ -16,7 +16,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/dexadata/dexaflow/internal/auth"
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -33,14 +32,21 @@ type crossTenantFixture struct {
 	suffix  string
 }
 
-func newCrossTenantFixture(t *testing.T) crossTenantFixture {
+// sharedDatabase is the migrated test database of DATABASE_URL, with row level
+// security off.
+func sharedDatabase(t *testing.T) storage.DatabaseOptions {
 	t.Helper()
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		t.Skip("DATABASE_URL must point at a migrated database for integration tests")
 	}
+	return storage.DatabaseOptions{URL: dbURL}
+}
+
+func newCrossTenantFixture(t *testing.T, db storage.DatabaseOptions) crossTenantFixture {
+	t.Helper()
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: dbURL})
+	pg, err := storage.NewPostgres(ctx, db)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -132,7 +138,11 @@ type crossTenantCRUD struct {
 // holding B's key can neither read, list, change nor delete B's object, and a
 // POST of the same key creates A's own object, leaving B's untouched.
 func TestCrossTenantAdminCRUDIntegration(t *testing.T) {
-	f := newCrossTenantFixture(t)
+	checkCrossTenantAdminCRUD(t, newCrossTenantFixture(t, sharedDatabase(t)))
+}
+
+func checkCrossTenantAdminCRUD(t *testing.T, f crossTenantFixture) {
+	t.Helper()
 	cases := []crossTenantCRUD{
 		{
 			name:       "variable",
@@ -192,8 +202,12 @@ func TestCrossTenantAdminCRUDIntegration(t *testing.T) {
 // keyed by a DAG or a file name: B's DAG source, import errors and event log
 // stay out of A's answers, and A's clear of B's import error leaves it.
 func TestCrossTenantDagSourceImportErrorsAndEventLogsIntegration(t *testing.T) {
+	checkCrossTenantDagReads(t, newCrossTenantFixture(t, sharedDatabase(t)))
+}
+
+func checkCrossTenantDagReads(t *testing.T, f crossTenantFixture) {
+	t.Helper()
 	// Arrange: B registers a DAG, reports an import error and has an audit entry.
-	f := newCrossTenantFixture(t)
 	dagID := "xt_dag_" + f.suffix
 	spec := fmt.Sprintf(`{"schema_version":"1.0","dag_id":%q,"dag_version":"v1","image":"img:v1",`+
 		`"tasks":[{"task_id":"a","type":"python","entrypoint":"dag:a"}]}`, dagID)

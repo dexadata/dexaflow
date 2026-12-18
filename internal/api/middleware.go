@@ -305,6 +305,7 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 				// per-credential request limit (#2739): never a header that
 				// did not authenticate.
 				c.Set(contextKeyCredential, token)
+				c.Set(contextKeyMachineCredential, isMachineCredential(header, token))
 				// Bind the request's queries to its tenant, so row level
 				// security (ADR 0104), when on, hides every other tenant's rows.
 				c.Request = c.Request.WithContext(tenantctx.With(c.Request.Context(), user.TenantID))

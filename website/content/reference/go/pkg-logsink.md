@@ -22,13 +22,16 @@ Everything exported here follows the pkg/ compatibility rule of ADR 0099: no bre
 - [type LineWriter](<#LineWriter>)
 - [type LogWriter](<#LogWriter>)
 - [type MarkerSink](<#MarkerSink>)
+- [type RawJSON](<#RawJSON>)
+  - [func \(r RawJSON\) MarshalJSON\(\) \(\[\]byte, error\)](<#RawJSON.MarshalJSON>)
+  - [func \(r \*RawJSON\) UnmarshalJSON\(b \[\]byte\) error](<#RawJSON.UnmarshalJSON>)
 - [type Ref](<#Ref>)
 - [type Resumer](<#Resumer>)
 - [type Sink](<#Sink>)
 
 
 <a name="Event"></a>
-## type [Event](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L33-L43>)
+## type [Event](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L35-L55>)
 
 Event is one line of a task log. Stored logs are JSON lines whose keys are the struct tags below.
 
@@ -43,11 +46,21 @@ type Event struct {
     Stream string `json:"stream"`
     // Message is the text of the line, without a trailing newline.
     Message string `json:"msg"`
+    // Logger, Filename and Lineno name where a Python logging record came
+    // from, when the task runtime reported one (#2754); empty otherwise.
+    Logger   string `json:"logger,omitempty"`
+    Filename string `json:"filename,omitempty"`
+    Lineno   int    `json:"lineno,omitempty"`
+    // ErrorDetail is the exception a record carries, as Airflow's structured
+    // logs describe it: a JSON array of {exc_type, exc_value, exc_notes,
+    // syntax_error, is_cause, frames: [{filename, lineno, name}]}. Nil when
+    // the line carries none.
+    ErrorDetail RawJSON `json:"error_detail,omitempty"`
 }
 ```
 
 <a name="LineWriter"></a>
-## type [LineWriter](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L76-L78>)
+## type [LineWriter](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L113-L115>)
 
 LineWriter is an optional interface of a [LogWriter](<#LogWriter>) that also accepts a line the server already encoded as JSON, without the trailing newline, so a line that is both stored and published to the live tail is encoded once.
 
@@ -58,7 +71,7 @@ type LineWriter interface {
 ```
 
 <a name="LogWriter"></a>
-## type [LogWriter](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L68-L71>)
+## type [LogWriter](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L105-L108>)
 
 LogWriter appends the events of one task attempt. The server calls Close once, when the attempt's stream ends, and a sink flushes there: a log is complete only after Close returned nil.
 
@@ -70,7 +83,7 @@ type LogWriter interface {
 ```
 
 <a name="MarkerSink"></a>
-## type [MarkerSink](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L94-L96>)
+## type [MarkerSink](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L131-L133>)
 
 MarkerSink is an optional interface of a [Sink](<#Sink>) that can append one event to an attempt's log while keeping what it already holds. The server uses it to add a terminal marker to the log of a task it killed.
 
@@ -80,8 +93,35 @@ type MarkerSink interface {
 }
 ```
 
+<a name="RawJSON"></a>
+## type [RawJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L59>)
+
+RawJSON is JSON text an Event keeps as is, encoded and decoded verbatim. It is a string, rather than a json.RawMessage, so Event stays comparable.
+
+```go
+type RawJSON string
+```
+
+<a name="RawJSON.MarshalJSON"></a>
+### func \(RawJSON\) [MarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L62>)
+
+```go
+func (r RawJSON) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON returns the text itself, or null when it is empty.
+
+<a name="RawJSON.UnmarshalJSON"></a>
+### func \(\*RawJSON\) [UnmarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L73>)
+
+```go
+func (r *RawJSON) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON keeps the JSON text as it came; null reads as empty.
+
 <a name="Ref"></a>
-## type [Ref](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L56-L63>)
+## type [Ref](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L93-L100>)
 
 Ref identifies the log stream of one execution of one task try.
 
@@ -101,7 +141,7 @@ type Ref struct {
 ```
 
 <a name="Resumer"></a>
-## type [Resumer](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L102-L104>)
+## type [Resumer](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L139-L141>)
 
 Resumer is an optional interface of a [Sink](<#Sink>) that can continue the stored stream of ref: the writer Resume returns keeps what is already stored and appends after it. The server calls it when an agent reopens the log stream of an attempt that is still running.
 
@@ -112,7 +152,7 @@ type Resumer interface {
 ```
 
 <a name="Sink"></a>
-## type [Sink](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L86-L89>)
+## type [Sink](<https://github.com/dexadata/dexaflow/blob/main/pkg/logsink/logsink.go#L123-L126>)
 
 Sink stores and retrieves task logs.
 

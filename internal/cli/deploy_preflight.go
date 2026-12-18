@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -190,6 +191,11 @@ func serverDryRun(ctx context.Context, out, warn io.Writer, p versionPost, specP
 // which ends with the allowlist in parentheses.
 const imageAllowlistRefusal = " is not in executor.defaults.execution_allowlist.images ("
 
+// tenantImageAllowlistRefusal matches the same refusal from the pushing
+// tenant's own entry (#2686): "... is not in
+// executor.defaults.execution_allowlist.tenants.<tenant>.images (".
+var tenantImageAllowlistRefusal = regexp.MustCompile(`^ is not in executor\.defaults\.execution_allowlist\.tenants\.[a-z0-9*-]+\.images \(`)
+
 // refusesThePlaceholder reports whether a dry run's refusal is one the image
 // built may still turn, so that the register decides it: img is the
 // placeholder (img.decides false), and the body's only error is the image
@@ -215,8 +221,19 @@ func refusesThePlaceholder(status int, body []byte, img dryImage) bool {
 // allowlist refusal of ref and an entry of that allowlist names ref's
 // repository at a digest.
 func allowlistMayTakeTheDigest(detail, ref string) bool {
-	list, ok := strings.CutPrefix(detail, "image "+strconv.Quote(ref)+imageAllowlistRefusal)
-	if !ok || strings.Contains(list, "\n") {
+	rest, ok := strings.CutPrefix(detail, "image "+strconv.Quote(ref))
+	if !ok {
+		return false
+	}
+	list, ok := strings.CutPrefix(rest, imageAllowlistRefusal)
+	if !ok {
+		loc := tenantImageAllowlistRefusal.FindStringIndex(rest)
+		if loc == nil {
+			return false
+		}
+		list = rest[loc[1]:]
+	}
+	if strings.Contains(list, "\n") {
 		return false
 	}
 	list, ok = strings.CutSuffix(list, ")")

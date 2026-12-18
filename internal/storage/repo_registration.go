@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -160,6 +161,7 @@ func (r *Repository) RegisterDagVersionAs(ctx context.Context, tenant string, re
 		spec: spec, specHash: reg.SpecHash, specJSON: specJSON,
 		paused: paused, pausedOverride: reg.IsPaused != nil, actor: actorUUID(reg.ActorUserID),
 		promotedFrom: reg.PromotedFrom, buildInfo: reg.BuildInfo, requireDigest: reg.RequireDigest,
+		secretGate: reg.SecretGate,
 	})
 	if err != nil {
 		return domain.DagRegistered{}, err
@@ -192,17 +194,22 @@ type registerOutcome struct {
 // it is applied only with reg.pausedOverride, so a plain redeploy never pauses
 // or unpauses it.
 func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, reg registration) (registerOutcome, error) {
-	spec, specHash := reg.spec, reg.specHash
-	meta := dagMetadataOf(spec)
-	dag, dagCreated, err := ensureAndLockDag(ctx, qtx, tid, spec.DagID, meta, reg.paused)
+	meta := dagMetadataOf(reg.spec)
+	dag, dagCreated, err := ensureAndLockDag(ctx, qtx, tid, reg.spec.DagID, meta, reg.paused)
 	if err != nil {
 		return registerOutcome{}, err
 	}
+	// The secret-use gate reads the current version under the row lock, so
+	// two registers of one DAG cannot both widen it from the same base.
+	if gerr := reg.applySecretGate(ctx, qtx, tid, dag); gerr != nil {
+		return registerOutcome{}, gerr
+	}
+	spec, specHash := reg.spec, reg.specHash
 	actor, err := tenantActor(ctx, qtx, tid, reg.actor)
 	if err != nil {
 		return registerOutcome{}, err
 	}
-	out := registerOutcome{DagRegistered: domain.DagRegistered{IsPaused: dag.IsPaused, DagCreated: dagCreated}}
+	out := registerOutcome{DagRegistered: domain.DagRegistered{IsPaused: dag.IsPaused, DagCreated: dagCreated, SpecHash: specHash}}
 	if reg.pausedOverride && dag.IsPaused != reg.paused {
 		if perr := setPausedByRegister(ctx, qtx, tid, actor, spec, reg.paused); perr != nil {
 			return registerOutcome{}, perr
@@ -279,6 +286,48 @@ type registration struct {
 	promotedFrom   *domain.DagPromotion
 	buildInfo      *domain.BuildInfo
 	requireDigest  domain.DigestRequirement
+	secretGate     func(current *domain.DAGSpec, next *domain.DAGSpec) error
+}
+
+// applySecretGate runs the register's secret-use gate against the DAG's
+// current version, and takes the spec it marked, re-encoded and re-hashed.
+func (reg *registration) applySecretGate(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, dag queries.Dag) error {
+	if reg.secretGate == nil {
+		return nil
+	}
+	current, err := currentSpecOf(ctx, qtx, tid, dag)
+	if err != nil {
+		return err
+	}
+	next := reg.spec
+	if gerr := reg.secretGate(current, &next); gerr != nil {
+		return gerr
+	}
+	if next.VariablesDeclaredOnly == reg.spec.VariablesDeclaredOnly && next.ConnectionsDeclaredOnly == reg.spec.ConnectionsDeclaredOnly {
+		return nil
+	}
+	specJSON, err := json.Marshal(next)
+	if err != nil {
+		return fmt.Errorf("encoding spec: %w", err)
+	}
+	specHash, err := next.CanonicalHash()
+	if err != nil {
+		return err
+	}
+	reg.spec, reg.specJSON, reg.specHash = next, specJSON, specHash
+	return nil
+}
+
+// currentSpecOf is the spec of dag's current version, nil when it has none.
+func currentSpecOf(ctx context.Context, q *queries.Queries, tid pgtype.UUID, dag queries.Dag) (*domain.DAGSpec, error) {
+	if !dag.CurrentVersionID.Valid {
+		return nil, nil //nolint:nilnil // a DAG without a current version has no spec; nil is that answer, not a failure
+	}
+	spec, err := versionSpec(ctx, q, tid, dag.CurrentVersionID)
+	if err != nil {
+		return nil, err
+	}
+	return &spec, nil
 }
 
 // buildInfoJSON encodes the build info of a register for its column: nil
@@ -307,6 +356,14 @@ func (reg registration) auditFields() map[string]any {
 	}
 	if b := reg.buildInfo; b != nil && !b.IsZero() {
 		fields["build_info"] = *b
+	}
+	// The register's secret-use gate held the version to what it declares
+	// (domain.SecretUseGate).
+	if spec.VariablesDeclaredOnly {
+		fields["variables_declared_only"] = true
+	}
+	if spec.ConnectionsDeclaredOnly {
+		fields["connections_declared_only"] = true
 	}
 	if reg.requireDigest.Active() {
 		fields["require_digest"] = string(reg.requireDigest)
@@ -436,7 +493,12 @@ func (r *Repository) validateDeclaredSecrets(ctx context.Context, tid pgtype.UUI
 		coveredVar = r.extCoverage.CoversVariable
 		coveredConn = r.extCoverage.CoversConnection
 	}
-	varNames := declaredSecretNames(spec.Variables, spec.Tasks, func(t domain.TaskSpec) []string { return t.Variables })
+	// The callback attempt's scope (ADR 0113) narrows like a task's does.
+	var cbVars, cbConns []string
+	if spec.Callbacks != nil {
+		cbVars, cbConns = spec.Callbacks.Variables, spec.Callbacks.Connections
+	}
+	varNames := declaredSecretNames(append(slices.Clone(spec.Variables), cbVars...), spec.Tasks, func(t domain.TaskSpec) []string { return t.Variables })
 	if len(varNames) > 0 {
 		existing, err := r.q.ExistingVariableKeys(ctx, queries.ExistingVariableKeysParams{TenantID: tid, Keys: varNames})
 		if err != nil {
@@ -448,7 +510,7 @@ func (r *Repository) validateDeclaredSecrets(ctx context.Context, tid pgtype.UUI
 				spec.DagID, strings.Join(unknown, ", "))
 		}
 	}
-	connNames := declaredSecretNames(spec.Connections, spec.Tasks, func(t domain.TaskSpec) []string { return t.Connections })
+	connNames := declaredSecretNames(append(slices.Clone(spec.Connections), cbConns...), spec.Tasks, func(t domain.TaskSpec) []string { return t.Connections })
 	if len(connNames) > 0 {
 		existing, err := r.q.ExistingConnectionIDs(ctx, queries.ExistingConnectionIDsParams{TenantID: tid, ConnIds: connNames})
 		if err != nil {
