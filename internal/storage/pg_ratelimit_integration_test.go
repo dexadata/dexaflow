@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/auth"
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -64,7 +63,7 @@ func TestPostgresRateLimitAcrossReplicasIntegration(t *testing.T) {
 		t.Errorf("Get of an absent key = %d, %v; want 0, nil", n, gerr)
 	}
 
-	down, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable&connect_timeout=1"})
+	down, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: "postgres://nobody:x@127.0.0.1:1/none?sslmode=disable&connect_timeout=1"})
 	if err == nil {
 		outA := auth.NewRateLimiter(2, time.Minute).Share(storage.NewPostgresRateCounter(down.Pool), scope)
 		outB := auth.NewRateLimiter(2, time.Minute).Share(storage.NewPostgresRateCounter(down.Pool), scope)
