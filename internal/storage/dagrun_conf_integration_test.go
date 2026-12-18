@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -42,7 +41,7 @@ func TestCreateDagRunPersistsConf(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for the conf round-trip test")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -92,7 +91,7 @@ func TestCreateDagRunDefaultsConfWhenAbsent(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a migrated database for the conf default test")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: url})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

@@ -9,8 +9,10 @@ services:
       POSTGRES_USER: leoflow
       POSTGRES_PASSWORD: leoflow
       POSTGRES_DB: leoflow
+    # Loopback only: the user and password are fixed, so a port published on
+    # every interface would let anyone on the same network into the database.
     ports:
-      - "${LEOFLOW_DB_PORT:-5432}:5432"
+      - "127.0.0.1:${LEOFLOW_DB_PORT:-5432}:5432"
     volumes:
       - dexaflow_pgdata:/var/lib/postgresql
     healthcheck:
@@ -29,8 +31,9 @@ services:
       POSTGRES_USER: leoflow
       POSTGRES_PASSWORD: leoflow
       POSTGRES_DB: leoflow
+    # Loopback only, as for postgres above.
     ports:
-      - "${LEOFLOW_DB_PORT:-5432}:5432"
+      - "127.0.0.1:${LEOFLOW_DB_PORT:-5432}:5432"
     volumes:
       - leoflow_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -42,8 +45,9 @@ services:
   redis:
     image: redis:7
     command: ["redis-server", "--appendonly", "yes"]
+    # Loopback only: this Redis has no password.
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - leoflow_redisdata:/data
     healthcheck:

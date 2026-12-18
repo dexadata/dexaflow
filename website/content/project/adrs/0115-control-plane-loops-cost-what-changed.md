@@ -370,3 +370,33 @@ the dispatch client's limiter waiting on a maintenance call.
   metric; the shadow mode; the reconciler memory; the maintenance client
   default, the GC budget, metric, chart default and alerts; the scheduler and
   executor configuration pages.
+
+## Amendment (2026-12-15): notes from the implementation
+
+- **A pod whose settle answered `errAttemptStarted` is not remembered** (§5
+  said it would be). That answer means a Pending bound's attempt started
+  after the sweep read the pod: the attempt is live, not over, and its pod's
+  real end must still be settled when it comes. Remembering the pod's UID
+  would skip that settle for as long as the pod exists, so `settleOnce` in
+  `internal/executor/reconcile.go` remembers only a settle that succeeded.
+- **The memory never decides a delete.** A remembered pod is settled once
+  more right before the sweep deletes it, on its age or with its settled run,
+  and kept when that fails. With `incremental_tick` off nothing detects a
+  failover to clear the memory (§2), and the pod is the only signal of an
+  outcome a failover lost.
+- **The horizon is an id taken after the switch, not the switch's own** (§2).
+  A `READ COMMITTED` writer given an id after the switch's can run its
+  trigger before the switch commits, read it as off and write no row, and
+  `pg_snapshot_xmin` can pass the switch's id while that writer still runs.
+  The leader takes a new id in a transaction of its own once the switch has
+  committed and waits for the horizon to pass it: every writer that read the
+  switch as off was given its id before that. A load after a tick error does
+  not wait again while the switch stayed on in the same leadership.
+- **A failover is read from the current timeline and the start time** (§2).
+  `pg_control_system()`'s system identifier does not change when a replica is
+  promoted, and `pg_control_checkpoint()` reports the new timeline only after
+  the next checkpoint. The leader compares the first eight characters of
+  `pg_walfile_name(pg_current_wal_lsn())`, which a promotion moves at once,
+  and `pg_postmaster_start_time()`, which a restart moves, with the system
+  identifier kept only to tell another cluster apart. All but
+  `pg_control_system()` are granted to every role by default.

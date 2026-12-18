@@ -64,6 +64,9 @@ metrics:
 | [DexaflowUsageEventsLag](usage-events-lag/) | usage events lag over the threshold for 15 minutes | `usageEventsLagSeconds: 900` |
 | [DexaflowOldestQueuedTask](oldest-queued-task/) | the oldest queued attempt of a tenant older than the threshold, for 5 minutes | `oldestQueuedSeconds: 600` |
 | [DexaflowMixedVersions](mixed-versions/) | processes report more than one version for longer than the threshold | `mixedVersionsFor: 30m` |
+| [DexaflowFinishedPodsBacklog](finished-pods-backlog/) | the finished task pods the reconciler sweep sees grew in every 5 minute window for 15 minutes | |
+| [DexaflowPlanFeedXminStuck](plan-feed-xmin-stuck/) | the xmin of the plan feed watermark has not moved for longer than the threshold (`scheduler.incremental_tick` shadow or on) | `planFeedXminAgeSeconds: 600` |
+| [DexaflowPlanFeedRowsHigh](plan-feed-rows-high/) | the plan feed holds more rows than the threshold for 15 minutes (`scheduler.incremental_tick` shadow or on) | `planFeedRows: 1000000` |
 
 ## What is not covered yet
 

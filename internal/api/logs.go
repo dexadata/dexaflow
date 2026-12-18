@@ -88,7 +88,7 @@ func serveLogs(c *gin.Context, reader LogReader, tasks TaskInstanceRepository, t
 	scanner := bufio.NewScanner(stored)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		if _, werr := c.Writer.WriteString(logs.DecodeLine(scanner.Text()).Message + "\n"); werr != nil {
+		if _, werr := c.Writer.WriteString(logs.Text(logs.DecodeLine(scanner.Text())) + "\n"); werr != nil {
 			slog.Warn("streaming logs to client", "error", werr)
 			break
 		}
@@ -286,7 +286,7 @@ func tailLogs(c *gin.Context, reader LogReader, try int, served storedTail) {
 			if skip {
 				continue
 			}
-			if _, werr := c.Writer.WriteString(ev.Message + "\n"); werr != nil {
+			if _, werr := c.Writer.WriteString(logs.Text(ev) + "\n"); werr != nil {
 				return
 			}
 			if canFlush {

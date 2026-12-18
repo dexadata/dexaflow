@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -30,7 +29,7 @@ import (
 // shared taskInstanceID helper only lists queued candidates).
 func outcomeTIID(t *testing.T, ctx context.Context, runUUID, taskID string) string {
 	t.Helper()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: os.Getenv("DATABASE_URL")})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: os.Getenv("DATABASE_URL")})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

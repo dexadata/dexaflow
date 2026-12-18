@@ -2,9 +2,6 @@ package domain
 
 import (
 	"fmt"
-	"strings"
-
-	"github.com/dexadata/dexaflow/internal/connectors"
 )
 
 // LeoflowConfig is the developer-facing project configuration parsed from
@@ -66,6 +63,11 @@ type LeoflowConfig struct {
 	// Airflow DAG attribute), so it lives in dexaflow.yaml and the compiler overlays
 	// it onto the produced dag.json.
 	Alerts *AlertsConfig `json:"alerts,omitempty" yaml:"alerts,omitempty"`
+	// Callbacks scopes the secrets of the attempt that runs the DAG's
+	// on_failure_callback and on_success_callback and sets its deadlines
+	// (ADR 0113). The compiler overlays it onto dag.json. Nil takes the
+	// DAG-level connections: and variables: and the default deadlines.
+	Callbacks *CallbacksConfig `json:"callbacks,omitempty" yaml:"callbacks,omitempty"`
 	// MinIdleWorkers is the number of idle warm workers the DAG asks to keep
 	// for its current version (ADR 0058, ADR 0082): with warm pools on, an
 	// unpaused DAG that declares it is prewarmed from the moment a version
@@ -106,8 +108,9 @@ type AlertsConfig struct {
 // token in dexaflow.yaml: that keeps credentials out of the compiled dag.json and
 // mirrors the env-ref secret discipline.
 type AlertRule struct {
-	// Type is the channel: "slack" (Slack incoming webhook) or "webhook" (a generic
-	// HTTP POST, e.g. PagerDuty/Opsgenie/Teams). Validated by the schema enum.
+	// Type is the channel: "slack", "google_chat", "teams" (a Workflows webhook)
+	// or "discord" (each channel's incoming webhook), or "webhook" (a generic
+	// HTTP POST, e.g. PagerDuty or Opsgenie). Validated by the schema enum.
 	Type string `json:"type" yaml:"type"`
 	// Conn is the managed Dexaflow connection id holding the endpoint (and secret).
 	Conn string `json:"conn" yaml:"conn"`
@@ -303,35 +306,6 @@ func (c *LeoflowConfig) ApplyDefaults() {
 	}
 }
 
-// EffectiveDependencies resolves the full pip install list the image/venv needs:
-// the `connectors:` short names expanded to their apache-airflow-providers-*
-// packages (ADR 0038's sugar), followed by the explicit `dependencies:` verbatim.
-// Providers come first so a transitive driver pinned in dependencies resolves
-// against the provider declared via the sugar.
-//
-// An unknown connector name is a compile error, not a silent drop: a typo that
-// slipped through would otherwise surface as a ModuleNotFoundError inside the
-// task pod, far from its cause. The message names the offender, lists the known
-// types, and points at the dependencies: escape hatch.
-func (c *LeoflowConfig) EffectiveDependencies() ([]string, error) {
-	packages, unknown := connectors.Resolve(c.Connectors)
-	if len(unknown) > 0 {
-		return nil, fmt.Errorf(
-			"unknown connector(s) %s in connectors:; known: %s; "+
-				"or add the pip package to dependencies: directly",
-			strings.Join(unknown, ", "),
-			strings.Join(connectors.Types(), ", "),
-		)
-	}
-	if len(packages) == 0 && len(c.Dependencies) == 0 {
-		return nil, nil
-	}
-	effective := make([]string, 0, len(packages)+len(c.Dependencies))
-	effective = append(effective, packages...)
-	effective = append(effective, c.Dependencies...)
-	return effective, nil
-}
-
 // Validate checks the LeoflowConfig against the canonical dexaflow.yaml schema
 // and returns a joined error describing every violation, or nil when valid.
 func (c *LeoflowConfig) Validate() error {
@@ -355,6 +329,9 @@ func (c *LeoflowConfig) Validate() error {
 		return err
 	}
 	if err := c.validateMinIdleWorkers(); err != nil {
+		return err
+	}
+	if err := c.validateCallbacks(); err != nil {
 		return err
 	}
 	if c.Build != nil {

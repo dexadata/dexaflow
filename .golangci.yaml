@@ -145,6 +145,28 @@ linters:
               desc: "use the contract in internal/execution; internal/executor links client-go (#2516)"
             - pkg: k8s.io/client-go
               desc: "the orchestration layer does not talk to Kubernetes (ADR 0051, #2516)"
+        # internal/domain is imported by most of the tree, so it imports no
+        # other internal package (#2518). TestDomainIsALeaf checks the
+        # transitive graph as well.
+        domain-leaf:
+          list-mode: lax
+          files:
+            - "**/internal/domain/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/dexadata/dexaflow/internal/
+              desc: "internal/domain is a leaf: move the type or list into domain, or validate in the caller (#2518)"
+        # storage takes its own options, mapped from the server configuration
+        # in internal/serverapp and the CLI (#2518), like api, scheduler and
+        # executor (#1948).
+        storage-options:
+          list-mode: lax
+          files:
+            - "**/internal/storage/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/dexadata/dexaflow/internal/config
+              desc: "take storage.DatabaseOptions, RedisOptions or WarmExecution, mapped in internal/serverapp (#2518)"
     gocyclo:
       # ADR 0012: hard cap at 15. Critical paths target <=10 but that is not enforced here.
       min-complexity: 15

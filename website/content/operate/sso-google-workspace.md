@@ -109,17 +109,51 @@ sync problem from turning into a mass de-provisioning.
 
 ## Users
 
-`jitProvisioning` is on by default in the chart, and it needs to stay on. A login
-is matched to a user only by `(oidc_provider, oidc_subject)`, and just-in-time
-provisioning is the only code path that writes those columns. Nothing else can
-pre-create an account that an SSO login will match, so with it off every first
+`jitProvisioning` is on by default in the chart. A login is matched to a user
+only by `(oidc_provider, oidc_subject)`, and only just-in-time provisioning or
+the link by email (below) write those columns, so with both off every first
 login is denied.
 
-One case it cannot serve: an address that **another account of the tenant
-already holds** (a local password account, for example), compared without
-regard to case, is not provisioned a second time. The login is denied
-`email_in_use`. Do not create local accounts for the addresses your users sign
-in with.
+An address that **another account of the tenant already holds** (a local
+password account, for example), compared without regard to case, is not
+provisioned a second time. The login is denied `email_in_use`, unless the link
+by email is on.
+
+### Creating users before their first sign-in
+
+To create users yourself, with `dexaflow auth create-user`, and have their
+first SSO login use that account, set `linkByEmail: true`
+(`auth.oidc.link_by_email`). The first login whose verified address matches
+the account, compared without case, binds the Google identity to it. From then
+on:
+
+- the account has **no local password**: the link removes it, so Google is its
+  only sign-in;
+- the sessions opened with that password end, and its API tokens are revoked:
+  they belonged to whoever held the password. Create new tokens after the first
+  SSO sign-in;
+- its roles are the ones `roleMappings` or `defaultRole` give, as on every SSO
+  login. The roles you created it with are replaced at the first login, and the
+  audit event keeps them as `previous_roles`.
+
+It is off by default because it lets whoever controls an address at Google take
+over the account that holds it. On Workspace that is your own directory, behind
+the `hd` pin and `email_verified`. Turn it on only for an IdP whose addresses
+you trust. Some accounts are never linked, whatever their address:
+
+- an account with administrative permissions (the `admin` role, the admin
+  action, or write access to users or to all resources) stays a local account, refused as
+  `link_refused_privileged`;
+- an address in `breakGlassEmails` stays the local way back in, refused as
+  `link_refused_break_glass`;
+- an inactive account is refused as `link_refused_inactive`, and an account that
+  already has an SSO identity is never given a second one
+  (`link_already_linked`).
+
+Each link is audited as `oidc.link`, with the subject it bound,
+`password_cleared`, `tokens_revoked` and the roles the account had
+(`previous_roles`). `jitProvisioning` can stay on beside it: an address no
+account holds is then provisioned as before.
 
 If your Google client belongs to another team and adding a redirect URL is a
 ticket, federating Google behind Amazon Cognito is the usual way around it: see
@@ -274,8 +308,14 @@ LIMIT 20;
 | `reason` | What happened | What to change |
 |---|---|---|
 | `tenant_not_allowed` | the token's `hd` is absent or not a key in `tenantClaims` | a personal `@gmail.com` account was chosen, or the domain is misspelled. Add the domain, or have the user pick the work account |
-| `no_user_jit_off` | no user matches and provisioning is off | set `jitProvisioning: true`; nothing else can create the account |
-| `email_in_use` | another account of the tenant already holds the verified address (compared without case), so provisioning refused to create a second one | usually a local password account created for the same person. Sign in with that account instead. Deactivating it does not help (an inactive account still holds the address), and there is no supported way yet to attach the SSO identity to it: that is tracked in [#1166](https://github.com/dexadata/dexaflow/issues/1166) |
+| `no_user_jit_off` | no user matches and provisioning is off | set `jitProvisioning: true`, or `linkByEmail: true` and create the account first |
+| `email_in_use` | another account of the tenant already holds the verified address (compared without case), so provisioning refused to create a second one | usually a local password account created for the same person. Sign in with that account, or turn on `linkByEmail` so the SSO login binds to it ([Creating users before their first sign-in](#creating-users-before-their-first-sign-in)). Deactivating it does not help: an inactive account still holds the address |
+| `link_refused_privileged` | `linkByEmail` found the account, and it has administrative permissions | admin accounts are never claimed by an address match. Sign in with its password, or remove the permissions first if this person should sign in with SSO |
+| `link_refused_break_glass` | `linkByEmail` is on and the address is in `breakGlassEmails` | the break-glass account stays local. Use another address for this person's SSO sign-in |
+| `link_refused_inactive` | `linkByEmail` found the account, and it is deactivated | a login does not bring an account back. Reactivate it first if this person should sign in |
+| `link_already_linked` | `linkByEmail` found the account, and it already has another SSO identity | a second identity never replaces the first. If the person's IdP account was recreated, deactivate the old Dexaflow account and create a new one |
+| `link_ambiguous` | more than one account of the tenant holds the address in some spelling | accounts created before addresses were stored lowercased. Delete the extra one or change its address: an inactive account still counts |
+| `link_failed` | the link could not be written | read the server log line `oidc: linking by email` for the cause |
 | `jit_failed` | the row could not be created | read the server log line `oidc: jit provisioning` for the cause |
 | `unknown_role` | `defaultRole` or a `roleMappings` value names a role that does not exist for the tenant | correct the name, or create the role |
 | `email_not_verified` | the token's `email_verified` is not true | rare on Workspace; check the account |

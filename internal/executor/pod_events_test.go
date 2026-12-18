@@ -10,7 +10,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 
 	"github.com/dexadata/dexaflow/internal/taskoutcome"
 )
@@ -115,6 +117,20 @@ func newPodEventsHarness(t *testing.T, pods ...*corev1.Pod) *podEventsHarness {
 			t.Fatal(err)
 		}
 	}
+	// The fake clientset drops an event that happens before a watcher is
+	// registered, and a synced cache only means the LIST is in: a test that
+	// changes a pod between the LIST and the WATCH loses that event for good
+	// (#2727). The harness returns once the informer is watching.
+	watching := make(chan struct{})
+	var once sync.Once
+	h.cs.PrependWatchReactor("pods", func(action ktesting.Action) (bool, watch.Interface, error) {
+		w, err := h.cs.Tracker().Watch(action.GetResource(), action.GetNamespace())
+		if err != nil {
+			return false, nil, err
+		}
+		once.Do(func() { close(watching) })
+		return true, w, nil
+	})
 	h.leading.Store(true)
 	h.pi = NewPodInformer(h.cs, "leoflow")
 	h.rec = NewReconciler(h.cs, "leoflow", h.rep)
@@ -126,6 +142,11 @@ func newPodEventsHarness(t *testing.T, pods ...*corev1.Pod) *podEventsHarness {
 	h.pi.Start(ctx)
 	if !h.pi.WaitForCacheSync(ctx) {
 		t.Fatal("informer never synced")
+	}
+	select {
+	case <-watching:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pod informer never started its watch")
 	}
 	go settler.Run(ctx)
 	return h

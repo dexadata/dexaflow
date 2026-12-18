@@ -186,7 +186,7 @@ The arguments of a `@task.sensor` call must be plain values; to use an upstream
 task's output, pull it inside the function with `ti.xcom_pull(task_ids=...)`.
 
 A `timedelta` argument of any operator or sensor (`poke_interval`, `timeout`,
-`TimeDeltaSensor(delta=...)`, a `timedelta` inside a list or dict) is carried as
+a `timedelta` inside a list or dict) is carried as
 a number of seconds and rebuilt before the operator is built. A `datetime` is
 still refused at compile.
 
@@ -433,6 +433,52 @@ with DAG("publish_daily", schedule="@daily", catchup=True,
 
 Only the class itself is supported: a subclass may override its decision,
 which nothing would run, so the compiler refuses it.
+
+### Time sensors, waited by the scheduler
+
+The standard time sensors compile to a `time_wait` task that the scheduler
+waits on its own clock: no pod starts, nothing polls, and the wait consumes
+no try ([#2345](https://github.com/dexadata/dexaflow/issues/2345),
+[ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/)).
+Once the task's upstream tasks are done, the scheduler computes the target
+time once, holds the task in `deferred`, and marks it `success` on the first
+tick past the target:
+
+| Sensor (from `airflow.providers.standard.sensors`) | Target time |
+| --- | --- |
+| `time_delta.TimeDeltaSensor(delta=...)` | the run's data interval end (its logical date when it has none) plus `delta` |
+| `time_delta.WaitSensor(time_to_wait=...)` | the start of the wait plus `time_to_wait` |
+| `time.TimeSensor(target_time=...)` | `target_time` on the date the wait starts, in the DAG's timezone (its `start_date`'s) |
+| `date_time.DateTimeSensor(target_time=...)` | that instant; a naive one is UTC |
+
+- The `...Async` variants and `deferrable=True` take the same path, and
+  `mode` and `poke_interval` do not matter.
+- An `int` `delta` or `time_to_wait` is minutes, as in the provider. A
+  fraction of a second rounds up.
+- A target further than the sensor's `timeout` (seven days by default) from
+  the start of the wait fails the task at once, naming both times, with no
+  retry left; with `soft_fail=True` the task is skipped instead. As in
+  Airflow, `WaitSensor` has no timeout, and neither do a deferrable
+  `TimeSensor` or `DateTimeSensor` (the `...Async` classes or
+  `deferrable=True`). `execution_timeout` does not apply to the wait.
+- A `target_time` or `delta` written as a Jinja template keeps running in
+  its pod, as before, since rendering it in the scheduler would run your
+  code there; the compiler says so on stderr. For a time relative to the
+  run, `TimeDeltaSensor` with a literal `delta` waits without a pod.
+- A subclass of these sensors is refused like any provider subclass, since
+  its own `poke` would never run.
+
+```python
+from datetime import time, timedelta
+
+from airflow.providers.standard.sensors.time import TimeSensor
+from airflow.providers.standard.sensors.time_delta import TimeDeltaSensor
+
+# Wait until an hour after the end of the data interval.
+settle = TimeDeltaSensor(task_id="settle", delta=timedelta(hours=1))
+# Wait until 06:00 in the DAG's timezone on the day the wait starts.
+morning = TimeSensor(task_id="morning", target_time=time(6, 0))
+```
 
 ## Not yet supported (loud, not silent)
 
