@@ -1,0 +1,102 @@
+suite: control plane identity and selector labels denied to task pods
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: dexaflow
+  namespace: prod
+set:
+  agentTLS.enabled: true
+  agentTLS.serverCertSecret: dexaflow-tls
+  agentTLS.caConfigMap: dexaflow-ca
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: jwt
+tests:
+  - it: denies the control plane ServiceAccount and instance label when tasks share the release namespace
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
+            value: dexaflow,dexaflow-migrate
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_LABELS
+            value: app.kubernetes.io/instance=dexaflow
+
+  - it: follows serviceAccount.name
+    template: deployment.yaml
+    set:
+      serviceAccount.name: cp-identity
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
+            value: cp-identity,dexaflow-migrate
+
+  - it: denies default when the control plane runs as it
+    template: deployment.yaml
+    set:
+      serviceAccount.create: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
+            value: default,dexaflow-migrate
+
+  - it: leaves the migration account out when migrations are off
+    template: deployment.yaml
+    set:
+      migrations.enabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
+            value: dexaflow
+
+  - it: denies nothing of its own when tasks run in another namespace
+    template: deployment.yaml
+    set:
+      taskNamespace: tasks
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_LABELS
+          any: true
+
+  - it: keeps the operator's own additions in another namespace
+    template: deployment.yaml
+    set:
+      taskNamespace: tasks
+      executor.defaults.executionAllowlist.deniedServiceAccounts: [platform-admin]
+      executor.defaults.executionAllowlist.deniedLabels: [team=platform]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
+            value: platform-admin
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_LABELS
+            value: team=platform
+
+  - it: refuses a denied label that is not key=value
+    template: deployment.yaml
+    set:
+      executor.defaults.executionAllowlist.deniedLabels: [no-equals]
+    asserts:
+      - failedTemplate: {}

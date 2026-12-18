@@ -76,6 +76,14 @@ Snowflake, BigQuery and Databricks adapters. Its pinned list, with hashes, is
 It is about 1.6 GB installed (about 500 MB compressed), against about 200 MB
 for the base, so a task pod on a fresh node pulls more.
 
+On the data variant, keep the `connectors` your DAG's operators need (for
+example `connectors: [http, postgres]`): when every one of them is a provider
+the variant installs, source mode accepts them without a build, and compile
+uses them to check each operator's provider. A connector whose provider the
+variant lacks still needs a build, and the refusal names it. The data
+variant is recognized by its tag, `py<version>-data-<release>`, so keep the
+tag in `source_mode_image` next to the digest.
+
 ## Deploying in source mode
 
 `dexaflow deploy` registers a source-mode version when the target it deploys
@@ -144,8 +152,8 @@ image:      ghcr.io/dexadata/dexaflow-runtime:py3.11-{{< latest-version v >}}@sh
    setting is local (after reading the cluster's defaults when it comes from
    there), and names every reason: a `requirements.txt` or a `Dockerfile`
    beside `dag.py`, other Python modules beside it, a subdirectory with
-   Python files (a package), or `dependencies`, `connectors`,
-   `system_packages`, `include_paths`, `base_image`, `build.dockerfile`,
+   Python files (a package), or `dependencies`, `connectors` (except, on
+   the data variant, those whose providers it installs), `system_packages`, `include_paths`, `base_image`, `build.dockerfile`,
    a `build.context` other than `.`, `dbt` or `dbt_groups` in
    `dexaflow.yaml`. The project is walked as the content label walks it, so
    `exclude_paths` and the `.dockerignore` apply; Python test files

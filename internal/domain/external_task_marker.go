@@ -31,18 +31,6 @@ func (m ExternalTaskMarkerSpec) Depth() int {
 	return m.RecursionDepth
 }
 
-// validateCrossDagTasks checks the tasks that name another DAG (ADR 0103):
-// external waits, triggers and markers.
-func (d *DAGSpec) validateCrossDagTasks() error {
-	if err := d.validateExternalWaits(); err != nil {
-		return err
-	}
-	if err := d.validateTriggerDagRuns(); err != nil {
-		return err
-	}
-	return d.validateExternalTaskMarkers()
-}
-
 // validateExternalTaskMarkers checks each marker the way the operator's
 // constructor does: a target DAG and task, and a recursion depth from 2 (as
 // Airflow requires) to MaxMarkerRecursionDepth. Only a bash task carries

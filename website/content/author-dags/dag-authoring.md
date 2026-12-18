@@ -338,7 +338,8 @@ Where Dexaflow differs from Airflow:
   such a run has no logical date and is left out of both.
 - Dexaflow can hold two runs on one logical date (a manual run next to a
   scheduled one). The one created later waits on the other, where Airflow
-  allows only one run per date.
+  allows only one run per date. Two runs created in the same millisecond keep
+  a fixed order, which may not be the order they were created in.
 - A slot a DAG with `catchup=False` skipped is recorded as a failed run with
   no task instances. It is not a previous run, as Airflow has no run there.
 - `wait_for_past_depends_before_skipping=True` is refused at compile: a skip
@@ -665,14 +666,14 @@ issue.
   defaults (`None`, `0`) still compile. Use `execution_timeout` on the tasks
   to bound a run.
 - **More DAG arguments Dexaflow does not honor**, refused at compile from
-  0.5.11 when set to anything but their default: `on_failure_callback` and
-  `on_success_callback` on the DAG (put `on_failure_callback` in
-  `default_args` so every task runs it, or use an `alerts:` block),
-  `sla_miss_callback`, `fail_fast`, `deadline`, `access_control` (access
+  0.5.11 when set to anything but their default: `sla_miss_callback`, `fail_fast`, `deadline`, `access_control` (access
   follows Dexaflow's roles), `allowed_run_types`, and the template options
   `render_template_as_native_obj`, `user_defined_macros`,
   `user_defined_filters`, `template_searchpath`, `template_undefined` and
-  `jinja_environment_kwargs`. Each was dropped without a word before.
+  `jinja_environment_kwargs`. Each was dropped without a word before. The
+  DAG's `on_failure_callback` and `on_success_callback`, refused from 0.5.11,
+  now run once per settled run
+  ([DAG-level callbacks](/author-dags/alerting/#dag-level-on_failure_callback-and-on_success_callback)).
 - **`concurrency=` on the DAG**: refused at compile; Airflow 3 removed it. Use
   [`max_active_tasks`](#task-concurrency-per-run-max_active_tasks), a cap per
   DAG run.

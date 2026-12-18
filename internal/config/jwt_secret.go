@@ -2,8 +2,8 @@ package config
 
 import "fmt"
 
-// minClusterJWTSecretBytes is the shortest auth.jwt.secret a server that is
-// not Lite accepts. The secret signs every session, API, agent and CI token with
+// minClusterJWTSecretBytes is the shortest auth.jwt.secret a server accepts
+// unless it is a Lite one that only its own machine reaches. The secret signs every session, API, agent and CI token with
 // HS256, so one token a task pod or a log exposes lets anyone test guesses
 // offline; 32 bytes (256 bits, RFC 7518 3.2) puts a random secret out of reach.
 const minClusterJWTSecretBytes = 32
@@ -17,11 +17,11 @@ var publicJWTSecrets = map[string]bool{
 	"dev-insecure-jwt-secret-change-me": true,
 }
 
-// validateJWTSecretStrength refuses a JWT secret anyone could know or guess:
-// one of the public example secrets on every server except a Lite one that
-// only its own machine reaches, and one shorter than minClusterJWTSecretBytes
-// on every server that is not Lite, a server with no edition included, since
-// it may listen on any address. Lite makes its own random secret.
+// validateJWTSecretStrength refuses a JWT secret anyone could know or guess
+// on every server except a Lite one that only its own machine reaches: one of
+// the public example secrets, or one shorter than minClusterJWTSecretBytes. A
+// server that is not Lite, a server with no edition included, is held to it
+// whatever address it listens on. Lite makes its own random secret (#2723).
 //
 // The same rules hold for every auth.jwt.previous_secrets entry: a previous
 // secret still verifies tokens, so a weak one keeps forged tokens working for
@@ -47,8 +47,8 @@ func (c *ServerConfig) checkJWTSecretStrength(key, secret string) error {
 	if publicJWTSecrets[secret] && !localLite {
 		return fmt.Errorf("%s is an example value printed in the Dexaflow repository: set a random one, for example `openssl rand -hex 32`", key)
 	}
-	if c.UI.Edition != EditionLite && len(secret) < minClusterJWTSecretBytes {
-		return fmt.Errorf("%s is %d bytes; a server that is not Lite needs at least %d: set a random one, for example `openssl rand -hex 32`", key, len(secret), minClusterJWTSecretBytes)
+	if !localLite && len(secret) < minClusterJWTSecretBytes {
+		return fmt.Errorf("%s is %d bytes; a server that other machines can reach needs at least %d: set a random one, for example `openssl rand -hex 32`", key, len(secret), minClusterJWTSecretBytes)
 	}
 	return nil
 }

@@ -84,6 +84,9 @@ type AuthSection struct {
 	// "oidc" (Pro-gated); the JWT authenticator remains the request-path verifier
 	// in both modes.
 	OIDC OIDCSection `mapstructure:"oidc"`
+	// IAP signs users in from the assertion Google Identity-Aware Proxy adds
+	// to each request (ADR 0120). It is read only when Provider is "iap".
+	IAP IAPSection `mapstructure:"iap"`
 	// TrustedIssuer lets a platform that already authenticates its users open a
 	// UI session for them with a token its own issuer signed (#1284). Empty
 	// Issuer disables it.
@@ -124,8 +127,11 @@ type AuthSection struct {
 	// the declared names of a kind to a task that declares any of that kind, and
 	// the whole tenant vault of a kind, with a warning, to a task that declares
 	// none (#800); enforce delivers only the declared subset (empty declaration
-	// → nothing); off disables scoping. It is operator-scoped, NEVER author-settable. Empty = the
-	// permissive default.
+	// → nothing); off disables scoping. It is operator-scoped, NEVER author-settable. Empty
+	// (the default) takes the install default the database recorded at
+	// migration 069: enforce for an install that had no DAG version then,
+	// permissive for one that had (serverapp.resolveSecretScoping). Lite
+	// reads empty as permissive.
 	SecretScoping string `mapstructure:"secret_scoping"`
 	// SecretLivenessMode gates secret delivery on task-instance liveness (ADR 0055
 	// E2): "observe" | "enforce". enforce (the default) denies with
@@ -306,12 +312,24 @@ type OIDCSection struct {
 	// JITProvisioning creates a user row on first OIDC login when no matching one
 	// exists; the new row is granted the roles from RoleMappings. OFF by default.
 	//
-	// OFF denies every first login. A login matches a user only by
-	// (oidc_provider, oidc_subject) and CreateOIDCUser, reached only from this
-	// path, is the sole statement that writes those columns, so no API, CLI or
-	// migration can pre-create an OIDC identity (ADR 0057, amendment on D4).
-	// internal/serverapp warns about this at boot.
+	// OFF denies every first login unless LinkByEmail is on. A login matches a
+	// user only by (oidc_provider, oidc_subject), and only this path and the
+	// LinkByEmail link write those columns, so no API, CLI or migration can
+	// pre-create an OIDC identity (ADR 0057, amendments on D4 and D3).
+	// internal/serverapp warns at boot when both are off.
 	JITProvisioning bool `mapstructure:"jit_provisioning"`
+	// LinkByEmail binds a first OIDC login to the existing account of the
+	// tenant that holds its verified address, compared without case, instead
+	// of refusing it or provisioning a second one (#1166, ADR 0057 amendment
+	// on D3). OFF by default: with it on, whoever controls an address at the
+	// IdP takes over the account that holds it.
+	//
+	// Only an active account with no OIDC identity yet is linked, and never
+	// one with administrative permissions or an address in BreakGlassEmails:
+	// those stay local. The link removes the account's local password and
+	// the login's role reconciliation then replaces its roles with the mapped
+	// ones, as on every SSO login.
+	LinkByEmail bool `mapstructure:"link_by_email"`
 	// AutoRedirect starts the login flow on the sign-in page instead of rendering
 	// it, for a deployment where that page is a screen to acknowledge for nothing
 	// (an edge proxy has already authenticated, or SSO is the only way in).
@@ -351,6 +369,10 @@ const (
 	// AuthProviderOIDC enables the OIDC/SSO login flow. It is Pro-gated and
 	// requires the auth.oidc.* configuration; boot fails closed otherwise.
 	AuthProviderOIDC = "oidc"
+	// AuthProviderIAP signs users in from the signed assertion of Google
+	// Identity-Aware Proxy (ADR 0120). It requires the cluster edition and
+	// auth.iap.audience; boot fails closed otherwise.
+	AuthProviderIAP = "iap"
 )
 
 // validateProvider rejects an unknown auth.provider, failing closed at boot
@@ -365,9 +387,11 @@ func (c *ServerConfig) validateProvider() error {
 		return nil
 	case AuthProviderOIDC:
 		return c.validateOIDC()
+	case AuthProviderIAP:
+		return c.validateIAP()
 	default:
-		return fmt.Errorf("invalid auth.provider %q: must be %q or %q (or empty = %q)",
-			c.Auth.Provider, AuthProviderJWT, AuthProviderOIDC, AuthProviderJWT)
+		return fmt.Errorf("invalid auth.provider %q: must be %q, %q or %q (or empty = %q)",
+			c.Auth.Provider, AuthProviderJWT, AuthProviderOIDC, AuthProviderIAP, AuthProviderJWT)
 	}
 }
 

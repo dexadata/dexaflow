@@ -91,6 +91,19 @@ func (q *Queries) GetTenantLimits(ctx context.Context, id pgtype.UUID) (GetTenan
 	return i, err
 }
 
+const hasOtherTenants = `-- name: HasOtherTenants :one
+SELECT EXISTS (SELECT 1 FROM tenants WHERE name <> $1::text)
+`
+
+// Whether any tenant besides the given one exists. Not tenant scoped: tenancy
+// mode single (#2762) asks it before it refuses to create a second tenant.
+func (q *Queries) HasOtherTenants(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOtherTenants, name)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertDefaultPool = `-- name: InsertDefaultPool :exec
 INSERT INTO pools (tenant_id, name, slots, description, is_default)
 SELECT $1::uuid, p.name, p.slots, p.description, true
@@ -127,6 +140,38 @@ func (q *Queries) InsertTenantIfMissing(ctx context.Context, arg InsertTenantIfM
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listTenantNames = `-- name: ListTenantNames :many
+SELECT id, name FROM tenants ORDER BY id
+`
+
+type ListTenantNamesRow struct {
+	ID   pgtype.UUID `json:"id"`
+	Name string      `json:"name"`
+}
+
+// Every tenant's id and name, for the warm pool reconcile when the execution
+// allowlist has per-tenant entries (#2686). Not tenant scoped: it maps ids the
+// caller already holds to names, and the table holds one row per tenant.
+func (q *Queries) ListTenantNames(ctx context.Context) ([]ListTenantNamesRow, error) {
+	rows, err := q.db.Query(ctx, listTenantNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantNamesRow{}
+	for rows.Next() {
+		var i ListTenantNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTenantRolePermissions = `-- name: ListTenantRolePermissions :many

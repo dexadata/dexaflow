@@ -81,11 +81,25 @@ func devGRPCPort(httpPort int) int { return httpPort + devGRPCPortOffset }
 // devMetricsPort derives the metrics port from the HTTP --port.
 func devMetricsPort(httpPort int) int { return httpPort + devMetricsPortOffset }
 
-// devGRPCBindAddr is the gRPC listen address for the given HTTP --port.
-func devGRPCBindAddr(httpPort int) string { return fmt.Sprintf(":%d", devGRPCPort(httpPort)) }
+// devGRPCBindAddr is the gRPC listen address of the subprocess executor: the
+// agents it starts run on this host and dial 127.0.0.1, so nothing past
+// loopback needs the port.
+func devGRPCBindAddr(httpPort int) string {
+	return fmt.Sprintf("127.0.0.1:%d", devGRPCPort(httpPort))
+}
+
+// devClusterGRPCBindAddr is the gRPC listen address of cluster mode. Task pods
+// dial host.docker.internal, which on Linux is the Docker bridge, not
+// loopback, so this one listens on every interface; every agent RPC still
+// needs a token signed with this run's secret.
+func devClusterGRPCBindAddr(httpPort int) string { return fmt.Sprintf(":%d", devGRPCPort(httpPort)) }
 
 // devMetricsBindAddr is the metrics listen address for the given HTTP --port.
-func devMetricsBindAddr(httpPort int) string { return fmt.Sprintf(":%d", devMetricsPort(httpPort)) }
+// Nothing outside this host scrapes a Lite, so it stays on loopback whatever
+// --host the UI is bound to.
+func devMetricsBindAddr(httpPort int) string {
+	return fmt.Sprintf("127.0.0.1:%d", devMetricsPort(httpPort))
+}
 
 // devHostGRPCAddr is the address task pods dial back for gRPC (cluster mode),
 // derived from the HTTP --port; host.docker.internal resolves to the host.

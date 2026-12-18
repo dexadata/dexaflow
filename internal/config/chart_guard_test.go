@@ -154,6 +154,7 @@ func contains(list []string, s string) bool {
 var configFileOnly = map[string]string{
 	"auth.oidc.role_mappings": "auth.oidc.roleMappings",
 	"auth.oidc.tenant_claims": "auth.oidc.tenantClaims",
+	"auth.iap.tenant_claims":  "auth.iap.tenantClaims",
 }
 
 // chartPending lists the config-file settings the chart cannot render yet,
@@ -161,6 +162,7 @@ var configFileOnly = map[string]string{
 // (DEXAFLOW_CONFIG). Remove an entry when the chart gains its value.
 var chartPending = map[string]string{
 	"executor.policy": "ADR 0063: read only from a YAML or JSON config file; the chart value is a separate change",
+	"executor.defaults.execution_allowlist.tenants": "issue #2686: read only from a YAML or JSON config file, like executor.policy; the chart value is a separate change",
 }
 
 // mapSliceLeaves returns the mapstructure path of every map or slice field of

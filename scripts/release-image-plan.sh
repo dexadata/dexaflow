@@ -25,10 +25,13 @@ is_rc_tag() { [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; }
 
 # image_input_free <path>: true for a path no image is built from. Release
 # metadata (the changelog, its fragments, the chart, the docs, the tests) is
-# what a GA commit normally adds to its rc.
+# what a GA commit normally adds to its rc. A Go test file anywhere counts as
+# a test: `go build` never compiles *_test.go into a binary, and a fix to a
+# flaky test between the rc and the GA rebuilt every image of v0.6.0.
 image_input_free() {
   case "$1" in
     CHANGELOG.md | .changes/* | helm/* | test/* | website/*) return 0 ;;
+    *_test.go) return 0 ;;
     */*) return 1 ;;
     *.md) return 0 ;;
   esac
@@ -90,6 +93,9 @@ self_test() {
     "v0.6.0 changes image inputs since v0.6.0-rc.2: deploy/Dockerfile.server" "the reason names the path"
   _eq "$(plan v0.6.0 "$green" 0 $'.github/workflows/release.yaml' | _field mode)" build "a workflow change builds"
   _eq "$(plan v0.6.0 "$green" 0 $'go.mod' | _field mode)" build "a dependency change builds"
+  _eq "$(plan v0.6.0 "$green" 0 $'internal/executor/pod_events_test.go\nCHANGELOG.md' | _field mode)" promote "a Go test file does not build"
+  _eq "$(plan v0.6.0 "$green" 0 $'internal/executor/testutil.go' | _field mode)" build "a Go source file next to the tests builds"
+  _eq "$(plan v0.6.0 "$green" 0 $'internal/x/x_test.go.orig' | _field mode)" build "only a name ending in _test.go counts"
   _eq "$(plan v0.6.0 "$green" 0 $'runtime/python/README.md' | _field mode)" build "a nested .md outside the allowlist builds"
   _eq "$(plan v0.6.0 "$green" 0 $'helmfile.yaml' | _field mode)" build "a root file that only starts like helm/ builds"
   plan v0.6 "$green" 0 '' >/dev/null 2>&1 && { echo "FAIL: a malformed tag is refused"; fail=1; }

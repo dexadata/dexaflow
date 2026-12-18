@@ -47,7 +47,7 @@ VALUES ($1, $2, $3, $4,
         $5, $5, $5,
         'queued', 'manual', $6, $7, $8,
         $9)
-RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch
+RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch
 `
 
 type CreateTriggeredDagRunParams struct {
@@ -98,6 +98,7 @@ func (q *Queries) CreateTriggeredDagRun(ctx context.Context, arg CreateTriggered
 		&i.AlertedAt,
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
 		&i.TriggeredByRunID,
 		&i.TriggeredByTaskID,
 		&i.TriggeredByEpoch,

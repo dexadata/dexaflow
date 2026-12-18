@@ -166,6 +166,43 @@ tests:
             name: DEXAFLOW_AUTH_OIDC_JIT_PROVISIONING
             value: "true"
 
+  # The link by email lets an IdP account take over the account holding its
+  # address, so it ships OFF and reaches the server as an explicit "false"
+  # (#1166), and an explicit true is delivered as such.
+  - it: delivers the link by email, off unless set
+    template: deployment.yaml
+    set:
+      auth.oidc.enabled: true
+      auth.oidc.issuer: https://accounts.google.com
+      auth.oidc.clientId: cid.apps.googleusercontent.com
+      auth.oidc.redirectUrl: https://leoflow.example.com/api/v2/auth/oidc/callback
+      auth.oidc.tenantClaim: hd
+      auth.oidc.tenantClaims:
+        example.com: default
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_AUTH_OIDC_LINK_BY_EMAIL
+            value: "false"
+  - it: delivers the link by email when turned on
+    template: deployment.yaml
+    set:
+      auth.oidc.enabled: true
+      auth.oidc.issuer: https://accounts.google.com
+      auth.oidc.clientId: cid.apps.googleusercontent.com
+      auth.oidc.redirectUrl: https://leoflow.example.com/api/v2/auth/oidc/callback
+      auth.oidc.tenantClaim: hd
+      auth.oidc.tenantClaims:
+        example.com: default
+      auth.oidc.linkByEmail: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_AUTH_OIDC_LINK_BY_EMAIL
+            value: "true"
+
   # The three optional list/scalar keys are OMITTED when empty rather than stamped
   # with a blank, because each has a meaning at its zero value that the server
   # already implements. Stamping "" would say nothing the default does not, and

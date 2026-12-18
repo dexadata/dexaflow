@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -94,6 +95,9 @@ func clearTaskInstancesHandler(repo TaskInstanceRepository, runs DagRunRepositor
 		// task instance including the ones that had succeeded (#1137). Compatibility
 		// with that API is the declared target, and the safe direction happens to be
 		// the same direction, so a nil field now means what Airflow means.
+		if refuseDagCallbackTaskID(c, body.TaskIDs...) {
+			return
+		}
 		onlyFailed := body.OnlyFailed == nil || *body.OnlyFailed
 		// Expand the task set by the DAG topology when up/downstream is requested,
 		// then fan the same set across the target runs (current + past/future).
@@ -340,4 +344,16 @@ func affectedTaskInstancesOf(c *gin.Context, repo TaskInstanceRepository, runs D
 		out = append(out, dto)
 	}
 	return out
+}
+
+// refuseDagCallbackTaskID answers 400 and returns true when ids names the
+// run's callback attempt (ADR 0113): it is not a task of the DAG, so it is
+// never cleared or marked on its own; a clear of the run re-runs it.
+func refuseDagCallbackTaskID(c *gin.Context, ids ...string) bool {
+	if !slices.Contains(ids, domain.DagCallbackTaskID) {
+		return false
+	}
+	AbortProblem(c, http.StatusBadRequest, "bad request",
+		fmt.Sprintf("%s is the run's DAG callback, not a task of the DAG: clear the run to run its callback again", domain.DagCallbackTaskID))
+	return true
 }

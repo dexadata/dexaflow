@@ -59,7 +59,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 	// to boot instead of advertising itself healthy while every task pod's
 	// ExchangeToken bootstrap fails Unimplemented.
 	xchg, xerr := buildTokenExchange(cfg, func() (kubernetes.Interface, error) {
-		return buildK8sClient(cfg.Executor.KubeClient)
+		return buildK8sClient(cfg.Executor.KubeClient.ExchangeLimits())
 	})
 	if xerr != nil {
 		return nil, false, nil, xerr
@@ -111,7 +111,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 
 	drain := func() {}
 	if cfg.Scheduler.Enabled {
-		sched, dispatchOn, dispatchCloser, serr := startScheduler(ctx, cfg, schedPG, repo, schedExec, authn, warmReg, logSink, extraHooks, lease, closeLease, logger, metrics)
+		sched, dispatchOn, dispatchCloser, serr := startScheduler(ctx, cfg, schedPG, repo, schedExec, authn, warmReg, xchg.podCaches(), logSink, extraHooks, lease, closeLease, logger, metrics)
 		if serr != nil {
 			closeLease()
 			releaseSchedPG()
@@ -153,6 +153,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 		usageStore := storage.NewUsageStore(schedPG)
 		startUsageSwitch(ctx, cfg.Usage.Events.Enabled, usageStore, usageLag, sched.IsLeading, logger)
 		startUsageCounters(ctx, cfg.Usage.Events.Enabled, cfg.Observability.UsageMetrics, usageStore, usageCount, sched.LeaderSince, logger)
+		startPlanFeedJanitor(ctx, cfg.Scheduler, schedPG, sched.LeaderSince, logger)
 		if metrics != nil {
 			startOldestWaiting(ctx, storage.NewTaskWaitStore(schedPG), metrics, sched.IsLeading, logger)
 		}
@@ -172,7 +173,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 // a func that releases its pool: execStore itself while database.agent_max_conns
 // is unset, else a store over the dedicated agent pool (#1624).
 func agentExecStore(ctx context.Context, pg *storage.Postgres, execStore *storage.ExecutionStore, db config.DatabaseSection, logger *slog.Logger) (*storage.ExecutionStore, func(), error) {
-	agentPG, release, err := pg.ForAgents(ctx, db)
+	agentPG, release, err := pg.ForAgents(ctx, dbOptions(db))
 	if err != nil {
 		return nil, nil, fmt.Errorf("agent pool: %w", err)
 	}
@@ -183,7 +184,7 @@ func agentExecStore(ctx context.Context, pg *storage.Postgres, execStore *storag
 	return execStore.OnPool(agentPG), release, nil
 }
 
-func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, warmPools *agentrpc.WorkerRegistry, logSink logs.Sink, extraHooks []admission.Hook, lease *storage.SchedulerLease, closeLease func(), logger *slog.Logger, metrics *observability.Metrics) (*scheduler.Scheduler, bool, io.Closer, error) {
+func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, warmPools *agentrpc.WorkerRegistry, podCaches podCacheSink, logSink logs.Sink, extraHooks []admission.Hook, lease *storage.SchedulerLease, closeLease func(), logger *slog.Logger, metrics *observability.Metrics) (*scheduler.Scheduler, bool, io.Closer, error) {
 	alertClient, err := alertHTTPClient(cfg.Scheduler.Alerts)
 	if err != nil {
 		return nil, false, nil, err
@@ -226,7 +227,7 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		sched.EnableEagerPromotion()
 		logger.Info("scheduler eager promotion enabled: same-tick promotion and early ticks on task completion")
 	}
-	// Native on-failure alerting (#424): the scheduler fires Slack/webhook rules
+	// Native on-failure alerting (#424): the scheduler fires the channel rules
 	// declared in dexaflow.yaml when a run finalizes failed, resolving each rule's
 	// managed connection to its endpoint URL. Best-effort, off the tick path.
 	sched.SetAlerter(failurealert.New(
@@ -235,7 +236,13 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		metrics,
 		logger,
 	))
-	podDispatch, dispatchCloser, err := setupDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, logSink, extraHooks, logger, metrics)
+	// DAG-level callbacks (ADR 0113): a settle claims one, and the tick
+	// dispatches it, only while every replica handles callback attempts.
+	sched.SetDagCallbacks(store, storage.NewControlPlaneReplicas(pg))
+	// scheduler.incremental_tick (ADR 0115): read the active runs through the
+	// plan_changes feed on this primary pool, fenced by the lease term.
+	wireIncrementalTick(cfg.Scheduler, sched, pg, store, logger, metrics)
+	podDispatch, dispatchCloser, err := setupDispatch(ctx, cfg, sched, execStore, authn, store, warmPools, podCaches, logSink, extraHooks, logger, metrics)
 	if err != nil {
 		return nil, false, nil, err
 	}
@@ -265,7 +272,7 @@ func openSchedulerLease(ctx context.Context, cfg *config.ServerConfig, logger *s
 	if !cfg.Scheduler.Enabled {
 		return nil, func() {}, nil
 	}
-	lease, closeLease, err := storage.OpenSchedulerLease(ctx, cfg.Database)
+	lease, closeLease, err := storage.OpenSchedulerLease(ctx, dbOptions(cfg.Database))
 	if err != nil {
 		return nil, nil, fmt.Errorf("leader pool: %w", err)
 	}
@@ -304,11 +311,11 @@ func openSchedulerStorage(ctx context.Context, pg *storage.Postgres, cfg *config
 // ForScheduler's.
 func schedulerPool(ctx context.Context, pg *storage.Postgres, cfg *config.ServerConfig, lease *storage.SchedulerLease, metrics *observability.Metrics) (*storage.Postgres, func(), error) {
 	if lease == nil || !cfg.Scheduler.LeaseFencing {
-		return pg.ForScheduler(ctx, schedulerDatabase(cfg))
+		return pg.ForScheduler(ctx, dbOptions(schedulerDatabase(cfg)))
 	}
 	var onFenced func()
 	if metrics != nil {
 		onFenced = func() { metrics.RecordSchedulerDecision("leader_write_fenced") }
 	}
-	return pg.ForFencedScheduler(ctx, cfg.Database, lease, onFenced)
+	return pg.ForFencedScheduler(ctx, dbOptions(cfg.Database), lease, onFenced)
 }

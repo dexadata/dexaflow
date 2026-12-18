@@ -27,6 +27,12 @@ type structuredLogEvent struct {
 	Level     string   `json:"level,omitempty"`
 	Logger    string   `json:"logger,omitempty"`
 	Sources   []string `json:"sources,omitempty"`
+	// Filename and Lineno are where a Python logging record was made, and
+	// ErrorDetail the exception it carries, which the viewer renders as a
+	// folded traceback (#2754). Absent on lines the runtime did not report.
+	Filename    string          `json:"filename,omitempty"`
+	Lineno      int             `json:"lineno,omitempty"`
+	ErrorDetail json.RawMessage `json:"error_detail,omitempty"`
 }
 
 // structuredLogResponse is the Accept: application/json log payload the UI's
@@ -94,10 +100,17 @@ func toStructuredEvent(ev logs.Event) structuredLogEvent {
 		ts := ev.Time.UTC().Format("2006-01-02T15:04:05.000000Z07:00")
 		item.Timestamp = &ts
 	}
-	if ev.Stream != "" {
+	switch {
+	case ev.Logger != "":
+		item.Logger = ev.Logger
+	case ev.Stream != "":
 		// Airflow labels print output "task.stdout"/"task.stderr"; mirror that
 		// so the viewer's logger column matches.
 		item.Logger = "task." + ev.Stream
+	}
+	item.Filename, item.Lineno = ev.Filename, ev.Lineno
+	if ev.ErrorDetail != "" {
+		item.ErrorDetail = json.RawMessage(ev.ErrorDetail)
 	}
 	return item
 }

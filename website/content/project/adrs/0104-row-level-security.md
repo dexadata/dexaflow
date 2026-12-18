@@ -27,6 +27,21 @@ every table with a `tenant_id`. The read replica pool (0.6.1, #2331) serves
 API reads and binds like the main pool. The tenant isolation suite (#2315)
 has no variant with row level security on yet.
 
+## Status update (2026-12-16): the isolation suite runs with the barrier on
+
+The tenant isolation suite (#2315) now has the variant the Consequences
+promised: it runs a second time on a database of its own with the policies on,
+as a role they hold. It found that the scheduler could not create a run's task
+instances there, because Postgres refuses `COPY FROM` on a table whose row
+level security holds the connected role, bound or not. An install of 0.5.10 to
+0.6.1 that turned the policies on, with a server role they hold, could start no
+new run's tasks. From 0.6.2 the scheduler uses a batched `INSERT`. No query on
+a tenant table may use `COPY FROM`.
+
+Turning the policies on is also not quite harmless on its own, as Decision 2
+says: `pg_dump` refuses to run as a role they hold unless it is given
+`--enable-row-security`. The operate pages now say so.
+
 ## Context
 
 Tenant scoping is enforced in application code only. Every query in

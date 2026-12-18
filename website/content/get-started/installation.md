@@ -252,6 +252,10 @@ no host-side process supervisor, no managed Python sidecar. DAGs ship as
 The chart is **cloud-portable** — the same commands install unchanged on
 **EKS, GKE, AKS**, or any conformant Kubernetes cluster.
 
+An install runs one tenant, `default`, which is what one organization needs.
+Serving several organizations from one install is an
+[advanced setup](/operate/multitenancy/) you turn on with `tenancy.mode: multi`.
+
 ### Quickstart (one command, any cloud)
 
 The chart is published as an **OCI artifact** next to the images, and it

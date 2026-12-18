@@ -481,8 +481,6 @@ def test_schedule_that_is_not_a_cron_string_is_refused(monkeypatch, tmp_path, sc
 
 _DROPPED_DAG_ARGS = [
     ("end_date", "datetime(2030, 1, 1)", "Pause"),
-    ("on_failure_callback", "notify", "default_args"),
-    ("on_success_callback", "notify", "alerts:"),
     ("sla_miss_callback", "notify", "SLA"),
     ("fail_fast", "True", None),
     ("render_template_as_native_obj", "True", "Jinja"),
@@ -509,18 +507,6 @@ def test_dropped_dag_argument_is_refused(monkeypatch, tmp_path, name, value, hin
     assert "DAG 'g'" in message
     if hint:
         assert hint in message
-
-
-def test_notifier_as_dag_callback_is_named(monkeypatch, tmp_path):
-    message = _refusal(monkeypatch, tmp_path, """
-        from airflow.sdk import DAG, task
-        from airflow.providers.slack.notifications.slack import SlackNotifier
-        @task
-        def a(): ...
-        with DAG("g", on_failure_callback=SlackNotifier(text="failed")):
-            a()
-    """)
-    assert "Notifier" in message
 
 
 def test_notifier_built_inside_the_dag_is_not_a_task(monkeypatch, tmp_path):

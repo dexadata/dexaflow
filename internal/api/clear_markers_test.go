@@ -49,6 +49,9 @@ func (s *markerStore) RunsKeepingVersion(context.Context, string, string, []stri
 func (s *markerStore) SetTaskInstanceState(context.Context, string, string, string, string, string) error {
 	return nil
 }
+func (s *markerStore) SetTaskInstanceNote(context.Context, string, string, string, string, *int, *string) error {
+	return nil
+}
 func (s *markerStore) ListDagRuns(_ context.Context, _, dagID string, _, _ int) ([]domain.DagRun, int, error) {
 	return s.runs[dagID], len(s.runs[dagID]), nil
 }
@@ -70,6 +73,9 @@ func (s *markerStore) SetDagRunState(context.Context, string, string, string, st
 	return nil
 }
 func (s *markerStore) DeleteDagRun(context.Context, string, string, string) error { return nil }
+func (s *markerStore) SetDagRunNote(context.Context, string, string, string, *string) error {
+	return nil
+}
 func (s *markerStore) DagRunIDsAtLogicalDate(_ context.Context, _, dagID string, logical time.Time) ([]string, error) {
 	runs, ok := s.runs[dagID]
 	if !ok {

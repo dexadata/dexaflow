@@ -47,7 +47,7 @@ func TestClusterRefusesWeakJWTSecret(t *testing.T) {
 
 // TestExposedLiteRefusesTheExampleJWTSecret: a Lite server reachable from
 // other machines refuses the example secret an install without its own one
-// falls back to, since anyone could sign a token for it.
+// falls back to, since anyone could sign a token for it, and a short secret.
 func TestExposedLiteRefusesTheExampleJWTSecret(t *testing.T) {
 	c := ServerConfig{}
 	c.UI.Edition = EditionLite
@@ -57,8 +57,12 @@ func TestExposedLiteRefusesTheExampleJWTSecret(t *testing.T) {
 		t.Fatalf("an exposed Lite server must refuse the example secret, got %v", err)
 	}
 	c.Auth.JWT.Secret = "e2e-secret"
+	if err := c.validateJWTSecretStrength(); err == nil || !strings.Contains(err.Error(), "at least 32") {
+		t.Fatalf("an exposed Lite server must refuse a short secret (#2723), got %v", err)
+	}
+	c.Auth.JWT.Secret = testJWTSecret
 	if err := c.validateJWTSecretStrength(); err != nil {
-		t.Fatalf("an exposed Lite server keeps any other secret, got %v", err)
+		t.Fatalf("an exposed Lite server keeps a strong secret, got %v", err)
 	}
 }
 
@@ -94,6 +98,7 @@ func TestPreviousJWTSecretsMeetTheSameStrength(t *testing.T) {
 		{"local lite short previous", EditionLite, "127.0.0.1:8088", []string{"old"}, ""},
 		{"local lite example previous", EditionLite, "127.0.0.1:8088", []string{"dev-secret-change-me"}, ""},
 		{"exposed lite example previous", EditionLite, "0.0.0.0:8088", []string{"dev-secret-change-me"}, "previous_secrets[0] is an example value"},
+		{"exposed lite short previous", EditionLite, "0.0.0.0:8088", []string{"old"}, "previous_secrets[0] is 3 bytes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := ServerConfig{}

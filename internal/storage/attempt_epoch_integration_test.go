@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
@@ -179,6 +178,11 @@ func TestResolveTaskClaimsAttemptEpoch(t *testing.T) {
 	if row := f.attemptEpoch(t); row != second.AttemptEpoch {
 		t.Errorf("the resolved epoch must be the row's claimed value: resolved=%d row=%d", second.AttemptEpoch, row)
 	}
+	// The tenant's name rides on the claim: the per-tenant execution
+	// allowlist is keyed by it (issue #2686).
+	if first.TenantName != "default" || first.TenantID != defaultTenantID() {
+		t.Errorf("resolved tenant = %q (%s), want the default tenant", first.TenantName, first.TenantID)
+	}
 	if second.TryNumber != first.TryNumber || second.TaskInstanceID != f.tiID {
 		t.Errorf("the claim must not change the attempt's try or row: %+v", second)
 	}
@@ -248,7 +252,7 @@ func TestAttemptEpochMigrationUpDownUp(t *testing.T) {
 		t.Skip("DATABASE_URL must point at a Postgres server for integration tests")
 	}
 	ctx := context.Background()
-	admin, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	admin, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -285,7 +289,7 @@ func TestAttemptEpochMigrationUpDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("version: %v", err)
 	}
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: scratchURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: scratchURL})
 	if err != nil {
 		t.Fatalf("connect scratch: %v", err)
 	}

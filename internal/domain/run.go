@@ -119,6 +119,9 @@ type DagSetCurrent struct {
 	ActorUserID   string
 	Admit         func(DAGSpec) error
 	RequireDigest DigestRequirement
+	// SecretGate, when set, admits the target against the DAG's current
+	// version under the DAG's row lock (SecretUseGate.Check). Nil admits it.
+	SecretGate func(current *DAGSpec, target DAGSpec) error
 }
 
 // CurrentVersionChange is the outcome of making a version current: the
@@ -156,6 +159,10 @@ type DagRegistration struct {
 	PromotedFrom  *DagPromotion
 	BuildInfo     *BuildInfo
 	RequireDigest DigestRequirement
+	// SecretGate, when set, admits the version against the DAG's current one
+	// under the DAG's row lock (SecretUseGate.Stamp), and may mark it
+	// declared-only, which changes its hash. Nil admits every version.
+	SecretGate func(current *DAGSpec, next *DAGSpec) error
 }
 
 // DagPromotion names where a promoted version came from: the source target's
@@ -175,6 +182,9 @@ type DagRegistered struct {
 	Created    bool
 	DagCreated bool
 	IsPaused   bool
+	// SpecHash is the hash the version is stored under: the request's, or
+	// the hash after SecretGate marked the spec.
+	SpecHash string
 }
 
 // DagRun is an execution of a DAG, identified by dag_id + run_id.

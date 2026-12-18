@@ -2,9 +2,11 @@
 # Enforce the text rules of AGENTS.md on what a change adds (#1573).
 #
 # AGENTS.md section 2 asks for no em dashes in new text and no attribution
-# trailers or footers in commit messages: no Co-Authored-By line, no session
-# link, no generated-by footer. A maintainer enforced both by hand, so an
-# outside contributor only learned them from a review comment. This script
+# trailers or footers in commit messages: no Co-Authored-By line for a tool or
+# a bot, no session link, no generated-by footer. A Co-Authored-By line for a
+# person who wrote part of the change is credit, and passes. A maintainer
+# enforced both rules by hand, so an outside contributor only learned them
+# from a review comment. This script
 # checks only what the change adds: the existing text keeps its em dashes
 # until a cleanup of its own.
 #
@@ -47,10 +49,36 @@ added_findings() {
 # message_findings <label>: reads a commit message on stdin and prints
 # "<label>: <rule>: <line>" for each attribution trailer or footer. Comment
 # lines (git's template) are skipped.
+#
+# A Co-Authored-By trailer is refused when it is not a person's: a service
+# no-reply address (noreply@ or no-reply@ before the domain), a bot account
+# ([bot] in the address), no address at all, or a coding tool that signs with
+# an ordinary looking address. Those tools are listed below by the domain of
+# their address, their GitHub login (the part after the + of a
+# users.noreply.github.com address) and the name they sign with; a name is
+# matched whole, so a person who shares a first name with a tool passes.
+TOOL_DOMAINS='anthropic\.com|openai\.com|cursor\.com|cursor\.sh|codeium\.com|windsurf\.com|tabnine\.com|devin\.ai|cognition\.ai|aider\.chat|sourcegraph\.com|replit\.com'
+TOOL_LOGINS='copilot|claude|cursor|cursoragent|devin-ai-integration|codex|chatgpt-codex-connector|gemini-code-assist|google-labs-jules|sweep-ai|codegen-sh'
+TOOL_NAMES='claude|claude code|copilot|github copilot|cursor|cursor agent|cursoragent|chatgpt|codex|openai codex|gemini|gemini code assist|jules|aider|devin|devin ai|codeium|windsurf|tabnine|amazon q|cody|sweep|codegen'
 message_findings() {
-	awk -v label="$1" '
+	awk -v label="$1" -v domains="$TOOL_DOMAINS" -v logins="$TOOL_LOGINS" -v names="$TOOL_NAMES" '
 		/^#/ { next }
-		tolower($0) ~ /^co-authored-by:/ { report("Co-Authored-By trailer") ; next }
+		tolower($0) ~ /^co-authored-by:/ {
+			line = tolower($0)
+			name = line
+			sub(/^co-authored-by:[ \t]*/, "", name)
+			sub(/[ \t]*<.*$/, "", name)
+			if (name ~ ("^(" names ")$")) { report("Co-Authored-By trailer for a coding tool"); next }
+			if (match(line, /<[^>]*>/)) {
+				addr = substr(line, RSTART + 1, RLENGTH - 2)
+				if (addr ~ ("@(.*\\.)?(" domains ")$") || addr ~ ("^([0-9]+\\+)?(" logins ")@users\\.noreply\\.github\\.com$")) {
+					report("Co-Authored-By trailer for a coding tool"); next
+				}
+				if (addr !~ /^(noreply|no-reply)@/ && addr !~ /\[bot\]/ && addr ~ /@/) next
+			}
+			report("Co-Authored-By trailer that is not a person")
+			next
+		}
 		$0 ~ /^[^A-Za-z0-9]*Generated (with|by) / && ($0 ~ /\]\(/ || $0 ~ /https?:\/\//) { report("generated-by footer"); next }
 		$0 ~ /https?:\/\/[^ ]*\/sessions?[\/_-]/ { report("session link"); next }
 		function report(rule) { printf "%s: %s (no attribution trailers or footers, AGENTS.md section 2): %s\n", label, rule, $0 }
@@ -143,8 +171,18 @@ self_test() {
 	_case "an em dash in a new file names its line" 1 "new.md:2: added text has an em dash" "docs: new" "printf 'one\ntwo %s\n' \"$EM\" >new.md"
 	_case "an existing em dash is not a finding" 0 "OK:" "docs: touch" "printf 'more\n' >>notes.md"
 	_case "an em dash under testdata is skipped" 0 "OK:" "test: fixture" "mkdir -p x/testdata && printf '%s\n' \"$EM\" >x/testdata/f.txt"
-	_case "a Co-Authored-By trailer fails" 1 "Co-Authored-By trailer" $'fix: a thing\n\nCo-Authored-By: Someone <s@example.invalid>' "printf 'x\n' >>notes.md"
-	_case "a lowercase co-authored-by fails" 1 "Co-Authored-By trailer" $'fix: a thing\n\nco-authored-by: Someone <s@example.invalid>' "printf 'x\n' >>notes.md"
+	_case "a person as co-author passes" 0 "OK:" $'fix: a thing\n\nCo-authored-by: Someone <s@example.invalid>' "printf 'x\n' >>notes.md"
+	_case "a person with a GitHub no-reply address passes" 0 "OK:" $'fix: a thing\n\nCo-authored-by: Someone <123+someone@users.noreply.github.com>' "printf 'x\n' >>notes.md"
+	_case "a service no-reply co-author fails" 1 "Co-Authored-By trailer that is not a person" $'fix: a thing\n\nCo-Authored-By: Some Tool <noreply@example.invalid>' "printf 'x\n' >>notes.md"
+	_case "a lowercase no-reply co-author fails" 1 "Co-Authored-By trailer that is not a person" $'fix: a thing\n\nco-authored-by: Some Tool <No-Reply@example.invalid>' "printf 'x\n' >>notes.md"
+	_case "a bot co-author fails" 1 "Co-Authored-By trailer that is not a person" $'fix: a thing\n\nCo-authored-by: helper[bot] <42+helper[bot]@users.noreply.github.com>' "printf 'x\n' >>notes.md"
+	_case "a co-author with no address fails" 1 "Co-Authored-By trailer that is not a person" $'fix: a thing\n\nCo-authored-by: Someone' "printf 'x\n' >>notes.md"
+	_case "a tool login on a GitHub no-reply address fails" 1 "for a coding tool" $'fix: a thing\n\nCo-authored-by: Helper <175728472+Copilot@users.noreply.github.com>' "printf 'x\n' >>notes.md"
+	_case "a tool domain fails" 1 "for a coding tool" $'fix: a thing\n\nCo-authored-by: Agent <cursoragent@cursor.com>' "printf 'x\n' >>notes.md"
+	_case "a tool subdomain fails" 1 "for a coding tool" $'fix: a thing\n\nCo-authored-by: Agent <agent@mail.openai.com>' "printf 'x\n' >>notes.md"
+	_case "a tool name fails whatever the address" 1 "for a coding tool" $'fix: a thing\n\nCo-authored-by: Cursor Agent <someone@example.invalid>' "printf 'x\n' >>notes.md"
+	_case "a person sharing a first name with a tool passes" 0 "OK:" $'fix: a thing\n\nCo-authored-by: Devin Smith <devin@example.invalid>' "printf 'x\n' >>notes.md"
+	_case "a domain that only ends like a tool domain passes" 0 "OK:" $'fix: a thing\n\nCo-authored-by: Ana <ana@notcursor.com>' "printf 'x\n' >>notes.md"
 	_case "a generated-by footer fails" 1 "generated-by footer" $'fix: a thing\n\nGenerated with [Some Tool](https://example.invalid/tool)' "printf 'x\n' >>notes.md"
 	_case "prose that says generated by passes" 0 "OK:" $'build: regenerate\n\nGenerated by sqlc from the queries.' "printf 'x\n' >>notes.md"
 	_case "a session link fails" 1 "session link" $'fix: a thing\n\nhttps://example.invalid/code/session_01ABC' "printf 'x\n' >>notes.md"
@@ -169,7 +207,7 @@ self_test() {
 		echo "  FAIL --message flagged a comment line"
 		fail=1
 	fi
-	printf 'fix: x\n\nCo-Authored-By: A <a@example.invalid>\n' >"$tmp/msg"
+	printf 'fix: x\n\nCo-Authored-By: A <noreply@example.invalid>\n' >"$tmp/msg"
 	rc=0
 	main --message "$tmp/msg" >/dev/null 2>&1 || rc=$?
 	if [ "$rc" = 1 ]; then echo "  ok   --message finds a trailer"; else

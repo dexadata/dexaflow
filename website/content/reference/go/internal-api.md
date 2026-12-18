@@ -50,6 +50,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ConnectionStore](<#ConnectionStore>)
 - [type ConnectionTester](<#ConnectionTester>)
 - [type CrossDagDependencyReader](<#CrossDagDependencyReader>)
+- [type DagCallbackReader](<#DagCallbackReader>)
 - [type DagLatestRunsReader](<#DagLatestRunsReader>)
 - [type DagRepository](<#DagRepository>)
 - [type DagRunPageReader](<#DagRunPageReader>)
@@ -68,6 +69,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type HealthChecker](<#HealthChecker>)
   - [func Degrading\(hc HealthChecker\) HealthChecker](<#Degrading>)
 - [type Heartbeater](<#Heartbeater>)
+- [type IAPVerifier](<#IAPVerifier>)
 - [type ImportErrorStore](<#ImportErrorStore>)
 - [type IssuerDeps](<#IssuerDeps>)
 - [type LivenessCheck](<#LivenessCheck>)
@@ -303,7 +305,7 @@ func PrimaryReadsAfterWrites() gin.HandlerFunc
 PrimaryReadsAfterWrites sends to the primary the reads of a request that writes \(anything but GET, HEAD and OPTIONS\), which must see its own write \(the task instance a mark\-state PATCH returns, the runs a clear picks\), and the reads of a browser for a few seconds after it wrote, so a list refetched right after a pause toggle or a trigger shows the change. Installed only when database.read\_url is set.
 
 <a name="RejectEncodedPathSeparators"></a>
-## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L597>)
+## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L598>)
 
 ```go
 func RejectEncodedPathSeparators() gin.HandlerFunc
@@ -321,7 +323,7 @@ func RequestID() gin.HandlerFunc
 RequestID assigns a request id \(honoring an inbound X\-Request\-Id\) and echoes it.
 
 <a name="RequireDeployPermission"></a>
-## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L470>)
+## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L471>)
 
 ```go
 func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -330,7 +332,7 @@ func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
 RequireDeployPermission guards the routes that deploy a DAG: registering a version and setting the current version \(ADR 0074\). deploy:dag, the deployer role's grant, allows them, and so does write:dag, so a role that deployed before deploy:dag existed, a custom one included, still does. A scoped token also needs dexaflow:deploy. With viaIssuer \(auth.trusted\_issuer.deploy\_audience, \#1773\) the principal must also be a trusted\-issuer bearer of the deploy audience: a session, a password login token, an API token or a bearer of another audience is refused with 403, whatever its roles and scopes.
 
 <a name="RequireDeployRead"></a>
-## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L503>)
+## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L504>)
 
 ```go
 func RequireDeployRead() gin.HandlerFunc
@@ -339,7 +341,7 @@ func RequireDeployRead() gin.HandlerFunc
 RequireDeployRead guards a DAG read that a deploy needs: the DAG list, a DAG, its details and its versions \(ADR 0074\). It needs read:dag, and a scoped token needs dexaflow:read or dexaflow:deploy, so a deploy token reads what it deploys and none of the other reads its owner may have.
 
 <a name="RequirePermission"></a>
-## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L438>)
+## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L439>)
 
 ```go
 func RequirePermission(action, resource string) gin.HandlerFunc
@@ -348,7 +350,7 @@ func RequirePermission(action, resource string) gin.HandlerFunc
 RequirePermission enforces an RBAC permission on a route. For a principal whose token carries scopes \(ADR 0067\), a read route also needs dexaflow:read, and any other route is refused: a write a scoped token may call names its scope with RequireScopedPermission, so a write nobody mapped fails closed.
 
 <a name="RequireScope"></a>
-## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L457>)
+## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L458>)
 
 ```go
 func RequireScope(scope string) gin.HandlerFunc
@@ -357,7 +359,7 @@ func RequireScope(scope string) gin.HandlerFunc
 RequireScope is the scope check alone, for a protected route that checks no role permission \(any signed\-in user may call it\) and that a scoped token may reach when it carries scope. Without it, jwtAuth refuses a scoped token on the route.
 
 <a name="RequireScopedPermission"></a>
-## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L449>)
+## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L450>)
 
 ```go
 func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
@@ -366,7 +368,7 @@ func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
 RequireScopedPermission is RequirePermission for a write route that a scoped token may call when it carries scope \(ADR 0067\). The role check still runs first: a scope narrows what roles allow and never widens it.
 
 <a name="RequireUndeployPermission"></a>
-## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L480>)
+## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L481>)
 
 ```go
 func RequireUndeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -393,7 +395,7 @@ func StructuredLogger(logger *slog.Logger) gin.HandlerFunc
 StructuredLogger logs one structured line per request \(ADR 0010\).
 
 <a name="UserFromContext"></a>
-## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L424>)
+## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L425>)
 
 ```go
 func UserFromContext(c *gin.Context) (*auth.User, bool)
@@ -433,7 +435,7 @@ type AuditLogReader interface {
 ```
 
 <a name="AuditWriter"></a>
-## type [AuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L69-L74>)
+## type [AuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L74-L79>)
 
 AuditWriter records task\-level actions \(clear, mark state\) for the Audit Log view, with the acting user and the run/task in the entry.
 
@@ -447,7 +449,7 @@ type AuditWriter interface {
 ```
 
 <a name="AuthAuditWriter"></a>
-## type [AuthAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L62-L64>)
+## type [AuthAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L70-L72>)
 
 AuthAuditWriter records authentication events to the audit sink \(H5\). It is best\-effort: a write error never changes the auth outcome.
 
@@ -458,7 +460,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L166>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L175>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -514,6 +516,15 @@ type AuthDeps struct {
     // OIDCSettings carries the role mappings, JIT policy, default_role, and
     // break-glass allowlist the login flow and the credential gate read.
     OIDCSettings OIDCSettings
+    // IAPVerifier verifies the assertion of Google Identity-Aware Proxy under
+    // auth.provider: iap (ADR 0120). When set, /api/v2/auth/iap/login signs
+    // users in from it with the default role, JIT policy and break-glass list
+    // of OIDCSettings, which serverapp fills from auth.iap. Nil leaves the
+    // route unregistered.
+    IAPVerifier IAPVerifier
+    // IAPRequireAssertion is auth.iap.require_assertion: every authenticated
+    // request must carry a valid assertion naming its user (see iapGate).
+    IAPRequireAssertion bool
     // ExternalSignInURL and ExternalSignOutURL are auth.external_signin_url and
     // auth.external_signout_url (#1288): the operator's own sign-in and
     // sign-out, used in place of Dexaflow's pages. Empty keeps Dexaflow's.
@@ -620,6 +631,20 @@ type CrossDagDependencyReader interface {
 }
 ```
 
+<a name="DagCallbackReader"></a>
+## type [DagCallbackReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dag_callbacks.go#L17-L22>)
+
+DagCallbackReader reads the tries of a run's callback attempt \(ADR 0113, section 3\).
+
+```go
+type DagCallbackReader interface {
+    // ListDagCallbackTries lists every try of the run's callback attempt,
+    // oldest first, inside tenant; domain.ErrNotFound for a run the tenant
+    // does not have.
+    ListDagCallbackTries(ctx context.Context, tenant, dagID, runID string) ([]domain.DagCallbackTry, error)
+}
+```
+
 <a name="DagLatestRunsReader"></a>
 ## type [DagLatestRunsReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dags.go#L23-L25>)
 
@@ -663,7 +688,7 @@ type DagRunPageReader interface {
 ```
 
 <a name="DagRunRepository"></a>
-## type [DagRunRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L40-L47>)
+## type [DagRunRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L40-L49>)
 
 DagRunRepository reads and creates DAG runs.
 
@@ -674,12 +699,14 @@ type DagRunRepository interface {
     GetDagRun(ctx context.Context, tenant, dagID, runID string) (domain.DagRun, error)
     CreateDagRun(ctx context.Context, tenant, dagID string, run domain.DagRun) (domain.DagRun, error)
     SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
+    // SetDagRunNote stores a user's note on the run; nil clears it (#2755).
+    SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
     DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error
 }
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L298-L300>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L325-L327>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -712,7 +739,7 @@ type DagVersionLister interface {
 ```
 
 <a name="DagVersionRepository"></a>
-## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L19-L30>)
+## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L20-L31>)
 
 DagVersionRepository registers compiled DAG versions and chooses which one is current.
 
@@ -774,7 +801,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L365>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L382>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -783,7 +810,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L260-L314>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L269-L328>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -805,6 +832,11 @@ type ExecutionDeps struct {
     // mode is on: registering a new version that names one with a source
     // answers 400, so new deploys move to SourceModeImage.
     SourceModePrevious []string
+    // SecretScoping is the server's auth.secret_scoping, after the install
+    // default was resolved. Registering a version, or making one current,
+    // by a principal without use:variable or use:connection may not widen
+    // the secrets the DAG's tasks receive under it (domain.SecretUseGate).
+    SecretScoping string
     // RequireDigest is deploy.require_digest (#1703): what registering a
     // version, or making one current again, does with an image not pinned by
     // a full sha256 digest. Off (and the zero value) accepts it; warn accepts
@@ -904,6 +936,22 @@ type Heartbeater interface {
 }
 ```
 
+<a name="IAPVerifier"></a>
+## type [IAPVerifier](<https://github.com/dexadata/dexaflow/blob/main/internal/api/iap.go#L63-L70>)
+
+IAPVerifier verifies the signed assertion of Google Identity\-Aware Proxy. \*iap.Verifier implements it; the interface lives with its consumer.
+
+```go
+type IAPVerifier interface {
+    // VerifyRequest verifies the assertion r carries under the sign-in
+    // policy (tenant, domains), iap.ErrMissingAssertion when it carries none.
+    VerifyRequest(ctx context.Context, r *http.Request) (*iap.Identity, error)
+    // VerifyPassage verifies only that r passed through IAP for this backend
+    // (signature, issuer, audience, time, subject, email).
+    VerifyPassage(ctx context.Context, r *http.Request) (*iap.Identity, error)
+}
+```
+
 <a name="ImportErrorStore"></a>
 ## type [ImportErrorStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/import_errors.go#L20-L25>)
 
@@ -919,7 +967,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L171-L215>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L180-L224>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1015,7 +1063,7 @@ type Metrics interface {
 ```
 
 <a name="OIDCSettings"></a>
-## type [OIDCSettings](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L68-L90>)
+## type [OIDCSettings](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L76-L101>)
 
 OIDCSettings are the auth.oidc settings the login flow and the credential gate read; the ID token checks live in the oidc.Flow.
 
@@ -1036,6 +1084,9 @@ type OIDCSettings struct {
     // JITProvisioning is auth.oidc.jit_provisioning: create a user on first
     // OIDC login.
     JITProvisioning bool
+    // LinkByEmail is auth.oidc.link_by_email: bind a first OIDC login to the
+    // existing account that holds its verified address (#1166).
+    LinkByEmail bool
     // AutoRedirect is auth.oidc.auto_redirect: start the login flow on the
     // sign-in page instead of rendering it.
     AutoRedirect bool
@@ -1046,7 +1097,7 @@ type OIDCSettings struct {
 ```
 
 <a name="OIDCUserStore"></a>
-## type [OIDCUserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L41-L58>)
+## type [OIDCUserStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/oidc_handler.go#L43-L66>)
 
 OIDCUserStore resolves and just\-in\-time\-provisions OIDC identities. storage implements it. The interface lives with its consumer \(the callback handler\).
 
@@ -1059,6 +1110,12 @@ type OIDCUserStore interface {
     // UserEmailInUse reports whether any user of the tenant holds the address,
     // compared case-insensitively. JIT asks it before inserting.
     UserEmailInUse(ctx context.Context, tenant, email string) (bool, error)
+    // LinkOIDCIdentityByEmail binds (provider, subject) to the one active
+    // account of the tenant that holds the address, compared without case, has
+    // no OIDC identity yet and no administrative permission, and removes its
+    // local password. auth.ErrUserNotFound means no account holds the address;
+    // the auth.ErrLink* errors name each refusal.
+    LinkOIDCIdentityByEmail(ctx context.Context, tenant, email, provider, subject string) (auth.OIDCLinkResult, error)
     // CreateOIDCUser JIT-provisions an OIDC-only user with the given roles.
     CreateOIDCUser(ctx context.Context, tenant, email, provider, subject string, roles []string) (*auth.User, error)
     // RoleExists reports whether a role name exists for the tenant, used to fail
@@ -1178,7 +1235,7 @@ type ResourceAuditWriter interface {
 ```
 
 <a name="RunVersionLabeler"></a>
-## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L219-L221>)
+## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L224-L226>)
 
 RunVersionLabeler reads the version label of many runs of one DAG in one query. The storage repository implements it; a DagRunRepository without it falls back to one GetDagRun per run.
 
@@ -1283,7 +1340,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L318-L354>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L332-L371>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1324,11 +1381,14 @@ type StoreDeps struct {
     // DbtManifests keeps the dbt manifests stored with DAG versions (ADR
     // 0112, #570). Nil leaves the dbt manifest routes unregistered.
     DbtManifests DbtManifestStore
+    // DagCallbacks reads the tries of a run's callback attempt (ADR 0113).
+    // Nil leaves the run's callbacks route unregistered.
+    DagCallbacks DagCallbackReader
 }
 ```
 
 <a name="TaskInstanceRepository"></a>
-## type [TaskInstanceRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L51-L65>)
+## type [TaskInstanceRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L53-L70>)
 
 TaskInstanceRepository reads task instances, clears them for re\-run, and sets their state directly \(the UI's mark\-success/failed actions\).
 
@@ -1347,6 +1407,9 @@ type TaskInstanceRepository interface {
     // tenant does not have.
     RunsKeepingVersion(ctx context.Context, tenant, dagID string, runIDs []string, opts domain.ClearOptions) ([]domain.ClearVersionKept, error)
     SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
+    // SetTaskInstanceNote stores a user's note on the task instance, on every
+    // map index when mapIndex is nil; a nil note clears it (#2755).
+    SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
 }
 ```
 
@@ -1385,7 +1448,7 @@ type TaskSummaryReader interface {
 ```
 
 <a name="TokenRenewer"></a>
-## type [TokenRenewer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/auth_handler.go#L22-L24>)
+## type [TokenRenewer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/auth_handler.go#L23-L25>)
 
 TokenRenewer re\-mints a still\-valid user bearer with a fresh short TTL, bounded by max\_lifetime since first login. \*auth.JWTAuthenticator implements it via RenewUserToken; the handler depends on this narrow interface so the renew route can be tested without a real signing key. It takes a context because renewal re\-proves the principal against the user store, so it must be canceled with the request.
 
@@ -1444,7 +1507,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L218-L256>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L227-L265>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1550,7 +1613,7 @@ type UIServer interface {
 ```
 
 <a name="UnitMisfitRecorder"></a>
-## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L67-L69>)
+## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L68-L70>)
 
 UnitMisfitRecorder counts a task that does not fit the resource unit but is let through under executor.unit.enforce=warn, by stage. observability.Metrics satisfies it.
 
@@ -1561,7 +1624,7 @@ type UnitMisfitRecorder interface {
 ```
 
 <a name="UnpinnedImageRecorder"></a>
-## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L116-L118>)
+## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L117-L119>)
 
 UnpinnedImageRecorder counts an image not pinned by digest that deploy.require\_digest warned about \(outcome "warned"\) or refused \("refused"\), by stage. observability.Metrics satisfies it.
 

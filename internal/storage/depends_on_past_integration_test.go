@@ -373,6 +373,9 @@ func TestDependsOnPastOrdersRunsOnOneLogicalDateIntegration(t *testing.T) {
 	pastSpec(t, ctx, repo, dagID, false, domain.TaskSpec{DependsOnPast: true})
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	createRunAt(t, ctx, repo, dagID, "scheduled__a", "scheduled", t0)
+	// Run ids are ordered by the millisecond they were made in and not within
+	// one, so the second run is made in a later millisecond.
+	time.Sleep(2 * time.Millisecond)
 	createRunAt(t, ctx, repo, dagID, "manual__a", "manual", t0)
 	step(t, ctx, pastScheduler(store), 3)
 	first := taskStates(t, ctx, repo, dagID, "scheduled__a")["load"]

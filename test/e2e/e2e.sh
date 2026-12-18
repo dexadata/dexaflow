@@ -76,7 +76,17 @@ sed -i.bak 's/^dependencies: \[\]/dependencies: [apache-airflow-providers-http]/
 # on an arm64 dev/Lima host the DAG image must build for the host arch, else its
 # base-image FROM mismatches (InvalidBaseImagePlatform) and the pods ErrImagePull.
 case "$(uname -m)" in arm64|aarch64) HOST_PLATFORM="linux/arm64" ;; *) HOST_PLATFORM="linux/amd64" ;; esac
+# A fresh install delivers only the secrets a DAG declares (ADR 0055), so the
+# DAG names every connection and variable its tasks read.
 cat >> "$WORKDIR/$DAG_ID/dexaflow.yaml" <<YAML
+connections:
+  - cp
+  - gcp_ui
+  - aws_ui
+  - azure_ui
+variables:
+  - e2e_greeting
+  - wait_until
 build:
   platforms:
     - ${HOST_PLATFORM}
@@ -277,9 +287,7 @@ jq -e '.tasks[] | select(.task_id=="probe") | .depends_on | index("endpoint_name
   "$WORKDIR/$DAG_ID/dag.json" >/dev/null || fail "probe does not depend on endpoint_name (chaining wire missing)"
 k3d_import "$CLUSTER" "$BASE_IMAGE" "$DAG_IMAGE"
 
-log "Pushing the DAG"
 TOKEN="$(admin_token "$ROOT/bin/leoflow" "$API" admin)"
-"$ROOT/bin/leoflow" push "$WORKDIR/$DAG_ID/dag.json" --server "$API" --token "$TOKEN"
 
 log "Creating an Admin Variable for the runtime-delivery check (#54)"
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -342,6 +350,11 @@ set_wait_until() {
 }
 set_wait_until "$WAIT_FUTURE"
 log "wait_until = ${WAIT_FUTURE} (far future — the sensor will reschedule)"
+
+# The push comes after the Variables and Connections above: registering a DAG
+# refuses a declared name that does not exist yet.
+log "Pushing the DAG"
+"$ROOT/bin/leoflow" push "$WORKDIR/$DAG_ID/dag.json" --server "$API" --token "$TOKEN"
 
 # New DAGs are paused at creation, and a manual run of a paused DAG waits
 # until the DAG is unpaused.
