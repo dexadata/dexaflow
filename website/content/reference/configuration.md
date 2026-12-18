@@ -1117,6 +1117,24 @@ written stay. The chart has no value for this key; set it through `extraEnv`.
 
 <!-- END GENERATED configref -->
 
+### OpenLineage (`lineage.*`)
+
+The control plane posts an OpenLineage `RunEvent` for each DAG run it starts
+and settles, and for each task instance of a settled run that ran. Off by
+default. See [OpenLineage](/operate/openlineage/).
+
+<!-- BEGIN GENERATED configref settings lineage. -->
+
+| Variable | Key | Type | Default | Edition | Purpose |
+|---|---|---|---|---|---|
+| `DEXAFLOW_LINEAGE_ENABLED` | `lineage.enabled` | bool | `false` | both | Post OpenLineage events (ADR 0059) to `lineage.url`: a `START` when the scheduler starts a DAG run, a `COMPLETE` or `FAIL` when it settles it, and a `COMPLETE` or `FAIL` for each task instance of that run that ran. Events are sent from a queue off the scheduler's tick; when the endpoint is down or slow and the queue is full, events are dropped and counted in `dexaflow_lineage_events_total{result="dropped"}`. Off by default. |
+| `DEXAFLOW_LINEAGE_URL` | `lineage.url` | string | _(empty)_ | both | The OpenLineage HTTP endpoint each event is POSTed to, for example `http://openmetadata:8585/api/v1/openlineage/lineage` or Marquez's `http://marquez:5000/api/v1/lineage`. Required when `lineage.enabled` is true; an absolute `http` or `https` URL without credentials, or boot fails. |
+| `DEXAFLOW_LINEAGE_API_KEY` | `lineage.api_key` | string | _(empty)_ | both | Sent as `Authorization: Bearer` with each event when set. For OpenMetadata, a bot token whose policy grants `EditLineage`. |
+| `DEXAFLOW_LINEAGE_NAMESPACE` | `lineage.namespace` | string | `dexaflow` | both | The OpenLineage job namespace of every event. A DAG is the job `dag_id` and a task the job `dag_id.task_id` in it. |
+| `DEXAFLOW_LINEAGE_TIMEOUT` | `lineage.timeout` | duration | `5s` | both | Bound on one POST, from `1ms` to `1m`. Emission never holds the scheduler. |
+
+<!-- END GENERATED configref -->
+
 ### UI (`ui.*`)
 
 <!-- BEGIN GENERATED configref settings ui. -->
