@@ -406,6 +406,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func NewXComIndex\(pg \*Postgres\) \*XComIndex](<#NewXComIndex>)
   - [func \(x \*XComIndex\) PurgeExpired\(ctx context.Context\) error](<#XComIndex.PurgeExpired>)
   - [func \(x \*XComIndex\) RecordXCom\(ctx context.Context, e xcom.IndexEntry\) error](<#XComIndex.RecordXCom>)
+  - [func \(x \*XComIndex\) RecordXComTx\(ctx context.Context, tx pgx.Tx, e xcom.IndexEntry\) error](<#XComIndex.RecordXComTx>)
 - [type XComReader](<#XComReader>)
   - [func NewXComReader\(pg \*Postgres, backend xcom.Backend\) \*XComReader](<#NewXComReader>)
   - [func \(r \*XComReader\) GetXCom\(ctx context.Context, tenant, dagID, runID, taskID, key string\) \(xcom.Entry, error\)](<#XComReader.GetXCom>)
@@ -4382,7 +4383,7 @@ type WarmExecution struct {
 ```
 
 <a name="XComIndex"></a>
-## type [XComIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L17-L20>)
+## type [XComIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L18-L21>)
 
 XComIndex is the Postgres\-backed XCom metadata index. It implements xcom.Index, recording each pushed value so the API can find and list it.
 
@@ -4393,7 +4394,7 @@ type XComIndex struct {
 ```
 
 <a name="NewXComIndex"></a>
-### func [NewXComIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L23>)
+### func [NewXComIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L24>)
 
 ```go
 func NewXComIndex(pg *Postgres) *XComIndex
@@ -4402,7 +4403,7 @@ func NewXComIndex(pg *Postgres) *XComIndex
 NewXComIndex builds an XComIndex over the given Postgres connection.
 
 <a name="XComIndex.PurgeExpired"></a>
-### func \(\*XComIndex\) [PurgeExpired](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L53>)
+### func \(\*XComIndex\) [PurgeExpired](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L64>)
 
 ```go
 func (x *XComIndex) PurgeExpired(ctx context.Context) error
@@ -4411,7 +4412,7 @@ func (x *XComIndex) PurgeExpired(ctx context.Context) error
 PurgeExpired deletes xcom\_index rows past their expiry. Redis expires the values natively; this reclaims the metadata rows. A backlog of expired rows can take longer than the API statement timeout, which the janitor shares when the scheduler has no pool of its own, so it runs without it.
 
 <a name="XComIndex.RecordXCom"></a>
-### func \(\*XComIndex\) [RecordXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L28>)
+### func \(\*XComIndex\) [RecordXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L29>)
 
 ```go
 func (x *XComIndex) RecordXCom(ctx context.Context, e xcom.IndexEntry) error
@@ -4419,8 +4420,17 @@ func (x *XComIndex) RecordXCom(ctx context.Context, e xcom.IndexEntry) error
 
 RecordXCom upserts the metadata for a pushed XCom value.
 
+<a name="XComIndex.RecordXComTx"></a>
+### func \(\*XComIndex\) [RecordXComTx](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L35>)
+
+```go
+func (x *XComIndex) RecordXComTx(ctx context.Context, tx pgx.Tx, e xcom.IndexEntry) error
+```
+
+RecordXComTx upserts the metadata for a pushed XCom value inside tx, the transaction that writes the value on the Postgres datastore \(\#2732\).
+
 <a name="XComReader"></a>
-## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L61-L64>)
+## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L72-L75>)
 
 XComReader reads XCom values for the API: it resolves the Redis key from the Postgres index by name and fetches the value from the backend.
 
@@ -4431,7 +4441,7 @@ type XComReader struct {
 ```
 
 <a name="NewXComReader"></a>
-### func [NewXComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L68>)
+### func [NewXComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L79>)
 
 ```go
 func NewXComReader(pg *Postgres, backend xcom.Backend) *XComReader
@@ -4440,7 +4450,7 @@ func NewXComReader(pg *Postgres, backend xcom.Backend) *XComReader
 NewXComReader builds an XComReader over the given Postgres connection and XCom backend.
 
 <a name="XComReader.GetXCom"></a>
-### func \(\*XComReader\) [GetXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L74>)
+### func \(\*XComReader\) [GetXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L85>)
 
 ```go
 func (r *XComReader) GetXCom(ctx context.Context, tenant, dagID, runID, taskID, key string) (xcom.Entry, error)
@@ -4449,7 +4459,7 @@ func (r *XComReader) GetXCom(ctx context.Context, tenant, dagID, runID, taskID, 
 GetXCom returns the XCom entry for the named value, or domain.ErrNotFound when it is absent or expired \(in the index or in Redis\).
 
 <a name="XComReader.ListXComEntries"></a>
-### func \(\*XComReader\) [ListXComEntries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L96>)
+### func \(\*XComReader\) [ListXComEntries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L107>)
 
 ```go
 func (r *XComReader) ListXComEntries(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.XComEntryMeta, error)
