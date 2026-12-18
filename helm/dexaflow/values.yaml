@@ -1,7 +1,11 @@
 # Default values for the Dexaflow control plane chart.
 
-# -- Install profile (#2323): `cluster` turns on the defaults the scheduler design assumes (buffered dispatch with 512 slots and 16 workers, Kubernetes client QPS 50 / burst 100 with a separate maintenance client at 20 / 40, `GOMEMLIMIT` at `goMemLimit.percent` of the memory limit, the live log tail published on demand, a 15 minute `executor.pendingTimeoutSeconds`, and leader writes fenced by the lease term); `legacy` keeps the defaults of charts before 0.5.10. Empty (default): a fresh install gets `cluster`, and `helm upgrade` keeps the profile of the live release, so a release installed before profiles stays `legacy`. `helm template` and GitOps renderers cannot see the live release and get `cluster`: set `legacy` there to keep an older release's values. Each value the profile governs wins over it once set. The dedicated database pools (`database.schedulerMaxConns`, `database.agentMaxConns`) are not part of the profile: they add connections on every pod, so size them against the Postgres connection budget and set them together by hand. The lease fencing the profile turns on needs its own scheduler pool, of `database.schedulerMaxConns` connections or 8 when unset, on each pod that runs the scheduler: count it in that budget, or set `config.scheduler.leaseFencing: false`.
+# -- Install profile (#2323): `cluster` turns on the defaults the scheduler design assumes (buffered dispatch with 512 slots and 16 workers, Kubernetes client QPS 50 / burst 100 with a separate maintenance client at 100 / 200, `GOMEMLIMIT` at `goMemLimit.percent` of the memory limit, the live log tail published on demand, a 15 minute `executor.pendingTimeoutSeconds`, leader writes fenced by the lease term, and alert requests to private addresses refused); `legacy` keeps the defaults of charts before 0.5.10. Empty (default): a fresh install gets `cluster`, and `helm upgrade` keeps the profile of the live release, so a release installed before profiles stays `legacy`. `helm template` and GitOps renderers cannot see the live release and get `cluster`: set `legacy` there to keep an older release's values. Each value the profile governs wins over it once set. The dedicated database pools (`database.schedulerMaxConns`, `database.agentMaxConns`) are not part of the profile: they add connections on every pod, so size them against the Postgres connection budget and set them together by hand. The lease fencing the profile turns on needs its own scheduler pool, of `database.schedulerMaxConns` connections or 8 when unset, on each pod that runs the scheduler: count it in that budget, or set `config.scheduler.leaseFencing: false`.
 profile: ""
+
+tenancy:
+  # -- How many tenants this install may hold (`tenancy.mode`, #2762): `single` (default) or `multi`. Under `single` the install has the one tenant `default`, and the operator service API refuses to create another. A release whose database already holds several tenants keeps them and keeps creating them under either value, so an upgrade needs no change. `multi` is an advanced setup for one operator serving several organizations from one control plane; read [Multitenancy](https://dexaflow.dexadata.ai/operate/multitenancy/) first. Any other value fails the render.
+  mode: single
 
 # -- Replaces the chart name in generated resource names and labels. Empty (default) uses the chart name.
 nameOverride: ""
@@ -170,23 +174,32 @@ executor:
       serviceAccounts: []
       # -- When not empty, the only DAG images that may run: exact references (`busybox:1.36`) or prefixes ending in `*` (`registry.example.com/team-a/*`). Empty (default) allows any.
       images: []
+      # -- ServiceAccounts no DAG may name in `execution.service_account`, even when `serviceAccounts` allows them. The chart always adds the control plane's own ServiceAccounts while task pods run in the release namespace (`taskNamespace` empty or equal to it), so a task cannot run with their cloud identity; list more here.
+      deniedServiceAccounts: []
+      # -- Pod labels, as `key=value`, no DAG may declare in `execution.labels`. The chart always adds `app.kubernetes.io/instance=<release>` while task pods run in the release namespace, so a task pod is never selected by the control plane's Service or NetworkPolicy; list more here.
+      deniedLabels: []
   # Client-side rate limits of the control plane's Kubernetes clients. Unset
   # (null), the `profile` decides: `cluster` renders qps 50, burst 100,
-  # maintenanceQps 20, maintenanceBurst 40, so the pod informer, reconciler,
-  # reapers and GC get their own token bucket and cannot starve pod creation;
-  # `legacy` renders nothing and keeps client-go's QPS 5 / burst 10 on one client
-  # shared by dispatch and maintenance. At QPS 5, creating 1,000 task pods takes
-  # over three minutes. A set value wins over the profile, and 0 keeps the server
-  # default.
+  # maintenanceQps 100, maintenanceBurst 200; `legacy` renders nothing and keeps
+  # the server defaults, client-go's QPS 5 / burst 10 for dispatch and a
+  # separate maintenance client of 100 / 200 (ADR 0115). Either way the pod
+  # informer, reconciler, reapers and GC get their own token bucket and cannot
+  # starve pod creation. At QPS 5, creating 1,000 task pods takes over three
+  # minutes. A set value wins over the profile, and 0 keeps the server default,
+  # except maintenanceQps 0, which shares the dispatch client.
   kubeClient:
-    # -- (int) Requests per second of the dispatch client (task pod creation; the agent token exchange uses its own client with the same limits). Unset: 50 under the cluster profile, the server default (5) under legacy. 0 = server default.
+    # -- (int) Requests per second of the dispatch client (task pod creation; the agent token exchange uses its own client with the same limits unless exchangeQps is set). Unset: 50 under the cluster profile, the server default (5) under legacy. 0 = server default.
     qps: null
     # -- (int) Token-bucket burst of the dispatch client. Unset: 100 under the cluster profile, the server default (10) under legacy. 0 = server default.
     burst: null
-    # -- (int) Requests per second of a SEPARATE maintenance client (informer, reconciler, reapers, staging GC, warm pool reconciler). Unset: 20 under the cluster profile, shared with the dispatch client under legacy. 0 = share the dispatch client.
+    # -- (int) Requests per second of a SEPARATE maintenance client (informer, reconciler, reapers, staging GC, warm pool reconciler). Unset: 100 under the cluster profile and the server default (100) under legacy. 0 = share the dispatch client, which takes the reconciler's finished pod deletes out of the dispatch budget.
     maintenanceQps: null
-    # -- (int) Token-bucket burst of the maintenance client. Unset: 40 under the cluster profile, the server default (10) under legacy. Ignored while maintenanceQps is 0.
+    # -- (int) Token-bucket burst of the maintenance client. Unset: 200 under the cluster profile and the server default (200) under legacy. Ignored while maintenanceQps is 0.
     maintenanceBurst: null
+    # -- (int) Requests per second of the agent token exchange's own client (one TokenReview per pod bootstrap under `auth.agentTokenTransport: exchange`). Unset or 0: the dispatch client's limits.
+    exchangeQps: null
+    # -- (int) Token-bucket burst of the token exchange's client. Ignored while exchangeQps is unset or 0; unset or 0 with exchangeQps set takes the dispatch burst.
+    exchangeBurst: null
   # Resource unit of one pool slot (ADR 0066). Empty (default) changes nothing.
   # Set both and every task pod is sized pool_slots x unit wherever the task
   # leaves cpu or memory out, and a task that declares more than that is refused
@@ -203,11 +216,13 @@ executor:
     maxSize: 64
   # -- Collect a settled run's finished task pods as soon as every outcome is
   # recorded, in one DeleteCollection by the run's label, instead of one delete
-  # per pod after the 10 minute grace period. Off by default, so finished pods
-  # stay inspectable with kubectl for the grace period. Turning it on also
-  # grants the executor Role `deletecollection` on pods; without that verb the
-  # server deletes the pods one by one.
-  collectSettledRunPods: false
+  # per pod after the 10 minute grace period. On by default (ADR 0115), which
+  # grants the executor Role `deletecollection` on pods; a failed pod of a
+  # settled run is then gone on the next sweep, its logs and outcome kept in
+  # Dexaflow. `false` keeps finished pods inspectable with kubectl for the
+  # grace period. Without the verb (a Role managed by hand) the server deletes
+  # the pods one by one.
+  collectSettledRunPods: true
   # -- Seconds a task pod may stay unschedulable (a `node_selector` no node matches, a missing toleration, a request larger than any node, a volume that never binds) before the task is failed with `unschedulable:` and the pod deleted (#1609). Counted from when the pod became unschedulable; leave room for a cluster autoscaler. Null (default): 900 under the `cluster` profile, off under `legacy`. 0 turns it off: such a pod waits for a node, holding its pool slot.
   # @default -- `null` (900 under the `cluster` profile)
   pendingTimeoutSeconds: null
@@ -279,8 +294,8 @@ config:
   # -- The address a browser reaches the UI at (`server.public_url`), such as `https://dexaflow.example.com`. Each task attempt gets its log page URL from it, which a failure callback reads as `ti.log_url` to link its alert to the log (#2565). Empty (default) renders nothing, and `ti.log_url` is empty.
   publicUrl: ""
   alerts:
-    # -- Refuse on-failure alert requests to loopback, private, link-local (including the `169.254.169.254` metadata address), shared, unspecified, multicast and broadcast addresses (`scheduler.alerts.block_private_destinations`). An alert's URL and headers come from a tenant's connection, so turn this on when tenants that do not trust each other share the engine. The check runs on the address actually dialed, after DNS resolution and on every redirect; with it on, alert requests ignore `HTTP_PROXY`/`HTTPS_PROXY`. Off by default, so an existing in-cluster alert endpoint keeps working.
-    blockPrivateDestinations: false
+    # -- (bool) Refuse on-failure alert requests to loopback, private, link-local (including the `169.254.169.254` metadata address), shared, unspecified, multicast and broadcast addresses (`scheduler.alerts.block_private_destinations`). An alert's URL and headers come from a tenant's connection, so keep it on when tenants that do not trust each other share the engine. The check runs on the address actually dialed, after DNS resolution and on every redirect; with it on, alert requests ignore `HTTP_PROXY`/`HTTPS_PROXY`. Unset: on under the cluster profile, off under legacy. A set value wins over the profile: set `false` (or list the endpoint in `allowedCIDRs`) to keep an in-cluster alert endpoint reachable.
+    blockPrivateDestinations: null
     # -- CIDRs or single addresses exempted from `blockPrivateDestinations` (`scheduler.alerts.allowed_cidrs`), e.g. an on-premises chat server. Rendered as a comma-joined `DEXAFLOW_SCHEDULER_ALERTS_ALLOWED_CIDRS`. An invalid entry fails server startup.
     allowedCIDRs: []
   # -- Make the tenant-facing pool API (`/api/v2/pools`) read-only (`server.pools_read_only`). Create, resize and delete answer 403 for every role, tenant `admin` included; list and get keep working. Turn it on when one engine serves many tenants and the platform operator sizes each tenant's pools, so no tenant can raise its own slot budget. It also makes a task naming a pool its tenant has not defined draw on `default_pool` instead of running unlimited. False (the default) renders nothing and keeps pools writable under `write:pool`.
@@ -460,7 +475,7 @@ auth:
   tokenTtlSeconds: 3600
   # -- Ceiling, in seconds, on the total age of a renewed user session, measured from first login and kept across every `POST /api/v2/auth/token/renew` (#801). Past it, renewal is refused and the user logs in again. `tokenTtlSeconds` is what bounds a stolen token; this only caps how long a live session may keep refreshing. `0` disables the ceiling. Sets `auth.jwt.max_lifetime_seconds`.
   sessionMaxLifetimeSeconds: 86400
-  # -- Bearer token for the operator service API under `/api/v2/service/` (#1283), which creates tenants (with the built-in roles and default pool) and links passwordless users to `trustedIssuer`. At least 32 characters; generate with `openssl rand -base64 48`. Stored in the chart Secret. It is a root-level credential: whoever holds it can create tenants and grant any role, admin included, in every tenant `trustedIssuer.allowedTenants` covers. Rotate it by changing the Secret and restarting. Empty (the default) leaves the service API off.
+  # -- Bearer token for the operator service API under `/api/v2/service/` (#1283), which creates tenants (with the built-in roles and default pool, and only with `tenancy.mode: multi`) and links passwordless users to `trustedIssuer`. At least 32 characters; generate with `openssl rand -base64 48`. Stored in the chart Secret. It is a root-level credential: whoever holds it can create tenants and grant any role, admin included, in every tenant `trustedIssuer.allowedTenants` covers. Rotate it by changing the Secret and restarting. Empty (the default) leaves the service API off.
   serviceToken: ""
   # -- Name of an existing Secret with key `serviceToken`, used instead of `serviceToken`.
   serviceTokenExistingSecret: ""
@@ -472,18 +487,18 @@ auth:
   sessionCookieName: ""
   # How the in-pod agent obtains its control-plane credential, whether secret
   # delivery is bound to task-instance liveness, and what a task is allowed to
-  # fetch (ADR 0055). All three are stamped into the pod env even at their defaults,
+  # fetch (ADR 0055). The first two are stamped into the pod env even at their defaults,
   # so the chart, not an out-of-band `kubectl set env` that a `helm upgrade`
-  # would never notice, is their source of truth. For the first two that is a
-  # security coupling (ADR 0058 D2 rests on them); for `secretScoping` it is
-  # discoverability: it decides whether a task receives the whole tenant vault,
-  # so the file an operator reads has to show it and its default (#803).
+  # would never notice, is their source of truth: a security coupling (ADR 0058
+  # D2 rests on them). `secretScoping` is listed here for discoverability (#803):
+  # it decides whether a task receives the whole tenant vault. Unset, it is not
+  # stamped, and the server takes the install default its database recorded.
   # -- Agent credential transport: `envvar` (default) puts the task-scoped bearer in a plaintext `LEOFLOW_AGENT_TOKEN` env var on the Pod object; `exchange` mounts a projected ServiceAccount token that the agent trades once, via a control-plane TokenReview, for the task-scoped JWT, so no bearer sits in plaintext on the pod spec. `exchange` needs the cluster-scoped TokenReview grant the chart renders with it (`rbac.create`), and is a hard prerequisite of `execution.warmPoolsEnabled` (ADR 0058 D2). Server-wide: switching it changes how EVERY task pod authenticates, warm or dedicated.
   agentTokenTransport: envvar
   # -- Secret-delivery liveness gate: `enforce` (default) denies secrets to a task instance that is no longer live, so the token of a finished or superseded attempt reads nothing; `observe` logs and audits a would-have-denied but still delivers the secrets. Required at `enforce` by `execution.warmPoolsEnabled` (ADR 0058 D2), a reused pod's superseded attempt would otherwise still resolve secrets.
   secretLivenessMode: enforce
-  # -- Scope-by-declaration policy for secret delivery: `permissive` (default) delivers the WHOLE tenant vault to a task whose `leoflow.yaml` declares nothing of a kind, with a logged and audited warning, and only the declared names to a task that declares some; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. `enforce` denies secrets to a DAG that declares NONE, which is most DAGs while the declaration schema is new, so run `permissive` first and read the scope-warning trail before flipping. The trail records each DAG that declares nothing of a kind, with `declared=0` (#800); it only covers DAGs that ran while you watched. Operator-scoped, never DAG-author-settable.
-  secretScoping: permissive
+  # -- Scope-by-declaration policy for secret delivery: `permissive` delivers the WHOLE tenant vault to a task whose `leoflow.yaml` declares nothing of a kind, with a logged and audited warning, and only the declared names to a task that declares some; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. Empty (the default) renders nothing and the server takes the install default its database recorded when it reached 0.6.2: `enforce` for an install that had registered no DAG yet, `permissive` for one that had, so an upgrade keeps delivering what it delivered. `enforce` denies secrets to a DAG that declares NONE, so on an older install run `permissive` first and read the scope-warning trail before flipping; the trail records each DAG that declares nothing of a kind, with `declared=0` (#800), and only covers DAGs that ran while you watched. Under `permissive` and `enforce`, a register or rollback by a principal without `use:variable` / `use:connection` (the `deployer` role) may not give a DAG's tasks a secret its current version does not receive. Operator-scoped, never DAG-author-settable.
+  secretScoping: ""
   # -- Ceiling on how long one attempt's agent credential may be renewed by heartbeats (ADR 0055), as a Go duration such as `24h` or `90m`. It is also the `activeDeadlineSeconds` floor of a task pod with no `execution_timeout` and the per-attempt watchdog of a warm worker. An attempt still running past it fails with `credential_ceiling`, subject to its retries. A non-positive value such as `0s` disables all three, leaves a wedged task with no wall-clock bound of its own, and logs a `WARN` at boot. Always stamped; an `extraEnv` entry for the same variable still wins. Sets `auth.max_attempt_credential_lifetime`.
   maxAttemptCredentialLifetime: 24h
 
@@ -540,14 +555,16 @@ auth:
     defaultRole: ""
     # -- Which claim identifies the tenant: `tid` on Entra, `hd` on Google Workspace. REQUIRED with `enabled: true`, together with `tenantClaims` it is the tenant pin, and the chart refuses to render without both.
     tenantClaim: ""
-    # -- Maps each accepted `tenantClaim` VALUE → a Dexaflow tenant name. REQUIRED and non-empty with `enabled: true`. A claim value that is not a key here is rejected with a generic 403 whose cause reaches only the audit log (which, in an SSO-only deployment, nobody can log in to read (#1143)) and it never falls back to the `default` tenant. This is the second key that cannot travel as an env var, so it too is written into the mounted `config.yaml` with its keys quoted: a Google `hd` value is always a dotted domain. Example: `{"example.com": "default"}`. The VALUE must name a tenant that already exists: the first migration creates `default`, and any other must be created through the service API (`PUT /api/v2/service/tenants/<name>`, enabled by `auth.serviceToken`) before it can be mapped. The server checks this at boot and warns.
+    # -- Maps each accepted `tenantClaim` VALUE → a Dexaflow tenant name. REQUIRED and non-empty with `enabled: true`. A claim value that is not a key here is rejected with a generic 403 whose cause reaches only the audit log (which, in an SSO-only deployment, nobody can log in to read (#1143)) and it never falls back to the `default` tenant. This is the second key that cannot travel as an env var, so it too is written into the mounted `config.yaml` with its keys quoted: a Google `hd` value is always a dotted domain. Example: `{"example.com": "default"}`. The VALUE must name a tenant that already exists: the first migration creates `default`, and any other must be created through the service API (`PUT /api/v2/service/tenants/<name>`, enabled by `auth.serviceToken`, with `tenancy.mode: multi`) before it can be mapped. The server checks this at boot and warns.
     tenantClaims: {}
     # -- Login-level email-domain allowlist layered ON TOP of the tenant pin, not a replacement for it. Checked only after the pin and `email_verified` have passed, so the domain is trustworthy by then. Empty (the default) imposes no extra restriction. It gates EVERY OIDC login, not only JIT-provisioned ones. Rendered comma-joined, omitted when empty.
     allowedEmailDomains: []
     # -- Local password logins still accepted while SSO is on; every other password login is rejected. This is the lock-out escape hatch: with the list empty, an IdP outage or a wrong `tenantClaims` entry leaves nobody able to reach the UI, including the operator who has to fix it. Put at least one break-glass admin here before enabling SSO, and make sure it is an address with a LOCAL PASSWORD account: listing an address that has no password row (or only an SSO-provisioned one, which has no password at all) produces a hatch that does not open, because the allowlist admits it and the credential store then rejects it like a wrong password. The server checks this at boot and warns. Rendered comma-joined, omitted when empty.
     breakGlassEmails: []
-    # -- Create the Dexaflow user row on first successful OIDC login. ON here, unlike the server default, because OFF means no SSO login can succeed at all: a login resolves its user by `(provider, subject)` alone and the only code path that ever writes those two columns is this one, so there is no supported way to pre-provision an account an SSO login will match, and every first login is denied with a generic 403 whose reason (`no_user_jit_off`) reaches only the audit log. Turning it on is not a widening of who may log in: the tenant pin, `email_verified` and `allowedEmailDomains` decide that, and the created row carries only the roles `roleMappings`/`defaultRole` resolve, which is none by default. One case it cannot serve either way: an address that another account of the same tenant already holds (a LOCAL password account, for example), compared without case, is not provisioned a second time and the login is denied `email_in_use`, so do not create local accounts for the addresses your users sign in with.
+    # -- Create the Dexaflow user row on first successful OIDC login. ON here, unlike the server default, because OFF means no SSO login can succeed at all: a login resolves its user by `(provider, subject)` alone and the only code path that ever writes those two columns is this one, so there is no supported way to pre-provision an account an SSO login will match, and every first login is denied with a generic 403 whose reason (`no_user_jit_off`) reaches only the audit log. Turning it on is not a widening of who may log in: the tenant pin, `email_verified` and `allowedEmailDomains` decide that, and the created row carries only the roles `roleMappings`/`defaultRole` resolve, which is none by default. One case it cannot serve either way: an address that another account of the same tenant already holds (a LOCAL password account, for example), compared without case, is not provisioned a second time and the login is denied `email_in_use`, so do not create local accounts for the addresses your users sign in with, or turn on `linkByEmail`.
     jitProvisioning: true
+    # -- Bind a first SSO login to the existing account of the tenant that holds its verified address, compared without case, instead of refusing it as `email_in_use` (`auth.oidc.link_by_email`). OFF by default: with it on, whoever controls an address at the IdP takes over the Dexaflow account that holds it, so turn it on only for an IdP whose addresses you trust. Only an active account with no SSO identity yet is linked, never one with administrative permissions or an address in `breakGlassEmails`. The link removes the account's local password, ends its sessions and revokes its API tokens, and the login replaces its roles with the ones `roleMappings`/`defaultRole` resolve. Every link is audited as `oidc.link`. With it on, `jitProvisioning` may be off: create the users beforehand with `dexaflow auth create-user` and their first SSO login binds to them.
+    linkByEmail: false
     # -- Start the login flow on the sign-in page instead of rendering it. OFF by default, because turning it on removes the sign-in page from a deployment that relies on it. Turn it on where that page is a screen to acknowledge for nothing: an edge proxy has already authenticated the session, or SSO is the only way in and the click adds nothing. It is SUPPRESSED in two cases, and both matter. A refused sign-on returns to this page carrying `sso_error`, and redirecting that would bounce the denial straight back to the IdP: an infinite loop with no surface left to read the error on. And `?local=1` always renders the form, so a `breakGlassEmails` account can reach it when the IdP is the thing that is broken, without an operator having to edit values and roll out to get back in.
     autoRedirect: false
     # -- Tolerance in seconds applied to the ID token's `exp`/`iat`/`nbf` checks, to absorb clock drift between the IdP and this server. The shipped 60 is the server's own default; raise it only if boot-time clock sync is genuinely unreliable, since it widens the window a replayed token stays valid.
@@ -556,6 +573,39 @@ auth:
     logout: idp
     # -- Where the IdP sends the browser after it ended its session (`auth.oidc.post_logout_redirect_url`), sent as `post_logout_redirect_uri`. Most IdPs only honour a URL registered with the client, so register it there too. Empty (the default) sends none and the IdP shows its own signed-out page. Used only with `logout: idp`.
     postLogoutRedirectUrl: ""
+  # Sign-in behind Google Identity-Aware Proxy on GKE (ADR 0120). IAP signs every
+  # person in at the Google load balancer, and the server signs in the person the
+  # signed assertion names. Mutually exclusive with `auth.oidc.enabled`.
+  iap:
+    # -- Turn on sign-in through Identity-Aware Proxy (sets `auth.provider: iap`). Needs a GKE Ingress (`gce` class) or Gateway in front of the server with IAP on its backend service. Put the load balancer's address in `config.trustedProxies` so the audit log records the client rather than the load balancer. While both this and `loadBalancerOnly` are off, none of the keys below render. See the "Run on GKE behind Identity-Aware Proxy" page.
+    enabled: false
+    # -- The `aud` IAP signs for this deployment's backend service: `/projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID` (`gcloud compute backend-services describe`). REQUIRED with `enabled: true`. The backend service exists only after the first install, so the usual flow is install with IAP at the load balancer, read the id, then set this and upgrade.
+    audience: ""
+    # -- The tenant every person IAP admits signs in to, so IAM on the backend service alone decides who gets in. Set this OR `tenantClaim` + `tenantClaims`, not both. The setting for Google accounts outside a Workspace domain (Gmail), whose assertion has no `hd` claim.
+    tenant: ""
+    # -- The assertion claim pinned against `tenantClaims` when `tenant` is empty: `hd`, the Google Workspace domain.
+    tenantClaim: ""
+    # -- Maps each accepted `tenantClaim` value (a Workspace domain) to a tenant name. Written into the mounted `config.yaml` with its keys quoted, because no env var can carry a map. Example: `{"example.com": "default"}`.
+    tenantClaims: {}
+    # -- When not empty, only these email domains sign in, on top of the tenant decision. Rendered comma-joined, omitted when empty.
+    allowedEmailDomains: []
+    # -- The role a person gets when the user is created at the first sign-in. The assertion carries no groups, so this is the only role sign-in grants; an administrator assigns others, and later sign-ins leave them as they are. Must name a role that exists.
+    defaultRole: viewer
+    # -- Local password logins that stay on while IAP is the sign-in, for when IAP or Google is what is broken. Put at least one admin address with a LOCAL PASSWORD account here. Rendered comma-joined, omitted when empty.
+    breakGlassEmails: []
+    # -- Create the user on the first visit.
+    jitProvisioning: true
+    # -- Tolerance in seconds on the assertion's `exp` and `iat` (1 to 300; 0 means the default, 30).
+    clockSkewSeconds: 30
+    # -- Refuse every authenticated request without a valid assertion (break-glass accounts excepted) and any session cookie whose user is not the person IAP names. Closes the paths around the load balancer (port-forward, a Service exposed by mistake). Leave it on.
+    requireAssertion: true
+    # -- Turn IAP on at the load balancer only (the `BackendConfig` and the `gce` Ingress class below), without the server sign-in. For the first install: the audience names the backend service the GKE Ingress creates, which exists only after it, so install with this, read the audience, then set `enabled` and `audience`. The server keeps its password sign-in meanwhile.
+    loadBalancerOnly: false
+    backendConfig:
+      # -- Under `enabled` or `loadBalancerOnly`, render a GKE `BackendConfig` with IAP on and a `/readyz` health check, and point the control-plane Service's `http` port at it (`cloud.google.com/backend-config`). Turn off when IAP is configured on a Gateway (`GCPBackendPolicy`) or by hand.
+      create: true
+      # -- Name of a Secret with keys `client_id` and `client_secret` of your own OAuth client. Empty uses the Google-managed OAuth client, which is enough for people in your organization.
+      oauthClientCredentialsSecret: ""
 
 # Warm worker pools (ADR 0058), reuse one task pod across many attempts of the
 # SAME dag_version, instead of one pod per attempt. OFF by default: every attempt
@@ -1001,7 +1051,7 @@ metrics:
     # -- Extra labels on the ServiceMonitor. Required when the Prometheus instance has a `serviceMonitorSelector` filter (e.g. `{release: kube-prometheus-stack}`).
     additionalLabels: {}
   prometheusRule:
-    # -- Render a PrometheusRule with the Dexaflow alerts: a `dexaflow-page` group (schema not ready, no scheduler leader, reaper valves open, task queue wait, API 5xx ratio, database pool canceled acquires, Redis failures, a disabled resilience backstop) and a `dexaflow-ticket` group (leader step-downs, lost task attempts, TLS reload failures, failed alert dispatches, usage events lag, oldest queued task, mixed versions). Each alert links its runbook. Requires kube-prometheus-stack CRDs and a scrape of `/metrics` (`metrics.serviceMonitor.enabled`). See the Alerts and runbooks page of the docs.
+    # -- Render a PrometheusRule with the Dexaflow alerts: a `dexaflow-page` group (schema not ready, no scheduler leader, reaper valves open, task queue wait, API 5xx ratio, database pool canceled acquires, Redis failures, a disabled resilience backstop) and a `dexaflow-ticket` group (leader step-downs, lost task attempts, TLS reload failures, failed alert dispatches, usage events lag, oldest queued task, mixed versions, a finished pods backlog, a plan feed that cannot prune or keeps growing). Each alert links its runbook. Requires kube-prometheus-stack CRDs and a scrape of `/metrics` (`metrics.serviceMonitor.enabled`). See the Alerts and runbooks page of the docs.
     enabled: false
     # -- Namespace for the PrometheusRule resource. Defaults to the release namespace.
     namespace: ""
@@ -1024,6 +1074,10 @@ metrics:
       oldestQueuedSeconds: 600
       # -- `DexaflowMixedVersions` opens a ticket when processes report more than one version for this long. Longer than your slowest rollout.
       mixedVersionsFor: 30m
+      # -- `DexaflowPlanFeedXminStuck` opens a ticket when the xmin of the plan feed watermark has not moved for this many seconds (`scheduler.incremental_tick` shadow or on).
+      planFeedXminAgeSeconds: 600
+      # -- `DexaflowPlanFeedRowsHigh` opens a ticket when the plan_changes feed holds more than this many rows for 15 minutes (`scheduler.incremental_tick` shadow or on).
+      planFeedRows: 1000000
     slo:
       # -- Render the `dexaflow-slo` group (#2314): the error ratio of each service level objective over 5m, 30m, 1h and 6h (`dexaflow:slo_errors:ratio_rate<window>`), the objectives (`dexaflow:slo_objective`), `dexaflow:scheduler_leaderless:bool`, and two alerts on the 30 day error budget: `DexaflowErrorBudgetFastBurn` (critical, 14.4 times the allowed rate over 1h and 5m) and `DexaflowErrorBudgetSlowBurn` (warning, 6 times over 6h and 30m). See the Service level objectives page of the docs.
       enabled: true

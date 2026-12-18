@@ -5,9 +5,14 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-
-	"github.com/dexadata/dexaflow/internal/alerts"
 )
+
+// AlertPlaceholders names every substitution an alert message template may
+// use, in the order the docs list them. internal/alerts renders exactly these
+// (its Placeholders is this list), and template validation reads it here, so
+// a placeholder added to the renderer and here is supported everywhere at
+// once, and one added to only one of them fails the round-trip test.
+var AlertPlaceholders = []string{"dag", "run_id", "logical_date", "task", "tasks"}
 
 // ErrUnknownAlertPlaceholder reports an alert message template referencing a
 // substitution Dexaflow does not perform.
@@ -30,8 +35,8 @@ func (c *LeoflowConfig) validateAlertTemplates() error {
 	if c.Alerts == nil {
 		return nil
 	}
-	known := make(map[string]bool, len(alerts.Placeholders))
-	for _, name := range alerts.Placeholders {
+	known := make(map[string]bool, len(AlertPlaceholders))
+	for _, name := range AlertPlaceholders {
 		known[name] = true
 	}
 	for i, rule := range c.Alerts.OnFailure {
@@ -51,8 +56,8 @@ func (c *LeoflowConfig) validateAlertTemplates() error {
 
 // supportedList renders the placeholder vocabulary for an error message.
 func supportedList() string {
-	out := make([]string, 0, len(alerts.Placeholders))
-	for _, name := range alerts.Placeholders {
+	out := make([]string, 0, len(AlertPlaceholders))
+	for _, name := range AlertPlaceholders {
 		out = append(out, "{{"+name+"}}")
 	}
 	return strings.Join(out, " ")

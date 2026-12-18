@@ -107,6 +107,12 @@ type TaskSpec struct {
 	// name of that kind.
 	DeclaredVariables   []string
 	DeclaredConnections []string
+	// VariablesDeclaredOnly and ConnectionsDeclaredOnly hold delivery of that
+	// kind to the declared names under permissive too: the register set them
+	// on a version a principal without the use permission pushed
+	// (domain.SecretUseGate). Server-side only, never sent to the agent.
+	VariablesDeclaredOnly   bool
+	ConnectionsDeclaredOnly bool
 	// Branch is the task's BranchSpec when it is a branch or short-circuit
 	// task (ADR 0064), nil otherwise. DagTaskIDs and DownstreamTaskIDs are
 	// filled for such a task only: the runtime checks a decision against the
@@ -115,6 +121,12 @@ type TaskSpec struct {
 	Branch            *domain.BranchSpec
 	DagTaskIDs        []string
 	DownstreamTaskIDs []string
+	// DagCallback, DagCallbackTIJSON and RunEndDate are set for a run's
+	// callback attempt only (ADR 0113): the callback kind, the relevant task
+	// instance as JSON (empty when the run has none) and when the run ended.
+	DagCallback       string
+	DagCallbackTIJSON string
+	RunEndDate        string
 }
 
 // Authenticator verifies an agent bearer token into a task instance identity.
@@ -165,8 +177,10 @@ type Store interface {
 	// tryNumber) as started. The write is guarded on active state, so a settled
 	// attempt is never bound (a benign no-op, not an error). Called only on a warm
 	// ack — with warm pools off no assignment is ever acked, so it is never called
-	// and warm_worker_id stays NULL.
-	BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod string) error
+	// and warm_worker_id stays NULL. workerIdentity is the binding stream's
+	// authenticated identity (the token's WorkerID), recorded with the pod name
+	// so an outcome re-sent on the stream is applied only under it (ADR 0116).
+	BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod, workerIdentity string) error
 }
 
 // XComService stores and retrieves XCom values for the agent.
@@ -413,6 +427,9 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		Branch:                  branchSpecProto(spec.Branch),
 		DagTaskIds:              spec.DagTaskIDs,
 		DownstreamTaskIds:       spec.DownstreamTaskIDs,
+		DagCallback:             spec.DagCallback,
+		DagCallbackTiJson:       spec.DagCallbackTIJSON,
+		RunEndDate:              spec.RunEndDate,
 	}, nil
 }
 
@@ -570,6 +587,11 @@ func (s *Server) PushXCom(ctx context.Context, req *agentv1.PushXComRequest) (*a
 	}
 	if aerr := s.requireAttemptToken(id); aerr != nil {
 		return nil, aerr
+	}
+	// A DAG-level callback reads its run's XCom but leaves none behind (ADR
+	// 0113, section 2): no task of the DAG could read it.
+	if id.TaskID == domain.DagCallbackTaskID {
+		return nil, status.Error(codes.PermissionDenied, "the DAG callback does not push XCom")
 	}
 	spec, err := s.xcomSpec(ctx, id)
 	if err != nil {
@@ -904,18 +926,15 @@ func writeLine(w logs.LogWriter, line *agentv1.LogLine, publish func(string), at
 			return status.Error(codes.InvalidArgument, "log line time is outside the range a timestamp can hold")
 		}
 	}
-	msg := line.GetMessage()
 	// The agent derives the wire level from the source stream (stdout=info,
 	// stderr=error), which mis-colors an error printed to stdout or an info
-	// line written to stderr (e.g. Python logging). Refine it from the line's
-	// own text when that carries a clear level token; otherwise the
-	// stream-derived level stands. The Event shape and stream are unchanged.
-	ev := logs.Event{
-		Time:    line.GetTime().AsTime(),
-		Level:   logs.RefineLevel(msg, logLevelString(line.GetLevel())),
-		Stream:  line.GetStream(),
-		Message: msg,
-	}
+	// line written to stderr. A runtime event (a Python logging record or the
+	// task's error, #2754) carries its own level, logger, source location and
+	// error detail; any other line has its level refined from its own text
+	// when that carries a clear level token, else the stream-derived level
+	// stands.
+	ev := logs.TaskLine(line.GetMessage(), line.GetStream(), logLevelString(line.GetLevel()))
+	ev.Time = line.GetTime().AsTime()
 	// Encode once: the same JSON line is stored and published. The full event
 	// (level/stream/ts), not just the text, so a live NDJSON follower can color
 	// lines exactly like the stored drill-down.

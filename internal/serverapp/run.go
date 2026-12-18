@@ -84,7 +84,7 @@ func loadConfig(opts Options) (*config.ServerConfig, error) {
 // (ADR 0049); the blessed Helm path applies migrations in a
 // pre-install/upgrade Job before any role starts.
 func openVerifiedPostgres(ctx context.Context, cfg *config.ServerConfig, tel *observability.Telemetry) (*storage.Postgres, error) {
-	pg, err := storage.NewPostgres(ctx, cfg.Database)
+	pg, err := storage.NewPostgres(ctx, dbOptions(cfg.Database))
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +202,15 @@ func Run(ctx context.Context, opts Options) error {
 	// stops it (ADR 0090 decision 5).
 	ctx, releaseReplaced := stopOnReplaced(ctx, pg)
 	defer releaseReplaced()
+	// An unset auth.secret_scoping takes the install default before the API
+	// and the agent server read it.
+	if serr := resolveSecretScoping(ctx, cfg, databaseSecretScopingDefault(pg), tel.Logger); serr != nil {
+		return serr
+	}
+	// Every replica, in every role, records its release and capabilities, so
+	// the leader claims DAG callbacks only once the whole control plane
+	// handles them (ADR 0113, section 6).
+	go heartbeatReplica(ctx, storage.NewControlPlaneReplicas(pg), replicaName(), version.Get().Version, replicaBeat, tel.Logger)
 
 	// Datastore for XCom + live-log tailing: Redis on the Redis datastore
 	// (ADR 0006), Postgres and in-process backends on the Postgres datastore
@@ -247,6 +256,8 @@ func Run(ctx context.Context, opts Options) error {
 	// right afterwards, and that is how a whole family of warnings gets learned as
 	// noise. Found by installing the chart, not by any test.
 	warnOIDCNames(ctx, repo, cfg, tel.Logger)
+	// Only a log line, so it does not hold the boot.
+	go noteTenancy(ctx, repo, cfg, tel.Logger)
 
 	logSink, closeSink, lerr := selectLogSink(ctx, cfg, opts.LogSink, tel.Logger)
 	if lerr != nil {
@@ -284,14 +295,10 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer stopScheduler()
 
-	agentAddr := cfg.Executor.AgentControlPlaneAddr
-	if agentAddr == "" {
-		agentAddr = cfg.Server.GRPCAddr
-	}
 	executorInfo := api.ExecutorInfo{
 		PodDispatchEnabled:    executorDispatchEnabled(cfg, servesScheduler, podDispatch),
 		TaskNamespace:         cfg.Executor.TaskNamespace,
-		AgentControlPlaneAddr: agentAddr,
+		AgentControlPlaneAddr: agentControlPlaneAddr(cfg),
 	}
 
 	// Dependency health probes (Postgres, and Redis when configured). Built once
@@ -579,7 +586,7 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 	if cfg.PostgresDatastore() {
 		return postgresDatastore(ctx, cfg, pg, fromOptions, logger)
 	}
-	rd, err := storage.NewRedis(ctx, cfg.Redis)
+	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("redis: %w", err)
 	}
@@ -597,6 +604,9 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 		stopObs()
 		return nil, nil, nil, nil, errors.Join(fmt.Errorf("redis: %w", cerr), rd.Close())
 	}
+	// Redis holds every tenant's XCom values and live logs, and task pods share
+	// its network: a Redis without a password is open to any task that reaches it.
+	storage.WarnUnauthenticatedRedis(redisOptions(cfg.Redis), logger)
 	stopMem := storage.WatchRedisMemory(ctx, rd, metrics, logger, 30*time.Second)
 	cleanup = func() {
 		stopMem()
@@ -624,7 +634,7 @@ func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storag
 		logger.Info("postgres datastore: XCom on Postgres, in-process log tailer")
 		return pgBackend, logs.NewMemoryTailer(), nil, func() {}, nil
 	}
-	rd, err := storage.NewRedis(ctx, cfg.Redis)
+	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("redis (read fallback of datastore postgres): %w", err)
 	}
@@ -698,7 +708,7 @@ func newServerRepository(ctx context.Context, cfg *config.ServerConfig, pg *stor
 	// A clear deletes the stored XCom of the attempts it clears, not just their
 	// index rows, since agents fetch values by key (#1131).
 	repo, err := storage.NewServerRepository(pg, append(secretOpts,
-		storage.WithXComBackend(xcomBackend), registrationOption(cfg))...)
+		storage.WithXComBackend(xcomBackend), registrationOption(cfg), tenancyOption(cfg))...)
 	if err != nil {
 		return nil, err
 	}
@@ -735,7 +745,7 @@ func openReadReplica(ctx context.Context, cfg *config.ServerConfig, repo *storag
 	logger := tel.Logger
 	sec := cfg.Database
 	sec.URL = sec.ReadURL
-	replica, err := storage.NewReplicaPostgres(ctx, sec)
+	replica, err := storage.NewReplicaPostgres(ctx, dbOptions(sec))
 	if err != nil {
 		return nil, nil, fmt.Errorf("database.read_url: %w", err)
 	}
@@ -780,4 +790,13 @@ func replicaFallbackObserver(tel *observability.Telemetry) func(reason string, e
 // #1705). A DAG's own is_paused_upon_creation still wins over it.
 func registrationOption(cfg *config.ServerConfig) storage.Option {
 	return storage.WithDagsArePausedAtCreation(cfg.DagsArePausedAtCreation)
+}
+
+// agentControlPlaneAddr is the address task agents dial: the configured
+// executor override, else the server's own gRPC address.
+func agentControlPlaneAddr(cfg *config.ServerConfig) string {
+	if addr := cfg.Executor.AgentControlPlaneAddr; addr != "" {
+		return addr
+	}
+	return cfg.Server.GRPCAddr
 }

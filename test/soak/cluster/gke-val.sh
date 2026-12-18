@@ -3,8 +3,8 @@
 # gke-val.sh: a short-lived GKE cluster for release validation, with every
 # paid resource capped, labelled and scheduled for deletion.
 #
-#   bash test/soak/cluster/gke-val.sh create   --project P [--until 2026-12-13T12:00:00Z]
-#   bash test/soak/cluster/gke-val.sh pool-up  --project P --pool load --nodes 3 --hours 6 [--zones both]
+#   bash test/soak/cluster/gke-val.sh create   --project P [--until 2026-12-13T12:00:00Z] [--spot]
+#   bash test/soak/cluster/gke-val.sh pool-up  --project P --pool load --nodes 3 --hours 6 [--zones both] [--spot]
 #   bash test/soak/cluster/gke-val.sh pool-down --project P --pool load
 #   bash test/soak/cluster/gke-val.sh sql-up   --project P --hours 4
 #   bash test/soak/cluster/gke-val.sh sql-failover --project P
@@ -47,6 +47,12 @@
 # left. It refuses while the evidence in the bucket is older
 # than an hour, unless --force-no-evidence.
 #
+# --spot makes the nodes of `create` or `pool-up` Spot VMs, at roughly a
+# third of the on-demand price. GKE may reclaim one at any time, which the
+# soak sees as a node loss: use it for the 24 hour run of a minor (level 2 of
+# ADR 0118), where that is one more fault, and leave it off for a 7 day soak
+# whose missed-slot count should only reflect the planned faults.
+#
 # It never touches a resource it did not name: every name below starts with
 # the cluster name, and every delete is by that name or by the label.
 set -euo pipefail
@@ -68,6 +74,7 @@ SQL_NS="dexaflow-drill"
 LABELS="purpose=dexaflow-val"
 NAMESPACES="dexaflow-soak dexaflow-load dexaflow-resilience dexaflow-upgrade dexaflow-drill"
 MAX_POOL_NODES=4
+SPOT=""   # set to 1 by --spot
 MAX_POOL_HOURS=72   # a 48 h soak plus its setup and collection
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
@@ -91,6 +98,7 @@ while [ $# -gt 0 ]; do
     --at) AT="${2:?}"; shift 2 ;;
     --namespace) SQL_NS="${2:?}"; shift 2 ;;
     --force-no-evidence) FORCE=1; shift ;;
+    --spot) SPOT=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown flag: $1" ;;
   esac
@@ -179,7 +187,7 @@ if [ "$CMD" = create ]; then
       --node-labels soak.dexaflow.io/pool=soak --labels "$LABELS,expires=$expires" \
       --enable-dataplane-v2 --workload-pool "$PROJECT.svc.id.goog" --workload-metadata GKE_METADATA \
       --logging SYSTEM --monitoring SYSTEM --no-enable-managed-prometheus \
-      --enable-shielded-nodes --enable-autorepair \
+      --enable-shielded-nodes --enable-autorepair ${SPOT:+--spot} \
       >/dev/null
     # Its own node pool is created with the cluster, so it is fixed-size from
     # the start: no --enable-autoscaling, and auto-provisioning stays off.
@@ -260,7 +268,7 @@ if [ "$CMD" = pool-up ]; then
     --node-locations "$locs" --num-nodes "$NODES" --machine-type "$MACHINE" \
     --disk-type pd-balanced --disk-size 100 --node-labels "soak.dexaflow.io/pool=$POOL" \
     --labels "$LABELS,expires=$(echo "$at" | cut -c1-10)" --workload-metadata GKE_METADATA \
-    --enable-autorepair >/dev/null
+    --enable-autorepair ${SPOT:+--spot} >/dev/null
   reaper_job "$CLUSTER-pool-$POOL-expire" "$at" \
     "https://container.googleapis.com/v1/projects/$PROJECT/locations/$REGION/clusters/$CLUSTER/nodePools/$POOL"
   exit 0

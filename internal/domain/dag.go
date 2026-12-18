@@ -35,6 +35,11 @@ const (
 	// DAG (ADR 0043). The compiler expands it into one task per dbt node and the
 	// type never appears in a finished dag.json.
 	TaskTypeDbtGroup TaskType = "dbt_group"
+	// TaskTypeDagCallback is the callback attempt of a settled run (ADR 0113):
+	// the task instance __dag_callback__, which imports the DAG module and calls
+	// its on_failure_callback or on_success_callback. The control plane builds
+	// its spec (DAGSpec.CallbackTask); the type never appears in a dag.json.
+	TaskTypeDagCallback TaskType = "dag_callback"
 )
 
 // ExecutionMode is a reserved field. Since the inline http_api task type was
@@ -134,6 +139,15 @@ type DAGSpec struct {
 	// whole tenant vault until enforcement lands on a later increment.
 	Variables   []string `json:"variables,omitempty"`
 	Connections []string `json:"connections,omitempty"`
+	// VariablesDeclaredOnly and ConnectionsDeclaredOnly are set by the server,
+	// never by the author (the register clears what a client sends): a task of
+	// this version receives only the secrets of that kind it declared, under
+	// auth.secret_scoping: permissive too. The register sets them when a
+	// principal without use:variable or use:connection pushes a version that
+	// would otherwise receive the whole tenant vault of a kind its current
+	// version does not (SecretUseGate).
+	VariablesDeclaredOnly   bool `json:"variables_declared_only,omitempty"`
+	ConnectionsDeclaredOnly bool `json:"connections_declared_only,omitempty"`
 	// Params are the DAG's author-declared run parameters (Airflow's params=),
 	// keyed by name. Each carries a Default (materialized into a run's conf when
 	// the trigger omits that key) and an optional JSON Schema the trigger-time
@@ -147,7 +161,17 @@ type DAGSpec struct {
 	// edges were expanded into the tasks' DependsOn at compile time, so the
 	// scheduler never reads it. Absent means the DAG has no groups.
 	TaskGroups []TaskGroupSpec `json:"task_groups,omitempty"`
-	Tasks      []TaskSpec      `json:"tasks"`
+	// DagCallbacks lists the DAG-level callbacks the DAG declares,
+	// DagCallbackOnFailure and DagCallbackOnSuccess (ADR 0113). The callables
+	// stay in the DAG module, DagModule, which the callback attempt imports.
+	// Absent declares none.
+	DagCallbacks []string `json:"dag_callbacks,omitempty"`
+	DagModule    string   `json:"dag_module,omitempty"`
+	// Callbacks is the callback attempt's secret scope and deadlines, from the
+	// callbacks: block of dexaflow.yaml (ADR 0113). Nil takes the DAG-level
+	// secret declaration and the default deadlines.
+	Callbacks *DagCallbackScope `json:"callbacks,omitempty"`
+	Tasks     []TaskSpec        `json:"tasks"`
 	// Source is the original dag.py text, captured at compile time so the UI's
 	// Code tab can show the Python a human wrote (not the compiled spec). It is
 	// part of the artifact: changing it produces a new version.
@@ -207,6 +231,9 @@ type TaskSpec struct {
 	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
 	// set only on that type.
 	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+	// TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
+	// set only on that type.
+	TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -230,9 +257,21 @@ type TaskSpec struct {
 	// this task's instances active at once within one run. Each task has one
 	// instance per run until dynamic task mapping lands (#376), so it is carried
 	// and never binds yet. Zero means unlimited.
-	MaxActiveTisPerDagrun int  `json:"max_active_tis_per_dagrun,omitempty"`
-	Retries               *int `json:"retries,omitempty"`
-	RetryDelaySeconds     *int `json:"retry_delay_seconds,omitempty"`
+	MaxActiveTisPerDagrun int `json:"max_active_tis_per_dagrun,omitempty"`
+	// DependsOnPast is Airflow's depends_on_past (#2350): the task starts only
+	// once its instance in the previous run of the DAG succeeded or was
+	// skipped. The scheduler holds it in none until then; a skip or
+	// upstream_failed decision does not wait.
+	DependsOnPast bool `json:"depends_on_past,omitempty"`
+	// WaitForDownstream is Airflow's wait_for_downstream: DependsOnPast that
+	// also waits for the task's direct downstream tasks in the previous run.
+	// It implies DependsOnPast.
+	WaitForDownstream bool `json:"wait_for_downstream,omitempty"`
+	// IgnoreFirstDependsOnPast is Airflow's ignore_first_depends_on_past: a
+	// task with no instance in any earlier run starts without waiting.
+	IgnoreFirstDependsOnPast bool `json:"ignore_first_depends_on_past,omitempty"`
+	Retries                  *int `json:"retries,omitempty"`
+	RetryDelaySeconds        *int `json:"retry_delay_seconds,omitempty"`
 	// RetryExponentialBackoff is Airflow's retry_exponential_backoff, the
 	// multiplier of the retry delay per earlier try (#2454). The parser writes
 	// True as 2 and leaves out 0; 0 and 1 keep the delay constant.
@@ -373,6 +412,13 @@ func (t TaskSpec) EffectivePoolSlots() int {
 	return t.PoolSlots
 }
 
+// WaitsOnPast reports whether the task waits on its instance in the previous
+// run (#2350): it sets depends_on_past, or wait_for_downstream, which implies
+// it.
+func (t TaskSpec) WaitsOnPast() bool {
+	return t.DependsOnPast || t.WaitForDownstream
+}
+
 // Validate checks the DAGSpec against the canonical dag.json schema and
 // returns a joined error describing every schema violation, or nil when valid.
 func (d *DAGSpec) Validate() error {
@@ -408,23 +454,19 @@ func (d *DAGSpec) Validate() error {
 	if err := validateAgainst(s.dag, d); err != nil {
 		return err
 	}
-	if err := d.validateGraph(); err != nil {
-		return err
-	}
-	if err := d.validateExternalWaits(); err != nil {
-		return err
-	}
-	if err := d.validateTaskGroups(); err != nil {
-		return err
-	}
-	if err := d.validateExecutionMetadata(); err != nil {
-		return err
-	}
-	if err := d.validateTaskPlacement(); err != nil {
-		return err
-	}
-	if err := d.validateBranches(); err != nil {
-		return err
+	for _, check := range []func() error{
+		d.validateDagCallbacks,
+		d.validateGraph,
+		d.validateExternalWaits,
+		d.validateTimeWaits,
+		d.validateTaskGroups,
+		d.validateExecutionMetadata,
+		d.validateTaskPlacement,
+		d.validateBranches,
+	} {
+		if err := check(); err != nil {
+			return err
+		}
 	}
 	return d.validateResourceQuantities()
 }

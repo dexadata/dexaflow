@@ -420,7 +420,7 @@ func TestLateStartedAckBindsAndWorkerIsNotReoffered(t *testing.T) {
 	if !ok || binding == nil {
 		t.Fatalf("late started Ack = (%+v, %v), want a binding", binding, ok)
 	}
-	want := WarmBinding{RunID: "r", TaskID: "t1", TryNumber: 1, AttemptEpoch: 2, PodName: "warm-pod-1"}
+	want := WarmBinding{RunID: "r", TaskID: "t1", TryNumber: 1, AttemptEpoch: 2, PodName: "warm-pod-1", WorkerID: "w1"}
 	if *binding != want {
 		t.Fatalf("late binding = %+v, want %+v", *binding, want)
 	}
@@ -689,6 +689,11 @@ func TestAwaitAssignmentPersistsBindingOnStartedAck(t *testing.T) {
 	got := store.warmBindingCalls()[0]
 	if got.runID != "run-42" || got.taskID != "load" || got.tryNumber != 3 || got.workerPod != "warm-pod-7" {
 		t.Fatalf("BindWarmAttempt call = %+v, want run-42/load/3/warm-pod-7", got)
+	}
+	// The binding carries the stream's authenticated identity too (ADR 0116):
+	// an outcome re-sent on the stream is applied only under it.
+	if got.workerID != "ti-1" {
+		t.Fatalf("BindWarmAttempt worker identity = %q, want the token's ti-1", got.workerID)
 	}
 	stream.pushErr(io.EOF)
 }

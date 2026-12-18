@@ -215,3 +215,77 @@ func TestLinkOIDCIdentityNeedsProviderAndSubjectIntegration(t *testing.T) {
 		t.Errorf("a refused link touched the account (has password=%v, err=%v)", has, err)
 	}
 }
+
+// The account changes hands at the link, so what the old password opened
+// ends with it: the sessions (sessions_valid_after, set to the end of the
+// previous second so the login's own session survives) and the live API
+// tokens, which the link revokes and counts.
+func TestLinkOIDCIdentityEndsSessionsAndTokensIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	stamp := time.Now().UnixNano()
+	email := fmt.Sprintf("link-sessions-%d@example.com", stamp)
+	created, err := repo.CreateUser(ctx, "default", email, "s3cret-password", []string{"viewer"})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	newStoredToken(t, ctx, repo, "default", created.ID, fmt.Sprintf("ci-%d", stamp))
+
+	before := time.Now()
+	got, err := repo.LinkOIDCIdentityByEmail(ctx, "default", email, "https://idp.example", fmt.Sprintf("sub-sessions-%d", stamp))
+	if err != nil {
+		t.Fatalf("LinkOIDCIdentityByEmail: %v", err)
+	}
+	if got.TokensRevoked != 1 {
+		t.Errorf("TokensRevoked = %d, want 1", got.TokensRevoked)
+	}
+
+	// FindUserByID is the per-request reload that applies the cutoff.
+	u, _, err := repo.FindUserByID(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("FindUserByID: %v", err)
+	}
+	cutoff := u.SessionsValidAfter
+	if cutoff.IsZero() {
+		t.Fatal("the link left sessions_valid_after unset: sessions opened with the password survive it")
+	}
+	after := time.Now()
+	// The cutoff is the second before the link's: every session the password
+	// opened before that second ends, and the one minted in it does not.
+	if c := cutoff.Unix(); c < before.Unix()-1 || c > after.Unix()-1 {
+		t.Errorf("cutoff second %d outside [%d, %d]: one second before the link", c, before.Unix()-1, after.Unix()-1)
+	}
+}
+
+// A later cutoff already stored is never moved back: an account deactivated
+// and reactivated (or given a new password) in the link's own second keeps the
+// cutoff that ended its sessions, rather than the link's earlier one.
+func TestLinkOIDCIdentityKeepsALaterCutoffIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	stamp := time.Now().UnixNano()
+	email := fmt.Sprintf("link-cutoff-%d@example.com", stamp)
+	created, err := repo.CreateUser(ctx, "default", email, "s3cret-password", []string{"viewer"})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if _, err = repo.SetUserActive(ctx, "default", "", created.ID, false); err != nil {
+		t.Fatalf("deactivate: %v", err)
+	}
+	if _, err = repo.SetUserActive(ctx, "default", "", created.ID, true); err != nil {
+		t.Fatalf("reactivate: %v", err)
+	}
+	before, _, err := repo.FindUserByID(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("FindUserByID: %v", err)
+	}
+	if _, err = repo.LinkOIDCIdentityByEmail(ctx, "default", email, "https://idp.example", fmt.Sprintf("sub-cutoff-%d", stamp)); err != nil {
+		t.Fatalf("LinkOIDCIdentityByEmail: %v", err)
+	}
+	after, _, err := repo.FindUserByID(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("FindUserByID: %v", err)
+	}
+	if after.SessionsValidAfter.Before(before.SessionsValidAfter) {
+		t.Errorf("the link moved the cutoff back from %v to %v: sessions the deactivation ended come back",
+			before.SessionsValidAfter, after.SessionsValidAfter)
+	}
+}

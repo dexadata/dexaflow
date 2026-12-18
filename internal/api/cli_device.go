@@ -998,7 +998,9 @@ func abortTokenError(c *gin.Context, oauthErr, detail string) {
 // (by /64 for IPv6), or answers 429 and returns false when it is spent, as
 // rateLimitByIP does for a whole route.
 func spendRateBudget(c *gin.Context, limiter *auth.RateLimiter) bool {
-	if !limiter.Allow(auth.AddressBucket(c.ClientIP())) {
+	key := auth.AddressBucket(c.ClientIP())
+	if !limiter.Allow(key) {
+		setRetryAfter(c, limiter, key)
 		AbortProblem(c, http.StatusTooManyRequests, "rate limited", rateLimitedDetail)
 		return false
 	}

@@ -23,32 +23,24 @@ func synthID(parts ...any) string {
 	return fmt.Sprintf("%016x", h.Sum64())
 }
 
-type tagDTO struct {
-	Name string `json:"name"`
-}
-
 type scheduleIntervalDTO struct {
 	Type  string `json:"__type"` //nolint:tagliatelle // Airflow API contract field name
 	Value string `json:"value"`
 }
 
+// dagDTO is the DAG on the public /api/v2/dags routes: Airflow 3.3's
+// DAGResponse (#2756), plus three fields older clients still read; the
+// description is a string, as these routes have always answered it. fileloc,
+// part of the shared shape, is where OpenMetadata reads pipelineLocation from:
+// it never calls the details endpoint.
 type dagDTO struct {
-	DagID            string               `json:"dag_id"`
-	DagDisplayName   string               `json:"dag_display_name"`
+	dagResponseDTO
+	// Description stays a string on the public routes, empty when the DAG has
+	// none, as they have always answered it; the UI routes answer null there.
 	Description      string               `json:"description"`
-	IsPaused         bool                 `json:"is_paused"`
 	IsActive         bool                 `json:"is_active"`
-	Owners           []string             `json:"owners"`
-	Tags             []tagDTO             `json:"tags"`
 	ScheduleInterval *scheduleIntervalDTO `json:"schedule_interval"`
-	MaxActiveRuns    int                  `json:"max_active_runs"`
 	Catchup          bool                 `json:"catchup"`
-	// Fileloc is where Airflow says the DAG was defined. Airflow's DAGResponse
-	// declares it as a required string, and it is the only place a consumer of the
-	// list route can learn a DAG's location: OpenMetadata reads pipelineLocation
-	// from here and never calls the details endpoint. Same derivation the details
-	// route has always used.
-	Fileloc string `json:"fileloc"`
 }
 
 type dagCollectionDTO struct {
@@ -56,31 +48,17 @@ type dagCollectionDTO struct {
 	TotalEntries int      `json:"total_entries"`
 }
 
-func toDagDTO(d domain.DAG) dagDTO {
-	tags := make([]tagDTO, 0, len(d.Tags))
-	for _, t := range d.Tags {
-		tags = append(tags, tagDTO{Name: t})
-	}
-	owners := []string{}
-	if d.Owner != "" {
-		owners = append(owners, d.Owner)
-	}
+func toDagDTO(d domain.DAG, now time.Time) dagDTO {
 	var schedule *scheduleIntervalDTO
 	if d.Schedule != nil && *d.Schedule != "" {
 		schedule = &scheduleIntervalDTO{Type: "CronExpression", Value: *d.Schedule}
 	}
 	return dagDTO{
-		DagID:            d.DagID,
-		DagDisplayName:   d.DagID,
+		dagResponseDTO:   toDagResponse(d, now),
 		Description:      d.Description,
-		IsPaused:         d.IsPaused,
 		IsActive:         d.IsActive,
-		Owners:           owners,
-		Tags:             tags,
 		ScheduleInterval: schedule,
-		MaxActiveRuns:    d.MaxActiveRuns,
 		Catchup:          d.Catchup,
-		Fileloc:          d.DagID + "/dag.py",
 	}
 }
 

@@ -172,15 +172,16 @@ func TestServerConfigValidateProviderAllowlist(t *testing.T) {
 }
 
 // TestServerConfigSecretPolicyDefaults locks the defaults (ADR 0055): a fresh
-// config binds secret_scoping=permissive and secret_liveness_mode=enforce, so a
+// config leaves secret_scoping unset, for the server to take the install
+// default the database recorded, and binds secret_liveness_mode=enforce, so a
 // finished attempt's token reads no secrets.
 func TestServerConfigSecretPolicyDefaults(t *testing.T) {
 	c, err := LoadServer("", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Auth.SecretScoping != "permissive" {
-		t.Errorf("SecretScoping default = %q, want permissive", c.Auth.SecretScoping)
+	if c.Auth.SecretScoping != "" {
+		t.Errorf("SecretScoping default = %q, want unset", c.Auth.SecretScoping)
 	}
 	if c.Auth.SecretLivenessMode != "enforce" {
 		t.Errorf("SecretLivenessMode default = %q, want enforce", c.Auth.SecretLivenessMode)

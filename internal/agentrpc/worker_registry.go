@@ -56,6 +56,9 @@ type WarmBinding struct {
 	// amendment), so an ack never binds a worker onto a later attempt.
 	AttemptEpoch int
 	PodName      string
+	// WorkerID is the registry's authenticated identity of the worker (the
+	// stream token's WorkerID), recorded with the pod name (ADR 0116).
+	WorkerID string
 }
 
 // registeredWorker is one warm worker's registry entry. send is the handler's
@@ -75,6 +78,14 @@ type registeredWorker struct {
 	// over for a source-mode attempt, so the warning comes once per worker.
 	warnedNoSource bool
 	send           chan *agentv1.WorkAssignment
+	// outcomeHold is WorkerRegister.outcome_hold (ADR 0116): the worker
+	// re-sends the outcomes it holds and reads their acknowledgements.
+	outcomeHold bool
+	// acks is the worker's own acknowledgement queue (ADR 0116), drained by
+	// the stream's serve loop next to send. Acknowledgements never go through
+	// send, whose one slot Assign needs free. nil for a worker without
+	// outcomeHold, which is never sent one.
+	acks chan *agentv1.WorkAssignment
 	// busy is set once the worker acks an assignment as started; it is cleared
 	// when the worker signals SlotFree.
 	busy bool
@@ -167,6 +178,19 @@ type WorkerRegistry struct {
 	// /dev/shm sweep gets (#1678); sweepDecisions meters each one.
 	sweepPolicy    SweepPolicy
 	sweepDecisions DecisionRecorder
+
+	// beats is the last heartbeat of each warm worker, by its authenticated
+	// identity and pod name, kept after its stream ends (ADR 0116, section
+	// 6); beatsReceived numbers them and beatsPruned is when old records were
+	// last dropped.
+	beats         map[workerPod]heartbeatRecord
+	beatsReceived uint64
+	beatsPruned   time.Time
+	// leaderTerm, when set, is the start of this replica's current
+	// leadership; beatsTerm is the term the heartbeats above belong to. A
+	// new term starts with none, as a new leader's registry does.
+	leaderTerm func() time.Time
+	beatsTerm  time.Time
 }
 
 // DecisionRecorder meters a control-plane decision by type. The production
@@ -296,6 +320,9 @@ type WorkerInfo struct {
 	PodName string
 	// SourceDelivery is WorkerRegister.source_delivery (ADR 0095).
 	SourceDelivery bool
+	// OutcomeHold is WorkerRegister.outcome_hold (ADR 0116): the entry then
+	// gets its own acknowledgement queue.
+	OutcomeHold bool
 }
 
 // RegisterWorker is Register with everything the registration states about
@@ -318,10 +345,14 @@ func (r *WorkerRegistry) RegisterWorker(identity, dagVersion string, info Worker
 		dagVersion:     dagVersion,
 		podName:        info.PodName,
 		sourceDelivery: info.SourceDelivery,
+		outcomeHold:    info.OutcomeHold,
 		send:           send,
 		streamDone:     streamDone,
 		lastSeen:       now,
 		superseded:     make(chan struct{}),
+	}
+	if info.OutcomeHold {
+		w.acks = make(chan *agentv1.WorkAssignment, outcomeAckQueue)
 	}
 	r.workers[identity] = w
 	r.addFreeLocked(w)
@@ -485,6 +516,7 @@ func (r *WorkerRegistry) Ack(assignmentID string, started bool) (*WarmBinding, b
 			TryNumber:    ls.tryNumber,
 			AttemptEpoch: ls.attemptEpoch,
 			PodName:      ls.worker.podName,
+			WorkerID:     ls.worker.identity,
 		}
 		r.mu.Unlock()
 		return binding, true

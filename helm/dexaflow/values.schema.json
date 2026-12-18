@@ -14,6 +14,24 @@
         "null"
       ]
     },
+    "tenancy": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "mode": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "nameOverride": {
       "type": [
         "string",
@@ -425,6 +443,18 @@
                     "array",
                     "null"
                   ]
+                },
+                "deniedServiceAccounts": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "deniedLabels": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 }
               },
               "additionalProperties": false
@@ -441,7 +471,9 @@
             "qps": {},
             "burst": {},
             "maintenanceQps": {},
-            "maintenanceBurst": {}
+            "maintenanceBurst": {},
+            "exchangeQps": {},
+            "exchangeBurst": {}
           },
           "additionalProperties": false
         },
@@ -737,14 +769,7 @@
             "null"
           ],
           "properties": {
-            "blockPrivateDestinations": {
-              "type": [
-                "boolean",
-                "string",
-                "null"
-              ],
-              "pattern": "^(true|false)$"
-            },
+            "blockPrivateDestinations": {},
             "allowedCIDRs": {
               "type": [
                 "array",
@@ -1569,6 +1594,14 @@
               ],
               "pattern": "^(true|false)$"
             },
+            "linkByEmail": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
+            },
             "autoRedirect": {
               "type": [
                 "boolean",
@@ -1602,6 +1635,135 @@
                 "boolean",
                 "null"
               ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "iap": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "enabled": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
+            },
+            "audience": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            },
+            "tenant": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            },
+            "tenantClaim": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            },
+            "tenantClaims": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "allowedEmailDomains": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "defaultRole": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            },
+            "breakGlassEmails": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "jitProvisioning": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
+            },
+            "clockSkewSeconds": {
+              "type": [
+                "integer",
+                "string",
+                "null"
+              ],
+              "pattern": "^-?[0-9]+$"
+            },
+            "requireAssertion": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
+            },
+            "loadBalancerOnly": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
+            },
+            "backendConfig": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "create": {
+                  "type": [
+                    "boolean",
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^(true|false)$"
+                },
+                "oauthClientCredentialsSecret": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false
@@ -2934,6 +3096,22 @@
                     "boolean",
                     "null"
                   ]
+                },
+                "planFeedXminAgeSeconds": {
+                  "type": [
+                    "integer",
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^-?[0-9]+$"
+                },
+                "planFeedRows": {
+                  "type": [
+                    "integer",
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^-?[0-9]+$"
                 }
               },
               "additionalProperties": false

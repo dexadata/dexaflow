@@ -51,6 +51,12 @@ const (
 	auditServiceTenantResume  = "service.tenant.resume"
 )
 
+// singleTenantDetail is the detail of the 403 a new tenant gets on a
+// single-tenant install (#2762). It names the setting, because the caller is
+// the operator who can change it.
+const singleTenantDetail = "this install runs a single tenant, so a new one cannot be created; set tenancy.mode: multi " +
+	"on the server (DEXAFLOW_TENANCY_MODE=multi) to allow more than one"
+
 // recordService writes one service API audit event. A failed write is logged,
 // never returned: the operation itself already happened or already failed.
 func recordService(c *gin.Context, deps Dependencies, action, tenant, userID, email string, err error, extra map[string]string) {
@@ -162,7 +168,8 @@ func (b tenantLimitsBody) update() domain.TenantLimitsUpdate {
 // tenant is new, 200 when it already existed. Either way it ends with the
 // built-in roles and default pool; default_pool_slots, when given, sizes that
 // pool, otherwise a new tenant gets the default tenant's size. Each limit
-// given is stored; one left out keeps its stored value.
+// given is stored; one left out keeps its stored value. On a single-tenant
+// install (tenancy.mode) a new tenant is 403.
 func ensureTenantHandler(deps Dependencies) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		name := c.Param("tenant")
@@ -198,7 +205,16 @@ func ensureTenantHandler(deps Dependencies) gin.HandlerFunc {
 			meta["default_pool_slots"] = strconv.Itoa(poolSlots)
 		}
 		body.audit(meta)
+		if errors.Is(err, domain.ErrSingleTenant) {
+			// The tenant does not exist, so the event lands on "default": say
+			// which one was asked for.
+			meta["requested_tenant"], meta["reason"] = name, "single_tenant"
+		}
 		recordService(c, deps, auditServiceTenantEnsure, name, "", "", err, meta)
+		if errors.Is(err, domain.ErrSingleTenant) {
+			AbortProblem(c, http.StatusForbidden, "forbidden", singleTenantDetail)
+			return
+		}
 		if err != nil {
 			AbortProblemCause(c, http.StatusInternalServerError, "internal error", "could not ensure the tenant", err)
 			return

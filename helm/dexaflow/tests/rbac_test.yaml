@@ -28,8 +28,9 @@ tests:
           of: Role
       # `pods`: create, get, list, watch, delete, and patch, which a reap's
       # teardown uses to stop a started pod in place (activeDeadlineSeconds=1)
-      # so its outcome record survives (ADR 0052 amendment). NOT `update`, and
-      # NOT `deletecollection` unless executor.collectSettledRunPods is on.
+      # so its outcome record survives (ADR 0052 amendment), and
+      # deletecollection for the settled-run collection, on by default (ADR
+      # 0115). NOT `update`.
       - contains:
           path: rules[0].verbs
           content: create
@@ -45,7 +46,7 @@ tests:
       - contains:
           path: rules[0].verbs
           content: delete
-      - notContains:
+      - contains:
           path: rules[0].verbs
           content: deletecollection
       - notContains:
@@ -113,15 +114,15 @@ tests:
             resources: ["persistentvolumeclaims"]
             verbs: ["create", "delete", "list"]
 
-  - it: Role grants deletecollection on pods only with executor.collectSettledRunPods
+  - it: Role grants deletecollection on pods only while executor.collectSettledRunPods is on
     documentIndex: 0
     set:
-      executor.collectSettledRunPods: true
+      executor.collectSettledRunPods: false
     asserts:
       - equal:
           path: rules[0].resources[0]
           value: pods
-      - contains:
+      - notContains:
           path: rules[0].verbs
           content: deletecollection
       - contains:

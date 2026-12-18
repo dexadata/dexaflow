@@ -28,7 +28,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -63,7 +62,7 @@ func run() error {
 		return fmt.Errorf("--tasks and --samples must be at least 1")
 	}
 	ctx := context.Background()
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: *dbURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: *dbURL})
 	if err != nil {
 		return fmt.Errorf("connecting to Postgres: %w", err)
 	}

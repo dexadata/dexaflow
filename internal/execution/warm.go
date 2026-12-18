@@ -62,7 +62,10 @@ type WarmTarget struct {
 	EffectiveMinIdle int
 	MaxPoolSize      int
 	TenantID         string
-	Prewarm          bool
+	// TenantName is the owning tenant's name, which the per-tenant execution
+	// allowlist is keyed by (#2686). Empty when no tenant entry is configured.
+	TenantName string
+	Prewarm    bool
 	// Rationed marks a prewarm target whose floor boundPrewarm lowered to
 	// its share of the tenant cap. Its idle workers above the share are not
 	// deleted: it only stops creating, and the excess retires with the worker

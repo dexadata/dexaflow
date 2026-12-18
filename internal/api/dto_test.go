@@ -13,7 +13,7 @@ func TestToDagDTO(t *testing.T) {
 	d := toDagDTO(domain.DAG{
 		DagID: "etl", Owner: "data", Tags: []string{"a", "b"},
 		Schedule: &sched, IsPaused: true, MaxActiveRuns: 16,
-	})
+	}, time.Now())
 	if d.DagID != "etl" || d.DagDisplayName != "etl" || !d.IsPaused {
 		t.Errorf("unexpected dag dto: %+v", d)
 	}
@@ -29,7 +29,7 @@ func TestToDagDTO(t *testing.T) {
 }
 
 func TestToDagDTONilSchedule(t *testing.T) {
-	if d := toDagDTO(domain.DAG{DagID: "manual"}); d.ScheduleInterval != nil {
+	if d := toDagDTO(domain.DAG{DagID: "manual"}, time.Now()); d.ScheduleInterval != nil {
 		t.Errorf("nil schedule should map to nil interval, got %+v", d.ScheduleInterval)
 	}
 }
@@ -142,5 +142,27 @@ func TestToTaskResponseReportsTheRetrySettings(t *testing.T) {
 	got = toTaskResponse(domain.DAGSpec{DagID: "etl", Tasks: []domain.TaskSpec{plain}}, plain)
 	if got.RetryDelay.Seconds != 300 || got.RetryExponentialBackoff != 0 {
 		t.Errorf("retry_delay = %+v, retry_exponential_backoff = %v, want 300s and 0", got.RetryDelay, got.RetryExponentialBackoff)
+	}
+}
+
+// TestToTaskResponseReportsThePastFlags (#2350): the task definition reports
+// depends_on_past and wait_for_downstream, and wait_for_downstream alone
+// reads as depends_on_past too, as Airflow's operator sets it.
+func TestToTaskResponseReportsThePastFlags(t *testing.T) {
+	cases := []struct {
+		task          domain.TaskSpec
+		past, waitFor bool
+	}{
+		{domain.TaskSpec{TaskID: "a"}, false, false},
+		{domain.TaskSpec{TaskID: "a", DependsOnPast: true}, true, false},
+		{domain.TaskSpec{TaskID: "a", WaitForDownstream: true}, true, true},
+	}
+	for _, c := range cases {
+		c.task.Type = domain.TaskTypePython
+		got := toTaskResponse(domain.DAGSpec{DagID: "etl", Tasks: []domain.TaskSpec{c.task}}, c.task)
+		if got.DependsOnPast != c.past || got.WaitForDownstream != c.waitFor {
+			t.Errorf("%+v: depends_on_past=%v wait_for_downstream=%v, want %v %v",
+				c.task, got.DependsOnPast, got.WaitForDownstream, c.past, c.waitFor)
+		}
 	}
 }

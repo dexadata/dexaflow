@@ -91,8 +91,14 @@ func (r *Reconciler) confirmInfraMarks(ctx context.Context, pods []*corev1.Pod) 
 		slog.WarnContext(ctx, "listing provisional infra failures; retrying next sweep", "error", err)
 		return
 	}
+	warm := r.beginWarmMarkSweep(ctx, marks)
 	for _, m := range marks {
 		if attemptEvidence(pods, m.Attempt()) != evidenceNone {
+			continue
+		}
+		// A warm-bound mark is pending while its worker may still hold the
+		// attempt's outcome (ADR 0116, section 6).
+		if r.warmMarkPending(warm, m) {
 			continue
 		}
 		if _, cerr := r.confirmer.ConfirmInfraFailure(ctx, m.TaskInstanceID, m.TryNumber, m.AttemptEpoch); cerr != nil {

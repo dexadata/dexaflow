@@ -1,6 +1,8 @@
 package config
 
 import (
+	"github.com/dexadata/dexaflow/internal/domain"
+
 	"errors"
 	"fmt"
 	"log/slog"
@@ -31,6 +33,7 @@ type ServerConfig struct {
 	Observability ObservabilitySection `mapstructure:"observability"`
 	UI            UISection            `mapstructure:"ui"`
 	Secrets       SecretsSection       `mapstructure:"secrets"`
+	Tenancy       TenancySection       `mapstructure:"tenancy"`
 	Retention     RetentionSection     `mapstructure:"retention"`
 	Usage         UsageSection         `mapstructure:"usage"`
 	Deploy        DeploySection        `mapstructure:"deploy"`
@@ -514,6 +517,9 @@ func LoadServer(configFile string, flags *pflag.FlagSet) (*ServerConfig, error) 
 		if err := decodeExecutorPolicy(configFile, v.IsSet("executor.policy"), &c); err != nil {
 			return nil, err
 		}
+		if err := decodeAllowlistTenants(configFile, v.IsSet(allowlistTenantsKey), &c); err != nil {
+			return nil, err
+		}
 	}
 	return &c, nil
 }
@@ -558,6 +564,42 @@ func decodeExecutorPolicy(configFile string, set bool, c *ServerConfig) error {
 	return nil
 }
 
+// allowlistTenantsKey is the config key of the per-tenant execution allowlist.
+const allowlistTenantsKey = "executor.defaults.execution_allowlist.tenants"
+
+// decodeAllowlistTenants copies executor.defaults.execution_allowlist.tenants
+// from a YAML or JSON config file (issue #2686), keeping tenant names verbatim.
+// Like executor.policy, a list in a config file of another format is an error,
+// not a restriction silently left unenforced.
+func decodeAllowlistTenants(configFile string, set bool, c *ServerConfig) error {
+	switch strings.ToLower(filepath.Ext(configFile)) {
+	case ".yaml", ".yml", ".json", "":
+	default:
+		if set {
+			return fmt.Errorf("%s is only read from a YAML or JSON config file, not %q", allowlistTenantsKey, configFile)
+		}
+		return nil
+	}
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		return fmt.Errorf("reading config file %q for %s: %w", configFile, allowlistTenantsKey, err)
+	}
+	var raw struct {
+		Executor struct {
+			Defaults struct {
+				ExecutionAllowlist struct {
+					Tenants map[string]domain.TenantExecutionAllowlist `yaml:"tenants"`
+				} `yaml:"execution_allowlist"`
+			} `yaml:"defaults"`
+		} `yaml:"executor"`
+	}
+	if err = yaml.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("decoding %s from config file %q: %w", allowlistTenantsKey, configFile, err)
+	}
+	c.Executor.Defaults.ExecutionAllowlist.Tenants = raw.Executor.Defaults.ExecutionAllowlist.Tenants
+	return nil
+}
+
 // decodeDottedOIDCMaps reads the OIDC maps whose KEYS may contain dots directly
 // from the raw YAML config, so a dotted key survives verbatim (#826). These
 // fields are tagged mapstructure:"-", so viper never touches them; this is their
@@ -584,6 +626,9 @@ func decodeDottedOIDCMaps(configFile string, c *ServerConfig) error {
 				RoleMappings map[string]string `yaml:"role_mappings"`
 				TenantClaims map[string]string `yaml:"tenant_claims"`
 			} `yaml:"oidc"`
+			IAP struct {
+				TenantClaims map[string]string `yaml:"tenant_claims"`
+			} `yaml:"iap"`
 		} `yaml:"auth"`
 	}
 	if err := yaml.Unmarshal(data, &raw); err != nil {
@@ -591,6 +636,7 @@ func decodeDottedOIDCMaps(configFile string, c *ServerConfig) error {
 	}
 	c.Auth.OIDC.RoleMappings = raw.Auth.OIDC.RoleMappings
 	c.Auth.OIDC.TenantClaims = raw.Auth.OIDC.TenantClaims
+	c.Auth.IAP.TenantClaims = raw.Auth.IAP.TenantClaims
 	return nil
 }
 
@@ -646,11 +692,13 @@ func (c *ServerConfig) Validate() error {
 		c.validateSecretPolicies,
 		c.validateJWTPreviousSecrets,
 		c.validateExecution,
+		c.validateIncrementalTick,
 		func() error { return c.Retention.ValidateWith(c.Usage.Events.Enabled) },
 		c.validateExecutorPolicies,
 		c.validatePlatformIntegration,
 		c.validateDeployDefaults,
 		c.validateRequireDigest,
+		c.validateTenancy,
 		c.validateCIOIDC,
 		c.validateAPITokenMaxTTL,
 		c.validateMigrateOnBoot,
@@ -666,9 +714,9 @@ func (c *ServerConfig) Validate() error {
 	if _, err := egress.NewPolicy(c.Scheduler.Alerts.AllowedCIDRs); err != nil {
 		return fmt.Errorf("scheduler.alerts.allowed_cidrs: %w", err)
 	}
-	// Both providers mint the app's own HS256 _token (oidc mints it after the IdP
-	// verify), so the JWT secret is required for either.
-	if (c.Auth.Provider == AuthProviderJWT || c.Auth.Provider == AuthProviderOIDC) && c.Auth.JWT.Secret == "" {
+	// Every provider mints the app's own HS256 _token (oidc and iap mint it
+	// after verifying the IdP's token), so the JWT secret is required for each.
+	if (c.Auth.Provider == AuthProviderJWT || c.Auth.Provider == AuthProviderOIDC || c.Auth.Provider == AuthProviderIAP) && c.Auth.JWT.Secret == "" {
 		return errors.New("auth.jwt.secret is required (set DEXAFLOW_AUTH_JWT_SECRET)")
 	}
 	if err := c.validateJWTSecretStrength(); err != nil {
