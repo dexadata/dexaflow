@@ -13,7 +13,7 @@ func TestToDagDTO(t *testing.T) {
 	d := toDagDTO(domain.DAG{
 		DagID: "etl", Owner: "data", Tags: []string{"a", "b"},
 		Schedule: &sched, IsPaused: true, MaxActiveRuns: 16,
-	})
+	}, time.Now())
 	if d.DagID != "etl" || d.DagDisplayName != "etl" || !d.IsPaused {
 		t.Errorf("unexpected dag dto: %+v", d)
 	}
@@ -29,7 +29,7 @@ func TestToDagDTO(t *testing.T) {
 }
 
 func TestToDagDTONilSchedule(t *testing.T) {
-	if d := toDagDTO(domain.DAG{DagID: "manual"}); d.ScheduleInterval != nil {
+	if d := toDagDTO(domain.DAG{DagID: "manual"}, time.Now()); d.ScheduleInterval != nil {
 		t.Errorf("nil schedule should map to nil interval, got %+v", d.ScheduleInterval)
 	}
 }

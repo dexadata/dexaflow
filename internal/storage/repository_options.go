@@ -17,6 +17,7 @@ type repoConfig struct {
 	varEncryption    VariableEncryption
 	extCoverage      externalSecretCoverage
 	pausedAtCreation *bool
+	singleTenant     *bool
 	xcomValues       XComValueDeleter
 }
 
@@ -27,6 +28,7 @@ func (r *Repository) apply(c repoConfig) {
 	r.varEncryption = c.varEncryption
 	r.extCoverage = c.extCoverage
 	r.pausedAtCreation = c.pausedAtCreation != nil && *c.pausedAtCreation
+	r.singleTenant = c.singleTenant != nil && *c.singleTenant
 	r.xcomValues = c.xcomValues
 }
 
@@ -59,6 +61,13 @@ func WithDagsArePausedAtCreation(paused bool) Option {
 	return func(cfg *repoConfig) { cfg.pausedAtCreation = &paused }
 }
 
+// WithSingleTenant sets whether EnsureTenant refuses to create a second tenant
+// (tenancy.mode single, #2762). It never affects a tenant that exists, nor a
+// database that already holds several. Without it, tenants are created freely.
+func WithSingleTenant(single bool) Option {
+	return func(cfg *repoConfig) { cfg.singleTenant = &single }
+}
+
 // WithXComBackend sets the XCom value store, so a clear deletes the values of
 // the attempts it clears and not only their index rows (#1131). Without it a
 // clear removes only the index rows.
@@ -71,13 +80,15 @@ func WithXComBackend(b XComValueDeleter) Option {
 var (
 	ErrNoXComBackend      = errors.New("storage: server repository needs WithXComBackend")
 	ErrNoPausedAtCreation = errors.New("storage: server repository needs WithDagsArePausedAtCreation")
+	ErrNoTenancy          = errors.New("storage: server repository needs WithSingleTenant")
 )
 
 // NewServerRepository builds the control plane's Repository. Unlike
 // NewRepository it refuses to build one whose missing options would silently
 // change behavior: without an XCom backend a clear leaves the values of the
 // cleared attempts behind, and without dags_are_paused_at_creation new DAGs
-// start active where the server default pauses them. The cipher, Variable
+// start active where the server default pauses them, and without the tenancy
+// mode any number of tenants can be created. The cipher, Variable
 // encryption and external-secret coverage stay optional, because running
 // without each is a supported configuration the server already reports.
 func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error) {
@@ -90,6 +101,9 @@ func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error) {
 	}
 	if c.pausedAtCreation == nil {
 		return nil, ErrNoPausedAtCreation
+	}
+	if c.singleTenant == nil {
+		return nil, ErrNoTenancy
 	}
 	return NewRepository(pg, opts...), nil
 }

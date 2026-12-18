@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/scheduler"
@@ -24,13 +23,16 @@ import (
 
 // SchedulerStore is the sqlc-backed implementation of scheduler.Store.
 type SchedulerStore struct {
-	q     *queries.Queries
-	pool  poolBeginner
+	q    *queries.Queries
+	pool poolBeginner
+	// txb opens the incremental tick's snapshot transactions (LoadView,
+	// ReadViewChanges, ADR 0115).
+	txb   viewTxBeginner
 	specs *specCache
 	// warmExec is the operator's warm-pool config, consulted by ActiveWarmTargets
 	// to resolve each active dag_version's effective warm target (ADR 0058 N1b2b).
 	// Zero value = warm pools off, so ActiveWarmTargets reports every target as 0.
-	warmExec config.ExecutionSection
+	warmExec WarmExecution
 	// warmPolicy is the operator's execution allowlist (issue #537 C2).
 	// ActiveWarmTargets drops a version whose image it refuses, so no warm pod
 	// ever starts on an image dispatch would refuse. Nil allows every image.
@@ -58,7 +60,7 @@ type poolBeginner interface {
 
 // NewSchedulerStore builds a SchedulerStore over the given Postgres connection.
 func NewSchedulerStore(pg *Postgres) *SchedulerStore {
-	return &SchedulerStore{q: pg.Queries, pool: pg.Pool, specs: sharedSpecCache(pg)}
+	return &SchedulerStore{q: pg.Queries, pool: pg.Pool, txb: pg.Pool, specs: sharedSpecCache(pg)}
 }
 
 // ActiveRuns returns every queued/running run with its topology and task states.
@@ -175,18 +177,32 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 	if err != nil {
 		return nil, fmt.Errorf("listing active runs: %w", err)
 	}
+	return s.projectRuns(ctx, s.q, rows, true)
+}
+
+// projectRuns reads the task instances of rows and projects each run, then
+// reads the previous run of those that depend on their past, all through q
+// (the pool, or one transaction). full marks a read of every active run, whose
+// row count sizes the next one.
+func (s *SchedulerStore) projectRuns(ctx context.Context, q *queries.Queries, rows []queries.ListActiveDagRunsRow, full bool) ([]scheduler.RunState, error) {
 	// The previous tick's row count plus a sixteenth sizes this tick's read
 	// (#2325): the set of active task instances changes little tick to tick.
-	last := int(s.lastTickRows.Load())
-	tisByRun, err := s.taskInstancesByRun(ctx, rows, last+last/16)
+	hint := 0
+	if full {
+		last := int(s.lastTickRows.Load())
+		hint = last + last/16
+	}
+	tisByRun, err := s.taskInstancesByRun(ctx, q, rows, hint)
 	if err != nil {
 		return nil, err
 	}
-	total := 0
-	for _, tis := range tisByRun {
-		total += len(tis)
+	if full {
+		total := 0
+		for _, tis := range tisByRun {
+			total += len(tis)
+		}
+		s.lastTickRows.Store(int64(total))
 	}
-	s.lastTickRows.Store(int64(total))
 	out := make([]scheduler.RunState, 0, len(rows))
 	// Runs with a task that depends on its past (#2350) read their previous
 	// run after the loop, in a few batched reads.
@@ -201,7 +217,7 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 		// getWithGraph, like getForTick, keeps every version this tick reads
 		// cached through the next tick, so more active versions than the cache
 		// bound never thrash.
-		cached, graph, err := s.specs.getWithGraph(ctx, s.q, run.DagVersionID)
+		cached, graph, err := s.specs.getWithGraph(ctx, q, run.DagVersionID)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +230,7 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 		}
 		out = append(out, state)
 	}
-	if err := s.loadPastRuns(ctx, out, past); err != nil {
+	if err := s.loadPastRuns(ctx, q, out, past); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -261,11 +277,13 @@ func projectRunState(row queries.ListActiveDagRunsRow, cached domain.DAGSpec, gr
 		RunID:                uuidToString(run.ID),
 		DisplayRunID:         run.RunID,
 		LogicalDate:          rfc3339OrEmpty(run.LogicalDate),
+		DataIntervalEnd:      rfc3339OrEmpty(run.DataIntervalEnd),
 		Trigger:              string(run.Trigger),
 		Schedule:             strOrEmpty(spec.Schedule),
 		ScheduleTimezone:     spec.ScheduleTZ,
 		DagID:                spec.DagID,
 		DagVersionID:         uuidToString(run.DagVersionID),
+		QueuedAt:             run.QueuedAt.Time,
 		TenantID:             uuidToString(run.TenantID),
 		State:                domain.DagRunState(run.State),
 		Held:                 row.DagPaused,
@@ -290,6 +308,7 @@ func projectRunState(row queries.ListActiveDagRunsRow, cached domain.DAGSpec, gr
 		Now:                  now,
 		Alerts:               spec.Alerts,
 		MaxActiveTasks:       spec.MaxActiveTasks,
+		DagCallbacks:         spec.DagCallbacks,
 	}
 }
 
@@ -305,7 +324,7 @@ func projectRunState(row queries.ListActiveDagRunsRow, cached domain.DAGSpec, gr
 //
 // sizeHint is how many rows the caller expects; the tick passes the previous
 // tick's count so the result is allocated once instead of grown.
-func (s *SchedulerStore) taskInstancesByRun(ctx context.Context, runs []queries.ListActiveDagRunsRow, sizeHint int) (map[pgtype.UUID][]planTaskInstance, error) {
+func (s *SchedulerStore) taskInstancesByRun(ctx context.Context, q *queries.Queries, runs []queries.ListActiveDagRunsRow, sizeHint int) (map[pgtype.UUID][]planTaskInstance, error) {
 	if len(runs) == 0 {
 		return map[pgtype.UUID][]planTaskInstance{}, nil
 	}
@@ -313,7 +332,7 @@ func (s *SchedulerStore) taskInstancesByRun(ctx context.Context, runs []queries.
 	for i, run := range runs {
 		ids[i] = run.DagRun.ID
 	}
-	tis, err := s.q.ListTaskInstancePlanStateByRunsSized(ctx, ids, sizeHint)
+	tis, err := q.ListTaskInstancePlanStateByRunsSized(ctx, ids, sizeHint)
 	if err != nil {
 		return nil, fmt.Errorf("listing task instances: %w", err)
 	}
@@ -348,7 +367,7 @@ func groupByRun(tis []planTaskInstance, runs int) map[pgtype.UUID][]planTaskInst
 // skips a version none of whose tasks dispatch would place on a warm worker
 // (#2065). main.go calls it only when warm pools are enabled; left unset, warm
 // pools read as off (every target 0).
-func (s *SchedulerStore) SetWarmExecution(exec config.ExecutionSection, policy *domain.ExecutionPolicy, placement domain.WarmPolicy) {
+func (s *SchedulerStore) SetWarmExecution(exec WarmExecution, policy *domain.ExecutionPolicy, placement domain.WarmPolicy) {
 	s.warmExec = exec
 	s.warmPolicy = policy
 	s.warmPlacement = placement
@@ -377,6 +396,9 @@ func (s *SchedulerStore) ListProvisionalInfraFailures(ctx context.Context) ([]ex
 			TaskID:         r.TaskID,
 			TryNumber:      int(r.TryNumber),
 			AttemptEpoch:   int(r.AttemptEpoch),
+			WarmWorkerID:   r.WarmWorkerID,
+			// The identity the attempt was bound under (ADR 0116).
+			WarmWorkerIdentity: r.WarmWorkerIdentity,
 		})
 	}
 	return out, nil
@@ -441,9 +463,8 @@ func hasLiveTask(tis []planTaskInstance) bool {
 }
 
 // MaterializeTasks creates a none-state task instance for each task in the run,
-// in one batched COPY rather than T INSERT round-trips. The rows are identical
-// to the per-task loop this replaced: try_number pinned to 1, state none, and
-// max_tries derived from the task's retries (default 1). An empty task set is a
+// in one batched INSERT rather than T round-trips: try_number 1, state none,
+// and max_tries derived from the task's retries (default 1). An empty task set is a
 // no-op (a DAG with no tasks materializes nothing).
 func (s *SchedulerStore) MaterializeTasks(ctx context.Context, runID string, tasks []domain.TaskSpec) error {
 	rid, err := parseUUID(runID)
@@ -463,43 +484,34 @@ func (s *SchedulerStore) MaterializeTasks(ctx context.Context, runID string, tas
 	return nil
 }
 
-// taskInstanceRows builds the COPY rows MaterializeTasks writes, one per task.
-func taskInstanceRows(tenantID, runID pgtype.UUID, tasks []domain.TaskSpec) []queries.CreateTaskInstancesParams {
-	rows := make([]queries.CreateTaskInstancesParams, len(tasks))
+// taskInstanceRows builds the arguments of the insert MaterializeTasks and the
+// rebind of a clear make, one array element per task.
+func taskInstanceRows(tenantID, runID pgtype.UUID, tasks []domain.TaskSpec) queries.CreateTaskInstancesParams {
+	rows := queries.CreateTaskInstancesParams{
+		TenantID:  tenantID,
+		DagRunID:  runID,
+		TaskIds:   make([]string, len(tasks)),
+		Operators: make([]string, len(tasks)),
+		MaxTries:  make([]int32, len(tasks)),
+		Pools:     make([]string, len(tasks)),
+		PoolSlots: make([]int32, len(tasks)),
+	}
 	for i, t := range tasks {
-		maxTries := int32(1)
+		rows.TaskIds[i] = t.TaskID
+		rows.Operators[i] = string(t.Type)
+		rows.MaxTries[i] = 1
 		if t.Retries != nil {
-			maxTries = toInt32(*t.Retries + 1)
+			rows.MaxTries[i] = toInt32(*t.Retries + 1)
 		}
-		rows[i] = queries.CreateTaskInstancesParams{
-			TenantID: tenantID,
-			DagRunID: runID,
-			TaskID:   t.TaskID,
-			Operator: string(t.Type),
-			MaxTries: maxTries,
-			State:    queries.TaskStateNone,
-			// A NULL pool is the implicit default_pool; the pool-usage query and the
-			// admission gate both resolve it the same way, so an unset pool needs no
-			// sentinel value written here. Carried through the batched COPY path so
-			// pool occupancy is attributed correctly (Wave-2 review HIGH-1).
-			Pool:      poolOrNil(t.Pool),
-			TryNumber: 1,
-			// The size the admission gate charges the task (ADR 0066), so
-			// PoolSlotUsage sums slots rather than counting instances (#1499).
-			PoolSlots: toInt32(t.EffectivePoolSlots()),
-		}
+		// An unset pool is the implicit default_pool: the query stores it as NULL,
+		// and the pool-usage query and the admission gate both resolve it the same
+		// way, so it needs no sentinel value here.
+		rows.Pools[i] = t.Pool
+		// The size the admission gate charges the task (ADR 0066), so
+		// PoolSlotUsage sums slots rather than counting instances (#1499).
+		rows.PoolSlots[i] = toInt32(t.EffectivePoolSlots())
 	}
 	return rows
-}
-
-// poolOrNil maps an unset task pool to a NULL column so a task with no declared
-// pool is stored as the implicit default_pool (resolved at read time), matching
-// the admission gate's default-pool fallback.
-func poolOrNil(pool string) *string {
-	if pool == "" {
-		return nil
-	}
-	return &pool
 }
 
 // PoolBudgets returns every named pool's slot cap keyed by
@@ -803,18 +815,26 @@ func (s *SchedulerStore) RedispatchReschedule(ctx context.Context, runID, taskID
 	})
 }
 
-// SetRunState moves a run from the state the caller read to another one. It
-// reports false when no row moved: the run is no longer in from (a clear
-// re-opened it, a user marked it), so it is left as it is (#2047).
-func (s *SchedulerStore) SetRunState(ctx context.Context, runID string, from, to domain.DagRunState) (bool, error) {
-	rid, err := parseUUID(runID)
+// SettleRun moves a run of the tenant from the state the caller read to
+// another one. It reports false when no row moved: the run is no longer in
+// from (a clear re-opened it, a user marked it), so it is left as it is
+// (#2047). With ClaimCallback the same statement claims the run's DAG-level
+// callback and writes its callback attempt (ADR 0113).
+func (s *SchedulerStore) SettleRun(ctx context.Context, settle scheduler.RunSettle) (bool, error) {
+	rid, err := parseUUID(settle.RunID)
+	if err != nil {
+		return false, err
+	}
+	tid, err := parseUUID(settle.TenantID)
 	if err != nil {
 		return false, err
 	}
 	n, err := s.q.StampDagRunState(ctx, queries.StampDagRunStateParams{
-		ID:        rid,
-		State:     queries.DagRunState(to),
-		FromState: queries.DagRunState(from),
+		RunID:         rid,
+		TenantID:      tid,
+		State:         queries.DagRunState(settle.To),
+		FromState:     queries.DagRunState(settle.From),
+		ClaimCallback: settle.ClaimCallback,
 	})
 	return n > 0, err
 }
@@ -1453,20 +1473,4 @@ func reapCursorArgs(c execution.ReapCursor) (pgtype.Timestamptz, pgtype.UUID, er
 		return pgtype.Timestamptz{}, pgtype.UUID{}, fmt.Errorf("reap cursor: %w", err)
 	}
 	return pgtype.Timestamptz{Time: c.At, Valid: true}, id, nil
-}
-
-// FailStoppedTenantTaskInstances fails the queued and running task instances
-// of the tenant while it is suspended in stop mode, and returns how many it
-// failed (scheduler.TenantStopper, #2181). Once the suspension is lifted or
-// changed to another mode it fails nothing.
-func (s *SchedulerStore) FailStoppedTenantTaskInstances(ctx context.Context, tenantID string) (int64, error) {
-	tid, err := parseUUID(tenantID)
-	if err != nil {
-		return 0, err
-	}
-	n, err := s.q.FailStoppedTenantTaskInstances(ctx, tid)
-	if err != nil {
-		return 0, fmt.Errorf("failing the task instances of a stopped tenant: %w", err)
-	}
-	return n, nil
 }

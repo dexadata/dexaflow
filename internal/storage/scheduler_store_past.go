@@ -84,7 +84,7 @@ func pastTaskIDs(runs []scheduler.RunState, cands []pastCandidate) []string {
 // previous run keeps a nil Past, which holds nothing; so does a run of a DAG
 // with catchup on whose previous run is before the DAG's start_date, as in
 // Airflow, where the task was not active back then.
-func (s *SchedulerStore) loadPastRuns(ctx context.Context, runs []scheduler.RunState, cands []pastCandidate) error {
+func (s *SchedulerStore) loadPastRuns(ctx context.Context, q *queries.Queries, runs []scheduler.RunState, cands []pastCandidate) error {
 	if len(cands) == 0 {
 		return nil
 	}
@@ -98,7 +98,7 @@ func (s *SchedulerStore) loadPastRuns(ctx context.Context, runs []scheduler.RunS
 		params.RunIds[i], params.TenantIds[i], params.Catchup[i] = c.runID, c.tenantID, c.catchup
 		byRun[c.runID] = c
 	}
-	all, err := s.q.ListPreviousDagRuns(ctx, params)
+	all, err := q.ListPreviousDagRuns(ctx, params)
 	if err != nil {
 		return fmt.Errorf("listing previous runs: %w", err)
 	}
@@ -114,7 +114,7 @@ func (s *SchedulerStore) loadPastRuns(ctx context.Context, runs []scheduler.RunS
 	for i, p := range prev {
 		states.RunIds[i], states.TenantIds[i] = p.PreviousID, p.TenantID
 	}
-	rows, err := s.q.ListPastTaskStates(ctx, states)
+	rows, err := q.ListPastTaskStates(ctx, states)
 	if err != nil {
 		return fmt.Errorf("listing previous task states: %w", err)
 	}
@@ -136,7 +136,7 @@ func (s *SchedulerStore) loadPastRuns(ctx context.Context, runs []scheduler.RunS
 			earlier.TaskIds = append(earlier.TaskIds, id)
 		}
 	}
-	return s.loadEarlier(ctx, runs, byRun, earlier)
+	return s.loadEarlier(ctx, q, runs, byRun, earlier)
 }
 
 // sinceStartDate drops a previous run before the DAG's start_date when the
@@ -190,11 +190,11 @@ func firstInstanceAsks(run scheduler.RunState, past *scheduler.PastRun) []string
 
 // loadEarlier fills Past.Earlier from one read for every (run, task) pair
 // asked. Most ticks ask nothing.
-func (s *SchedulerStore) loadEarlier(ctx context.Context, runs []scheduler.RunState, byRun map[pgtype.UUID]pastCandidate, ask queries.ListTasksWithEarlierInstanceParams) error {
+func (s *SchedulerStore) loadEarlier(ctx context.Context, q *queries.Queries, runs []scheduler.RunState, byRun map[pgtype.UUID]pastCandidate, ask queries.ListTasksWithEarlierInstanceParams) error {
 	if len(ask.RunIds) == 0 {
 		return nil
 	}
-	found, err := s.q.ListTasksWithEarlierInstance(ctx, ask)
+	found, err := q.ListTasksWithEarlierInstance(ctx, ask)
 	if err != nil {
 		return fmt.Errorf("listing earlier task instances: %w", err)
 	}

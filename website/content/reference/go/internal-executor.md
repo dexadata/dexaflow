@@ -36,6 +36,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type DispatchLostReapStore](<#DispatchLostReapStore>)
 - [type Disposition](<#Disposition>)
 - [type Executor](<#Executor>)
+- [type FinishedPodsRecorder](<#FinishedPodsRecorder>)
 - [type HeartbeatFleet](<#HeartbeatFleet>)
 - [type HeartbeatFleetCounter](<#HeartbeatFleetCounter>)
 - [type HeartbeatReapStore](<#HeartbeatReapStore>)
@@ -80,6 +81,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func ParseAgentIdentity\(raw string\) \(PodIdentity, error\)](<#ParseAgentIdentity>)
 - [type PodInformer](<#PodInformer>)
   - [func NewPodInformer\(clientset kubernetes.Interface, namespace string\) \*PodInformer](<#NewPodInformer>)
+  - [func \(p \*PodInformer\) CachedPod\(namespace, name string\) \(\*corev1.Pod, bool\)](<#PodInformer.CachedPod>)
   - [func \(p \*PodInformer\) CachedPodActive\(a Attempt\) bool](<#PodInformer.CachedPodActive>)
   - [func \(p \*PodInformer\) HasSynced\(\) bool](<#PodInformer.HasSynced>)
   - [func \(p \*PodInformer\) Shutdown\(\)](<#PodInformer.Shutdown>)
@@ -117,15 +119,20 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type ReaperStore](<#ReaperStore>)
 - [type Reconciler](<#Reconciler>)
   - [func NewReconciler\(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter\) \*Reconciler](<#NewReconciler>)
+  - [func \(r \*Reconciler\) ForgetSettledPods\(\)](<#Reconciler.ForgetSettledPods>)
   - [func \(r \*Reconciler\) LastSweepCompletedAt\(\) time.Time](<#Reconciler.LastSweepCompletedAt>)
   - [func \(r \*Reconciler\) Reconcile\(ctx context.Context\) error](<#Reconciler.Reconcile>)
   - [func \(r \*Reconciler\) SetAbandonedPodTeardown\(store AttemptLiveness, stopper PodStopper, gate func\(context.Context\) bool, grace time.Duration, rec DecisionRecorder\)](<#Reconciler.SetAbandonedPodTeardown>)
   - [func \(r \*Reconciler\) SetDecisionRecorder\(d DecisionRecorder\)](<#Reconciler.SetDecisionRecorder>)
+  - [func \(r \*Reconciler\) SetFinishedPodsRecorder\(rec FinishedPodsRecorder\)](<#Reconciler.SetFinishedPodsRecorder>)
   - [func \(r \*Reconciler\) SetInfraConfirmer\(c InfraConfirmer\)](<#Reconciler.SetInfraConfirmer>)
   - [func \(r \*Reconciler\) SetInfraOverrideObservers\(rec InfraOverrideRecorder, sink logSink\)](<#Reconciler.SetInfraOverrideObservers>)
+  - [func \(r \*Reconciler\) SetLeaderSince\(fn func\(\) time.Time\)](<#Reconciler.SetLeaderSince>)
   - [func \(r \*Reconciler\) SetPendingTimeout\(d time.Duration\)](<#Reconciler.SetPendingTimeout>)
+  - [func \(r \*Reconciler\) SetPodGC\(budget, workers int\)](<#Reconciler.SetPodGC>)
   - [func \(r \*Reconciler\) SetPodSnapshotter\(s PodSnapshotter\)](<#Reconciler.SetPodSnapshotter>)
   - [func \(r \*Reconciler\) SetSettledRunCollection\(c SettledRunChecker\)](<#Reconciler.SetSettledRunCollection>)
+  - [func \(r \*Reconciler\) SetWarmMarkEvidence\(beats WarmWorkerBeats, fleet WarmPodLister, term func\(\) time.Time\)](<#Reconciler.SetWarmMarkEvidence>)
   - [func \(r \*Reconciler\) SettleFromEvent\(ctx context.Context, pod \*corev1.Pod, present bool\) \(bool, error\)](<#Reconciler.SettleFromEvent>)
 - [type Request](<#Request>)
 - [type ResilienceLadder](<#ResilienceLadder>)
@@ -153,6 +160,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type WarmPodInformer](<#WarmPodInformer>)
   - [func NewWarmPodInformer\(clientset kubernetes.Interface, namespace string\) \(\*WarmPodInformer, error\)](<#NewWarmPodInformer>)
   - [func \(w \*WarmPodInformer\) BeginCreate\(t WarmTarget\)](<#WarmPodInformer.BeginCreate>)
+  - [func \(w \*WarmPodInformer\) CachedPod\(namespace, name string\) \(\*corev1.Pod, bool\)](<#WarmPodInformer.CachedPod>)
   - [func \(w \*WarmPodInformer\) CachedWarmPods\(\) \(\[\]WarmPodInfo, bool\)](<#WarmPodInformer.CachedWarmPods>)
   - [func \(w \*WarmPodInformer\) Changes\(\) \<\-chan struct\{\}](<#WarmPodInformer.Changes>)
   - [func \(w \*WarmPodInformer\) Covers\(names \[\]string\) bool](<#WarmPodInformer.Covers>)
@@ -174,6 +182,10 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type WarmTarget](<#WarmTarget>)
 - [type WarmTargetSource](<#WarmTargetSource>)
 - [type WarmTerminationLookup](<#WarmTerminationLookup>)
+- [type WarmWaitReason](<#WarmWaitReason>)
+  - [func \(w WarmWaitReason\) String\(\) string](<#WarmWaitReason.String>)
+- [type WarmWorkerBeat](<#WarmWorkerBeat>)
+- [type WarmWorkerBeats](<#WarmWorkerBeats>)
 - [type WarmWorkerLostReapStore](<#WarmWorkerLostReapStore>)
 
 
@@ -524,6 +536,17 @@ Executor is execution.Executor.
 type Executor = execution.Executor
 ```
 
+<a name="FinishedPodsRecorder"></a>
+## type [FinishedPodsRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_gc_budget.go#L23-L25>)
+
+FinishedPodsRecorder receives the number of finished task pods each sweep saw, collected or not \(dexaflow\_executor\_finished\_pods\).
+
+```go
+type FinishedPodsRecorder interface {
+    SetExecutorFinishedPods(n int)
+}
+```
+
 <a name="HeartbeatFleet"></a>
 ## type [HeartbeatFleet](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L52>)
 
@@ -742,7 +765,7 @@ A present\-but\-finished pod is reported apart from an absence on purpose. The p
 Try\-number is pinned, the same invariant guard as DeleteTaskPod above. The retry rail resets up\_for\_retry \-\> none with try\_number\+1 and the planner re\-queues the TI \(storage/queries/runs.sql\), so a \`queued\`/\`running\` TI can be on try 2 while try 1's pod still lingers Pending after a failed best\-effort delete. Selecting on \(run, task\) alone would match that stale older pod and false\-defer the reap of the current attempt forever \(\#723\). Asking about the attempt the reaper is about to fail is the correct liveness question. The epoch is pinned for the same reason \(ADR 0051 amendment\): an infra re\-place keeps the try, so a lingering pod of the superseded execution must not defer the reap of its replacement.
 
 <a name="KubernetesWarmPods"></a>
-## type [KubernetesWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L25-L34>)
+## type [KubernetesWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L26-L35>)
 
 KubernetesWarmPods is the production WarmPodClient: it lists warm pods by the warm\-worker label, builds new ones via the injected spec func \+ BuildWarmPod, and deletes them, all in one namespace. It owns the label selector so the executor's warm\-worker label contract stays private to this package.
 
@@ -753,7 +776,7 @@ type KubernetesWarmPods struct {
 ```
 
 <a name="NewKubernetesWarmPods"></a>
-### func [NewKubernetesWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L38>)
+### func [NewKubernetesWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L39>)
 
 ```go
 func NewKubernetesWarmPods(cs kubernetes.Interface, namespace string, newSpec WarmPodSpecFunc) *KubernetesWarmPods
@@ -762,7 +785,7 @@ func NewKubernetesWarmPods(cs kubernetes.Interface, namespace string, newSpec Wa
 NewKubernetesWarmPods builds the cluster\-backed warm\-pod client. newSpec is the auth/config\-aware builder invoked per create; List and Delete do not need it.
 
 <a name="KubernetesWarmPods.CreateWarmPod"></a>
-### func \(\*KubernetesWarmPods\) [CreateWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L130>)
+### func \(\*KubernetesWarmPods\) [CreateWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L235>)
 
 ```go
 func (k *KubernetesWarmPods) CreateWarmPod(ctx context.Context, t WarmTarget, anchorName, anchorUID string) (string, error)
@@ -771,7 +794,7 @@ func (k *KubernetesWarmPods) CreateWarmPod(ctx context.Context, t WarmTarget, an
 CreateWarmPod mints the target's warm\-pod spec, builds the pod, and creates it. anchorName/anchorUID identify the version's GC\-anchor ConfigMap \(ADR 0058 D11\); when non\-empty they are threaded onto the spec so BuildWarmPod stamps the pod's ownerReference to the anchor. The reconciler ensures the anchor and reads its UID before any create, so both are populated on the live path; a caller that passes them empty gets a bare pod, unchanged.
 
 <a name="KubernetesWarmPods.DeleteWarmAnchor"></a>
-### func \(\*KubernetesWarmPods\) [DeleteWarmAnchor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L196>)
+### func \(\*KubernetesWarmPods\) [DeleteWarmAnchor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L301>)
 
 ```go
 func (k *KubernetesWarmPods) DeleteWarmAnchor(ctx context.Context, dagVersionID string) error
@@ -780,7 +803,7 @@ func (k *KubernetesWarmPods) DeleteWarmAnchor(ctx context.Context, dagVersionID 
 DeleteWarmAnchor deletes the per\-dag\-version GC\-anchor ConfigMap \(ADR 0058 D11\), tolerating NotFound \(already gone / never created\). The reconciler calls this ONLY for a fully\-drained inactive version \(zero live pods\), so the cascade the ownerReference sets up is a no\-op — it can never kill a live warm attempt.
 
 <a name="KubernetesWarmPods.DeleteWarmPod"></a>
-### func \(\*KubernetesWarmPods\) [DeleteWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L150>)
+### func \(\*KubernetesWarmPods\) [DeleteWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L255>)
 
 ```go
 func (k *KubernetesWarmPods) DeleteWarmPod(ctx context.Context, name string) error
@@ -789,7 +812,7 @@ func (k *KubernetesWarmPods) DeleteWarmPod(ctx context.Context, name string) err
 DeleteWarmPod removes one warm worker by name.
 
 <a name="KubernetesWarmPods.EnsureWarmAnchor"></a>
-### func \(\*KubernetesWarmPods\) [EnsureWarmAnchor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L165>)
+### func \(\*KubernetesWarmPods\) [EnsureWarmAnchor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L270>)
 
 ```go
 func (k *KubernetesWarmPods) EnsureWarmAnchor(ctx context.Context, dagVersionID string) (string, error)
@@ -798,7 +821,7 @@ func (k *KubernetesWarmPods) EnsureWarmAnchor(ctx context.Context, dagVersionID 
 EnsureWarmAnchor ensures the per\-dag\-version GC\-anchor ConfigMap exists and returns its UID \(ADR 0058 D11\). The anchor owns the version's warm pods via an ownerReference, so on control\-plane loss / namespace teardown the pods are cascade\-GC'd — the orphan class the reconciler\-as\-deleter cannot cover. It is create\-then\-read and idempotent: an AlreadyExists \(a prior tick, or another leader\) is success, and the UID is read back with a GET so every pod created this tick is stamped with the SAME owner UID. The anchor carries no data \(empty ConfigMap\); the labels only make it discoverable.
 
 <a name="KubernetesWarmPods.LastTerminationReason"></a>
-### func \(\*KubernetesWarmPods\) [LastTerminationReason](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L89>)
+### func \(\*KubernetesWarmPods\) [LastTerminationReason](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L90>)
 
 ```go
 func (k *KubernetesWarmPods) LastTerminationReason(podName string) string
@@ -807,7 +830,7 @@ func (k *KubernetesWarmPods) LastTerminationReason(podName string) string
 LastTerminationReason returns the warm\-worker container's terminated reason last observed for the named warm pod \(for example OOMKilled\), or "" when none was observed within the last warmTerminationMemory. It still answers after the pod is deleted, so the warm\-worker\-lost reaper can name an OOM kill of a worker the LIST no longer returns \(\#1835\).
 
 <a name="KubernetesWarmPods.ListWarmAnchors"></a>
-### func \(\*KubernetesWarmPods\) [ListWarmAnchors](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L52>)
+### func \(\*KubernetesWarmPods\) [ListWarmAnchors](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L53>)
 
 ```go
 func (k *KubernetesWarmPods) ListWarmAnchors(ctx context.Context) ([]string, error)
@@ -816,7 +839,7 @@ func (k *KubernetesWarmPods) ListWarmAnchors(ctx context.Context) ([]string, err
 ListWarmAnchors returns the dag\_version \(its label\) of every warm\-pool GC anchor in the namespace \(\#1500\). An anchor without the label reads "" and is skipped by the reconciler, never deleted on a guess.
 
 <a name="KubernetesWarmPods.ListWarmPods"></a>
-### func \(\*KubernetesWarmPods\) [ListWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L71>)
+### func \(\*KubernetesWarmPods\) [ListWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L72>)
 
 ```go
 func (k *KubernetesWarmPods) ListWarmPods(ctx context.Context) ([]WarmPodInfo, error)
@@ -996,6 +1019,15 @@ func NewPodInformer(clientset kubernetes.Interface, namespace string) *PodInform
 
 NewPodInformer builds a shared pod informer over the given cluster, scoped to namespace and to pods carrying the leoflow.io/run\-id label \(managed task pods\). Resync is 0: reads are level\-triggered on demand, so there are no logic\-bearing handlers to re\-fire. It does not start watching until Start is called.
 
+<a name="PodInformer.CachedPod"></a>
+### func \(\*PodInformer\) [CachedPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L180>)
+
+```go
+func (p *PodInformer) CachedPod(namespace, name string) (*corev1.Pod, bool)
+```
+
+CachedPod returns the named task pod from the cache, or false when the cache does not hold it \(not synced yet, another namespace, not a task pod\). The pod is the cache's own object: callers read it and never modify it. The token exchange reads reviewed pods here before a live GET \(\#1623\).
+
 <a name="PodInformer.CachedPodActive"></a>
 ### func \(\*PodInformer\) [CachedPodActive](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L152>)
 
@@ -1024,7 +1056,7 @@ func (p *PodInformer) Shutdown()
 Shutdown stops the watch and waits for the informer goroutines to exit. Safe to call more than once \(Start's ctx\-cancel path and an explicit caller may race\).
 
 <a name="PodInformer.SnapshotTaskPods"></a>
-### func \(\*PodInformer\) [SnapshotTaskPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L203>)
+### func \(\*PodInformer\) [SnapshotTaskPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L218>)
 
 ```go
 func (p *PodInformer) SnapshotTaskPods() ([]*corev1.Pod, error)
@@ -1221,7 +1253,7 @@ type PodSecurity = execution.PodSecurity
 ```
 
 <a name="PodSnapshotter"></a>
-## type [PodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L553-L558>)
+## type [PodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L554-L559>)
 
 PodSnapshotter supplies the reconciler's task\-pod set from a local cache instead of a live LIST every tick \(PR\-10\). It is safe here without a live confirm: the signal the reconciler acts on is presence of a terminal pod, which is monotonic \(a pod that reached Failed/Succeeded stays terminal\), and every settle is attempt\- and state\-guarded \(ADR 0052\), so at worst cache lag delays a settle by a tick. A nil snapshotter \(Lite/subprocess, or a cold start\) keeps the live LIST.
 
@@ -1483,7 +1515,7 @@ type ReaperStore interface {
 ```
 
 <a name="Reconciler"></a>
-## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L581-L620>)
+## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L582-L637>)
 
 Reconciler detects task pods whose task instance was never settled by the agent \(a pod killed before or during its report\) and records the true outcome — from the pod's durable outcome record where present, else its phase — so retries and run finalization proceed instead of stranding the task. It also garbage\-collects finished pods once they age out.
 
@@ -1496,7 +1528,7 @@ type Reconciler struct {
 ```
 
 <a name="NewReconciler"></a>
-### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L623>)
+### func [NewReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L640>)
 
 ```go
 func NewReconciler(clientset kubernetes.Interface, namespace string, reporter OutcomeReporter) *Reconciler
@@ -1504,8 +1536,17 @@ func NewReconciler(clientset kubernetes.Interface, namespace string, reporter Ou
 
 NewReconciler builds a Reconciler over the given cluster and outcome reporter.
 
+<a name="Reconciler.ForgetSettledPods"></a>
+### func \(\*Reconciler\) [ForgetSettledPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/settled_memory.go#L130>)
+
+```go
+func (r *Reconciler) ForgetSettledPods()
+```
+
+ForgetSettledPods empties the reconciler's memory of settled pods, so the next sweep settles every terminal pod again. The scheduler calls it on a failover it detects \(ADR 0115 section 2\): the settles the memory holds may be among the commits the failover lost.
+
 <a name="Reconciler.LastSweepCompletedAt"></a>
-### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L645>)
+### func \(\*Reconciler\) [LastSweepCompletedAt](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L662>)
 
 ```go
 func (r *Reconciler) LastSweepCompletedAt() time.Time
@@ -1516,7 +1557,7 @@ LastSweepCompletedAt reports when the last COMPLETED sweep started: the task\-po
 A sweep that could not list pods records nothing. A sweep whose individual settle failed on a DB error still counts: that pod is retried next sweep, and the gate's grace leaves room for the retry before any reaper may act.
 
 <a name="Reconciler.Reconcile"></a>
-### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L656>)
+### func \(\*Reconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L673>)
 
 ```go
 func (r *Reconciler) Reconcile(ctx context.Context) error
@@ -1542,6 +1583,15 @@ func (r *Reconciler) SetDecisionRecorder(d DecisionRecorder)
 
 SetDecisionRecorder counts the Pending bounds' settles as scheduler decisions: pending\_bound\_unschedulable and pending\_bound\_image\_pull, their \_started forms for an attempt that is running since the snapshot \(its pod is left alone\) and \_gone forms for one superseded or settled already \(its pod is collected\). Nil records nothing.
 
+<a name="Reconciler.SetFinishedPodsRecorder"></a>
+### func \(\*Reconciler\) [SetFinishedPodsRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_gc_budget.go#L37>)
+
+```go
+func (r *Reconciler) SetFinishedPodsRecorder(rec FinishedPodsRecorder)
+```
+
+SetFinishedPodsRecorder wires the finished pods metric; nil records nothing.
+
 <a name="Reconciler.SetInfraConfirmer"></a>
 ### func \(\*Reconciler\) [SetInfraConfirmer](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/infra_confirm.go#L24>)
 
@@ -1560,6 +1610,15 @@ func (r *Reconciler) SetInfraOverrideObservers(rec InfraOverrideRecorder, sink l
 
 SetInfraOverrideObservers wires what makes an override visible: a counter by mark and the sink the system line is appended to. Either may be nil.
 
+<a name="Reconciler.SetLeaderSince"></a>
+### func \(\*Reconciler\) [SetLeaderSince](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/settled_memory.go#L115>)
+
+```go
+func (r *Reconciler) SetLeaderSince(fn func() time.Time)
+```
+
+SetLeaderSince ties the reconciler's memory of settled pods to one leadership: fn reports when this process last acquired leadership, or the zero time while it does not lead \(Scheduler.LeaderSince\). Unset, the memory lives as long as the reconciler.
+
 <a name="Reconciler.SetPendingTimeout"></a>
 ### func \(\*Reconciler\) [SetPendingTimeout](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pending_bound.go#L59>)
 
@@ -1569,8 +1628,17 @@ func (r *Reconciler) SetPendingTimeout(d time.Duration)
 
 SetPendingTimeout sets executor.pending\_timeout\_seconds: a task pod unschedulable for longer than d is deleted and its task failed. Zero or negative \(the default\) leaves such pods waiting, as before.
 
+<a name="Reconciler.SetPodGC"></a>
+### func \(\*Reconciler\) [SetPodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_gc_budget.go#L30>)
+
+```go
+func (r *Reconciler) SetPodGC(budget, workers int)
+```
+
+SetPodGC bounds the deletes of one sweep to budget \(zero or negative: no bound, as before\) and runs the age based deletes on workers goroutines \(fewer than one: one\).
+
 <a name="Reconciler.SetPodSnapshotter"></a>
-### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L630>)
+### func \(\*Reconciler\) [SetPodSnapshotter](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L647>)
 
 ```go
 func (r *Reconciler) SetPodSnapshotter(s PodSnapshotter)
@@ -1587,8 +1655,17 @@ func (r *Reconciler) SetSettledRunCollection(c SettledRunChecker)
 
 SetSettledRunCollection turns on collecting a settled run's finished pods in one DeleteCollection. Nil \(the default\) keeps the age\-based GC only.
 
+<a name="Reconciler.SetWarmMarkEvidence"></a>
+### func \(\*Reconciler\) [SetWarmMarkEvidence](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L38>)
+
+```go
+func (r *Reconciler) SetWarmMarkEvidence(beats WarmWorkerBeats, fleet WarmPodLister, term func() time.Time)
+```
+
+SetWarmMarkEvidence makes the confirmation pass wait for a warm\-bound mark's worker \(ADR 0116, section 6\): beats is the worker registry, fleet the live warm pod set the warm\-worker\-lost reaper reads, and term the start of this replica's leadership, whose change drops the baselines. Unset, a warm\-bound mark is confirmed like any other.
+
 <a name="Reconciler.SettleFromEvent"></a>
-### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L761>)
+### func \(\*Reconciler\) [SettleFromEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L792>)
 
 ```go
 func (r *Reconciler) SettleFromEvent(ctx context.Context, pod *corev1.Pod, present bool) (bool, error)
@@ -1855,7 +1932,7 @@ type WarmBoundTI = execution.WarmBoundTI
 ```
 
 <a name="WarmPodCache"></a>
-## type [WarmPodCache](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L164-L178>)
+## type [WarmPodCache](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L283-L297>)
 
 WarmPodCache is the reconciler's cached read of the warm fleet \(the WarmPodInformer\), plus create expectations keyed by the created pod's name: a create the cache has not observed yet holds back further creates for its version and counts toward its tenant's budget, so a lagging cache cannot push a pool past its target, MaxPoolSize or MaxWarmPodsPerTenant.
 
@@ -1878,7 +1955,7 @@ type WarmPodCache interface {
 ```
 
 <a name="WarmPodClient"></a>
-## type [WarmPodClient](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L52-L64>)
+## type [WarmPodClient](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L167-L179>)
 
 WarmPodClient is the cluster side of warm\-pool reconciliation: list the warm fleet, create a new warm worker for a target \(which mints the bootstrap token, builds the pod via BuildWarmPod, and Creates it — the auth/config\-aware half, wired in main.go\), delete one by name, and manage the per\-dag\-version GC\-anchor ConfigMap \(ADR 0058 D11\). Kept as a narrow seam so the reconciler is unit\-tested with a fake and the executor imports neither auth nor config. KubernetesWarmPods is the production implementation.
 
@@ -1901,7 +1978,7 @@ type WarmPodClient interface {
 ```
 
 <a name="WarmPodInfo"></a>
-## type [WarmPodInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L26-L35>)
+## type [WarmPodInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L26-L56>)
 
 WarmPodInfo identifies one existing warm\-worker pod and the dag\_version it serves \(read from its labels\). The reconciler counts these per version.
 
@@ -1912,11 +1989,32 @@ type WarmPodInfo struct {
     Name         string
     DagVersionID string
     Terminal     bool
-    TenantID     string
+    // Deleting marks a pod with a deletion timestamp: it can never take an
+    // attempt, so it is not idle, and it is not deleted again (#1622).
+    Deleting bool
+    // FailedOnStart marks a Failed pod whose worker never ran, or ran less than
+    // warmStartGrace: a start failure, which backs the version's creates off
+    // (#1622).
+    FailedOnStart bool
+    TenantID      string
     // TerminationReason is the warm-worker container's terminated reason as the
     // kubelet reported it (for example OOMKilled), or "" while it runs. The
     // warm-worker-lost reaper names an OOM kill from it (#1218).
     TerminationReason string
+
+    // Waiting says why a pod that has not started its worker waits (#1622).
+    Waiting WarmWaitReason
+
+    // The start state (#1622), in Unix seconds so the fleet the tick copies
+    // stays small. CreatedUnix is the pod's creation time and StartedUnix when
+    // its worker container started running (0 while it has not). A pod that
+    // has not started is stuck, deleted and replaced instead of counting as
+    // idle forever, once it is warmFailingDeadline old while it waits on a
+    // failure (an image it cannot pull, a bad container config), or
+    // warmStartDeadline old otherwise. A CreatedUnix of 0 means the age is
+    // unknown and the pod is never judged stuck.
+    CreatedUnix int64
+    StartedUnix int64
 }
 ```
 
@@ -1950,6 +2048,15 @@ func (w *WarmPodInformer) BeginCreate(t WarmTarget)
 ```
 
 BeginCreate records a create about to be issued for t, before the call so a watch event that beats the caller is still matched.
+
+<a name="WarmPodInformer.CachedPod"></a>
+### func \(\*WarmPodInformer\) [CachedPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_informer.go#L389>)
+
+```go
+func (w *WarmPodInformer) CachedPod(namespace, name string) (*corev1.Pod, bool)
+```
+
+CachedPod returns the named warm pod from the cache, or false when the cache does not hold it. The pod is the cache's own object: callers read it and never modify it. The token exchange reads reviewed pods here before a live GET \(\#1623\).
 
 <a name="WarmPodInformer.CachedWarmPods"></a>
 ### func \(\*WarmPodInformer\) [CachedWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_informer.go#L185>)
@@ -2158,7 +2265,7 @@ type WarmPodSpec struct {
 ```
 
 <a name="WarmPodSpecFunc"></a>
-## type [WarmPodSpecFunc](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L19>)
+## type [WarmPodSpecFunc](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L20>)
 
 WarmPodSpecFunc mints the per\-pod bootstrap credential and fills the transport / connection / security fields for a warm worker of the target, returning a spec ready for BuildWarmPod. It is the auth\- and config\-aware half of warm\-pod creation, injected from main.go so the executor package imports neither auth nor config. It is called once per warm worker the reconciler needs to create.
 
@@ -2167,7 +2274,7 @@ type WarmPodSpecFunc func(t WarmTarget) (WarmPodSpec, error)
 ```
 
 <a name="WarmPoolReconciler"></a>
-## type [WarmPoolReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L100-L152>)
+## type [WarmPoolReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L215-L271>)
 
 WarmPoolReconciler maintains the IDLE warm\-worker buffer per active dag\_version \(ADR 0058 N1b2b \+ N1d\-b, model A2\). Each tick it reads the active targets, the existing warm fleet, and the busy set \(pods serving a running attempt\), then per version partitions the live pods into BUSY and IDLE and:
 
@@ -2189,7 +2296,7 @@ type WarmPoolReconciler struct {
 ```
 
 <a name="NewWarmPoolReconciler"></a>
-### func [NewWarmPoolReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L248>)
+### func [NewWarmPoolReconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L367>)
 
 ```go
 func NewWarmPoolReconciler(targets WarmTargetSource, pods WarmPodClient, busy BusyWarmWorkerSource, maxWarmPodsPerTenant int, logger *slog.Logger, rec DecisionRecorder) *WarmPoolReconciler
@@ -2198,7 +2305,7 @@ func NewWarmPoolReconciler(targets WarmTargetSource, pods WarmPodClient, busy Bu
 NewWarmPoolReconciler builds a reconciler over the given target source, pod client, and busy\-worker source. busy is REQUIRED: it classifies each live pod as busy or idle so scale\-down never kills an in\-flight attempt \(ADR 0058 N1d\-b M1\); without it every worker would look idle and a busy worker could be deleted, so a nil busy source \(or a busy\-list error at tick time\) makes the tick do nothing — do\-no\-harm. maxWarmPodsPerTenant is the per\-tenant aggregate cap \(M4\); \<= 0 disables tenant accounting \(pre\-M4 per\-version behavior\). logger and rec \(metrics\) are optional — a nil logger falls back to the default and a nil rec skips metering.
 
 <a name="WarmPoolReconciler.Reconcile"></a>
-### func \(\*WarmPoolReconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L260>)
+### func \(\*WarmPoolReconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L379>)
 
 ```go
 func (r *WarmPoolReconciler) Reconcile(ctx context.Context) error
@@ -2207,7 +2314,7 @@ func (r *WarmPoolReconciler) Reconcile(ctx context.Context) error
 Reconcile brings the warm fleet in line with the active targets for one tick. It returns an error only when it could not read the world \(the target source or the pod list failed\) so the ticker logs it and retries next tick without acting on a bad view; per\-version and per\-pod failures are logged/metered and isolated, and never abort the sweep.
 
 <a name="WarmPoolReconciler.SetCache"></a>
-### func \(\*WarmPoolReconciler\) [SetCache](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L183>)
+### func \(\*WarmPoolReconciler\) [SetCache](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L302>)
 
 ```go
 func (r *WarmPoolReconciler) SetCache(c WarmPodCache, parallelism int)
@@ -2241,6 +2348,67 @@ WarmTerminationLookup is the optional seam a WarmPodLister offers to name the ca
 ```go
 type WarmTerminationLookup interface {
     LastTerminationReason(podName string) string
+}
+```
+
+<a name="WarmWaitReason"></a>
+## type [WarmWaitReason](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L60>)
+
+WarmWaitReason is why a warm pod has not started its worker, reduced to the cases the start deadline tells apart \(\#1622\).
+
+```go
+type WarmWaitReason uint8
+```
+
+<a name="WarmWaitNone"></a>The wait reasons. WarmWaitFailing covers the waits the kubelet does not get out of alone \(ErrImagePull, ImagePullBackOff, InvalidImageName, CreateContainerConfigError, CreateContainerError\).
+
+```go
+const (
+    WarmWaitNone WarmWaitReason = iota
+    WarmWaitStarting
+    WarmWaitUnschedulable
+    WarmWaitFailing
+)
+```
+
+<a name="WarmWaitReason.String"></a>
+### func \(WarmWaitReason\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L73>)
+
+```go
+func (w WarmWaitReason) String() string
+```
+
+String names the reason for the log.
+
+<a name="WarmWorkerBeat"></a>
+## type [WarmWorkerBeat](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L11-L22>)
+
+WarmWorkerBeat is what the leader's worker registry last heard from a warm worker's pod, as the confirmation pass reads it \(ADR 0116, section 6\).
+
+```go
+type WarmWorkerBeat struct {
+    // OutcomeHold is the worker's capability flag: it keeps an outcome whose
+    // report did not land and re-sends it until the control plane takes it.
+    OutcomeHold bool
+    // Sequence is the worker's own heartbeat number.
+    Sequence uint64
+    // Received numbers the heartbeat among all the registry received.
+    Received uint64
+    // Names reports whether the heartbeat named the attempt asked about,
+    // still running or with its outcome held.
+    Names bool
+}
+```
+
+<a name="WarmWorkerBeats"></a>
+## type [WarmWorkerBeats](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_mark_wait.go#L28-L31>)
+
+WarmWorkerBeats is the narrow seam onto the leader's warm worker registry, in the same process: the last heartbeat a pod sent under the identity an attempt was bound with, judged for that attempt, and how many heartbeats the registry has received.
+
+```go
+type WarmWorkerBeats interface {
+    WarmWorkerBeat(identity, podName string, a Attempt) (WarmWorkerBeat, bool)
+    WarmBeatsReceived() uint64
 }
 ```
 

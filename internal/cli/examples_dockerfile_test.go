@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dexadata/dexaflow/internal/connectors"
 )
 
 // TestExamplesBuildFromGeneratedDockerfile drives the build's Dockerfile choice
@@ -81,7 +83,7 @@ func checkExampleBuildsFromYAML(t *testing.T, src string) {
 	if !strings.HasPrefix(df, "FROM "+publishedBaseRepo+":py"+cfg.PythonVersion) {
 		t.Errorf("not built on the published base:\n%s", df)
 	}
-	deps, eerr := cfg.EffectiveDependencies()
+	deps, eerr := connectors.EffectiveDependencies(cfg)
 	if eerr != nil {
 		t.Fatal(eerr)
 	}

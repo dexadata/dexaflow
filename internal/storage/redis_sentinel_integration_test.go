@@ -17,7 +17,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/internal/storeerr"
 	"github.com/dexadata/dexaflow/internal/xcom"
@@ -72,8 +71,8 @@ func TestRedisSentinelFailoverKeepsXComWorking(t *testing.T) {
 	addr := sentinelAddr(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	rd, err := storage.NewRedis(ctx, config.RedisSection{
-		Sentinel:    config.RedisSentinelSection{Master: "mymaster", Addrs: []string{addr}},
+	rd, err := storage.NewRedis(ctx, storage.RedisOptions{
+		Sentinel:    storage.RedisSentinelOptions{Master: "mymaster", Addrs: []string{addr}},
 		ReadTimeout: time.Second, DialTimeout: time.Second,
 	})
 	if err != nil {

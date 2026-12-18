@@ -284,7 +284,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "type": { "type": "string", "enum": ["slack", "webhook"], "description": "Channel: slack (incoming webhook) or webhook (generic HTTP POST)." },
+              "type": { "type": "string", "enum": ["slack", "google_chat", "teams", "discord", "webhook"], "description": "Channel: slack, google_chat, teams (Workflows webhook) or discord incoming webhook, or webhook (generic HTTP POST)." },
               "conn": { "type": "string", "minLength": 1, "description": "Managed Dexaflow connection id holding the endpoint and its secret. Required — no literal URLs/tokens in leoflow.yaml." },
               "message": { "type": "string", "description": "Optional notification body, templated with run context ({{dag}}, {{run_id}}, {{task}})." }
             },
@@ -292,6 +292,18 @@
             "additionalProperties": false
           }
         }
+      },
+      "additionalProperties": false
+    },
+
+    "callbacks": {
+      "type": "object",
+      "description": "The attempt that runs the DAG's on_failure_callback and on_success_callback once a run settles (ADR 0113): the secrets it may read and its deadlines. Without this block it gets the DAG-level connections and variables.",
+      "properties": {
+        "connections": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "Managed connection ids the callback may read." },
+        "variables": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "Airflow Variable names the callback may read." },
+        "start_within": { "type": "string", "pattern": "^[1-9][0-9]{0,6}(s|m|h)$", "default": "30m", "description": "How long a claimed callback may wait to start (a pod that cannot be placed) before it fails." },
+        "timeout": { "type": "string", "pattern": "^[1-9][0-9]{0,6}(s|m|h)$", "default": "10m", "description": "The callback's execution timeout." }
       },
       "additionalProperties": false
     },

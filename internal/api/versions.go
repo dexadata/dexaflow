@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -170,13 +171,29 @@ type specAdmission struct {
 	// not name one: it would keep the old runtime past the switch.
 	sourceModePrevious []string
 	policy             *domain.ExecutionPolicy
+	// secretScoping is auth.secret_scoping, which the secret-use gate reads.
+	secretScoping string
+}
+
+// secretUseGate is the gate a register or rollback by the request's
+// principal passes (domain.SecretUseGate): use:variable and use:connection
+// lift it. Roles decide, not token scopes: a deploy-scoped token of a user
+// who may use secrets deploys with them, and the deployer role, which holds
+// neither permission, may only keep what the DAG already receives.
+func (a specAdmission) secretUseGate(c *gin.Context) domain.SecretUseGate {
+	g := domain.SecretUseGate{Policy: a.secretScoping}
+	if u, ok := UserFromContext(c); ok {
+		g.MayUseVariables = u.HasPermission("use", "variable")
+		g.MayUseConnections = u.HasPermission("use", "connection")
+	}
+	return g
 }
 
 // checkWarn returns the first refusal of spec, each one the client's to fix,
 // or the warnings of an admitted spec. stage is stageRegister or
 // stageSetCurrent. A dry run (#1705) gets the same refusals and warnings, and
 // records nothing.
-func (a specAdmission) checkWarn(spec *domain.DAGSpec, stage string, dryRun bool) ([]string, error) {
+func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, dryRun bool) ([]string, error) {
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
@@ -198,8 +215,9 @@ func (a specAdmission) checkWarn(spec *domain.DAGSpec, stage string, dryRun bool
 		return nil, fmt.Errorf("source mode: DAG %q names %s, a previous runtime image (execution.source_mode.previous_images) that only versions registered before the switch run on; deploy it on the current runtime image %s", spec.DagID, spec.Image, a.sourceModeImage)
 	}
 	// The operator's execution allowlist (issue #629): refuse at push what
-	// dispatch would refuse anyway, so the author learns it now.
-	if err := a.policy.CheckSpec(spec); err != nil {
+	// dispatch would refuse anyway, so the author learns it now, narrowed to
+	// the pushing tenant (issue #2686).
+	if err := a.policy.ForTenant(tenant).CheckSpec(spec); err != nil {
 		return nil, err
 	}
 	return warnings, nil
@@ -312,7 +330,9 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 		AbortProblem(c, http.StatusBadRequest, "bad request", "dag_id in path does not match spec")
 		return
 	}
-	warnings, aerr := admission.checkWarn(&spec, stageRegister, dryRun != nil)
+	// Only the register's secret-use gate marks a version declared-only.
+	spec.ClearServerStamps()
+	warnings, aerr := admission.checkWarn(&spec, tenantOf(c), stageRegister, dryRun != nil)
 	if aerr != nil {
 		AbortProblem(c, http.StatusBadRequest, "invalid dag spec", aerr.Error())
 		return
@@ -326,13 +346,21 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 		AbortProblemCause(c, http.StatusInternalServerError, "internal error", detailInternal, err)
 		return
 	}
+	stamp, marked := secretStamp(admission.secretUseGate(c))
 	got, err := repo.RegisterDagVersionAs(c.Request.Context(), tenantOf(c), domain.DagRegistration{
 		Spec: spec, SpecHash: hash, ActorUserID: actorOf(c), IsPaused: paused, DryRun: dryRun != nil, PromotedFrom: promoted, BuildInfo: buildInfo,
 		RequireDigest: admission.digest.mode,
+		SecretGate:    stamp,
 	})
 	if err != nil {
 		handleRepoError(c, err)
 		return
+	}
+	if got.SpecHash != "" {
+		hash = got.SpecHash
+	}
+	for _, kind := range *marked {
+		warnings = append(warnings, fmt.Sprintf("this version's tasks receive only the %s they declare: without use:%s a deploy cannot give the DAG the whole %s vault its current version does not receive", kind, strings.TrimSuffix(kind, "s"), strings.TrimSuffix(kind, "s")))
 	}
 	resp := versionResponse{DagID: spec.DagID, Version: spec.DagVersion, SpecHash: hash, Created: got.Created, DagCreated: got.DagCreated, IsPaused: got.IsPaused,
 		Execution: execution.report(&spec, got.Created && !got.DagCreated, got.IsPaused), Warnings: warnings}
@@ -346,4 +374,30 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 		status = http.StatusCreated
 	}
 	c.JSON(status, resp)
+}
+
+// secretStamp is the register's SecretGate for gate, nil when the gate lets
+// everything through, so the register reads no current version for it.
+// The kinds it marked the version declared-only for are written to marked.
+func secretStamp(gate domain.SecretUseGate) (stamp func(*domain.DAGSpec, *domain.DAGSpec) error, marked *[]string) {
+	marked = new([]string)
+	if gate.Open() {
+		return nil, marked
+	}
+	return func(current *domain.DAGSpec, next *domain.DAGSpec) error {
+		before := *next
+		if err := gate.Stamp(current, next); err != nil {
+			return err
+		}
+		*marked = domain.Marked(before, *next)
+		return nil
+	}, marked
+}
+
+// secretCheck is SecretGate of a rollback for gate, nil when it is open.
+func secretCheck(gate domain.SecretUseGate) func(*domain.DAGSpec, domain.DAGSpec) error {
+	if gate.Open() {
+		return nil
+	}
+	return gate.Check
 }

@@ -798,7 +798,8 @@ leader down at once with reason `term_superseded`.
 
 With `scheduler.lease_fencing` on (Helm `config.scheduler.leaseFencing`, on
 under the `cluster` profile), the scheduler's writers run on a dedicated pool
-whose sessions carry the term (`application_name` `dexaflow-leader/<term>`).
+whose sessions carry the term (`application_name` `dexaflow-leader/<term>`,
+followed since 0.6.2 by the release's capabilities, `;caps=dag_callbacks`).
 A new leader ends the sessions of older terms as soon as its term commits, so
 a transaction of the old leader still in flight aborts, and the database
 refuses any later write to runs or task instances from an older term

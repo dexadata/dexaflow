@@ -24,6 +24,14 @@ issue per FAIL (root-caused, file:line if known: same bar as the
 `[Unreleased]` / release notes. **§3b carries forward** — those rows stand until
 the issue they name closes.
 
+**How long and on what:** a minor runs this on its rc.1 at level 2 of
+[ADR 0118](https://dexaflow.dexadata.ai/project/adrs/0118-a-minor-rc-opens-its-release-branch/):
+up to 24 hours on spot nodes, with `test/soak/cluster/soak-cluster.sh` and the
+standard faults, while `main` stays open on the minor's release branch. A
+minor that changes the scheduler core, the data model or the failover path
+adds a 7 day soak and the managed Postgres drill (level 3). A patch does not
+run it.
+
 ---
 
 ## Run header (fill in)

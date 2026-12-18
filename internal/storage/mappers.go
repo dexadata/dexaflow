@@ -197,7 +197,7 @@ func parseTimestamptz(s string) pgtype.Timestamptz {
 }
 
 // poolName names a task instance's pool, resolving the NULL an unset pool is
-// stored as to the implicit default_pool (see poolOrNil).
+// stored as to the implicit default_pool (see the CreateTaskInstances query).
 func poolName(pool *string) string {
 	if pool == nil || *pool == "" {
 		return domain.DefaultPoolName

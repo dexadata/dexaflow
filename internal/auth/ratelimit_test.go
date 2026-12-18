@@ -122,3 +122,31 @@ func TestAddressBlock(t *testing.T) {
 		}
 	}
 }
+
+// RetryAfter is the time left in the key's window, rounded up to whole
+// seconds; a key with no window waits a whole one; a shared limiter counts to
+// the end of the aligned window.
+func TestRateLimiterRetryAfter(t *testing.T) {
+	start := time.Unix(1_700_000_000, 0)
+	now := start
+	r := NewRateLimiter(1, time.Minute)
+	r.now = func() time.Time { return now }
+	if got := r.RetryAfter("198.51.100.1"); got != time.Minute {
+		t.Errorf("no window yet: %v, want 1m", got)
+	}
+	r.Allow("198.51.100.1")
+	now = start.Add(20*time.Second + 300*time.Millisecond)
+	if got := r.RetryAfter("198.51.100.1"); got != 40*time.Second {
+		t.Errorf("in window: %v, want 40s (39.7s rounded up)", got)
+	}
+	now = start.Add(time.Minute - time.Millisecond)
+	if got := r.RetryAfter("198.51.100.1"); got != time.Second {
+		t.Errorf("window ending: %v, want 1s", got)
+	}
+
+	shared := NewRateLimiter(1, time.Minute).Share(&memCounter{}, "login")
+	shared.now = func() time.Time { return time.Unix(1_700_000_000, 0) } // 40 s before a minute boundary
+	if got := shared.RetryAfter("198.51.100.1"); got != 40*time.Second {
+		t.Errorf("shared: %v, want 40s", got)
+	}
+}

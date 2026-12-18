@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
 	"github.com/golang-migrate/migrate/v4"
@@ -166,7 +165,7 @@ func migratedScratchDatabase(ctx context.Context, t *testing.T, prefix string) (
 	if raw == "" {
 		t.Skip("DATABASE_URL must point at a Postgres server for integration tests")
 	}
-	admin, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: raw})
+	admin, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: raw})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -200,7 +199,7 @@ func migratedScratchDatabase(ctx context.Context, t *testing.T, prefix string) (
 	if err = m.Up(); err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	pg, err := storage.NewPostgres(ctx, config.DatabaseSection{URL: scratchURL})
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: scratchURL})
 	if err != nil {
 		t.Fatalf("connect scratch: %v", err)
 	}

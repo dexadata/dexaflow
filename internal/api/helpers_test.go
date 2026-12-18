@@ -106,3 +106,28 @@ func TestOperatorName(t *testing.T) {
 		}
 	}
 }
+
+// A time_wait names the time sensor it was compiled from, in its standard
+// provider module (#2345).
+func TestTimeWaitNamesItsSensor(t *testing.T) {
+	cases := map[domain.TimeWaitKind][2]string{
+		domain.TimeWaitDelta:     {"airflow.providers.standard.sensors.time_delta", "TimeDeltaSensor"},
+		domain.TimeWaitFromStart: {"airflow.providers.standard.sensors.time_delta", "WaitSensor"},
+		domain.TimeWaitTimeOfDay: {"airflow.providers.standard.sensors.time", "TimeSensor"},
+		domain.TimeWaitDateTime:  {"airflow.providers.standard.sensors.date_time", "DateTimeSensor"},
+	}
+	for kind, want := range cases {
+		task := domain.TaskSpec{Type: domain.TaskTypeTimeWait, TimeWait: &domain.TimeWaitSpec{Kind: kind}}
+		if got := operatorName(task); got != want[1] {
+			t.Errorf("%s: operatorName = %q, want %q", kind, got, want[1])
+		}
+		ref := classRef(task)
+		if ref.ClassName != want[1] || ref.ModulePath == nil || *ref.ModulePath != want[0] {
+			t.Errorf("%s: classRef = %v %q, want %s.%s", kind, ref.ModulePath, ref.ClassName, want[0], want[1])
+		}
+	}
+	bare := domain.TaskSpec{Type: domain.TaskTypeTimeWait}
+	if got := operatorName(bare); got != "time_wait" {
+		t.Errorf("a time_wait with no spec: operatorName = %q", got)
+	}
+}

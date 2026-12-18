@@ -23,6 +23,10 @@ type backupManifest struct {
 	SchemaVersion   uint      `json:"schema_version"`
 	PostgresVersion string    `json:"postgres_version,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
+	// Home is the home directory the backup was taken under, so a restore
+	// under another home can move a workspace inside it to the same place
+	// in its own (#2725). Archives from before 0.6.2 do not carry it.
+	Home string `json:"home,omitempty"`
 }
 
 // newBackupManifest stamps the current binary's view of the world into a

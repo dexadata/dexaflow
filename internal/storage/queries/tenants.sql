@@ -5,6 +5,11 @@ INSERT INTO tenants (name, display_name)
 VALUES ($1, $2)
 ON CONFLICT (name) DO NOTHING;
 
+-- name: HasOtherTenants :one
+-- Whether any tenant besides the given one exists. Not tenant scoped: tenancy
+-- mode single (#2762) asks it before it refuses to create a second tenant.
+SELECT EXISTS (SELECT 1 FROM tenants WHERE name <> sqlc.arg(name)::text);
+
 -- name: CopyDefaultSystemRoles :exec
 -- Give a tenant the built-in roles the migrations seed for "default". Copying
 -- keeps every tenant's ladder equal to default's as later migrations change it.
@@ -116,3 +121,9 @@ SET runs_day_count = CASE WHEN runs_day = (now() AT TIME ZONE 'UTC')::date THEN 
 WHERE id = $1
   AND max_runs_per_day > 0
   AND (runs_day IS DISTINCT FROM (now() AT TIME ZONE 'UTC')::date OR runs_day_count < max_runs_per_day);
+
+-- name: ListTenantNames :many
+-- Every tenant's id and name, for the warm pool reconcile when the execution
+-- allowlist has per-tenant entries (#2686). Not tenant scoped: it maps ids the
+-- caller already holds to names, and the table holds one row per tenant.
+SELECT id, name FROM tenants ORDER BY id;

@@ -1408,11 +1408,15 @@ paths:
         "503":
           $ref: "#/components/responses/AuthUnavailable"
     patch:
-      summary: Mark a task instance as success, failed or skipped
+      summary: Mark a task instance or set its note
       description: >-
-        Sets the task instance's state, as the UI's Mark as action does. The
-        answer is the affected set, a collection holding the updated task
-        instance, as Apache Airflow declares it.
+        Sets the task instance's state, as the UI's Mark as action does, its
+        note, as the UI's note editor does, or both. A body with a note may
+        leave new_state out, as the UI's note editor does. The map_index query
+        parameter names the map index the note is written to (every map index
+        when absent), and update_mask (new_state, note) limits the write to the
+        fields it names. The answer is the affected set, a collection holding
+        the updated task instance, as Apache Airflow declares it.
       operationId: patchTaskInstance
       tags: [Task Instances]
       requestBody:
@@ -1427,7 +1431,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TaskInstanceCollection" }
         "400":
-          description: new_state is not success, failed or skipped
+          description: new_state is not success, failed or skipped, or the body has neither new_state nor note
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1488,6 +1492,36 @@ paths:
               schema: { type: string }
         "503":
           $ref: "#/components/responses/AuthUnavailable"
+
+  /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks:
+    parameters:
+      - $ref: "#/components/parameters/DagID"
+      - $ref: "#/components/parameters/DagRunID"
+    get:
+      summary: List the run's DAG callback tries (Dexaflow)
+      description: >-
+        Each try of the run's DAG-level callback attempt (ADR 0113), oldest
+        first: its state, try, timestamps and the link to its log. The
+        callback attempt is not a task of the DAG, so the task instance lists
+        leave it out; this is where it is read. Empty when the run claimed no
+        callback. Needs read on task instances.
+      operationId: listDagRunCallbacks
+      tags: [DAG Runs]
+      responses:
+        "200":
+          description: The callback tries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [callbacks, total_entries]
+                properties:
+                  callbacks:
+                    type: array
+                    items: { $ref: "#/components/schemas/DagCallbackTry" }
+                  total_entries: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/v2/dags/{dag_id}/clearTaskInstances:
     parameters:
@@ -2140,29 +2174,79 @@ components:
 
     DAG:
       type: object
+      description: >-
+        Airflow 3.3's DAGResponse, plus is_active, schedule_interval and catchup,
+        which older clients still read.
       properties:
         dag_id: { type: string }
         dag_display_name: { type: string }
-        description: { type: string }
         is_paused: { type: boolean }
+        is_stale: { type: boolean }
         is_active: { type: boolean }
-        owners: { type: array, items: { type: string } }
+        last_parsed_time: { type: string, format: date-time, nullable: true }
+        last_parse_duration: { type: number, nullable: true }
+        last_expired: { type: string, format: date-time, nullable: true }
+        bundle_name: { type: string, nullable: true }
+        bundle_version: { type: string, nullable: true }
+        relative_fileloc: { type: string, nullable: true }
+        fileloc: { type: string }
+        description:
+          type: string
+          description: The DAG's description, an empty string when it has none.
+        timetable_summary:
+          type: string
+          nullable: true
+          description: The raw schedule; null for a DAG with no schedule.
+        timetable_description:
+          type: string
+          description: The schedule in words; "Never, external triggers only" for a DAG with no schedule.
+        timetable_partitioned: { type: boolean }
+        timetable_periodic:
+          type: boolean
+          description: Whether the schedule repeats on a cron (false for no schedule, @once and @continuous).
         tags:
           type: array
+          description: The DAG's tags. Each also carries dag_id and dag_display_name, as Airflow 3.3's DagTagResponse does.
           items:
             type: object
             properties:
               name: { type: string }
+        max_active_tasks:
+          type: integer
+          nullable: true
+          description: Dexaflow. Null when the DAG declares no cap per run.
+        max_active_runs: { type: integer }
+        max_consecutive_failed_dag_runs: { type: integer }
+        has_task_concurrency_limits: { type: boolean }
+        has_import_errors: { type: boolean }
+        next_dagrun_logical_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            The next schedule slot at or after now, never before start_date; null
+            without a repeating cron schedule. Dexaflow's scheduled data intervals
+            are zero width, so the four next_dagrun fields hold the same instant.
+        next_dagrun:
+          type: string
+          format: date-time
+          nullable: true
+          deprecated: true
+          description: Never served. Read next_dagrun_run_after.
+        next_dagrun_data_interval_start: { type: string, format: date-time, nullable: true }
+        next_dagrun_data_interval_end: { type: string, format: date-time, nullable: true }
+        next_dagrun_run_after: { type: string, format: date-time, nullable: true }
+        allowed_run_types: { type: array, nullable: true, items: { type: string } }
+        owners:
+          type: array
+          items: { type: string }
+          description: The DAG's owner, "airflow" when it declares none.
+        is_backfillable: { type: boolean }
+        file_token: { type: string }
         schedule_interval:
           type: object
           nullable: true
-        timetable_description: { type: string }
-        next_dagrun: { type: string, format: date-time, nullable: true }
-        last_parsed_time: { type: string, format: date-time, nullable: true }
-        max_active_runs: { type: integer }
         catchup: { type: boolean }
-        has_task_concurrency_limits: { type: boolean }
-        fileloc: { type: string }
 
     DAGCollection:
       type: object
@@ -2225,6 +2309,28 @@ components:
         sha256: { type: string, description: "The sha256 of the uncompressed manifest, in hex." }
         size_bytes: { type: integer, format: int64, description: The size of the uncompressed manifest. }
         version: { type: string, description: The DAG version the manifest belongs to. }
+
+    DagCallbackTry:
+      type: object
+      description: One try of a run's DAG-level callback attempt (ADR 0113).
+      required: [task_id, state, try_number, max_tries, log_url]
+      properties:
+        task_id: { type: string, description: "Always __dag_callback__." }
+        kind:
+          type: string
+          nullable: true
+          enum: [on_failure, on_success]
+          description: The callback the run's settle claimed; known for the current try only.
+        state: { type: string }
+        try_number: { type: integer }
+        max_tries: { type: integer }
+        scheduled_when: { type: string, format: date-time, nullable: true }
+        queued_when: { type: string, format: date-time, nullable: true }
+        start_date: { type: string, format: date-time, nullable: true }
+        end_date: { type: string, format: date-time, nullable: true }
+        duration: { type: number, nullable: true, description: Seconds the try ran. }
+        error_message: { type: string, nullable: true, description: "Why the try failed, when it did." }
+        log_url: { type: string, description: The path of the try's log under /api/v2. }
 
     DagCurrentVersionRequest:
       type: object
@@ -2678,6 +2784,10 @@ components:
         new_state:
           type: string
           enum: [success, failed, skipped]
+        note:
+          type: string
+          nullable: true
+          description: The task instance note; null or an empty string clears it.
 
     DAGRunClearRequest:
       type: object
