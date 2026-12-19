@@ -1652,14 +1652,17 @@ settings:
       When the control plane publishes received task-log lines for live followers.
       `always` publishes every line as it arrives. `on_demand` publishes only while
       someone follows the attempt: each log stream checks for followers at most
-      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`; Lite counts its own
-      subscribers), or once per 512 lines or 512 KiB of output when the task logs
+      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`; on Postgres the
+      `log_tail_followers` table; Lite counts its own subscribers), or once per 512 lines or 512 KiB of output when the task logs
       faster than that, and replays to a new follower every line received since
       the last check that found none (a single line over 1 MiB is not replayed).
       A new follower of a quiet task sees the replay when the task next logs, at
       most a second after that. Unset, the default from 0.6.1 (#2356), means
-      `on_demand` on a server with Redis and `always` without one (Lite), where
-      publishing costs next to nothing; the default until 0.6.0 was `always`.
+      `on_demand` on a server with Redis or a Cluster server without it (the
+      Postgres tail, #2733) and `always` in Lite, where publishing costs next to
+      nothing; the default until 0.6.0 was `always`. A Cluster server without
+      Redis refuses `always`: every Postgres `NOTIFY` takes the database's commit
+      lock.
       Every version since 0.5.1 skips replayed lines, so `on_demand` is safe
       during a rolling upgrade from any of them.
   logs.tail.replay_budget_bytes:

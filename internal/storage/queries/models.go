@@ -316,6 +316,12 @@ type Installation struct {
 	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
+type LogTailFollower struct {
+	Channel   string             `json:"channel"`
+	Replica   string             `json:"replica"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Permission struct {
 	ID          pgtype.UUID `json:"id"`
 	Action      string      `json:"action"`
