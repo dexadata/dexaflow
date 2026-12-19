@@ -390,7 +390,7 @@ func ValidOrigins(list []string) bool
 ValidOrigins reports whether list holds at least one origin and every entry is an http or https scheme://host\[:port\] with nothing after it: the rule auth.trusted\_issuer.allowed\_origins follows, for origins that come from elsewhere than the configuration.
 
 <a name="APITokensSection"></a>
-## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L206-L221>)
+## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L207-L222>)
 
 APITokensSection configures the API tokens of ADR 0074 \(\#2056\).
 
@@ -500,7 +500,7 @@ type AlertsSection struct {
 ```
 
 <a name="AuthSection"></a>
-## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L203>)
+## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L204>)
 
 AuthSection configures authentication.
 
@@ -561,10 +561,11 @@ type AuthSection struct {
     // permissive for one that had (serverapp.resolveSecretScoping). Lite
     // reads empty as permissive.
     SecretScoping string `mapstructure:"secret_scoping"`
-    // SecretLivenessMode gates secret delivery on task-instance liveness (ADR 0055
-    // E2): "observe" | "enforce". enforce (the default) denies with
-    // PermissionDenied when the caller's TI is not live; observe logs + audits a
-    // would-have-denied but still delivers. Empty = the enforce default.
+    // SecretLivenessMode gates secret delivery and XCom pushes on task-instance
+    // liveness (ADR 0055 E2, #2690): "observe" | "enforce". enforce (the
+    // default) denies with PermissionDenied when the caller's TI is not live;
+    // observe logs + audits a would-have-denied but still serves the call.
+    // Empty = the enforce default.
     SecretLivenessMode string `mapstructure:"secret_liveness_mode"`
     // MaxAttemptCredentialLifetime is the hard ceiling on how long a single task
     // attempt's agent credential may be kept alive by heartbeat renewal (ADR 0055
@@ -1422,7 +1423,7 @@ type IAPSection struct {
 ```
 
 <a name="JWTSection"></a>
-## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L224-L241>)
+## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L225-L242>)
 
 JWTSection configures JWT issuance and validation.
 
@@ -1570,7 +1571,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L252-L361>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L253-L362>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 
