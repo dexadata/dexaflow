@@ -8,8 +8,9 @@ import (
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
 
-// maxCalendarBuckets bounds one calendar answer: a year of hours in every
-// state is about 9,000 buckets, so a wider range is cut to its oldest part.
+// maxCalendarBuckets bounds one calendar answer: a year of hours with runs in
+// one state is about 9,000 buckets, so a wider answer is cut, keeping its
+// newest part, which the calendar opens on.
 const maxCalendarBuckets = 10000
 
 // DagRunCalendar counts the DAG's runs by state and by "day" or "hour" of
@@ -35,8 +36,10 @@ func (r *Repository) DagRunCalendar(ctx context.Context, tenant, dagID, granular
 	if err != nil {
 		return nil, fmt.Errorf("counting runs for the calendar: %w", err)
 	}
+	// The query reads newest first; the answer is oldest first.
 	out := make([]domain.CalendarBucket, 0, len(rows))
-	for _, row := range rows {
+	for i := len(rows) - 1; i >= 0; i-- {
+		row := rows[i]
 		out = append(out, domain.CalendarBucket{Date: timeVal(row.Bucket), State: row.State, Count: int(row.Runs)})
 	}
 	return out, nil

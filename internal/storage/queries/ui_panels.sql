@@ -4,8 +4,9 @@
 
 -- name: CalendarDagRuns :many
 -- A DAG's runs counted by state and by day or hour of their logical date, in
--- UTC, for the calendar tab. The range bounds are optional; the DAG index on
--- (dag_id, logical_date) serves it.
+-- UTC, for the calendar tab, newest first so a cut keeps the recent part.
+-- The range bounds are optional; the DAG index on (dag_id, logical_date)
+-- serves it.
 SELECT date_trunc(sqlc.arg(granularity)::text, r.logical_date, 'UTC')::timestamptz AS bucket,
        r.state::text AS state,
        count(*) AS runs
@@ -16,7 +17,7 @@ WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id)
   AND (sqlc.narg('logical_date_lte')::timestamptz IS NULL OR r.logical_date <= sqlc.narg('logical_date_lte'))
   AND (sqlc.narg('logical_date_lt')::timestamptz IS NULL OR r.logical_date < sqlc.narg('logical_date_lt'))
 GROUP BY 1, 2
-ORDER BY 1, 2
+ORDER BY 1 DESC, 2 DESC
 LIMIT sqlc.arg(row_limit);
 
 -- name: ListTenantDagRunsFiltered :many

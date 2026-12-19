@@ -23,7 +23,7 @@ WHERE r.tenant_id = $2 AND r.dag_id = $3
   AND ($6::timestamptz IS NULL OR r.logical_date <= $6)
   AND ($7::timestamptz IS NULL OR r.logical_date < $7)
 GROUP BY 1, 2
-ORDER BY 1, 2
+ORDER BY 1 DESC, 2 DESC
 LIMIT $8
 `
 
@@ -48,8 +48,9 @@ type CalendarDagRunsRow struct {
 // the cross-DAG run list (GET /api/v2/dags/~/dagRuns) and a DAG's task
 // instances across runs (GET /api/v2/dags/{dag_id}/dagRuns/~/taskInstances).
 // A DAG's runs counted by state and by day or hour of their logical date, in
-// UTC, for the calendar tab. The range bounds are optional; the DAG index on
-// (dag_id, logical_date) serves it.
+// UTC, for the calendar tab, newest first so a cut keeps the recent part.
+// The range bounds are optional; the DAG index on (dag_id, logical_date)
+// serves it.
 func (q *Queries) CalendarDagRuns(ctx context.Context, arg CalendarDagRunsParams) ([]CalendarDagRunsRow, error) {
 	rows, err := q.db.Query(ctx, calendarDagRuns,
 		arg.Granularity,

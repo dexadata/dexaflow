@@ -45,8 +45,9 @@ type Querier interface {
 	// the cross-DAG run list (GET /api/v2/dags/~/dagRuns) and a DAG's task
 	// instances across runs (GET /api/v2/dags/{dag_id}/dagRuns/~/taskInstances).
 	// A DAG's runs counted by state and by day or hour of their logical date, in
-	// UTC, for the calendar tab. The range bounds are optional; the DAG index on
-	// (dag_id, logical_date) serves it.
+	// UTC, for the calendar tab, newest first so a cut keeps the recent part.
+	// The range bounds are optional; the DAG index on (dag_id, logical_date)
+	// serves it.
 	CalendarDagRuns(ctx context.Context, arg CalendarDagRunsParams) ([]CalendarDagRunsRow, error)
 	// Atomically claim one on-failure ATTEMPT for a run, returning the row iff this
 	// call won it. Replaces the old claim-then-send (#431), which set alerted_at
