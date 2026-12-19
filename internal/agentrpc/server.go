@@ -121,6 +121,10 @@ type TaskSpec struct {
 	Branch            *domain.BranchSpec
 	DagTaskIDs        []string
 	DownstreamTaskIDs []string
+	// BranchGroups maps each task group of the DAG to its root tasks, for a
+	// branch task only (#2349): the runtime follows a group's roots when the
+	// callable returns its id.
+	BranchGroups map[string][]string
 	// DagCallback, DagCallbackTIJSON and RunEndDate are set for a run's
 	// callback attempt only (ADR 0113): the callback kind, the relevant task
 	// instance as JSON (empty when the run has none) and when the run ended.
@@ -427,6 +431,7 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		Branch:                  branchSpecProto(spec.Branch),
 		DagTaskIds:              spec.DagTaskIDs,
 		DownstreamTaskIds:       spec.DownstreamTaskIDs,
+		BranchGroups:            branchGroupsProto(spec.BranchGroups),
 		DagCallback:             spec.DagCallback,
 		DagCallbackTiJson:       spec.DagCallbackTIJSON,
 		RunEndDate:              spec.RunEndDate,

@@ -120,3 +120,21 @@ def test_plain_task_writes_no_decision(tmp_path, monkeypatch):
     mod = _module(tmp_path, monkeypatch, "def t():\n    return 'a'\n")
     runner.run(f"{mod}:t")
     assert not (tmp_path / "branch.json").exists()
+
+
+def test_normalise_expands_a_group_id_to_its_roots():
+    groups = {"load": ["load.a", "load.b"], "empty": []}
+    ids = {"pick", "load.a", "load.b", "load.c", "x"}
+    assert branch.normalise(["load", "x"], ids, groups) == ["load.a", "load.b", "x"]
+    assert branch.normalise("empty", ids, groups) == []
+    with pytest.raises(branch.BranchDecisionError, match="must contain only valid task_ids"):
+        branch.normalise("load", ids, {})
+
+
+def test_branch_to_a_group_follows_its_roots(tmp_path, monkeypatch):
+    path = _branch_env(tmp_path, monkeypatch, ids=("pick", "g.a", "g.b"), children=("g.a",))
+    monkeypatch.setenv("LEOFLOW_BRANCH_GROUPS", json.dumps({"g": ["g.a"]}))
+    mod = _module(tmp_path, monkeypatch, "def pick():\n    return 'g'\n")
+    runner.run(f"{mod}:pick")
+    assert json.loads(path.read_text()) == {"follow_task_ids": ["g.a"]}
+    assert json.loads((tmp_path / "pushes.json").read_text()) == {"skipmixin_key": {"followed": ["g.a"]}}

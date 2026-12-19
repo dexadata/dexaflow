@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -96,4 +98,18 @@ func branchSpecProto(b *domain.BranchSpec) *agentv1.BranchSpec {
 		return nil
 	}
 	return &agentv1.BranchSpec{Kind: string(b.Kind), IgnoreDownstreamTriggerRules: b.IgnoresDownstreamTriggerRules()}
+}
+
+// branchGroupsProto turns a branch task's group roots into the wire form, in
+// group id order so the spec is stable.
+func branchGroupsProto(groups map[string][]string) []*agentv1.BranchGroup {
+	if len(groups) == 0 {
+		return nil
+	}
+	ids := slices.Sorted(maps.Keys(groups))
+	out := make([]*agentv1.BranchGroup, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, &agentv1.BranchGroup{GroupId: id, RootTaskIds: groups[id]})
+	}
+	return out
 }
