@@ -37,7 +37,7 @@ Dexaflow database, one row per action, and belong to a tenant.
 | `oidc.cli_code`, `oidc.cli_consent`, `oidc.cli_device_verify` | `dexaflow login` through the browser. |
 | `issuer.login.success`, `issuer.login.failure`, `issuer.bearer.failure` | Sign-in through a trusted issuer, and a bearer token from it that is refused. |
 | `ci_oidc.exchange` | A CI job exchanges its identity token for a Dexaflow token. |
-| `auth.token_exchange` | A task or warm worker pod exchanges its projected ServiceAccount token for its agent token (`auth.agent_token_transport: exchange`), with the `outcome` (`success`, `review_rejected`, `resolve_failed`, `past_credential_lifetime`), the pod and, once known, the attempt. An exchange that resolved no attempt is recorded in the `default` tenant. |
+| `auth.token_exchange` | A task or warm worker pod exchanges its projected ServiceAccount token for its agent token (`auth.agent_token_transport: exchange`), with the `outcome` (`success`, `past_credential_lifetime`, `mint_failed`), the pod and the attempt or worker. An exchange refused before its pod resolves to an attempt (a token TokenReview rejects) is only logged, since anything that reaches the agent port can cause one. |
 | `auth.login` | A password sign-in while OIDC is off, accepted or refused for bad credentials. |
 | `auth.break_glass` | A password sign-in while OIDC is on, allowed or refused. |
 | `user.create` | A user is created. |

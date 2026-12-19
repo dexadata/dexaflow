@@ -75,50 +75,52 @@ type AttemptOriginMinter interface {
 	IssueAgentTokenSince(id auth.AgentIdentity, ttl time.Duration, since time.Time) (string, error)
 }
 
-// TokenExchangeAuditor records each token exchange the server decides on in
-// the audit log (#2690): its outcome, the reviewed pod and, once resolved, the
-// identity it is for. tenantID is the tenant UUID the identity carries, empty
-// while it is unknown (the review or the resolution failed). It never carries
-// a token. Optional and best-effort: a nil auditor or a write error only skips
-// the row.
+// TokenExchangeAuditor records in the audit log each token exchange whose pod
+// resolved to an attempt or a warm worker (#2690): its outcome, the reviewed
+// pod and the identity it is for. tenantID is the tenant UUID the identity
+// carries. It never carries a token. An exchange refused before that (a
+// projected token TokenReview rejects, a pod that is no attempt) is only
+// logged: anything that reaches the gRPC port can cause one, so a row each
+// would let it grow the audit log without bound. Optional and best-effort: a
+// nil auditor or a write error only skips the row.
 type TokenExchangeAuditor interface {
 	RecordTokenExchange(ctx context.Context, tenantID, outcome string, fields map[string]string) error
 }
 
 // Token exchange audit outcomes.
 const (
-	exchangeSuccess        = "success"
-	exchangeReviewRejected = "review_rejected"
-	exchangeResolveFailed  = "resolve_failed"
-	exchangePastLifetime   = "past_credential_lifetime"
+	exchangeSuccess      = "success"
+	exchangePastLifetime = "past_credential_lifetime"
+	exchangeMintFailed   = "mint_failed"
 )
+
+// exchangeAuditTimeout bounds the audit write of one exchange. It runs off the
+// call's own deadline, so a slow database delays an exchange by at most this
+// and never fails it.
+const exchangeAuditTimeout = 2 * time.Second
 
 // SetTokenExchangeAuditor attaches the sink for token exchange audit events
 // (optional). Without it the exchange is still logged.
 func (s *Server) SetTokenExchangeAuditor(a TokenExchangeAuditor) { s.exchangeAudit = a }
 
-// recordExchange writes the best-effort audit row of one exchange. id is nil
-// while the identity is unknown.
-func (s *Server) recordExchange(ctx context.Context, outcome string, pod ReviewedPod, id *auth.AgentIdentity) {
+// recordExchange writes the best-effort audit row of one exchange of a
+// resolved identity.
+func (s *Server) recordExchange(ctx context.Context, outcome string, pod ReviewedPod, id auth.AgentIdentity) {
 	if s.exchangeAudit == nil {
 		return
 	}
-	fields := map[string]string{}
-	if pod != (ReviewedPod{}) {
-		fields["namespace"], fields["pod"], fields["pod_uid"] = pod.Namespace, pod.PodName, pod.PodUID
+	fields := map[string]string{
+		"namespace": pod.Namespace, "pod": pod.PodName, "pod_uid": pod.PodUID, "scope": id.Scope,
 	}
-	tenantID := ""
-	if id != nil {
-		tenantID = id.TenantID
-		fields["scope"] = id.Scope
-		if id.Scope == auth.ScopeWarmWorker {
-			fields["worker_id"], fields["dag_version_id"] = id.WorkerID, id.DagVersionID
-		} else {
-			fields["task_instance_id"], fields["dag_id"], fields["run_id"], fields["task_id"] = id.TaskInstanceID, id.DagID, id.RunID, id.TaskID
-			fields["try_number"] = strconv.Itoa(id.TryNumber)
-		}
+	if id.Scope == auth.ScopeWarmWorker {
+		fields["worker_id"], fields["dag_version_id"] = id.WorkerID, id.DagVersionID
+	} else {
+		fields["task_instance_id"], fields["dag_id"], fields["run_id"], fields["task_id"] = id.TaskInstanceID, id.DagID, id.RunID, id.TaskID
+		fields["try_number"] = strconv.Itoa(id.TryNumber)
 	}
-	if err := s.exchangeAudit.RecordTokenExchange(ctx, tenantID, outcome, fields); err != nil {
+	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), exchangeAuditTimeout)
+	defer cancel()
+	if err := s.exchangeAudit.RecordTokenExchange(actx, id.TenantID, outcome, fields); err != nil {
 		slog.Warn("recording token exchange audit", "outcome", outcome, "error", err)
 	}
 }
@@ -165,7 +167,6 @@ func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequ
 		// invalid, expired, or carries the wrong audience. Surface Unauthenticated
 		// without echoing the token or the review detail to the agent.
 		slog.Warn("rejecting agent token exchange: projected token review failed", "error", err)
-		s.recordExchange(ctx, exchangeReviewRejected, pod, nil)
 		return nil, status.Error(codes.Unauthenticated, "projected token is not valid")
 	}
 	// A warm-worker pod (by LABEL, DP1) resolves to a worker-scoped identity that
@@ -176,7 +177,6 @@ func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequ
 		// The resolver reads the control plane's own state, so its error can carry
 		// SQLSTATE and schema names. The agent is told which step failed and the
 		// cause stays in the control-plane log (#1068).
-		s.recordExchange(ctx, exchangeResolveFailed, pod, nil)
 		return nil, internalStatus("resolving pod to agent identity", err,
 			"namespace", pod.Namespace, "pod", pod.PodName, "pod_uid", pod.PodUID)
 	}
@@ -184,11 +184,12 @@ func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequ
 		slog.Warn("refusing agent token exchange: the attempt is past its credential lifetime ceiling",
 			"ti", id.TaskInstanceID, "run", id.RunID, "task", id.TaskID, "try", id.TryNumber,
 			"namespace", pod.Namespace, "pod", pod.PodName, "max_attempt_credential_lifetime", s.maxAttemptLifetime)
-		s.recordExchange(ctx, exchangePastLifetime, pod, &id)
+		s.recordExchange(ctx, exchangePastLifetime, pod, id)
 		return nil, status.Error(codes.PermissionDenied, "attempt is past its credential lifetime")
 	}
 	minted, err := s.mintExchanged(id, since)
 	if err != nil {
+		s.recordExchange(ctx, exchangeMintFailed, pod, id)
 		return nil, internalStatus("minting agent token", err,
 			"scope", id.Scope, "ti", id.TaskInstanceID, "worker", id.WorkerID)
 	}
@@ -203,7 +204,7 @@ func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequ
 			"ti", id.TaskInstanceID, "tenant", id.TenantID, "dag", id.DagID,
 			"run", id.RunID, "task", id.TaskID, "try", id.TryNumber, "namespace", pod.Namespace, "pod", pod.PodName)
 	}
-	s.recordExchange(ctx, exchangeSuccess, pod, &id)
+	s.recordExchange(ctx, exchangeSuccess, pod, id)
 	return &agentv1.ExchangeTokenResponse{AgentToken: minted}, nil
 }
 

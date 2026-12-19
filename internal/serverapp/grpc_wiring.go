@@ -137,10 +137,10 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	// only the declared names of a kind it declares, and the whole tenant vault of
 	// a kind it declares nothing of, with a warning.
 	agentSrv.SetSecretScoping(secretScoping)
-	// Bind secret delivery to task-instance liveness (ADR 0055 E2). The
-	// ExecutionStore is the read-only liveness predicate; the mode defaults to
-	// enforce (a task instance that is not live reads no secrets). Secret-path
-	// only.
+	// Bind secret delivery and XCom pushes to task-instance liveness (ADR 0055
+	// E2, #2690). The ExecutionStore is the read-only liveness predicate; the
+	// mode defaults to enforce (a task instance that is not live reads no
+	// secrets and pushes no XCom).
 	agentSrv.SetLivenessGate(store, secretLivenessMode)
 	// Projected-SA-token exchange (ADR 0055 Fix #3). Wired only when the operator
 	// selected the exchange transport on a Kubernetes executor; nil (the default)

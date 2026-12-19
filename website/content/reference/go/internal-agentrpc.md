@@ -634,7 +634,7 @@ func (s *Server) EnableWarmPools(onReclaim func(ReclaimEvent))
 EnableWarmPools turns on the warm\-worker assignment transport with a production registry \(ADR 0058 N1b\). onReclaim \(may be nil\) observes reclaim events for the future placement layer to consume. Call only when execution.warm\_pools\_enabled is set — the default leaves the handler inert.
 
 <a name="Server.ExchangeToken"></a>
-### func \(\*Server\) [ExchangeToken](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L151>)
+### func \(\*Server\) [ExchangeToken](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L153>)
 
 ```go
 func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequest) (*agentv1.ExchangeTokenResponse, error)
@@ -852,7 +852,7 @@ func (s *Server) SetTailReplayBudget(maxBytes int64, meter TailReplayMeter)
 SetTailReplayBudget bounds what the on\_demand gates of all streams hold for replay together \(logs.tail.replay\_budget\_bytes, see tailBudget\); 0 bounds nothing. meter, when set, receives the bytes held and the rings dropped.
 
 <a name="Server.SetTokenExchange"></a>
-### func \(\*Server\) [SetTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L133>)
+### func \(\*Server\) [SetTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L135>)
 
 ```go
 func (s *Server) SetTokenExchange(reviewer TokenReviewer, resolver PodTaskResolver, minter AgentTokenMinter, ttl time.Duration, allowInsecure bool)
@@ -861,7 +861,7 @@ func (s *Server) SetTokenExchange(reviewer TokenReviewer, resolver PodTaskResolv
 SetTokenExchange wires the projected\-SA\-token exchange \(ADR 0055 Fix \#3\): the TokenReview client, the pod→task\-instance resolver, the JWT minter, and the TTL of the minted task\-scoped token. allowInsecure permits running the exchange over a non\-TLS channel \(dev only\); production must use TLS \(ExchangeToken fails closed otherwise, like the secret path\). A nil reviewer leaves the exchange OFF — ExchangeToken then reports Unimplemented — which is the default \(env\-var\) transport, so a deployment that does not opt in is byte\-identical to today.
 
 <a name="Server.SetTokenExchangeAuditor"></a>
-### func \(\*Server\) [SetTokenExchangeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L98>)
+### func \(\*Server\) [SetTokenExchangeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L104>)
 
 ```go
 func (s *Server) SetTokenExchangeAuditor(a TokenExchangeAuditor)
@@ -1102,9 +1102,9 @@ type TaskSpec struct {
 ```
 
 <a name="TokenExchangeAuditor"></a>
-## type [TokenExchangeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L84-L86>)
+## type [TokenExchangeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L86-L88>)
 
-TokenExchangeAuditor records each token exchange the server decides on in the audit log \(\#2690\): its outcome, the reviewed pod and, once resolved, the identity it is for. tenantID is the tenant UUID the identity carries, empty while it is unknown \(the review or the resolution failed\). It never carries a token. Optional and best\-effort: a nil auditor or a write error only skips the row.
+TokenExchangeAuditor records in the audit log each token exchange whose pod resolved to an attempt or a warm worker \(\#2690\): its outcome, the reviewed pod and the identity it is for. tenantID is the tenant UUID the identity carries. It never carries a token. An exchange refused before that \(a projected token TokenReview rejects, a pod that is no attempt\) is only logged: anything that reaches the gRPC port can cause one, so a row each would let it grow the audit log without bound. Optional and best\-effort: a nil auditor or a write error only skips the row.
 
 ```go
 type TokenExchangeAuditor interface {

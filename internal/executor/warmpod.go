@@ -338,10 +338,6 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 			corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
 			corev1.EnvVar{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
 		)
-	} else {
-		// Say plaintext explicitly rather than lean on the agent's default, so
-		// the default can become TLS without changing this pod (#2690).
-		env = append(env, corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "true"})
 	}
 	// On a read-only rootfs the warm agent's scratch (os.MkdirTemp("", ...)) would
 	// resolve onto the read-only filesystem and fail before the worker registers

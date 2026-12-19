@@ -289,14 +289,6 @@ func TestBuildWarmPodBarePodWhenAnchorUnset(t *testing.T) {
 	}
 }
 
-// TestBuildWarmPodSaysPlaintextWithoutCA: with no CA ConfigMap the warm pod
-// names plaintext explicitly, so the agent's default can change (#2690).
-func TestBuildWarmPodSaysPlaintextWithoutCA(t *testing.T) {
-	if got := warmEnvMap(BuildWarmPod(baseWarmSpec()))["LEOFLOW_AGENT_INSECURE"]; got != "true" {
-		t.Errorf("LEOFLOW_AGENT_INSECURE = %q, want true", got)
-	}
-}
-
 // TestBuildWarmPodMountsCA locks CA-mount reuse: when a CA ConfigMap is set the
 // warm pod mounts it and selects TLS via the same env the task pod uses.
 func TestBuildWarmPodMountsCA(t *testing.T) {

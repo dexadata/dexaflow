@@ -4,9 +4,8 @@ body: |-
   an expiry are refused; Dexaflow never mints one, so only a token signed
   outside it is affected. An attempt that is no longer live can no longer
   push XCom under `auth.secret_liveness_mode: enforce` (the default), and
-  `observe` records it. Every agent token exchange is now an
-  `auth.token_exchange` audit entry. A bootstrap admin password shorter than
-  eight characters logs a warning at boot. Task pods, warm pods and Lite
-  agents now name plaintext to the control plane explicitly when no CA is
-  configured, ahead of the agent defaulting to TLS in a later release.
+  `observe` records it. An agent token exchange whose pod resolves to an
+  attempt or a warm worker is now an `auth.token_exchange` audit entry. A
+  bootstrap admin password shorter than eight characters logs a warning at
+  boot.
 time: 2026-12-19T17:30:00.000000000+00:00

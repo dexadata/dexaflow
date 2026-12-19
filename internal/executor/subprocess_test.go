@@ -25,7 +25,6 @@ func TestAgentEnv(t *testing.T) {
 		"LEOFLOW_CONTROL_PLANE_ADDR=localhost:9000": true,
 		"LEOFLOW_AGENT_TOKEN=tok":                   true,
 		"LEOFLOW_TASK_INSTANCE_ID=ti-1":             true,
-		"LEOFLOW_AGENT_INSECURE=true":               true,
 		"FOO=bar":                                   true,
 	}
 	for _, e := range env {

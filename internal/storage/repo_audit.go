@@ -186,7 +186,7 @@ func (r *Repository) RecordAuthEvent(ctx context.Context, tenant, actorUserID, a
 // (ADR 0045, ADR 0055): under
 // secret_scoping: enforce it would receive only its declared set. It is scoped to
 // the DAG resource so the event surfaces on the DAG's Audit Log tab, with the
-// kind ("variables" or "connections"), the run and task, and the declared/total
+// kind ("variables", "connections" or "xcom"), the run and task, and the declared/total
 // counts in metadata. It records counts only, never secret names or values.
 //
 // tenantID is the tenant UUID the agent token carries (not the tenant name): the
@@ -254,21 +254,12 @@ func (r *Repository) RecordSecretLivenessDenial(ctx context.Context, tenantID, d
 }
 
 // RecordTokenExchange writes the audit event of an agent token exchange
-// (#2690), action auth.token_exchange. tenantID is the tenant UUID of the
-// identity the exchange resolved, empty when it resolved none (the projected
-// token was refused or its pod matched no attempt): the row then lands in the
-// default tenant, as other auth events without a tenant do. fields carry the
-// pod and the identity, never a token.
+// (#2690), action auth.token_exchange, in the tenant whose UUID the exchanged
+// identity carries. fields carry the pod and the identity, never a token.
 func (r *Repository) RecordTokenExchange(ctx context.Context, tenantID, outcome string, fields map[string]string) error {
-	var tid pgtype.UUID
-	var err error
-	if tenantID != "" {
-		tid, err = parseUUID(tenantID)
-	} else {
-		tid, err = r.tenantID(ctx, "default")
-	}
+	tid, err := parseUUID(tenantID)
 	if err != nil {
-		return fmt.Errorf("resolving token exchange audit tenant: %w", err)
+		return fmt.Errorf("token exchange audit tenant: %w", err)
 	}
 	meta := map[string]any{"outcome": outcome}
 	for k, v := range fields {

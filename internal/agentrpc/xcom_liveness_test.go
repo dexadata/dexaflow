@@ -1,6 +1,7 @@
 package agentrpc
 
 import (
+	"errors"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -48,5 +49,19 @@ func TestPushXComLivenessGate(t *testing.T) {
 				t.Errorf("audit events = %+v, want one xcom event in %s", audit.events, tc.wantAudit)
 			}
 		})
+	}
+}
+
+// TestPushXComServedWhenLivenessIsInconclusive: a liveness read that fails
+// (a database blip) cannot conclude the attempt is dead, so the push lands.
+func TestPushXComServedWhenLivenessIsInconclusive(t *testing.T) {
+	x := &fakeXCom{}
+	srv, a := newServerX(&fakeStore{spec: TaskSpec{Operator: "python"}}, x)
+	srv.SetLivenessGate(&fakeLiveness{err: errors.New("db down")}, LivenessEnforce)
+	if _, err := srv.PushXCom(ctxWithToken(t, a), &agentv1.PushXComRequest{Value: []byte(`1`)}); err != nil {
+		t.Fatalf("PushXCom: %v", err)
+	}
+	if _, ok := x.entries["xcom:acme:etl:run-1:extract:return_value"]; !ok {
+		t.Error("an inconclusive liveness read must not drop the push")
 	}
 }

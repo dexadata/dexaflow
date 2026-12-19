@@ -772,10 +772,6 @@ func podEnv(req Request) []corev1.EnvVar {
 			corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
 			corev1.EnvVar{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
 		)
-	} else {
-		// Say plaintext explicitly rather than lean on the agent's default, so
-		// the default can become TLS without changing this pod (#2690).
-		env = append(env, corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "true"})
 	}
 	// External secrets backend (ADR 0060): operator-sourced, injected in the
 	// leoflow-owned group BEFORE author req.Env below. An author's task env cannot

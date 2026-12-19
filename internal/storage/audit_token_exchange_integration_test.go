@@ -15,9 +15,9 @@ import (
 // The Repository is the token exchange auditor serverapp wires (#2690).
 var _ agentrpc.TokenExchangeAuditor = (*storage.Repository)(nil)
 
-// TestRecordTokenExchangeIntegration: an exchange with a resolved identity is
-// recorded in that identity's tenant, one without in the default tenant, as
-// auth.token_exchange against the pod, with the outcome in its metadata.
+// TestRecordTokenExchangeIntegration: an exchange is recorded in its
+// identity's tenant, by UUID, as auth.token_exchange against the pod, with the
+// outcome in its metadata.
 func TestRecordTokenExchangeIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
 	tenantUUID, err := repo.TenantUUID(ctx, "default")
@@ -28,8 +28,8 @@ func TestRecordTokenExchangeIntegration(t *testing.T) {
 	if err := repo.RecordTokenExchange(ctx, tenantUUID, "success", map[string]string{"pod": pod, "task_instance_id": "ti-1"}); err != nil {
 		t.Fatalf("RecordTokenExchange(success): %v", err)
 	}
-	if err := repo.RecordTokenExchange(ctx, "", "review_rejected", map[string]string{}); err != nil {
-		t.Fatalf("RecordTokenExchange(no tenant): %v", err)
+	if err := repo.RecordTokenExchange(ctx, "", "success", nil); err == nil {
+		t.Error("no tenant must be refused")
 	}
 	if err := repo.RecordTokenExchange(ctx, "default", "success", nil); err == nil {
 		t.Error("a tenant name in place of its UUID must be refused")
@@ -39,7 +39,7 @@ func TestRecordTokenExchangeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListAuditLogs: %v", err)
 	}
-	var found, rejected bool
+	var found bool
 	for _, e := range entries {
 		if e.Action != "auth.token_exchange" {
 			continue
@@ -48,17 +48,14 @@ func TestRecordTokenExchangeIntegration(t *testing.T) {
 		if err := json.Unmarshal([]byte(e.Extra), &meta); err != nil {
 			t.Fatalf("metadata is not JSON: %v", err)
 		}
-		switch {
-		case e.ResourceID == pod:
+		if e.ResourceID == pod {
 			found = true
 			if e.ResourceType != "pod" || meta["outcome"] != "success" || meta["task_instance_id"] != "ti-1" {
 				t.Errorf("success entry = %+v meta %v", e, meta)
 			}
-		case meta["outcome"] == "review_rejected":
-			rejected = true
 		}
 	}
-	if !found || !rejected {
-		t.Errorf("entries found: success %v, review_rejected %v; want both", found, rejected)
+	if !found {
+		t.Errorf("no auth.token_exchange entry for pod %s", pod)
 	}
 }
