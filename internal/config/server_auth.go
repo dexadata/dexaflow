@@ -555,7 +555,10 @@ func (c *ServerConfig) validatePlatformIntegration() error {
 	if c.UI.DashboardCacheTTL < 0 {
 		return fmt.Errorf("ui.dashboard_cache_ttl must not be negative (got %s); 0 turns the cache off", c.UI.DashboardCacheTTL)
 	}
-	return validateBranding(c.UI)
+	if err := validateBranding(c.UI); err != nil {
+		return err
+	}
+	return validateUIBehaviour(c.UI)
 }
 
 // validateExternalAuthURL checks one of the #1288 settings: empty, or an

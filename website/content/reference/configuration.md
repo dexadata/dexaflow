@@ -1136,6 +1136,13 @@ written stay. The chart has no value for this key; set it through `extraEnv`.
 | `DEXAFLOW_UI_ETAG_REVALIDATION` | `ui.etag_revalidation` | bool | `false` | both | Lets the browser revalidate the grid's task summaries (`/ui/grid/ti_summaries/*`), the one UI route that computes an `ETag`: that route answers `Cache-Control: private, no-cache` with `Vary: Authorization, Cookie` instead of `no-store`, so an unchanged poll gets `304 Not Modified` and no body. Every revalidation still runs authentication and authorization. With it on, the browser keeps the last grid body in its private cache after logout (on a shared machine it stays on disk until evicted); it is never shown without a revalidation, so a signed-out user gets `401`, not the cached grid. Off keeps `no-store` on every UI route. Helm: set it through `extraEnv`. |
 | `DEXAFLOW_UI_DASHBOARD_CACHE_TTL` | `ui.dashboard_cache_ttl` | duration | `2s` | both | How long the home dashboard's aggregates (the DAG counters and the run and task instance state counts) are shared before the database is read again (#2359). On a large install they are the slowest read the API makes, and every open UI tab polls them on the same primary the scheduler uses. In the cluster edition the value is kept in Redis, so all API replicas share it; Lite keeps it in process. Within a replica, polls that arrive while a value is being read wait for that read instead of starting their own. The counters are at most this old, and the state counts' window moves in steps of this length. Keep it below the UI's refresh interval (`ui.auto_refresh_interval_seconds`). A Redis that fails is skipped: the database answers. `0` reads the database on every poll; a negative value fails boot. Helm: set it through `extraEnv`. Hits and misses are counted in `dexaflow_aggregate_cache_lookups_total`. |
 | `DEXAFLOW_UI_PLUGINS_DIR` | `ui.plugins_dir` | string | _(empty)_ | both | Directory of UI plugins: one subdirectory per plugin, each with a `plugin.yaml` that declares `react_apps` and `external_views`, and the files they load. The server lists them at `/api/v2/plugins`, where the UI discovers them, and serves their files at `/ui/plugins/<plugin>/` to signed-in users. Read once at boot. Boot fails when the directory cannot be read; a plugin that does not validate is skipped and listed at `/api/v2/plugins/importErrors`. Empty serves only the built-in plugin. Helm: `ui.plugins.volume`. See [UI plugins](/operate/ui-plugins/). |
+| `DEXAFLOW_UI_HIDE_PAUSED_DAGS_BY_DEFAULT` | `ui.hide_paused_dags_by_default` | bool | `false` | both | Hides paused DAGs in the DAG list until the user shows them, as Airflow's setting of the same name (#1930). Helm: `ui.hidePausedDagsByDefault`. |
+| `DEXAFLOW_UI_REQUIRE_CONFIRMATION_DAG_CHANGE` | `ui.require_confirmation_dag_change` | bool | `false` | both | Makes the UI ask for confirmation before it pauses, unpauses or triggers a DAG (#1930). Helm: `ui.requireConfirmationDagChange`. |
+| `DEXAFLOW_UI_DEFAULT_WRAP` | `ui.default_wrap` | bool | `false` | both | Wraps long log lines by default in the log view (#1930). Helm: `ui.defaultWrap`. |
+| `DEXAFLOW_UI_DASHBOARD_ALERT` | `ui.dashboard_alert` | string | _(empty)_ | both | Banners on the UI home page, as a JSON array of objects with `text` and `category` (`info`, `warning` or `error`), the shape of Airflow's `dashboard_alert` (#1930). Boot fails on another key, an empty text or another category. Empty shows none. Helm: `ui.dashboardAlerts`, a list rendered as JSON. |
+| `DEXAFLOW_UI_RERUN_WITH_LATEST_VERSION` | `ui.rerun_with_latest_version` | string | _(empty)_ | both | Default of the "run on the latest version" switch in the clear and backfill dialogs: `true` or `false` (#1930). Empty keeps each dialog's own default. Helm: `ui.rerunWithLatestVersion`. |
+| `DEXAFLOW_UI_EXTERNAL_LOG_URL` | `ui.external_log_url` | string | _(empty)_ | both | URL template of an attempt's logs in another system, such as Kibana, Grafana or Datadog (#1930): the log view then shows a button that opens it, through `GET /api/v2/dags/{dag_id}/dagRuns/{run_id}/taskInstances/{task_id}/externalLogUrl/{try_number}`. The placeholders `{dag_id}`, `{run_id}`, `{task_id}`, `{try_number}` and `{map_index}` are replaced, each escaped as one URL value. Must be an absolute http(s) URL; boot fails on another scheme or an unknown placeholder. Empty shows no button. Helm: `ui.externalLog.url`. |
+| `DEXAFLOW_UI_EXTERNAL_LOG_NAME` | `ui.external_log_name` | string | _(empty)_ | both | Label of the external log button, such as `Kibana`. Needs `ui.external_log_url`. Helm: `ui.externalLog.name`. |
 
 <!-- END GENERATED configref -->
 
@@ -1175,6 +1182,31 @@ Set all eleven `brand` shades: the UI uses different shades for buttons,
 selections and the navigation highlight, on the light and the dark theme. The UI only
 exposes part of its styling through the theme; anything else is a `globalCss`
 rule, and holds only as long as the bundle keeps the selector it targets.
+
+### UI behaviour and an external log link
+
+From 0.6.3 ([#1930](https://github.com/dexadata/dexaflow/issues/1930)) a few
+`/ui/config` switches of the UI are settings: hiding paused DAGs by default,
+confirming a pause or a trigger, wrapping log lines, the default of "run on the
+latest version", banners on the home page, and a button in the log view that
+opens the attempt's logs in another system. In the Helm chart:
+
+```yaml
+ui:
+  hidePausedDagsByDefault: true
+  requireConfirmationDagChange: true
+  dashboardAlerts:
+    - text: "Maintenance window on Sunday 02:00 to 04:00 UTC"
+      category: warning
+  externalLog:
+    name: Kibana
+    url: "https://logs.example.com/search?dag={dag_id}&run={run_id}&task={task_id}&try={try_number}"
+```
+
+The server fills the placeholders of `externalLog.url` when the user clicks the
+button, escaping each value, so a run id with `+` or `:` reaches the other
+system intact. It only builds the address: Dexaflow does not ship the logs
+there, so point it at the system your log collector already feeds.
 
 ### A UI of your own
 

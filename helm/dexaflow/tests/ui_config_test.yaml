@@ -1,0 +1,56 @@
+suite: the /ui/config switches reach the chart (#1930)
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: leoflow
+set:
+  nameOverride: leoflow
+  agentTLS.enabled: true
+  agentTLS.serverCertSecret: leoflow-tls
+  agentTLS.caConfigMap: leoflow-ca
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: s
+tests:
+  - it: renders each switch that is set
+    set:
+      ui.hidePausedDagsByDefault: true
+      ui.requireConfirmationDagChange: true
+      ui.defaultWrap: true
+      ui.dashboardAlerts:
+        - text: Maintenance at 22:00
+          category: warning
+      ui.rerunWithLatestVersion: false
+      ui.externalLog.url: https://kibana.example/app?q={dag_id}
+      ui.externalLog.name: Kibana
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_HIDE_PAUSED_DAGS_BY_DEFAULT, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_REQUIRE_CONFIRMATION_DAG_CHANGE, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_DEFAULT_WRAP, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_DASHBOARD_ALERT, value: '[{"category":"warning","text":"Maintenance at 22:00"}]'}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_RERUN_WITH_LATEST_VERSION, value: "false"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_EXTERNAL_LOG_URL, value: "https://kibana.example/app?q={dag_id}"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_EXTERNAL_LOG_NAME, value: Kibana}
+
+  - it: renders none of them by default
+    template: deployment.yaml
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[*].name
+          pattern: ^DEXAFLOW_UI_(HIDE_PAUSED|REQUIRE_CONFIRMATION|DEFAULT_WRAP|DASHBOARD_ALERT|RERUN_WITH|EXTERNAL_LOG)

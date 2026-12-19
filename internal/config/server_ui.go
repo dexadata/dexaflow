@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -65,6 +66,103 @@ type UISection struct {
 	// files at /ui/plugins/<plugin>/ to signed-in users. Read once at boot.
 	// Empty serves no plugins besides the built-in one.
 	PluginsDir string `mapstructure:"plugins_dir"`
+	// HidePausedDagsByDefault makes the DAG list hide paused DAGs until the
+	// user shows them (Airflow's [webserver] hide_paused_dags_by_default).
+	HidePausedDagsByDefault bool `mapstructure:"hide_paused_dags_by_default"`
+	// RequireConfirmationDagChange makes the UI ask before it pauses,
+	// unpauses or triggers a DAG (Airflow's require_confirmation_dag_change).
+	RequireConfirmationDagChange bool `mapstructure:"require_confirmation_dag_change"`
+	// DefaultWrap wraps long log lines by default in the log view.
+	DefaultWrap bool `mapstructure:"default_wrap"`
+	// DashboardAlert is a JSON array of banners the home page shows, each an
+	// object with text and category (info, warning or error), as Airflow's
+	// dashboard_alert. Empty shows none.
+	DashboardAlert string `mapstructure:"dashboard_alert"`
+	// RerunWithLatestVersion sets the default of the "run on the latest
+	// version" switch in the clear and backfill dialogs: true or false. Empty
+	// keeps each dialog's own default.
+	RerunWithLatestVersion string `mapstructure:"rerun_with_latest_version"`
+	// ExternalLogURL is a URL template for an attempt's logs in another system
+	// (Kibana, Grafana, Datadog): the log view then shows a button that opens
+	// it. Placeholders {dag_id}, {run_id}, {task_id}, {try_number} and
+	// {map_index} are replaced, escaped. Empty shows no button.
+	ExternalLogURL string `mapstructure:"external_log_url"`
+	// ExternalLogName labels that button, such as "Kibana".
+	ExternalLogName string `mapstructure:"external_log_name"`
+}
+
+// dashboardAlertCategories are the categories Airflow's UIAlert takes.
+var dashboardAlertCategories = map[string]bool{"info": true, "warning": true, "error": true}
+
+// validateUIBehaviour checks the #1930 settings, so a typo fails boot instead
+// of a UI that ignores it in silence.
+func validateUIBehaviour(u UISection) error {
+	if u.DashboardAlert != "" {
+		var alerts []map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(u.DashboardAlert), &alerts); err != nil {
+			return fmt.Errorf("ui.dashboard_alert must be a JSON array of {text, category} objects: %w", err)
+		}
+		for i, alert := range alerts {
+			if err := checkDashboardAlert(alert); err != nil {
+				return fmt.Errorf("ui.dashboard_alert[%d]: %w", i, err)
+			}
+		}
+	}
+	switch u.RerunWithLatestVersion {
+	case "", "true", "false":
+	default:
+		return fmt.Errorf("ui.rerun_with_latest_version must be true, false or empty (got %q)", u.RerunWithLatestVersion)
+	}
+	if u.ExternalLogURL == "" {
+		if u.ExternalLogName != "" {
+			return errors.New("ui.external_log_name is set but ui.external_log_url is not: the button needs a URL")
+		}
+		return nil
+	}
+	return checkExternalLogURL(u.ExternalLogURL)
+}
+
+func checkDashboardAlert(alert map[string]json.RawMessage) error {
+	for key := range alert {
+		if key != "text" && key != "category" {
+			return fmt.Errorf("unknown key %q (an alert has text and category)", key)
+		}
+	}
+	var text, category string
+	if err := json.Unmarshal(alert["text"], &text); err != nil || strings.TrimSpace(text) == "" {
+		return errors.New("text must be a non-empty string")
+	}
+	if err := json.Unmarshal(alert["category"], &category); err != nil || !dashboardAlertCategories[category] {
+		return errors.New("category must be info, warning or error")
+	}
+	return nil
+}
+
+// externalLogPlaceholder finds the {name} placeholders of a URL template.
+var externalLogPlaceholder = regexp.MustCompile(`\{([^{}]*)\}`)
+
+// externalLogNames are the placeholders ui.external_log_url may use; the API
+// fills the same set (serveExternalLogURL in internal/api).
+var externalLogNames = map[string]bool{
+	"dag_id": true, "run_id": true, "task_id": true, "try_number": true, "map_index": true,
+}
+
+// checkExternalLogURL accepts an absolute http(s) URL template whose
+// placeholders are all known: an unknown one would reach the browser as is.
+func checkExternalLogURL(raw string) error {
+	for _, m := range externalLogPlaceholder.FindAllStringSubmatch(raw, -1) {
+		if !externalLogNames[m[1]] {
+			return fmt.Errorf("ui.external_log_url has unknown placeholder {%s} (use dag_id, run_id, task_id, try_number, map_index)", m[1])
+		}
+	}
+	u, err := url.Parse(externalLogPlaceholder.ReplaceAllString(raw, "x"))
+	if err != nil {
+		return fmt.Errorf("ui.external_log_url is not a valid URL: %w", err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("ui.external_log_url must be an absolute http(s) URL (got %q)", raw)
+	}
+	return nil
 }
 
 // HomeLinkSection is the operator's way back from the UI: a label and the

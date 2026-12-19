@@ -1,0 +1,3 @@
+kind: Added
+body: '**The UI''s behaviour switches are settings, and the Admin menu lists Pools in the cluster edition** (#1930): `ui.hide_paused_dags_by_default`, `ui.require_confirmation_dag_change`, `ui.default_wrap`, `ui.dashboard_alert` (home page banners), `ui.rerun_with_latest_version` and `ui.external_log_url` with `ui.external_log_name`, a button in the log view that opens the attempt''s logs in another system such as Kibana or Grafana. Helm: `ui.hidePausedDagsByDefault`, `ui.requireConfirmationDagChange`, `ui.defaultWrap`, `ui.dashboardAlerts`, `ui.rerunWithLatestVersion` and `ui.externalLog`. Every default keeps the UI as it was. Pools shows in the menu for a user who may read pools when the server serves real pools.'
+time: 2026-12-19T21:45:00.000000+00:00

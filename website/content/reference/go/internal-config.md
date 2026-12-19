@@ -1359,7 +1359,7 @@ type HelmSection struct {
 ```
 
 <a name="HomeLinkSection"></a>
-## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L72-L77>)
+## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L170-L175>)
 
 HomeLinkSection is the operator's way back from the UI: a label and the absolute http\(s\) URL it opens, in the same tab. Both are set or neither.
 
@@ -2566,7 +2566,7 @@ func (s TrustedIssuerSection) Enabled() bool
 Enabled reports whether a trusted issuer is configured.
 
 <a name="UISection"></a>
-## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L13-L68>)
+## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L14-L92>)
 
 UISection configures the embedded Airflow UI.
 
@@ -2626,6 +2626,29 @@ type UISection struct {
     // files at /ui/plugins/<plugin>/ to signed-in users. Read once at boot.
     // Empty serves no plugins besides the built-in one.
     PluginsDir string `mapstructure:"plugins_dir"`
+    // HidePausedDagsByDefault makes the DAG list hide paused DAGs until the
+    // user shows them (Airflow's [webserver] hide_paused_dags_by_default).
+    HidePausedDagsByDefault bool `mapstructure:"hide_paused_dags_by_default"`
+    // RequireConfirmationDagChange makes the UI ask before it pauses,
+    // unpauses or triggers a DAG (Airflow's require_confirmation_dag_change).
+    RequireConfirmationDagChange bool `mapstructure:"require_confirmation_dag_change"`
+    // DefaultWrap wraps long log lines by default in the log view.
+    DefaultWrap bool `mapstructure:"default_wrap"`
+    // DashboardAlert is a JSON array of banners the home page shows, each an
+    // object with text and category (info, warning or error), as Airflow's
+    // dashboard_alert. Empty shows none.
+    DashboardAlert string `mapstructure:"dashboard_alert"`
+    // RerunWithLatestVersion sets the default of the "run on the latest
+    // version" switch in the clear and backfill dialogs: true or false. Empty
+    // keeps each dialog's own default.
+    RerunWithLatestVersion string `mapstructure:"rerun_with_latest_version"`
+    // ExternalLogURL is a URL template for an attempt's logs in another system
+    // (Kibana, Grafana, Datadog): the log view then shows a button that opens
+    // it. Placeholders {dag_id}, {run_id}, {task_id}, {try_number} and
+    // {map_index} are replaced, escaped. Empty shows no button.
+    ExternalLogURL string `mapstructure:"external_log_url"`
+    // ExternalLogName labels that button, such as "Kibana".
+    ExternalLogName string `mapstructure:"external_log_name"`
 }
 ```
 

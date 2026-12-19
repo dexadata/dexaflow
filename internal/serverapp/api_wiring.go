@@ -254,6 +254,24 @@ func uiTheme(cfg *config.ServerConfig) json.RawMessage {
 	return json.RawMessage(cfg.UI.Theme)
 }
 
+// rawJSON passes a JSON setting validated at boot through as is; empty is nil.
+func rawJSON(s string) json.RawMessage {
+	if s == "" {
+		return nil
+	}
+	return json.RawMessage(s)
+}
+
+// optionalBool reads a "true", "false" or empty setting validated at boot;
+// empty is nil, left to the UI's own default.
+func optionalBool(s string) *bool {
+	if s == "" {
+		return nil
+	}
+	b := s == "true"
+	return &b
+}
+
 // iapVerifierSettings maps auth.iap onto the verifier's settings.
 func iapVerifierSettings(c config.IAPSection) iap.Settings {
 	return iap.Settings{
@@ -388,15 +406,22 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			ServiceUsage: storage.NewUsageStore(pg),
 		},
 		UI: api.UIDeps{
-			InstanceName:               cfg.UI.InstanceName,
-			AutoRefreshIntervalSeconds: cfg.UI.AutoRefreshIntervalSeconds,
-			Theme:                      uiTheme(cfg),
-			ETagRevalidation:           cfg.UI.ETagRevalidation,
-			SPA:                        uiSrv,
-			Plugins:                    plugins,
-			Workspace:                  editorFS,
-			MonacoDir:                  cfg.UI.MonacoDir,
-			ExamplesFS:                 dexaflow.ExampleDAGs(),
+			InstanceName:                 cfg.UI.InstanceName,
+			AutoRefreshIntervalSeconds:   cfg.UI.AutoRefreshIntervalSeconds,
+			Theme:                        uiTheme(cfg),
+			ETagRevalidation:             cfg.UI.ETagRevalidation,
+			HidePausedDagsByDefault:      cfg.UI.HidePausedDagsByDefault,
+			RequireConfirmationDagChange: cfg.UI.RequireConfirmationDagChange,
+			DefaultWrap:                  cfg.UI.DefaultWrap,
+			DashboardAlert:               rawJSON(cfg.UI.DashboardAlert),
+			RerunWithLatestVersion:       optionalBool(cfg.UI.RerunWithLatestVersion),
+			ExternalLogURL:               cfg.UI.ExternalLogURL,
+			ExternalLogName:              cfg.UI.ExternalLogName,
+			SPA:                          uiSrv,
+			Plugins:                      plugins,
+			Workspace:                    editorFS,
+			MonacoDir:                    cfg.UI.MonacoDir,
+			ExamplesFS:                   dexaflow.ExampleDAGs(),
 		},
 		Execution: api.ExecutionDeps{
 			ResourceUnit:       resourceUnit(cfg),

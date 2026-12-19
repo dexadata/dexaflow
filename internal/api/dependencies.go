@@ -243,6 +243,22 @@ type UIDeps struct {
 	// compute an ETag, so the browser can revalidate them and get a 304. False
 	// (the default) keeps no-store on every UI route.
 	ETagRevalidation bool
+	// HidePausedDagsByDefault, RequireConfirmationDagChange and DefaultWrap
+	// are the /ui/config switches of the same names (#1930), false by default.
+	HidePausedDagsByDefault      bool
+	RequireConfirmationDagChange bool
+	DefaultWrap                  bool
+	// DashboardAlert is the JSON array of {text, category} banners the home
+	// page shows (Airflow's dashboard_alert), validated at boot. Nil serves [].
+	DashboardAlert json.RawMessage
+	// RerunWithLatestVersion is /ui/config's rerun_with_latest_version. Nil
+	// leaves it out, so each dialog keeps the UI's own default.
+	RerunWithLatestVersion *bool
+	// ExternalLogName and ExternalLogURL are ui.external_log_name and
+	// ui.external_log_url (#1930): with a URL template, the log view shows a
+	// button that opens the attempt's logs in another system.
+	ExternalLogName string
+	ExternalLogURL  string
 
 	// SPA serves the embedded SPA. When nil the server is API-only.
 	SPA UIServer

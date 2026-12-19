@@ -20,7 +20,7 @@ import (
 // The set is widened as sections gain real backing: Variables and Connections
 // (the Admin panel, #45) and Audit Log (Browse, #37) are implemented, so they
 // are advertised; still-stubbed sections stay hidden. See docs/ui-compatibility.md.
-var supportedMenuItems = []string{"Dags", "Variables", "Connections", "Audit Log", "Docs"}
+var supportedMenuItems = []string{"Dags", "Variables", "Connections", "Pools", "Audit Log", "Docs"}
 
 // menuItemPermission maps an advertised menu section to the RBAC permission the
 // caller needs to use it, so /ui/auth/menus advertises only the sections the
@@ -32,16 +32,25 @@ var menuItemPermission = map[string]auth.Permission{
 	"Dags":        {Action: "read", Resource: "dag"},
 	"Variables":   {Action: "read", Resource: "variable"},
 	"Connections": {Action: "read", Resource: "connection"},
+	"Pools":       {Action: "read", Resource: "pool"},
 	"Audit Log":   {Action: "read", Resource: "audit_log"},
 }
+
+// proOnlyMenuItems are advertised only when the server backs them: Pools has
+// real CRUD in the cluster edition with a pool store (ADR 0053, #1930).
+var proOnlyMenuItems = map[string]bool{"Pools": true}
 
 // authorizedMenuItems filters supportedMenuItems to those the user may use,
 // preserving the advertised order. An item with no permission mapping is
 // baseline-visible. The advertised SET is unchanged, so an admin (whose
-// permission checks short-circuit) still sees every section.
-func authorizedMenuItems(user *auth.User) []string {
+// permission checks short-circuit) still sees every section. pools says
+// whether the server serves real pools; without them Pools stays hidden.
+func authorizedMenuItems(user *auth.User, pools bool) []string {
 	items := make([]string, 0, len(supportedMenuItems))
 	for _, item := range supportedMenuItems {
+		if proOnlyMenuItems[item] && !pools {
+			continue
+		}
 		perm, gated := menuItemPermission[item]
 		if !gated || user.HasPermission(perm.Action, perm.Resource) {
 			items = append(items, item)
@@ -83,10 +92,10 @@ const DefaultUIAutoRefreshIntervalSeconds = 5
 // autoRefreshIntervalSecs is the SPA's polling cadence for DAG / DagRun /
 // task-instance state refresh (non-positive values fall back to the
 // production default).
-func registerUI(r gin.IRouter, tokenTTLSecs int, instanceName string, autoRefreshIntervalSecs int, theme json.RawMessage, session sessionCookieSpec) {
-	r.GET("/ui/config", uiConfigHandler(instanceName, autoRefreshIntervalSecs, theme))
+func registerUI(r gin.IRouter, tokenTTLSecs int, ui UIDeps, pools bool, session sessionCookieSpec) {
+	r.GET("/ui/config", uiConfigHandler(ui))
 	r.GET("/ui/auth/me", uiMeHandler())
-	r.GET("/ui/auth/menus", uiMenusHandler())
+	r.GET("/ui/auth/menus", uiMenusHandler(pools))
 	r.POST("/ui/auth/token", uiTokenHandler(tokenTTLSecs, session))
 }
 
@@ -101,29 +110,42 @@ func registerUI(r gin.IRouter, tokenTTLSecs int, instanceName string, autoRefres
 // state. A non-positive value falls back to DefaultUIAutoRefreshIntervalSeconds
 // so a misconfigured env var cannot accidentally drop it to 0 (which would
 // hammer the DB). See docs/configuration.md.
-func uiConfigHandler(instanceName string, autoRefreshIntervalSecs int, theme json.RawMessage) gin.HandlerFunc {
+func uiConfigHandler(ui UIDeps) gin.HandlerFunc {
+	instanceName, autoRefreshIntervalSecs := ui.InstanceName, ui.AutoRefreshIntervalSeconds
 	if instanceName == "" {
 		instanceName = "Dexaflow"
 	}
 	if autoRefreshIntervalSecs <= 0 {
 		autoRefreshIntervalSecs = DefaultUIAutoRefreshIntervalSeconds
 	}
+	var alerts any = []any{}
+	if len(ui.DashboardAlert) > 0 {
+		alerts = ui.DashboardAlert
+	}
+	var externalLogName any
+	if ui.ExternalLogURL != "" {
+		externalLogName = ui.ExternalLogName
+	}
+	body := gin.H{
+		"fallback_page_limit":             50,
+		"auto_refresh_interval":           autoRefreshIntervalSecs,
+		"hide_paused_dags_by_default":     ui.HidePausedDagsByDefault,
+		"instance_name":                   instanceName,
+		"enable_swagger_ui":               true,
+		"require_confirmation_dag_change": ui.RequireConfirmationDagChange,
+		"default_wrap":                    ui.DefaultWrap,
+		"test_connection":                 "Enabled",
+		"dashboard_alert":                 alerts,
+		"show_external_log_redirect":      ui.ExternalLogURL != "",
+		"external_log_name":               externalLogName,
+		"theme":                           themeOrNull(ui.Theme),
+		"multi_team":                      false,
+	}
+	if ui.RerunWithLatestVersion != nil {
+		body["rerun_with_latest_version"] = *ui.RerunWithLatestVersion
+	}
 	return func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"fallback_page_limit":             50,
-			"auto_refresh_interval":           autoRefreshIntervalSecs,
-			"hide_paused_dags_by_default":     false,
-			"instance_name":                   instanceName,
-			"enable_swagger_ui":               true,
-			"require_confirmation_dag_change": false,
-			"default_wrap":                    false,
-			"test_connection":                 "Enabled",
-			"dashboard_alert":                 []any{},
-			"show_external_log_redirect":      false,
-			"external_log_name":               nil,
-			"theme":                           themeOrNull(theme),
-			"multi_team":                      false,
-		})
+		c.JSON(http.StatusOK, body)
 	}
 }
 
@@ -196,7 +218,7 @@ func uiMeHandler() gin.HandlerFunc {
 // uiMenusHandler returns the menu sections Dexaflow backs, filtered to those the
 // current user is authorized for, so the UI hides both unbacked sections and
 // sections the caller lacks permission to use (MenuItemCollectionResponse).
-func uiMenusHandler() gin.HandlerFunc {
+func uiMenusHandler(pools bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := UserFromContext(c)
 		if !ok {
@@ -204,7 +226,7 @@ func uiMenusHandler() gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"authorized_menu_items": authorizedMenuItems(user),
+			"authorized_menu_items": authorizedMenuItems(user, pools),
 			"extra_menu_items":      []any{},
 		})
 	}
