@@ -74,11 +74,26 @@ func TestBranchTaskGetsTheBranchEnvironment(t *testing.T) {
 		"LEOFLOW_BRANCH_PATH":       r.BranchPath,
 		"LEOFLOW_BRANCH_TASK_IDS":   `["pick","a","b"]`,
 		"LEOFLOW_BRANCH_DOWNSTREAM": `["a","b"]`,
+		"LEOFLOW_BRANCH_GROUPS":     `{}`,
 	}
 	for k, v := range want {
 		if got := envValue(cmd.env, k); got != v {
 			t.Errorf("%s = %q, want %q", k, got, v)
 		}
+	}
+}
+
+// The groups a branch may follow reach the runtime as one JSON object (#2349).
+func TestBranchTaskGetsItsGroups(t *testing.T) {
+	cmd := &branchCmd{decision: `{"follow_task_ids":["a"]}`}
+	spec := branchSpec("branch")
+	spec.BranchGroups = []*agentv1.BranchGroup{{GroupId: "g", RootTaskIds: []string{"a"}}, {GroupId: "empty"}}
+	r, _ := branchRunner(t, spec, cmd)
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := envValue(cmd.env, "LEOFLOW_BRANCH_GROUPS"); got != `{"empty":[],"g":["a"]}` {
+		t.Errorf("LEOFLOW_BRANCH_GROUPS = %q", got)
 	}
 }
 
