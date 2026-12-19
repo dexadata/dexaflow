@@ -66,6 +66,10 @@ func TestSSOSessionRenewsUnderItsOwnCeiling(t *testing.T) {
 	if _, again := renew(sso, 4*time.Hour); !again {
 		t.Error("without an SSO ceiling an SSO session renews under the general one")
 	}
+	now = t0.Add(5 * time.Hour)
+	if _, again := renew(sso, 4*time.Hour); again {
+		t.Error("without an SSO ceiling the general one must still bound an SSO session")
+	}
 }
 
 // TestMintSSOUserTokenIsMarked (#2687): the single sign-on mint marks the

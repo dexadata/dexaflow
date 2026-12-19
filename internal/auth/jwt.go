@@ -281,6 +281,9 @@ func (a *JWTAuthenticator) mintUserToken(user *User, ttl time.Duration, origin t
 // the following request anyway, and the client's refresh is best-effort. Roles on
 // the re-minted token come from the reload, so a role revoked mid-session is
 // reflected at once rather than carried forward from the old claims.
+//
+// A session that began with single sign-on is bounded by the shorter of
+// maxLifetime and the ceiling SetSSOMaxLifetime sets (#2687).
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error) {
 	var c jwtClaims
 	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))

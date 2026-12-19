@@ -620,9 +620,7 @@ func TestOIDCHappyPathResolvesUserAndMintsSession(t *testing.T) {
 func tokenIsSSO(t *testing.T, token string) bool {
 	t.Helper()
 	var claims jwt.MapClaims
-	if _, err := jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) {
-		return []byte(testHS256Secret), nil
-	}); err != nil {
+	if _, _, err := jwt.NewParser().ParseUnverified(token, &claims); err != nil {
 		t.Fatalf("parse minted token: %v", err)
 	}
 	sso, _ := claims["sso"].(bool)

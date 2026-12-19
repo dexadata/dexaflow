@@ -835,7 +835,7 @@ The attempt's original dispatch time is preserved across every renewal \(the oia
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
 <a name="JWTAuthenticator.RenewUserToken"></a>
-### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L284>)
+### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L287>)
 
 ```go
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error)
@@ -848,6 +848,8 @@ The session's original login time is preserved across every renewal \(the oiat c
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
 Renewal RE\-PROVES the principal: after the claims check and the ceiling check it reloads the user from the store, exactly as Authenticate does, and refuses \(ErrInvalidToken\) when the account is inactive or its row is gone. Issuing a credential is not weaker than using one, so a deactivated user must stop receiving fresh tokens, not merely stop being able to spend them. The same two carve\-outs Authenticate makes apply verbatim: a nil store \(no data plane bound, the trusted in\-process minting context\) and the dev\-token subject, which has no backing row by design. Any other store failure fails closed; that adds no failure mode, because a database blip that refuses this renewal would refuse the following request anyway, and the client's refresh is best\-effort. Roles on the re\-minted token come from the reload, so a role revoked mid\-session is reflected at once rather than carried forward from the old claims.
+
+A session that began with single sign\-on is bounded by the shorter of maxLifetime and the ceiling SetSSOMaxLifetime sets \(\#2687\).
 
 <a name="JWTAuthenticator.SetSSOMaxLifetime"></a>
 ### func \(\*JWTAuthenticator\) [SetSSOMaxLifetime](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L96>)
