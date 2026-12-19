@@ -169,7 +169,8 @@ func (o loginPageOpts) autoRedirectTarget(c *gin.Context) (string, bool) {
 	if c.Query(ssoErrorParam) != "" || c.Query(loginLocalParam) != "" {
 		return "", false
 	}
-	next := sanitizeNext(c.Query("next"), c.Request.Host)
+	ctx := c.Request.Context()
+	next := withBasePath(ctx, requestNext(ctx, c.Query("next"), c.Request.Host))
 	if o.externalSignIn != "" {
 		return withNext(o.externalSignIn, next), true
 	}
@@ -257,7 +258,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 		c.Status(http.StatusOK)
 		c.Header("Content-Type", "text/html; charset=utf-8")
 		c.Header("Cache-Control", "no-cache")
-		next := sanitizeNext(c.Query("next"), c.Request.Host)
+		// next is read in the browser's path space and written back in it
+		// (#1145): withBasePath is the identity without a prefix.
+		next := withBasePath(c.Request.Context(), requestNext(c.Request.Context(), c.Query("next"), c.Request.Host))
 		// Next is embedded as a JS string literal. NextQuery goes into an href, and
 		// html/template URL-escapes a value in that context ITSELF, so escaping it
 		// here too produced next=%252Fdags: the OIDC handler then saw a literal
@@ -289,7 +292,7 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			CSS      template.CSS
 		}{
 			CSS:        template.CSS(signInPageCSS),
-			Next:       template.JS("'" + template.JSEscapeString(withBasePath(c.Request.Context(), next)) + "'"),
+			Next:       template.JS("'" + template.JSEscapeString(next) + "'"),
 			NextQuery:  next,
 			TokenURL:   template.JS("'" + template.JSEscapeString(withBasePath(c.Request.Context(), "/auth/token")) + "'"),
 			SSO:        o.sso,

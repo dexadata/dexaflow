@@ -258,6 +258,10 @@ spec:
               value: {{ join "," .ctx.Values.config.trustedProxies | quote }}
             {{- end }}
             {{- with .ctx.Values.config.basePath }}
+            {{- $public := $.ctx.Values.config.publicUrl }}
+            {{- if and $public (ne (trimSuffix "/" (urlParse $public).path) .) }}
+            {{- fail (printf "config.publicUrl %q must end in config.basePath %q: task log links start with it" $public .) }}
+            {{- end }}
             # Path prefix the UI and the API are served under (#1145).
             - name: DEXAFLOW_SERVER_BASE_PATH
               value: {{ . | quote }}

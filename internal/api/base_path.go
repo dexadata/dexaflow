@@ -43,7 +43,10 @@ func MountAtBasePath(prefix string, h http.Handler) http.Handler {
 		case strings.HasPrefix(p, prefix+"/"):
 			r2 := r.Clone(context.WithValue(r.Context(), basePathKey{}, prefix))
 			r2.URL.Path = strings.TrimPrefix(p, prefix)
-			if r.URL.RawPath != "" {
+			// RawPath is kept only when it carries the prefix as written;
+			// otherwise (an escaped prefix) the stripped Path stands alone.
+			r2.URL.RawPath = ""
+			if strings.HasPrefix(r.URL.RawPath, prefix+"/") {
 				r2.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, prefix)
 			}
 			r2.RequestURI = r2.URL.RequestURI()
@@ -62,18 +65,48 @@ func basePath(ctx context.Context) string {
 	return ""
 }
 
-// underBasePath puts a root-relative URL the server writes under prefix. A
-// URL that is not root-relative (absolute, protocol-relative, relative), or
-// that already starts with the prefix (a next the browser sent, which lives
-// in its own path space), is left as it is.
+// underBasePath puts a root-relative URL the server writes under prefix. The
+// server only speaks the stripped path space, so every root-relative URL is
+// prefixed, even one that starts with the prefix's letters: a route such as
+// /dexaflow/api-tokens under /dexaflow is still a route of its own. A URL
+// that is not root-relative (absolute, protocol-relative, relative) is left
+// as it is.
 func underBasePath(prefix, u string) string {
 	if prefix == "" || !strings.HasPrefix(u, "/") || strings.HasPrefix(u, "//") {
 		return u
 	}
-	if u == prefix || strings.HasPrefix(u, prefix+"/") || strings.HasPrefix(u, prefix+"?") || strings.HasPrefix(u, prefix+"#") {
-		return u
-	}
 	return prefix + u
+}
+
+// appNext moves a post-login next, which the browser sends in its own path
+// space, into the server's: the prefix is stripped, and a path outside the
+// prefix, which the server cannot answer, becomes the root. Every handler
+// that reads next calls it, so next is written back with withBasePath like
+// any other URL.
+func appNext(prefix, next string) string {
+	next = sanitizeNext(next, "")
+	if prefix == "" {
+		return next
+	}
+	rest, ok := strings.CutPrefix(next, prefix)
+	if !ok {
+		return "/"
+	}
+	switch {
+	case rest == "":
+		return "/"
+	case rest[0] == '/':
+		return rest
+	case rest[0] == '?' || rest[0] == '#':
+		return "/" + rest
+	}
+	return "/"
+}
+
+// requestNext is the request's next, sanitized against its host and moved
+// into the server's path space.
+func requestNext(ctx context.Context, raw, host string) string {
+	return appNext(basePath(ctx), sanitizeNext(raw, host))
 }
 
 // withBasePath is underBasePath for the request's own prefix.

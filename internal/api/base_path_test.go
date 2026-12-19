@@ -177,17 +177,17 @@ func TestIDEPageUnderABasePath(t *testing.T) {
 func TestMountAtBasePathKeepsRawPathConsistent(t *testing.T) {
 	var path, raw string
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path, raw = r.URL.Path, r.URL.EscapedPath()
+		path, raw = r.URL.Path, r.URL.RawPath
 		w.WriteHeader(http.StatusOK)
 	})
 	for in, want := range map[string][2]string{
 		"/dexaflow/a%2Fb": {"/a/b", "/a%2Fb"},
-		"/dexa%66low/x":   {"/x", "/x"},
+		"/dexa%66low/x":   {"/x", ""},
 	} {
 		path, raw = "", ""
 		prefixed(h, http.MethodGet, in, nil)
 		if path != want[0] || raw != want[1] {
-			t.Errorf("%s: handler saw %q (escaped %q), want %q (%q)", in, path, raw, want[0], want[1])
+			t.Errorf("%s: handler saw %q (raw %q), want %q (%q)", in, path, raw, want[0], want[1])
 		}
 	}
 }

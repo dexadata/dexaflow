@@ -126,7 +126,7 @@ func idePageUnder(prefix string) []byte {
 		return idePageHTML
 	}
 	page := strings.ReplaceAll(string(idePageHTML), `"/api/v2/`, `"`+prefix+`/api/v2/`)
-	page = strings.ReplaceAll(page, `"/ide/vs"`, `"`+prefix+`/ide/vs"`)
+	page = strings.ReplaceAll(page, `"/ide/vs`, `"`+prefix+`/ide/vs`)
 	return []byte(page)
 }
 

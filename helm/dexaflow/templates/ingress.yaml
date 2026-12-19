@@ -4,6 +4,11 @@
 to a 404. */ -}}
 {{- with .Values.config.basePath }}
   {{- $prefix := . }}
+  {{- range $k, $_ := $.Values.ingress.annotations }}
+    {{- if hasSuffix "/rewrite-target" $k }}
+      {{- fail (printf "ingress annotation %q strips the path, but under config.basePath %q the server expects the prefix: remove the annotation" $k $prefix) }}
+    {{- end }}
+  {{- end }}
   {{- range $.Values.ingress.hosts }}
     {{- range .paths }}
       {{- if not (or (eq .path $prefix) (hasPrefix (printf "%s/" $prefix) .path)) }}

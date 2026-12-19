@@ -336,14 +336,20 @@ ingress:
 - The reverse proxy must forward the path unchanged. Do not strip the prefix
   with a rewrite annotation: the server strips it itself.
 - Every `ingress.hosts[].paths[].path` must start with the prefix. The chart
-  refuses to render one that does not, since the server answers 404 outside it.
+  refuses to render one that does not, since the server answers 404 outside it,
+  and refuses a `rewrite-target` annotation.
+- `config.publicUrl`, which task log links start with, must end in the prefix.
+  Both the chart and the server refuse one that does not.
 - `/healthz` and `/readyz` also answer at the root, so the probes need no
   change.
 - Single sign-on: `auth.oidc.redirectUrl` must include the prefix
   (`https://tools.example.com/dexaflow/api/v2/auth/oidc/callback`), and so must
-  the redirect URL registered at the identity provider. Nothing can detect a
-  mismatch: the provider refuses the sign-in, or returns the browser to a URL
-  outside the prefix.
+  the redirect URL registered at the identity provider. The server refuses to
+  start with a redirect URL outside the prefix; a mismatch with the provider's
+  registration shows up as a refused sign-in.
+- Moving an existing install under a prefix signs everyone out once: the
+  session cookie now has the prefix as its path, and browsers drop the old
+  cookie set at `/` when it expires.
 - The CLI takes the prefix as part of the server URL:
   `dexaflow auth login --server https://tools.example.com/dexaflow`.
 
