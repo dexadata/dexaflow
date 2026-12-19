@@ -103,48 +103,50 @@ func (b *TimeBranchSpec) holds(ref time.Time) (bool, error) {
 }
 
 // bounds is target_times_as_dates of the standard provider followed by its
-// reading of each bound in the DAG's timezone.
+// reading of each bound in the DAG's timezone. A bound that is not set is nil.
 func (b *TimeBranchSpec) bounds(ref time.Time, loc *time.Location) (lower, upper *time.Time, err error) {
 	if b.LowerAt != "" || b.UpperAt != "" {
-		lower, err = parseOptionalInstant("lower_at", b.LowerAt)
-		if err != nil {
+		if lower, err = parseOptionalInstant("lower_at", b.LowerAt); err != nil {
 			return nil, nil, err
 		}
 		upper, err = parseOptionalInstant("upper_at", b.UpperAt)
 		return lower, upper, err
 	}
 	day := ref.UTC()
-	wall := func(name, value string) (*time.Time, error) {
-		if value == "" {
-			return nil, nil
-		}
-		tod, err := time.Parse(timeOfDayLayout, value)
-		if err != nil {
-			return nil, fmt.Errorf("%s %q: %w", name, value, err)
-		}
-		w := time.Date(day.Year(), day.Month(), day.Day(), tod.Hour(), tod.Minute(), tod.Second(), tod.Nanosecond(), time.UTC)
-		return &w, nil
-	}
-	lowerWall, err := wall("lower_time", b.LowerTime)
+	lowerWall, lowerSet, err := wallClockOn(day, "lower_time", b.LowerTime)
 	if err != nil {
 		return nil, nil, err
 	}
-	upperWall, err := wall("upper_time", b.UpperTime)
+	upperWall, upperSet, err := wallClockOn(day, "upper_time", b.UpperTime)
 	if err != nil {
 		return nil, nil, err
 	}
-	if lowerWall != nil && upperWall != nil && upperWall.Before(*lowerWall) {
-		next := upperWall.AddDate(0, 0, 1)
-		upperWall = &next
+	if lowerSet && upperSet && upperWall.Before(lowerWall) {
+		upperWall = upperWall.AddDate(0, 0, 1)
 	}
-	place := func(w *time.Time) *time.Time {
-		if w == nil {
-			return nil
-		}
-		t := wallClockFold1(*w, loc)
-		return &t
+	if lowerSet {
+		t := wallClockFold1(lowerWall, loc)
+		lower = &t
 	}
-	return place(lowerWall), place(upperWall), nil
+	if upperSet {
+		t := wallClockFold1(upperWall, loc)
+		upper = &t
+	}
+	return lower, upper, nil
+}
+
+// wallClockOn is the time of day value (HH:MM:SS with an optional fraction)
+// on day's date, as a wall clock carried in UTC. set is false for an empty
+// value.
+func wallClockOn(day time.Time, name, value string) (wall time.Time, set bool, err error) {
+	if value == "" {
+		return time.Time{}, false, nil
+	}
+	tod, perr := time.Parse(timeOfDayLayout, value)
+	if perr != nil {
+		return time.Time{}, false, fmt.Errorf("%s %q: %w", name, value, perr)
+	}
+	return time.Date(day.Year(), day.Month(), day.Day(), tod.Hour(), tod.Minute(), tod.Second(), tod.Nanosecond(), time.UTC), true, nil
 }
 
 // wallClockFold1 reads wall (a wall clock carried in UTC) in loc the way
@@ -169,9 +171,11 @@ func wallClockFold1(wall time.Time, loc *time.Location) time.Time {
 	return wall.Add(-before).In(loc)
 }
 
+// parseOptionalInstant parses an RFC 3339 bound; an empty one is not set,
+// which the caller reads as an open bound.
 func parseOptionalInstant(name, value string) (*time.Time, error) {
 	if value == "" {
-		return nil, nil
+		return nil, nil //nolint:nilnil // an empty bound is open, which nil means
 	}
 	t, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
@@ -219,49 +223,65 @@ func (d *DAGSpec) validateTimeBranches() error {
 }
 
 func (b *TimeBranchSpec) validate(ids map[string]bool) error {
-	for name, follow := range map[string][]string{"follow_if_true": b.FollowIfTrue, "follow_if_false": b.FollowIfFalse} {
-		if len(follow) > maxTimeBranchFollows {
-			return fmt.Errorf("%s lists more than %d tasks", name, maxTimeBranchFollows)
-		}
-		for _, id := range follow {
-			if !ids[id] {
-				return fmt.Errorf("%s names %q, which is not a task of the DAG", name, id)
-			}
-		}
+	if err := b.validateFollows(ids); err != nil {
+		return err
 	}
 	if _, err := ScheduleLocation(b.Timezone); err != nil {
 		return fmt.Errorf("timezone %q: %w", b.Timezone, err)
 	}
 	switch b.Kind {
 	case TimeBranchDayOfWeek:
-		if b.LowerTime != "" || b.UpperTime != "" || b.LowerAt != "" || b.UpperAt != "" {
-			return fmt.Errorf("a day_of_week branch takes no time bounds")
+		return b.validateDayOfWeek()
+	case TimeBranchDateTime:
+		return b.validateDateTime()
+	}
+	return fmt.Errorf("unknown kind %q", b.Kind)
+}
+
+func (b *TimeBranchSpec) validateFollows(ids map[string]bool) error {
+	for _, list := range []struct {
+		name   string
+		follow []string
+	}{{"follow_if_true", b.FollowIfTrue}, {"follow_if_false", b.FollowIfFalse}} {
+		if len(list.follow) > maxTimeBranchFollows {
+			return fmt.Errorf("%s lists more than %d tasks", list.name, maxTimeBranchFollows)
 		}
-		if len(b.WeekDays) == 0 {
-			return fmt.Errorf("week_days is empty")
-		}
-		for _, d := range b.WeekDays {
-			if d < 1 || d > 7 {
-				return fmt.Errorf("week day %d is not an ISO weekday (1 to 7)", d)
+		for _, id := range list.follow {
+			if !ids[id] {
+				return fmt.Errorf("%s names %q, which is not a task of the DAG", list.name, id)
 			}
 		}
-	case TimeBranchDateTime:
-		if len(b.WeekDays) != 0 {
-			return fmt.Errorf("a datetime branch takes no week_days")
-		}
-		times := b.LowerTime != "" || b.UpperTime != ""
-		instants := b.LowerAt != "" || b.UpperAt != ""
-		if times && instants {
-			return fmt.Errorf("a bound given as a time cannot be compared with one given as a datetime")
-		}
-		if !times && !instants {
-			return fmt.Errorf("at least one of the lower and upper bounds must be set")
-		}
-		if _, _, err := b.bounds(time.Time{}, time.UTC); err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("unknown kind %q", b.Kind)
 	}
 	return nil
+}
+
+func (b *TimeBranchSpec) validateDayOfWeek() error {
+	if b.LowerTime != "" || b.UpperTime != "" || b.LowerAt != "" || b.UpperAt != "" {
+		return fmt.Errorf("a day_of_week branch takes no time bounds")
+	}
+	if len(b.WeekDays) == 0 {
+		return fmt.Errorf("week_days is empty")
+	}
+	for _, d := range b.WeekDays {
+		if d < 1 || d > 7 {
+			return fmt.Errorf("week day %d is not an ISO weekday (1 to 7)", d)
+		}
+	}
+	return nil
+}
+
+func (b *TimeBranchSpec) validateDateTime() error {
+	if len(b.WeekDays) != 0 {
+		return fmt.Errorf("a datetime branch takes no week_days")
+	}
+	times := b.LowerTime != "" || b.UpperTime != ""
+	instants := b.LowerAt != "" || b.UpperAt != ""
+	if times && instants {
+		return fmt.Errorf("a bound given as a time cannot be compared with one given as a datetime")
+	}
+	if !times && !instants {
+		return fmt.Errorf("at least one of the lower and upper bounds must be set")
+	}
+	_, _, err := b.bounds(time.Time{}, time.UTC)
+	return err
 }
