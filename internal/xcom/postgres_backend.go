@@ -22,7 +22,7 @@ type pgxQuerier interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// ExpirySlots is the number of partitions of xcom_values (migration 070): a
+// ExpirySlots is the number of partitions of xcom_values (migration 071): a
 // value lives in slot (day of its expiry) modulo ExpirySlots, so every value
 // that expires on one day shares a partition the sweep can truncate.
 const ExpirySlots = 16
@@ -42,7 +42,7 @@ func ExpirySlot(t time.Time) int16 {
 // PostgresBackend is the XCom Backend of the Postgres datastore: Lite, and a
 // Cluster install without Redis (ADR 0026, ADR 0117). Values live in the
 // xcom_values table, partitioned by expiry day and carrying their tenant
-// (migration 070). Until the contract step of 070 every push also writes
+// (migration 071). Until the contract step of 071 every push also writes
 // xcom_store, which the previous release reads, and reads take the newest
 // copy of the two. The RedisBackend serves installs that configure Redis
 // (ADR 0006).
@@ -98,7 +98,7 @@ func (b *PostgresBackend) PushIndexed(ctx context.Context, key string, entry Ent
 		tenant, key, ExpirySlot(expires), entry.Value, entry.ContentType, entry.SizeBytes, entry.CreatedAt, expires); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
 	}
-	// Expand step of migration 070 (ADR 0090): the previous release reads
+	// Expand step of migration 071 (ADR 0090): the previous release reads
 	// xcom_store only, so the value is written there too, and a helm
 	// rollback finds every value a run in flight pushed. The contract step
 	// that drops xcom_store ends this write.
@@ -147,7 +147,7 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 const legacyTenantBarrier = `((SELECT dexaflow_bound_tenant()) IS NULL OR split_part(xcom_key, ':', 2) = (SELECT dexaflow_bound_tenant())::text)`
 
 // liveValues is the set of unexpired values of both tables, xcom_values
-// (pref 0) and xcom_store (pref 1), which holds the values pushed before 070
+// (pref 0) and xcom_store (pref 1), which holds the values pushed before 071
 // and, during a rolling upgrade or after a rollback, the ones the previous
 // release pushed. It reads the keys in $1, a text array.
 const liveValues = `

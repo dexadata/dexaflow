@@ -10,7 +10,7 @@ const RowSecurityPolicy = "dexaflow_tenant_barrier"
 
 // RowSecurityTables are the tables with a tenant_id column, each of which
 // migration 059, or the later migration that created it, gives a tenant
-// policy. The partitions of xcom_values (migration 070) are listed too, so a
+// policy. The partitions of xcom_values (migration 071) are listed too, so a
 // query that names one is held to the policy as well. `dexaflow-migrate rls on` turns row
 // level security on for exactly these, and a server with
 // database.row_level_security checks them at boot.

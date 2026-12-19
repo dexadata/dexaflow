@@ -228,7 +228,7 @@ func TestPostgresBackendPushIndexedIsAtomicIntegration(t *testing.T) {
 
 // A key pushed again on another expiry day replaces its value instead of
 // leaving two copies in two slots; every push also writes xcom_store, which
-// the previous release reads (expand step of migration 070); and a newer
+// the previous release reads (expand step of migration 071); and a newer
 // copy that the previous release wrote to xcom_store during a rolling
 // upgrade wins over an older one in xcom_values.
 func TestPostgresBackendRepushAndLegacyStoreIntegration(t *testing.T) {
@@ -242,10 +242,10 @@ func TestPostgresBackendRepushAndLegacyStoreIntegration(t *testing.T) {
 	}
 	got, err := b.Fetch(ctx, key)
 	if err != nil || string(got.Value) != "old" {
-		t.Fatalf("Fetch of a pre-070 value = %q, %v; want old", got.Value, err)
+		t.Fatalf("Fetch of a pre-071 value = %q, %v; want old", got.Value, err)
 	}
 	if keys, _ := b.List(ctx, key); len(keys) != 1 {
-		t.Errorf("List of a pre-070 value = %v, want the key", keys)
+		t.Errorf("List of a pre-071 value = %v, want the key", keys)
 	}
 
 	if err := b.Push(ctx, key, Entry{Value: []byte("day1"), CreatedAt: time.Now()}, time.Hour); err != nil {
