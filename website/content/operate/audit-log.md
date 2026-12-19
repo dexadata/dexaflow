@@ -41,6 +41,8 @@ Dexaflow database, one row per action, and belong to a tenant.
 | `auth.break_glass` | A password sign-in while OIDC is on, allowed or refused. |
 | `user.create` | A user is created. |
 | `user.deactivate`, `user.activate` | An admin deactivates or reactivates a user through `PATCH /api/v2/users/{user_id}`. |
+| `user.roles_set` | An admin replaces a local user's roles through `PATCH /api/v2/users/{user_id}`. The entry lists the roles before and after. |
+| `user.password_set` | An admin sets a local user's password through `PATCH /api/v2/users/{user_id}`. The password is not recorded. |
 | `service.tenant.ensure`, `service.tenant.suspend`, `service.tenant.resume`, `service.user.ensure` | A call to the [operator service API](/reference/configuration/#operator-service-api). |
 | `retention.purge` | The retention janitor deleted audit entries. |
 

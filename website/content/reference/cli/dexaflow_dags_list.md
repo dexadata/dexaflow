@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_dags_list/
 title: "dexaflow dags list"
 linkTitle: "dags list"
-weight: 37
+weight: 38
 ---
 
 List registered DAGs.

@@ -281,6 +281,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) TenantSuspension\(ctx context.Context, tenant string\) \(domain.TenantSuspension, error\)](<#Repository.TenantSuspension>)
   - [func \(r \*Repository\) TenantUUID\(ctx context.Context, name string\) \(string, error\)](<#Repository.TenantUUID>)
   - [func \(r \*Repository\) TouchAPIToken\(ctx context.Context, id string, at time.Time\) \(bool, error\)](<#Repository.TouchAPIToken>)
+  - [func \(r \*Repository\) UpdateUser\(ctx context.Context, tenant, actorUserID, userID string, change domain.UserChange\) \(domain.User, error\)](<#Repository.UpdateUser>)
   - [func \(r \*Repository\) UserEmailInUse\(ctx context.Context, tenant, email string\) \(bool, error\)](<#Repository.UserEmailInUse>)
   - [func \(r \*Repository\) XComValues\(\) XComValueDeleter](<#Repository.XComValues>)
 - [type RetentionStore](<#RetentionStore>)
@@ -3186,6 +3187,19 @@ func (r *Repository) TouchAPIToken(ctx context.Context, id string, at time.Time)
 ```
 
 TouchAPIToken records that the token was used at at, unless its last use is less than five minutes before at, and reports whether it wrote. The throttle is the UPDATE's own predicate, so concurrent requests write once, and an older time never moves the last use back. It implements auth.APITokenStore.
+
+<a name="Repository.UpdateUser"></a>
+### func \(\*Repository\) [UpdateUser](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_user_update.go#L34>)
+
+```go
+func (r *Repository) UpdateUser(ctx context.Context, tenant, actorUserID, userID string, change domain.UserChange) (domain.User, error)
+```
+
+UpdateUser applies an admin's change to one user of the tenant \(\#2229\), in one transaction with an audit entry per changed part: user.activate or user.deactivate, user.roles\_set and user.password\_set. actorUserID is the admin acting. An unknown user, a malformed id or a user of another tenant is domain.ErrNotFound; an unknown role is domain.ErrValidation.
+
+Roles and the password change only on a local password account: a single sign\-on or trusted issuer user gets its roles from the identity provider at each sign\-in, and has no password, so either is domain.ErrConflict there. A change that would leave a tenant that had an active admin with none is domain.ErrConflict too; the tenant's user changes are serialized so two admins demoting each other cannot both pass that check.
+
+Deactivating revokes the user's API tokens and ends its sessions, as SetUserActive does. Setting a password ends its sessions; its API tokens are not tied to the password and stay.
 
 <a name="Repository.UserEmailInUse"></a>
 ### func \(\*Repository\) [UserEmailInUse](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L166>)

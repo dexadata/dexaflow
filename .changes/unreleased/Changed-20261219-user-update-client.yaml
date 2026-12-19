@@ -1,0 +1,3 @@
+kind: Changed
+body: '**`pkg/client`: `PatchUserRequest.IsActive` is now a `*bool`**, and the type gained `Roles` and `Password` (#2229): a body may now change any of the three, so each is optional. Go code that built the request with `IsActive: false` sets a pointer instead.'
+time: 2026-12-19T17:30:00.000000+00:00
