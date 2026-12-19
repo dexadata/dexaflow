@@ -252,6 +252,22 @@ func setupSubprocessDispatch(ctx context.Context, cfg *config.ServerConfig, sche
 	return true, closer
 }
 
+// newTaskPodExecutor is the executor that creates task pods, signing each
+// pod's identity for the token exchange (#2688).
+func newTaskPodExecutor(cs kubernetes.Interface, cfg *config.ServerConfig) *executor.KubernetesExecutor {
+	e := executor.NewKubernetesExecutor(cs, cfg.Executor.TaskNamespace)
+	e.SetIdentitySigner(podIdentityMAC(cfg))
+	return e
+}
+
+// newWarmPodClient is the client that creates warm pods, signing each pod's
+// identity for the token exchange (#2688).
+func newWarmPodClient(cs kubernetes.Interface, cfg *config.ServerConfig, spec executor.WarmPodSpecFunc) *executor.KubernetesWarmPods {
+	w := executor.NewKubernetesWarmPods(cs, cfg.Executor.TaskNamespace, spec)
+	w.SetIdentitySigner(podIdentityMAC(cfg))
+	return w
+}
+
 // setupK8sDispatch wires the production pod-per-task executor.
 //
 // When no Kubernetes client can be built it FAILS CLOSED and returns an error,
@@ -267,10 +283,8 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 	}
 	cs, mcs := clients.dispatch, clients.maintenance
 	controlAddr := resolveAgentControlAddr(cfg)
-	podExec := executor.NewKubernetesExecutor(cs, cfg.Executor.TaskNamespace)
+	podExec := newTaskPodExecutor(cs, cfg)
 	podExec.SetStagingStore(store) // record per-run staging volumes in the metadatabase (ADR 0022)
-	// Sign each task pod's identity for the token exchange (#2688).
-	podExec.SetIdentitySigner(podIdentityMAC(cfg))
 	// Meter a reap teardown that could not stop a started pod in place and
 	// deleted it instead (ADR 0052 amendment).
 	if metrics != nil {
@@ -315,8 +329,7 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 	var warmLister executor.WarmPodLister
 	var warmPods *executor.KubernetesWarmPods
 	if cfg.Execution.WarmPoolsEnabled {
-		warmPods = executor.NewKubernetesWarmPods(mcs, cfg.Executor.TaskNamespace, warmPodSpecFunc(cfg, authn, controlAddr))
-		warmPods.SetIdentitySigner(podIdentityMAC(cfg))
+		warmPods = newWarmPodClient(mcs, cfg, warmPodSpecFunc(cfg, authn, controlAddr))
 		warmLister = warmPods
 	}
 	// The execution reaper (#120/#128/#202/#527) fails stuck runs and TIs; it

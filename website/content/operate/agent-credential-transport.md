@@ -94,13 +94,23 @@ flowchart LR
    read, since the control plane creates task pods only there.
    The identity must carry the control plane's signature
    (`leoflow.io/agent-identity-sig`): an HMAC, keyed from `auth.jwt.secret`, of
-   the identity annotation of a task pod, or of the dag_version and tenant
-   labels of a warm pod. A pod that someone else created or edited in the task
-   namespace therefore cannot claim another attempt or tenant. During a secret
-   rotation a signature made with a key of `auth.jwt.previous_secrets` still
-   verifies. For 15 minutes after a control plane starts, a pod without a
-   signature is still accepted, with a warning, so a rolling upgrade from a
-   version that did not sign does not fail the pods created meanwhile.
+   the pod's name, the time it was signed, and its identity (the identity
+   annotation of a task pod, the dag_version and tenant labels of a warm pod).
+   The executor signs a pod right before it creates it, and the exchange
+   refuses a signature made more than 5 minutes away from the pod's creation.
+   A pod that someone else created or edited in the task namespace therefore
+   cannot claim an identity of its own choosing, nor reuse the signature of
+   another pod, even one deleted since under the same name.
+   During a secret rotation a signature made with a key of
+   `auth.jwt.previous_secrets` still verifies, so add the new secret to
+   `previous_secrets` on every replica before any replica signs with it.
+   A pod created before the control plane process started, and carrying no
+   signature, comes from a version that did not sign yet: a task pod is
+   accepted with a warning (its credentials keep their attempt's lifetime
+   ceiling), a warm pod only for the first 15 minutes, after which the pool
+   replaces it with a signed one. A pod created after the process started must
+   be signed. A mutating admission webhook that rewrites the dag_version or
+   tenant label of a warm pod makes its signature fail.
    The pod is read from the control plane's pod informers when they hold it with the
    UID the `TokenReview` bound the token to, and from the API server otherwise (a pod
    created a moment ago, or a cache not synced yet), so a bootstrap usually costs one

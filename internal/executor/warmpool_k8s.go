@@ -251,7 +251,7 @@ func (k *KubernetesWarmPods) CreateWarmPod(ctx context.Context, t WarmTarget, an
 	spec.AnchorName = anchorName
 	spec.AnchorUID = types.UID(anchorUID)
 	pod := BuildWarmPod(spec)
-	signWarmPod(pod, k.signer)
+	signWarmPod(pod, k.signer, time.Now())
 	created, err := k.clientset.CoreV1().Pods(k.namespace).Create(ctx, pod, metav1.CreateOptions{})
 	if err != nil {
 		return "", fmt.Errorf("creating warm pod for dag_version %s: %w", t.DagVersionID, err)

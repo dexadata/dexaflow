@@ -20,12 +20,13 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [func IsOrphaned\(c ReapCandidate, threshold time.Duration, now time.Time\) bool](<#IsOrphaned>)
 - [func IsPodLostCandidate\(c PodLostCandidate, grace time.Duration, now time.Time\) bool](<#IsPodLostCandidate>)
 - [func OutlivedCredentialCeiling\(c AgentLostCandidate, ceiling time.Duration\) bool](<#OutlivedCredentialCeiling>)
+- [func ParseIdentitySignature\(v string\) \(signedAt int64, sig string, ok bool\)](<#ParseIdentitySignature>)
 - [func ResilienceBackstopKeys\(\) \[\]string](<#ResilienceBackstopKeys>)
 - [func SanitizeLabel\(s string\) string](<#SanitizeLabel>)
 - [func StagingClaimName\(dagID, runID string\) string](<#StagingClaimName>)
-- [func TaskIdentityPayload\(annotation string\) \[\]byte](<#TaskIdentityPayload>)
+- [func TaskIdentityPayload\(podName string, signedAt int64, annotation string\) \[\]byte](<#TaskIdentityPayload>)
 - [func ValidateResilienceLadder\(l ResilienceLadder\) error](<#ValidateResilienceLadder>)
-- [func WarmIdentityPayload\(dagVersion, tenant string\) \[\]byte](<#WarmIdentityPayload>)
+- [func WarmIdentityPayload\(podName string, signedAt int64, dagVersion, tenant string\) \[\]byte](<#WarmIdentityPayload>)
 - [type AgentLostCandidate](<#AgentLostCandidate>)
 - [type Attempt](<#Attempt>)
 - [type AttemptLiveness](<#AttemptLiveness>)
@@ -261,7 +262,7 @@ const (
 )
 ```
 
-<a name="AgentIdentitySignatureAnnotation"></a>AgentIdentitySignatureAnnotation carries the control plane's signature of the identity a pod claims for the agent token exchange \(\#2688\): of the AgentIdentityAnnotation payload on a task pod, of the dag\_version and tenant labels on a warm pod. The exchange refuses a pod whose signature does not verify, so a pod created or edited by anyone else in the task namespace cannot claim an attempt or a tenant.
+<a name="AgentIdentitySignatureAnnotation"></a>AgentIdentitySignatureAnnotation carries the control plane's signature of the identity a pod claims for the agent token exchange \(\#2688\). Its value is "\<unix seconds\>.\<mac\>": the time the pod was signed, then the signature of the pod's name, that time and its identity \(the AgentIdentityAnnotation payload of a task pod, the dag\_version and tenant labels of a warm pod\). The exchange refuses a pod whose signature does not verify, so a pod created or edited by anyone else in the task namespace cannot claim an identity of its own choosing, nor carry the signature of another pod.
 
 ```go
 const AgentIdentitySignatureAnnotation = "leoflow.io/agent-identity-sig"
@@ -368,6 +369,15 @@ OutlivedCredentialCeiling reports whether the candidate attempt went silent beca
 
 It judges when the attempt went silent, its last heartbeat measured from its running transition, never the reap time: an agent lost shortly before the ceiling is reaped after it, and its credential never lapsed, so it stays agent\_lost. A lapse has a last heartbeat later than the ceiling less credentialCeilingSlack. A non\-positive ceiling is the operator's "no ceiling" and never matches; neither does an attempt with no recorded start or heartbeat.
 
+<a name="ParseIdentitySignature"></a>
+## func [ParseIdentitySignature](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L44>)
+
+```go
+func ParseIdentitySignature(v string) (signedAt int64, sig string, ok bool)
+```
+
+ParseIdentitySignature splits an AgentIdentitySignatureAnnotation value into the time the pod was signed and its signature. ok is false for a value of any other shape.
+
 <a name="ResilienceBackstopKeys"></a>
 ## func [ResilienceBackstopKeys](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/resilience_ladder.go#L212>)
 
@@ -396,13 +406,13 @@ func StagingClaimName(dagID, runID string) string
 StagingClaimName is execution.StagingClaimName.
 
 <a name="TaskIdentityPayload"></a>
-## func [TaskIdentityPayload](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L22>)
+## func [TaskIdentityPayload](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L30>)
 
 ```go
-func TaskIdentityPayload(annotation string) []byte
+func TaskIdentityPayload(podName string, signedAt int64, annotation string) []byte
 ```
 
-TaskIdentityPayload is what a task pod's signature covers: its AgentIdentityAnnotation value, under a prefix that keeps it apart from a warm pod's.
+TaskIdentityPayload is what a task pod's signature covers: the pod's name, the time it was signed, and its AgentIdentityAnnotation value, under a prefix that keeps it apart from a warm pod's.
 
 <a name="ValidateResilienceLadder"></a>
 ## func [ValidateResilienceLadder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/resilience_ladder.go#L140>)
@@ -414,13 +424,13 @@ func ValidateResilienceLadder(l ResilienceLadder) error
 ValidateResilienceLadder checks the orderings the restart recovery depends on \(see ResilienceLadder\) and reports the first violated relation, naming both sides with their values. A relation between build\-time constants can only be broken by a code change, so its error says so and asks for a bug report; the one relation involving an operator knob names the config key. All build\-time rungs must be positive. It is pure — the server calls it once at boot and refuses to start on an error, turning what used to be a comment\-level convention into an enforced invariant.
 
 <a name="WarmIdentityPayload"></a>
-## func [WarmIdentityPayload](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L28>)
+## func [WarmIdentityPayload](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L37>)
 
 ```go
-func WarmIdentityPayload(dagVersion, tenant string) []byte
+func WarmIdentityPayload(podName string, signedAt int64, dagVersion, tenant string) []byte
 ```
 
-WarmIdentityPayload is what a warm pod's signature covers: the dag\_version pool and the tenant the exchange reads off its labels.
+WarmIdentityPayload is what a warm pod's signature covers: the pod's name, the time it was signed, and the dag\_version pool and tenant the exchange reads off its labels.
 
 <a name="AgentLostCandidate"></a>
 ## type [AgentLostCandidate](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L26>)
@@ -621,7 +631,7 @@ type HeartbeatReapStore interface {
 ```
 
 <a name="IdentitySigner"></a>
-## type [IdentitySigner](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L15-L17>)
+## type [IdentitySigner](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L23-L25>)
 
 IdentitySigner signs the identity payload of a pod. \*auth.PodIdentityMAC satisfies it.
 

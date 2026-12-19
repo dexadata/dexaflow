@@ -140,7 +140,7 @@ func (e *KubernetesExecutor) Execute(ctx context.Context, req Request) (Disposit
 		}
 	}
 	pod := BuildPod(req)
-	signTaskPod(pod, e.signer)
+	signTaskPod(pod, e.signer, time.Now())
 	start := time.Now()
 	_, err := e.clientset.CoreV1().Pods(e.namespace).Create(ctx, pod, metav1.CreateOptions{})
 	disp := Dispatched

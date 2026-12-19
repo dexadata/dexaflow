@@ -267,20 +267,18 @@ func buildTokenExchange(cfg *config.ServerConfig, newK8sClient func() (kubernete
 	}
 	resolver := kubeexchange.NewPodResolver(cs, cfg.Executor.TaskNamespace)
 	// A pod's identity must carry this control plane's signature (#2688).
-	// Unsigned pods stay accepted for unsignedPodGrace after boot, the time a
-	// rolling upgrade from a version that did not sign takes to finish.
-	resolver.SetIdentityVerifier(podIdentityMAC(cfg), time.Now().Add(unsignedPodGrace))
+	// Only a pod created before this process started may carry none: it
+	// comes from a version that did not sign yet.
+	if cfg.Auth.JWT.Secret == "" {
+		slog.Warn("auth.jwt.secret is empty: pod identity signatures, like agent tokens, use a key anyone can compute; set it")
+	}
+	resolver.SetIdentityVerifier(podIdentityMAC(cfg), time.Now())
 	return &tokenExchange{
 		reviewer:    kubeexchange.NewTokenReviewer(cs, executor.DefaultAgentTokenAudience),
 		resolver:    resolver,
 		addPodCache: resolver.AddPodCache,
 	}, nil
 }
-
-// unsignedPodGrace is how long after boot the token exchange still accepts a
-// pod without an identity signature (#2688): one created by a replica of a
-// version that did not sign, while a rolling upgrade is under way.
-const unsignedPodGrace = 15 * time.Minute
 
 // podIdentityMAC is the key the control plane signs and verifies pod
 // identities with, derived from auth.jwt.secret, verifying with
