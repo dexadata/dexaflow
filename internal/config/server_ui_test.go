@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// The #1930 switches bind from the environment, with today's behaviour as
+// The #1930 switches bind from the environment, with today's behavior as
 // the default.
-func TestLoadServerReadsUIBehaviourFromEnv(t *testing.T) {
+func TestLoadServerReadsUIBehaviorFromEnv(t *testing.T) {
 	c, err := LoadServer("", nil)
 	if err != nil {
 		t.Fatalf("LoadServer: %v", err)
@@ -35,7 +35,7 @@ func TestLoadServerReadsUIBehaviourFromEnv(t *testing.T) {
 	}
 }
 
-func TestValidateUIBehaviour(t *testing.T) {
+func TestValidateUIBehavior(t *testing.T) {
 	cases := []struct {
 		name    string
 		mutate  func(*UISection)

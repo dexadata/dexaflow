@@ -558,7 +558,7 @@ func (c *ServerConfig) validatePlatformIntegration() error {
 	if err := validateBranding(c.UI); err != nil {
 		return err
 	}
-	return validateUIBehaviour(c.UI)
+	return validateUIBehavior(c.UI)
 }
 
 // validateExternalAuthURL checks one of the #1288 settings: empty, or an

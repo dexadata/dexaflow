@@ -94,9 +94,9 @@ type UISection struct {
 // dashboardAlertCategories are the categories Airflow's UIAlert takes.
 var dashboardAlertCategories = map[string]bool{"info": true, "warning": true, "error": true}
 
-// validateUIBehaviour checks the #1930 settings, so a typo fails boot instead
+// validateUIBehavior checks the #1930 settings, so a typo fails boot instead
 // of a UI that ignores it in silence.
-func validateUIBehaviour(u UISection) error {
+func validateUIBehavior(u UISection) error {
 	if u.DashboardAlert != "" {
 		var alerts []map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(u.DashboardAlert), &alerts); err != nil {
