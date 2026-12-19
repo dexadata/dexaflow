@@ -240,6 +240,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) RecordSecretLivenessDenial\(ctx context.Context, tenantID, dagID, runID, taskID string, tryNumber int, kind, mode string\) error](<#Repository.RecordSecretLivenessDenial>)
   - [func \(r \*Repository\) RecordSecretScopeWarning\(ctx context.Context, tenantID, dagID, runID, taskID, kind string, declared, total int\) error](<#Repository.RecordSecretScopeWarning>)
   - [func \(r \*Repository\) RecordTaskActionAudit\(ctx context.Context, tenant, userID, action, dagID, runID, taskID string, tryNumber int\) error](<#Repository.RecordTaskActionAudit>)
+  - [func \(r \*Repository\) RecordTokenExchange\(ctx context.Context, tenantID, outcome string, fields map\[string\]string\) error](<#Repository.RecordTokenExchange>)
   - [func \(r \*Repository\) RecordUserCreatedAudit\(ctx context.Context, tenant, actorUserID, createdUserID, email, roles string\) error](<#Repository.RecordUserCreatedAudit>)
   - [func \(r \*Repository\) ReencryptSecrets\(ctx context.Context\) \(ReencryptResult, error\)](<#Repository.ReencryptSecrets>)
   - [func \(r \*Repository\) RegisterDagVersion\(ctx context.Context, tenant string, spec domain.DAGSpec, specHash string\) \(bool, error\)](<#Repository.RegisterDagVersion>)
@@ -2472,7 +2473,7 @@ func (r *Repository) ListAPITokens(ctx context.Context, tenant, ownerID string, 
 ListAPITokens returns a page of the tenant's unrevoked tokens, newest first, and their total. ownerID limits them to one user; empty lists every owner's.
 
 <a name="Repository.ListAuditLogs"></a>
-### func \(\*Repository\) [ListAuditLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L258>)
+### func \(\*Repository\) [ListAuditLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L296>)
 
 ```go
 func (r *Repository) ListAuditLogs(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.AuditLogEntry, int, error)
@@ -2481,7 +2482,7 @@ func (r *Repository) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 ListAuditLogs returns a page of audit\-log entries for the tenant, newest first, optionally filtered to a single DAG \(dagID == "" means no filter\).
 
 <a name="Repository.ListAuditLogsAfter"></a>
-### func \(\*Repository\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L301>)
+### func \(\*Repository\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L339>)
 
 ```go
 func (r *Repository) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
@@ -2797,6 +2798,15 @@ func (r *Repository) RecordTaskActionAudit(ctx context.Context, tenant, userID, 
 ```
 
 RecordTaskActionAudit logs a task\-level action \(clear, mark state\) with the acting user and the run/task/try in metadata, so the Audit Log view shows the owner and the task columns. Scoped to the DAG \(resource\_id = dag\_id\) so it appears on the DAG's Audit Log tab.
+
+<a name="Repository.RecordTokenExchange"></a>
+### func \(\*Repository\) [RecordTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L262>)
+
+```go
+func (r *Repository) RecordTokenExchange(ctx context.Context, tenantID, outcome string, fields map[string]string) error
+```
+
+RecordTokenExchange writes the audit event of an agent token exchange \(\#2690\), action auth.token\_exchange. tenantID is the tenant UUID of the identity the exchange resolved, empty when it resolved none \(the projected token was refused or its pod matched no attempt\): the row then lands in the default tenant, as other auth events without a tenant do. fields carry the pod and the identity, never a token.
 
 <a name="Repository.RecordUserCreatedAudit"></a>
 ### func \(\*Repository\) [RecordUserCreatedAudit](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L69>)

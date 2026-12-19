@@ -162,6 +162,11 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	if auditor, ok := secretsStore.(agentrpc.SecretLivenessAuditor); ok {
 		agentSrv.SetSecretLivenessAuditor(auditor)
 	}
+	// And the token exchange audit event (#2690), so every exchange leaves a
+	// row and not only a log line.
+	if auditor, ok := secretsStore.(agentrpc.TokenExchangeAuditor); ok {
+		agentSrv.SetTokenExchangeAuditor(auditor)
+	}
 	// Warm worker assignment transport (ADR 0058 N1b1-place). The registry is built
 	// once by startSchedulerSide and shared: the dispatcher's placer Assign()s onto
 	// the SAME instance whose workers register/ack here. nil (warm pools off, the

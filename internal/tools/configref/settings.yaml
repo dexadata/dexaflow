@@ -528,7 +528,8 @@ settings:
       email gets this password and the admin role. A changed password ends the
       admin's existing sessions; the same password ends nothing. Prefer the
       hash. Boot fails on a password longer than the 72 bytes bcrypt
-      accepts. Never logged. Helm: `bootstrap.password` or
+      accepts, and warns on one shorter than the eight characters the users
+      API requires. Never logged. Helm: `bootstrap.password` or
       `bootstrap.existingSecret`.
   bootstrap.password_hash:
     edition: both
@@ -566,9 +567,9 @@ settings:
   auth.secret_liveness_mode:
     edition: both
     description: >-
-      Gates secret delivery on task-instance liveness ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)):
-      `enforce` (the default: denies secrets to a task instance that is no longer
-      live) or `observe` (logs + audits a would-have-denied, but still delivers). Liveness renewal is
+      Gates secret delivery and XCom pushes on task-instance liveness ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)):
+      `enforce` (the default: denies secrets and XCom pushes to a task instance that is no longer
+      live) or `observe` (logs + audits a would-have-denied, but still serves the call). Liveness renewal is
       always on regardless of mode; this only chooses whether a not-live token is
       refused. Required to be `enforce` when warm pools are on. Helm: `auth.secretLivenessMode`.
   auth.agent_token_transport:
