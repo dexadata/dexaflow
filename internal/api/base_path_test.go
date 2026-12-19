@@ -240,3 +240,33 @@ func TestPluginsUnderABasePath(t *testing.T) {
 		t.Errorf("/api/v2/plugins at the root = %s", body)
 	}
 }
+
+// TestSignOutUnderABasePathClearsTheRootCookie (#1145): an install moved
+// under a prefix may still hold a session cookie set at "/" before the move.
+// Signing out clears it too, or that cookie keeps the browser signed in.
+func TestSignOutUnderABasePathClearsTheRootCookie(t *testing.T) {
+	r := gin.New()
+	r.GET("/api/v2/auth/logout", logoutHandler(sessionCookieSpec{}, "", nil))
+	cookies := prefixed(r, http.MethodGet, "/dexaflow/api/v2/auth/logout", nil).Header().Values("Set-Cookie")
+	var under, root bool
+	for _, c := range cookies {
+		if !strings.HasPrefix(c, authTokenCookie+"=;") || !strings.Contains(c, "Max-Age=0") {
+			continue
+		}
+		under = under || strings.Contains(c, "Path=/dexaflow;")
+		root = root || strings.Contains(c, "Path=/;")
+	}
+	if !under || !root {
+		t.Errorf("sign-out cookies = %q, want the session cleared at /dexaflow and at /", cookies)
+	}
+	cookies = anonGet(r, "/api/v2/auth/logout").Header().Values("Set-Cookie")
+	n := 0
+	for _, c := range cookies {
+		if strings.HasPrefix(c, authTokenCookie+"=;") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("at the root sign-out sets %d session cookies, want 1: %q", n, cookies)
+	}
+}
