@@ -24,3 +24,35 @@ func TestValidateBasePath(t *testing.T) {
 		}
 	}
 }
+
+// TestValidateBasePathAgainstPublicURLs (#1145): with a prefix set, the
+// public URL must name it and the OIDC callback must sit under it, or the
+// links and the sign-in leave the prefix and 404.
+func TestValidateBasePathAgainstPublicURLs(t *testing.T) {
+	cases := []struct {
+		public, redirect string
+		ok               bool
+	}{
+		{"", "", true},
+		{"https://h.example/dexaflow", "https://h.example/dexaflow/api/v2/auth/oidc/callback", true},
+		{"https://h.example/dexaflow/", "", true},
+		{"https://h.example", "", false},
+		{"https://h.example/other", "", false},
+		{"", "https://h.example/api/v2/auth/oidc/callback", false},
+		{"", "https://h.example/dexaflowx/api/v2/auth/oidc/callback", false},
+	}
+	for _, tc := range cases {
+		c := &ServerConfig{}
+		c.Server.BasePath = "/dexaflow"
+		c.Server.PublicURL = tc.public
+		c.Auth.OIDC.RedirectURL = tc.redirect
+		if err := c.validateBasePath(); (err == nil) != tc.ok {
+			t.Errorf("public %q, redirect %q: err = %v, want accepted %v", tc.public, tc.redirect, err, tc.ok)
+		}
+	}
+	c := &ServerConfig{}
+	c.Server.PublicURL = "https://h.example/behind-a-rewrite"
+	if err := c.validateBasePath(); err != nil {
+		t.Errorf("without a prefix the public URL path is not checked: %v", err)
+	}
+}
