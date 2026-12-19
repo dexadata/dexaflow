@@ -18,10 +18,14 @@ unsupported (D3, Phased path).
 > **Status update (2026-12-12).** Two follow-ups listed under "Later,
 > separately" have shipped: `LatestOnlyOperator` is evaluated by the scheduler
 > (#2598), and a task that raises `AirflowSkipException` ends `skipped` instead
-> of failing (#2666). Later, `BranchDateTimeOperator` and
+> of failing (#2666). Later (#2349), `BranchDateTimeOperator` and
 > `BranchDayOfWeekOperator` are decided by the scheduler the same way, as the
-> `time_branch` task type (#2349). The tables below keep the state at the time of the
-> decision; the authoring guide (`author-dags/dag-authoring.md`) describes the
+> `time_branch` task type; a user's own `BaseBranchOperator` subclass runs with
+> its `choose_branch` called by the runtime; `BranchSQLOperator` runs as a
+> provider operator whose `skip_all_except` call is read as the decision; and
+> a task group id returned by a branch follows the group's root tasks. The
+> tables below keep the state at the time of the decision; the authoring guide
+> (`author-dags/dag-authoring.md`) describes the
 > current behaviour.
 
 > **Numbering note.** 0062 is held by open PR #1307 and 0063 by open PR #1365. If

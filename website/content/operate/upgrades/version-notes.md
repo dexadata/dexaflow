@@ -1881,7 +1881,7 @@ default. A 0.6.1 server ignores the declared-only mark, so under `permissive`
 a marked version receives the whole vault again: pause the DAGs a deploy-only
 principal created since the upgrade, or set `enforce`, before rolling back.
 
-## Upgrading to 0.6.3: BranchDateTimeOperator and BranchDayOfWeekOperator are a new task type
+## Upgrading to 0.6.3: new branch operators need every replica on 0.6.3
 
 `BranchDateTimeOperator` and `BranchDayOfWeekOperator` compile to the new
 `time_branch` task type, which the scheduler decides without a pod
@@ -1891,4 +1891,11 @@ an older release that finds one already registered dispatches it as a task,
 which fails. So register a DAG that uses either operator only once every
 replica runs 0.6.3, and roll back below 0.6.3 only after such DAGs are removed
 or redeployed without them.
+
+The same holds for `BranchSQLOperator`, whose task carries a branch that a
+registration before 0.6.3 refuses, and for a branch that returns a task group
+id: a control plane before 0.6.3 does not send the agent the group's root
+tasks, so the branch fails as if the id were unknown. A `BaseBranchOperator`
+subclass and `BranchSQLOperator` also need the agent and runtime of 0.6.3 in
+the DAG's image; rebuild it before deploying such a DAG.
 

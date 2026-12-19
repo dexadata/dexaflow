@@ -543,13 +543,13 @@ Capabilities that need scheduler/control-plane work are rejected loudly rather
 than half-running:
 
 - **Dynamic task mapping** — [#376](https://github.com/dexadata/dexaflow/issues/376).
-- **Branch operators other than `@task.branch`, `BranchPythonOperator`,
-  `@task.short_circuit` and `ShortCircuitOperator`**, which are supported from
-  0.6.1 ([DAG authoring](/author-dags/dag-authoring/)), and
-  `BranchDateTimeOperator` and `BranchDayOfWeekOperator`, supported from 0.6.3
-  ([above](#branchdatetimeoperator-and-branchdayofweekoperator-decided-by-the-scheduler)): planned in
-  [#2349](https://github.com/dexadata/dexaflow/issues/2349)
-  ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Subclasses of the branch operators Airflow ships** (`BranchPythonOperator`,
+  `ShortCircuitOperator`, `BranchSQLOperator`, `BranchDateTimeOperator`,
+  `BranchDayOfWeekOperator`, `LatestOnlyOperator`) and
+  `BranchPythonVirtualenvOperator` / `BranchExternalPythonOperator`. Your own
+  `BaseBranchOperator` subclass and `BranchSQLOperator` are supported from
+  0.6.3 ([DAG authoring](/author-dags/dag-authoring/),
+  [ADR 0064](/project/adrs/0064-branching-and-skip/)).
 
 ### Waiting on another DAG: `ExternalTaskSensor`
 
@@ -624,8 +624,10 @@ failed on their first attempt, with the error in the last column:
 
 `LatestOnlyOperator` itself is supported from 0.6.1; see
 [LatestOnlyOperator, answered by the scheduler](#latestonlyoperator-answered-by-the-scheduler).
-Every other `BaseBranchOperator` subclass is a branch operator whatever its
-name: the compiler refuses it with the branching message.
+A subclass of another branch operator Airflow ships is a branch operator
+whatever its name: the compiler refuses it with the branching message. Your
+own direct subclass of `BaseBranchOperator` is supported from 0.6.3; see
+[DAG authoring](/author-dags/dag-authoring/).
 
 `TriggerDagRunOperator` and `ExternalTaskMarker` are planned the same way as
 `ExternalTaskSensor`
