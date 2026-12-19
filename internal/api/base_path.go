@@ -41,7 +41,9 @@ func MountAtBasePath(prefix string, h http.Handler) http.Handler {
 			http.Redirect(w, r, target, http.StatusMovedPermanently) //nolint:gosec // G710: same-origin path from validated config
 
 		case strings.HasPrefix(p, prefix+"/"):
-			r2 := r.Clone(context.WithValue(r.Context(), basePathKey{}, prefix))
+			bw := &basePathWriter{ResponseWriter: w, prefix: prefix}
+			ctx := context.WithValue(r.Context(), basePathKey{}, prefix)
+			r2 := r.Clone(context.WithValue(ctx, basePathWriterKey{}, bw))
 			r2.URL.Path = strings.TrimPrefix(p, prefix)
 			// RawPath is kept only when it carries the prefix as written;
 			// otherwise (an escaped prefix) the stripped Path stands alone.
@@ -50,7 +52,7 @@ func MountAtBasePath(prefix string, h http.Handler) http.Handler {
 				r2.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, prefix)
 			}
 			r2.RequestURI = r2.URL.RequestURI()
-			h.ServeHTTP(&basePathWriter{ResponseWriter: w, prefix: prefix}, r2)
+			h.ServeHTTP(bw, r2)
 		default:
 			http.NotFound(w, r)
 		}
@@ -117,12 +119,30 @@ func withBasePath(ctx context.Context, u string) string {
 // cookiePathAttr finds a cookie's Path attribute.
 var cookiePathAttr = regexp.MustCompile(`(?i)(;\s*path=)([^;]*)`)
 
+// basePathWriterKey holds the request's basePathWriter in its context.
+type basePathWriterKey struct{}
+
 // basePathWriter rewrites the root-relative Location and cookie paths of a
 // response served under a prefix.
 type basePathWriter struct {
 	http.ResponseWriter
 	prefix      string
 	wroteHeader bool
+	// rootCookies are Set-Cookie values added after the rewrite, so they keep
+	// the paths they were written with.
+	rootCookies []string
+}
+
+// setRootCookie sets a cookie at its own path, outside the prefix, when the
+// request is served under one: the only use is clearing a session cookie an
+// install set at "/" before it moved under the prefix. It does nothing at
+// the root, where the handler's own cookie already has that path.
+func setRootCookie(ctx context.Context, c *http.Cookie) {
+	if bw, ok := ctx.Value(basePathWriterKey{}).(*basePathWriter); ok {
+		if v := c.String(); v != "" {
+			bw.rootCookies = append(bw.rootCookies, v)
+		}
+	}
 }
 
 func (w *basePathWriter) rewrite() {
@@ -144,6 +164,9 @@ func (w *basePathWriter) rewrite() {
 			}
 			return parts[1] + underBasePath(w.prefix, path)
 		})
+	}
+	for _, c := range w.rootCookies {
+		hdr.Add("Set-Cookie", c)
 	}
 }
 

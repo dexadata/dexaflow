@@ -347,9 +347,9 @@ ingress:
   the redirect URL registered at the identity provider. The server refuses to
   start with a redirect URL outside the prefix; a mismatch with the provider's
   registration shows up as a refused sign-in.
-- Moving an existing install under a prefix signs everyone out once: the
-  session cookie now has the prefix as its path, and browsers drop the old
-  cookie set at `/` when it expires.
+- Moving an existing install under a prefix keeps current sessions: the
+  session cookie set at `/` before the move still reaches the prefix until it
+  expires. New sign-ins set it at the prefix, and signing out clears both.
 - The CLI takes the prefix as part of the server URL:
   `dexaflow auth login --server https://tools.example.com/dexaflow`.
 
