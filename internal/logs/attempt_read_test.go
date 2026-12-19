@@ -140,6 +140,9 @@ func TestReadAttemptsListsInsteadOfProbing(t *testing.T) {
 			sink := NewObjectSink(context.Background(), store, "", nil, WithObjectLayout(layout))
 			writeStream(t, sink, epochRef(3), "three")
 			writeStream(t, sink, epochRef(150), "one-fifty")
+			// Opening a segmented writer lists its own segments (#1620 M-26);
+			// only the read's listings count here.
+			store.lists = 0
 			before := store.totalGets()
 
 			rc, err := ReadAttempts(t.Context(), sink, ref(), TryEpochs{Low: 0, High: 200})

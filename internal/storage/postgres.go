@@ -225,6 +225,7 @@ func NewPostgres(ctx context.Context, cfg DatabaseOptions) (*Postgres, error) {
 		pool.Close()
 		return nil, explainConnBudget(err, pc.MaxConns)
 	}
+	warnConnBudget(ctx, health, processConnCeiling(cfg, pc.MaxConns), slog.Default())
 	return &Postgres{Pool: pool, Queries: queries.New(pool), specs: newSpecCache(), health: health, installationID: cfg.InstallationID}, nil
 }
 

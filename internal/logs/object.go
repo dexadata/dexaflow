@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -307,8 +308,13 @@ func (o *ObjectSink) Resume(ref Ref) (LogWriter, error) {
 // missing number ends the attempt. Each probe is retried on a failure other
 // than not-found (see getRetrying); with an error, the count is the number of
 // the segment whose probe failed.
+//
+// A store that can list (#1620 M-26) is listed once first and probing starts
+// at the first number the listing lacks, so a long attempt costs one listing
+// and one GET instead of a GET per stored segment. The probe still has the
+// last word: a listing that missed a segment only moves the start back.
 func (o *ObjectSink) countSegments(ref Ref) (int, error) {
-	for n := 0; ; n++ {
+	for n := o.listedSegments(ref); ; n++ {
 		rc, err := o.getRetrying(o.ctx, o.segmentKey(ref, n), objectProbeAttempts)
 		if errors.Is(err, ErrObjectNotFound) {
 			return n, nil
@@ -320,6 +326,39 @@ func (o *ObjectSink) countSegments(ref Ref) (int, error) {
 			return n, cerr
 		}
 	}
+}
+
+// listedSegments returns how many contiguous segments, from 0, a listing of
+// ref's segment directory shows. It returns 0, so the caller probes from the
+// start, when the store cannot list or the listing fails.
+func (o *ObjectSink) listedSegments(ref Ref) int {
+	lister, ok := o.store.(ObjectLister)
+	if !ok {
+		return 0
+	}
+	dir := path.Dir(o.segmentKey(ref, 0)) + "/"
+	keys, err := lister.List(o.ctx, dir, "")
+	if err != nil {
+		o.logger.Debug("listing an attempt's log segments failed; probing each segment",
+			"prefix", logSafe(dir), "error", logSafe(err.Error()))
+		return 0
+	}
+	stored := make(map[int]bool, len(keys))
+	for _, key := range keys {
+		name := strings.TrimPrefix(key, dir)
+		num, ok := strings.CutSuffix(name, ".log")
+		if !ok || len(num) != 8 {
+			continue
+		}
+		if n, err := strconv.Atoi(num); err == nil && n >= 0 {
+			stored[n] = true
+		}
+	}
+	n := 0
+	for stored[n] {
+		n++
+	}
+	return n
 }
 
 // getRetrying issues a Get for key and, on a failure other than not-found,
