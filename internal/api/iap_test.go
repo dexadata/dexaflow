@@ -146,6 +146,9 @@ func TestIAPLoginProvisionsUserAndMintsSession(t *testing.T) {
 	if ck == nil || ck.Value == "" || !ck.HttpOnly {
 		t.Fatalf("no HttpOnly session cookie set: %+v", ck)
 	}
+	if !tokenIsSSO(t, ck.Value) {
+		t.Error("the IAP session token carries no sso claim (#2687)")
+	}
 	if got := tokenRoles(t, ck.Value); len(got) != 1 || got[0] != "viewer" {
 		t.Errorf("session roles = %v, want [viewer]", got)
 	}
