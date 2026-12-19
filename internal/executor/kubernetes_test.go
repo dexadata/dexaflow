@@ -396,6 +396,10 @@ func TestBuildPodMountsAgentTLSCA(t *testing.T) {
 	if _, ok := baseEnv["LEOFLOW_AGENT_TLS_CA"]; ok {
 		t.Error("no CA configmap should not set LEOFLOW_AGENT_TLS_CA")
 	}
+	// Plaintext is said explicitly, so the agent's default can change (#2690).
+	if baseEnv["LEOFLOW_AGENT_INSECURE"] != "true" {
+		t.Errorf("no CA configmap: LEOFLOW_AGENT_INSECURE = %q, want true", baseEnv["LEOFLOW_AGENT_INSECURE"])
+	}
 	// With a CA configmap, mount it and tell the agent to use TLS.
 	req := sampleReq()
 	req.AgentTLSCAConfigMap = "leoflow-agent-ca"
