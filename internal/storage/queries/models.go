@@ -368,6 +368,12 @@ type SchedulerLease struct {
 	RenewedAt  pgtype.Timestamptz `json:"renewed_at"`
 }
 
+type SecretScopingDefault struct {
+	Singleton  bool               `json:"singleton"`
+	Policy     string             `json:"policy"`
+	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
+}
+
 type StagingVolume struct {
 	ID           pgtype.UUID        `json:"id"`
 	TenantID     pgtype.UUID        `json:"tenant_id"`

@@ -571,12 +571,16 @@ func patchedRunState(s string) string {
 
 func listDagRunsHandler(repo DagRunRepository, versions DagVersionLister) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// "~" is Airflow's wildcard for "all DAGs"; the UI home polls
-		// GET /api/v2/dags/~/dagRuns for a global run view. Dexaflow has no
-		// cross-DAG run query yet, so degrade to an empty collection (200) rather
-		// than 404 (which would resolve "~" as a missing DAG). Real cross-DAG
-		// aggregation is a follow-up.
+		// "~" is Airflow's wildcard for "all DAGs"; the UI home and the Dag
+		// Runs page poll GET /api/v2/dags/~/dagRuns for a global run view,
+		// served across the tenant's DAGs (#1929). A store without that query
+		// answers an empty collection (200) rather than 404, which would
+		// resolve "~" as a missing DAG.
 		if c.Param("dag_id") == "~" {
+			if lister, ok := repo.(TenantDagRunLister); ok {
+				listTenantDagRuns(c, lister)
+				return
+			}
 			c.JSON(http.StatusOK, dagRunCollectionDTO{DagRuns: []dagRunDTO{}, TotalEntries: 0})
 			return
 		}
@@ -874,14 +878,6 @@ func createDagRunHandler(repo DagRunRepository, specs DagSpecReader, audit Audit
 
 func listTaskInstancesHandler(repo TaskInstanceRepository, runs DagRunRepository, versions DagVersionLister) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// "~" wildcards "all runs"; the UI overview polls
-		// dagRuns/~/taskInstances?state=failed for its Failed-Tasks widget. We
-		// have no cross-run task-instance query, so degrade to empty (200) rather
-		// than 404 (which resolves "~" as a missing run). Follow-up: real query.
-		if c.Param("dag_run_id") == "~" {
-			c.JSON(http.StatusOK, taskInstanceCollectionDTO{TaskInstances: []taskInstanceDTO{}, TotalEntries: 0})
-			return
-		}
 		limit, offset := pagination(c)
 		if raw := c.Query("cursor"); raw != "" {
 			// Task instances page by offset only, so the only cursors this
@@ -907,6 +903,19 @@ func listTaskInstancesHandler(repo TaskInstanceRepository, runs DagRunRepository
 			Pool:                pool,
 			Limit:               limit,
 			Offset:              offset,
+		}
+		// "~" wildcards "all runs"; the UI overview polls
+		// dagRuns/~/taskInstances?state=failed for its failed tasks, served
+		// across the DAG's runs (#1929). A store without that query, or "~"
+		// for the DAG too, answers empty (200) rather than 404, which would
+		// resolve "~" as a missing run.
+		if c.Param("dag_run_id") == "~" {
+			if lister, ok := repo.(CrossRunTaskInstanceLister); ok && c.Param("dag_id") != "~" {
+				listCrossRunTaskInstances(c, lister, versions, filter)
+				return
+			}
+			c.JSON(http.StatusOK, taskInstanceCollectionDTO{TaskInstances: []taskInstanceDTO{}, TotalEntries: 0})
+			return
 		}
 		tis, total, err := repo.ListTaskInstancesWithFilter(c.Request.Context(), tenantOf(c), c.Param("dag_id"), c.Param("dag_run_id"), filter)
 		if err != nil {
@@ -1271,7 +1280,11 @@ func resolveRunContextFor(c *gin.Context, runs DagRunRepository, versions DagVer
 // the last case, and the newest version's label would make it compare the
 // wrong version.
 func runDagVersion(c *gin.Context, versions DagVersionLister, pinned string) *dagVersionDTO {
-	p := pinnedDagVersions(c, versions)
+	return pinnedDagVersions(c, versions).version(pinned)
+}
+
+// version is runDagVersion over versions already read.
+func (p pinnedVersions) version(pinned string) *dagVersionDTO {
 	if p.newest == nil {
 		return nil
 	}

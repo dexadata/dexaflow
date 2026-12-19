@@ -58,8 +58,13 @@ type DagRunFilter struct {
 	StartDateLte       *time.Time
 	EndDateGte         *time.Time
 	EndDateLte         *time.Time
-	Limit              int
-	Offset             int
+	// DagIDPattern and the logical date bounds narrow the cross-DAG list
+	// (#1929); Dexaflow's run_after is the logical date.
+	DagIDPattern   string
+	LogicalDateGte *time.Time
+	LogicalDateLte *time.Time
+	Limit          int
+	Offset         int
 }
 
 // TaskInstanceFilter specifies filtering options for listing task instances.
@@ -68,8 +73,12 @@ type TaskInstanceFilter struct {
 	TaskIDPattern       string
 	TaskIDPrefixPattern string
 	Pool                string
-	Limit               int
-	Offset              int
+	// LogicalDateGte and LogicalDateLte bound the run's logical date in the
+	// list across a DAG's runs (#1929).
+	LogicalDateGte *time.Time
+	LogicalDateLte *time.Time
+	Limit          int
+	Offset         int
 }
 
 // DagVersion is a registered version of a DAG. VersionNumber is the 1-based
@@ -251,4 +260,27 @@ type TaskInstance struct {
 	// nobody observed cannot be invented. It carries a classification, never a
 	// credential or a raw internal error.
 	FailureReason string
+}
+
+// RunTaskInstance is a task instance listed across a DAG's runs (#1929), with
+// what its run adds: the run's logical date and the label of the version the
+// run is pinned to.
+type RunTaskInstance struct {
+	TaskInstance
+	RunLogicalDate time.Time
+	RunVersion     string
+}
+
+// CalendarBucket counts a DAG's runs in one state over one day or hour of
+// their logical date, for the calendar tab (#1929).
+type CalendarBucket struct {
+	Date  time.Time
+	State string
+	Count int
+}
+
+// CalendarRange bounds the logical dates a calendar reads; a nil bound is
+// open.
+type CalendarRange struct {
+	Gte, Gt, Lte, Lt *time.Time
 }

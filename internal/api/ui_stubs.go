@@ -35,11 +35,16 @@ func zeroTaskInstanceStateCount() gin.H {
 }
 
 // registerUIStubs mounts graceful empty responses for unimplemented /ui screens.
-func registerUIStubs(r gin.IRouter) {
+// The calendar is served from runs when the run store counts them (#1929).
+func registerUIStubs(r gin.IRouter, runs DagRunRepository) {
 	r.GET("/ui/dependencies", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"edges": []any{}, "nodes": []any{}})
 	})
-	r.GET("/ui/calendar/:dag_id", emptyCollection("dag_runs"))
+	if cal, ok := runs.(CalendarReader); ok {
+		r.GET("/ui/calendar/:dag_id", RequirePermission("read", "dag_run"), calendarHandler(cal))
+	} else {
+		r.GET("/ui/calendar/:dag_id", emptyCollection("dag_runs"))
+	}
 	r.GET("/ui/backfills", emptyCollection("backfills"))
 	r.GET("/ui/teams", emptyCollection("teams"))
 	r.GET("/ui/connections/hook_meta", connectionHookMetaHandler())
