@@ -338,8 +338,20 @@ func TestObjectSinkSegmentedOpenListsInsteadOfProbingEverySegment(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store.lists != 1 || len(store.gets) != 1 || store.gets[sink.segmentKey(ref, 4)] != 1 {
-		t.Errorf("Open listed %d times and probed %v, want one listing and one probe of segment 4", store.lists, store.gets)
+	if store.lists != 1 || len(store.gets) != 2 || store.gets[sink.segmentKey(ref, 0)] != 1 || store.gets[sink.segmentKey(ref, 4)] != 1 {
+		t.Errorf("Open listed %d times and probed %v, want one listing and probes of segments 0 and 4", store.lists, store.gets)
+	}
+	_ = w.Close()
+
+	// A new attempt, the usual case, costs the one probe of segment zero.
+	fresh := sampleRef()
+	fresh.TryNumber = 2
+	store.gets, store.lists = map[string]int{}, 0
+	if w, err = sink.Open(fresh); err != nil {
+		t.Fatal(err)
+	}
+	if store.lists != 0 || len(store.gets) != 1 {
+		t.Errorf("a new attempt listed %d times and probed %v, want only segment zero", store.lists, store.gets)
 	}
 	_ = w.Close()
 

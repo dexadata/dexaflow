@@ -309,12 +309,17 @@ func (o *ObjectSink) Resume(ref Ref) (LogWriter, error) {
 // than not-found (see getRetrying); with an error, the count is the number of
 // the segment whose probe failed.
 //
-// A store that can list (#1620 M-26) is listed once first and probing starts
-// at the first number the listing lacks, so a long attempt costs one listing
-// and one GET instead of a GET per stored segment. The probe still has the
-// last word: a listing that missed a segment only moves the start back.
+// Segment zero is probed first, so a new attempt, the usual case, costs one
+// GET. When it exists and the store can list (#1620 M-26), the segments are
+// listed once and probing resumes at the first number the listing lacks, so a
+// long attempt costs a listing and a GET or two instead of a GET per stored
+// segment. The probe still has the last word: a listing that missed a
+// segment only moves the start back.
 func (o *ObjectSink) countSegments(ref Ref) (int, error) {
-	for n := o.listedSegments(ref); ; n++ {
+	for n := 0; ; n++ {
+		if n == 1 {
+			n = max(n, o.listedSegments(ref))
+		}
 		rc, err := o.getRetrying(o.ctx, o.segmentKey(ref, n), objectProbeAttempts)
 		if errors.Is(err, ErrObjectNotFound) {
 			return n, nil
