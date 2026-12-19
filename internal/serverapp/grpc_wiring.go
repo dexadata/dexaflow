@@ -137,10 +137,10 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	// only the declared names of a kind it declares, and the whole tenant vault of
 	// a kind it declares nothing of, with a warning.
 	agentSrv.SetSecretScoping(secretScoping)
-	// Bind secret delivery to task-instance liveness (ADR 0055 E2). The
-	// ExecutionStore is the read-only liveness predicate; the mode defaults to
-	// enforce (a task instance that is not live reads no secrets). Secret-path
-	// only.
+	// Bind secret delivery and XCom pushes to task-instance liveness (ADR 0055
+	// E2, #2690). The ExecutionStore is the read-only liveness predicate; the
+	// mode defaults to enforce (a task instance that is not live reads no
+	// secrets and pushes no XCom).
 	agentSrv.SetLivenessGate(store, secretLivenessMode)
 	// Projected-SA-token exchange (ADR 0055 Fix #3). Wired only when the operator
 	// selected the exchange transport on a Kubernetes executor; nil (the default)
@@ -161,6 +161,11 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	// observable. Optional: without it the WARN log still fires.
 	if auditor, ok := secretsStore.(agentrpc.SecretLivenessAuditor); ok {
 		agentSrv.SetSecretLivenessAuditor(auditor)
+	}
+	// And the token exchange audit event (#2690), so every exchange leaves a
+	// row and not only a log line.
+	if auditor, ok := secretsStore.(agentrpc.TokenExchangeAuditor); ok {
+		agentSrv.SetTokenExchangeAuditor(auditor)
 	}
 	// Warm worker assignment transport (ADR 0058 N1b1-place). The registry is built
 	// once by startSchedulerSide and shared: the dispatcher's placer Assign()s onto

@@ -220,6 +220,7 @@ type Server struct {
 	liveness             TaskLivenessChecker
 	livenessMode         string
 	livenessAudit        SecretLivenessAuditor
+	exchangeAudit        TokenExchangeAuditor
 	scoping              string
 	allowInsecureSecrets bool
 	renewer              AgentTokenRenewer
@@ -592,6 +593,13 @@ func (s *Server) PushXCom(ctx context.Context, req *agentv1.PushXComRequest) (*a
 	// 0113, section 2): no task of the DAG could read it.
 	if id.TaskID == domain.DagCallbackTaskID {
 		return nil, status.Error(codes.PermissionDenied, "the DAG callback does not push XCom")
+	}
+	// An attempt that is no longer live (failed by a reaper, superseded by a
+	// retry) must not leave XCom for the next try or a downstream task to read
+	// (#2690). Pushes come before the terminal report, so a live attempt is
+	// still queued or running here.
+	if lerr := s.checkLiveness(ctx, id, "xcom"); lerr != nil {
+		return nil, lerr
 	}
 	spec, err := s.xcomSpec(ctx, id)
 	if err != nil {

@@ -99,7 +99,7 @@ SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
        EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = $2)
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname = ANY($1)
+WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND c.relname = ANY($1)
 ORDER BY c.relname`, migrations.RowSecurityTables, migrations.RowSecurityPolicy)
 	if err != nil {
 		return nil, fmt.Errorf("reading row level security state: %w", err)
