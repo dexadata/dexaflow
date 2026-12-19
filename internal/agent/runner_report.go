@@ -213,9 +213,11 @@ func (r *Runner) deliverReport(ctx context.Context, req *agentv1.ReportStateRequ
 	// on every attempt.
 	var internalSpent time.Duration
 	retryable := retryableReportErr
-	if req.GetState() != agentv1.TaskState_TASK_STATE_RUNNING {
+	terminal := req.GetState() != agentv1.TaskState_TASK_STATE_RUNNING
+	if terminal {
 		retryable = retryableTerminalReportErr
 	}
+	var orphanedSince time.Time
 	for attempt := 1; ; attempt++ {
 		resp, err := r.Client.ReportState(ctx, req)
 		if err == nil {
@@ -240,6 +242,15 @@ func (r *Runner) deliverReport(ctx context.Context, req *agentv1.ReportStateRequ
 			}
 			internalSpent += delay
 		}
+		if terminal && r.parentGone() {
+			if orphanedSince.IsZero() {
+				orphanedSince = r.clock()
+			}
+			if gone := r.clock().Sub(orphanedSince); gone >= orphanedReportBudget {
+				return fmt.Errorf("reporting state %v: the server that started this agent exited %s ago and none answered since: %w",
+					req.GetState(), gone.Round(time.Second), err)
+			}
+		}
 		slog.Warn("report failed; retrying after backoff",
 			"state", req.GetState(), "attempt", attempt, "delay", delay, "error", err)
 		select {
@@ -249,6 +260,17 @@ func (r *Runner) deliverReport(ctx context.Context, req *agentv1.ReportStateRequ
 		}
 	}
 }
+
+// orphanedReportBudget bounds how long a terminal report keeps retrying once
+// the server that started the agent has exited (Runner.ParentGone, #2630). A
+// Lite restart answers well inside it, so a restarted server still receives
+// the outcome; a server that stays down no longer leaves the agent retrying
+// for a day. When the agent gives up, the restarted server's reaper reads the
+// attempt's agent as gone and settles it like any lost attempt.
+const orphanedReportBudget = 10 * time.Minute
+
+// parentGone reports whether the agent's parent server has exited.
+func (r *Runner) parentGone() bool { return r.ParentGone != nil && r.ParentGone() }
 
 // retryableReportErr reports whether a ReportState error is a transient
 // infrastructure failure worth retrying. The set is the canonical

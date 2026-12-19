@@ -1,0 +1,9 @@
+kind: Fixed
+body: |-
+  **A Lite agent no longer retries its final report for a day after the server
+  is gone** (#2630). The subprocess executor tells each agent which server
+  started it. Once that server has exited and nothing has answered for ten
+  minutes, the agent stops retrying its final report and exits; a server
+  restarted within that window still receives the report. The soak harness
+  also stops the agents and their tasks on teardown.
+time: 2026-12-19T17:00:00.000000000+00:00

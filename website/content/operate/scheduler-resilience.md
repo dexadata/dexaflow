@@ -542,6 +542,16 @@ deferring as alive until the group exits. A stop that fails defers too
 (`*_orphan_stop_error`). This runs on Linux and macOS; elsewhere a task group
 cannot be probed, so the reapers keep deferring.
 
+**An agent whose server is gone for good.** The agent is started by the
+server but outlives it on purpose, so a restarted server still receives its
+report. The server names its own PID to the agent
+(`DEXAFLOW_AGENT_PARENT_PID`), and an agent whose parent is no longer that PID
+knows the server exited. Its final report keeps retrying for up to ten minutes
+from then, which a restart answers well inside, and then the agent exits with
+the report undelivered. A server that comes back later reads the agent as dead
+and reaps the attempt like any lost one. While the server is up the final
+report keeps retrying with no limit, as before (#2630).
+
 What this does **not** cover, plainly:
 
 - **An agent that is alive but wedged** (the process exists, its heartbeat
