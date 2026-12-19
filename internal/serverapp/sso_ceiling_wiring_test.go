@@ -15,7 +15,7 @@ import (
 // same age to auth.jwt.max_lifetime_seconds.
 func TestServerAuthenticatorAppliesTheSSOCeiling(t *testing.T) {
 	cfg := &config.ServerConfig{}
-	cfg.Auth.JWT.Secret = "0123456789abcdef0123456789abcdef"
+	cfg.Auth.JWT.Secret = "test-secret-test-secret-test-secret"
 	cfg.Auth.JWT.TokenTTLSeconds = 3600
 	cfg.Auth.JWT.SSOMaxLifetimeSeconds = 1
 	authn := newJWTAuthenticator(cfg, nil)
