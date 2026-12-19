@@ -1791,6 +1791,7 @@ when debugging a task; do not set them yourself.
 | `DEXAFLOW_AGENT_TOKEN_TRANSPORT` | _(empty)_ | `exchange` when `auth.agent_token_transport` is `exchange`: the agent then reads a projected ServiceAccount token from `DEXAFLOW_AGENT_TOKEN_PATH` and exchanges it for its bearer. |
 | `DEXAFLOW_AGENT_TOKEN_PATH` | _(empty)_ | Path of the projected ServiceAccount token under the `exchange` transport. |
 | `DEXAFLOW_AGENT_INSECURE` | _(empty)_ | `false` makes the agent dial the control plane over TLS. Any other value, or unset, dials in plaintext (the Lite loopback). Set to `false` when the server has a gRPC certificate. |
+| `DEXAFLOW_AGENT_PARENT_PID` | _(empty)_ | Set by Lite's subprocess executor to the server's process id. An agent whose parent is no longer that process stops retrying its reports once no server has answered for ten minutes, instead of until its credential expires. Unset in a pod. |
 | `DEXAFLOW_AGENT_TLS_CA` | _(empty)_ | Path of the PEM CA bundle the agent verifies the control plane's certificate with, mounted from `executor.agent_tls_ca_configmap`. |
 | `DEXAFLOW_TERMINATION_LOG_PATH` | _(empty)_ | File the agent writes its classified outcome to, the container termination message the reconciler reads when the agent could not report. |
 | `DEXAFLOW_TASK_INSTANCE_ID` | _(empty)_ | Id of the task instance the pod runs. Visible to task code. |

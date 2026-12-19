@@ -2226,6 +2226,13 @@ environment:
       `false` makes the agent dial the control plane over TLS. Any other value,
       or unset, dials in plaintext (the Lite loopback). Set to `false` when the
       server has a gRPC certificate.
+  - name: AGENT_PARENT_PID
+    group: task
+    description: >-
+      Set by Lite's subprocess executor to the server's process id. An agent
+      whose parent is no longer that process stops retrying its reports once
+      no server has answered for ten minutes, instead of until its credential
+      expires. Unset in a pod.
   - name: AGENT_TLS_CA
     group: task
     description: >-
