@@ -200,6 +200,9 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(s TenantSuspension\) Active\(\) bool](<#TenantSuspension.Active>)
   - [func \(s TenantSuspension\) RefusalError\(\) error](<#TenantSuspension.RefusalError>)
   - [func \(s TenantSuspension\) Validate\(\) error](<#TenantSuspension.Validate>)
+- [type TimeBranchKind](<#TimeBranchKind>)
+- [type TimeBranchSpec](<#TimeBranchSpec>)
+  - [func \(b \*TimeBranchSpec\) Follow\(ref time.Time\) \(\[\]string, error\)](<#TimeBranchSpec.Follow>)
 - [type TimeWaitKind](<#TimeWaitKind>)
 - [type TimeWaitSpec](<#TimeWaitSpec>)
   - [func \(w \*TimeWaitSpec\) Target\(start, base time.Time\) \(time.Time, error\)](<#TimeWaitSpec.Target>)
@@ -672,7 +675,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L402>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L405>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -902,13 +905,13 @@ type BranchSpec struct {
 ```
 
 <a name="BranchSpecOf"></a>
-### func [BranchSpecOf](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/branch.go#L60>)
+### func [BranchSpecOf](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/branch.go#L61>)
 
 ```go
 func BranchSpecOf(t TaskSpec) (spec BranchSpec, ok bool)
 ```
 
-BranchSpecOf returns the branch spec the planner applies to t: its declared one, or for a latest\_only task the implicit kind branch, since LatestOnlyOperator is a BaseBranchOperator that follows all of its direct children or none of them \(\#2348\). ok is false for a task that is not a branch.
+BranchSpecOf returns the branch spec the planner applies to t: its declared one, or for a latest\_only task the implicit kind branch, since LatestOnlyOperator is a BaseBranchOperator that follows all of its direct children or none of them \(\#2348\). ok is false for a task that is not a branch. A time\_branch task \(\#2349\) is a branch the same way: it follows one of its two lists.
 
 <a name="BranchSpec.IgnoresDownstreamTriggerRules"></a>
 ### func \(BranchSpec\) [IgnoresDownstreamTriggerRules](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/branch.go#L36>)
@@ -1467,7 +1470,7 @@ func (d *DAGSpec) SecretReach(kind, policy string) SecretReach
 SecretReach is what this version's tasks receive of kind \(SecretKindVariables or SecretKindConnections\) under policy, mirroring the agent's delivery: off delivers the whole vault; permissive delivers it to a task that declares nothing of the kind, unless the version is marked declared\-only for it; enforce delivers only declared names. A task's own declaration wins over the DAG's, which it inherits when it declares none. The DAG\-level declaration counts as reached too: a privileged deploy declared it for the DAG, so a task may take it up later.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L424>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L427>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -2041,7 +2044,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L354-L391>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L357-L394>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2635,7 +2638,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L341-L349>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L344-L352>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2738,7 +2741,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L327-L337>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L330-L340>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3034,7 +3037,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L223-L324>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L223-L327>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3053,6 +3056,9 @@ type TaskSpec struct {
     // TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
     // set only on that type.
     TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`
+    // TimeBranch is what a time_branch task decides on (#2349); set only on
+    // that type.
+    TimeBranch *TimeBranchSpec `json:"time_branch,omitempty"`
     // TaskGroup is the GroupID of the innermost task group the task was
     // declared in (#2338), empty outside any group. Display only.
     TaskGroup string `json:"task_group,omitempty"`
@@ -3144,7 +3150,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L408>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L411>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3153,7 +3159,7 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L418>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L421>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -3263,6 +3269,12 @@ const (
 
 ```go
 const TaskTypeExternalWait TaskType = "external_wait"
+```
+
+<a name="TaskTypeTimeBranch"></a>TaskTypeTimeBranch is Airflow's BranchDateTimeOperator or BranchDayOfWeekOperator, evaluated by the scheduler with no pod and no user code \(\#2349\), as a latest\_only task is: it succeeds at once with a branch decision that follows FollowIfTrue or FollowIfFalse, and the branch filter skips its other direct children \(ADR 0064\).
+
+```go
+const TaskTypeTimeBranch TaskType = "time_branch"
 ```
 
 <a name="TaskTypeTimeWait"></a>TaskTypeTimeWait is one of Airflow's standard time sensors compiled to a wait the scheduler evaluates on its own clock \(ADR 0103 item 8, \#2345\). It starts no pod and runs no user code: the task sits in deferred until its target time passes.
@@ -3403,6 +3415,72 @@ func (s TenantSuspension) Validate() error
 ```
 
 Validate refuses a suspension the engine cannot apply: a mode other than hold, drain or stop, or a reason longer than MaxSuspensionReasonLength.
+
+<a name="TimeBranchKind"></a>
+## type [TimeBranchKind](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_branch.go#L17>)
+
+TimeBranchKind says which operator a time\_branch came from.
+
+```go
+type TimeBranchKind string
+```
+
+<a name="TimeBranchDateTime"></a>The operators a time\_branch stands for.
+
+```go
+const (
+    // TimeBranchDateTime is BranchDateTimeOperator: true while the reference
+    // instant lies between the lower and upper bounds, both included.
+    TimeBranchDateTime TimeBranchKind = "datetime"
+    // TimeBranchDayOfWeek is BranchDayOfWeekOperator: true when the reference
+    // instant falls on one of WeekDays.
+    TimeBranchDayOfWeek TimeBranchKind = "day_of_week"
+)
+```
+
+<a name="TimeBranchSpec"></a>
+## type [TimeBranchSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_branch.go#L36-L62>)
+
+TimeBranchSpec is what a time\_branch task decides on \(\#2349\). The compiler writes the operator's arguments as literals: task group ids in the follow lists are already expanded to the group's root tasks, and a datetime bound is an instant in RFC 3339.
+
+```go
+type TimeBranchSpec struct {
+    Kind TimeBranchKind `json:"kind"`
+    // FollowIfTrue and FollowIfFalse are follow_task_ids_if_true and
+    // follow_task_ids_if_false.
+    FollowIfTrue  []string `json:"follow_if_true"`
+    FollowIfFalse []string `json:"follow_if_false"`
+    // LowerTime and UpperTime are target_lower and target_upper given as a
+    // datetime.time, as HH:MM:SS with an optional fraction. Each is read on the
+    // UTC date of the reference instant, in Timezone; an upper bound earlier
+    // than the lower one is on the next day, as in Airflow.
+    LowerTime string `json:"lower_time,omitempty"`
+    UpperTime string `json:"upper_time,omitempty"`
+    // LowerAt and UpperAt are target_lower and target_upper given as a
+    // datetime, in RFC 3339. Airflow cannot compare a datetime bound with a
+    // time one, so a spec sets the *Time pair or the *At pair, not both.
+    LowerAt string `json:"lower_at,omitempty"`
+    UpperAt string `json:"upper_at,omitempty"`
+    // WeekDays is week_day as ISO weekdays, Monday 1 to Sunday 7.
+    WeekDays []int `json:"week_days,omitempty"`
+    // UseLogicalDate is use_task_logical_date: decide on the run's logical
+    // date (its run_after when it has none) instead of the current time.
+    UseLogicalDate bool `json:"use_logical_date,omitempty"`
+    // Timezone is the DAG's timezone (its start_date's), an IANA name or a
+    // +HH:MM offset, empty for UTC. It places a time bound, and the weekday of
+    // the current time; Airflow reads a logical date's weekday in UTC.
+    Timezone string `json:"timezone,omitempty"`
+}
+```
+
+<a name="TimeBranchSpec.Follow"></a>
+### func \(\*TimeBranchSpec\) [Follow](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_branch.go#L66>)
+
+```go
+func (b *TimeBranchSpec) Follow(ref time.Time) ([]string, error)
+```
+
+Follow returns the task ids the branch follows at the reference instant ref.
 
 <a name="TimeWaitKind"></a>
 ## type [TimeWaitKind](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/time_wait.go#L16>)

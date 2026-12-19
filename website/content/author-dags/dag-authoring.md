@@ -595,11 +595,13 @@ issue.
 
 - **Other branch operators**: subclasses of `BranchPythonOperator` or
   `ShortCircuitOperator`, `BaseBranchOperator` subclasses, `BranchSQLOperator`,
-  `BranchDateTimeOperator`, `BranchDayOfWeekOperator`,
   `BranchPythonVirtualenvOperator`, `BranchExternalPythonOperator` and
-  branching to a task group id: refused, with a message naming the supported
-  spellings. Planned in
+  returning a task group id from a branch callable: refused, with a message
+  naming the supported spellings. Planned in
   [#2349](https://github.com/dexadata/dexaflow/issues/2349).
+  `BranchDateTimeOperator` and `BranchDayOfWeekOperator` are supported from
+  0.6.3, decided by the scheduler with no pod; see
+  [BranchDateTimeOperator and BranchDayOfWeekOperator](/author-dags/operators-sensors/#branchdatetimeoperator-and-branchdayofweekoperator-decided-by-the-scheduler).
 - **Trigger rules** `one_done`, `all_skipped`, `all_done_min_one_success`
   and `all_done_setup_success`: refused.
 - **Dynamic task mapping** (`.expand` / `.partial`): refused. Static fan-in

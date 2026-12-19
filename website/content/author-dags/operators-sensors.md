@@ -434,6 +434,63 @@ with DAG("publish_daily", schedule="@daily", catchup=True,
 Only the class itself is supported: a subclass may override its decision,
 which nothing would run, so the compiler refuses it.
 
+### BranchDateTimeOperator and BranchDayOfWeekOperator, decided by the scheduler
+
+`BranchDateTimeOperator` from `airflow.providers.standard.operators.datetime`
+and `BranchDayOfWeekOperator` from `airflow.providers.standard.operators.weekday`
+compile to a `time_branch` task that the scheduler decides itself: no pod
+starts and no code of yours runs
+([#2349](https://github.com/dexadata/dexaflow/issues/2349)). Once its upstream
+tasks are done, it succeeds at once, follows `follow_task_ids_if_true` or
+`follow_task_ids_if_false`, and skips its other direct downstream tasks, as
+Airflow's operators do:
+
+| Operator | True when |
+| --- | --- |
+| `BranchDateTimeOperator` | the reference time is between `target_lower` and `target_upper`, both included; a bound left `None` is open |
+| `BranchDayOfWeekOperator` | the reference day is one of `week_day` (a day's name, a `WeekDay`, or a set of them) |
+
+The reference is the time the scheduler decides, or the run's logical date
+with `use_task_logical_date=True`. The rules follow Airflow's:
+
+- A `datetime.time` bound is read on the reference's UTC date, in the DAG's
+  timezone (its `start_date`'s). An upper bound earlier than the lower one
+  is on the next day, so `time(22, 0)` to `time(2, 0)` spans midnight.
+- A naive `datetime.datetime` bound is in the DAG's timezone. Both bounds must
+  be times or both datetimes, since Airflow cannot compare one with the
+  other; the compiler refuses a mix.
+- `BranchDayOfWeekOperator` reads the current day in the DAG's timezone, and a
+  logical date's day in UTC.
+- A follow list may name a task group: it follows the group's root tasks.
+
+The arguments must be literals: a templated bound or task id is refused at
+compile. Clearing a skipped child alone keeps it skipped, because the
+decision applies again; clear the branch task too to decide again.
+
+```python
+from datetime import datetime, time
+
+from airflow.providers.standard.operators.datetime import BranchDateTimeOperator
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.providers.standard.operators.weekday import BranchDayOfWeekOperator
+from airflow.providers.standard.utils.weekday import WeekDay
+from airflow.sdk import DAG
+
+with DAG("office_hours", schedule="@hourly", start_date=datetime(2026, 1, 1)):
+    hours = BranchDateTimeOperator(
+        task_id="office_hours", target_lower=time(9, 0), target_upper=time(18, 0),
+        follow_task_ids_if_true="notify", follow_task_ids_if_false="queue")
+    weekend = BranchDayOfWeekOperator(
+        task_id="weekend", week_day={WeekDay.SATURDAY, WeekDay.SUNDAY},
+        use_task_logical_date=True,
+        follow_task_ids_if_true="rest", follow_task_ids_if_false="office_hours")
+    weekend >> [EmptyOperator(task_id="rest"), hours]
+    hours >> [EmptyOperator(task_id="notify"), EmptyOperator(task_id="queue")]
+```
+
+Only the classes themselves are supported: a subclass may override its
+decision, which nothing would run, so the compiler refuses it.
+
 ### Time sensors, waited by the scheduler
 
 The standard time sensors compile to a `time_wait` task that the scheduler
@@ -488,7 +545,9 @@ than half-running:
 - **Dynamic task mapping** — [#376](https://github.com/dexadata/dexaflow/issues/376).
 - **Branch operators other than `@task.branch`, `BranchPythonOperator`,
   `@task.short_circuit` and `ShortCircuitOperator`**, which are supported from
-  0.6.1 ([DAG authoring](/author-dags/dag-authoring/)): planned in
+  0.6.1 ([DAG authoring](/author-dags/dag-authoring/)), and
+  `BranchDateTimeOperator` and `BranchDayOfWeekOperator`, supported from 0.6.3
+  ([above](#branchdatetimeoperator-and-branchdayofweekoperator-decided-by-the-scheduler)): planned in
   [#2349](https://github.com/dexadata/dexaflow/issues/2349)
   ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
 

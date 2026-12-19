@@ -1879,3 +1879,15 @@ so set `auth.secretScoping: enforce` first on an install that ran `enforce` by
 default. A 0.6.1 server ignores the declared-only mark, so under `permissive`
 a marked version receives the whole vault again: pause the DAGs a deploy-only
 principal created since the upgrade, or set `enforce`, before rolling back.
+
+## Upgrading to 0.6.3: BranchDateTimeOperator and BranchDayOfWeekOperator are a new task type
+
+`BranchDateTimeOperator` and `BranchDayOfWeekOperator` compile to the new
+`time_branch` task type, which the scheduler decides without a pod
+([#2349](https://github.com/dexadata/dexaflow/issues/2349)). Releases before
+0.6.3 do not know the type: their registration refuses it, and a scheduler of
+an older release that finds one already registered dispatches it as a task,
+which fails. So register a DAG that uses either operator only once every
+replica runs 0.6.3, and roll back below 0.6.3 only after such DAGs are removed
+or redeployed without them.
+

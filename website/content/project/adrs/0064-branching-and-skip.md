@@ -18,7 +18,9 @@ unsupported (D3, Phased path).
 > **Status update (2026-12-12).** Two follow-ups listed under "Later,
 > separately" have shipped: `LatestOnlyOperator` is evaluated by the scheduler
 > (#2598), and a task that raises `AirflowSkipException` ends `skipped` instead
-> of failing (#2666). The tables below keep the state at the time of the
+> of failing (#2666). Later, `BranchDateTimeOperator` and
+> `BranchDayOfWeekOperator` are decided by the scheduler the same way, as the
+> `time_branch` task type (#2349). The tables below keep the state at the time of the
 > decision; the authoring guide (`author-dags/dag-authoring.md`) describes the
 > current behaviour.
 

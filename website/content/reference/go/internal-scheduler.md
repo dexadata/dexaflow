@@ -660,8 +660,8 @@ type PlannedTransition struct {
     TaskID string
     To     domain.TaskState
     // Decision is set on the success of a task the scheduler settles itself
-    // with a branch decision, a latest_only task (#2348). The decision is
-    // written with the success in one guarded write.
+    // with a branch decision, a latest_only (#2348) or time_branch (#2349)
+    // task. The decision is written with the success in one guarded write.
     Decision *domain.BranchDecision
 }
 ```

@@ -234,6 +234,9 @@ type TaskSpec struct {
 	// TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
 	// set only on that type.
 	TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`
+	// TimeBranch is what a time_branch task decides on (#2349); set only on
+	// that type.
+	TimeBranch *TimeBranchSpec `json:"time_branch,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -459,6 +462,7 @@ func (d *DAGSpec) Validate() error {
 		d.validateGraph,
 		d.validateExternalWaits,
 		d.validateTimeWaits,
+		d.validateTimeBranches,
 		d.validateTaskGroups,
 		d.validateExecutionMetadata,
 		d.validateTaskPlacement,

@@ -131,3 +131,25 @@ func TestTimeWaitNamesItsSensor(t *testing.T) {
 		t.Errorf("a time_wait with no spec: operatorName = %q", got)
 	}
 }
+
+// A time_branch names the branch operator it was compiled from, in its
+// standard provider module (#2349).
+func TestTimeBranchNamesItsOperator(t *testing.T) {
+	cases := map[domain.TimeBranchKind][2]string{
+		domain.TimeBranchDateTime:  {"airflow.providers.standard.operators.datetime", "BranchDateTimeOperator"},
+		domain.TimeBranchDayOfWeek: {"airflow.providers.standard.operators.weekday", "BranchDayOfWeekOperator"},
+	}
+	for kind, want := range cases {
+		task := domain.TaskSpec{Type: domain.TaskTypeTimeBranch, TimeBranch: &domain.TimeBranchSpec{Kind: kind}}
+		if got := operatorName(task); got != want[1] {
+			t.Errorf("%s: operatorName = %q, want %q", kind, got, want[1])
+		}
+		ref := classRef(task)
+		if ref.ClassName != want[1] || ref.ModulePath == nil || *ref.ModulePath != want[0] {
+			t.Errorf("%s: classRef = %v %q, want %s.%s", kind, ref.ModulePath, ref.ClassName, want[0], want[1])
+		}
+	}
+	if got := operatorName(domain.TaskSpec{Type: domain.TaskTypeTimeBranch}); got != "time_branch" {
+		t.Errorf("a time_branch with no spec: operatorName = %q", got)
+	}
+}
