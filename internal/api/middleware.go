@@ -40,11 +40,12 @@ const (
 	headerRequestID         = "X-Request-Id"
 )
 
-// RequestID assigns a request id (honoring an inbound X-Request-Id) and echoes it.
+// RequestID assigns a request id (honoring an inbound X-Request-Id of a safe
+// shape, see validRequestID) and echoes it.
 func RequestID() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.GetHeader(headerRequestID)
-		if id == "" {
+		if !validRequestID(id) {
 			id = newRequestID()
 		}
 		c.Set(contextKeyRequestID, id)
@@ -85,6 +86,11 @@ func StructuredLogger(logger *slog.Logger) gin.HandlerFunc {
 		// request (WARN). Below 400 stays INFO.
 		if detail := c.GetString(contextKeyProblemDetail); detail != "" {
 			attrs = append(attrs, "detail", detail)
+		}
+		// Why an authentication or authorization refusal was given (#655):
+		// the client hears a generic answer, the log the exact reason.
+		if reason := c.GetString(contextKeyAuthReason); reason != "" {
+			attrs = append(attrs, "auth_reason", reason)
 		}
 		// The detail is what the CLIENT was told, which for a storage failure is
 		// a deliberately vague phrase. The cause is the error itself; without it
@@ -266,7 +272,7 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 		}
 		tokens := candidateTokens(c, session.cookieName())
 		if len(tokens) == 0 {
-			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "missing bearer token")
+			abortAuth(c, http.StatusUnauthorized, reasonMissingCredentials, "unauthorized", "missing bearer token", nil)
 			return
 		}
 		// Try each candidate (bearer, then cookie) and accept the first that
@@ -278,7 +284,7 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 		// later candidate may still authenticate, so it only decides the answer
 		// once every candidate has been tried.
 		fromHeader := bearerToken(c.GetHeader("Authorization")) != ""
-		var unavailable, tenantless error
+		var unavailable, tenantless, refused error
 		wrongHost := false
 		for i, token := range tokens {
 			header := fromHeader && i == 0
@@ -310,9 +316,11 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 			}
 			if authUnavailable(err) {
 				unavailable = err
+			} else if refused == nil {
+				refused = err
 			}
 		}
-		refuseCandidates(c, session, unavailable, tenantless, wrongHost)
+		refuseCandidates(c, session, unavailable, tenantless, refused, wrongHost)
 	}
 }
 
@@ -323,11 +331,11 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 // route without one is closed to scoped tokens).
 func refuseAuthenticated(c *gin.Context, user *auth.User, fromHeader bool) bool {
 	if !fromHeader && cookieChangeFromAnotherOrigin(c) {
-		AbortProblem(c, http.StatusForbidden, "forbidden", cookieCrossOriginRefusal)
+		abortAuth(c, http.StatusForbidden, reasonCookieCrossOrigin, "forbidden", cookieCrossOriginRefusal, nil)
 		return true
 	}
 	if user.Scoped && !scopeGated(c) {
-		AbortProblem(c, http.StatusForbidden, "forbidden", scopedRouteRefusal)
+		abortAuth(c, http.StatusForbidden, reasonScopedRoute, "forbidden", scopedRouteRefusal, nil)
 		return true
 	}
 	return false
@@ -355,8 +363,9 @@ func cookieChangeFromAnotherOrigin(c *gin.Context) bool {
 // refuseCandidates answers a request none of whose candidate tokens
 // authenticated: 503 when a backend failure kept a token from being checked,
 // 401 clearing the cookie when only a session of another tenant's host was
-// seen (#1463), 401 otherwise.
-func refuseCandidates(c *gin.Context, session sessionCookieSpec, unavailable, tenantless error, wrongHost bool) {
+// seen (#1463), 401 otherwise. refused is the first refusal seen, whose
+// reason the log carries (#655).
+func refuseCandidates(c *gin.Context, session sessionCookieSpec, unavailable, tenantless, refused error, wrongHost bool) {
 	if unavailable != nil {
 		// We could not DETERMINE whether the token is valid: the store was
 		// unreachable. Answering 401 says something false about the caller and
@@ -374,12 +383,16 @@ func refuseCandidates(c *gin.Context, session sessionCookieSpec, unavailable, te
 		// the browser signs in again here instead of retrying a cookie that
 		// can never work on this host.
 		clearSessionCookie(c, session)
-		AbortProblem(c, http.StatusUnauthorized, "unauthorized", "the session is not valid on this host")
+		abortAuth(c, http.StatusUnauthorized, reasonSessionWrongHost, "unauthorized", "the session is not valid on this host", nil)
 		return
 	}
-	// The client hears the same "invalid token" either way; the log keeps the
-	// tenantless cause so an operator can tell it from a bad signature.
-	AbortProblemCause(c, http.StatusUnauthorized, "unauthorized", "invalid token", tenantless)
+	// The client hears the same "invalid token" whatever the cause; the log
+	// keeps the reason and the error, so an operator can tell an expired
+	// token from a deactivated user or a bad signature (#655).
+	if tenantless != nil {
+		refused = tenantless
+	}
+	abortAuth(c, http.StatusUnauthorized, tokenRefusalReason(refused), "unauthorized", "invalid token", refused)
 }
 
 // authenticateCandidate authenticates one candidate token: as an engine token
@@ -545,24 +558,24 @@ func (g permissionGate) missing() string {
 func (g permissionGate) check(c *gin.Context) {
 	user, ok := UserFromContext(c)
 	if !ok {
-		AbortProblem(c, http.StatusUnauthorized, "unauthorized", "no authenticated user")
+		abortAuth(c, http.StatusUnauthorized, reasonNoPrincipal, "unauthorized", "no authenticated user", nil)
 		return
 	}
 	if g.action != "" && !g.allows(user) {
-		AbortProblem(c, http.StatusForbidden, "forbidden", "missing permission "+g.missing())
+		abortAuth(c, http.StatusForbidden, reasonMissingPermission, "forbidden", "missing permission "+g.missing(), nil)
 		return
 	}
 	if g.viaIssuer && !user.DeployAudience {
 		c.Header(deployViaHeader, deployViaIssuer)
-		AbortProblem(c, http.StatusForbidden, "forbidden", deployViaIssuerRefusal)
+		abortAuth(c, http.StatusForbidden, reasonDeployViaIssuer, "forbidden", deployViaIssuerRefusal, nil)
 		return
 	}
 	if user.Scoped && g.scope == "" {
-		AbortProblem(c, http.StatusForbidden, "forbidden", scopedRouteRefusal)
+		abortAuth(c, http.StatusForbidden, reasonScopedRoute, "forbidden", scopedRouteRefusal, nil)
 		return
 	}
 	if user.Scoped && !g.scopeAllows(user) {
-		AbortProblem(c, http.StatusForbidden, "forbidden", "missing scope "+g.scope)
+		abortAuth(c, http.StatusForbidden, reasonMissingScope, "forbidden", "missing scope "+g.scope, nil)
 		return
 	}
 	c.Next()

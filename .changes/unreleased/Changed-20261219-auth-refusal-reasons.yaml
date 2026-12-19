@@ -1,0 +1,14 @@
+kind: Changed
+body: |-
+  **Every refused sign-in and request names its reason for the operator**
+  (#655). The request log line carries `auth_reason` (for example
+  `token_expired`, `token_user_inactive`, `missing_permission`,
+  `unknown_user`, `wrong_password`), password and break-glass audit entries
+  carry the `reason` and `request_id`, and the OIDC and IAP denial log lines
+  carry the `request_id`. The client still hears only the generic answer, now
+  with the request id: in the `request_id` field of every error body, and as a
+  reference on the sign-in page a refused single sign-on lands on. An inbound
+  `X-Request-Id` that is not 1 to 128 letters, digits, `.`, `_`, `:` or `-` is
+  replaced. The reasons and what to change for each are on the new page
+  Operate > Auth refusals.
+time: 2026-12-19T19:00:00.000000000+00:00

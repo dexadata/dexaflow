@@ -106,10 +106,10 @@ func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (s
 	if hash == "" {
 		// A single sign-on user has no password; refuse it in the same time.
 		SpendPasswordCheck(creds.Password)
-		return "", ErrInvalidCredentials
+		return "", RefuseLogin(LoginNoPassword)
 	}
 	if !VerifyPassword(hash, creds.Password) {
-		return "", ErrInvalidCredentials
+		return "", RefuseLogin(LoginWrongPassword)
 	}
 	return a.sign(user)
 }
@@ -158,8 +158,11 @@ func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*Use
 		// whoever is on call that they have an auth incident (#1087).
 		return nil, err
 	}
-	if !active || sessionPredatesCutoff(&c, user) {
-		return nil, ErrInvalidToken
+	if !active {
+		return nil, errors.Join(ErrInvalidToken, ErrUserInactive)
+	}
+	if sessionPredatesCutoff(&c, user) {
+		return nil, errors.Join(ErrInvalidToken, ErrSessionRevoked)
 	}
 	return user, nil
 }
