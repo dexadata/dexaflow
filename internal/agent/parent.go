@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"log/slog"
 	"os"
 	"strconv"
 )
@@ -20,6 +21,10 @@ func ParentWatcherFromEnv(getenv func(string) string) func() bool {
 	}
 	gone, ok := parentWatcher(pid, os.Getppid)
 	if !ok {
+		// The server died before the agent started, or something stands
+		// between them: the agent's reports then retry without this bound.
+		slog.Info("not watching the server that started this agent: it is not this process's parent",
+			"server_pid", pid, "parent_pid", os.Getppid())
 		return nil
 	}
 	return gone

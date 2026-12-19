@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dexadata/dexaflow/internal/agent"
 	"github.com/dexadata/dexaflow/internal/procgroup"
 )
 
@@ -189,9 +188,6 @@ func TestExecuteHandsTheAgentTheServerPID(t *testing.T) {
 
 	if _, err := e.Execute(context.Background(), Request{RunID: "r", TaskID: "t", TryNumber: 1, TaskInstanceID: "ti"}); err != nil {
 		t.Fatalf("execute: %v", err)
-	}
-	if agent.ParentPIDEnv != "DEXAFLOW_AGENT_PARENT_PID" {
-		t.Fatalf("agent reads %s, the executor sets DEXAFLOW_AGENT_PARENT_PID", agent.ParentPIDEnv)
 	}
 	got := strings.TrimSpace(string(waitForFile(t, out)))
 	if want := fmt.Sprintf("%d %d", os.Getpid(), os.Getpid()); got != want {

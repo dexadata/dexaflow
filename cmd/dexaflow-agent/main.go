@@ -233,8 +233,8 @@ func run() int {
 		TerminationLogPath: os.Getenv("LEOFLOW_TERMINATION_LOG_PATH"),
 		// Lite names the server's pid, so a terminal report stops retrying
 		// once that server is gone for good (#2630). Nil in a pod.
-		ParentGone: agent.ParentWatcherFromEnv(os.Getenv),
-		HeartbeatInterval:  agent.DefaultHeartbeatInterval,
+		ParentGone:        agent.ParentWatcherFromEnv(os.Getenv),
+		HeartbeatInterval: agent.DefaultHeartbeatInterval,
 		// Stop the task once the control plane has been unreachable for as long
 		// as the attempt's credential lives (#2430).
 		MaxFailedHeartbeats: agent.DefaultMaxFailedHeartbeats,

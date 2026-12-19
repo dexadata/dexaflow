@@ -14,6 +14,7 @@ import (
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -159,7 +160,9 @@ func jitterDelay(d time.Duration) time.Duration {
 // executing). The cost is a pod that holds its requests for the length of the
 // outage; that is bounded by the pod's ActiveDeadlineSeconds, which the
 // executor floors with the attempt credential ceiling when the task declares
-// no timeout of its own, so no task pod is immortal.
+// no timeout of its own, so no task pod is immortal. On Lite, where no pod
+// deadline exists, a report of either kind stops once the server that started
+// the agent is gone and nothing has answered for orphanedReportBudget.
 //
 // Warm-pool workers share this path (the per-attempt Runner is built by
 // WarmRunner.attemptRunner). A warm worker retrying a report stays busy only
@@ -213,13 +216,13 @@ func (r *Runner) deliverReport(ctx context.Context, req *agentv1.ReportStateRequ
 	// on every attempt.
 	var internalSpent time.Duration
 	retryable := retryableReportErr
-	terminal := req.GetState() != agentv1.TaskState_TASK_STATE_RUNNING
-	if terminal {
+	if req.GetState() != agentv1.TaskState_TASK_STATE_RUNNING {
 		retryable = retryableTerminalReportErr
 	}
-	var orphanedSince time.Time
+	var orphan orphanClock
 	for attempt := 1; ; attempt++ {
-		resp, err := r.Client.ReportState(ctx, req)
+		var answerer peer.Peer
+		resp, err := r.Client.ReportState(ctx, req, grpc.Peer(&answerer))
 		if err == nil {
 			r.reportLanded = true
 			r.lastReportLanded = true
@@ -242,14 +245,9 @@ func (r *Runner) deliverReport(ctx context.Context, req *agentv1.ReportStateRequ
 			}
 			internalSpent += delay
 		}
-		if terminal && r.parentGone() {
-			if orphanedSince.IsZero() {
-				orphanedSince = r.clock()
-			}
-			if gone := r.clock().Sub(orphanedSince); gone >= orphanedReportBudget {
-				return fmt.Errorf("reporting state %v: the server that started this agent exited %s ago and none answered since: %w",
-					req.GetState(), gone.Round(time.Second), err)
-			}
+		if silent, over := orphan.observe(r.parentGone(), answerer.Addr != nil, r.clock()); over {
+			return fmt.Errorf("reporting state %v: the server that started this agent is gone and no server has answered for %s: %w",
+				req.GetState(), silent.Round(time.Second), err)
 		}
 		slog.Warn("report failed; retrying after backoff",
 			"state", req.GetState(), "attempt", attempt, "delay", delay, "error", err)
@@ -261,16 +259,41 @@ func (r *Runner) deliverReport(ctx context.Context, req *agentv1.ReportStateRequ
 	}
 }
 
-// orphanedReportBudget bounds how long a terminal report keeps retrying once
-// the server that started the agent has exited (Runner.ParentGone, #2630). A
-// Lite restart answers well inside it, so a restarted server still receives
-// the outcome; a server that stays down no longer leaves the agent retrying
-// for a day. When the agent gives up, the restarted server's reaper reads the
-// attempt's agent as gone and settles it like any lost attempt.
+// orphanedReportBudget bounds how long a report keeps retrying once the server
+// that started the agent has exited (Runner.ParentGone, #2630) and no server
+// answers. A Lite restart answers well inside it, so a restarted server still
+// receives the outcome; a server that stays down no longer leaves the agent
+// retrying for a day. It covers the RUNNING pre-flight report too, which on
+// Lite has no pod deadline behind it and has run no user code yet. When the
+// agent gives up, a server started later reads the attempt's agent as gone
+// and settles it like any lost attempt.
 const orphanedReportBudget = 10 * time.Minute
 
 // parentGone reports whether the agent's parent server has exited.
 func (r *Runner) parentGone() bool { return r.ParentGone != nil && r.ParentGone() }
+
+// orphanClock measures how long a report has gone unanswered by any server
+// since the agent found its parent server gone. The zero value has seen
+// nothing yet.
+type orphanClock struct{ since time.Time }
+
+// observe records one failed try at now: orphaned is whether the parent server
+// is gone, answered whether the call reached a server (it has a peer) rather
+// than failing to connect. An answer restarts the clock, because a
+// server is up even though it is not the parent (a restarted Lite whose store
+// is failing). It returns how long nothing has answered and whether that
+// reached orphanedReportBudget.
+func (c *orphanClock) observe(orphaned, answered bool, now time.Time) (time.Duration, bool) {
+	if !orphaned || answered {
+		c.since = time.Time{}
+		return 0, false
+	}
+	if c.since.IsZero() {
+		c.since = now
+	}
+	silent := now.Sub(c.since)
+	return silent, silent >= orphanedReportBudget
+}
 
 // retryableReportErr reports whether a ReportState error is a transient
 // infrastructure failure worth retrying. The set is the canonical

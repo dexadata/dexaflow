@@ -544,13 +544,18 @@ cannot be probed, so the reapers keep deferring.
 
 **An agent whose server is gone for good.** The agent is started by the
 server but outlives it on purpose, so a restarted server still receives its
-report. The server names its own PID to the agent
+reports. The server names its own PID to the agent
 (`DEXAFLOW_AGENT_PARENT_PID`), and an agent whose parent is no longer that PID
-knows the server exited. Its final report keeps retrying for up to ten minutes
-from then, which a restart answers well inside, and then the agent exits with
-the report undelivered. A server that comes back later reads the agent as dead
-and reaps the attempt like any lost one. While the server is up the final
-report keeps retrying with no limit, as before (#2630).
+knows the server exited. From the moment a report finds that out, it keeps
+retrying for up to ten minutes in which no server answers at all, which a
+restart answers well inside; a restarted server that answers with an error
+(its database paused, say) restarts that count. Then the agent exits with the
+report undelivered, and a server that comes back later reads the agent as dead
+and reaps the attempt like any lost one. This covers the final report and the
+`running` report sent before the task starts. A task that is still running
+is bounded by its heartbeats instead: it is stopped once they go unanswered
+for ten minutes. While the server is up, reports keep retrying with no limit,
+as before (#2630). Linux and macOS only, like the rest of this section.
 
 What this does **not** cover, plainly:
 
