@@ -72,6 +72,8 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ImportErrorStore](<#ImportErrorStore>)
 - [type IssuerDeps](<#IssuerDeps>)
 - [type LivenessCheck](<#LivenessCheck>)
+- [type LocalScheduler](<#LocalScheduler>)
+  - [func LeaderAwareHeartbeat\(local LocalScheduler, shared Heartbeater, grace time.Duration\) LocalScheduler](<#LeaderAwareHeartbeat>)
 - [type LogReader](<#LogReader>)
 - [type Metrics](<#Metrics>)
 - [type OIDCSettings](<#OIDCSettings>)
@@ -122,6 +124,12 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 
 ```go
 const DefaultUIAutoRefreshIntervalSeconds = 5
+```
+
+<a name="LeaderGrace"></a>LeaderGrace is how long a replica that does not lead keeps reporting the scheduler healthy after it last saw a leader, here or through the shared lock, so a normal failover \(followers retry every few seconds\) does not flash red. A process that just started counts its start as a sighting.
+
+```go
+const LeaderGrace = 30 * time.Second
 ```
 
 <a name="MaxDbtManifestBodyBytes"></a>MaxDbtManifestBodyBytes caps the request body of an upload: the compressed manifest, or the plain one when the client does not compress. It applies whatever server.max\_upload\_body\_bytes says, because the handler holds the body in memory until it is stored.
@@ -1014,6 +1022,28 @@ LivenessCheck is an opt\-in liveness condition: a non\-nil error fails /healthz 
 ```go
 type LivenessCheck func() error
 ```
+
+<a name="LocalScheduler"></a>
+## type [LocalScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/monitor_leader.go#L11-L15>)
+
+LocalScheduler is the in\-process scheduler as the monitor sees it: its own tick heartbeat, whether it leads, and its stall report for the liveness check.
+
+```go
+type LocalScheduler interface {
+    Heartbeater
+    IsLeading() bool
+    StalledFor(limit time.Duration) (bool, time.Time)
+}
+```
+
+<a name="LeaderAwareHeartbeat"></a>
+### func [LeaderAwareHeartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/api/monitor_leader.go#L38>)
+
+```go
+func LeaderAwareHeartbeat(local LocalScheduler, shared Heartbeater, grace time.Duration) LocalScheduler
+```
+
+LeaderAwareHeartbeat wraps the in\-process scheduler with shared, the cross\-process leadership probe, for the monitor and the liveness check.
 
 <a name="LogReader"></a>
 ## type [LogReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/logs.go#L23-L26>)

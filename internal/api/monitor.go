@@ -50,8 +50,10 @@ func componentHealth(hb Heartbeater) (status, heartbeat string) {
 // The scheduler status is a real heartbeat (sched, when wired, reports its last
 // loop tick — a stalled leader goes unhealthy). Dexaflow's single Go control plane
 // subsumes the triggerer and DAG-processor roles (no separate Python daemons):
-// triggering is folded into the scheduler and DAG "processing" is GitOps
-// compile-time, so those mirror the scheduler heartbeat. See docs/ui-compatibility.md.
+// triggering is folded into the scheduler, so triggerer mirrors the scheduler
+// heartbeat (the UI labels it as such), and DAG "processing" is GitOps
+// compile-time, so dag_processor is left out and the UI hides its badge
+// (#2770). See docs/ui-compatibility.md.
 func monitorHealthHandler(checks map[string]HealthChecker, sched Heartbeater, budget time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		dbStatus := healthStatusHealthy
@@ -77,10 +79,6 @@ func monitorHealthHandler(checks map[string]HealthChecker, sched Heartbeater, bu
 			"triggerer": gin.H{
 				"status":                     schedStatus,
 				"latest_triggerer_heartbeat": schedBeat,
-			},
-			"dag_processor": gin.H{
-				"status":                         schedStatus,
-				"latest_dag_processor_heartbeat": schedBeat,
 			},
 		})
 	}

@@ -141,6 +141,7 @@ rebrand-ui: ## Rewrite the embedded SPA's Docs/GitHub nav links from Airflow (or
 		perl -i -pe 's{https://github\.com/(apache/airflow|neochaotic/leoflow|dexadata/leoflow)\b}{https://github.com/dexadata/dexaflow}g; s{`https://(airflow\.apache\.org/docs/|neochaotic\.github\.io/leoflow/)`,key:`documentation`}{`https://dexaflow.dexadata.ai/`,key:`documentation`}g; s{`https://(airflow\.apache\.org/|neochaotic\.github\.io/leoflow/)`,rel:`noopener}{`https://dexaflow.dexadata.ai/`,rel:`noopener}g;' "$$js" ; \
 	done
 	@echo "rebranded nav Docs/GitHub links to Dexaflow (templated provider docs left pointing at Airflow)"
+	@python3 scripts/relabel-ui-health.py $(UI_ASSETS_DIR)/i18n/locales
 
 .PHONY: e2e-lite
 e2e-lite: ## End-to-end Lite happy path (setup -> control plane -> login); needs local Postgres+Redis (DESTRUCTIVE: resets leoflow_dev)

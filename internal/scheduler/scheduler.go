@@ -765,6 +765,8 @@ func (s *Scheduler) record(decision string) {
 // is correctly idle, not stalled. A leader is healthy during the startup grace
 // (before its first tick) and while ticks stay within a small multiple of the
 // loop interval; a stalled leader goes unhealthy so the UI/monitor surfaces it.
+// The server wraps it (api.LeaderAwareHeartbeat) so a follower also checks
+// that some replica leads (#2770).
 func (s *Scheduler) Heartbeat() (bool, time.Time) {
 	if !s.leading.Load() {
 		return true, time.Now().UTC()

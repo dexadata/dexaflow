@@ -16,7 +16,7 @@
     "metaDatabase": "Meta Veritabanı",
     "scheduler": "Zamanlayıcı",
     "status": "Durum",
-    "triggerer": "Tetikleyici",
+    "triggerer": "Tetikleyici (Zamanlayıcı)",
     "unhealthy": "Sağlıksız"
   },
   "history": "Geçmiş",

@@ -29,7 +29,7 @@
     "metaDatabase": "Base de datos de la metadata",
     "scheduler": "Programador",
     "status": "Estado",
-    "triggerer": "Triggerer",
+    "triggerer": "Triggerer (Programador)",
     "unhealthy": "No Saludable"
   },
   "history": "Historial",

@@ -34,7 +34,7 @@
     "metaDatabase": "Base de dades meta",
     "scheduler": "Programador",
     "status": "Estat",
-    "triggerer": "Triggerer",
+    "triggerer": "Triggerer (Programador)",
     "unhealthy": "No saludable"
   },
   "history": "Historial",
