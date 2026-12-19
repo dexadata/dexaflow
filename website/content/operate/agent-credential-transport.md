@@ -92,6 +92,15 @@ flowchart LR
    Only a pod in the task namespace (`executor.task_namespace`) resolves: a token
    whose ServiceAccount lives in another namespace is refused before any pod is
    read, since the control plane creates task pods only there.
+   The identity must carry the control plane's signature
+   (`leoflow.io/agent-identity-sig`): an HMAC, keyed from `auth.jwt.secret`, of
+   the identity annotation of a task pod, or of the dag_version and tenant
+   labels of a warm pod. A pod that someone else created or edited in the task
+   namespace therefore cannot claim another attempt or tenant. During a secret
+   rotation a signature made with a key of `auth.jwt.previous_secrets` still
+   verifies. For 15 minutes after a control plane starts, a pod without a
+   signature is still accepted, with a warning, so a rolling upgrade from a
+   version that did not sign does not fail the pods created meanwhile.
    The pod is read from the control plane's pod informers when they hold it with the
    UID the `TokenReview` bound the token to, and from the API server otherwise (a pod
    created a moment ago, or a cache not synced yet), so a bootstrap usually costs one

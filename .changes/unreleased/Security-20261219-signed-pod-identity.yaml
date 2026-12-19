@@ -1,0 +1,11 @@
+kind: Security
+body: |-
+  **The token exchange checks a signature on the pod's identity** (#2688).
+  Under `auth.agent_token_transport: exchange`, the control plane signs the
+  identity it stamps on each task pod and warm pod with a key derived from
+  `auth.jwt.secret`, and the exchange refuses a pod whose identity does not
+  verify, so a pod created or edited by anyone else in the task namespace can
+  no longer claim another attempt or tenant. For 15 minutes after a control
+  plane starts, an unsigned pod is still accepted with a warning, which covers
+  a rolling upgrade.
+time: 2026-12-19T18:00:00.000000000+00:00

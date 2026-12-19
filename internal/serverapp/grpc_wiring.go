@@ -266,11 +266,27 @@ func buildTokenExchange(cfg *config.ServerConfig, newK8sClient func() (kubernete
 		return nil, fmt.Errorf("agent token transport %q requires a Kubernetes client, but none is available (no in-cluster config or kubeconfig): %w", config.AgentTokenTransportExchange, err)
 	}
 	resolver := kubeexchange.NewPodResolver(cs, cfg.Executor.TaskNamespace)
+	// A pod's identity must carry this control plane's signature (#2688).
+	// Unsigned pods stay accepted for unsignedPodGrace after boot, the time a
+	// rolling upgrade from a version that did not sign takes to finish.
+	resolver.SetIdentityVerifier(podIdentityMAC(cfg), time.Now().Add(unsignedPodGrace))
 	return &tokenExchange{
 		reviewer:    kubeexchange.NewTokenReviewer(cs, executor.DefaultAgentTokenAudience),
 		resolver:    resolver,
 		addPodCache: resolver.AddPodCache,
 	}, nil
+}
+
+// unsignedPodGrace is how long after boot the token exchange still accepts a
+// pod without an identity signature (#2688): one created by a replica of a
+// version that did not sign, while a rolling upgrade is under way.
+const unsignedPodGrace = 15 * time.Minute
+
+// podIdentityMAC is the key the control plane signs and verifies pod
+// identities with, derived from auth.jwt.secret, verifying with
+// auth.jwt.previous_secrets too during a rotation (#2688).
+func podIdentityMAC(cfg *config.ServerConfig) *auth.PodIdentityMAC {
+	return auth.NewPodIdentityMAC(cfg.Auth.JWT.Secret, cfg.Auth.JWT.PreviousSecrets)
 }
 
 // agentInterceptors is the interceptor chain of the agent gRPC server.

@@ -26,7 +26,10 @@ import (
 type KubernetesExecutor struct {
 	clientset kubernetes.Interface
 	namespace string
-	staging   StagingStore
+	// signer signs the identity annotation of each task pod for the token
+	// exchange (#2688); nil stamps no signature.
+	signer  IdentitySigner
+	staging StagingStore
 	// teardown meters a reap teardown that fell back from stop-in-place to
 	// delete (ADR 0052 amendment); nil leaves it unmetered.
 	teardown DecisionRecorder
@@ -50,6 +53,10 @@ type PodCreationRecorder interface {
 // SetPodMetrics wires the recorder that meters task pod creates
 // (dexaflow_pods_created_total, dexaflow_task_pod_creation_duration_seconds).
 func (e *KubernetesExecutor) SetPodMetrics(r PodCreationRecorder) { e.pods = r }
+
+// SetIdentitySigner makes every task pod this executor creates carry the
+// signature of its identity annotation (#2688).
+func (e *KubernetesExecutor) SetIdentitySigner(s IdentitySigner) { e.signer = s }
 
 // SetTeardownRecorder wires the recorder that meters
 // reap_teardown_delete_fallback: a started pod a reap could not stop in place
@@ -133,6 +140,7 @@ func (e *KubernetesExecutor) Execute(ctx context.Context, req Request) (Disposit
 		}
 	}
 	pod := BuildPod(req)
+	signTaskPod(pod, e.signer)
 	start := time.Now()
 	_, err := e.clientset.CoreV1().Pods(e.namespace).Create(ctx, pod, metav1.CreateOptions{})
 	disp := Dispatched

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -125,9 +126,51 @@ type PodLookup func(namespace, name string) (*corev1.Pod, bool)
 type PodResolver struct {
 	client    kubernetes.Interface
 	namespace string
+	// verifier checks the identity signature the control plane stamps on the
+	// pods it creates (#2688); nil checks none. A pod created before
+	// unsignedBefore may carry none, being from before the signing began.
+	verifier       IdentityVerifier
+	unsignedBefore time.Time
 
 	mu     sync.RWMutex
 	caches []PodLookup
+}
+
+// IdentityVerifier checks a pod identity signature. *auth.PodIdentityMAC
+// satisfies it.
+type IdentityVerifier interface {
+	Verify(payload []byte, sig string) bool
+}
+
+// SetIdentityVerifier makes the resolver refuse a pod whose identity does not
+// carry a valid control-plane signature (#2688), so a pod created or edited
+// by anyone else in the task namespace cannot claim an attempt or a tenant.
+// A pod created before unsignedBefore and carrying no signature is accepted
+// with a warning: it comes from a control plane that did not sign yet, during
+// an upgrade. Set it before the exchange serves.
+func (r *PodResolver) SetIdentityVerifier(v IdentityVerifier, unsignedBefore time.Time) {
+	r.verifier, r.unsignedBefore = v, unsignedBefore
+}
+
+// checkSignature verifies the identity signature of got, whose identity
+// payload is payload.
+func (r *PodResolver) checkSignature(ns string, got *corev1.Pod, payload []byte) error {
+	if r.verifier == nil {
+		return nil
+	}
+	sig := got.Annotations[executor.AgentIdentitySignatureAnnotation]
+	if sig == "" {
+		if got.CreationTimestamp.Time.Before(r.unsignedBefore) {
+			slog.Warn("accepting a pod without an identity signature: it was created before this control plane signed pods",
+				"namespace", ns, "pod", got.Name, "created", got.CreationTimestamp.Time)
+			return nil
+		}
+		return fmt.Errorf("pod %s/%s has no identity signature", ns, got.Name)
+	}
+	if !r.verifier.Verify(payload, sig) {
+		return fmt.Errorf("pod %s/%s identity signature does not verify", ns, got.Name)
+	}
+	return nil
 }
 
 // AddPodCache adds a cache the resolver reads a reviewed pod from before it
@@ -195,6 +238,10 @@ func (r *PodResolver) ResolveAgentSince(ctx context.Context, pod agentrpc.Review
 		return auth.AgentIdentity{}, time.Time{}, err
 	}
 	if got.Labels[executor.WarmWorkerLabel] == executor.WarmWorkerLabelValue {
+		payload := executor.WarmIdentityPayload(got.Labels[executor.WarmDagVersionLabel], got.Labels[executor.WarmTenantLabel])
+		if serr := r.checkSignature(ns, got, payload); serr != nil {
+			return auth.AgentIdentity{}, time.Time{}, serr
+		}
 		dagVersion := got.Labels[executor.WarmDagVersionLabel]
 		if dagVersion == "" {
 			return auth.AgentIdentity{}, time.Time{}, fmt.Errorf("warm pod %s/%s has no %s label", ns, pod.PodName, executor.WarmDagVersionLabel)
@@ -210,6 +257,9 @@ func (r *PodResolver) ResolveAgentSince(ctx context.Context, pod agentrpc.Review
 			WorkerID:     workerID,
 		}, time.Time{}, nil
 	}
+	if serr := r.checkSignature(ns, got, executor.TaskIdentityPayload(got.Annotations[executor.AgentIdentityAnnotation])); serr != nil {
+		return auth.AgentIdentity{}, time.Time{}, serr
+	}
 	id, err := taskIdentityFromPod(ns, pod.PodName, got)
 	return id, got.CreationTimestamp.Time, err
 }
@@ -224,6 +274,9 @@ func (r *PodResolver) ResolveTaskInstance(ctx context.Context, pod agentrpc.Revi
 	ns, got, err := r.getReviewedPod(ctx, pod)
 	if err != nil {
 		return auth.AgentIdentity{}, err
+	}
+	if serr := r.checkSignature(ns, got, executor.TaskIdentityPayload(got.Annotations[executor.AgentIdentityAnnotation])); serr != nil {
+		return auth.AgentIdentity{}, serr
 	}
 	return taskIdentityFromPod(ns, pod.PodName, got)
 }

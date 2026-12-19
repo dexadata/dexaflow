@@ -26,7 +26,10 @@ type WarmPodSpecFunc func(t WarmTarget) (WarmPodSpec, error)
 type KubernetesWarmPods struct {
 	clientset kubernetes.Interface
 	namespace string
-	newSpec   WarmPodSpecFunc
+	// signer signs each warm pod's identity labels for the token exchange
+	// (#2688); nil stamps no signature.
+	signer  IdentitySigner
+	newSpec WarmPodSpecFunc
 	// terminations remembers the terminated reason of the warm workers this
 	// client listed, and of those the warm-pod informer saw terminate when it
 	// records to this client (RecordTerminationsTo), for the warm-worker-lost
@@ -42,6 +45,10 @@ func NewKubernetesWarmPods(cs kubernetes.Interface, namespace string, newSpec Wa
 	}
 	return &KubernetesWarmPods{clientset: cs, namespace: namespace, newSpec: newSpec, terminations: newWarmTerminations()}
 }
+
+// SetIdentitySigner makes every warm pod this client creates carry the
+// signature of its identity labels (#2688).
+func (k *KubernetesWarmPods) SetIdentitySigner(s IdentitySigner) { k.signer = s }
 
 // warmAnchorSelector selects exactly the warm-pool GC anchors (ADR 0058 D11),
 // the label EnsureWarmAnchor stamps.
@@ -244,6 +251,7 @@ func (k *KubernetesWarmPods) CreateWarmPod(ctx context.Context, t WarmTarget, an
 	spec.AnchorName = anchorName
 	spec.AnchorUID = types.UID(anchorUID)
 	pod := BuildWarmPod(spec)
+	signWarmPod(pod, k.signer)
 	created, err := k.clientset.CoreV1().Pods(k.namespace).Create(ctx, pod, metav1.CreateOptions{})
 	if err != nil {
 		return "", fmt.Errorf("creating warm pod for dag_version %s: %w", t.DagVersionID, err)
