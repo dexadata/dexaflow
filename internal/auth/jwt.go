@@ -155,7 +155,7 @@ func (a *JWTAuthenticator) IssueToken(ctx context.Context, creds Credentials) (s
 // revocation.
 func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*User, error) {
 	var c jwtClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
 	if err != nil || !parsed.Valid {
 		return nil, errors.Join(ErrInvalidToken, err)
 	}
@@ -286,7 +286,7 @@ func (a *JWTAuthenticator) mintUserToken(user *User, ttl time.Duration, origin t
 // maxLifetime and the ceiling SetSSOMaxLifetime sets (#2687).
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error) {
 	var c jwtClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceUser), jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithTimeFunc(a.clock))
 	if err != nil || !parsed.Valid {
 		return "", false, errors.Join(ErrInvalidToken, err)
 	}

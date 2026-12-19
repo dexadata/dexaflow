@@ -67,6 +67,17 @@ settings:
     description: >-
       Proxy IPs/CIDRs whose `X-Forwarded-For` is honored for the client IP (`server.trusted_proxies`,
       a list). See note below.
+  server.base_path:
+    edition: both
+    description: >-
+      Path prefix the UI and the API are served under, such as `/dexaflow`,
+      for a host shared by path (#1145). A leading slash, no trailing one.
+      Every redirect, cookie path and page link the server writes follows it;
+      `/healthz` and `/readyz` also answer at the root, for the probes. The
+      reverse proxy must forward the prefix unchanged (no rewrite), and
+      `server.public_url`, `auth.oidc.redirect_url` and the redirect URL
+      registered at the identity provider must include it. Empty (default)
+      serves at the root. Helm: `config.basePath`.
   server.public_url:
     edition: both
     default_note: builds no links
@@ -539,7 +550,8 @@ settings:
       email gets this password and the admin role. A changed password ends the
       admin's existing sessions; the same password ends nothing. Prefer the
       hash. Boot fails on a password longer than the 72 bytes bcrypt
-      accepts. Never logged. Helm: `bootstrap.password` or
+      accepts, and warns on one shorter than the eight characters the users
+      API requires. Never logged. Helm: `bootstrap.password` or
       `bootstrap.existingSecret`.
   bootstrap.password_hash:
     edition: both
@@ -577,9 +589,9 @@ settings:
   auth.secret_liveness_mode:
     edition: both
     description: >-
-      Gates secret delivery on task-instance liveness ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)):
-      `enforce` (the default: denies secrets to a task instance that is no longer
-      live) or `observe` (logs + audits a would-have-denied, but still delivers). Liveness renewal is
+      Gates secret delivery and XCom pushes on task-instance liveness ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)):
+      `enforce` (the default: denies secrets and XCom pushes to a task instance that is no longer
+      live) or `observe` (logs + audits a would-have-denied, but still serves the call). Liveness renewal is
       always on regardless of mode; this only chooses whether a not-live token is
       refused. Required to be `enforce` when warm pools are on. Helm: `auth.secretLivenessMode`.
   auth.agent_token_transport:
@@ -2237,6 +2249,13 @@ environment:
       `false` makes the agent dial the control plane over TLS. Any other value,
       or unset, dials in plaintext (the Lite loopback). Set to `false` when the
       server has a gRPC certificate.
+  - name: AGENT_PARENT_PID
+    group: task
+    description: >-
+      Set by Lite's subprocess executor to the server's process id. An agent
+      whose parent is no longer that process stops retrying its reports once
+      no server has answered for ten minutes, instead of until its credential
+      expires. Unset in a pod.
   - name: AGENT_TLS_CA
     group: task
     description: >-

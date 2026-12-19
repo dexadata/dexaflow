@@ -763,6 +763,15 @@
             "null"
           ]
         },
+        "basePath": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
         "alerts": {
           "type": [
             "object",

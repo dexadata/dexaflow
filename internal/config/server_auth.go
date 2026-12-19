@@ -133,10 +133,11 @@ type AuthSection struct {
 	// permissive for one that had (serverapp.resolveSecretScoping). Lite
 	// reads empty as permissive.
 	SecretScoping string `mapstructure:"secret_scoping"`
-	// SecretLivenessMode gates secret delivery on task-instance liveness (ADR 0055
-	// E2): "observe" | "enforce". enforce (the default) denies with
-	// PermissionDenied when the caller's TI is not live; observe logs + audits a
-	// would-have-denied but still delivers. Empty = the enforce default.
+	// SecretLivenessMode gates secret delivery and XCom pushes on task-instance
+	// liveness (ADR 0055 E2, #2690): "observe" | "enforce". enforce (the
+	// default) denies with PermissionDenied when the caller's TI is not live;
+	// observe logs + audits a would-have-denied but still serves the call.
+	// Empty = the enforce default.
 	SecretLivenessMode string `mapstructure:"secret_liveness_mode"`
 	// MaxAttemptCredentialLifetime is the hard ceiling on how long a single task
 	// attempt's agent credential may be kept alive by heartbeat renewal (ADR 0055
