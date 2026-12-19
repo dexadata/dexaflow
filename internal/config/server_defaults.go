@@ -27,6 +27,7 @@ var serverDefaults = map[string]any{
 	"server.trusted_proxies": []string{},
 	// Empty: no external links are built (#2565).
 	"server.public_url": "",
+	"server.base_path":  "",
 	// Off by default: pools stay writable through the tenant-facing API under
 	// write:pool. Registered so AutomaticEnv binds the Helm-rendered env var.
 	"server.pools_read_only":  false,

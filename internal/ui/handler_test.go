@@ -280,8 +280,8 @@ func TestIndexInjectsEditorButtonOnlyWhenEnabled(t *testing.T) {
 	rec := httptest.NewRecorder()
 	on.Index(rec, "/")
 	body := rec.Body.String()
-	if !strings.Contains(body, "leoflow-ide-button") || !strings.Contains(body, `href="/ide"`) {
-		t.Errorf("editor enabled must inject an IDE button linking to /ide, got:\n%s", body)
+	if !strings.Contains(body, "leoflow-ide-button") || !strings.Contains(body, `href="ide"`) {
+		t.Errorf("editor enabled must inject an IDE button linking to ide (relative to the base href, #1145), got:\n%s", body)
 	}
 	if !strings.Contains(body, `target="_blank"`) {
 		t.Error("the IDE button should open in a new tab")

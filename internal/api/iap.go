@@ -119,7 +119,7 @@ func iapLoginHandler(d iapDeps) gin.HandlerFunc {
 		setSessionCookie(c, token, d.oidc.tokenTTL, d.oidc.session)
 		d.oidc.record(c, auditIAPLoginSuccess, id.Tenant, user.ID, id.Email, "success",
 			map[string]string{"subject": id.Subject, "provider": id.Provider, "roles": strings.Join(user.Roles, ",")})
-		c.Redirect(http.StatusFound, sanitizeNext(c.Query("next"), c.Request.Host))
+		c.Redirect(http.StatusFound, requestNext(c.Request.Context(), c.Query("next"), c.Request.Host))
 	}
 }
 

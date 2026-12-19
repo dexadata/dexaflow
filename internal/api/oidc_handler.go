@@ -188,7 +188,7 @@ func oidcLoginHandler(flow *oidc.Flow, logger *slog.Logger, insecureCookies bool
 			}
 			cli = b
 		}
-		beginOIDCLogin(c, flow, logger, insecureCookies, oidc.StatePayload{Next: sanitizeNext(c.Query("next"), c.Request.Host), CLI: cli}, http.StatusFound)
+		beginOIDCLogin(c, flow, logger, insecureCookies, oidc.StatePayload{Next: requestNext(c.Request.Context(), c.Query("next"), c.Request.Host), CLI: cli}, http.StatusFound)
 	}
 }
 

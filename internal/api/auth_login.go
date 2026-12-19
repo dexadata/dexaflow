@@ -87,7 +87,7 @@ var loginPageTemplate = template.Must(template.New("login").Parse(`<!doctype htm
    try {
      // same-origin is the fetch default; it is named because the session now
      // depends on it. The response's Set-Cookie is the login.
-     const r = await fetch('/auth/token', {
+     const r = await fetch({{ .TokenURL }}, {
        method: 'POST', credentials: 'same-origin',
        headers: {'Content-Type':'application/json'},
        body: JSON.stringify({username: f.username.value, password: f.password.value})
@@ -170,7 +170,8 @@ func (o loginPageOpts) autoRedirectTarget(c *gin.Context) (string, bool) {
 	if c.Query(ssoErrorParam) != "" || c.Query(loginLocalParam) != "" {
 		return "", false
 	}
-	next := sanitizeNext(c.Query("next"), c.Request.Host)
+	ctx := c.Request.Context()
+	next := withBasePath(ctx, requestNext(ctx, c.Query("next"), c.Request.Host))
 	if o.externalSignIn != "" {
 		return withNext(o.externalSignIn, next), true
 	}
@@ -258,7 +259,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 		c.Status(http.StatusOK)
 		c.Header("Content-Type", "text/html; charset=utf-8")
 		c.Header("Cache-Control", "no-cache")
-		next := sanitizeNext(c.Query("next"), c.Request.Host)
+		// next is read in the browser's path space and written back in it
+		// (#1145): withBasePath is the identity without a prefix.
+		next := withBasePath(c.Request.Context(), requestNext(c.Request.Context(), c.Query("next"), c.Request.Host))
 		// Next is embedded as a JS string literal. NextQuery goes into an href, and
 		// html/template URL-escapes a value in that context ITSELF, so escaping it
 		// here too produced next=%252Fdags: the OIDC handler then saw a literal
@@ -270,7 +273,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 		if err := loginPageTemplate.Execute(c.Writer, struct {
 			Next      template.JS
 			NextQuery string
-			SSO       bool
+			// TokenURL is where the form posts, under server.base_path (#1145).
+			TokenURL template.JS
+			SSO      bool
 			// SSOPath is the route the single sign-on control starts.
 			SSOPath string
 			// SSORefused says the user arrived from a single sign-on this
@@ -293,8 +298,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			CSS:        template.CSS(signInPageCSS),
 			Next:       template.JS("'" + template.JSEscapeString(next) + "'"),
 			NextQuery:  next,
+			TokenURL:   template.JS("'" + template.JSEscapeString(withBasePath(c.Request.Context(), "/auth/token")) + "'"),
 			SSO:        o.sso,
-			SSOPath:    o.ssoStart(),
+			SSOPath:    withBasePath(c.Request.Context(), o.ssoStart()),
 			SSORefused: o.sso && c.Query(ssoErrorParam) == ssoErrorRefused,
 			SSOFailed:  o.sso && c.Query(ssoErrorParam) == ssoErrorServer,
 			Reference:  ssoReference(c, o.sso),

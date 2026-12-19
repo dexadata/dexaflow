@@ -109,7 +109,7 @@ type consentPage struct {
 // it to the redirect that follows the form.
 func renderConsentPage(c *gin.Context, status int, page consentPage, loopback string) {
 	page.CSS = template.CSS(signInPageCSS) //nolint:gosec // G203: a constant of this package, never request data
-	page.Action = cliConsentPath
+	page.Action = withBasePath(c.Request.Context(), cliConsentPath)
 	page.Script = template.JS(consentArmScript) //nolint:gosec // G203: a constant of this package, allowed by its CSP hash
 	formAction := "'self'"
 	if u, err := url.Parse(loopback); err == nil && u.Host != "" {
