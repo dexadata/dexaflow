@@ -38,7 +38,9 @@ class WeekDay(enum.IntEnum):
         return cls.get_weekday_number(week_day_str=day)
 
     @classmethod
-    def validate_week_day(cls, week_day: str | WeekDay | Iterable[str] | Iterable[WeekDay]) -> set[int]:
+    def validate_week_day(
+        cls, week_day: str | WeekDay | Iterable[str] | Iterable[WeekDay]
+    ) -> set[int]:
         """The ISO weekdays of a day, a name, or an iterable of either."""
         if not isinstance(week_day, Iterable):
             if isinstance(week_day, WeekDay):

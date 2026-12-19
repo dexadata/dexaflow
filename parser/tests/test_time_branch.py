@@ -85,16 +85,20 @@ def test_branch_datetime_bounds_become_utc_instants(monkeypatch, tmp_path):
 
 def test_branch_datetime_aware_bound_keeps_its_zone(monkeypatch, tmp_path):
     spec = _compile(monkeypatch, tmp_path, _datetime_dag(
-        "target_lower=None, target_upper=datetime.datetime(2026, 5, 1, 12, tzinfo=datetime.timezone(datetime.timedelta(hours=2)))",
+        "target_lower=None, target_upper=datetime.datetime("
+        "2026, 5, 1, 12, tzinfo=datetime.timezone(datetime.timedelta(hours=2)))",
         start='pendulum.datetime(2026, 1, 1, tz="Asia/Tokyo")'))
     assert _task(spec, "gate")["time_branch"]["upper_at"] == "2026-05-01T10:00:00Z"
 
 
 @pytest.mark.parametrize(("args", "expected"), [
     ("target_lower=None, target_upper=None", "both None"),
-    ("target_lower=datetime.time(9), target_upper=datetime.datetime(2026, 1, 2)", "mix a datetime and a time"),
-    ("target_lower='{{ ds }}', target_upper=None", "give a datetime.datetime or a datetime.time"),
-    ("target_lower=datetime.time(9, tzinfo=datetime.timezone.utc), target_upper=None", "without a tzinfo"),
+    ("target_lower=datetime.time(9), target_upper=datetime.datetime(2026, 1, 2)",
+     "mix a datetime and a time"),
+    ("target_lower='{{ ds }}', target_upper=None",
+     "give a datetime.datetime or a datetime.time"),
+    ("target_lower=datetime.time(9, tzinfo=datetime.timezone.utc), target_upper=None",
+     "without a tzinfo"),
 ])
 def test_branch_datetime_refusals(monkeypatch, tmp_path, args, expected):
     message = _refusal(monkeypatch, tmp_path, _datetime_dag(args))
@@ -110,10 +114,12 @@ def test_branch_day_of_week_takes_names_and_the_enum(monkeypatch, tmp_path):
         from airflow.providers.standard.operators.empty import EmptyOperator
         from airflow.providers.standard.utils.weekday import WeekDay
         with DAG("g", start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Lisbon")):
-            weekend = BranchDayOfWeekOperator(task_id="weekend", week_day={WeekDay.SATURDAY, "sunday"},
-                                              follow_task_ids_if_true="rest", follow_task_ids_if_false="work")
-            monday = BranchDayOfWeekOperator(task_id="monday", week_day="Monday", use_task_logical_date=True,
-                                             follow_task_ids_if_true=[], follow_task_ids_if_false=["work"])
+            weekend = BranchDayOfWeekOperator(
+                task_id="weekend", week_day={WeekDay.SATURDAY, "sunday"},
+                follow_task_ids_if_true="rest", follow_task_ids_if_false="work")
+            monday = BranchDayOfWeekOperator(
+                task_id="monday", week_day="Monday", use_task_logical_date=True,
+                follow_task_ids_if_true=[], follow_task_ids_if_false=["work"])
             weekend >> [EmptyOperator(task_id="rest"), EmptyOperator(task_id="work")]
     """)
     assert _task(spec, "weekend")["time_branch"] == {
@@ -146,8 +152,9 @@ def test_follow_task_group_expands_to_its_roots(monkeypatch, tmp_path):
         from airflow.providers.standard.operators.weekday import BranchDayOfWeekOperator
         from airflow.providers.standard.operators.empty import EmptyOperator
         with DAG("g"):
-            gate = BranchDayOfWeekOperator(task_id="gate", week_day="Monday",
-                                           follow_task_ids_if_true="load", follow_task_ids_if_false="skip")
+            gate = BranchDayOfWeekOperator(
+                task_id="gate", week_day="Monday",
+                follow_task_ids_if_true="load", follow_task_ids_if_false="skip")
             with TaskGroup("load") as load:
                 a = EmptyOperator(task_id="a")
                 b = EmptyOperator(task_id="b")
@@ -178,7 +185,8 @@ def test_subclass_of_a_time_branch_is_refused(monkeypatch, tmp_path):
         class Payday(BranchDayOfWeekOperator):
             pass
         with DAG("g"):
-            Payday(task_id="gate", week_day="Friday", follow_task_ids_if_true=[], follow_task_ids_if_false=[])
+            Payday(task_id="gate", week_day="Friday",
+                   follow_task_ids_if_true=[], follow_task_ids_if_false=[])
     """)
     assert "Payday" in message
     assert "BranchDayOfWeekOperator" in message

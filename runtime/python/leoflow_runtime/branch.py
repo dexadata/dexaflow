@@ -29,7 +29,8 @@ class BranchDecisionError(RuntimeError):
     takes a retry, as on Airflow."""
 
 
-def normalise(result, dag_task_ids: set[str], groups: dict[str, list[str]] | None = None) -> list[str]:
+def normalise(result, dag_task_ids: set[str],
+              groups: dict[str, list[str]] | None = None) -> list[str]:
     """Normalise a branch callable's result with Airflow's rules: a ``str`` is
     one id, an iterable of ``str`` is a set of ids, ``None`` is none. A task
     group id stands for the group's root tasks (#2349), as Airflow expands it.

@@ -137,7 +137,8 @@ def test_branch_to_a_group_follows_its_roots(tmp_path, monkeypatch):
     mod = _module(tmp_path, monkeypatch, "def pick():\n    return 'g'\n")
     runner.run(f"{mod}:pick")
     assert json.loads(path.read_text()) == {"follow_task_ids": ["g.a"]}
-    assert json.loads((tmp_path / "pushes.json").read_text()) == {"skipmixin_key": {"followed": ["g.a"]}}
+    pushes = json.loads((tmp_path / "pushes.json").read_text())
+    assert pushes == {"skipmixin_key": {"followed": ["g.a"]}}
 
 
 _BRANCH_OPERATOR_MODULE = """

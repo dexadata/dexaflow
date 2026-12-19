@@ -899,15 +899,18 @@ def _time_branch_spec(task, dag, kind: str) -> dict[str, Any]:
 
     spec: dict[str, Any] = {
         "kind": kind,
-        "follow_if_true": _follow_ids(arg("follow_task_ids_if_true"), "follow_task_ids_if_true", refuse),
-        "follow_if_false": _follow_ids(arg("follow_task_ids_if_false"), "follow_task_ids_if_false", refuse),
+        "follow_if_true": _follow_ids(
+            arg("follow_task_ids_if_true"), "follow_task_ids_if_true", refuse),
+        "follow_if_false": _follow_ids(
+            arg("follow_task_ids_if_false"), "follow_task_ids_if_false", refuse),
     }
     if kind == "datetime":
         lower, upper = arg("target_lower"), arg("target_upper")
         if lower is None and upper is None:
             refuse("target_lower and target_upper are both None; set at least one")
         shapes = set()
-        for name, key, value in (("target_lower", "lower", lower), ("target_upper", "upper", upper)):
+        bounds = (("target_lower", "lower", lower), ("target_upper", "upper", upper))
+        for name, key, value in bounds:
             if value is None:
                 continue
             if isinstance(value, datetime):
