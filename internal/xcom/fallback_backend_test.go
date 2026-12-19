@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // mapBackend is a Backend over a map, with an optional failure on reads.
@@ -57,10 +59,60 @@ func (b *mapBackend) List(_ context.Context, pattern string) ([]string, error) {
 	return out, nil
 }
 
+// newFallback builds a FallbackBackend over two map backends, which are not
+// IndexedPushers, so the plain type comes back.
+func newFallback(t *testing.T, primary, previous Backend) *FallbackBackend {
+	t.Helper()
+	b, ok := NewFallbackBackend(primary, previous).(*FallbackBackend)
+	if !ok {
+		t.Fatalf("NewFallbackBackend over %T returned %T, want *FallbackBackend", primary, b)
+	}
+	return b
+}
+
+// indexedMapBackend is a mapBackend that is also an IndexedPusher.
+type indexedMapBackend struct {
+	*mapBackend
+	indexed int
+}
+
+func (b *indexedMapBackend) PushIndexed(ctx context.Context, key string, e Entry, ttl time.Duration, record func(context.Context, pgx.Tx) error) error {
+	b.indexed++
+	if err := b.Push(ctx, key, e, ttl); err != nil {
+		return err
+	}
+	if record == nil {
+		return nil
+	}
+	return record(ctx, nil)
+}
+
+// A Postgres primary writes the value and its index row in one transaction
+// (#2732); the fallback wrapper keeps that, so Service still takes the
+// IndexedPusher path and never writes the value before the index.
+func TestFallbackBackendKeepsThePrimarysIndexedPush(t *testing.T) {
+	ctx := context.Background()
+	pg, rd := &indexedMapBackend{mapBackend: newMapBackend()}, newMapBackend()
+	ip, ok := NewFallbackBackend(pg, rd).(IndexedPusher)
+	if !ok {
+		t.Fatal("the fallback over an IndexedPusher is not one")
+	}
+	recorded := false
+	if err := ip.PushIndexed(ctx, "k", Entry{Value: []byte("v")}, time.Minute, func(context.Context, pgx.Tx) error {
+		recorded = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if pg.indexed != 1 || !recorded || rd.pushes != 0 {
+		t.Errorf("indexed pushes = %d, recorded = %v, previous pushes = %d; want 1, true, 0", pg.indexed, recorded, rd.pushes)
+	}
+}
+
 func TestFallbackBackendPushesToThePrimaryOnly(t *testing.T) {
 	ctx := context.Background()
 	pg, rd := newMapBackend(), newMapBackend()
-	b := NewFallbackBackend(pg, rd)
+	b := newFallback(t, pg, rd)
 	if err := b.Push(ctx, "k", Entry{Value: []byte("v")}, time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +125,7 @@ func TestFallbackBackendReadsThePreviousStoreForMissingKeys(t *testing.T) {
 	ctx := context.Background()
 	pg := newMapBackend("both", "new", "pg", "p")
 	rd := newMapBackend("both", "old", "rd", "r")
-	b := NewFallbackBackend(pg, rd)
+	b := newFallback(t, pg, rd)
 
 	for key, want := range map[string]string{"both": "new", "pg": "p", "rd": "r"} {
 		e, err := b.Fetch(ctx, key)
@@ -106,7 +158,7 @@ func TestFallbackBackendFailsWhenThePreviousStoreFails(t *testing.T) {
 	pg := newMapBackend("pg", "p")
 	rd := newMapBackend()
 	rd.failGet = down
-	b := NewFallbackBackend(pg, rd)
+	b := newFallback(t, pg, rd)
 
 	if e, err := b.Fetch(ctx, "pg"); err != nil || string(e.Value) != "p" {
 		t.Errorf("a key the primary holds must not touch the previous store: %q, %v", e.Value, err)
@@ -126,7 +178,7 @@ func TestFallbackBackendDeletesAndListsBoth(t *testing.T) {
 	ctx := context.Background()
 	pg := newMapBackend("x:1", "a", "x:2", "b")
 	rd := newMapBackend("x:2", "b", "x:3", "c", "y:1", "d")
-	b := NewFallbackBackend(pg, rd)
+	b := newFallback(t, pg, rd)
 
 	got, err := b.List(ctx, "x:*")
 	if err != nil {
@@ -181,7 +233,7 @@ func TestFallbackBackendUsesTheBatchCallsOfEachStore(t *testing.T) {
 	ctx := context.Background()
 	pg := &batchMapBackend{mapBackend: newMapBackend("a", "1")}
 	rd := &batchMapBackend{mapBackend: newMapBackend("b", "2", "c", "3")}
-	b := NewFallbackBackend(pg, rd)
+	b := newFallback(t, pg, rd)
 	_, found, err := b.FetchMany(ctx, []string{"a", "b", "c"})
 	if err != nil || !found[0] || !found[1] || !found[2] {
 		t.Fatalf("FetchMany found=%v err=%v", found, err)

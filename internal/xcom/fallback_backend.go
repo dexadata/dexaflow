@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // FallbackBackend serves an install moving its XCom from one store to another
@@ -30,9 +32,30 @@ var (
 )
 
 // NewFallbackBackend returns a backend that writes to primary and reads from
-// primary, then previous.
-func NewFallbackBackend(primary, previous Backend) *FallbackBackend {
-	return &FallbackBackend{primary: primary, previous: previous}
+// primary, then previous. When primary stores a value and its index row in one
+// transaction (IndexedPusher, the Postgres backend), so does the returned
+// backend: wrapping it must not split that write in two.
+func NewFallbackBackend(primary, previous Backend) Backend {
+	b := &FallbackBackend{primary: primary, previous: previous}
+	if ip, ok := primary.(IndexedPusher); ok {
+		return &indexedFallbackBackend{FallbackBackend: b, indexed: ip}
+	}
+	return b
+}
+
+// indexedFallbackBackend is a FallbackBackend whose primary is an
+// IndexedPusher; it forwards PushIndexed to it.
+type indexedFallbackBackend struct {
+	*FallbackBackend
+	indexed IndexedPusher
+}
+
+var _ IndexedPusher = (*indexedFallbackBackend)(nil)
+
+// PushIndexed stores the entry and its index row in the primary store, in
+// one transaction.
+func (b *indexedFallbackBackend) PushIndexed(ctx context.Context, key string, entry Entry, ttl time.Duration, record func(ctx context.Context, tx pgx.Tx) error) error {
+	return b.indexed.PushIndexed(ctx, key, entry, ttl, record)
 }
 
 // Push stores the entry in the primary store only.
