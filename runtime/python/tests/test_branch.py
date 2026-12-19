@@ -138,3 +138,96 @@ def test_branch_to_a_group_follows_its_roots(tmp_path, monkeypatch):
     runner.run(f"{mod}:pick")
     assert json.loads(path.read_text()) == {"follow_task_ids": ["g.a"]}
     assert json.loads((tmp_path / "pushes.json").read_text()) == {"skipmixin_key": {"followed": ["g.a"]}}
+
+
+_BRANCH_OPERATOR_MODULE = """
+class Chooser:
+    template_fields = ("side",)
+
+    def __init__(self, task_id, side):
+        self.task_id = task_id
+        self.side = side
+        self.params = {}
+
+    def render_template_fields(self, context):
+        self.side = self.side.replace("{{ side }}", "g")
+
+    def choose_branch(self, context):
+        assert "ti" in context
+        return self.side
+
+
+class _Dag:
+    dag_id = "d"
+    task_dict = {"pick": Chooser("pick", "{{ side }}")}
+
+
+dag = _Dag()
+"""
+
+
+def test_branch_operator_subclass_follows_choose_branch(tmp_path, monkeypatch):
+    # A BaseBranchOperator subclass (#2349): the runtime takes the task from the
+    # DAG module, renders it and follows what choose_branch returns.
+    path = _branch_env(tmp_path, monkeypatch, ids=("pick", "g.a", "b"), children=("g.a", "b"))
+    monkeypatch.setenv("LEOFLOW_BRANCH_GROUPS", json.dumps({"g": ["g.a"]}))
+    monkeypatch.setenv("LEOFLOW_TASK_ID", "pick")
+    monkeypatch.setenv("LEOFLOW_DAG_ID", "d")
+    mod = _module(tmp_path, monkeypatch, _BRANCH_OPERATOR_MODULE)
+    runner.run(f"{mod}:pick#choose_branch")
+    assert json.loads(path.read_text()) == {"follow_task_ids": ["g.a"]}
+    assert json.loads((tmp_path / "rv.json").read_text()) == "g"
+
+
+def test_branch_operator_subclass_to_an_unknown_task_fails(tmp_path, monkeypatch):
+    path = _branch_env(tmp_path, monkeypatch, ids=("pick", "b"), children=("b",))
+    monkeypatch.setenv("LEOFLOW_TASK_ID", "pick")
+    mod = _module(tmp_path, monkeypatch, _BRANCH_OPERATOR_MODULE)
+    with pytest.raises(branch.BranchDecisionError):
+        runner.run(f"{mod}:pick#choose_branch")
+    assert not path.exists()
+
+
+_BRANCH_SQL_MODULE = """
+class FakeBranchSQL:
+    template_fields = ()
+
+    def __init__(self, task_id, result, follow_task_ids_if_true, follow_task_ids_if_false):
+        self.task_id = task_id
+        self.result = result
+        self.follow_task_ids_if_true = follow_task_ids_if_true
+        self.follow_task_ids_if_false = follow_task_ids_if_false
+
+    def render_template_fields(self, context):
+        pass
+
+    def skip_all_except(self, ti, ids):
+        raise AssertionError("Airflow's skip must not run")
+
+    def execute(self, context):
+        if self.result is None:
+            return None
+        follow = self.follow_task_ids_if_true if self.result else self.follow_task_ids_if_false
+        self.skip_all_except(context["ti"], follow)
+"""
+
+
+@pytest.mark.parametrize("result, want", [(True, ["a"]), (False, ["b"])])
+def test_branch_sql_operator_records_what_execute_chose(tmp_path, monkeypatch, result, want):
+    # BranchSQLOperator (#2349) skips through skip_all_except: the runtime keeps
+    # the ids it is called with as the decision.
+    path = _branch_env(tmp_path, monkeypatch, ids=("check", "a", "b"), children=("a", "b"))
+    mod = _module(tmp_path, monkeypatch, _BRANCH_SQL_MODULE)
+    runner.run_operator(f"{mod}.FakeBranchSQL", {
+        "result": result, "follow_task_ids_if_true": ["a"], "follow_task_ids_if_false": "b"})
+    assert json.loads(path.read_text()) == {"follow_task_ids": want}
+    assert not (tmp_path / "rv.json").exists()
+
+
+def test_branch_sql_operator_that_chose_nothing_fails(tmp_path, monkeypatch):
+    path = _branch_env(tmp_path, monkeypatch, ids=("check", "a"), children=("a",))
+    mod = _module(tmp_path, monkeypatch, _BRANCH_SQL_MODULE)
+    with pytest.raises(branch.BranchDecisionError, match="without choosing"):
+        runner.run_operator(f"{mod}.FakeBranchSQL", {
+            "result": None, "follow_task_ids_if_true": ["a"], "follow_task_ids_if_false": []})
+    assert not path.exists()

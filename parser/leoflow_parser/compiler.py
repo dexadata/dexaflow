@@ -1362,7 +1362,8 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         _reject_metadata_db_operator(task)
         _reject_unrunnable_operator(task)
         task_type = _operator_type(task)
-        _reject_provider_subclass(task)
+        if not _is_branch_subclass(task):
+            _reject_provider_subclass(task)
         downgrade = (synchronous_deferrable and task_type == "airflow_operator"
                      and _sets_deferrable(task))
         if not downgrade:
@@ -1393,7 +1394,7 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
             _check_literal_payload_size(task.task_id, "call_args", call_args)
             entry["call_args"] = call_args
         _apply_task_params(task, dag, entry)
-        branch_kind = _branch_kind(task)
+        branch_kind = _branch_kind(task) or ("branch" if _is_branch_subclass(task) else None)
         if branch_kind:
             entry["branch"] = _branch_entry(task, branch_kind)
     elif task_type == "bash":
@@ -1409,6 +1410,8 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
             entry["operator_args"] = operator_args
         if downgrade:
             _downgrade_deferrable(task, entry)
+        if _is_branch_operator_class(task):
+            entry["branch"] = {"kind": "branch"}
     elif task_type == "external_wait":
         entry["external_wait"] = _external_wait_spec(task, dag)
     elif task_type == "time_wait":
@@ -1687,6 +1690,14 @@ def _operator_type(task) -> str:
     # choose_branch, which the runtime never calls.
     if _branch_kind(task):
         return "python"
+    # A user's own BaseBranchOperator subclass (#2349) is a branch python task
+    # too: the runtime builds it from the DAG module and calls choose_branch.
+    if _is_branch_subclass(task):
+        return "python"
+    # BranchSQLOperator (#2349) runs as the captured provider operator it is;
+    # the runtime reads the ids its execute chooses.
+    if _is_branch_operator_class(task):
+        return "airflow_operator"
     # Every other branch shape is refused BEFORE the substring catch-alls below
     # (#225): its class name carries "Python", so the legacy substring match
     # translated it to a plain python task, and every branch it meant to skip
@@ -1695,10 +1706,11 @@ def _operator_type(task) -> str:
     if "BaseBranchOperator" in _class_names(task)[1:]:
         name = f"{name} (a BaseBranchOperator)"
     for marker, feature in (
-        ("Branch", "this form of branching (only @task.branch, BranchPythonOperator, "
-                   "@task.short_circuit, ShortCircuitOperator, BranchDateTimeOperator "
-                   "and BranchDayOfWeekOperator themselves are; subclasses and the "
-                   "other branch operators are tracked in #2349)"),
+        ("Branch", "this form of branching (@task.branch, BranchPythonOperator, "
+                   "@task.short_circuit, ShortCircuitOperator, BranchDateTimeOperator, "
+                   "BranchDayOfWeekOperator, BranchSQLOperator and your own subclass of "
+                   "BaseBranchOperator are; a subclass of any other branch operator "
+                   "is not)"),
         ("ShortCircuit", "this form of short-circuit (only @task.short_circuit and "
                          "ShortCircuitOperator themselves are; a subclass is not)"),
         ("Virtualenv", "a per-task virtualenv (@task.virtualenv / "
@@ -1768,6 +1780,53 @@ def _branch_kind(task) -> str | None:
     if kind:
         return kind
     return _AIRFLOW_BRANCH_CLASSES.get(f"{klass.__module__}.{klass.__qualname__}")
+
+
+# The provider branch operators that run as a captured airflow_operator task
+# with a branch of kind branch (#2349), by exact class: a subclass would run as
+# its parent. internal/domain BranchOperatorClasses holds the same list.
+_BRANCH_OPERATOR_CLASSES = frozenset({
+    "airflow.providers.common.sql.operators.sql.BranchSQLOperator",
+})
+
+
+def _is_branch_operator_class(task) -> bool:
+    return type(task).__dict__.get("__leoflow_operator_class__") in _BRANCH_OPERATOR_CLASSES
+
+
+# The methods of Airflow's BaseBranchOperator a subclass must leave alone: the
+# runtime calls choose_branch and applies the decision itself, so an override of
+# any of these would never run.
+_BRANCH_FLOW_METHODS = ("execute", "do_branch", "skip_all_except")
+
+
+def _is_branch_subclass(task) -> bool:
+    """Report whether the task is a user's own subclass of BaseBranchOperator
+    (#2349): the nearest class Airflow defines in its MRO is BaseBranchOperator
+    itself. A subclass of another branch operator (BranchSQLOperator,
+    LatestOnlyOperator) is not. Raises when the subclass overrides how the
+    decision is applied, or does not implement choose_branch."""
+    mro = type(task).__mro__
+    nearest = next((i for i, klass in enumerate(mro)
+                    if klass.__module__.split(".")[0] == "airflow"), 0)
+    if nearest == 0 or mro[nearest].__name__ != "BaseBranchOperator":
+        return False
+    own = mro[:nearest]
+    name = type(task).__name__
+    overridden = [m for m in _BRANCH_FLOW_METHODS if any(m in vars(k) for k in own)]
+    if overridden:
+        raise ValueError(
+            f"operator {name} on task {task.task_id!r} overrides "
+            f"{', '.join(overridden)} of BaseBranchOperator. Dexaflow runs a "
+            "BaseBranchOperator subclass by calling its choose_branch and applies the "
+            "decision itself, so the override would never run. Put the logic in "
+            "choose_branch.")
+    if not any("choose_branch" in vars(k) for k in own):
+        raise ValueError(
+            f"operator {name} on task {task.task_id!r} subclasses BaseBranchOperator "
+            "but does not implement choose_branch(self, context), which returns the "
+            "task ids or task group ids to follow.")
+    return True
 
 
 def _branch_entry(task, kind: str) -> dict[str, Any]:
@@ -1925,6 +1984,9 @@ def _python_entrypoint(task, source: str) -> str:
     a function (a @task made by a task group helper, #2338) is no module
     attribute, so it gets the ``#nested`` mark and the runtime finds it
     through its task in the DAG instead of by name."""
+    if _is_branch_subclass(task):
+        # The runtime finds the operator through its task in the DAG (#2349).
+        return f"{Path(source).stem}:{task.task_id}#choose_branch"
     callable_obj = getattr(task, "python_callable", None)
     name = getattr(callable_obj, "__name__", task.task_id)
     nested = "<locals>" in getattr(callable_obj, "__qualname__", "")

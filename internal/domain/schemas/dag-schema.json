@@ -361,7 +361,7 @@
         },
         "branch": {
           "type": "object",
-          "description": "Marks a python task whose successful result decides which downstream tasks run (ADR 0064): kind branch for @task.branch and BranchPythonOperator, short_circuit for @task.short_circuit and ShortCircuitOperator. Only on type=python.",
+          "description": "Marks a python task whose successful result decides which downstream tasks run (ADR 0064): kind branch for @task.branch, BranchPythonOperator and a BaseBranchOperator subclass (python tasks) and for BranchSQLOperator (an airflow_operator task), short_circuit for @task.short_circuit and ShortCircuitOperator (python only).",
           "required": [
             "kind"
           ],

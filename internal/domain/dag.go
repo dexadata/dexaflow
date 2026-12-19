@@ -475,18 +475,29 @@ func (d *DAGSpec) Validate() error {
 	return d.validateResourceQuantities()
 }
 
+// BranchOperatorClasses are the provider operators whose airflow_operator
+// task carries a branch of kind branch (#2349): the runtime reads the ids the
+// operator's execute chooses.
+var BranchOperatorClasses = map[string]bool{
+	"airflow.providers.common.sql.operators.sql.BranchSQLOperator": true,
+}
+
 // validateBranches refuses the branch shapes the schema cannot express
-// (ADR 0064 D3): branch on a task that is not python, whose result the runtime
-// never reads, and ignore_downstream_trigger_rules on a kind other than
-// short_circuit, where it means nothing.
+// (ADR 0064 D3): branch on a task whose decision the runtime never reads (one
+// that is neither python nor a branch provider operator), and
+// ignore_downstream_trigger_rules on a kind other than short_circuit, where it
+// means nothing.
 func (d *DAGSpec) validateBranches() error {
 	for _, t := range d.Tasks {
 		if t.Branch == nil {
 			continue
 		}
-		if t.Type != TaskTypePython {
+		branchOperator := t.Type == TaskTypeAirflowOperator && BranchOperatorClasses[t.OperatorClass] &&
+			t.Branch.Kind == BranchKindBranch
+		if t.Type != TaskTypePython && !branchOperator {
 			return fmt.Errorf("task %q declares branch on a %s task: branching reads a python task's result, "+
-				"so only type python can carry it (@task.branch, BranchPythonOperator, @task.short_circuit, ShortCircuitOperator)",
+				"so only type python can carry it (@task.branch, BranchPythonOperator, @task.short_circuit, ShortCircuitOperator), "+
+				"or an airflow_operator task of BranchSQLOperator with kind branch",
 				t.TaskID, t.Type)
 		}
 		if t.Branch.Kind != BranchKindShortCircuit && t.Branch.IgnoreDownstreamTriggerRules != nil {

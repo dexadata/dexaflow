@@ -71,9 +71,10 @@ def test_subclass_of_a_metadata_database_operator_is_refused(monkeypatch, tmp_pa
     assert "metadata database" in message
 
 
-def test_branch_operator_subclass_without_branch_in_its_name_is_refused(monkeypatch, tmp_path):
+def test_branch_operator_subclass_without_choose_branch_is_refused(monkeypatch, tmp_path):
     # LatestOnlyOperator escaped the name check because it is a branch operator
-    # whose name does not say so; any BaseBranchOperator subclass can.
+    # whose name does not say so. A user's own BaseBranchOperator subclass now
+    # compiles (#2349), but only with a choose_branch to call.
     message = _refusal(monkeypatch, tmp_path, """
         from airflow.sdk import DAG
         from airflow.providers.standard.operators.branch import BaseBranchOperator
@@ -85,7 +86,7 @@ def test_branch_operator_subclass_without_branch_in_its_name_is_refused(monkeypa
             Chooser(task_id="choose")
     """)
     assert "Chooser" in message
-    assert "branching" in message
+    assert "choose_branch" in message
 
 
 def test_other_standard_sensors_still_compile(monkeypatch, tmp_path):
