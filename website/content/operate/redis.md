@@ -24,8 +24,12 @@ Redis. This page applies to installs that keep Redis.
 
 The rate limits of the sign-in routes (failed password logins, token
 renewal, SSO, CLI device sign-in, CI token exchange) count in Redis so that
-the limit holds across API replicas and the HPA; without Redis each replica
-would allow the full limit on its own.
+the limit holds across API replicas and the HPA. A Cluster server running
+without Redis ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)) counts them in
+the `UNLOGGED` Postgres table `rate_limit_counters` instead, one upsert per
+counted attempt, with the same fallback to a per replica count while the
+database is unreachable; a database crash restarts the current window, as a
+Redis flush does ([#2734](https://github.com/dexadata/dexaflow/issues/2734)).
 
 Nothing takes a lock in Redis. Scheduling, leader election and dispatch state
 live in Postgres only, so a Redis outage never runs a task twice or loses a

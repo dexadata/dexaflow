@@ -147,8 +147,9 @@ type apiExtras struct {
 	authenticator auth.Authenticator
 	issuer        api.TrustedIssuer
 	issuerOrigins []string
-	// sharedLimits is the Redis counter the sign-in rate limits share across
-	// API replicas (#2357), nil on the Postgres datastore.
+	// sharedLimits is the counter the sign-in rate limits share across API
+	// replicas (#2357): Redis, or Postgres in a cluster install without Redis
+	// or on the Postgres datastore (#2734, #2735); nil in Lite.
 	sharedLimits auth.SharedCounter
 	// reads routes the list pages and the dashboard to database.read_url
 	// (#2331); nil reads them from the primary.
@@ -539,15 +540,18 @@ func dashboardStats(cfg *config.ServerConfig, base api.DashboardStatsReader, sto
 	return aggcache.NewDashboard(base, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
 }
 
-// sharedRateLimits returns the Redis counter the sign-in rate limits share
-// across API replicas when Redis is the datastore, or nil (Lite, or no Redis),
-// which keeps every limiter in process (#2357).
-func sharedRateLimits(redisHealth api.HealthChecker) auth.SharedCounter {
-	rd, ok := redisHealth.(*storage.Redis)
-	if !ok || rd == nil {
+// sharedRateLimits returns the counter the sign-in rate limits share across
+// API replicas (#2357): Redis when it is the datastore, Postgres in a cluster
+// edition install without Redis (ADR 0117, #2734), or nil in Lite, which
+// runs one process and keeps every limiter in process.
+func sharedRateLimits(cfg *config.ServerConfig, redisHealth api.HealthChecker, pg *storage.Postgres) auth.SharedCounter {
+	if rd, ok := redisHealth.(*storage.Redis); ok && rd != nil {
+		return storage.NewRedisRateCounter(rd.Client)
+	}
+	if pg == nil || pg.Pool == nil || !cfg.ClusterEdition() {
 		return nil
 	}
-	return storage.NewRedisRateCounter(rd.Client)
+	return storage.NewPostgresRateCounter(pg.Pool)
 }
 
 // apiLists are the stores of the API's list pages and dashboard: the

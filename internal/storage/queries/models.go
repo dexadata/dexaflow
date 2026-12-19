@@ -345,6 +345,12 @@ type Pool struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type RateLimitCounter struct {
+	Key       string             `json:"key"`
+	Count     int64              `json:"count"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Role struct {
 	ID          pgtype.UUID        `json:"id"`
 	TenantID    pgtype.UUID        `json:"tenant_id"`
@@ -551,6 +557,193 @@ type XcomIndex struct {
 
 type XcomStore struct {
 	XcomKey     string             `json:"xcom_key"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValue struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS00 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS01 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS02 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS03 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS04 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS05 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS06 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS07 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS08 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS09 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS10 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS11 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS12 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS13 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS14 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
+	Value       []byte             `json:"value"`
+	ContentType string             `json:"content_type"`
+	SizeBytes   int32              `json:"size_bytes"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type XcomValuesS15 struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	XcomKey     string             `json:"xcom_key"`
+	ExpirySlot  int16              `json:"expiry_slot"`
 	Value       []byte             `json:"value"`
 	ContentType string             `json:"content_type"`
 	SizeBytes   int32              `json:"size_bytes"`
