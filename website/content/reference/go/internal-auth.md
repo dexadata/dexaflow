@@ -211,10 +211,28 @@ var (
 )
 ```
 
+<a name="ErrAPITokenExpired"></a>ErrAPITokenExpired is joined with ErrInvalidToken when an API token is past its expiry \(\#655\).
+
+```go
+var ErrAPITokenExpired = errors.New("the api token expired")
+```
+
 <a name="ErrAPITokenNotFound"></a>ErrAPITokenNotFound is returned by APITokenStore.FindAPITokenByHash when no token has the given hash.
 
 ```go
 var ErrAPITokenNotFound = errors.New("api token not found")
+```
+
+<a name="ErrAPITokenRevoked"></a>ErrAPITokenRevoked is joined with ErrInvalidToken when an API token was revoked \(\#655\).
+
+```go
+var ErrAPITokenRevoked = errors.New("the api token was revoked")
+```
+
+<a name="ErrAPITokenTenantMismatch"></a>ErrAPITokenTenantMismatch is joined with ErrInvalidToken when an API token's owner is now in another tenant than the token was created in \(\#655\).
+
+```go
+var ErrAPITokenTenantMismatch = errors.New("the api token's owner is in another tenant")
 ```
 
 <a name="ErrInvalidCredentials"></a>ErrInvalidCredentials is returned when a username/password pair is rejected. It is the public contract's sentinel \(ADR 0099\).

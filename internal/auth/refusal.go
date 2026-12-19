@@ -46,6 +46,19 @@ func LoginRefusalReason(err error) string {
 // has been deactivated since it was issued (#655).
 var ErrUserInactive = errors.New("the token's user is inactive")
 
+// ErrAPITokenRevoked is joined with ErrInvalidToken when an API token was
+// revoked (#655).
+var ErrAPITokenRevoked = errors.New("the api token was revoked")
+
+// ErrAPITokenExpired is joined with ErrInvalidToken when an API token is past
+// its expiry (#655).
+var ErrAPITokenExpired = errors.New("the api token expired")
+
+// ErrAPITokenTenantMismatch is joined with ErrInvalidToken when an API
+// token's owner is now in another tenant than the token was created in
+// (#655).
+var ErrAPITokenTenantMismatch = errors.New("the api token's owner is in another tenant")
+
 // ErrSessionRevoked is joined with ErrInvalidToken when a valid token's
 // session began before its user's sign-out cutoff (#655).
 var ErrSessionRevoked = errors.New("the token's session was revoked")

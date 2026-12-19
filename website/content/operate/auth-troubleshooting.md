@@ -35,8 +35,8 @@ Sign-in refusals are also in the audit log, with the reason and the request id
 in the entry's metadata:
 
 ```sql
-SELECT occurred_at, action, actor, outcome,
-       metadata->>'reason' AS reason, metadata->>'request_id' AS request_id
+SELECT occurred_at, action, metadata->>'email' AS email,
+       metadata->>'outcome' AS outcome, metadata->>'reason' AS reason, metadata->>'request_id' AS request_id
 FROM audit_log
 WHERE action LIKE 'auth.%' OR action LIKE 'oidc.%' OR action LIKE 'iap.%'
 ORDER BY occurred_at DESC
@@ -58,7 +58,8 @@ The client always hears `401 invalid credentials`. The reason is in
 | `user_inactive` | The user exists and is deactivated. | Reactivate the user if they should sign in. |
 | `sso_only_user` | The user signs in through single sign-on and has no password. | Use the single sign-on button. |
 | `wrong_password` | The password does not match. | Have the user check it, or set a new one ([Users, roles and tokens](/operate/users-roles-tokens/)). |
-| `break_glass_not_allowed` | Single sign-on is on and the address is not in `auth.oidc.break_glass_emails`. | Add it there if this account is meant to be a break-glass account. |
+| `break_glass_not_allowed` | Single sign-on is on and the address is not in `auth.oidc.break_glass_emails` (or `auth.iap.break_glass_emails` under IAP). | Add it there if this account is meant to be a break-glass account. |
+| `bad_credentials` | A credential store that names no reason refused it: a custom authenticator plugged in through `pkg/authn`. | Read that authenticator's own log. |
 
 A sign-in refused this way still counts toward the address's login rate limit.
 
@@ -71,9 +72,14 @@ the permission or scope it lacks. `auth_reason` says which:
 |---|---|---|---|
 | `missing_credentials` | 401 | The request carried no bearer token and no session cookie. | Sign in, or send `Authorization: Bearer <token>`. |
 | `token_expired` | 401 | The token is past its expiry. | Sign in again; a CLI renews by itself up to `auth.jwt.max_lifetime_seconds`. |
-| `token_user_inactive` | 401 | The token is valid and its user was deactivated since. | Reactivate the user. |
+| `token_user_inactive` | 401 | The token (a session, a CLI token or an API token) is valid and its user, or the API token's owner, was deactivated since. | Reactivate the user. |
 | `token_user_not_found` | 401 | The token is valid and its user was deleted. | Create the user again and sign in. |
 | `token_session_revoked` | 401 | The session began before the user was last deactivated, which ends it even once the user is active again. | Sign in again. |
+| `session_lifetime_exceeded` | 401 | A renewal (`POST /api/v2/auth/token/renew`) came after `auth.jwt.max_lifetime_seconds` since the first sign-in. | Sign in again. |
+| `api_token_unknown` | 401 | No API token has that value: it was deleted, or mistyped. | Create a new token. |
+| `api_token_revoked` | 401 | The API token was revoked. | Create a new token. |
+| `api_token_expired` | 401 | The API token is past its expiry. | Create a new token, with a longer lifetime up to `auth.api_tokens.max_ttl`. |
+| `api_token_tenant_mismatch` | 401 | The API token's owner is now in another tenant than the token was created in. | Create the token again from the owner's tenant. |
 | `token_tenantless` | 401 | The token names no tenant. | Mint it again from this control plane. |
 | `token_invalid` | 401 | Anything else: another signing key (a rotated `auth.jwt.secret`, another install), a malformed token, another audience. The log line's `cause` has the parser's error. | Compare `auth.jwt.secret` and `previous_secrets` across replicas; sign in again. |
 | `session_wrong_host` | 401 | A session cookie of another tenant's host was sent here. | Sign in on this host. |

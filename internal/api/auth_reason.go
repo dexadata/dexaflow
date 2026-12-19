@@ -36,6 +36,11 @@ const (
 	reasonDeployViaIssuer      = "deploy_requires_issuer"
 	reasonBreakGlassNotAllowed = "break_glass_not_allowed"
 	reasonLoginRefused         = "bad_credentials"
+	reasonSessionLifetime      = "session_lifetime_exceeded"
+	reasonAPITokenUnknown      = "api_token_unknown"
+	reasonAPITokenRevoked      = "api_token_revoked"
+	reasonAPITokenExpired      = "api_token_expired"
+	reasonAPITokenTenant       = "api_token_tenant_mismatch"
 )
 
 // setAuthReason records why the request is refused, for StructuredLogger.
@@ -53,6 +58,9 @@ func abortAuth(c *gin.Context, status int, reason, title, detail string, cause e
 // tokenRefusalReason is the reason a bearer token or session cookie did not
 // authenticate, from the error the authenticator returned.
 func tokenRefusalReason(err error) string {
+	if r := apiTokenRefusalReason(err); r != "" {
+		return r
+	}
 	switch {
 	case errors.Is(err, jwt.ErrTokenExpired):
 		return reasonTokenExpired
@@ -67,6 +75,22 @@ func tokenRefusalReason(err error) string {
 	default:
 		return reasonTokenInvalid
 	}
+}
+
+// apiTokenRefusalReason is the reason an API token was refused, or "" for
+// a refusal of anything else.
+func apiTokenRefusalReason(err error) string {
+	switch {
+	case errors.Is(err, auth.ErrAPITokenNotFound):
+		return reasonAPITokenUnknown
+	case errors.Is(err, auth.ErrAPITokenRevoked):
+		return reasonAPITokenRevoked
+	case errors.Is(err, auth.ErrAPITokenExpired):
+		return reasonAPITokenExpired
+	case errors.Is(err, auth.ErrAPITokenTenantMismatch):
+		return reasonAPITokenTenant
+	}
+	return ""
 }
 
 // loginRefusalReason is the reason a password sign-in was refused, for the

@@ -263,7 +263,7 @@ func renewTokenHandler(renewer TokenRenewer, ttlSeconds, maxLifetimeSeconds int,
 			cookieToken = ck.Value
 		}
 		if len(tokens) == 0 {
-			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "missing bearer token")
+			abortAuth(c, http.StatusUnauthorized, reasonMissingCredentials, "unauthorized", "missing bearer token", nil)
 			return
 		}
 		// Renewal re-proves the principal against the user store, so it fails for
@@ -303,10 +303,10 @@ func renewTokenHandler(renewer TokenRenewer, ttlSeconds, maxLifetimeSeconds int,
 			return
 		}
 		if lifetimeExceeded {
-			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "session lifetime exceeded; log in again")
+			abortAuth(c, http.StatusUnauthorized, reasonSessionLifetime, "unauthorized", "session lifetime exceeded; log in again", nil)
 			return
 		}
-		AbortProblemCause(c, http.StatusUnauthorized, "unauthorized", "token cannot be renewed; log in again", invalidErr)
+		abortAuth(c, http.StatusUnauthorized, tokenRefusalReason(invalidErr), "unauthorized", "token cannot be renewed; log in again", invalidErr)
 	}
 }
 

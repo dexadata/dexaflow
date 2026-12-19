@@ -73,7 +73,7 @@ func loginDenialProblems(rec *httptest.ResponseRecorder) []string {
 	// The one thing appended is the request id (#655), the same value the
 	// X-Request-Id header already carries: a reference for the administrator,
 	// not a reason.
-	want := withSSOReference(loginPageWithSSOError, rec.Header().Get("X-Request-Id"))
+	want := loginPageWithSSOError + "&ref=" + rec.Header().Get("X-Request-Id")
 	if loc != want {
 		problems = append(problems, fmt.Sprintf("redirected to %q, want exactly %q: anything appended to the target is a reason the browser did not have before", loc, want))
 	}
@@ -138,7 +138,7 @@ func assertLoginSucceeded(t *testing.T, rec *httptest.ResponseRecorder, what str
 // tests below start from the real thing and mutate one property at a time.
 func deniedResponse(mutate func(*httptest.ResponseRecorder)) *httptest.ResponseRecorder {
 	const id = "ffb51210a101288cbd5a8e2db67784bc"
-	loc := withSSOReference(loginPageWithSSOError, id)
+	loc := loginPageWithSSOError + "&ref=" + id
 	rec := httptest.NewRecorder()
 	rec.Code = http.StatusFound
 	rec.Header().Set("Location", loc)

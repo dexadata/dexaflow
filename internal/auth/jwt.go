@@ -317,8 +317,11 @@ func (a *JWTAuthenticator) reloadForRenewal(ctx context.Context, c *jwtClaims) (
 		// against the database that is already down.
 		return nil, err
 	}
-	if !active || sessionPredatesCutoff(c, user) {
-		return nil, ErrInvalidToken
+	if !active {
+		return nil, errors.Join(ErrInvalidToken, ErrUserInactive)
+	}
+	if sessionPredatesCutoff(c, user) {
+		return nil, errors.Join(ErrInvalidToken, ErrSessionRevoked)
 	}
 	return user, nil
 }

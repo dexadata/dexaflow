@@ -65,3 +65,24 @@ func TestAuthenticateNamesTheRefusal(t *testing.T) {
 		t.Errorf("revoked session: err = %v, want ErrInvalidToken and ErrSessionRevoked", err)
 	}
 }
+
+// TestRenewalNamesTheRefusal (#655): a renewal refused because the user was
+// deactivated, or the session revoked, says which, as Authenticate does.
+func TestRenewalNamesTheRefusal(t *testing.T) {
+	user := &User{ID: "u1", TenantID: "default", Email: "a@example.com"}
+	store := &fakeStore{user: user}
+	a := NewJWTAuthenticator(store, "0123456789abcdef0123456789abcdef", time.Hour)
+	tok, err := a.sign(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.inactive = true
+	if _, _, err = a.RenewUserToken(context.Background(), tok, time.Hour, 24*time.Hour); !errors.Is(err, ErrInvalidToken) || !errors.Is(err, ErrUserInactive) {
+		t.Errorf("inactive user: err = %v, want ErrInvalidToken and ErrUserInactive", err)
+	}
+	store.inactive = false
+	store.byIDUser = &User{ID: "u1", TenantID: "default", SessionsValidAfter: time.Now().Add(time.Hour)}
+	if _, _, err = a.RenewUserToken(context.Background(), tok, time.Hour, 24*time.Hour); !errors.Is(err, ErrInvalidToken) || !errors.Is(err, ErrSessionRevoked) {
+		t.Errorf("revoked session: err = %v, want ErrInvalidToken and ErrSessionRevoked", err)
+	}
+}

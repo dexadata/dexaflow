@@ -203,3 +203,23 @@ func TestSSORefusalPageShowsTheReference(t *testing.T) {
 		t.Errorf("a CLI loopback target got the reference: %q", got)
 	}
 }
+
+// TestTokenRefusalReasons (#655): each cause an authenticator joins to
+// ErrInvalidToken maps to its own reason, API tokens included.
+func TestTokenRefusalReasons(t *testing.T) {
+	for err, want := range map[error]string{
+		errors.Join(auth.ErrInvalidToken, auth.ErrAPITokenNotFound):       reasonAPITokenUnknown,
+		errors.Join(auth.ErrInvalidToken, auth.ErrAPITokenRevoked):        reasonAPITokenRevoked,
+		errors.Join(auth.ErrInvalidToken, auth.ErrAPITokenExpired):        reasonAPITokenExpired,
+		errors.Join(auth.ErrInvalidToken, auth.ErrAPITokenTenantMismatch): reasonAPITokenTenant,
+		errors.Join(auth.ErrInvalidToken, auth.ErrTenantlessToken):        reasonTokenTenantless,
+		errors.Join(auth.ErrInvalidToken, jwt.ErrTokenExpired):            reasonTokenExpired,
+		errors.Join(auth.ErrInvalidToken, auth.ErrUserInactive):           reasonTokenUserInactive,
+		auth.ErrInvalidToken: reasonTokenInvalid,
+		nil:                  reasonTokenInvalid,
+	} {
+		if got := tokenRefusalReason(err); got != want {
+			t.Errorf("%v: reason = %q, want %q", err, got, want)
+		}
+	}
+}
