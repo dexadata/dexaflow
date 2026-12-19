@@ -143,7 +143,7 @@ func issuerSessionHandler(d issuerSessionDeps) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		token, err := auth.MintUserToken(d.jwtSecret, d.tokenTTL, *user)
+		token, err := auth.MintSSOUserToken(d.jwtSecret, d.tokenTTL, *user)
 		if err != nil {
 			d.logger.Error("trusted issuer sign-in: minting session token", "error", err)
 			d.refuse(c, http.StatusInternalServerError, issuerErrServer, "internal error", "could not open a session")

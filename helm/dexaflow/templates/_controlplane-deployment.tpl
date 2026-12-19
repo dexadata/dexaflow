@@ -492,6 +492,9 @@ spec:
             # (no ceiling), so it is never dropped the way `with` would drop it.
             - name: DEXAFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS
               value: {{ .ctx.Values.auth.sessionMaxLifetimeSeconds | quote }}
+            # The shorter ceiling of a single sign-on session (#2687).
+            - name: DEXAFLOW_AUTH_JWT_SSO_MAX_LIFETIME_SECONDS
+              value: {{ .ctx.Values.auth.ssoSessionMaxLifetimeSeconds | quote }}
             {{- with .ctx.Values.auth.externalSigninUrl }}
             # The operator's own sign-in and sign-out in place of Dexaflow's
             # pages (#1288). Omitted when unset; validated at boot.

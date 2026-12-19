@@ -1380,6 +1380,14 @@
           ],
           "pattern": "^-?[0-9]+$"
         },
+        "ssoSessionMaxLifetimeSeconds": {
+          "type": [
+            "integer",
+            "string",
+            "null"
+          ],
+          "pattern": "^-?[0-9]+$"
+        },
         "serviceToken": {
           "type": [
             "string",

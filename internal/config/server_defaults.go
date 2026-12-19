@@ -91,8 +91,9 @@ var serverDefaults = map[string]any{
 	// silently, and a session must re-authenticate at most once per day. The short
 	// token_ttl_seconds is what bounds a stolen token; this only caps total renewed
 	// age. A non-positive value disables the ceiling.
-	"auth.jwt.max_lifetime_seconds":    86400,
-	"auth.login_rate_limit_per_minute": 5,
+	"auth.jwt.max_lifetime_seconds":     86400,
+	"auth.jwt.sso_max_lifetime_seconds": 28800,
+	"auth.login_rate_limit_per_minute":  5,
 	// Secret scope-by-declaration and token-liveness policies (ADR 0055).
 	// permissive delivers the whole tenant vault to a task that declared
 	// nothing and only its declared set to one that declared some. enforce

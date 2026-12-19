@@ -32,6 +32,12 @@ type jwtClaims struct {
 	// (ADR 0055 Fix #4). Omitempty so a token minted before this field existed is
 	// byte-identical; renewal then falls back to iat for such a token.
 	OriginIssuedAt *jwt.NumericDate `json:"oiat,omitempty"`
+	// SSO marks a session that began with single sign-on (OIDC, IAP, the CLI
+	// device sign-in or a trusted issuer) rather than a password (#2687).
+	// The identity provider is consulted only at that sign-in, so such a
+	// session renews under its own, shorter ceiling (SetSSOMaxLifetime). It
+	// is preserved across renewals, like oiat.
+	SSO bool `json:"sso,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -42,6 +48,9 @@ type JWTAuthenticator struct {
 	// previous are verify-only secrets of a rotation (AcceptPreviousSecrets).
 	previous [][]byte
 	ttl      time.Duration
+	// ssoMaxLifetime is the renewal ceiling of a session that began with
+	// single sign-on (#2687); zero leaves it to the caller's maxLifetime.
+	ssoMaxLifetime time.Duration
 	// now is the clock used when stamping agent-token iat/exp/origin. It defaults
 	// to time.Now and is overridden only in tests, so renewal exp/ceiling math is
 	// deterministic.
@@ -77,6 +86,23 @@ func (a *JWTAuthenticator) clock() time.Time {
 		return a.now()
 	}
 	return time.Now()
+}
+
+// SetSSOMaxLifetime sets the ceiling on the total age of a renewed session
+// that began with single sign-on (#2687). The identity provider is asked only
+// at that sign-in, so a user it disables keeps renewing until a ceiling ends
+// the session; this one is meant to be shorter than the ceiling of a
+// password session. Zero leaves those sessions to the general ceiling.
+func (a *JWTAuthenticator) SetSSOMaxLifetime(d time.Duration) {
+	a.ssoMaxLifetime = d
+}
+
+// MintSSOUserToken is MintUserToken for a session that begins with single
+// sign-on (#2687): the token is marked, and its renewals are bounded by the
+// ceiling SetSSOMaxLifetime sets.
+func MintSSOUserToken(secret string, ttl time.Duration, user User) (string, error) {
+	a := &JWTAuthenticator{secret: []byte(secret), ttl: ttl}
+	return a.mintUserToken(&user, ttl, a.clock(), true)
 }
 
 // MintUserToken signs a user JWT directly, without checking credentials against
@@ -192,21 +218,23 @@ func sessionPredatesCutoff(c *jwtClaims, user *User) bool {
 // sign mints a fresh user token for a login: TTL is the authenticator's
 // configured lifetime and the session origin (oiat) is anchored at now.
 func (a *JWTAuthenticator) sign(user *User) (string, error) {
-	return a.mintUserToken(user, a.ttl, a.clock())
+	return a.mintUserToken(user, a.ttl, a.clock(), false)
 }
 
 // mintUserToken signs a user token whose iat/exp are anchored at now and whose
 // preserved session origin (oiat) is `origin`. Login passes now as the origin; a
 // renewal passes the incoming token's origin so it never advances. exp is always
 // now+ttl — never accumulated onto the previous exp. It is the single write side
-// shared by login and RenewUserToken, mirroring mintAgentToken.
-func (a *JWTAuthenticator) mintUserToken(user *User, ttl time.Duration, origin time.Time) (string, error) {
+// shared by login and RenewUserToken, mirroring mintAgentToken. sso marks a
+// session that began with single sign-on (#2687).
+func (a *JWTAuthenticator) mintUserToken(user *User, ttl time.Duration, origin time.Time, sso bool) (string, error) {
 	now := a.clock()
 	c := jwtClaims{
 		TenantID:       user.TenantID,
 		Email:          user.Email,
 		Roles:          user.Roles,
 		OriginIssuedAt: jwt.NewNumericDate(origin),
+		SSO:            sso,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   user.ID,
 			Issuer:    tokenIssuer,
@@ -262,18 +290,31 @@ func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl
 	// Preserve the session's first-login origin across renewals; fall back to iat
 	// for a token minted before the origin claim existed.
 	origin := sessionOrigin(&c)
-	if maxLifetime > 0 && !origin.IsZero() && a.clock().Sub(origin) > maxLifetime {
+	if ceiling := a.renewalCeiling(&c, maxLifetime); ceiling > 0 && !origin.IsZero() && a.clock().Sub(origin) > ceiling {
 		return "", false, nil // past the ceiling: let the credential lapse
 	}
 	user, err := a.reloadForRenewal(ctx, &c)
 	if err != nil {
 		return "", false, err
 	}
-	renewed, err = a.mintUserToken(user, ttl, origin)
+	renewed, err = a.mintUserToken(user, ttl, origin, c.SSO)
 	if err != nil {
 		return "", false, err
 	}
 	return renewed, true, nil
+}
+
+// renewalCeiling is the ceiling on the total age of the session c renews:
+// maxLifetime, or the shorter single sign-on ceiling when c began with single
+// sign-on (#2687). Zero means none.
+func (a *JWTAuthenticator) renewalCeiling(c *jwtClaims, maxLifetime time.Duration) time.Duration {
+	if !c.SSO || a.ssoMaxLifetime <= 0 {
+		return maxLifetime
+	}
+	if maxLifetime > 0 && maxLifetime < a.ssoMaxLifetime {
+		return maxLifetime
+	}
+	return a.ssoMaxLifetime
 }
 
 // claimsPrincipal builds the principal a token's signed claims describe, for

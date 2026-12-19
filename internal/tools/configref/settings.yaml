@@ -441,6 +441,17 @@ settings:
       user stops being issued tokens as well as being refused on use. The renew
       endpoint is rate-limited to 60 requests a minute per client IP, on a budget
       separate from login's. Helm: `auth.sessionMaxLifetimeSeconds`.
+  auth.jwt.sso_max_lifetime_seconds:
+    edition: both
+    description: >-
+      Ceiling, in seconds, on the total age of a renewed session that began
+      with single sign-on (OIDC, IAP, the CLI device sign-in or a trusted
+      issuer), measured from that sign-in like `auth.jwt.max_lifetime_seconds`.
+      The identity provider is asked only at sign-in, so a user it disables
+      keeps renewing until a ceiling ends the session: this one is shorter by
+      default (8 hours). The shorter of the two ceilings applies; a
+      non-positive value leaves these sessions to `auth.jwt.max_lifetime_seconds`.
+      Helm: `auth.ssoSessionMaxLifetimeSeconds`.
   auth.jwt.previous_secrets:
     edition: both
     description: >-
