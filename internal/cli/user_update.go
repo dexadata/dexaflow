@@ -127,7 +127,7 @@ func (f *updateUserFlags) request(cmd *cobra.Command) (apiclient.PatchUserReques
 func findUserID(ctx context.Context, c *apiclient.ClientWithResponses, email string) (string, error) {
 	limit, offset := apiclient.Limit(userPageSize), 0
 	for {
-		off := apiclient.Offset(offset)
+		off := offset
 		resp, err := c.ListUsersWithResponse(ctx, &apiclient.ListUsersParams{Limit: &limit, Offset: &off})
 		if err != nil {
 			return "", fmt.Errorf("listing users: %w", err)

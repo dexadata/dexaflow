@@ -73,8 +73,8 @@ func (e *userUpdateEnv) audits(t *testing.T, userID string) []string {
 }
 
 func rolesPtr(r ...string) *[]string { return &r }
-func boolPtr(b bool) *bool          { return &b }
-func stringPtr(s string) *string    { return &s }
+func boolPtr(b bool) *bool           { return &b }
+func stringPtr(s string) *string     { return &s }
 
 // TestUpdateUserReplacesRolesIntegration pins #2229: the role set is replaced
 // and audited, the answer and the per-request reload see it, and an unknown

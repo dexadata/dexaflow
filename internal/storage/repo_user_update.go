@@ -41,6 +41,7 @@ func (r *Repository) UpdateUser(ctx context.Context, tenant, actorUserID, userID
 	if err != nil {
 		return domain.User{}, err
 	}
+	// The hash is slow on purpose: compute it before the tenant lock is held.
 	var hash *string
 	if change.Password != nil {
 		h, herr := auth.HashPassword(*change.Password)
@@ -55,76 +56,20 @@ func (r *Repository) UpdateUser(ctx context.Context, tenant, actorUserID, userID
 	}
 	defer func() { _ = tx.Rollback(ctx) }() //nolint:errcheck // best-effort; the commit path returns the meaningful error
 	qtx := r.q.WithTx(tx)
-	if err := qtx.LockTenantUserAdmins(ctx, tid); err != nil {
-		return domain.User{}, fmt.Errorf("locking the tenant's user changes: %w", err)
-	}
-	target, err := qtx.GetTenantUserForUpdate(ctx, queries.GetTenantUserForUpdateParams{TenantID: tid, ID: id})
+	target := userTarget{tenant: tenant, tid: tid, id: id, userID: userID, notFound: notFound}
+	audits, err := target.apply(ctx, qtx, change, hash)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.User{}, notFound
-		}
-		return domain.User{}, fmt.Errorf("loading user: %w", err)
+		return domain.User{}, err
 	}
-	if !target.Local && (change.Roles != nil || change.Password != nil) {
-		return domain.User{}, domain.Safef(domain.ErrConflict,
-			"user %q signs in through single sign-on or a trusted issuer: its roles come from the identity provider and it has no password", userID)
-	}
-	adminsBefore, err := qtx.CountActiveTenantAdmins(ctx, tid)
-	if err != nil {
-		return domain.User{}, fmt.Errorf("counting admins: %w", err)
-	}
-	audits := make([]userAudit, 0, 3)
-	if change.Roles != nil {
-		a, rerr := setUserRoles(ctx, qtx, tid, id, target.Email, *change.Roles)
-		if rerr != nil {
-			return domain.User{}, rerr
-		}
-		audits = append(audits, a)
-	}
-	if change.IsActive != nil {
-		a, aerr := setUserActive(ctx, qtx, tenant, tid, id, *change.IsActive)
-		if aerr != nil {
-			return domain.User{}, aerr
-		}
-		audits = append(audits, a)
-	}
-	if hash != nil {
-		if err := qtx.SetUserPasswordByID(ctx, queries.SetUserPasswordByIDParams{ID: id, PasswordHash: hash}); err != nil {
-			return domain.User{}, fmt.Errorf("setting password: %w", err)
-		}
-		audits = append(audits, userAudit{action: "user.password_set", metadata: map[string]any{"email": target.Email}})
-	}
-	if adminsBefore > 0 {
-		adminsAfter, cerr := qtx.CountActiveTenantAdmins(ctx, tid)
-		if cerr != nil {
-			return domain.User{}, fmt.Errorf("counting admins: %w", cerr)
-		}
-		if adminsAfter == 0 {
-			return domain.User{}, domain.Safef(domain.ErrConflict, "the tenant would have no active admin left")
-		}
-	}
-	var actor pgtype.UUID
-	if u, perr := parseUUID(actorUserID); perr == nil {
-		actor = u
-	}
-	for _, a := range audits {
-		meta, merr := json.Marshal(a.metadata)
-		if merr != nil {
-			return domain.User{}, fmt.Errorf("encoding audit metadata: %w", merr)
-		}
-		if err := qtx.CreateAuditLog(ctx, queries.CreateAuditLogParams{
-			TenantID: tid, UserID: actor, Action: a.action,
-			ResourceType: strPtr("user"), ResourceID: strPtr(userID), Metadata: meta,
-		}); err != nil {
-			return domain.User{}, fmt.Errorf("writing %s audit: %w", a.action, err)
-		}
+	if werr := writeUserAudits(ctx, qtx, tid, actorUserID, userID, audits); werr != nil {
+		return domain.User{}, werr
 	}
 	row, err := qtx.GetTenantUser(ctx, queries.GetTenantUserParams{TenantID: tid, ID: id})
 	if err != nil {
 		return domain.User{}, fmt.Errorf("reloading user: %w", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return domain.User{}, fmt.Errorf("committing update-user tx: %w", err)
+	if cerr := tx.Commit(ctx); cerr != nil {
+		return domain.User{}, fmt.Errorf("committing update-user tx: %w", cerr)
 	}
 	return domain.User{
 		ID:        uuidToString(row.ID),
@@ -133,6 +78,102 @@ func (r *Repository) UpdateUser(ctx context.Context, tenant, actorUserID, userID
 		IsActive:  row.IsActive,
 		CreatedAt: timeVal(row.CreatedAt),
 	}, nil
+}
+
+// userTarget is the user UpdateUser changes.
+type userTarget struct {
+	tenant   string
+	tid, id  pgtype.UUID
+	userID   string
+	notFound error
+}
+
+// apply makes the change under the tenant's user-admin lock and returns the
+// audit entries it calls for. It refuses roles or a password on a user that
+// is not local, and a change that leaves a tenant that had an active admin
+// with none.
+func (t userTarget) apply(ctx context.Context, qtx *queries.Queries, change domain.UserChange, hash *string) ([]userAudit, error) {
+	if err := qtx.LockTenantUserAdmins(ctx, t.tid); err != nil {
+		return nil, fmt.Errorf("locking the tenant's user changes: %w", err)
+	}
+	row, err := qtx.GetTenantUserForUpdate(ctx, queries.GetTenantUserForUpdateParams{TenantID: t.tid, ID: t.id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, t.notFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("loading user: %w", err)
+	}
+	if !row.Local && (change.Roles != nil || change.Password != nil) {
+		return nil, domain.Safef(domain.ErrConflict,
+			"user %q signs in through single sign-on or a trusted issuer: its roles come from the identity provider and it has no password", t.userID)
+	}
+	adminsBefore, err := qtx.CountActiveTenantAdmins(ctx, t.tid)
+	if err != nil {
+		return nil, fmt.Errorf("counting admins: %w", err)
+	}
+	audits, err := t.write(ctx, qtx, row.Email, change, hash)
+	if err != nil {
+		return nil, err
+	}
+	if adminsBefore == 0 {
+		return audits, nil
+	}
+	adminsAfter, err := qtx.CountActiveTenantAdmins(ctx, t.tid)
+	if err != nil {
+		return nil, fmt.Errorf("counting admins: %w", err)
+	}
+	if adminsAfter == 0 {
+		return nil, domain.Safef(domain.ErrConflict, "the tenant would have no active admin left")
+	}
+	return audits, nil
+}
+
+// write applies each part of the change that is set.
+func (t userTarget) write(ctx context.Context, qtx *queries.Queries, email string, change domain.UserChange, hash *string) ([]userAudit, error) {
+	audits := make([]userAudit, 0, 3)
+	if change.Roles != nil {
+		a, err := setUserRoles(ctx, qtx, t.tid, t.id, email, *change.Roles)
+		if err != nil {
+			return nil, err
+		}
+		audits = append(audits, a)
+	}
+	if change.IsActive != nil {
+		a, err := setUserActive(ctx, qtx, t.tenant, t.tid, t.id, *change.IsActive)
+		if err != nil {
+			return nil, err
+		}
+		audits = append(audits, a)
+	}
+	if hash != nil {
+		if err := qtx.SetUserPasswordByID(ctx, queries.SetUserPasswordByIDParams{ID: t.id, PasswordHash: hash}); err != nil {
+			return nil, fmt.Errorf("setting password: %w", err)
+		}
+		audits = append(audits, userAudit{action: "user.password_set", metadata: map[string]any{"email": email}})
+	}
+	return audits, nil
+}
+
+// writeUserAudits writes one audit entry per changed part, by the acting
+// admin.
+func writeUserAudits(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, actorUserID, userID string, audits []userAudit) error {
+	var actor pgtype.UUID
+	if u, err := parseUUID(actorUserID); err == nil {
+		actor = u
+	}
+	for _, a := range audits {
+		meta, err := json.Marshal(a.metadata)
+		if err != nil {
+			return fmt.Errorf("encoding audit metadata: %w", err)
+		}
+		if err := qtx.CreateAuditLog(ctx, queries.CreateAuditLogParams{
+			TenantID: tid, UserID: actor, Action: a.action,
+			ResourceType: strPtr("user"), ResourceID: strPtr(userID), Metadata: meta,
+		}); err != nil {
+			return fmt.Errorf("writing %s audit: %w", a.action, err)
+		}
+	}
+	return nil
 }
 
 // userAudit is one audit entry UpdateUser writes.
