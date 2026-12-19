@@ -13,6 +13,5 @@
 # they come from main again, since release-0.5 carried every change main had
 # (.github/release-skip.txt was empty) and the picks only doubled CI.
 #
-# 0.6: release-0.6 was created from v0.6.2-rc.1 (ADR 0118), so main takes 0.6.3
-# work while 0.6.2 finishes. Remove this line after v0.6.2 GA.
-0.6 release-0.6
+# 0.6: the v0.6.2 GA came from release-0.6, created from v0.6.2-rc.1
+# (ADR 0118). From v0.6.3 on, 0.6 patches come from main again.
