@@ -1,4 +1,17 @@
 {{- if .Values.ingress.enabled -}}
+{{- /* #1145: under config.basePath the server answers only below the prefix
+(and the probes at the root), so a path outside it would route every request
+to a 404. */ -}}
+{{- with .Values.config.basePath }}
+  {{- $prefix := . }}
+  {{- range $.Values.ingress.hosts }}
+    {{- range .paths }}
+      {{- if not (or (eq .path $prefix) (hasPrefix (printf "%s/" $prefix) .path)) }}
+        {{- fail (printf "ingress path %q is outside config.basePath %q: the server answers only under it; set the path to %q" .path $prefix $prefix) }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

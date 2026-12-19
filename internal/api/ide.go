@@ -114,8 +114,20 @@ func registerIDE(r gin.IRouter, store WorkspaceFS, monacoDir string, examples fs
 // idePageHandler serves the embedded editor page.
 func idePageHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", idePageHTML)
+		c.Data(http.StatusOK, "text/html; charset=utf-8", idePageUnder(basePath(c.Request.Context())))
 	}
+}
+
+// idePageUnder is the editor page with its root-relative URLs under prefix,
+// server.base_path (#1145). The page is small and served rarely, so it is
+// rewritten per request rather than cached.
+func idePageUnder(prefix string) []byte {
+	if prefix == "" {
+		return idePageHTML
+	}
+	page := strings.ReplaceAll(string(idePageHTML), `"/api/v2/`, `"`+prefix+`/api/v2/`)
+	page = strings.ReplaceAll(page, `"/ide/vs"`, `"`+prefix+`/ide/vs"`)
+	return []byte(page)
 }
 
 // monacoHandler serves the pinned Monaco bundle from dir. The bundle lives in a

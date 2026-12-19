@@ -22,6 +22,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [func DevLoopbackOnly\(\) gin.HandlerFunc](<#DevLoopbackOnly>)
 - [func GzipJSON\(\) gin.HandlerFunc](<#GzipJSON>)
 - [func JWTAuth\(authn auth.Authenticator\) gin.HandlerFunc](<#JWTAuth>)
+- [func MountAtBasePath\(prefix string, h http.Handler\) http.Handler](<#MountAtBasePath>)
 - [func NewServer\(deps Dependencies\) \(\*gin.Engine, error\)](<#NewServer>)
 - [func NoStoreOnVolatileRoutes\(\) gin.HandlerFunc](<#NoStoreOnVolatileRoutes>)
 - [func ObservabilityHandler\(registry \*prometheus.Registry, checks map\[string\]HealthChecker, opts ...ObservabilityOption\) http.Handler](<#ObservabilityHandler>)
@@ -244,6 +245,15 @@ func JWTAuth(authn auth.Authenticator) gin.HandlerFunc
 ```
 
 JWTAuth validates the bearer token on protected routes and stores the user.
+
+<a name="MountAtBasePath"></a>
+## func [MountAtBasePath](<https://github.com/dexadata/dexaflow/blob/main/internal/api/base_path.go#L25>)
+
+```go
+func MountAtBasePath(prefix string, h http.Handler) http.Handler
+```
+
+MountAtBasePath serves h under prefix, such as /dexaflow, for a host shared by path \(\#1145\). A request under the prefix reaches h with the prefix stripped, so every route, middleware and public\-path check works as at the root. The root\-relative URLs h writes back are put under the prefix: the Location of a redirect and the Path of a cookie. /healthz and /readyz also answer at the root, so the probes need no change; anything else outside the prefix is 404, and the bare prefix redirects to prefix \+ "/". An empty prefix returns h unchanged.
 
 <a name="NewServer"></a>
 ## func [NewServer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/server.go#L41>)

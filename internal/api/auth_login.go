@@ -86,7 +86,7 @@ var loginPageTemplate = template.Must(template.New("login").Parse(`<!doctype htm
    try {
      // same-origin is the fetch default; it is named because the session now
      // depends on it. The response's Set-Cookie is the login.
-     const r = await fetch('/auth/token', {
+     const r = await fetch({{ .TokenURL }}, {
        method: 'POST', credentials: 'same-origin',
        headers: {'Content-Type':'application/json'},
        body: JSON.stringify({username: f.username.value, password: f.password.value})
@@ -269,7 +269,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 		if err := loginPageTemplate.Execute(c.Writer, struct {
 			Next      template.JS
 			NextQuery string
-			SSO       bool
+			// TokenURL is where the form posts, under server.base_path (#1145).
+			TokenURL template.JS
+			SSO      bool
 			// SSOPath is the route the single sign-on control starts.
 			SSOPath string
 			// SSORefused says the user arrived from a single sign-on this
@@ -287,10 +289,11 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			CSS      template.CSS
 		}{
 			CSS:        template.CSS(signInPageCSS),
-			Next:       template.JS("'" + template.JSEscapeString(next) + "'"),
+			Next:       template.JS("'" + template.JSEscapeString(withBasePath(c.Request.Context(), next)) + "'"),
 			NextQuery:  next,
+			TokenURL:   template.JS("'" + template.JSEscapeString(withBasePath(c.Request.Context(), "/auth/token")) + "'"),
 			SSO:        o.sso,
-			SSOPath:    o.ssoStart(),
+			SSOPath:    withBasePath(c.Request.Context(), o.ssoStart()),
 			SSORefused: o.sso && c.Query(ssoErrorParam) == ssoErrorRefused,
 			SSOFailed:  o.sso && c.Query(ssoErrorParam) == ssoErrorServer,
 			Collapse:   o.sso && !o.breakGlass,

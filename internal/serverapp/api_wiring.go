@@ -444,7 +444,9 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 	if err != nil {
 		return nil, err
 	}
-	return newHTTPServer(cfg.Server.HTTPAddr, handler, cfg), nil
+	// Under server.base_path the UI and the API answer below the prefix, the
+	// probes at the root as well (#1145).
+	return newHTTPServer(cfg.Server.HTTPAddr, api.MountAtBasePath(cfg.Server.BasePath, handler), cfg), nil
 }
 
 // loadUIPlugins reads ui.plugins_dir (#1456). A directory that cannot be read

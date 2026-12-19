@@ -249,7 +249,7 @@ func uiNoRoute(uiSrv UIServer, authn auth.Authenticator, devNoAuth bool, session
 					return
 				}
 			}
-			uiSrv.Index(c.Writer, "/")
+			uiSrv.Index(c.Writer, basePath(c.Request.Context())+"/")
 			return
 		}
 		AbortProblem(c, http.StatusNotFound, "not found", "no such resource")

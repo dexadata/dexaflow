@@ -525,7 +525,7 @@ const (
 // against form-action too.
 func (d *cliDeviceDeps) renderVerifyPage(c *gin.Context, status int, page deviceVerifyPage) {
 	page.CSS = template.CSS(signInPageCSS) //nolint:gosec // G203: a constant of this package, never request data
-	page.Action = deviceVerifyPath
+	page.Action = withBasePath(c.Request.Context(), deviceVerifyPath)
 	formAction := "'self'"
 	if d.idpOrigin != "" {
 		formAction += " " + d.idpOrigin
@@ -599,7 +599,7 @@ func askDeviceCode(c *gin.Context, codes *cliCodes, insecure bool, logger *slog.
 	c.SetCookie(cliDeviceEntryCookie, sealed, int(cliConsentTTL.Seconds()), cliConsentCookiePath, "", cookieSecure(insecure), true)
 	page := deviceEntryPage{
 		CSS:    template.CSS(signInPageCSS), //nolint:gosec // G203: a constant of this package, never request data
-		Action: cliDeviceCodePath, Email: user.Email, Tenant: user.TenantID,
+		Action: withBasePath(c.Request.Context(), cliDeviceCodePath), Email: user.Email, Tenant: user.TenantID,
 		UserCode: prefill, CSRF: csrf, Message: message,
 	}
 	writeSignInPageHeaders(c, "'self'")
@@ -778,7 +778,7 @@ const (
 // and answers with a page, so form-action is this server alone.
 func renderDeviceConsent(c *gin.Context, status int, page deviceConsentPage) {
 	page.CSS = template.CSS(signInPageCSS) //nolint:gosec // G203: a constant of this package, never request data
-	page.Action = cliDeviceConsentPath
+	page.Action = withBasePath(c.Request.Context(), cliDeviceConsentPath)
 	page.Armed = page.Message == "" && page.Notice == ""
 	page.Script = template.JS(consentArmScript) //nolint:gosec // G203: a constant of this package, allowed by its CSP hash
 	writeSignInPageHeaders(c, "'self'")
