@@ -345,6 +345,12 @@ type Pool struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type RateLimitCounter struct {
+	Key       string             `json:"key"`
+	Count     int64              `json:"count"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Role struct {
 	ID          pgtype.UUID        `json:"id"`
 	TenantID    pgtype.UUID        `json:"tenant_id"`
@@ -366,6 +372,12 @@ type SchedulerLease struct {
 	Holder     string             `json:"holder"`
 	AcquiredAt pgtype.Timestamptz `json:"acquired_at"`
 	RenewedAt  pgtype.Timestamptz `json:"renewed_at"`
+}
+
+type SecretScopingDefault struct {
+	Singleton  bool               `json:"singleton"`
+	Policy     string             `json:"policy"`
+	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
 type StagingVolume struct {
