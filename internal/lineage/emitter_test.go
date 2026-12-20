@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,12 +60,21 @@ func sampleRun() scheduler.RunState {
 	}
 }
 
-func startEmitter(t *testing.T, url, key string) (e *Emitter, counts map[string]int, stop func()) {
+// startEmitter runs an emitter on url. counts reads how many sends ended
+// each way so far; a send is counted only after the response is read, which
+// is after the sink has recorded the event, so a test waits on counts (see
+// waitCounted) before it stops the emitter or the last send can be cancelled.
+func startEmitter(t *testing.T, url, key string) (e *Emitter, counts func() map[string]int, stop func()) {
 	t.Helper()
 	var mu sync.Mutex
-	counts = map[string]int{}
+	seen := map[string]int{}
+	counts = func() map[string]int {
+		mu.Lock()
+		defer mu.Unlock()
+		return maps.Clone(seen)
+	}
 	e = New(config.LineageSection{Enabled: true, URL: url, APIKey: key, Namespace: "prod", Timeout: 2 * time.Second},
-		"0.6.3", func(r string) { mu.Lock(); counts[r]++; mu.Unlock() }, nil)
+		"0.6.3", func(r string) { mu.Lock(); seen[r]++; mu.Unlock() }, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { e.Run(ctx); close(done) }()
@@ -82,6 +92,23 @@ func waitFor(t *testing.T, s *sink, n int) []map[string]any {
 	}
 	t.Fatalf("got %d events, want %d", len(s.snapshot()), n)
 	return nil
+}
+
+// waitCounted waits until counts says n sends have ended, however they ended.
+func waitCounted(t *testing.T, counts func() map[string]int, n int) map[string]int {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c := counts()
+		total := 0
+		for _, v := range c {
+			total += v
+		}
+		if total >= n || time.Now().After(deadline) {
+			return c
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func dig(m map[string]any, path ...string) any {
@@ -105,6 +132,7 @@ func TestEmitterSendsTheRunAndItsTasks(t *testing.T) {
 	e.RunStarted(sampleRun(), at)
 	e.RunEnded(sampleRun(), domain.DagRunStateFailed, at.Add(time.Hour))
 	got := waitFor(t, s, 4)
+	counted := waitCounted(t, counts, 4)
 	stop()
 
 	start := got[0]
@@ -153,8 +181,8 @@ func TestEmitterSendsTheRunAndItsTasks(t *testing.T) {
 			t.Errorf("Authorization = %q", a)
 		}
 	}
-	if counts[ResultSent] != 4 {
-		t.Errorf("counts = %v", counts)
+	if counted[ResultSent] != 4 {
+		t.Errorf("counts = %v", counted)
 	}
 }
 
@@ -179,9 +207,10 @@ func TestEmitterCountsFailuresAndDropsWhenFull(t *testing.T) {
 	e, counts, stop := startEmitter(t, srv.URL, "")
 	e.RunStarted(sampleRun(), time.Now())
 	waitFor(t, s, 1)
+	counted := waitCounted(t, counts, 1)
 	stop()
-	if counts[ResultFailed] != 1 || s.auth[0] != "" {
-		t.Errorf("counts = %v, auth = %q", counts, s.auth[0])
+	if counted[ResultFailed] != 1 || s.auth[0] != "" {
+		t.Errorf("counts = %v, auth = %q", counted, s.auth[0])
 	}
 
 	// No worker: the queue fills and the next event is dropped, at once.
