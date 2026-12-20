@@ -16,10 +16,12 @@ import (
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/failurealert"
+	"github.com/dexadata/dexaflow/internal/lineage"
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/observability"
 	"github.com/dexadata/dexaflow/internal/scheduler"
 	"github.com/dexadata/dexaflow/internal/storage"
+	"github.com/dexadata/dexaflow/internal/version"
 	"github.com/dexadata/dexaflow/internal/xcom"
 	"github.com/dexadata/dexaflow/pkg/admission"
 )
@@ -236,6 +238,15 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 		metrics,
 		logger,
 	))
+	// OpenLineage emission (ADR 0059): off unless lineage.enabled. The
+	// emitter sends from its own goroutine, so a slow catalog never holds
+	// the tick.
+	if cfg.Lineage.Enabled {
+		emitter := lineage.New(cfg.Lineage, version.Get().Version, metrics.RecordLineageEvent, logger)
+		go emitter.Run(ctx)
+		sched.SetLineageEmitter(emitter)
+		logger.Info("OpenLineage emission enabled", "namespace", cfg.Lineage.Namespace)
+	}
 	// DAG-level callbacks (ADR 0113): a settle claims one, and the tick
 	// dispatches it, only while every replica handles callback attempts.
 	sched.SetDagCallbacks(store, storage.NewControlPlaneReplicas(pg))
