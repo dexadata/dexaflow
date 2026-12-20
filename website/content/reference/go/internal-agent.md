@@ -19,6 +19,7 @@ Package agent contains the worker\-side logic that runs inside the task containe
 - [func ClassifyBootstrapFailure\(stage BootstrapStage, err error\) string](<#ClassifyBootstrapFailure>)
 - [func ExchangeToken\(ctx context.Context, client agentv1.AgentServiceClient, tokens \*TokenSource\) error](<#ExchangeToken>)
 - [func NewReturnValuePath\(\) \(path string, cleanup func\(\) error, err error\)](<#NewReturnValuePath>)
+- [func ParentWatcherFromEnv\(getenv func\(string\) string\) func\(\) bool](<#ParentWatcherFromEnv>)
 - [func ReadReturnValue\(path string\) \(value \[\]byte, ok bool, err error\)](<#ReadReturnValue>)
 - [func ReadTokenFile\(path string\) \(string, error\)](<#ReadTokenFile>)
 - [func ReportBootstrapFailure\(path string, stage BootstrapStage, err error\)](<#ReportBootstrapFailure>)
@@ -62,6 +63,12 @@ const LogResumeMetadataKey = "dexaflow-log-resume"
 
 ```go
 const LogResumedHeaderKey = "dexaflow-log-resumed"
+```
+
+<a name="ParentPIDEnv"></a>ParentPIDEnv names the pid of the server that started the agent. Lite's subprocess executor sets it so the agent can tell when that server is gone \(\#2630\); a pod never carries it.
+
+```go
+const ParentPIDEnv = "DEXAFLOW_AGENT_PARENT_PID"
 ```
 
 ## Variables
@@ -120,6 +127,15 @@ func NewReturnValuePath() (path string, cleanup func() error, err error)
 ```
 
 NewReturnValuePath returns a unique, agent\-owned path for this task's return value, plus a cleanup. The agent runs one task per process, so a per\-process temp dir keeps concurrent tasks and other users from ever sharing a single /tmp/leoflow\_return\_value.json \(which collided — permission denied across uids, clobbered across parallel tasks\). The runtime is pointed here via the LEOFLOW\_RETURN\_VALUE\_PATH env the runner injects.
+
+<a name="ParentWatcherFromEnv"></a>
+## func [ParentWatcherFromEnv](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/parent.go#L17>)
+
+```go
+func ParentWatcherFromEnv(getenv func(string) string) func() bool
+```
+
+ParentWatcherFromEnv returns a Runner.ParentGone for the pid named by ParentPIDEnv, or nil when it is unset, malformed, or not this process's parent at startup \(a wrapper between the server and the agent\).
 
 <a name="ReadReturnValue"></a>
 ## func [ReadReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L155>)
@@ -270,7 +286,7 @@ func (NoopLogSink) Send(*agentv1.LogLine) error
 Send discards the line.
 
 <a name="Runner"></a>
-## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L189>)
+## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L195>)
 
 Runner orchestrates a single task execution inside the worker container: it registers with the control plane, fetches the task spec and XCom inputs, runs the user process while streaming logs, pushes the return value, and reports the terminal state.
 
@@ -334,6 +350,12 @@ type Runner struct {
     // user code that keeps running only overlaps it. Zero never stops.
     // DefaultMaxFailedHeartbeats is what the agent binary sets.
     MaxFailedHeartbeats int
+    // ParentGone, when set, reports whether the server that started this
+    // agent has exited. Lite's subprocess executor names its pid (#2630): a
+    // terminal report then stops retrying once the server has been gone for
+    // orphanedReportBudget, instead of until the attempt credential's ceiling.
+    // Nil (a pod, whose deadline bounds it) never reads gone.
+    ParentGone func() bool
 
     // Token, when set, is the swappable bearer backing the gRPC per-RPC credential.
     // On a heartbeat carrying a renewed_token the loop atomically swaps it here so
@@ -361,7 +383,7 @@ type Runner struct {
 ```
 
 <a name="Runner.Run"></a>
-### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L212>)
+### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L218>)
 
 ```go
 func (r *Runner) Run(ctx context.Context) error

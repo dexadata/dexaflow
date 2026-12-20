@@ -31,3 +31,15 @@ tests:
     template: deployment.yaml
     asserts:
       - contains: {path: "spec.template.spec.containers[0].env", content: {name: DEXAFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS, value: "0"}}
+
+  - it: renders the single sign-on ceiling, 8 hours by default (#2687)
+    template: deployment.yaml
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: DEXAFLOW_AUTH_JWT_SSO_MAX_LIFETIME_SECONDS, value: "28800"}}
+
+  - it: renders a configured single sign-on ceiling, 0 included
+    set:
+      auth.ssoSessionMaxLifetimeSeconds: 0
+    template: deployment.yaml
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: DEXAFLOW_AUTH_JWT_SSO_MAX_LIFETIME_SECONDS, value: "0"}}

@@ -1875,6 +1875,9 @@ components:
         detail: { type: string }
         status: { type: integer }
         instance: { type: string }
+        request_id:
+          type: string
+          description: The request's X-Request-Id, which finds its server log line.
 
     TokenRequest:
       type: object

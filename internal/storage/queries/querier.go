@@ -69,6 +69,9 @@ type Querier interface {
 	// duplicate dispatch cannot move the epoch of the live attempt. The row is the
 	// task's latest try, matching how the dispatcher has always resolved it.
 	ClaimAttemptEpoch(ctx context.Context, arg ClaimAttemptEpochParams) (ClaimAttemptEpochRow, error)
+	// Records that the task's attempt epoch now owns the run: after a reset, or
+	// when a new attempt of the same task reuses the run it created before.
+	ClaimTriggeredDagRun(ctx context.Context, arg ClaimTriggeredDagRunParams) error
 	// The DAG's stored next due time goes with its runs (#2175), and the slots of
 	// the deleted runs are never recorded as missed (#2631).
 	ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error)
@@ -186,6 +189,10 @@ type Querier interface {
 	// attributed correctly; pool_slots carries the task's EffectivePoolSlots so
 	// that occupancy is weighted like the admission gate's (#1499).
 	CreateTaskInstances(ctx context.Context, arg CreateTaskInstancesParams) (int64, error)
+	// A run created by a trigger_dag_run task (ADR 0103 item 4, #2343): queued and
+	// manual like an API trigger, plus the task that created it. The data
+	// interval is the logical date at both ends, as in CreateDagRun.
+	CreateTriggeredDagRun(ctx context.Context, arg CreateTriggeredDagRunParams) (DagRun, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.UUID, error)
 	// The callback the run's callback attempt was claimed for (ADR 0113):
 	// on_failure or on_success, as the settle recorded it in the operator. No row
@@ -209,6 +216,8 @@ type Querier interface {
 	// The sha256 a project of a version already records, to tell a repeated push
 	// of the same manifest from one that would change a version.
 	DbtManifestSha(ctx context.Context, arg DbtManifestShaParams) (string, error)
+	// Gives one event of key back, never below zero.
+	DecrRateLimitCounter(ctx context.Context, key string) error
 	// An external_wait task whose own dependencies are met enters deferred (ADR
 	// 0103 item 2, #2342): no pod, no slot. started_at and first_reschedule_at
 	// mark the start of the wait (its timeout counts from there) and survive the
@@ -486,6 +495,8 @@ type Querier interface {
 	// the lock would not be seen by a subquery of the same statement.
 	GetOIDCLinkCandidates(ctx context.Context, arg GetOIDCLinkCandidatesParams) ([]GetOIDCLinkCandidatesRow, error)
 	GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, error)
+	// Returns the count of key, 0 when it has none or its window ended.
+	GetRateLimitCounter(ctx context.Context, key string) (int64, error)
 	GetRoleByName(ctx context.Context, arg GetRoleByNameParams) (pgtype.UUID, error)
 	// Resolve a role name to its id within the user's OWN tenant, so an OIDC login
 	// can reconcile the user's grants to the group-mapped set without the caller
@@ -528,6 +539,10 @@ type Querier interface {
 	// Whether any tenant besides the given one exists. Not tenant scoped: tenancy
 	// mode single (#2762) asks it before it refuses to create a second tenant.
 	HasOtherTenants(ctx context.Context, name string) (bool, error)
+	// Counts one event of key and returns the count. A row whose window ended
+	// (expires_at passed and the sweep has not removed it yet) starts again
+	// from one.
+	IncrRateLimitCounter(ctx context.Context, arg IncrRateLimitCounterParams) (int64, error)
 	// Stores a new API token (ADR 0074). The caller holds LockAPITokenOwner and
 	// has checked the cap in the same transaction.
 	InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) (InsertAPITokenRow, error)
@@ -1682,6 +1697,8 @@ type Querier interface {
 	// Sets or changes a tenant's suspension (#2181). A tenant already suspended
 	// keeps its suspended_at, so changing the reason does not restart the clock.
 	SuspendTenant(ctx context.Context, arg SuspendTenantParams) error
+	// Removes the rows whose window ended.
+	SweepRateLimitCounters(ctx context.Context) (int64, error)
 	// The attempt each listed task instance is on, for the reconciler's abandoned
 	// pod teardown (#2430): the pods it lists are matched against it, and a pod
 	// whose attempt is not the live one (same try and epoch, state queued or
@@ -1706,6 +1723,9 @@ type Querier interface {
 	// The snapshot of the current transaction, the watermark of a load made in
 	// one REPEATABLE READ transaction.
 	TransactionSnapshot(ctx context.Context) (string, error)
+	// The trigger_dag_run task as it is now: its attempt epoch fences the writes
+	// that follow, and only a deferred task triggers anything.
+	TriggerSourceTask(ctx context.Context, arg TriggerSourceTaskParams) (TriggerSourceTaskRow, error)
 	// The range of attempt epochs one try's executions can have, for the log
 	// reader (ADR 0051 amendment, #863). Epochs grow monotonically per row and the
 	// try only grows, so every execution of try N has an epoch above the latest

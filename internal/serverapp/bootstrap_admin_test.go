@@ -117,3 +117,35 @@ func TestBootstrapAdminWithoutPasswordTouchesNothing(t *testing.T) {
 		t.Errorf("store touched without a bootstrap credential: %+v", store)
 	}
 }
+
+// TestBootstrapAdminWarnsOnAShortPassword (#2690): the users API refuses a
+// password under eight characters; the bootstrap admin, the most privileged
+// account, gets at least a warning for one. A hash is not checked (its length
+// says nothing).
+func TestBootstrapAdminWarnsOnAShortPassword(t *testing.T) {
+	const short = "bootstrap.password is shorter than"
+	cases := map[string]struct {
+		cfg  config.BootstrapSection
+		warn bool
+	}{
+		"short plaintext": {config.BootstrapSection{Password: "q7#zx"}, true},
+		"long plaintext":  {config.BootstrapSection{Password: "a-longer-one"}, false},
+		"eight exactly":   {config.BootstrapSection{Password: "12345678"}, false},
+		"hash":            {config.BootstrapSection{PasswordHash: "$2a$12$abcdefghijklmnopqrstuuJ0X8yT3m4z8m1f7Q9t9qJ5Yv6N1dS2"}, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&buf, nil))
+			if err := bootstrapAdmin(context.Background(), &fakeAdminStore{}, tc.cfg, logger); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(buf.String(), short); got != tc.warn {
+				t.Errorf("warned = %v, want %v; log:\n%s", got, tc.warn, buf.String())
+			}
+			if strings.Contains(buf.String(), tc.cfg.Password) && tc.cfg.Password != "" {
+				t.Errorf("the log carries the password: %s", buf.String())
+			}
+		})
+	}
+}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
+	"github.com/dexadata/dexaflow/internal/aggcache"
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/storage"
@@ -66,5 +68,26 @@ func TestSelectDatastoreUsesTheOptionBackend(t *testing.T) {
 	}
 	if redisHealth != nil {
 		t.Error("no Redis is configured, so no Redis health check")
+	}
+}
+
+// TestAggregateStoreFollowsTheDatastore pins that the Postgres datastore keeps
+// the dashboard cache in process even with Redis still configured for the XCom
+// read fallback, so nothing but those reads uses Redis (ADR 0117).
+func TestAggregateStoreFollowsTheDatastore(t *testing.T) {
+	cfg := &config.ServerConfig{Datastore: config.DatastorePostgres}
+	cfg.Redis.URL = "redis://127.0.0.1:1/0"
+	cfg.UI.DashboardCacheTTL = time.Second
+	store, closeStore := aggregateStore(cfg, slog.Default())
+	defer closeStore()
+	if _, ok := store.(*aggcache.MemoryStore); !ok {
+		t.Errorf("datastore postgres: store = %T, want the in-process store", store)
+	}
+
+	cfg.Datastore = ""
+	store, closeStore = aggregateStore(cfg, slog.Default())
+	defer closeStore()
+	if _, ok := store.(*aggcache.RedisStore); !ok {
+		t.Errorf("redis configured, datastore unset: store = %T, want the Redis store", store)
 	}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 // LogSubscriberProbe is implemented by a LogPublisher that can tell whether
-// anyone is tailing an attempt (logs.RedisTailer counts with PUBSUB NUMSUB,
+// anyone is tailing an attempt (logs.RedisTailer reads its watch sets,
 // logs.MemoryTailer its own subscribers). With logs.tail.publish set to
 // on_demand (the server's default), StreamLogs then publishes only while
 // someone listens; with always, or with a publisher without it, every line is

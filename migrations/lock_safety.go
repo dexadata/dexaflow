@@ -31,6 +31,7 @@ var LargeTables = []string{
 	"task_state_history",
 	"xcom_index",
 	"xcom_store",
+	"xcom_values",
 	"audit_log",
 	"usage_events",
 	"plan_changes",

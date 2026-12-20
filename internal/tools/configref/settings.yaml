@@ -67,6 +67,17 @@ settings:
     description: >-
       Proxy IPs/CIDRs whose `X-Forwarded-For` is honored for the client IP (`server.trusted_proxies`,
       a list). See note below.
+  server.base_path:
+    edition: both
+    description: >-
+      Path prefix the UI and the API are served under, such as `/dexaflow`,
+      for a host shared by path (#1145). A leading slash, no trailing one.
+      Every redirect, cookie path and page link the server writes follows it;
+      `/healthz` and `/readyz` also answer at the root, for the probes. The
+      reverse proxy must forward the prefix unchanged (no rewrite), and
+      `server.public_url`, `auth.oidc.redirect_url` and the redirect URL
+      registered at the identity provider must include it. Empty (default)
+      serves at the root. Helm: `config.basePath`.
   server.public_url:
     edition: both
     default_note: builds no links
@@ -158,6 +169,64 @@ settings:
       `0s` keeps idle connections open, also when `DEXAFLOW_SERVER_READ_TIMEOUT`
       is set (the read timeout is never used as an idle timeout). Helm: set it through
       `extraEnv`.
+  server.rate_limit.per_tenant.rate:
+    edition: both
+    description: >-
+      Requests a second, on average, that one tenant may make to the API and the
+      UI data routes, whoever makes them (#2739). `0` (the default) sets no
+      limit; any other value must be at least `0.001`.
+      A request over it gets `429` with `Retry-After`. Sign-in routes keep their own
+      per-address limits, and `/healthz`, `/readyz` and `/api/v2/monitor/health`
+      are never limited. With Redis configured every replica spends one shared
+      budget (one Lua call per request spends every bucket the request counts
+      against, all or none, so a refused request spends nothing); without it
+      each replica enforces `1/server.rate_limit.replicas` of it, with no database write per
+      request. If Redis fails, each replica falls back to its own share for a few
+      seconds at a time. Refusals are counted in
+      `dexaflow_api_requests_limited_total`. Helm: set it through `extraEnv`.
+  server.rate_limit.per_tenant.burst:
+    edition: both
+    description: >-
+      Requests one tenant may make at once before `server.rate_limit.per_tenant.rate`
+      applies (#2739). `0` means the rate rounded up.
+  server.rate_limit.per_token.rate:
+    edition: both
+    description: >-
+      Requests a second, on average, of one credential: an API token, a bearer or
+      a browser session, so one script cannot take its whole tenant's budget
+      (#2739). It is the credential that signed the request in, keyed by a hash
+      and never stored; a renewed bearer or session starts a fresh bucket. `0` (the default)
+      sets no limit. Same rules as `server.rate_limit.per_tenant.rate`.
+  server.rate_limit.per_token.burst:
+    edition: both
+    description: >-
+      Requests one credential may make at once before
+      `server.rate_limit.per_token.rate` applies (#2739). `0` means the rate
+      rounded up.
+  server.rate_limit.writes.rate:
+    edition: both
+    description: >-
+      Requests a second, on average, that change something (any method but GET,
+      HEAD and OPTIONS: a trigger, a clear, a mark state), per tenant, on top of
+      the tenant budget (#2739). Set it below `server.rate_limit.per_tenant.rate`
+      to keep writes from crowding out reads. `0` (the default) sets no limit.
+      The rule is the method, not the route: a read made with POST counts as a
+      write.
+  server.rate_limit.writes.burst:
+    edition: both
+    description: >-
+      Writes one tenant may make at once before `server.rate_limit.writes.rate`
+      applies (#2739). `0` means the rate rounded up.
+  server.rate_limit.replicas:
+    edition: both
+    description: >-
+      How many API replicas share the request budgets when they are not shared
+      through Redis (#2739): with no Redis, and with Redis while it fails, each
+      replica enforces `1/replicas` of every budget, so the replicas together
+      allow about the configured rate. Set it to the API replica count (with an
+      HPA, to its usual count), with Redis too, or an outage multiplies the
+      budgets by the replica count. `1` by default; `0` also means one replica and a
+      negative value fails boot.
   server.pools_read_only:
     edition: Cluster
     description: >-
@@ -325,11 +394,24 @@ settings:
       The `dexaflow-migrate` image and tag of this release
       (`migrations.image`), set by the chart and named by the hint when
       `migrations.enabled` is false.
+  datastore:
+    edition: Cluster
+    description: >-
+      Where XCom, the live log tail, the sign-in rate limits and the dashboard
+      cache live ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/),
+      [Datastore profiles](/operate/datastore/)): `redis`, `postgres`, or unset,
+      which means `redis` when `redis.*` is configured and `postgres` otherwise.
+      `postgres` with `redis.*` still set is the move off Redis: XCom is read
+      from Postgres first and from Redis for the values pushed before, and
+      nothing else uses Redis; remove `redis.*` once one XCom TTL (7 days) has
+      passed. `redis` without a Redis configured fails at boot.
   redis.url:
     edition: '**Cluster only**'
     description: >-
-      Redis URL (XCom values and the live log tail, see [Redis requirements](/operate/redis/)). Empty selects the embedded Lite edition: XCom on
-      Postgres, in-process log tailer ([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)).
+      Redis URL (XCom values and the live log tail, see [Redis requirements](/operate/redis/)). Empty, with `datastore` unset, selects the
+      Postgres datastore: XCom on Postgres, and in Lite an in-process log tailer
+      ([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/),
+      [ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)).
       Cluster sets it via the Helm chart.
   redis.ca_file:
     edition: Cluster
@@ -441,6 +523,17 @@ settings:
       user stops being issued tokens as well as being refused on use. The renew
       endpoint is rate-limited to 60 requests a minute per client IP, on a budget
       separate from login's. Helm: `auth.sessionMaxLifetimeSeconds`.
+  auth.jwt.sso_max_lifetime_seconds:
+    edition: both
+    description: >-
+      Ceiling, in seconds, on the total age of a renewed session that began
+      with single sign-on (OIDC, IAP, the CLI device sign-in or a trusted
+      issuer), measured from that sign-in like `auth.jwt.max_lifetime_seconds`.
+      The identity provider is asked only at sign-in, so a user it disables
+      keeps renewing until a ceiling ends the session: this one is shorter by
+      default (8 hours). The shorter of the two ceilings applies; a
+      non-positive value leaves these sessions to `auth.jwt.max_lifetime_seconds`.
+      Helm: `auth.ssoSessionMaxLifetimeSeconds`.
   auth.jwt.previous_secrets:
     edition: both
     description: >-
@@ -528,7 +621,8 @@ settings:
       email gets this password and the admin role. A changed password ends the
       admin's existing sessions; the same password ends nothing. Prefer the
       hash. Boot fails on a password longer than the 72 bytes bcrypt
-      accepts. Never logged. Helm: `bootstrap.password` or
+      accepts, and warns on one shorter than the eight characters the users
+      API requires. Never logged. Helm: `bootstrap.password` or
       `bootstrap.existingSecret`.
   bootstrap.password_hash:
     edition: both
@@ -566,9 +660,9 @@ settings:
   auth.secret_liveness_mode:
     edition: both
     description: >-
-      Gates secret delivery on task-instance liveness ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)):
-      `enforce` (the default: denies secrets to a task instance that is no longer
-      live) or `observe` (logs + audits a would-have-denied, but still delivers). Liveness renewal is
+      Gates secret delivery and XCom pushes on task-instance liveness ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)):
+      `enforce` (the default: denies secrets and XCom pushes to a task instance that is no longer
+      live) or `observe` (logs + audits a would-have-denied, but still serves the call). Liveness renewal is
       always on regardless of mode; this only chooses whether a not-live token is
       refused. Required to be `enforce` when warm pools are on. Helm: `auth.secretLivenessMode`.
   auth.agent_token_transport:
@@ -1640,14 +1734,17 @@ settings:
       When the control plane publishes received task-log lines for live followers.
       `always` publishes every line as it arrives. `on_demand` publishes only while
       someone follows the attempt: each log stream checks for followers at most
-      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`; Lite counts its own
-      subscribers), or once per 512 lines or 512 KiB of output when the task logs
+      once a second (one Redis `ZCOUNT` of the attempt's follower set; on
+      Postgres the `log_tail_followers` table; Lite counts its own subscribers), or once per 512 lines or 512 KiB of output when the task logs
       faster than that, and replays to a new follower every line received since
       the last check that found none (a single line over 1 MiB is not replayed).
       A new follower of a quiet task sees the replay when the task next logs, at
       most a second after that. Unset, the default from 0.6.1 (#2356), means
-      `on_demand` on a server with Redis and `always` without one (Lite), where
-      publishing costs next to nothing; the default until 0.6.0 was `always`.
+      `on_demand` on a server with Redis or a Cluster server without it (the
+      Postgres tail, #2733) and `always` in Lite, where publishing costs next to
+      nothing; the default until 0.6.0 was `always`. A Cluster server without
+      Redis refuses `always`: every Postgres `NOTIFY` takes the database's commit
+      lock.
       Every version since 0.5.1 skips replayed lines, so `on_demand` is safe
       during a rolling upgrade from any of them.
   logs.tail.replay_budget_bytes:
@@ -2028,6 +2125,23 @@ settings:
       database answers. `0` reads the database on every poll; a negative value
       fails boot. Helm: set it through `extraEnv`. Hits and misses are counted
       in `dexaflow_aggregate_cache_lookups_total`.
+  ui.grid_cache_ttl:
+    edition: both
+    description: >-
+      How long the grid's task summaries of one DAG and set of runs
+      (`/ui/grid/ti_summaries`) are shared by every open grid before the
+      database is read again (#2737), in the same store as
+      `ui.dashboard_cache_ttl`: Redis when the server has it, process memory
+      otherwise. Each poll of each open tab otherwise runs its own queries, so
+      fifty tabs on one DAG cost fifty reads a second; with the cache they cost
+      one per key per TTL on each replica (one in all with Redis). The auth
+      chain still runs on every request, and the key names the tenant, so a
+      user only ever gets the summaries of what they may read. A browser that
+      just wrote (a mark-state, a clear) reads past the cache for a few
+      seconds, so it sees its own change at once; other viewers see it about
+      one TTL later. `0` reads the database on every poll; a negative value fails boot. Helm: set it through
+      `extraEnv`. Hits and misses are counted in
+      `dexaflow_aggregate_cache_lookups_total` with `kind="grid_summaries"`.
   ui.plugins_dir:
     edition: both
     description: >-
@@ -2226,6 +2340,13 @@ environment:
       `false` makes the agent dial the control plane over TLS. Any other value,
       or unset, dials in plaintext (the Lite loopback). Set to `false` when the
       server has a gRPC certificate.
+  - name: AGENT_PARENT_PID
+    group: task
+    description: >-
+      Set by Lite's subprocess executor to the server's process id. An agent
+      whose parent is no longer that process stops retrying its reports once
+      no server has answered for ten minutes, instead of until its credential
+      expires. Unset in a pod.
   - name: AGENT_TLS_CA
     group: task
     description: >-

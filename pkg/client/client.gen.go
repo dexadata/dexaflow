@@ -643,9 +643,12 @@ type DagVersionCollection struct {
 type Error struct {
 	Detail   *string `json:"detail,omitempty"`
 	Instance *string `json:"instance,omitempty"`
-	Status   *int    `json:"status,omitempty"`
-	Title    *string `json:"title,omitempty"`
-	Type     *string `json:"type,omitempty"`
+
+	// RequestId The request's X-Request-Id, which finds its server log line.
+	RequestId *string `json:"request_id,omitempty"`
+	Status    *int    `json:"status,omitempty"`
+	Title     *string `json:"title,omitempty"`
+	Type      *string `json:"type,omitempty"`
 }
 
 // ExecutionReport Where the version's tasks run (Dexaflow), from the same decision dispatch places an attempt with: on a warm worker of the version (warm pools, ADR 0058) or on a dedicated pod. Sent by the register and its dry run. A task is warm-eligible; it still takes a dedicated pod when no warm worker is free. A task the dispatcher would offer to a warm worker is reported dedicated when no warm worker of its version can exist (no idle worker kept, or a server that runs none).

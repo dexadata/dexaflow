@@ -70,8 +70,12 @@ func loginDenialProblems(rec *httptest.ResponseRecorder) []string {
 	}
 	var problems []string
 	loc := rec.Header().Get("Location")
-	if loc != loginPageWithSSOError {
-		problems = append(problems, fmt.Sprintf("redirected to %q, want exactly %q: anything appended to the target is a reason the browser did not have before", loc, loginPageWithSSOError))
+	// The one thing appended is the request id (#655), the same value the
+	// X-Request-Id header already carries: a reference for the administrator,
+	// not a reason.
+	want := loginPageWithSSOError + "&ref=" + rec.Header().Get("X-Request-Id")
+	if loc != want {
+		problems = append(problems, fmt.Sprintf("redirected to %q, want exactly %q: anything appended to the target is a reason the browser did not have before", loc, want))
 	}
 	if !strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "//") {
 		problems = append(problems, fmt.Sprintf("redirected off-origin (%q): a deny runs before anything is authenticated", loc))
@@ -133,13 +137,15 @@ func assertLoginSucceeded(t *testing.T, rec *httptest.ResponseRecorder, what str
 // deniedResponse builds the response a refused login actually produces, so the
 // tests below start from the real thing and mutate one property at a time.
 func deniedResponse(mutate func(*httptest.ResponseRecorder)) *httptest.ResponseRecorder {
+	const id = "ffb51210a101288cbd5a8e2db67784bc"
+	loc := loginPageWithSSOError + "&ref=" + id
 	rec := httptest.NewRecorder()
 	rec.Code = http.StatusFound
-	rec.Header().Set("Location", loginPageWithSSOError)
+	rec.Header().Set("Location", loc)
 	rec.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rec.Header().Set("Cache-Control", "no-store, must-revalidate")
-	rec.Header().Set("X-Request-Id", "ffb51210a101288cbd5a8e2db67784bc")
-	rec.Body.WriteString(bareRedirectBody(loginPageWithSSOError))
+	rec.Header().Set("X-Request-Id", id)
+	rec.Body.WriteString(bareRedirectBody(loc))
 	if mutate != nil {
 		mutate(rec)
 	}

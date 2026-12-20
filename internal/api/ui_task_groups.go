@@ -1,10 +1,9 @@
 package api
 
 import (
+	"context"
 	"strings"
 	"time"
-
-	"github.com/gin-gonic/gin"
 
 	"github.com/dexadata/dexaflow/internal/domain"
 )
@@ -148,11 +147,11 @@ type groupSummaryIndex struct {
 // summaryGroups reads the DAG's current groups for the grid stream. It reads
 // nothing when no run has rows (the stream then has no rows to group) and
 // returns no groups when the spec cannot be read, so the task rows still flow.
-func summaryGroups(c *gin.Context, specs DagSpecReader, dagID string, hasRows bool) groupSummaryIndex {
+func summaryGroups(ctx context.Context, specs DagSpecReader, tenant, dagID string, hasRows bool) groupSummaryIndex {
 	if specs == nil || !hasRows {
 		return groupSummaryIndex{}
 	}
-	spec, err := specs.GetCurrentSpec(c.Request.Context(), tenantOf(c), dagID)
+	spec, err := specs.GetCurrentSpec(ctx, tenant, dagID)
 	if err != nil || len(spec.TaskGroups) == 0 {
 		return groupSummaryIndex{}
 	}

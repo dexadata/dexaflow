@@ -249,6 +249,27 @@ func TestLookAgainWakesADeferredTimeWaitAtItsTarget(t *testing.T) {
 	}
 }
 
+// A deferred run trigger comes due at its next poke, and at once before its
+// first look, which creates the triggered run (#2343).
+func TestLookAgainWakesADeferredRunTriggerAtItsPoke(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	run := RunState{RunID: "r", State: domain.DagRunStateRunning, Now: now,
+		Tasks:        []domain.TaskSpec{{TaskID: "tr", Type: domain.TaskTypeTriggerDagRun}},
+		States:       map[string]domain.TaskState{"tr": domain.TaskStateDeferred},
+		RescheduleAt: map[string]*time.Time{}}
+	if again, _ := lookAgain(run); !again {
+		t.Error("trigger never looked at: lookAgain = false; want true")
+	}
+	run.RescheduleAt["tr"] = ptime(now.Add(time.Minute))
+	if again, at := lookAgain(run); again || !at.Equal(now.Add(time.Minute)) {
+		t.Errorf("trigger polling: lookAgain = %v, %v; want false, its next poke", again, at)
+	}
+	run.RescheduleAt["tr"] = ptime(now)
+	if again, _ := lookAgain(run); !again {
+		t.Error("trigger at its poke: lookAgain = false; want true")
+	}
+}
+
 // With a view, time waits are evaluated over the runs the tick plans only;
 // without one, over every run read.
 func TestTimeWaitRunsFollowTheSelection(t *testing.T) {
