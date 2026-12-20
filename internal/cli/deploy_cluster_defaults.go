@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/domain"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
@@ -96,7 +97,7 @@ func clusterLayer(ctx context.Context, serverURL, token string) (*defaultsLayer,
 // should never send (an error status, a body that is not the documented
 // object, a value no deploy could use) is an error.
 func fetchClusterDefaults(ctx context.Context, serverURL, token string) (d domain.DeployDefaults, found bool, err error) {
-	c, err := cliBareAPIClient(serverURL, 15*time.Second)
+	c, err := httpclient.NewBareAPI(serverURL, 15*time.Second)
 	if err != nil {
 		return d, false, fmt.Errorf("building the client: %w", err)
 	}

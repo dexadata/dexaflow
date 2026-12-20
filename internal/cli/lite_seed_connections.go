@@ -11,6 +11,7 @@ import (
 
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -90,7 +91,7 @@ func seedDeclaredConnections(ctx context.Context, cmd *cobra.Command, ws *Worksp
 	if len(names) == 0 {
 		return
 	}
-	c, err := cliAPIClient(serverURL, token)
+	c, err := httpclient.NewAPI(serverURL, token)
 	if err != nil {
 		return
 	}

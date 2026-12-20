@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
 
@@ -68,7 +69,7 @@ func apiTokenFlags(scope, name, ttl string) (*apiTokenRequest, error) {
 // createAPIToken asks the server for an API token with the bearer of a
 // signed-in user and returns it.
 func createAPIToken(ctx context.Context, serverURL, bearer string, req *apiTokenRequest) (*apiclient.CreatedAPIToken, error) {
-	c, err := cliAPIClient(serverURL, bearer)
+	c, err := httpclient.NewAPI(serverURL, bearer)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +150,7 @@ func newTokensListCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			c, err := cliAPIClient(server, bearer)
+			c, err := httpclient.NewAPI(server, bearer)
 			if err != nil {
 				return err
 			}
@@ -204,7 +205,7 @@ func newTokensRevokeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			c, err := cliAPIClient(server, bearer)
+			c, err := httpclient.NewAPI(server, bearer)
 			if err != nil {
 				return err
 			}
