@@ -61,6 +61,7 @@ var loginPageTemplate = template.Must(template.New("login").Parse(`<!doctype htm
 {{ end }}{{ if .SSORefused }} <p class="ssoerr" role="alert">Single sign-on did not complete, so you are not signed in.
  Try again. If it keeps failing, ask whoever administers this Dexaflow: the reason is recorded in
  the control plane's server log and audit trail, and is deliberately not shown here.</p>
+{{ end }}{{ if .Reference }} <p class="hint">Reference for the administrator: <code>{{ .Reference }}</code></p>
 {{ end }}{{ if .SSO }} <a class="sso" href="{{ .SSOPath }}?next={{ .NextQuery }}">Sign in with single sign-on</a>
 {{ end }}
 {{ if .Collapse }} <details>
@@ -86,7 +87,7 @@ var loginPageTemplate = template.Must(template.New("login").Parse(`<!doctype htm
    try {
      // same-origin is the fetch default; it is named because the session now
      // depends on it. The response's Set-Cookie is the login.
-     const r = await fetch('/auth/token', {
+     const r = await fetch({{ .TokenURL }}, {
        method: 'POST', credentials: 'same-origin',
        headers: {'Content-Type':'application/json'},
        body: JSON.stringify({username: f.username.value, password: f.password.value})
@@ -169,7 +170,8 @@ func (o loginPageOpts) autoRedirectTarget(c *gin.Context) (string, bool) {
 	if c.Query(ssoErrorParam) != "" || c.Query(loginLocalParam) != "" {
 		return "", false
 	}
-	next := sanitizeNext(c.Query("next"), c.Request.Host)
+	ctx := c.Request.Context()
+	next := withBasePath(ctx, requestNext(ctx, c.Query("next"), c.Request.Host))
 	if o.externalSignIn != "" {
 		return withNext(o.externalSignIn, next), true
 	}
@@ -257,7 +259,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 		c.Status(http.StatusOK)
 		c.Header("Content-Type", "text/html; charset=utf-8")
 		c.Header("Cache-Control", "no-cache")
-		next := sanitizeNext(c.Query("next"), c.Request.Host)
+		// next is read in the browser's path space and written back in it
+		// (#1145): withBasePath is the identity without a prefix.
+		next := withBasePath(c.Request.Context(), requestNext(c.Request.Context(), c.Query("next"), c.Request.Host))
 		// Next is embedded as a JS string literal. NextQuery goes into an href, and
 		// html/template URL-escapes a value in that context ITSELF, so escaping it
 		// here too produced next=%252Fdags: the OIDC handler then saw a literal
@@ -269,7 +273,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 		if err := loginPageTemplate.Execute(c.Writer, struct {
 			Next      template.JS
 			NextQuery string
-			SSO       bool
+			// TokenURL is where the form posts, under server.base_path (#1145).
+			TokenURL template.JS
+			SSO      bool
 			// SSOPath is the route the single sign-on control starts.
 			SSOPath string
 			// SSORefused says the user arrived from a single sign-on this
@@ -280,6 +286,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			// deployment without a flow claim a sign-on happened at all.
 			SSORefused bool
 			SSOFailed  bool
+			// Reference is the refused request's id (#655), shown so the
+			// user can hand it to the administrator.
+			Reference string
 			// Collapse hides a form that cannot succeed; Focus puts the cursor in
 			// the form only when it is a way in.
 			Collapse bool
@@ -289,10 +298,12 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			CSS:        template.CSS(signInPageCSS),
 			Next:       template.JS("'" + template.JSEscapeString(next) + "'"),
 			NextQuery:  next,
+			TokenURL:   template.JS("'" + template.JSEscapeString(withBasePath(c.Request.Context(), "/auth/token")) + "'"),
 			SSO:        o.sso,
-			SSOPath:    o.ssoStart(),
+			SSOPath:    withBasePath(c.Request.Context(), o.ssoStart()),
 			SSORefused: o.sso && c.Query(ssoErrorParam) == ssoErrorRefused,
 			SSOFailed:  o.sso && c.Query(ssoErrorParam) == ssoErrorServer,
+			Reference:  ssoReference(c, o.sso),
 			Collapse:   o.sso && !o.breakGlass,
 			Focus:      !o.sso || o.breakGlass,
 		}); err != nil {
@@ -334,4 +345,15 @@ func logoutHandler(session sessionCookieSpec, externalSignOut string, idp *oidc.
 		// form is the same one break-glass uses.
 		c.Redirect(http.StatusFound, "/api/v2/auth/login?"+loginLocalParam+"=1")
 	}
+}
+
+// ssoReference is the request id a refused sign-on carried to the page
+// (#655), or "" when the page shows no sign-on error or the value is not
+// the shape of a request id.
+func ssoReference(c *gin.Context, sso bool) string {
+	ref := c.Query(ssoRefParam)
+	if !sso || c.Query(ssoErrorParam) == "" || !validRequestID(ref) {
+		return ""
+	}
+	return ref
 }

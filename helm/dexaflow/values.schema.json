@@ -763,6 +763,15 @@
             "null"
           ]
         },
+        "basePath": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
         "alerts": {
           "type": [
             "object",
@@ -1042,6 +1051,15 @@
         }
       },
       "additionalProperties": false
+    },
+    "datastore": {
+      "type": [
+        "string",
+        "number",
+        "integer",
+        "boolean",
+        "null"
+      ]
     },
     "redis": {
       "type": [
@@ -1373,6 +1391,14 @@
           "pattern": "^-?[0-9]+$"
         },
         "sessionMaxLifetimeSeconds": {
+          "type": [
+            "integer",
+            "string",
+            "null"
+          ],
+          "pattern": "^-?[0-9]+$"
+        },
+        "ssoSessionMaxLifetimeSeconds": {
           "type": [
             "integer",
             "string",

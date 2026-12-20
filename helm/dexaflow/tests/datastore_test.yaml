@@ -1,0 +1,100 @@
+suite: datastore postgres runs the Cluster edition without Redis (ADR 0117)
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: leoflow
+set:
+  database.url: postgres://h/d
+  auth.jwtSecret: jwt
+  secretKey: leoflow-unittest-secretkey-32by!
+  bootstrap.password: bootstrap-pw
+tests:
+  - it: datastore postgres renders without any Redis and sets DEXAFLOW_DATASTORE
+    set:
+      datastore: postgres
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATASTORE, value: postgres}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_REDIS_URL}
+          any: true
+
+  - it: datastore postgres with Redis still set keeps the Redis env for the XCom read fallback
+    set:
+      datastore: postgres
+      redis.url: redis://h/0
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATASTORE, value: postgres}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_REDIS_URL}
+          any: true
+
+  - it: datastore postgres without Redis stores no redisUrl in the credentials Secret
+    set:
+      datastore: postgres
+    template: secret.yaml
+    asserts:
+      - notExists:
+          path: stringData.redisUrl
+
+  - it: an empty datastore renders no DEXAFLOW_DATASTORE, so the server keeps choosing by redis.*
+    set:
+      redis.url: redis://h/0
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATASTORE}
+          any: true
+
+  - it: datastore redis without Redis fails the render
+    set:
+      datastore: redis
+    template: deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "Set datastore: postgres to run on Postgres alone"
+
+  - it: an unknown datastore fails the render
+    set:
+      datastore: mysql
+      redis.url: redis://h/0
+    template: deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "datastore must be redis, postgres or empty"
+
+  - it: datastore postgres publishes the tail on demand even on the legacy profile
+    set:
+      datastore: postgres
+      profile: legacy
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_LOGS_TAIL_PUBLISH, value: on_demand}
+
+  - it: datastore postgres refuses an explicit always tail
+    set:
+      datastore: postgres
+      logs.tail.publish: always
+    template: deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "always is refused with datastore: postgres"
+
+  - it: a null datastore keeps requiring Redis
+    set:
+      datastore: null
+    template: deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "Set datastore: postgres to run on Postgres alone"

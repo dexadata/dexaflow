@@ -267,6 +267,9 @@ holds, then re-run.
 | 067 (`warm_worker_identity`) | 67 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 66; retry when `task_instances` is quiet |
 | 068 (`plan_changes` feed) | 68 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so neither table nor trigger is there yet | 67; retry when `task_instances`, `dag_runs`, `dags`, `pools` and `tenants` are quiet, with the scheduler scaled down or idle |
 | 069 (secret use grants) | 69 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 68 |
+| 070 (`rate_limit_counters`) | 70 | nothing: one implicit transaction, rolled back, so the table is not there yet | 69 |
+| 071 (`xcom_values`) | 71 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 70 |
+| 072 (`log_tail_followers`) | 72 | nothing: one statement, rolled back, so the table is not there yet | 71 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's

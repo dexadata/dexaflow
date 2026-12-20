@@ -151,6 +151,9 @@ func TestCLILoginEndsWithCodeAndExchangesForToken(t *testing.T) {
 	if got := tokenRoles(t, token); len(got) != 1 || got[0] != "editor" {
 		t.Errorf("roles = %v, want [editor] from the role mapping", got)
 	}
+	if !tokenIsSSO(t, token) {
+		t.Error("the CLI browser login token carries no sso claim (#2687)")
+	}
 }
 
 // The CLI token is minted from the same resolved user the UI login mints its

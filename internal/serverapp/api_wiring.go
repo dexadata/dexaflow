@@ -147,14 +147,16 @@ type apiExtras struct {
 	authenticator auth.Authenticator
 	issuer        api.TrustedIssuer
 	issuerOrigins []string
-	// sharedLimits is the Redis counter the sign-in rate limits share across
-	// API replicas (#2357), nil without Redis (Lite).
+	// sharedLimits is the counter the sign-in rate limits share across API
+	// replicas (#2357): Redis, or Postgres in a cluster install without Redis
+	// or on the Postgres datastore (#2734, #2735); nil in Lite.
 	sharedLimits auth.SharedCounter
 	// reads routes the list pages and the dashboard to database.read_url
 	// (#2331); nil reads them from the primary.
 	reads *storage.ReadRouted
 	// aggregates is the store the dashboard's aggregates are shared through
-	// (#2359): Redis across API replicas, process memory without Redis.
+	// (#2359): Redis across API replicas, process memory on the Postgres
+	// datastore.
 	aggregates aggcache.Store
 	// iap verifies the Identity-Aware Proxy assertion under auth.provider:
 	// iap (ADR 0120), nil otherwise.
@@ -444,7 +446,9 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 	if err != nil {
 		return nil, err
 	}
-	return newHTTPServer(cfg.Server.HTTPAddr, handler, cfg), nil
+	// Under server.base_path the UI and the API answer below the prefix, the
+	// probes at the root as well (#1145).
+	return newHTTPServer(cfg.Server.HTTPAddr, api.MountAtBasePath(cfg.Server.BasePath, handler), cfg), nil
 }
 
 // loadUIPlugins reads ui.plugins_dir (#1456). A directory that cannot be read
@@ -511,9 +515,10 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, servesAPI bool, apiSrv,
 // aggregateStore picks the store the dashboard's aggregates are shared
 // through: Redis when the server has it, through a client of its own that
 // fails fast, so every API replica shares one value per key; else process
-// memory (Lite, a single process). The returned func closes what it opened.
+// memory (Lite, or the Postgres datastore of ADR 0117, where each replica
+// keeps its own copy for one TTL). The returned func closes what it opened.
 func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcache.Store, closeStore func()) {
-	if !cfg.Redis.Configured() || cfg.UI.DashboardCacheTTL <= 0 {
+	if cfg.PostgresDatastore() || cfg.UI.DashboardCacheTTL <= 0 {
 		return aggcache.NewMemoryStore(), func() {}
 	}
 	client, err := storage.NewCacheRedisClient(redisOptions(cfg.Redis))
@@ -537,15 +542,18 @@ func dashboardStats(cfg *config.ServerConfig, base api.DashboardStatsReader, sto
 	return aggcache.NewDashboard(base, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
 }
 
-// sharedRateLimits returns the Redis counter the sign-in rate limits share
-// across API replicas when Redis is the datastore, or nil (Lite, or no Redis),
-// which keeps every limiter in process (#2357).
-func sharedRateLimits(redisHealth api.HealthChecker) auth.SharedCounter {
-	rd, ok := redisHealth.(*storage.Redis)
-	if !ok || rd == nil {
+// sharedRateLimits returns the counter the sign-in rate limits share across
+// API replicas (#2357): Redis when it is the datastore, Postgres in a cluster
+// edition install without Redis (ADR 0117, #2734), or nil in Lite, which
+// runs one process and keeps every limiter in process.
+func sharedRateLimits(cfg *config.ServerConfig, redisHealth api.HealthChecker, pg *storage.Postgres) auth.SharedCounter {
+	if rd, ok := redisHealth.(*storage.Redis); ok && rd != nil {
+		return storage.NewRedisRateCounter(rd.Client)
+	}
+	if pg == nil || pg.Pool == nil || !cfg.ClusterEdition() {
 		return nil
 	}
-	return storage.NewRedisRateCounter(rd.Client)
+	return storage.NewPostgresRateCounter(pg.Pool)
 }
 
 // apiLists are the stores of the API's list pages and dashboard: the

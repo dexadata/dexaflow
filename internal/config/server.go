@@ -74,6 +74,14 @@ type ServerConfig struct {
 	// every sealed row at boot: the step before rolling back to a release that
 	// cannot read sealed values.
 	VariableEncryption string `mapstructure:"variable_encryption"`
+	// Datastore picks where XCom, the live log tail, the sign-in rate limits
+	// and the dashboard cache live (ADR 0117): "redis", "postgres", or empty,
+	// which means redis when redis.* is configured and postgres otherwise.
+	// "postgres" with redis.* still configured is the move off Redis: XCom
+	// is read from Postgres first and from Redis for the values pushed
+	// before, and nothing else uses Redis.
+	// Bind via DEXAFLOW_DATASTORE (legacy LEOFLOW_DATASTORE).
+	Datastore string `mapstructure:"datastore"`
 	// DagsArePausedAtCreation (DEXAFLOW_DAGS_ARE_PAUSED_AT_CREATION, default
 	// true) is Airflow's [core] dags_are_paused_at_creation: a DAG registered
 	// for the first time starts paused, so its schedule creates no run until
@@ -100,6 +108,11 @@ type ServerSection struct {
 	// the log page URL a task's failure callback reads as ti.log_url (#2565).
 	// Empty (the default) builds none.
 	PublicURL string `mapstructure:"public_url"`
+	// BasePath serves the UI and the API under a path prefix, such as
+	// /dexaflow, for a host shared by path (#1145). Empty (the default)
+	// serves them at the root. /healthz and /readyz answer at the root as
+	// well, for the probes.
+	BasePath string `mapstructure:"base_path"`
 	// TrustedProxies lists the proxy IPs/CIDRs whose X-Forwarded-For is honored
 	// when resolving the client IP. Empty (the default) trusts no proxy, so a
 	// spoofed XFF cannot forge the client IP (audit H1); set it to the ingress
@@ -347,6 +360,44 @@ type RedisClusterSection struct {
 // Cluster. None means the embedded datastore (Lite, ADR 0026).
 func (r RedisSection) Configured() bool {
 	return r.URL != "" || r.Sentinel.Master != "" || len(r.Cluster.Addrs) > 0
+}
+
+// The values of datastore (ADR 0117).
+const (
+	// DatastoreRedis keeps XCom, the live tail, the rate limits and the
+	// dashboard cache in Redis.
+	DatastoreRedis = "redis"
+	// DatastorePostgres keeps them in Postgres or process memory.
+	DatastorePostgres = "postgres"
+)
+
+// PostgresDatastore reports whether the server runs on the Postgres
+// datastore: datastore set to postgres, or unset with no Redis configured.
+func (c *ServerConfig) PostgresDatastore() bool {
+	return c.Datastore == DatastorePostgres || (c.Datastore == "" && !c.Redis.Configured())
+}
+
+// RedisXComFallback reports whether XCom reads fall back to Redis: the
+// Postgres datastore with Redis still configured, while an install moves off
+// Redis (ADR 0117).
+func (c *ServerConfig) RedisXComFallback() bool {
+	return c.Datastore == DatastorePostgres && c.Redis.Configured()
+}
+
+// validateDatastore refuses an unknown datastore, and redis without a Redis
+// to reach.
+func (c *ServerConfig) validateDatastore() error {
+	switch c.Datastore {
+	case "", DatastorePostgres:
+		return nil
+	case DatastoreRedis:
+		if !c.Redis.Configured() {
+			return errors.New("datastore is redis but no Redis is configured: set redis.url, redis.sentinel or redis.cluster, or set datastore to postgres (ADR 0117)")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown datastore %q (want %q or %q, or leave it unset)", c.Datastore, DatastoreRedis, DatastorePostgres)
+	}
 }
 
 // Validate refuses a Redis configuration the client cannot use.
@@ -659,8 +710,10 @@ func (c *ServerConfig) Validate() error {
 		c.validateMigrateOnBoot,
 		c.validateBootstrap,
 		c.validatePublicURL,
+		c.validateBasePath,
 		c.Lineage.Validate,
 		c.Redis.Validate,
+		c.validateDatastore,
 	} {
 		if err := check(); err != nil {
 			return err

@@ -133,10 +133,11 @@ type AuthSection struct {
 	// permissive for one that had (serverapp.resolveSecretScoping). Lite
 	// reads empty as permissive.
 	SecretScoping string `mapstructure:"secret_scoping"`
-	// SecretLivenessMode gates secret delivery on task-instance liveness (ADR 0055
-	// E2): "observe" | "enforce". enforce (the default) denies with
-	// PermissionDenied when the caller's TI is not live; observe logs + audits a
-	// would-have-denied but still delivers. Empty = the enforce default.
+	// SecretLivenessMode gates secret delivery and XCom pushes on task-instance
+	// liveness (ADR 0055 E2, #2690): "observe" | "enforce". enforce (the
+	// default) denies with PermissionDenied when the caller's TI is not live;
+	// observe logs + audits a would-have-denied but still serves the call.
+	// Empty = the enforce default.
 	SecretLivenessMode string `mapstructure:"secret_liveness_mode"`
 	// MaxAttemptCredentialLifetime is the hard ceiling on how long a single task
 	// attempt's agent credential may be kept alive by heartbeat renewal (ADR 0055
@@ -234,6 +235,14 @@ type JWTSection struct {
 	// non-positive value disables the ceiling (renewal never expires the session).
 	// Bind via LEOFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS.
 	MaxLifetimeSeconds int `mapstructure:"max_lifetime_seconds"`
+	// SSOMaxLifetimeSeconds is MaxLifetimeSeconds for a session that began
+	// with single sign-on (OIDC, IAP, the CLI device sign-in, a trusted
+	// issuer), #2687. The identity provider is consulted only at that
+	// sign-in, so a user it disables keeps renewing until a ceiling ends the
+	// session; this one is shorter by default (8h). The shorter of the two
+	// applies; a non-positive value leaves those sessions to
+	// MaxLifetimeSeconds. Bind via DEXAFLOW_AUTH_JWT_SSO_MAX_LIFETIME_SECONDS.
+	SSOMaxLifetimeSeconds int `mapstructure:"sso_max_lifetime_seconds"`
 	// PreviousSecrets are secrets that signed tokens before a rotation
 	// (#2689). They verify user, agent and CI session tokens and never sign
 	// one; a renewal re-signs with Secret. Empty outside a rotation.
