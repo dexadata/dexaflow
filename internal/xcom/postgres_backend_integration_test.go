@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -29,12 +32,23 @@ func openPGBackend(t *testing.T) (*PostgresBackend, *pgxpool.Pool) {
 	return NewPostgresBackend(pool), pool
 }
 
+// testPrefix is a key prefix of its own under the default tenant: every row
+// of xcom_values carries the tenant its key names, which must exist.
+func testPrefix(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var tenant string
+	if err := pool.QueryRow(context.Background(), `SELECT id::text FROM tenants WHERE name = 'default'`).Scan(&tenant); err != nil {
+		t.Fatalf("reading the default tenant: %v", err)
+	}
+	return fmt.Sprintf("xcom:%s:itest%d", tenant, time.Now().UnixNano())
+}
+
 // TestPostgresBackendRoundTripIntegration exercises the full Backend contract
 // against real Postgres: push, fetch, list by glob, delete, and not-found.
 func TestPostgresBackendRoundTripIntegration(t *testing.T) {
-	b, _ := openPGBackend(t)
+	b, pool := openPGBackend(t)
 	ctx := context.Background()
-	prefix := fmt.Sprintf("xcom:itest:%d", time.Now().UnixNano())
+	prefix := testPrefix(t, pool)
 	key := prefix + ":dag:run:task:value"
 
 	entry := Entry{Value: []byte(`{"x":1}`), ContentType: "application/json", SizeBytes: 7, CreatedAt: time.Now().UTC().Truncate(time.Second)}
@@ -69,9 +83,9 @@ func TestPostgresBackendRoundTripIntegration(t *testing.T) {
 // TestPostgresBackendExpiryIntegration proves an entry past its TTL is invisible
 // to Fetch and removed by DeleteExpired (the durable equivalent of Redis expiry).
 func TestPostgresBackendExpiryIntegration(t *testing.T) {
-	b, _ := openPGBackend(t)
+	b, pool := openPGBackend(t)
 	ctx := context.Background()
-	key := fmt.Sprintf("xcom:itest-exp:%d:d:r:t:v", time.Now().UnixNano())
+	key := testPrefix(t, pool) + ":d:r:t:v"
 
 	// now() an hour in the past, so a 1-minute TTL lands expires_at before real now.
 	b.now = func() time.Time { return time.Now().Add(-time.Hour) }
@@ -94,9 +108,9 @@ func TestPostgresBackendExpiryIntegration(t *testing.T) {
 // TestPostgresBackendFetchManyIntegration reads several keys in one query and
 // leaves out expired and absent ones.
 func TestPostgresBackendFetchManyIntegration(t *testing.T) {
-	b, _ := openPGBackend(t)
+	b, pool := openPGBackend(t)
 	ctx := context.Background()
-	prefix := fmt.Sprintf("xcom:itest:%d", time.Now().UnixNano())
+	prefix := testPrefix(t, pool)
 	live, expired, absent := prefix+":a", prefix+":b", prefix+":c"
 	t.Cleanup(func() { _ = b.Delete(ctx, live); _ = b.Delete(ctx, expired) })
 	if err := b.Push(ctx, live, Entry{Value: []byte(`1`), ContentType: "application/json", SizeBytes: 1, CreatedAt: time.Now()}, time.Hour); err != nil {
@@ -127,9 +141,9 @@ func TestPostgresBackendFetchManyIntegration(t *testing.T) {
 // DeleteMany removes every listed key in one statement and ignores an absent
 // one (#2360).
 func TestPostgresBackendDeleteManyIntegration(t *testing.T) {
-	b, _ := openPGBackend(t)
+	b, pool := openPGBackend(t)
 	ctx := context.Background()
-	prefix := fmt.Sprintf("xcom:itest:%d", time.Now().UnixNano())
+	prefix := testPrefix(t, pool)
 	keep, k1, k2 := prefix+":keep", prefix+":a", prefix+":b"
 	t.Cleanup(func() { _ = b.Delete(ctx, keep) })
 	for _, k := range []string{keep, k1, k2} {
@@ -146,5 +160,224 @@ func TestPostgresBackendDeleteManyIntegration(t *testing.T) {
 	}
 	if !found[0] || found[1] || found[2] {
 		t.Errorf("found after DeleteMany = %v, want only the kept key", found)
+	}
+}
+
+// A key that does not name a tenant id is refused: every row of xcom_values
+// carries its tenant for the tenant policy (ADR 0104, #2732).
+func TestPostgresBackendRefusesAKeyWithoutATenantIntegration(t *testing.T) {
+	b, _ := openPGBackend(t)
+	err := b.Push(context.Background(), "xcom:not-a-uuid:d:r:t:v", Entry{Value: []byte(`1`), CreatedAt: time.Now()}, time.Hour)
+	if err == nil {
+		t.Fatal("Push of a key without a tenant id succeeded")
+	}
+}
+
+// The value and its index row commit together: when record fails, no value
+// is left behind; when it succeeds, both are there, and the row carries the
+// key's tenant in the slot of its expiry day (#2732).
+func TestPostgresBackendPushIndexedIsAtomicIntegration(t *testing.T) {
+	b, pool := openPGBackend(t)
+	ctx := context.Background()
+	key := testPrefix(t, pool) + ":d:r:t:v"
+	tenant := strings.Split(key, ":")[1]
+	t.Cleanup(func() { _ = b.Delete(ctx, key) })
+	entry := Entry{Value: []byte(`{"x":1}`), ContentType: "application/json", SizeBytes: 7, CreatedAt: time.Now()}
+
+	boom := errors.New("index insert failed")
+	err := b.PushIndexed(ctx, key, entry, time.Hour, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1`); err != nil {
+			return err
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("PushIndexed with a failing record = %v, want it", err)
+	}
+	if _, ferr := b.Fetch(ctx, key); !errors.Is(ferr, ErrNotFound) {
+		t.Errorf("Fetch after a failed index write = %v, want ErrNotFound (an orphan value)", ferr)
+	}
+
+	recorded := false
+	if err := b.PushIndexed(ctx, key, entry, time.Hour, func(ctx context.Context, tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM xcom_values WHERE xcom_key = $1`, key).Scan(&n); err != nil {
+			return err
+		}
+		recorded = n == 1
+		return nil
+	}); err != nil {
+		t.Fatalf("PushIndexed: %v", err)
+	}
+	if !recorded {
+		t.Error("record did not see the value inside the transaction")
+	}
+	var gotTenant string
+	var slot int16
+	var expires time.Time
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text, expiry_slot, expires_at FROM xcom_values WHERE xcom_key = $1`, key).Scan(&gotTenant, &slot, &expires); err != nil {
+		t.Fatalf("reading the row: %v", err)
+	}
+	if gotTenant != tenant {
+		t.Errorf("tenant_id = %s, want %s", gotTenant, tenant)
+	}
+	if slot != ExpirySlot(expires) {
+		t.Errorf("expiry_slot = %d, want %d for %s", slot, ExpirySlot(expires), expires)
+	}
+}
+
+// A key pushed again on another expiry day replaces its value instead of
+// leaving two copies in two slots; every push also writes xcom_store, which
+// the previous release reads (expand step of migration 071); and a newer
+// copy that the previous release wrote to xcom_store during a rolling
+// upgrade wins over an older one in xcom_values.
+func TestPostgresBackendRepushAndLegacyStoreIntegration(t *testing.T) {
+	b, pool := openPGBackend(t)
+	ctx := context.Background()
+	key := testPrefix(t, pool) + ":d:r:t:v"
+	t.Cleanup(func() { _ = b.Delete(ctx, key) })
+
+	if _, err := pool.Exec(ctx, `INSERT INTO xcom_store (xcom_key, value, content_type, size_bytes, expires_at) VALUES ($1, 'old', 'text/plain', 3, now() + interval '1 hour')`, key); err != nil {
+		t.Fatalf("seeding xcom_store: %v", err)
+	}
+	got, err := b.Fetch(ctx, key)
+	if err != nil || string(got.Value) != "old" {
+		t.Fatalf("Fetch of a pre-071 value = %q, %v; want old", got.Value, err)
+	}
+	if keys, _ := b.List(ctx, key); len(keys) != 1 {
+		t.Errorf("List of a pre-071 value = %v, want the key", keys)
+	}
+
+	if err := b.Push(ctx, key, Entry{Value: []byte("day1"), CreatedAt: time.Now()}, time.Hour); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if err := b.Push(ctx, key, Entry{Value: []byte("day3"), CreatedAt: time.Now()}, 49*time.Hour); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	var copies int
+	var legacy string
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM xcom_values WHERE xcom_key = $1), (SELECT convert_from(value, 'UTF8') FROM xcom_store WHERE xcom_key = $1)`, key).Scan(&copies, &legacy); err != nil {
+		t.Fatalf("counting copies: %v", err)
+	}
+	if copies != 1 || legacy != "day3" {
+		t.Errorf("after two pushes: %d copies in xcom_values and %q in xcom_store, want 1 and day3", copies, legacy)
+	}
+	if got, err := b.Fetch(ctx, key); err != nil || string(got.Value) != "day3" {
+		t.Errorf("Fetch = %q, %v; want day3", got.Value, err)
+	}
+
+	// The previous release, during a rolling upgrade, pushes the key again.
+	if _, err := pool.Exec(ctx, `UPDATE xcom_store SET value = 'from the old pod', created_at = now() + interval '1 second' WHERE xcom_key = $1`, key); err != nil {
+		t.Fatalf("writing as the previous release: %v", err)
+	}
+	if got, err := b.Fetch(ctx, key); err != nil || string(got.Value) != "from the old pod" {
+		t.Errorf("Fetch after the previous release pushed = %q, %v; want its newer value", got.Value, err)
+	}
+}
+
+// Concurrent pushes of one key that land on different expiry days leave one
+// copy in xcom_values, the last one committed.
+func TestPostgresBackendConcurrentPushesLeaveOneCopyIntegration(t *testing.T) {
+	b, pool := openPGBackend(t)
+	ctx := context.Background()
+	key := testPrefix(t, pool) + ":d:r:t:race"
+	t.Cleanup(func() { _ = b.Delete(ctx, key) })
+	const workers = 16
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			// Different TTLs put the pushes in different slots.
+			errs <- b.Push(ctx, key, Entry{Value: []byte(fmt.Sprint(i)), CreatedAt: time.Now()}, time.Duration(1+i)*24*time.Hour)
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("Push: %v", err)
+		}
+	}
+	var copies int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM xcom_values WHERE xcom_key = $1`, key).Scan(&copies); err != nil {
+		t.Fatalf("counting: %v", err)
+	}
+	if copies != 1 {
+		t.Errorf("%d concurrent pushes left %d copies, want 1", workers, copies)
+	}
+}
+
+// DeleteExpired truncates a slot whose rows have all expired, deletes the
+// expired rows of a slot that still holds a live one, and drains xcom_store.
+func TestPostgresBackendSweepTruncatesExpiredSlotsIntegration(t *testing.T) {
+	b, pool := openPGBackend(t)
+	ctx := context.Background()
+	// Three days ago: no other test pushes a value that expires then, and
+	// with 16 slots a live value lands there only with a TTL of 13 days or
+	// more.
+	past := time.Now().Add(-72 * time.Hour)
+	slot := ExpirySlot(past)
+	table := fmt.Sprintf("xcom_values_s%02d", slot)
+	b.now = func() time.Time { return past }
+	expired := testPrefix(t, pool) + ":d:r:t:old"
+	if err := b.Push(ctx, expired, Entry{Value: []byte("x"), CreatedAt: past}, time.Minute); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO xcom_store (xcom_key, value, size_bytes, expires_at) VALUES ($1, 'x', 1, now() - interval '1 minute')`, expired+":legacy"); err != nil {
+		t.Fatalf("seeding xcom_store: %v", err)
+	}
+	var before int64
+	if err := pool.QueryRow(ctx, `SELECT pg_relation_filenode($1::regclass)::bigint`, table).Scan(&before); err != nil {
+		t.Fatalf("reading the filenode: %v", err)
+	}
+	if _, err := b.DeleteExpired(ctx); err != nil {
+		t.Fatalf("DeleteExpired: %v", err)
+	}
+	var after int64
+	var rows, legacy int
+	if err := pool.QueryRow(ctx, `SELECT pg_relation_filenode($1::regclass)::bigint, (SELECT count(*) FROM `+table+`), (SELECT count(*) FROM xcom_store WHERE xcom_key = $2)`, table, expired+":legacy").Scan(&after, &rows, &legacy); err != nil {
+		t.Fatalf("reading the slot: %v", err)
+	}
+	if rows != 0 || legacy != 0 {
+		t.Errorf("after the sweep %s holds %d rows and xcom_store %d expired ones, want 0 and 0", table, rows, legacy)
+	}
+	if after == before {
+		t.Errorf("%s was not truncated (same filenode %d): an all-expired slot was swept with DELETE", table, after)
+	}
+
+	// A slot that holds a live value next to an expired one keeps the live
+	// one: TTL 16 days lands in the same slot as the expired value.
+	b.now = time.Now
+	liveKey := testPrefix(t, pool) + ":d:r:t:live"
+	t.Cleanup(func() { _ = b.Delete(ctx, liveKey) })
+	b.now = func() time.Time { return past }
+	if err := b.Push(ctx, expired, Entry{Value: []byte("x"), CreatedAt: past}, time.Minute); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	b.now = func() time.Time { return past.Add(time.Minute) }
+	ttl := 16 * 24 * time.Hour
+	if ExpirySlot(past.Add(time.Minute).Add(ttl)) != slot {
+		t.Fatalf("the live value would land in slot %d, not %d", ExpirySlot(past.Add(time.Minute).Add(ttl)), slot)
+	}
+	if err := b.Push(ctx, liveKey, Entry{Value: []byte("y"), CreatedAt: time.Now()}, ttl); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if _, err := b.DeleteExpired(ctx); err != nil {
+		t.Fatalf("DeleteExpired: %v", err)
+	}
+	if _, err := b.Fetch(ctx, liveKey); err != nil {
+		t.Errorf("the sweep removed a live value: %v", err)
+	}
+	if _, err := b.Fetch(ctx, expired); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Fetch of the expired value = %v, want ErrNotFound", err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM xcom_values WHERE xcom_key = $1`, expired).Scan(&left); err != nil {
+		t.Fatalf("counting: %v", err)
+	}
+	if left != 0 {
+		t.Errorf("the expired row next to a live one was not deleted")
 	}
 }

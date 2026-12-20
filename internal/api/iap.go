@@ -111,7 +111,7 @@ func iapLoginHandler(d iapDeps) gin.HandlerFunc {
 		if err != nil {
 			return // resolveUser audited and answered the refusal
 		}
-		token, err := auth.MintUserToken(d.oidc.jwtSecret, d.oidc.tokenTTL, *user)
+		token, err := auth.MintSSOUserToken(d.oidc.jwtSecret, d.oidc.tokenTTL, *user)
 		if err != nil {
 			abortSSOServerFailure(c, d.oidc.logger, "minting session token", err)
 			return
@@ -119,7 +119,7 @@ func iapLoginHandler(d iapDeps) gin.HandlerFunc {
 		setSessionCookie(c, token, d.oidc.tokenTTL, d.oidc.session)
 		d.oidc.record(c, auditIAPLoginSuccess, id.Tenant, user.ID, id.Email, "success",
 			map[string]string{"subject": id.Subject, "provider": id.Provider, "roles": strings.Join(user.Roles, ",")})
-		c.Redirect(http.StatusFound, sanitizeNext(c.Query("next"), c.Request.Host))
+		c.Redirect(http.StatusFound, requestNext(c.Request.Context(), c.Query("next"), c.Request.Host))
 	}
 }
 
@@ -239,10 +239,15 @@ func iapRenewGate(d iapDeps) gin.HandlerFunc {
 // person's session gets, it also clears the session cookie so the browser
 // signs in again through IAP.
 func (d iapDeps) refuse(c *gin.Context, user *auth.User, reason string, cause error, clearCookie bool) {
-	d.oidc.recordCtx(c.Request.Context(), auditIAPRequestDeny, user.TenantID, user.ID, user.Email, "denied",
-		map[string]string{"reason": reason, "path": c.FullPath()})
+	fields := map[string]string{"reason": reason, "path": c.FullPath()}
+	requestID := c.GetString(contextKeyRequestID)
+	if requestID != "" {
+		fields["request_id"] = requestID
+	}
+	d.oidc.recordCtx(c.Request.Context(), auditIAPRequestDeny, user.TenantID, user.ID, user.Email, "denied", fields)
+	setAuthReason(c, reason)
 	if d.oidc.logger != nil {
-		attrs := []any{"reason", reason, "user", user.ID, "tenant", user.TenantID}
+		attrs := []any{"reason", reason, "user", user.ID, "tenant", user.TenantID, "request_id", requestID}
 		if cause != nil {
 			attrs = append(attrs, "error", cause.Error())
 		}

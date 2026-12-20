@@ -459,7 +459,7 @@ func (q *Queries) CountTaskInstancesFiltered(ctx context.Context, arg CountTaskI
 const createDagRun = `-- name: CreateDagRun :one
 INSERT INTO dag_runs (tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, note, conf)
 VALUES ($1, $2, $3, $4, $5, $5, $5, $6, $7, $8, $9)
-RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at
+RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch
 `
 
 type CreateDagRunParams struct {
@@ -511,6 +511,9 @@ func (q *Queries) CreateDagRun(ctx context.Context, arg CreateDagRunParams) (Dag
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
 		&i.CallbackClaimedAt,
+		&i.TriggeredByRunID,
+		&i.TriggeredByTaskID,
+		&i.TriggeredByEpoch,
 	)
 	return i, err
 }
@@ -1387,7 +1390,7 @@ func (q *Queries) FailTimeWait(ctx context.Context, arg FailTimeWaitParams) (int
 }
 
 const getDagRun = `-- name: GetDagRun :one
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs WHERE tenant_id = $1 AND dag_id = $2 AND run_id = $3
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch FROM dag_runs WHERE tenant_id = $1 AND dag_id = $2 AND run_id = $3
 `
 
 type GetDagRunParams struct {
@@ -1422,12 +1425,15 @@ func (q *Queries) GetDagRun(ctx context.Context, arg GetDagRunParams) (DagRun, e
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
 		&i.CallbackClaimedAt,
+		&i.TriggeredByRunID,
+		&i.TriggeredByTaskID,
+		&i.TriggeredByEpoch,
 	)
 	return i, err
 }
 
 const getDagRunByID = `-- name: GetDagRunByID :one
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs WHERE id = $1
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch FROM dag_runs WHERE id = $1
 `
 
 // Unscoped: for the scheduler and the dispatcher, which hold run ids from
@@ -1457,12 +1463,15 @@ func (q *Queries) GetDagRunByID(ctx context.Context, id pgtype.UUID) (DagRun, er
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
 		&i.CallbackClaimedAt,
+		&i.TriggeredByRunID,
+		&i.TriggeredByTaskID,
+		&i.TriggeredByEpoch,
 	)
 	return i, err
 }
 
 const getDagRunForUpdate = `-- name: GetDagRunForUpdate :one
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch FROM dag_runs
  WHERE id = $1 AND tenant_id = $2 AND state IN ('success', 'failed')
    FOR NO KEY UPDATE
 `
@@ -1509,12 +1518,15 @@ func (q *Queries) GetDagRunForUpdate(ctx context.Context, arg GetDagRunForUpdate
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
 		&i.CallbackClaimedAt,
+		&i.TriggeredByRunID,
+		&i.TriggeredByTaskID,
+		&i.TriggeredByEpoch,
 	)
 	return i, err
 }
 
 const getDagRunInTenant = `-- name: GetDagRunInTenant :one
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs WHERE tenant_id = $1 AND id = $2
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch FROM dag_runs WHERE tenant_id = $1 AND id = $2
 `
 
 type GetDagRunInTenantParams struct {
@@ -1549,12 +1561,15 @@ func (q *Queries) GetDagRunInTenant(ctx context.Context, arg GetDagRunInTenantPa
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
 		&i.CallbackClaimedAt,
+		&i.TriggeredByRunID,
+		&i.TriggeredByTaskID,
+		&i.TriggeredByEpoch,
 	)
 	return i, err
 }
 
 const getDagRunWithVersion = `-- name: GetDagRunWithVersion :one
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, r.triggered_by_run_id, r.triggered_by_task_id, r.triggered_by_epoch, v.version AS dag_version_label
 FROM dag_runs r
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
 WHERE r.tenant_id = $1 AND r.dag_id = $2 AND r.run_id = $3
@@ -1587,6 +1602,9 @@ type GetDagRunWithVersionRow struct {
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
 	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
+	TriggeredByRunID   pgtype.UUID        `json:"triggered_by_run_id"`
+	TriggeredByTaskID  *string            `json:"triggered_by_task_id"`
+	TriggeredByEpoch   *int32             `json:"triggered_by_epoch"`
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
@@ -1625,6 +1643,9 @@ func (q *Queries) GetDagRunWithVersion(ctx context.Context, arg GetDagRunWithVer
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
 		&i.CallbackClaimedAt,
+		&i.TriggeredByRunID,
+		&i.TriggeredByTaskID,
+		&i.TriggeredByEpoch,
 		&i.DagVersionLabel,
 	)
 	return i, err
@@ -1839,7 +1860,7 @@ func (q *Queries) LatestRunsForDags(ctx context.Context, arg LatestRunsForDagsPa
 }
 
 const listActiveDagRuns = `-- name: ListActiveDagRuns :many
-SELECT dag_runs.id, dag_runs.tenant_id, dag_runs.dag_id, dag_runs.dag_version_id, dag_runs.run_id, dag_runs.logical_date, dag_runs.data_interval_start, dag_runs.data_interval_end, dag_runs.state, dag_runs.trigger, dag_runs.conf, dag_runs.triggered_by, dag_runs.queued_at, dag_runs.started_at, dag_runs.ended_at, dag_runs.note, dag_runs.alerted_at, dag_runs.alert_attempts, dag_runs.next_alert_attempt_at, dag_runs.callback_claimed_at,
+SELECT dag_runs.id, dag_runs.tenant_id, dag_runs.dag_id, dag_runs.dag_version_id, dag_runs.run_id, dag_runs.logical_date, dag_runs.data_interval_start, dag_runs.data_interval_end, dag_runs.state, dag_runs.trigger, dag_runs.conf, dag_runs.triggered_by, dag_runs.queued_at, dag_runs.started_at, dag_runs.ended_at, dag_runs.note, dag_runs.alerted_at, dag_runs.alert_attempts, dag_runs.next_alert_attempt_at, dag_runs.callback_claimed_at, dag_runs.triggered_by_run_id, dag_runs.triggered_by_task_id, dag_runs.triggered_by_epoch,
   COALESCE(d.is_paused, false)::boolean AS dag_paused,
   COALESCE(d.max_active_runs, 0)::integer AS dag_max_active_runs,
   COALESCE(tn.suspension_mode, '')::text AS tenant_suspension_mode
@@ -1913,6 +1934,9 @@ func (q *Queries) ListActiveDagRuns(ctx context.Context) ([]ListActiveDagRunsRow
 			&i.DagRun.AlertAttempts,
 			&i.DagRun.NextAlertAttemptAt,
 			&i.DagRun.CallbackClaimedAt,
+			&i.DagRun.TriggeredByRunID,
+			&i.DagRun.TriggeredByTaskID,
+			&i.DagRun.TriggeredByEpoch,
 			&i.DagPaused,
 			&i.DagMaxActiveRuns,
 			&i.TenantSuspensionMode,
@@ -2247,7 +2271,7 @@ func (q *Queries) ListDagCallbacksPastStartDeadline(ctx context.Context, arg Lis
 }
 
 const listDagRunsByDag = `-- name: ListDagRunsByDag :many
-SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at FROM dag_runs
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch FROM dag_runs
 WHERE tenant_id = $1 AND dag_id = $2
 ORDER BY logical_date DESC, run_id DESC
 LIMIT $3 OFFSET $4
@@ -2295,6 +2319,9 @@ func (q *Queries) ListDagRunsByDag(ctx context.Context, arg ListDagRunsByDagPara
 			&i.AlertAttempts,
 			&i.NextAlertAttemptAt,
 			&i.CallbackClaimedAt,
+			&i.TriggeredByRunID,
+			&i.TriggeredByTaskID,
+			&i.TriggeredByEpoch,
 		); err != nil {
 			return nil, err
 		}
@@ -2307,7 +2334,7 @@ func (q *Queries) ListDagRunsByDag(ctx context.Context, arg ListDagRunsByDagPara
 }
 
 const listDagRunsByDagAfter = `-- name: ListDagRunsByDagAfter :many
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, r.triggered_by_run_id, r.triggered_by_task_id, r.triggered_by_epoch, v.version AS dag_version_label
 FROM dag_runs r
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
 WHERE r.tenant_id = $1 AND r.dag_id = $2
@@ -2347,6 +2374,9 @@ type ListDagRunsByDagAfterRow struct {
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
 	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
+	TriggeredByRunID   pgtype.UUID        `json:"triggered_by_run_id"`
+	TriggeredByTaskID  *string            `json:"triggered_by_task_id"`
+	TriggeredByEpoch   *int32             `json:"triggered_by_epoch"`
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
@@ -2391,6 +2421,9 @@ func (q *Queries) ListDagRunsByDagAfter(ctx context.Context, arg ListDagRunsByDa
 			&i.AlertAttempts,
 			&i.NextAlertAttemptAt,
 			&i.CallbackClaimedAt,
+			&i.TriggeredByRunID,
+			&i.TriggeredByTaskID,
+			&i.TriggeredByEpoch,
 			&i.DagVersionLabel,
 		); err != nil {
 			return nil, err
@@ -2404,7 +2437,7 @@ func (q *Queries) ListDagRunsByDagAfter(ctx context.Context, arg ListDagRunsByDa
 }
 
 const listDagRunsByDagWithVersion = `-- name: ListDagRunsByDagWithVersion :many
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, r.triggered_by_run_id, r.triggered_by_task_id, r.triggered_by_epoch, v.version AS dag_version_label
 FROM dag_runs r
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
 WHERE r.tenant_id = $1 AND r.dag_id = $2
@@ -2440,6 +2473,9 @@ type ListDagRunsByDagWithVersionRow struct {
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
 	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
+	TriggeredByRunID   pgtype.UUID        `json:"triggered_by_run_id"`
+	TriggeredByTaskID  *string            `json:"triggered_by_task_id"`
+	TriggeredByEpoch   *int32             `json:"triggered_by_epoch"`
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
@@ -2479,6 +2515,9 @@ func (q *Queries) ListDagRunsByDagWithVersion(ctx context.Context, arg ListDagRu
 			&i.AlertAttempts,
 			&i.NextAlertAttemptAt,
 			&i.CallbackClaimedAt,
+			&i.TriggeredByRunID,
+			&i.TriggeredByTaskID,
+			&i.TriggeredByEpoch,
 			&i.DagVersionLabel,
 		); err != nil {
 			return nil, err
@@ -2492,7 +2531,7 @@ func (q *Queries) ListDagRunsByDagWithVersion(ctx context.Context, arg ListDagRu
 }
 
 const listDagRunsFiltered = `-- name: ListDagRunsFiltered :many
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, r.triggered_by_run_id, r.triggered_by_task_id, r.triggered_by_epoch, v.version AS dag_version_label
 FROM dag_runs r
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
 WHERE r.tenant_id = $1 AND r.dag_id = $2
@@ -2544,6 +2583,9 @@ type ListDagRunsFilteredRow struct {
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
 	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
+	TriggeredByRunID   pgtype.UUID        `json:"triggered_by_run_id"`
+	TriggeredByTaskID  *string            `json:"triggered_by_task_id"`
+	TriggeredByEpoch   *int32             `json:"triggered_by_epoch"`
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
@@ -2590,6 +2632,9 @@ func (q *Queries) ListDagRunsFiltered(ctx context.Context, arg ListDagRunsFilter
 			&i.AlertAttempts,
 			&i.NextAlertAttemptAt,
 			&i.CallbackClaimedAt,
+			&i.TriggeredByRunID,
+			&i.TriggeredByTaskID,
+			&i.TriggeredByEpoch,
 			&i.DagVersionLabel,
 		); err != nil {
 			return nil, err
@@ -6304,7 +6349,7 @@ UPDATE dag_runs
 SET state = $2, started_at = $3, ended_at = $4,
     callback_claimed_at = CASE WHEN $2::dag_run_state IN ('success', 'failed') THEN callback_claimed_at ELSE NULL END
 WHERE id = $1 AND tenant_id = $5
-RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at
+RETURNING id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch
 `
 
 type UpdateDagRunStateParams struct {
@@ -6349,6 +6394,9 @@ func (q *Queries) UpdateDagRunState(ctx context.Context, arg UpdateDagRunStatePa
 		&i.AlertAttempts,
 		&i.NextAlertAttemptAt,
 		&i.CallbackClaimedAt,
+		&i.TriggeredByRunID,
+		&i.TriggeredByTaskID,
+		&i.TriggeredByEpoch,
 	)
 	return i, err
 }

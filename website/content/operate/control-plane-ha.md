@@ -328,7 +328,7 @@ rules out the default volume:
 | **emptyDir** — `logs.persistence.enabled: false` with `logs.sink.provider: disk` | No | each pod keeps its own logs: the leader's logs are invisible to every other pod's API, and everything is lost on restart. Dev only. The chart's NOTES warn whenever more than one pod can mount it (`replicaCount`, the HPA ceiling), and **refuse to render** it in split mode, where the scheduler is the only writer and no api pod could ever read a log |
 
 **What the object sink makes durable, and when.** The live tail the UI shows
-while a task runs is Redis pub/sub and works from any replica. The durable
+while a task runs goes through Redis Streams and works from any replica. The durable
 object is **rewritten incrementally while the attempt runs**: object stores
 have no append, so the control plane accumulates the attempt in memory and
 re-uploads the whole object (an overwrite `Put` of the same key) whenever the

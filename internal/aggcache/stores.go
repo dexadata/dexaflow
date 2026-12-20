@@ -44,12 +44,23 @@ func (s *RedisStore) Set(ctx context.Context, key string, val []byte, ttl time.D
 // and, if none was, the store is emptied.
 const memoryMaxEntries = 4096
 
+// memoryMaxBytes bounds the values a MemoryStore holds: a grid body can be
+// megabytes (#2737), so the entry bound alone could keep gigabytes.
+const memoryMaxBytes = 64 << 20
+
+// memorySweepEvery is how often a Set sweeps expired entries at the latest,
+// so keys that turn over (each new run shifts a grid's run set) do not stay
+// in memory until a bound is reached.
+const memorySweepEvery = 10 * time.Second
+
 // MemoryStore keeps values in process memory, for a server without Redis
 // (Lite), where one process serves every request.
 type MemoryStore struct {
-	mu      sync.Mutex
-	entries map[string]memoryEntry
-	now     func() time.Time
+	mu        sync.Mutex
+	entries   map[string]memoryEntry
+	bytes     int
+	lastSweep time.Time
+	now       func() time.Time
 }
 
 type memoryEntry struct {
@@ -78,16 +89,28 @@ func (s *MemoryStore) Set(_ context.Context, key string, val []byte, ttl time.Du
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	if len(s.entries) >= memoryMaxEntries {
+	if old, ok := s.entries[key]; ok {
+		s.bytes -= len(old.val)
+		delete(s.entries, key)
+	}
+	full := len(s.entries) >= memoryMaxEntries || s.bytes+len(val) > memoryMaxBytes
+	if full || now.Sub(s.lastSweep) >= memorySweepEvery {
+		s.lastSweep = now
 		for k, e := range s.entries {
 			if !now.Before(e.expires) {
+				s.bytes -= len(e.val)
 				delete(s.entries, k)
 			}
 		}
-		if len(s.entries) >= memoryMaxEntries {
+		if len(s.entries) >= memoryMaxEntries || s.bytes+len(val) > memoryMaxBytes {
 			clear(s.entries)
+			s.bytes = 0
 		}
 	}
+	if len(val) > memoryMaxBytes {
+		return nil // never kept: the next read loads it again
+	}
 	s.entries[key] = memoryEntry{val: val, expires: now.Add(ttl)}
+	s.bytes += len(val)
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -254,7 +255,14 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	// DEXAFLOW_ is the variable's name; the agent mirrors it onto LEOFLOW_ at
 	// startup like every other one (envcompat), and an agent that predates the
 	// record ignores it.
-	cmd.Env = append(cmd.Env, "DEXAFLOW_TASK_PGID_FILE="+e.groupPath(req.RunID, req.TaskID, req.TryNumber))
+	//
+	// The agent outlives this server on purpose, so a restart can still take
+	// its report; with this server's pid it can also tell when the server is
+	// gone for good and stop retrying that report (#2630). The name matches
+	// agent.ParentPIDEnv, which this package does not import.
+	cmd.Env = append(cmd.Env,
+		"DEXAFLOW_TASK_PGID_FILE="+e.groupPath(req.RunID, req.TaskID, req.TryNumber),
+		"DEXAFLOW_AGENT_PARENT_PID="+strconv.Itoa(os.Getpid()))
 	cmd.Dir = workDir
 	// Surface the agent's own diagnostics (it logs to stderr); otherwise an agent
 	// that fails to start or connect fails silently. The task's stdout/stderr are

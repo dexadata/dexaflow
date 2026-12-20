@@ -504,12 +504,18 @@ func taskLookAgain(run RunState, t domain.TaskSpec) (at time.Time, now bool) {
 	return time.Time{}, false
 }
 
-// timeWaitLookAgain covers a deferred time wait: the run comes due when its
-// target time does, so the tick ends the wait (evaluateTimeWaits). Other
-// deferred tasks wait on their trigger or on the external wait index.
+// timeWaitLookAgain covers a deferred time wait and a deferred run trigger:
+// the run comes due when the wait's target time or the trigger's next poke
+// does, so the tick ends the wait (evaluateTimeWaits) or checks the triggered
+// run (evaluateTriggers). Other deferred tasks wait on their trigger or on
+// the external wait index.
 func timeWaitLookAgain(run RunState, t domain.TaskSpec) (at time.Time, now bool) {
 	due := run.RescheduleAt[t.TaskID]
-	if t.Type != domain.TaskTypeTimeWait || due == nil {
+	if t.Type == domain.TaskTypeTriggerDagRun && due == nil {
+		// Not looked at yet: the first look creates the run.
+		return time.Time{}, true
+	}
+	if (t.Type != domain.TaskTypeTimeWait && t.Type != domain.TaskTypeTriggerDagRun) || due == nil {
 		return time.Time{}, false
 	}
 	if !run.Now.Before(*due) {
