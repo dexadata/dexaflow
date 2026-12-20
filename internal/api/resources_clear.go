@@ -124,24 +124,41 @@ func clearTaskInstancesHandler(repo TaskInstanceRepository, runs DagRunRepositor
 		for _, rid := range targets {
 			affected = append(affected, affectedTaskInstances(c, repo, runs, versions, rid, taskIDs, onlyFailed, scope.declared(rid))...)
 		}
+		// A marker among them reaches the other DAG's runs (#2344); the preview
+		// lists those task instances too, as Airflow's does.
+		reached, ok := followMarkersOrAbort(c, repo, runs, versions, specs, affected, onlyFailed)
+		if !ok {
+			return
+		}
 		// The UI previews with dry_run=true before confirming; it expects the set of
 		// affected task instances back (TaskInstanceCollectionResponse), not a count.
 		if body.DryRun == nil || *body.DryRun {
-			c.JSON(http.StatusOK, clearCollectionOf(affected, kept))
+			c.JSON(http.StatusOK, clearCollectionOf(withMarkerClears(affected, reached), kept))
 			return
 		}
-		for _, rid := range targets {
-			if _, err := repo.ClearTaskInstances(c.Request.Context(), tenantOf(c), c.Param("dag_id"), rid, taskIDs, onlyFailed, opts); err != nil {
-				handleRepoError(c, err)
-				return
-			}
-		}
-		for _, ti := range affected {
-			recordTaskAudit(c, audit, "taskinstance.clear", ti.DagRunID, ti.TaskID, ti.TryNumber)
+		if !applyTaskClear(c, repo, audit, targets, taskIDs, onlyFailed, opts, affected, reached) {
+			return
 		}
 		logKeptVersions(c.Param("dag_id"), kept)
-		c.JSON(http.StatusOK, clearCollectionOf(affected, kept))
+		c.JSON(http.StatusOK, clearCollectionOf(withMarkerClears(affected, reached), kept))
 	}
+}
+
+// applyTaskClear writes a task instance clear: the target runs of the DAG
+// it was sent for, their audit entries, then what its markers reach. It
+// writes the error response and returns false on an error.
+func applyTaskClear(c *gin.Context, repo TaskInstanceRepository, audit AuditWriter, targets, taskIDs []string,
+	onlyFailed bool, opts domain.ClearOptions, affected []taskInstanceDTO, reached []markerClear) bool {
+	for _, rid := range targets {
+		if _, err := repo.ClearTaskInstances(c.Request.Context(), tenantOf(c), c.Param("dag_id"), rid, taskIDs, onlyFailed, opts); err != nil {
+			handleRepoError(c, err)
+			return false
+		}
+	}
+	for _, ti := range affected {
+		recordTaskAudit(c, audit, "taskinstance.clear", ti.DagRunID, ti.TaskID, ti.TryNumber)
+	}
+	return clearMarkerReached(c, repo, audit, reached, onlyFailed, opts.ResetDagRun)
 }
 
 // checkClearVersion asks the repository, once for all the target runs and
@@ -295,7 +312,14 @@ func (s clearScope) declared(runID string) map[string]bool {
 // is not nil), a removed task instance otherwise.
 func affectedTaskInstances(c *gin.Context, repo TaskInstanceRepository, runs DagRunRepository, versions DagVersionLister,
 	runID string, taskIDs []string, onlyFailed bool, declared map[string]bool) []taskInstanceDTO {
-	tis, _, err := repo.ListTaskInstances(c.Request.Context(), tenantOf(c), c.Param("dag_id"), runID, 1000, 0)
+	return affectedTaskInstancesOf(c, repo, runs, versions, c.Param("dag_id"), runID, taskIDs, onlyFailed, declared)
+}
+
+// affectedTaskInstancesOf is affectedTaskInstances for an explicit DAG, the
+// one a clear reaches through an ExternalTaskMarker (#2344).
+func affectedTaskInstancesOf(c *gin.Context, repo TaskInstanceRepository, runs DagRunRepository, versions DagVersionLister,
+	dagID, runID string, taskIDs []string, onlyFailed bool, declared map[string]bool) []taskInstanceDTO {
+	tis, _, err := repo.ListTaskInstances(c.Request.Context(), tenantOf(c), dagID, runID, 1000, 0)
 	if err != nil {
 		return []taskInstanceDTO{}
 	}
@@ -303,7 +327,7 @@ func affectedTaskInstances(c *gin.Context, repo TaskInstanceRepository, runs Dag
 	for _, id := range taskIDs {
 		want[id] = true
 	}
-	logical, version := resolveRunContextFor(c, runs, versions, runID)
+	logical, version := resolveRunContextOf(c, runs, versions, dagID, runID)
 	out := make([]taskInstanceDTO, 0, len(tis))
 	for _, ti := range tis {
 		if len(want) > 0 && !want[ti.TaskID] {

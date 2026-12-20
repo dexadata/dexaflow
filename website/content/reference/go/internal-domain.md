@@ -70,6 +70,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type Connection](<#Connection>)
   - [func ParseConnectionURI\(connID, uri string\) \(Connection, error\)](<#ParseConnectionURI>)
 - [type ConnectionPatch](<#ConnectionPatch>)
+- [type CrossDagDependency](<#CrossDagDependency>)
 - [type CurrentVersionChange](<#CurrentVersionChange>)
 - [type DAG](<#DAG>)
 - [type DAGSpec](<#DAGSpec>)
@@ -132,6 +133,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(p \*ExecutionPolicy\) HasTenants\(\) bool](<#ExecutionPolicy.HasTenants>)
   - [func \(p \*ExecutionPolicy\) TenantKeys\(\) \[\]string](<#ExecutionPolicy.TenantKeys>)
 - [type ExecutionPolicyConfig](<#ExecutionPolicyConfig>)
+- [type ExternalTaskMarkerSpec](<#ExternalTaskMarkerSpec>)
+  - [func \(m ExternalTaskMarkerSpec\) Depth\(\) int](<#ExternalTaskMarkerSpec.Depth>)
 - [type ExternalWaitSpec](<#ExternalWaitSpec>)
   - [func \(w \*ExternalWaitSpec\) Allowed\(\) \[\]string](<#ExternalWaitSpec.Allowed>)
   - [func \(w \*ExternalWaitSpec\) PokeInterval\(\) time.Duration](<#ExternalWaitSpec.PokeInterval>)
@@ -379,6 +382,12 @@ const DefaultCallbackStartWithin = 30 * time.Minute
 const DefaultCallbackTimeout = 10 * time.Minute
 ```
 
+<a name="DefaultMarkerRecursionDepth"></a>DefaultMarkerRecursionDepth is how many DAGs deep a clear follows ExternalTaskMarker tasks when the marker sets no recursion\_depth, as in Airflow.
+
+```go
+const DefaultMarkerRecursionDepth = 10
+```
+
 <a name="DefaultPoolName"></a>DefaultPoolName is the implicit pool a task with no declared pool draws from, so the admission gate is always well\-defined. Matches Airflow's default\_pool.
 
 ```go
@@ -413,6 +422,12 @@ const ExecutionPolicyTenantFallback = "*"
 
 ```go
 const IndexSecretID = "dexaflow_index_url"
+```
+
+<a name="MaxMarkerRecursionDepth"></a>MaxMarkerRecursionDepth bounds recursion\_depth, so one clear never walks an unbounded chain of DAGs.
+
+```go
+const MaxMarkerRecursionDepth = 100
 ```
 
 <a name="MaxSourceModeBytes"></a>MaxSourceModeBytes caps the dag.py a source\-mode version carries \(ADR 0067 §3\). The executor ships the source in a pod annotation, and Kubernetes caps all of a pod's annotations together at 256 KiB, so half of that leaves room for the annotations the executor and operators already set. A constant, not a knob.
@@ -688,7 +703,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L405>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L408>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -1266,6 +1281,20 @@ type ConnectionPatch struct {
 }
 ```
 
+<a name="CrossDagDependency"></a>
+## type [CrossDagDependency](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/trigger_dag_run.go#L175-L180>)
+
+CrossDagDependency is one task that ties its DAG to another \(ADR 0103\): an external\_wait on OtherDagID, or a trigger\_dag\_run of OtherDagID.
+
+```go
+type CrossDagDependency struct {
+    DagID      string
+    TaskID     string
+    Type       TaskType
+    OtherDagID string
+}
+```
+
 <a name="CurrentVersionChange"></a>
 ## type [CurrentVersionChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L130-L134>)
 
@@ -1483,7 +1512,7 @@ func (d *DAGSpec) SecretReach(kind, policy string) SecretReach
 SecretReach is what this version's tasks receive of kind \(SecretKindVariables or SecretKindConnections\) under policy, mirroring the agent's delivery: off delivers the whole vault; permissive delivers it to a task that declares nothing of the kind, unless the version is marked declared\-only for it; enforce delivers only declared names. A task's own declaration wins over the DAG's, which it inherits when it declares none. The DAG\-level declaration counts as reached too: a privileged deploy declared it for the DAG, so a task may take it up later.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L427>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L430>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -2057,7 +2086,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L357-L394>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L360-L397>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2267,6 +2296,30 @@ type ExecutionPolicyConfig struct {
     Tenants map[string]TenantExecutionAllowlist
 }
 ```
+
+<a name="ExternalTaskMarkerSpec"></a>
+## type [ExternalTaskMarkerSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_task_marker.go#L18-L24>)
+
+ExternalTaskMarkerSpec is Airflow's ExternalTaskMarker \(ADR 0103 item 6, \#2344\): the task runs \`true\`, and clearing it also clears ExternalTaskID and its downstream tasks in the runs of ExternalDagID at the same logical date, in the same tenant.
+
+```go
+type ExternalTaskMarkerSpec struct {
+    ExternalDagID  string `json:"external_dag_id"`
+    ExternalTaskID string `json:"external_task_id"`
+    // RecursionDepth is how many DAGs deep the clear may follow markers; 0
+    // means DefaultMarkerRecursionDepth.
+    RecursionDepth int `json:"recursion_depth,omitempty"`
+}
+```
+
+<a name="ExternalTaskMarkerSpec.Depth"></a>
+### func \(ExternalTaskMarkerSpec\) [Depth](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_task_marker.go#L27>)
+
+```go
+func (m ExternalTaskMarkerSpec) Depth() int
+```
+
+Depth is the marker's recursion depth with the default applied.
 
 <a name="ExternalWaitSpec"></a>
 ## type [ExternalWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L38-L48>)
@@ -2651,7 +2704,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L344-L352>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L347-L355>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2754,7 +2807,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L330-L340>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L333-L343>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3050,7 +3103,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L223-L327>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L223-L330>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3069,6 +3122,9 @@ type TaskSpec struct {
     // TriggerDagRun is the run a trigger_dag_run task creates (ADR 0103 item
     // 4, #2343); set only on that type.
     TriggerDagRun *TriggerDagRunSpec `json:"trigger_dag_run,omitempty"`
+    // ExternalTaskMarker is the DAG and task a clear of this task also
+    // clears (ADR 0103 item 6, #2344); set only on a bash task.
+    ExternalTaskMarker *ExternalTaskMarkerSpec `json:"external_task_marker,omitempty"`
     // TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
     // set only on that type.
     TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`
@@ -3163,7 +3219,7 @@ type TaskSpec struct {
 ```
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L411>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L414>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3172,7 +3228,7 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L421>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L424>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool

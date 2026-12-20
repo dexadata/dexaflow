@@ -57,8 +57,12 @@ func clearDagRunHandler(tasks TaskInstanceRepository, runs DagRunRepository, ver
 		}
 		scope := newClearScope(c, specs, opts, kept)
 		affected := affectedTaskInstances(c, tasks, runs, versions, runID, nil, body.OnlyFailed, scope.declared(runID))
+		reached, ok := followMarkersOrAbort(c, tasks, runs, versions, specs, affected, body.OnlyFailed)
+		if !ok {
+			return
+		}
 		if body.DryRun == nil || *body.DryRun {
-			c.JSON(http.StatusOK, clearCollectionOf(affected, kept))
+			c.JSON(http.StatusOK, clearCollectionOf(withMarkerClears(affected, reached), kept))
 			return
 		}
 		if _, err := tasks.ClearTaskInstances(ctx, tenant, dagID, runID, nil, body.OnlyFailed, opts); err != nil {
@@ -67,6 +71,9 @@ func clearDagRunHandler(tasks TaskInstanceRepository, runs DagRunRepository, ver
 		}
 		for _, ti := range affected {
 			recordTaskAudit(c, audit, "taskinstance.clear", ti.DagRunID, ti.TaskID, ti.TryNumber)
+		}
+		if !clearMarkerReached(c, tasks, audit, reached, body.OnlyFailed, opts.ResetDagRun) {
+			return
 		}
 		run, err := runs.GetDagRun(ctx, tenant, dagID, runID)
 		if err != nil {
