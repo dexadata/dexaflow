@@ -412,6 +412,16 @@ callback mints and an `auth.oidc` lifetime) is left open in #2687: the
 documented deactivation covers offboarding today, and the ceiling would only
 shrink the window for users nobody deactivates.
 
+Update (2026-12-19, #2687): the ceiling exists. Every token minted after a
+single sign-on (the OIDC callback, IAP, the CLI device sign-in and the
+trusted-issuer session) carries an `sso` claim that renewals keep, and such a
+session renews only up to `auth.jwt.sso_max_lifetime_seconds` (eight hours by
+default) after the sign-in, or `auth.jwt.max_lifetime_seconds` when that is
+shorter. It lives under `auth.jwt` beside the general ceiling rather than under
+`auth.oidc`, since IAP and the trusted issuer mint the same sessions. Tokens
+minted before the claim existed renew under the general ceiling until they
+lapse. API tokens are unchanged: deactivation is still what revokes them.
+
 ## Amendment (2026-12-17): D3's verified link key is implemented, behind `auth.oidc.link_by_email`
 
 The amendment on D4 left open the link it described: an administrator

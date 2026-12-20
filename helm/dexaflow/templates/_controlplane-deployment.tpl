@@ -257,6 +257,15 @@ spec:
             - name: DEXAFLOW_SERVER_TRUSTED_PROXIES
               value: {{ join "," .ctx.Values.config.trustedProxies | quote }}
             {{- end }}
+            {{- with .ctx.Values.config.basePath }}
+            {{- $public := $.ctx.Values.config.publicUrl }}
+            {{- if and $public (ne (trimSuffix "/" (urlParse $public).path) .) }}
+            {{- fail (printf "config.publicUrl %q must end in config.basePath %q: task log links start with it" $public .) }}
+            {{- end }}
+            # Path prefix the UI and the API are served under (#1145).
+            - name: DEXAFLOW_SERVER_BASE_PATH
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .ctx.Values.config.publicUrl }}
             # The UI's public address, which task log links start with (#2565).
             - name: DEXAFLOW_SERVER_PUBLIC_URL
@@ -394,9 +403,18 @@ spec:
             - name: DEXAFLOW_LOGS_DIR
               value: {{ .ctx.Values.config.logsDir | quote }}
             {{- /* Live-tail publish mode (#2356): the cluster profile publishes only
-                 while someone follows the attempt; legacy keeps always. */}}
+                 while someone follows the attempt; legacy keeps always. The
+                 Postgres datastore (ADR 0117) refuses always, since each NOTIFY
+                 takes the commit lock, so it gets on_demand whatever the profile. */}}
+            {{- $publish := include "leoflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.logs.tail).publish "cluster" "on_demand") | default "always" }}
+            {{- if eq (.ctx.Values.datastore | default "" | toString) "postgres" }}
+            {{- if eq ((.ctx.Values.logs.tail).publish | default "" | toString) "always" }}
+            {{- fail "logs.tail.publish: always is refused with datastore: postgres (every NOTIFY takes the database commit lock); leave it unset or set on_demand (ADR 0117)." }}
+            {{- end }}
+            {{- $publish = "on_demand" }}
+            {{- end }}
             - name: DEXAFLOW_LOGS_TAIL_PUBLISH
-              value: {{ include "leoflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.logs.tail).publish "cluster" "on_demand") | default "always" | quote }}
+              value: {{ $publish | quote }}
             {{- if and (not .ctx.Values.logs.persistence.enabled) (eq .ctx.Values.logs.sink.provider "disk") }}
             - name: DEXAFLOW_LOGS_PERSISTENCE_ENABLED
               value: "false"
@@ -492,6 +510,9 @@ spec:
             # (no ceiling), so it is never dropped the way `with` would drop it.
             - name: DEXAFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS
               value: {{ .ctx.Values.auth.sessionMaxLifetimeSeconds | quote }}
+            # The shorter ceiling of a single sign-on session (#2687).
+            - name: DEXAFLOW_AUTH_JWT_SSO_MAX_LIFETIME_SECONDS
+              value: {{ .ctx.Values.auth.ssoSessionMaxLifetimeSeconds | quote }}
             {{- with .ctx.Values.auth.externalSigninUrl }}
             # The operator's own sign-in and sign-out in place of Dexaflow's
             # pages (#1288). Omitted when unset; validated at boot.
@@ -912,6 +933,11 @@ spec:
             # on, so an install that leaves it off renders the env it had.
             - name: DEXAFLOW_DATABASE_MIGRATE_ON_BOOT
               value: "true"
+            {{- end }}
+            {{- with .ctx.Values.datastore }}
+            # ADR 0117: where XCom, the live tail and the sign-in counters live.
+            - name: DEXAFLOW_DATASTORE
+              value: {{ . | quote }}
             {{- end }}
             {{- if or .ctx.Values.redis.existingSecret .ctx.Values.redis.url }}
             - name: DEXAFLOW_REDIS_URL

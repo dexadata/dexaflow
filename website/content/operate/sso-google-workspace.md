@@ -293,6 +293,10 @@ refused tells whoever is probing the deployment the same thing. So the cause goe
 to two places the operator can read and the browser cannot, the **audit log** and
 the server log, and the user has no way to tell a wrong domain from a missing
 role. Expect to be asked, and read the audit log rather than the screenshot.
+The page shows a **Reference for the administrator**: it is the refused
+request's id, carried by the audit entry (`metadata->>'request_id'`) and by the
+`oidc: login denied` log line, so it finds the exact refusal
+([Auth refusals](/operate/auth-troubleshooting/)).
 
 Read the audit log directly, since an SSO-only deployment may have nobody able to
 log in to read it through the UI:

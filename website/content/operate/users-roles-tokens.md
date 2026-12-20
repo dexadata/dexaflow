@@ -168,12 +168,14 @@ machine unless you pass `--allow-insecure-password`.
 
 The identity provider is asked only at sign-in. After that, the session renews
 without it, so a user disabled or removed at the IdP keeps a session they
-already have until `auth.jwt.max_lifetime_seconds` (one day by default) after
-their sign-in, plus the `auth.jwt.token_ttl_seconds` of the last renewal, and
-keeps any API token they created until it expires. A `max_lifetime_seconds` of
-zero or less turns that ceiling off, so the session lasts as long as it keeps
-renewing. Disabling
-the user at the IdP only stops new sign-ins.
+already have until `auth.jwt.sso_max_lifetime_seconds` (eight hours by default,
+Helm `auth.ssoSessionMaxLifetimeSeconds`) after their sign-in, plus the
+`auth.jwt.token_ttl_seconds` of the last renewal, and keeps any API token they
+created until it expires. That ceiling covers every session that began with
+single sign-on (OIDC, IAP, the CLI device sign-in, a trusted issuer); the
+general `auth.jwt.max_lifetime_seconds` (one day by default) still applies when
+it is shorter. Set both to zero or less and the session lasts as long as it
+keeps renewing. Disabling the user at the IdP only stops new sign-ins.
 
 To end their access at once, also deactivate them in Dexaflow:
 
@@ -186,8 +188,9 @@ To end their access at once, also deactivate them in Dexaflow:
    is refused, their sessions and renewals with it, and their API tokens are
    revoked.
 
-A shorter `auth.jwt.max_lifetime_seconds` shrinks the window for users you do
-not deactivate, for every user, local ones included.
+A shorter `auth.jwt.sso_max_lifetime_seconds` shrinks the window for single
+sign-on users you do not deactivate; a shorter `auth.jwt.max_lifetime_seconds`
+shrinks it for every user, local ones included.
 
 ## API tokens
 

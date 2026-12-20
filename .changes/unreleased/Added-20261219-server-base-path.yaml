@@ -1,0 +1,11 @@
+kind: Added
+body: |-
+  **The server can be served under a path prefix** (#1145). Set
+  `server.base_path` (Helm `config.basePath`), such as `/dexaflow`, to share a
+  host by path with other tools. The UI and the API answer under the prefix,
+  every redirect, cookie path and page link follows it, and `/healthz` and
+  `/readyz` still answer at the root for the probes. The chart refuses an
+  ingress path outside the prefix. `server.public_url`,
+  `auth.oidc.redirect_url` and the redirect URL registered at the identity
+  provider must include it. Empty (default) serves at the root as before.
+time: 2026-12-19T21:00:00.000000000+00:00

@@ -61,7 +61,7 @@ func TestPreviousSecretsVerifyUserTokens(t *testing.T) {
 	if _, verr := a.Authenticate(context.Background(), unknown); !errors.Is(verr, ErrInvalidToken) {
 		t.Errorf("a token of an unknown secret = %v, want ErrInvalidToken", verr)
 	}
-	minted, err := a.mintUserToken(&user, time.Hour, time.Now())
+	minted, err := a.mintUserToken(&user, time.Hour, time.Now(), false)
 	if err != nil {
 		t.Fatal(err)
 	}

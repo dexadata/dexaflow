@@ -1,0 +1,14 @@
+kind: Changed
+body: |-
+  **A single sign-on session renews for 8 hours, not a day** (#2687). The
+  identity provider is asked only at sign-in, so a user disabled there kept
+  renewing until `auth.jwt.max_lifetime_seconds`. Tokens minted after an OIDC,
+  IAP, CLI device or trusted-issuer sign-in now carry an `sso` claim, and such
+  a session renews only up to the new `auth.jwt.sso_max_lifetime_seconds`
+  (default 28800, Helm `auth.ssoSessionMaxLifetimeSeconds`), or the general
+  ceiling when that is shorter. Users signed in with single sign-on sign in
+  again after 8 hours, also where `auth.jwt.max_lifetime_seconds` is 0; set
+  the new value to 0 to keep the old behavior. Password
+  sessions are unchanged, and sessions from before the upgrade keep the general
+  ceiling until they lapse.
+time: 2026-12-19T20:00:00.000000000+00:00

@@ -35,7 +35,7 @@ func TestRenewUserTokenShortTTLAndPreservedOrigin(t *testing.T) {
 
 	// Login mints the initial access token; its origin (oiat) is t0.
 	user := User{ID: "u1", TenantID: "default", Email: "a@b.c", Roles: []string{"admin"}}
-	issued, err := a.mintUserToken(&user, time.Hour, t0)
+	issued, err := a.mintUserToken(&user, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestRenewUserTokenRejectsExpired(t *testing.T) {
 	a.now = func() time.Time { return t0 }
 	user := User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}
 	// A short-lived token that is already expired by the time renewal is attempted.
-	expired, err := a.mintUserToken(&user, time.Minute, t0)
+	expired, err := a.mintUserToken(&user, time.Minute, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestRenewUserTokenCeilingStopsRenewal(t *testing.T) {
 	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	// A token freshly minted (still valid) but whose preserved origin is 25h old.
 	a.now = func() time.Time { return t0.Add(25 * time.Hour) }
-	aged, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0)
+	aged, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestRenewUserTokenNoCeiling(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
 	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return t0.Add(1000 * time.Hour) }
-	aged, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0)
+	aged, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestRenewUserTokenRejectsForeignAndAgentTokens(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
 
 	other := NewJWTAuthenticator(nil, "different-secret", time.Hour)
-	foreign, err := other.mintUserToken(&User{ID: "u1"}, time.Hour, other.clock())
+	foreign, err := other.mintUserToken(&User{ID: "u1"}, time.Hour, other.clock(), false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestRenewUserTokenRefusesDeactivatedUser(t *testing.T) {
 	a := NewJWTAuthenticator(store, "secret", time.Hour)
 	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return t0 }
-	issued, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0)
+	issued, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestRenewUserTokenRefusesMissingNonDevSubject(t *testing.T) {
 	a := NewJWTAuthenticator(&fakeStore{byIDErr: ErrUserNotFound}, "secret", time.Hour)
 	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return t0 }
-	issued, err := a.mintUserToken(&User{ID: "deleted-user-id", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0)
+	issued, err := a.mintUserToken(&User{ID: "deleted-user-id", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestRenewUserTokenFailsClosedOnStoreError(t *testing.T) {
 	a := NewJWTAuthenticator(&fakeStore{byIDErr: errors.New("connection refused")}, "secret", time.Hour)
 	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return t0 }
-	issued, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0)
+	issued, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -283,7 +283,7 @@ func TestRenewUserTokenAllowsDevSubjectWithNoUserRow(t *testing.T) {
 	a.now = func() time.Time { return t0 }
 	issued, err := a.mintUserToken(
 		&User{ID: DevTokenSubject, TenantID: "default", Email: "dev@leoflow.local", Roles: []string{"admin"}},
-		time.Hour, t0)
+		time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -304,7 +304,7 @@ func TestRenewUserTokenAllowsNilStore(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
 	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return t0 }
-	issued, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0)
+	issued, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}
@@ -327,7 +327,7 @@ func TestRenewUserTokenPropagatesBackendError(t *testing.T) {
 	a := NewJWTAuthenticator(&fakeStore{byIDErr: dbErr}, "secret", time.Hour)
 	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return t0 }
-	issued, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0)
+	issued, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}

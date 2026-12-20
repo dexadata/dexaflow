@@ -369,7 +369,7 @@ func (s *Scheduler) evaluateExternalWaits(ctx context.Context, runs []RunState) 
 			}
 			continue
 		}
-		s.settleExternalWait(ctx, store, w, targets[i].AttemptEpoch, v)
+		s.settleExternalWait(ctx, store, w, targets[i].AttemptEpoch, v, "external_wait")
 	}
 	if len(polls) > 0 {
 		if err := store.PollExternalWaits(ctx, polls); err != nil {
@@ -378,17 +378,19 @@ func (s *Scheduler) evaluateExternalWaits(ctx context.Context, runs []RunState) 
 	}
 }
 
-func (s *Scheduler) settleExternalWait(ctx context.Context, store ExternalWaitStore, w ExternalWaiter, epoch int32, v externalVerdict) {
+// settleExternalWait ends a deferred task the scheduler evaluates; kind
+// prefixes its decision metrics (external_wait, trigger_dag_run).
+func (s *Scheduler) settleExternalWait(ctx context.Context, store ExternalWaitStore, w ExternalWaiter, epoch int32, v externalVerdict, kind string) {
 	settled, err := store.SettleExternalWait(ctx, w.RunID, w.TaskID, epoch, v.To, v.Reason, v.Final)
 	if err != nil {
-		s.logger.Warn("could not settle an external wait", "run", w.RunID, "task", w.TaskID, "error", err)
+		s.logger.Warn("could not settle a deferred task", "kind", kind, "run", w.RunID, "task", w.TaskID, "error", err)
 		return
 	}
 	if !settled {
-		s.record("external_wait_superseded")
+		s.record(kind + "_superseded")
 		return
 	}
-	s.record("external_wait_" + string(v.To))
+	s.record(kind + "_" + string(v.To))
 	if s.recorder != nil {
 		s.recorder.RecordTaskTransition(string(domain.TaskStateDeferred), string(v.To), w.OwnDagID)
 	}

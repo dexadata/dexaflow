@@ -9,8 +9,14 @@ weight: 60
 description: "ADR 0006: XCom with Redis Backend"
 ---
 
-**Status:** Accepted
+**Status:** Accepted, refined by [ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)
 **Date:** 2026-05-21
+
+> **Note (2026-12-15):** Redis is becoming optional in the Cluster edition:
+> `datastore: postgres` runs it on Postgres alone
+> ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)). The
+> `xcom_index:*` Redis sets below were never built: the index has always been
+> the Postgres `xcom_index` table, written next to each value.
 
 ## Context
 

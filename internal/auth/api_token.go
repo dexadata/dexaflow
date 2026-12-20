@@ -130,13 +130,16 @@ func (a *APITokenAuthenticator) Authenticate(ctx context.Context, token string) 
 	rec, err := a.tokens.FindAPITokenByHash(ctx, HashAPIToken(token))
 	if err != nil {
 		if errors.Is(err, ErrAPITokenNotFound) {
-			return nil, ErrInvalidToken
+			return nil, errors.Join(ErrInvalidToken, err)
 		}
 		return nil, fmt.Errorf("looking up api token: %w", err)
 	}
 	now := a.now()
-	if rec.RevokedAt != nil || !now.Before(rec.ExpiresAt) {
-		return nil, ErrInvalidToken
+	if rec.RevokedAt != nil {
+		return nil, errors.Join(ErrInvalidToken, ErrAPITokenRevoked)
+	}
+	if !now.Before(rec.ExpiresAt) {
+		return nil, errors.Join(ErrInvalidToken, ErrAPITokenExpired)
 	}
 	user, err := a.owner(ctx, rec)
 	if err != nil {
@@ -159,13 +162,13 @@ func (a *APITokenAuthenticator) owner(ctx context.Context, rec *APIToken) (*User
 		return nil, fmt.Errorf("loading api token owner: %w", err)
 	}
 	if !active {
-		return nil, ErrInvalidToken
+		return nil, errors.Join(ErrInvalidToken, ErrUserInactive)
 	}
 	if user.TenantID == "" || rec.TenantID == "" {
 		return nil, errors.Join(ErrInvalidToken, ErrTenantlessToken)
 	}
 	if user.TenantID != rec.TenantID {
-		return nil, ErrInvalidToken
+		return nil, errors.Join(ErrInvalidToken, ErrAPITokenTenantMismatch)
 	}
 	return user, nil
 }

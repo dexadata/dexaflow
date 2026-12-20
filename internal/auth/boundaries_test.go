@@ -35,7 +35,7 @@ func TestRenewUserTokenAtTheCeilingStillRenews(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
 	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return t0.Add(24 * time.Hour) }
-	aged, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0)
+	aged, err := a.mintUserToken(&User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}, time.Hour, t0, false)
 	if err != nil {
 		t.Fatalf("mintUserToken: %v", err)
 	}

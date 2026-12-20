@@ -231,6 +231,9 @@ type TaskSpec struct {
 	// ExternalWait is what an external_wait task waits for (ADR 0103, #2342);
 	// set only on that type.
 	ExternalWait *ExternalWaitSpec `json:"external_wait,omitempty"`
+	// TriggerDagRun is the run a trigger_dag_run task creates (ADR 0103 item
+	// 4, #2343); set only on that type.
+	TriggerDagRun *TriggerDagRunSpec `json:"trigger_dag_run,omitempty"`
 	// TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
 	// set only on that type.
 	TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`
@@ -459,6 +462,7 @@ func (d *DAGSpec) Validate() error {
 		d.validateGraph,
 		d.validateExternalWaits,
 		d.validateTimeWaits,
+		d.validateTriggerDagRuns,
 		d.validateTaskGroups,
 		d.validateExecutionMetadata,
 		d.validateTaskPlacement,
