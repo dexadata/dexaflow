@@ -47,6 +47,7 @@ func TestValidateUIBehavior(t *testing.T) {
 		}, ""},
 		{"alert not json", func(u *UISection) { u.DashboardAlert = `[{` }, "ui.dashboard_alert"},
 		{"alert not an array", func(u *UISection) { u.DashboardAlert = `{"text":"a"}` }, "ui.dashboard_alert"},
+		{"alert null", func(u *UISection) { u.DashboardAlert = `null` }, "not null"},
 		{"alert empty text", func(u *UISection) { u.DashboardAlert = `[{"text":" ","category":"info"}]` }, "text"},
 		{"alert bad category", func(u *UISection) { u.DashboardAlert = `[{"text":"a","category":"danger"}]` }, "category"},
 		{"alert unknown key", func(u *UISection) { u.DashboardAlert = `[{"text":"a","category":"info","html":"x"}]` }, "html"},

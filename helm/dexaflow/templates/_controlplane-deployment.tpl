@@ -221,15 +221,15 @@ spec:
             {{- with .ctx.Values.ui }}
             # The /ui/config switches (#1930). Each is rendered only when set,
             # so the server's defaults decide otherwise.
-            {{- if .hidePausedDagsByDefault }}
+            {{- if eq (toString .hidePausedDagsByDefault) "true" }}
             - name: DEXAFLOW_UI_HIDE_PAUSED_DAGS_BY_DEFAULT
               value: "true"
             {{- end }}
-            {{- if .requireConfirmationDagChange }}
+            {{- if eq (toString .requireConfirmationDagChange) "true" }}
             - name: DEXAFLOW_UI_REQUIRE_CONFIRMATION_DAG_CHANGE
               value: "true"
             {{- end }}
-            {{- if .defaultWrap }}
+            {{- if eq (toString .defaultWrap) "true" }}
             - name: DEXAFLOW_UI_DEFAULT_WRAP
               value: "true"
             {{- end }}
@@ -237,9 +237,10 @@ spec:
             - name: DEXAFLOW_UI_DASHBOARD_ALERT
               value: {{ toJson . | quote }}
             {{- end }}
-            {{- if kindIs "bool" .rerunWithLatestVersion }}
+            {{- if not (kindIs "invalid" .rerunWithLatestVersion) }}
+            {{- /* A string is passed on too, so boot refuses anything but true or false. */}}
             - name: DEXAFLOW_UI_RERUN_WITH_LATEST_VERSION
-              value: {{ .rerunWithLatestVersion | quote }}
+              value: {{ toString .rerunWithLatestVersion | quote }}
             {{- end }}
             {{- with .externalLog }}
             {{- if .url }}

@@ -54,3 +54,20 @@ tests:
       - notMatchRegex:
           path: spec.template.spec.containers[0].env[*].name
           pattern: ^DEXAFLOW_UI_(HIDE_PAUSED|REQUIRE_CONFIRMATION|DEFAULT_WRAP|DASHBOARD_ALERT|RERUN_WITH|EXTERNAL_LOG)
+
+  - it: reads a string "false" as false and passes a string rerun value on
+    set:
+      ui.defaultWrap: "false"
+      ui.hidePausedDagsByDefault: "true"
+      ui.rerunWithLatestVersion: "true"
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_DEFAULT_WRAP, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_HIDE_PAUSED_DAGS_BY_DEFAULT, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_UI_RERUN_WITH_LATEST_VERSION, value: "true"}

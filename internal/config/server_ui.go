@@ -108,6 +108,10 @@ func validateUIBehavior(u UISection) error {
 		if err := json.Unmarshal([]byte(u.DashboardAlert), &alerts); err != nil {
 			return fmt.Errorf("ui.dashboard_alert must be a JSON array of {text, category} objects: %w", err)
 		}
+		if alerts == nil {
+			// JSON null decodes to a nil slice; the UI iterates the list.
+			return errors.New("ui.dashboard_alert must be a JSON array of {text, category} objects, not null")
+		}
 		for i, alert := range alerts {
 			if err := checkDashboardAlert(alert); err != nil {
 				return fmt.Errorf("ui.dashboard_alert[%d]: %w", i, err)
