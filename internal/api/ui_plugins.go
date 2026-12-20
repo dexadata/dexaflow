@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"gopkg.in/yaml.v3"
@@ -375,7 +376,21 @@ func registerUIPlugins(r gin.IRouter, plugins *UIPlugins, tokens bool) {
 	}
 	list = append(list, plugins.plugins...)
 	body := gin.H{"plugins": list, "total_entries": len(list)}
-	r.GET("/api/v2/plugins", func(c *gin.Context) { c.JSON(http.StatusOK, body) })
+	// Under server.base_path the server's own URLs carry the prefix (#1145).
+	// The prefix is fixed for the process, so the body is built once.
+	var underOnce sync.Once
+	var under gin.H
+	r.GET("/api/v2/plugins", func(c *gin.Context) {
+		prefix := basePath(c.Request.Context())
+		if prefix == "" {
+			c.JSON(http.StatusOK, body)
+			return
+		}
+		underOnce.Do(func() {
+			under = gin.H{"plugins": pluginsUnder(prefix, list), "total_entries": len(list)}
+		})
+		c.JSON(http.StatusOK, under)
+	})
 
 	importErrors := plugins.errors
 	if importErrors == nil {
@@ -440,4 +455,42 @@ func openUIPluginFile(dir, file string) (*os.File, fs.FileInfo, error) {
 		return nil, nil, errors.New("not a regular file")
 	}
 	return f, info, nil
+}
+
+// pluginURLFields are the view fields that hold a URL.
+var pluginURLFields = []string{"href", "bundle_url", "icon", "icon_dark_mode"}
+
+// pluginsUnder copies list with the URLs the server serves itself (plugin
+// files and the API tokens screen) under prefix. A URL the operator wrote
+// to somewhere else is kept. list is not changed.
+func pluginsUnder(prefix string, list []gin.H) []gin.H {
+	out := make([]gin.H, len(list))
+	for i, p := range list {
+		cp := make(gin.H, len(p))
+		for k, v := range p {
+			cp[k] = v
+		}
+		for _, kind := range []string{"react_apps", "external_views"} {
+			views, ok := p[kind].([]gin.H)
+			if !ok {
+				continue
+			}
+			moved := make([]gin.H, len(views))
+			for j, view := range views {
+				mv := make(gin.H, len(view))
+				for k, v := range view {
+					mv[k] = v
+				}
+				for _, f := range pluginURLFields {
+					if s, ok := view[f].(string); ok && (strings.HasPrefix(s, uiPluginsPrefix) || s == apiTokensPagePath) {
+						mv[f] = prefix + s
+					}
+				}
+				moved[j] = mv
+			}
+			cp[kind] = moved
+		}
+		out[i] = cp
+	}
+	return out
 }

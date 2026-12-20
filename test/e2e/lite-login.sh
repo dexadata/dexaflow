@@ -119,11 +119,12 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "${BASE}/")"
 pass "unauthenticated shell redirects to login (gate)"
 
 # The IDE entry button is injected into the UI shell, with its inline SVG icon
-# (regression guard for #88 — the icon must not silently vanish). The shell is
+# (regression guard for #88: the icon must not silently vanish). The shell is
 # now behind the login gate, so request it WITH the token.
+# The href is relative so it follows the shell's base href (#1145).
 curl -s "${AUTH[@]}" "${BASE}/" > "$HOME_DIR/home.html"
 grep -q "leoflow-ide-button" "$HOME_DIR/home.html" \
-  && grep -q 'href="/ide"' "$HOME_DIR/home.html" \
+  && grep -q 'href="ide"' "$HOME_DIR/home.html" \
   && grep -q "<svg" "$HOME_DIR/home.html" \
   || fail "UI shell missing the IDE button or its icon"
 pass "IDE button with icon injected into the UI shell"

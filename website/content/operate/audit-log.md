@@ -30,13 +30,14 @@ Dexaflow database, one row per action, and belong to a tenant.
 | `variable.create`, `variable.update`, `variable.delete` | A variable is created, changed or deleted. A `POST` of an existing key is an update. |
 | `pool.create`, `pool.update`, `pool.delete` | A pool is created, resized or changed, or deleted. |
 | `secret.scope_warning` | A task asked for a secret its DAG did not declare. |
-| `secret.liveness_would_deny`, `secret.liveness_denied` | A secret was asked for by a task instance that was no longer live, under `auth.secret_liveness_mode` `observe` or `enforce` ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)). |
+| `secret.liveness_would_deny`, `secret.liveness_denied` | A secret was asked for, or an XCom pushed (`kind` `xcom`), by a task instance that was no longer live, under `auth.secret_liveness_mode` `observe` or `enforce` ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)). |
 | `api_token.create`, `api_token.revoke` | A user creates or revokes an API token. |
 | `api_token.retire_expired` | An expired token is replaced by a new one. |
 | `oidc.login.success`, `oidc.login.failure`, `oidc.tenant_pin_rejected`, `oidc.jit_provision` | Single sign-on through OIDC, and the first sign-in that creates the user. |
 | `oidc.cli_code`, `oidc.cli_consent`, `oidc.cli_device_verify` | `dexaflow login` through the browser. |
 | `issuer.login.success`, `issuer.login.failure`, `issuer.bearer.failure` | Sign-in through a trusted issuer, and a bearer token from it that is refused. |
 | `ci_oidc.exchange` | A CI job exchanges its identity token for a Dexaflow token. |
+| `auth.token_exchange` | A task or warm worker pod exchanges its projected ServiceAccount token for its agent token (`auth.agent_token_transport: exchange`), with the `outcome` (`success`, `past_credential_lifetime`, `mint_failed`), the pod and the attempt or worker. An exchange refused before its pod resolves to an attempt (a token TokenReview rejects) is only logged, since anything that reaches the agent port can cause one. |
 | `auth.login` | A password sign-in while OIDC is off, accepted or refused for bad credentials. |
 | `auth.break_glass` | A password sign-in while OIDC is on, allowed or refused. |
 | `user.create` | A user is created. |

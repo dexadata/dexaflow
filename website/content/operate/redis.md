@@ -21,8 +21,20 @@ it keeps XCom in Postgres and tails logs in process
 
 The rate limits of the sign-in routes (failed password logins, token
 renewal, SSO, CLI device sign-in, CI token exchange) count in Redis so that
-the limit holds across API replicas and the HPA; without Redis each replica
-would allow the full limit on its own.
+the limit holds across API replicas and the HPA. A Cluster server running
+without Redis ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)) counts them in
+the `UNLOGGED` Postgres table `rate_limit_counters` instead, one upsert per
+counted attempt, with the same fallback to a per replica count while the
+database is unreachable; a database crash restarts the current window, as a
+Redis flush does ([#2734](https://github.com/dexadata/dexaflow/issues/2734)).
+
+A Cluster server running without Redis ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/))
+streams the live tail over Postgres `LISTEN/NOTIFY` instead: each replica
+holds one listening connection of its own (on the database URL, so never
+through a transaction-mode pooler, like the leader election connection),
+publishes only while someone follows an attempt, and records who follows in
+the `UNLOGGED` table `log_tail_followers`
+([#2733](https://github.com/dexadata/dexaflow/issues/2733)).
 
 Nothing takes a lock in Redis. Scheduling, leader election and dispatch state
 live in Postgres only, so a Redis outage never runs a task twice or loses a

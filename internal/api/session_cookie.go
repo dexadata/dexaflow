@@ -119,6 +119,13 @@ func setSessionCookie(c *gin.Context, token string, ttl time.Duration, spec sess
 func clearSessionCookie(c *gin.Context, spec sessionCookieSpec) {
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie(spec.cookieName(), "", -1, sessionCookiePath, "", cookieSecure(spec.insecure), true)
+	// Under server.base_path the cookie above lands at the prefix; one set at
+	// "/" before the install moved under it would keep the browser signed in
+	// (#1145).
+	setRootCookie(c.Request.Context(), &http.Cookie{ //nolint:gosec // G124: Secure follows auth.session_cookie_insecure, like the cookie above
+		Name: spec.cookieName(), Path: sessionCookiePath, MaxAge: -1,
+		Secure: cookieSecure(spec.insecure), HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	})
 }
 
 // cookieSecure reports whether the auth cookies carry Secure. It is true unless

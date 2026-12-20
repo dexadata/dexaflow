@@ -267,7 +267,10 @@ holds, then re-run.
 | 067 (`warm_worker_identity`) | 67 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 66; retry when `task_instances` is quiet |
 | 068 (`plan_changes` feed) | 68 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so neither table nor trigger is there yet | 67; retry when `task_instances`, `dag_runs`, `dags`, `pools` and `tenants` are quiet, with the scheduler scaled down or idle |
 | 069 (secret use grants) | 69 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 68 |
-| 070 (`triggered_by`) | 70 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 69; retry when `dag_runs` is quiet |
+| 070 (`rate_limit_counters`) | 70 | nothing: one implicit transaction, rolled back, so the table is not there yet | 69 |
+| 071 (`xcom_values`) | 71 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 70 |
+| 072 (`log_tail_followers`) | 72 | nothing: one statement, rolled back, so the table is not there yet | 71 |
+| 073 (`triggered_by`) | 73 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 72; retry when `dag_runs` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1883,7 +1886,7 @@ principal created since the upgrade, or set `enforce`, before rolling back.
 
 ## Upgrading to 0.6.3: TriggerDagRunOperator runs in the scheduler
 
-Migration `070_dag_runs_triggered_by` adds three nullable columns to
+Migration `073_dag_runs_triggered_by` adds three nullable columns to
 `dag_runs` (`triggered_by_run_id`, `triggered_by_task_id`,
 `triggered_by_epoch`) in one short transaction; nothing is rewritten. They
 record which `TriggerDagRunOperator` task created a run
@@ -1891,5 +1894,5 @@ record which `TriggerDagRunOperator` task created a run
 reads nor writes them, so a rollback keeps working; the runs a trigger task
 created stay. Upgrade every replica before deploying a DAG that uses the
 operator: an older version does not know the `trigger_dag_run` task type. If
-the migration is interrupted, follow the 070 row of
+the migration is interrupted, follow the 073 row of
 [An interrupted migration](#an-interrupted-migration).

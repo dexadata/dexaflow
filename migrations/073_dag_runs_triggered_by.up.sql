@@ -1,4 +1,4 @@
--- 070_dag_runs_triggered_by.up.sql
+-- 073_dag_runs_triggered_by.up.sql
 -- The task that created a run (TriggerDagRunOperator, ADR 0103 item 4,
 -- #2343): the source run, its task and the attempt epoch of the task when it
 -- created or last reset the run. A run created any other way has none. The
