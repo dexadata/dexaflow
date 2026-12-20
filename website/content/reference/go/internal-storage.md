@@ -21,6 +21,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [func NewCacheRedisClient\(cfg RedisOptions\) \(redis.UniversalClient, error\)](<#NewCacheRedisClient>)
 - [func NewLeaderPool\(ctx context.Context, cfg DatabaseOptions\) \(\*pgxpool.Pool, error\)](<#NewLeaderPool>)
 - [func NewListenPool\(ctx context.Context, cfg DatabaseOptions\) \(\*pgxpool.Pool, error\)](<#NewListenPool>)
+- [func NewTailReadClient\(cfg RedisOptions\) \(redis.UniversalClient, error\)](<#NewTailReadClient>)
 - [func RedisURLHasPassword\(rawURL string\) bool](<#RedisURLHasPassword>)
 - [func SecretScopingDefault\(ctx context.Context, pg \*Postgres\) \(policy string, found bool, err error\)](<#SecretScopingDefault>)
 - [func TryKeyMigrationLockExclusive\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockExclusive>)
@@ -618,6 +619,15 @@ func NewListenPool(ctx context.Context, cfg DatabaseOptions) (*pgxpool.Pool, err
 ```
 
 NewListenPool opens the single\-connection pool the live log tail holds for LISTEN on the Postgres datastore \(ADR 0117, \#2733\). It is built like the leader pool, for the same reasons: a session that LISTENs must be one stable connection to the database itself, never recycled on a timer and never a transaction\-mode pooler's, and a peer that vanished is noticed by keepalives within about a minute.
+
+<a name="NewTailReadClient"></a>
+## func [NewTailReadClient](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L174>)
+
+```go
+func NewTailReadClient(cfg RedisOptions) (redis.UniversalClient, error)
+```
+
+NewTailReadClient builds the client the live tail's blocking stream reads use, apart from the main client so they never hold the connections XCom and the counters use. It does not dial: the first read does.
 
 <a name="RedisURLHasPassword"></a>
 ## func [RedisURLHasPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_auth.go#L20>)
