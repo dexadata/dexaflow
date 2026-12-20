@@ -20,6 +20,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [func KeyMigrationLockHeld\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#KeyMigrationLockHeld>)
 - [func NewCacheRedisClient\(cfg RedisOptions\) \(redis.UniversalClient, error\)](<#NewCacheRedisClient>)
 - [func NewLeaderPool\(ctx context.Context, cfg DatabaseOptions\) \(\*pgxpool.Pool, error\)](<#NewLeaderPool>)
+- [func NewListenPool\(ctx context.Context, cfg DatabaseOptions\) \(\*pgxpool.Pool, error\)](<#NewListenPool>)
 - [func NewTailReadClient\(cfg RedisOptions\) \(redis.UniversalClient, error\)](<#NewTailReadClient>)
 - [func RedisURLHasPassword\(rawURL string\) bool](<#RedisURLHasPassword>)
 - [func SecretScopingDefault\(ctx context.Context, pg \*Postgres\) \(policy string, found bool, err error\)](<#SecretScopingDefault>)
@@ -247,6 +248,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) RecordSecretLivenessDenial\(ctx context.Context, tenantID, dagID, runID, taskID string, tryNumber int, kind, mode string\) error](<#Repository.RecordSecretLivenessDenial>)
   - [func \(r \*Repository\) RecordSecretScopeWarning\(ctx context.Context, tenantID, dagID, runID, taskID, kind string, declared, total int\) error](<#Repository.RecordSecretScopeWarning>)
   - [func \(r \*Repository\) RecordTaskActionAudit\(ctx context.Context, tenant, userID, action, dagID, runID, taskID string, tryNumber int\) error](<#Repository.RecordTaskActionAudit>)
+  - [func \(r \*Repository\) RecordTokenExchange\(ctx context.Context, tenantID, outcome string, fields map\[string\]string\) error](<#Repository.RecordTokenExchange>)
   - [func \(r \*Repository\) RecordUserCreatedAudit\(ctx context.Context, tenant, actorUserID, createdUserID, email, roles string\) error](<#Repository.RecordUserCreatedAudit>)
   - [func \(r \*Repository\) ReencryptSecrets\(ctx context.Context\) \(ReencryptResult, error\)](<#Repository.ReencryptSecrets>)
   - [func \(r \*Repository\) RegisterDagVersion\(ctx context.Context, tenant string, spec domain.DAGSpec, specHash string\) \(bool, error\)](<#Repository.RegisterDagVersion>)
@@ -413,6 +415,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func NewXComIndex\(pg \*Postgres\) \*XComIndex](<#NewXComIndex>)
   - [func \(x \*XComIndex\) PurgeExpired\(ctx context.Context\) error](<#XComIndex.PurgeExpired>)
   - [func \(x \*XComIndex\) RecordXCom\(ctx context.Context, e xcom.IndexEntry\) error](<#XComIndex.RecordXCom>)
+  - [func \(x \*XComIndex\) RecordXComTx\(ctx context.Context, tx pgx.Tx, e xcom.IndexEntry\) error](<#XComIndex.RecordXComTx>)
 - [type XComReader](<#XComReader>)
   - [func NewXComReader\(pg \*Postgres, backend xcom.Backend\) \*XComReader](<#NewXComReader>)
   - [func \(r \*XComReader\) GetXCom\(ctx context.Context, tenant, dagID, runID, taskID, key string\) \(xcom.Entry, error\)](<#XComReader.GetXCom>)
@@ -607,6 +610,15 @@ NewLeaderPool opens a dedicated single\-connection pool for the scheduler adviso
 It is not theoretical. A 15.7\-hour soak recorded 15 step\-downs, one per hour, in a single\-process deployment where nothing was contending for the lock \(\#1199\). On one replica the cost is a pause; on several it moves leadership, and everything the leader was in the middle of, on a timer nobody chose.
 
 Recycling buys this pool nothing anyway. watchLeadership queries every 5s, so a connection that really dies is caught within a tick and the step\-down that follows is a true one.
+
+<a name="NewListenPool"></a>
+## func [NewListenPool](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L420>)
+
+```go
+func NewListenPool(ctx context.Context, cfg DatabaseOptions) (*pgxpool.Pool, error)
+```
+
+NewListenPool opens the single\-connection pool the live log tail holds for LISTEN on the Postgres datastore \(ADR 0117, \#2733\). It is built like the leader pool, for the same reasons: a session that LISTENs must be one stable connection to the database itself, never recycled on a timer and never a transaction\-mode pooler's, and a peer that vanished is noticed by keepalives within about a minute.
 
 <a name="NewTailReadClient"></a>
 ## func [NewTailReadClient](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L174>)
@@ -1495,7 +1507,7 @@ func (p *Postgres) CheckRowSecurity(ctx context.Context) error
 CheckRowSecurity returns ErrRowSecurityOff, naming the tables, unless every tenant table has row level security on, forced and with its policy.
 
 <a name="Postgres.Close"></a>
-### func \(\*Postgres\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L531>)
+### func \(\*Postgres\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L549>)
 
 ```go
 func (p *Postgres) Close()
@@ -1504,7 +1516,7 @@ func (p *Postgres) Close()
 Close releases the connection pools.
 
 <a name="Postgres.ForAgents"></a>
-### func \(\*Postgres\) [ForAgents](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L493>)
+### func \(\*Postgres\) [ForAgents](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L511>)
 
 ```go
 func (p *Postgres) ForAgents(ctx context.Context, cfg DatabaseOptions) (*Postgres, func(), error)
@@ -1524,7 +1536,7 @@ func (p *Postgres) ForFencedScheduler(ctx context.Context, cfg DatabaseOptions, 
 ForFencedScheduler is ForScheduler for a leader with scheduler.lease\_fencing on: always a dedicated pool, of database.scheduler\_max\_conns connections or 8 when it is unset, whose sessions carry lease's term. onFenced, when set, is called for each write the fence refuses.
 
 <a name="Postgres.ForScheduler"></a>
-### func \(\*Postgres\) [ForScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L472>)
+### func \(\*Postgres\) [ForScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L490>)
 
 ```go
 func (p *Postgres) ForScheduler(ctx context.Context, cfg DatabaseOptions) (*Postgres, func(), error)
@@ -1535,7 +1547,7 @@ ForScheduler returns the handle the scheduler side should use, and a func that r
 With database.scheduler\_max\_conns unset it is p itself and the release func does nothing: the scheduler shares the main pool, as it always has. With it set, it is a dedicated pool of that size, without the API statement timeout, so a burst of API traffic holding every main pool connection cannot stall a scheduler tick or a reaper behind it. The dedicated handle shares p's spec cache, so the scheduler and the agent path still decode each version once.
 
 <a name="Postgres.Ping"></a>
-### func \(\*Postgres\) [Ping](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L526>)
+### func \(\*Postgres\) [Ping](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/postgres.go#L544>)
 
 ```go
 func (p *Postgres) Ping(ctx context.Context) error
@@ -2544,7 +2556,7 @@ func (r *Repository) ListAPITokens(ctx context.Context, tenant, ownerID string, 
 ListAPITokens returns a page of the tenant's unrevoked tokens, newest first, and their total. ownerID limits them to one user; empty lists every owner's.
 
 <a name="Repository.ListAuditLogs"></a>
-### func \(\*Repository\) [ListAuditLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L258>)
+### func \(\*Repository\) [ListAuditLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L287>)
 
 ```go
 func (r *Repository) ListAuditLogs(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.AuditLogEntry, int, error)
@@ -2553,7 +2565,7 @@ func (r *Repository) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 ListAuditLogs returns a page of audit\-log entries for the tenant, newest first, optionally filtered to a single DAG \(dagID == "" means no filter\).
 
 <a name="Repository.ListAuditLogsAfter"></a>
-### func \(\*Repository\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L301>)
+### func \(\*Repository\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L330>)
 
 ```go
 func (r *Repository) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
@@ -2857,7 +2869,7 @@ tenantID is the tenant UUID the agent token carries \(not the tenant name\): the
 func (r *Repository) RecordSecretScopeWarning(ctx context.Context, tenantID, dagID, runID, taskID, kind string, declared, total int) error
 ```
 
-RecordSecretScopeWarning records that a task received the full tenant secret set while it declared only a narrower subset, possibly an empty one \(\#800\) \(ADR 0045, ADR 0055\): under secret\_scoping: enforce it would receive only its declared set. It is scoped to the DAG resource so the event surfaces on the DAG's Audit Log tab, with the kind \("variables" or "connections"\), the run and task, and the declared/total counts in metadata. It records counts only, never secret names or values.
+RecordSecretScopeWarning records that a task received the full tenant secret set while it declared only a narrower subset, possibly an empty one \(\#800\) \(ADR 0045, ADR 0055\): under secret\_scoping: enforce it would receive only its declared set. It is scoped to the DAG resource so the event surfaces on the DAG's Audit Log tab, with the kind \("variables", "connections" or "xcom"\), the run and task, and the declared/total counts in metadata. It records counts only, never secret names or values.
 
 tenantID is the tenant UUID the agent token carries \(not the tenant name\): the caller is the agent RPC path, which passes AgentIdentity.TenantID. Resolving it by name silently dropped every row \(\#722\), so mirror the secret\-delivery path and parse it as a UUID.
 
@@ -2869,6 +2881,15 @@ func (r *Repository) RecordTaskActionAudit(ctx context.Context, tenant, userID, 
 ```
 
 RecordTaskActionAudit logs a task\-level action \(clear, mark state\) with the acting user and the run/task/try in metadata, so the Audit Log view shows the owner and the task columns. Scoped to the DAG \(resource\_id = dag\_id\) so it appears on the DAG's Audit Log tab.
+
+<a name="Repository.RecordTokenExchange"></a>
+### func \(\*Repository\) [RecordTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L259>)
+
+```go
+func (r *Repository) RecordTokenExchange(ctx context.Context, tenantID, outcome string, fields map[string]string) error
+```
+
+RecordTokenExchange writes the audit event of an agent token exchange \(\#2690\), action auth.token\_exchange, in the tenant whose UUID the exchanged identity carries. fields carry the pod and the identity, never a token.
 
 <a name="Repository.RecordUserCreatedAudit"></a>
 ### func \(\*Repository\) [RecordUserCreatedAudit](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L69>)
@@ -4454,7 +4475,7 @@ type WarmExecution struct {
 ```
 
 <a name="XComIndex"></a>
-## type [XComIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L17-L20>)
+## type [XComIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L18-L21>)
 
 XComIndex is the Postgres\-backed XCom metadata index. It implements xcom.Index, recording each pushed value so the API can find and list it.
 
@@ -4465,7 +4486,7 @@ type XComIndex struct {
 ```
 
 <a name="NewXComIndex"></a>
-### func [NewXComIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L23>)
+### func [NewXComIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L24>)
 
 ```go
 func NewXComIndex(pg *Postgres) *XComIndex
@@ -4474,7 +4495,7 @@ func NewXComIndex(pg *Postgres) *XComIndex
 NewXComIndex builds an XComIndex over the given Postgres connection.
 
 <a name="XComIndex.PurgeExpired"></a>
-### func \(\*XComIndex\) [PurgeExpired](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L53>)
+### func \(\*XComIndex\) [PurgeExpired](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L64>)
 
 ```go
 func (x *XComIndex) PurgeExpired(ctx context.Context) error
@@ -4483,7 +4504,7 @@ func (x *XComIndex) PurgeExpired(ctx context.Context) error
 PurgeExpired deletes xcom\_index rows past their expiry. Redis expires the values natively; this reclaims the metadata rows. A backlog of expired rows can take longer than the API statement timeout, which the janitor shares when the scheduler has no pool of its own, so it runs without it.
 
 <a name="XComIndex.RecordXCom"></a>
-### func \(\*XComIndex\) [RecordXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L28>)
+### func \(\*XComIndex\) [RecordXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L29>)
 
 ```go
 func (x *XComIndex) RecordXCom(ctx context.Context, e xcom.IndexEntry) error
@@ -4491,8 +4512,17 @@ func (x *XComIndex) RecordXCom(ctx context.Context, e xcom.IndexEntry) error
 
 RecordXCom upserts the metadata for a pushed XCom value.
 
+<a name="XComIndex.RecordXComTx"></a>
+### func \(\*XComIndex\) [RecordXComTx](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L35>)
+
+```go
+func (x *XComIndex) RecordXComTx(ctx context.Context, tx pgx.Tx, e xcom.IndexEntry) error
+```
+
+RecordXComTx upserts the metadata for a pushed XCom value inside tx, the transaction that writes the value on the Postgres datastore \(\#2732\).
+
 <a name="XComReader"></a>
-## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L61-L64>)
+## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L72-L75>)
 
 XComReader reads XCom values for the API: it resolves the Redis key from the Postgres index by name and fetches the value from the backend.
 
@@ -4503,7 +4533,7 @@ type XComReader struct {
 ```
 
 <a name="NewXComReader"></a>
-### func [NewXComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L68>)
+### func [NewXComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L79>)
 
 ```go
 func NewXComReader(pg *Postgres, backend xcom.Backend) *XComReader
@@ -4512,7 +4542,7 @@ func NewXComReader(pg *Postgres, backend xcom.Backend) *XComReader
 NewXComReader builds an XComReader over the given Postgres connection and XCom backend.
 
 <a name="XComReader.GetXCom"></a>
-### func \(\*XComReader\) [GetXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L74>)
+### func \(\*XComReader\) [GetXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L85>)
 
 ```go
 func (r *XComReader) GetXCom(ctx context.Context, tenant, dagID, runID, taskID, key string) (xcom.Entry, error)
@@ -4521,7 +4551,7 @@ func (r *XComReader) GetXCom(ctx context.Context, tenant, dagID, runID, taskID, 
 GetXCom returns the XCom entry for the named value, or domain.ErrNotFound when it is absent or expired \(in the index or in Redis\).
 
 <a name="XComReader.ListXComEntries"></a>
-### func \(\*XComReader\) [ListXComEntries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L96>)
+### func \(\*XComReader\) [ListXComEntries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L107>)
 
 ```go
 func (r *XComReader) ListXComEntries(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.XComEntryMeta, error)

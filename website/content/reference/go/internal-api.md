@@ -22,6 +22,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [func DevLoopbackOnly\(\) gin.HandlerFunc](<#DevLoopbackOnly>)
 - [func GzipJSON\(\) gin.HandlerFunc](<#GzipJSON>)
 - [func JWTAuth\(authn auth.Authenticator\) gin.HandlerFunc](<#JWTAuth>)
+- [func MountAtBasePath\(prefix string, h http.Handler\) http.Handler](<#MountAtBasePath>)
 - [func NewServer\(deps Dependencies\) \(\*gin.Engine, error\)](<#NewServer>)
 - [func NoStoreOnVolatileRoutes\(\) gin.HandlerFunc](<#NoStoreOnVolatileRoutes>)
 - [func ObservabilityHandler\(registry \*prometheus.Registry, checks map\[string\]HealthChecker, opts ...ObservabilityOption\) http.Handler](<#ObservabilityHandler>)
@@ -244,6 +245,15 @@ func JWTAuth(authn auth.Authenticator) gin.HandlerFunc
 ```
 
 JWTAuth validates the bearer token on protected routes and stores the user.
+
+<a name="MountAtBasePath"></a>
+## func [MountAtBasePath](<https://github.com/dexadata/dexaflow/blob/main/internal/api/base_path.go#L25>)
+
+```go
+func MountAtBasePath(prefix string, h http.Handler) http.Handler
+```
+
+MountAtBasePath serves h under prefix, such as /dexaflow, for a host shared by path \(\#1145\). A request under the prefix reaches h with the prefix stripped, so every route, middleware and public\-path check works as at the root. The root\-relative URLs h writes back are put under the prefix: the Location of a redirect and the Path of a cookie. /healthz and /readyz also answer at the root, so the probes need no change; anything else outside the prefix is 404, and the bare prefix redirects to prefix \+ "/". An empty prefix returns h unchanged.
 
 <a name="NewServer"></a>
 ## func [NewServer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/server.go#L41>)
@@ -570,7 +580,7 @@ type CIOIDCVerifier interface {
 ```
 
 <a name="CLIDeviceStore"></a>
-## type [CLIDeviceStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/cli_device.go#L195-L210>)
+## type [CLIDeviceStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/cli_device.go#L197-L212>)
 
 CLIDeviceStore keeps the device sign\-ins of the CLI \(ADR 0081\). storage implements it. Every method decides on the database's clock and keys a sign\-in by the HMAC of its codes, never the codes.
 
@@ -1531,7 +1541,7 @@ type UIDeps struct {
 ```
 
 <a name="UIPluginImportError"></a>
-## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L155>)
+## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L156>)
 
 UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
 
@@ -1540,7 +1550,7 @@ type UIPluginImportError = uiPluginImportError
 ```
 
 <a name="UIPlugins"></a>
-## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L84-L92>)
+## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L85-L93>)
 
 UIPlugins is what ui.plugins\_dir declared: the plugins that validated, in Airflow's PluginResponse shape, and one import error per plugin that did not.
 
@@ -1551,7 +1561,7 @@ type UIPlugins struct {
 ```
 
 <a name="LoadUIPlugins"></a>
-### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L98>)
+### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L99>)
 
 ```go
 func LoadUIPlugins(dir string) (*UIPlugins, error)
@@ -1560,7 +1570,7 @@ func LoadUIPlugins(dir string) (*UIPlugins, error)
 LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir that cannot be read is an error, so a typo in ui.plugins\_dir fails boot instead of serving no plugins in silence; a single plugin that does not validate only becomes an import error.
 
 <a name="UIPlugins.ImportErrors"></a>
-### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L158>)
+### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L159>)
 
 ```go
 func (p *UIPlugins) ImportErrors() []UIPluginImportError
@@ -1569,7 +1579,7 @@ func (p *UIPlugins) ImportErrors() []UIPluginImportError
 ImportErrors are the plugins that did not load.
 
 <a name="UIPlugins.Len"></a>
-### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L151>)
+### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L152>)
 
 ```go
 func (p *UIPlugins) Len() int

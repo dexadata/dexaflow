@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -125,9 +126,89 @@ type PodLookup func(namespace, name string) (*corev1.Pod, bool)
 type PodResolver struct {
 	client    kubernetes.Interface
 	namespace string
+	// verifier checks the identity signature the control plane stamps on the
+	// pods it creates (#2688); nil checks none. bootedAt is when this
+	// resolver began verifying: a pod created before it may carry none, being
+	// from a control plane that did not sign yet. now is the clock.
+	verifier IdentityVerifier
+	bootedAt time.Time
+	now      func() time.Time
 
 	mu     sync.RWMutex
 	caches []PodLookup
+}
+
+// IdentityVerifier checks a pod identity signature. *auth.PodIdentityMAC
+// satisfies it.
+type IdentityVerifier interface {
+	Verify(payload []byte, sig string) bool
+}
+
+// SetIdentityVerifier makes the resolver refuse a pod whose identity does not
+// carry a valid control-plane signature (#2688), so a pod created or edited
+// by anyone else in the task namespace cannot claim an identity of its own
+// choosing, nor reuse the signature of another pod: the signature covers the
+// pod's name and the time it was signed, which must sit within
+// SignatureCreationSkew of the pod's creation.
+//
+// A pod created before bootedAt and carrying no signature comes from a
+// control plane that did not sign yet, during an upgrade. Such a task pod is
+// accepted with a warning: its credentials stay bounded by its attempt's
+// lifetime ceiling. Such a warm pod, which has no ceiling, is accepted only
+// for UnsignedWarmPodGrace after bootedAt, after which the pool replaces it.
+// A pod created after bootedAt must be signed. Set it before the exchange
+// serves.
+func (r *PodResolver) SetIdentityVerifier(v IdentityVerifier, bootedAt time.Time) {
+	r.verifier, r.bootedAt = v, bootedAt
+	if r.now == nil {
+		r.now = time.Now
+	}
+}
+
+// SignatureCreationSkew is how far apart the time a pod was signed and its
+// creation time may sit (#2688). The executor signs a pod right before it
+// creates it, so a larger gap means the signature was made for another pod
+// of the same name, deleted since.
+const SignatureCreationSkew = 5 * time.Minute
+
+// UnsignedWarmPodGrace is how long after the resolver starts verifying an
+// unsigned warm pod from before it is still accepted (#2688): long enough for
+// a rolling upgrade, after which the warm pool replaces it with a signed one.
+const UnsignedWarmPodGrace = 15 * time.Minute
+
+// checkSignature verifies the identity signature of got, whose identity
+// payload for a signing time is payload. warm says got is a warm pod.
+func (r *PodResolver) checkSignature(ns string, got *corev1.Pod, warm bool, payload func(signedAt int64) []byte) error {
+	if r.verifier == nil {
+		return nil
+	}
+	raw := got.Annotations[executor.AgentIdentitySignatureAnnotation]
+	created := got.CreationTimestamp.Time
+	if raw == "" {
+		return r.checkUnsigned(ns, got, warm)
+	}
+	signedAt, sig, ok := executor.ParseIdentitySignature(raw)
+	if !ok || !r.verifier.Verify(payload(signedAt), sig) {
+		return fmt.Errorf("pod %s/%s identity signature does not verify", ns, got.Name)
+	}
+	if gap := created.Sub(time.Unix(signedAt, 0)).Abs(); gap > SignatureCreationSkew {
+		return fmt.Errorf("pod %s/%s identity was signed %s away from the pod's creation, more than %s: it was signed for another pod", ns, got.Name, gap.Round(time.Second), SignatureCreationSkew)
+	}
+	return nil
+}
+
+// checkUnsigned decides on a pod that carries no identity signature.
+func (r *PodResolver) checkUnsigned(ns string, got *corev1.Pod, warm bool) error {
+	created := got.CreationTimestamp.Time
+	if !created.Before(r.bootedAt) {
+		return fmt.Errorf("pod %s/%s has no identity signature", ns, got.Name)
+	}
+	if warm && !r.now().Before(r.bootedAt.Add(UnsignedWarmPodGrace)) {
+		return fmt.Errorf("warm pod %s/%s has no identity signature and the upgrade grace of %s is over", ns, got.Name, UnsignedWarmPodGrace)
+	}
+	slog.Warn("accepting a pod without an identity signature: it was created before this control plane signed pods",
+		"namespace", ns, "pod", got.Name, "created", created, "warm", warm)
+	return nil
 }
 
 // AddPodCache adds a cache the resolver reads a reviewed pod from before it
@@ -195,6 +276,12 @@ func (r *PodResolver) ResolveAgentSince(ctx context.Context, pod agentrpc.Review
 		return auth.AgentIdentity{}, time.Time{}, err
 	}
 	if got.Labels[executor.WarmWorkerLabel] == executor.WarmWorkerLabelValue {
+		payload := func(at int64) []byte {
+			return executor.WarmIdentityPayload(got.Name, at, got.Labels[executor.WarmDagVersionLabel], got.Labels[executor.WarmTenantLabel])
+		}
+		if serr := r.checkSignature(ns, got, true, payload); serr != nil {
+			return auth.AgentIdentity{}, time.Time{}, serr
+		}
 		dagVersion := got.Labels[executor.WarmDagVersionLabel]
 		if dagVersion == "" {
 			return auth.AgentIdentity{}, time.Time{}, fmt.Errorf("warm pod %s/%s has no %s label", ns, pod.PodName, executor.WarmDagVersionLabel)
@@ -210,8 +297,18 @@ func (r *PodResolver) ResolveAgentSince(ctx context.Context, pod agentrpc.Review
 			WorkerID:     workerID,
 		}, time.Time{}, nil
 	}
+	if serr := r.checkSignature(ns, got, false, taskPayload(got)); serr != nil {
+		return auth.AgentIdentity{}, time.Time{}, serr
+	}
 	id, err := taskIdentityFromPod(ns, pod.PodName, got)
 	return id, got.CreationTimestamp.Time, err
+}
+
+// taskPayload is the signed payload of a task pod for a signing time.
+func taskPayload(got *corev1.Pod) func(signedAt int64) []byte {
+	return func(at int64) []byte {
+		return executor.TaskIdentityPayload(got.Name, at, got.Annotations[executor.AgentIdentityAnnotation])
+	}
 }
 
 // ResolveTaskInstance resolves the reviewed pod to the task instance the executor
@@ -224,6 +321,9 @@ func (r *PodResolver) ResolveTaskInstance(ctx context.Context, pod agentrpc.Revi
 	ns, got, err := r.getReviewedPod(ctx, pod)
 	if err != nil {
 		return auth.AgentIdentity{}, err
+	}
+	if serr := r.checkSignature(ns, got, false, taskPayload(got)); serr != nil {
+		return auth.AgentIdentity{}, serr
 	}
 	return taskIdentityFromPod(ns, pod.PodName, got)
 }
