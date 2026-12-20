@@ -94,6 +94,9 @@ func classRef(t domain.TaskSpec) classRefDTO {
 	case domain.TaskTypePython:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.python"), ClassName: operatorName(t)}
 	case domain.TaskTypeBash:
+		if t.ExternalTaskMarker != nil {
+			return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskMarker"}
+		}
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.bash"), ClassName: "BashOperator"}
 	case domain.TaskTypeExternalWait:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskSensor"}
@@ -138,6 +141,9 @@ func operatorName(t domain.TaskSpec) string {
 		}
 		return "PythonOperator"
 	case domain.TaskTypeBash:
+		if t.ExternalTaskMarker != nil {
+			return "ExternalTaskMarker"
+		}
 		return "BashOperator"
 	case domain.TaskTypeExternalWait:
 		return "ExternalTaskSensor"

@@ -835,6 +835,70 @@ def _trigger_dag_run_spec(task, dag) -> dict[str, Any]:
     return spec
 
 
+# ExternalTaskMarker does nothing when it runs: it compiles to a bash task that
+# runs `true`, like EmptyOperator, carrying the DAG and task a clear of it
+# reaches (ADR 0103 item 6, #2344). Only the provider's own class.
+_EXTERNAL_TASK_MARKER = "airflow.providers.standard.sensors.external_task.ExternalTaskMarker"
+# The marker's logical date the clear API follows: only the source run's own,
+# Airflow's default, in any of its spellings.
+_MARKER_SOURCE_DATE = _SOURCE_LOGICAL_DATE | {
+    "{{ logical_date.isoformat() }}", "{{logical_date.isoformat()}}",
+    "{{ execution_date.isoformat() }}", "{{execution_date.isoformat()}}",
+}
+_MARKER_DEFAULT_DEPTH = 10
+
+
+def _is_external_task_marker(task) -> bool:
+    klass = type(task)
+    captured = klass.__dict__.get("__leoflow_operator_class__")
+    if captured is not None:
+        return captured == _EXTERNAL_TASK_MARKER
+    return f"{klass.__module__}.{klass.__qualname__}" == _EXTERNAL_TASK_MARKER
+
+
+def _external_task_marker_spec(task, dag) -> dict[str, Any]:
+    """Capture an ExternalTaskMarker as JSON literals. The clear API follows
+    it into the other DAG's runs at the same logical date, so a template or
+    another date is refused naming the field."""
+    args = dict(getattr(dag, "default_args", None) or {})
+    args.update(getattr(task, "__leoflow_args__", None) or {})
+    if not hasattr(task, "__leoflow_args__"):
+        # The real Airflow class (golden backend) keeps them as attributes.
+        for field in ("external_dag_id", "external_task_id", "logical_date", "recursion_depth"):
+            args.setdefault(field, getattr(task, field, None))
+    where = f"ExternalTaskMarker on task {task.task_id!r}"
+
+    def refuse(field: str, why: str):
+        raise ValueError(f"{where}: {field} is {why} (ADR 0103).")
+
+    def text(field: str, value) -> str:
+        if not isinstance(value, str) or not value:
+            refuse(field, f"{value!r}; it must be a non-empty string")
+        if "{{" in value or "{%" in value:
+            refuse(field, "a Jinja template, which the clear would have to render; "
+                          "use a literal value")
+        return value
+
+    spec: dict[str, Any] = {
+        "external_dag_id": text("external_dag_id", args.get("external_dag_id")),
+        "external_task_id": text("external_task_id", args.get("external_task_id")),
+    }
+    for field in ("logical_date", "execution_date"):
+        value = args.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str) or value.strip() not in _MARKER_SOURCE_DATE:
+            refuse(field, f"{value!r}; only the run's own logical date (the default) "
+                          "is supported")
+    depth = args.get("recursion_depth")
+    if depth is not None:
+        if isinstance(depth, bool) or not isinstance(depth, int) or depth < 2 or depth > 100:
+            refuse("recursion_depth", f"{depth!r}; give a whole number from 2 to 100")
+        if depth != _MARKER_DEFAULT_DEPTH:
+            spec["recursion_depth"] = depth
+    return spec
+
+
 # The standard time sensors compile to a time_wait the scheduler waits on its
 # own clock, with no pod (ADR 0103 item 8, #2345). Only the provider's own
 # classes: a subclass may override poke(), so it stays refused below.
@@ -1191,8 +1255,10 @@ _CROSS_DAG_ADVICE = (
 _METADATA_DB_OPERATORS = {
     "ExternalTaskSensor": ("the state of another DAG's runs and tasks", _CROSS_DAG_ADVICE,
                            "#2340"),
-    "ExternalTaskMarker": ("the state of another DAG's runs and tasks", _CROSS_DAG_ADVICE,
-                           "#2340"),
+    # Reached only by a subclass: the class itself compiles to a marker.
+    "ExternalTaskMarker": ("the state of another DAG's runs and tasks",
+                           "Use ExternalTaskMarker itself, which the Dexaflow clear "
+                           "follows", "#2344"),
     # Reached only by a subclass: the class itself compiles to trigger_dag_run.
     "TriggerDagRunOperator": ("a new run of another DAG, created by the scheduler",
                               "Use TriggerDagRunOperator itself, which the Dexaflow "
@@ -1483,6 +1549,11 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         # The scheduler answers it with no pod (#2348), so the metadata
         # database refusal does not apply to this class.
         task_type = "latest_only"
+    elif _is_external_task_marker(task):
+        # It does nothing when it runs (ADR 0103 item 6, #2344): one short
+        # pod running `true`, like EmptyOperator; the clear API reads the
+        # marker. Not a metadata database operator for this class.
+        task_type = "bash"
     elif _time_branch(task):
         # The scheduler decides it with no pod (#2349).
         task_type = "time_branch"
@@ -1537,6 +1608,8 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
     elif task_type == "bash":
         entry["entrypoint"] = _bash_command(task)
         _apply_task_params(task, dag, entry)
+        if _is_external_task_marker(task):
+            entry["external_task_marker"] = _external_task_marker_spec(task, dag)
     elif task_type == "airflow_operator":
         entry["operator_class"] = type(task).__leoflow_operator_class__
         xcom_input, operator_args = _split_operator_args(task, Path(source).stem)
@@ -2281,7 +2354,7 @@ def _is_task_bash(task) -> bool:
 
 
 def _bash_command(task) -> str:
-    if _is_empty_operator(task):
+    if _is_empty_operator(task) or _is_external_task_marker(task):
         return _EMPTY_COMMAND
     return getattr(task, "bash_command", "") or ""
 

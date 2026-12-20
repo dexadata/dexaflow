@@ -70,6 +70,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type Connection](<#Connection>)
   - [func ParseConnectionURI\(connID, uri string\) \(Connection, error\)](<#ParseConnectionURI>)
 - [type ConnectionPatch](<#ConnectionPatch>)
+- [type CrossDagDependency](<#CrossDagDependency>)
 - [type CurrentVersionChange](<#CurrentVersionChange>)
 - [type DAG](<#DAG>)
 - [type DAGSpec](<#DAGSpec>)
@@ -133,6 +134,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(p \*ExecutionPolicy\) HasTenants\(\) bool](<#ExecutionPolicy.HasTenants>)
   - [func \(p \*ExecutionPolicy\) TenantKeys\(\) \[\]string](<#ExecutionPolicy.TenantKeys>)
 - [type ExecutionPolicyConfig](<#ExecutionPolicyConfig>)
+- [type ExternalTaskMarkerSpec](<#ExternalTaskMarkerSpec>)
+  - [func \(m ExternalTaskMarkerSpec\) Depth\(\) int](<#ExternalTaskMarkerSpec.Depth>)
 - [type ExternalWaitSpec](<#ExternalWaitSpec>)
   - [func \(w \*ExternalWaitSpec\) Allowed\(\) \[\]string](<#ExternalWaitSpec.Allowed>)
   - [func \(w \*ExternalWaitSpec\) PokeInterval\(\) time.Duration](<#ExternalWaitSpec.PokeInterval>)
@@ -383,6 +386,12 @@ const DefaultCallbackStartWithin = 30 * time.Minute
 const DefaultCallbackTimeout = 10 * time.Minute
 ```
 
+<a name="DefaultMarkerRecursionDepth"></a>DefaultMarkerRecursionDepth is how many DAGs deep a clear follows ExternalTaskMarker tasks when the marker sets no recursion\_depth, as in Airflow.
+
+```go
+const DefaultMarkerRecursionDepth = 10
+```
+
 <a name="DefaultPoolName"></a>DefaultPoolName is the implicit pool a task with no declared pool draws from, so the admission gate is always well\-defined. Matches Airflow's default\_pool.
 
 ```go
@@ -417,6 +426,12 @@ const ExecutionPolicyTenantFallback = "*"
 
 ```go
 const IndexSecretID = "dexaflow_index_url"
+```
+
+<a name="MaxMarkerRecursionDepth"></a>MaxMarkerRecursionDepth bounds recursion\_depth, so one clear never walks an unbounded chain of DAGs.
+
+```go
+const MaxMarkerRecursionDepth = 100
 ```
 
 <a name="MaxSourceModeBytes"></a>MaxSourceModeBytes caps the dag.py a source\-mode version carries \(ADR 0067 §3\). The executor ships the source in a pod annotation, and Kubernetes caps all of a pod's annotations together at 256 KiB, so half of that leaves room for the annotations the executor and operators already set. A constant, not a knob.
@@ -1275,6 +1290,20 @@ type ConnectionPatch struct {
     Port        *int
     Extra       *string
     Description *string
+}
+```
+
+<a name="CrossDagDependency"></a>
+## type [CrossDagDependency](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/trigger_dag_run.go#L175-L180>)
+
+CrossDagDependency is one task that ties its DAG to another \(ADR 0103\): an external\_wait on OtherDagID, or a trigger\_dag\_run of OtherDagID.
+
+```go
+type CrossDagDependency struct {
+    DagID      string
+    TaskID     string
+    Type       TaskType
+    OtherDagID string
 }
 ```
 
@@ -2289,6 +2318,30 @@ type ExecutionPolicyConfig struct {
 }
 ```
 
+<a name="ExternalTaskMarkerSpec"></a>
+## type [ExternalTaskMarkerSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_task_marker.go#L18-L24>)
+
+ExternalTaskMarkerSpec is Airflow's ExternalTaskMarker \(ADR 0103 item 6, \#2344\): the task runs \`true\`, and clearing it also clears ExternalTaskID and its downstream tasks in the runs of ExternalDagID at the same logical date, in the same tenant.
+
+```go
+type ExternalTaskMarkerSpec struct {
+    ExternalDagID  string `json:"external_dag_id"`
+    ExternalTaskID string `json:"external_task_id"`
+    // RecursionDepth is how many DAGs deep the clear may follow markers; 0
+    // means DefaultMarkerRecursionDepth.
+    RecursionDepth int `json:"recursion_depth,omitempty"`
+}
+```
+
+<a name="ExternalTaskMarkerSpec.Depth"></a>
+### func \(ExternalTaskMarkerSpec\) [Depth](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_task_marker.go#L27>)
+
+```go
+func (m ExternalTaskMarkerSpec) Depth() int
+```
+
+Depth is the marker's recursion depth with the default applied.
+
 <a name="ExternalWaitSpec"></a>
 ## type [ExternalWaitSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/external_wait.go#L38-L48>)
 
@@ -3090,6 +3143,9 @@ type TaskSpec struct {
     // TriggerDagRun is the run a trigger_dag_run task creates (ADR 0103 item
     // 4, #2343); set only on that type.
     TriggerDagRun *TriggerDagRunSpec `json:"trigger_dag_run,omitempty"`
+    // ExternalTaskMarker is the DAG and task a clear of this task also
+    // clears (ADR 0103 item 6, #2344); set only on a bash task.
+    ExternalTaskMarker *ExternalTaskMarkerSpec `json:"external_task_marker,omitempty"`
     // TimeWait is what a time_wait task waits for (ADR 0103 item 8, #2345);
     // set only on that type.
     TimeWait *TimeWaitSpec `json:"time_wait,omitempty"`

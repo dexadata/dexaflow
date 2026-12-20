@@ -1,0 +1,3 @@
+kind: Added
+body: '**OpenLineage events** (#760, ADR 0059): with `lineage.enabled`, the scheduler posts a `START` and a `COMPLETE` or `FAIL` RunEvent for each DAG run, and a `COMPLETE` or `FAIL` for each task instance that ran, to `lineage.url` (OpenMetadata, Marquez or any OpenLineage HTTP endpoint). Sent from a queue off the tick, counted in `dexaflow_lineage_events_total`. Off by default; datasets come next.'
+time: 2026-12-16T23:55:00.000000+00:00
