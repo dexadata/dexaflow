@@ -202,6 +202,9 @@ func perturb(v reflect.Value) bool {
 	case **string:
 		s := "x"
 		*x = &s
+	case **int32:
+		n := int32(7)
+		*x = &n
 	default:
 		switch v.Kind() {
 		case reflect.String:

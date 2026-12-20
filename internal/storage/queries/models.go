@@ -271,6 +271,9 @@ type DagRun struct {
 	AlertAttempts      int32              `json:"alert_attempts"`
 	NextAlertAttemptAt pgtype.Timestamptz `json:"next_alert_attempt_at"`
 	CallbackClaimedAt  pgtype.Timestamptz `json:"callback_claimed_at"`
+	TriggeredByRunID   pgtype.UUID        `json:"triggered_by_run_id"`
+	TriggeredByTaskID  *string            `json:"triggered_by_task_id"`
+	TriggeredByEpoch   *int32             `json:"triggered_by_epoch"`
 }
 
 type DagVersion struct {

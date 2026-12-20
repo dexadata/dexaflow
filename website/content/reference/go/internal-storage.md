@@ -293,6 +293,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) TenantSuspension\(ctx context.Context, tenant string\) \(domain.TenantSuspension, error\)](<#Repository.TenantSuspension>)
   - [func \(r \*Repository\) TenantUUID\(ctx context.Context, name string\) \(string, error\)](<#Repository.TenantUUID>)
   - [func \(r \*Repository\) TouchAPIToken\(ctx context.Context, id string, at time.Time\) \(bool, error\)](<#Repository.TouchAPIToken>)
+  - [func \(r \*Repository\) TriggerRunFromTask\(ctx context.Context, req scheduler.TriggerRequest\) \(scheduler.TriggerOutcome, error\)](<#Repository.TriggerRunFromTask>)
   - [func \(r \*Repository\) UserEmailInUse\(ctx context.Context, tenant, email string\) \(bool, error\)](<#Repository.UserEmailInUse>)
   - [func \(r \*Repository\) XComValues\(\) XComValueDeleter](<#Repository.XComValues>)
 - [type RetentionStore](<#RetentionStore>)
@@ -3311,6 +3312,17 @@ func (r *Repository) TouchAPIToken(ctx context.Context, id string, at time.Time)
 ```
 
 TouchAPIToken records that the token was used at at, unless its last use is less than five minutes before at, and reports whether it wrote. The throttle is the UPDATE's own predicate, so concurrent requests write once, and an older time never moves the last use back. It implements auth.APITokenStore.
+
+<a name="Repository.TriggerRunFromTask"></a>
+### func \(\*Repository\) [TriggerRunFromTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_run_trigger.go#L31>)
+
+```go
+func (r *Repository) TriggerRunFromTask(ctx context.Context, req scheduler.TriggerRequest) (scheduler.TriggerOutcome, error)
+```
+
+TriggerRunFromTask creates, finds or resets the run a trigger\_dag\_run task asks for \(ADR 0103 item 4, \#2343\). The target DAG is looked up in the source task's tenant only, so a DAG of another tenant is a missing one. The creation goes through the tenant's daily run limit and suspension like an API trigger, and is idempotent on the run id: a retry, or a new leader, finds the run it created \(TriggerExisting\) instead of a second one.
+
+A run with the id that the task did not create is a conflict \(or a skip\), unless reset\_dag\_run asks to clear it. A run this task created in an earlier attempt \(a retry or a clear of the task\) is cleared with reset\_dag\_run and reused without it. The task's attempt epoch is recorded on the run, so a second look within the same attempt never resets it again.
 
 <a name="Repository.UserEmailInUse"></a>
 ### func \(\*Repository\) [UserEmailInUse](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L166>)

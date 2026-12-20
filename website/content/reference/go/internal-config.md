@@ -1382,7 +1382,7 @@ type HelmSection struct {
 ```
 
 <a name="HomeLinkSection"></a>
-## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L72-L77>)
+## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L78-L83>)
 
 HomeLinkSection is the operator's way back from the UI: a label and the absolute http\(s\) URL it opens, in the same tab. Both are set or neither.
 
@@ -2734,7 +2734,7 @@ func (s TrustedIssuerSection) Enabled() bool
 Enabled reports whether a trusted issuer is configured.
 
 <a name="UISection"></a>
-## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L13-L68>)
+## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L13-L74>)
 
 UISection configures the embedded Airflow UI.
 
@@ -2787,6 +2787,12 @@ type UISection struct {
     // one, in process memory otherwise. Keep it below the UI's refresh
     // interval; 0 reads the database on every request.
     DashboardCacheTTL time.Duration `mapstructure:"dashboard_cache_ttl"`
+    // GridCacheTTL is how long the grid's task summaries of one DAG and run
+    // set are shared by every open grid (#2737), in the same store as the
+    // dashboard's aggregates. Other viewers see a state change about this
+    // late; the browser that made it reads past the cache. 0 reads the
+    // database on every poll.
+    GridCacheTTL time.Duration `mapstructure:"grid_cache_ttl"`
     // PluginsDir is a directory of UI plugins (#1456): one subdirectory per
     // plugin, each with a plugin.yaml that declares react_apps and
     // external_views, and the files they load. The server lists them at
