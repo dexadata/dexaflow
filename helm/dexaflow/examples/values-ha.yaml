@@ -49,7 +49,7 @@ topologySpreadConstraints:
 # No PVC at all: every replica writes to and reads from the same bucket, and the
 # Deployment can roll (RollingUpdate) because no single-writer volume is in the
 # way. Know what is durable and when: the live tail the UI shows while a task runs
-# is Redis pub/sub and works from ANY replica; the durable object is REWRITTEN as
+# goes through Redis Streams and works from ANY replica; the durable object is REWRITTEN as
 # the attempt runs — whenever 1 MiB is unflushed, or every 5s while anything is
 # (damped for very large logs), with a final write when the attempt ends. An
 # orderly shutdown flushes every open stream at SIGTERM; a hard kill loses only

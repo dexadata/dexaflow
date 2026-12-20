@@ -200,6 +200,7 @@ func problemWithoutInstance(t *testing.T, body string) string {
 		t.Fatalf("not a problem body: %v: %s", err, body)
 	}
 	delete(p, "instance")
+	delete(p, "request_id")
 	out, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)

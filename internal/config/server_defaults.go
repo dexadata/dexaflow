@@ -27,6 +27,7 @@ var serverDefaults = map[string]any{
 	"server.trusted_proxies": []string{},
 	// Empty: no external links are built (#2565).
 	"server.public_url": "",
+	"server.base_path":  "",
 	// Off by default: pools stay writable through the tenant-facing API under
 	// write:pool. Registered so AutomaticEnv binds the Helm-rendered env var.
 	"server.pools_read_only":  false,
@@ -62,6 +63,8 @@ var serverDefaults = map[string]any{
 	// XCom on Postgres, in-process log tailer, ADR 0026). Production sets this
 	// explicitly via the Helm chart (external Redis).
 	"redis.url": "",
+	// ADR 0117: empty means redis when redis.* is set, postgres otherwise.
+	"datastore": "",
 	// Registered so AutomaticEnv binds LEOFLOW_REDIS_CA_FILE (the Helm chart sets
 	// it when redis.caConfigMap is configured); without it, verified TLS to a
 	// managed rediss:// endpoint silently falls back to system roots only (#725).
@@ -91,8 +94,17 @@ var serverDefaults = map[string]any{
 	// silently, and a session must re-authenticate at most once per day. The short
 	// token_ttl_seconds is what bounds a stolen token; this only caps total renewed
 	// age. A non-positive value disables the ceiling.
-	"auth.jwt.max_lifetime_seconds":    86400,
-	"auth.login_rate_limit_per_minute": 5,
+	"auth.jwt.max_lifetime_seconds":     86400,
+	"auth.jwt.sso_max_lifetime_seconds": 28800,
+	"auth.login_rate_limit_per_minute":  5,
+	// #2739: per-tenant and per-token request limits, off by default.
+	"server.rate_limit.per_tenant.rate":  0.0,
+	"server.rate_limit.per_tenant.burst": 0,
+	"server.rate_limit.per_token.rate":   0.0,
+	"server.rate_limit.per_token.burst":  0,
+	"server.rate_limit.writes.rate":      0.0,
+	"server.rate_limit.writes.burst":     0,
+	"server.rate_limit.replicas":         1,
 	// Secret scope-by-declaration and token-liveness policies (ADR 0055).
 	// permissive delivers the whole tenant vault to a task that declared
 	// nothing and only its declared set to one that declared some. enforce
@@ -266,7 +278,7 @@ var serverDefaults = map[string]any{
 	"logs.dir":                           DefaultLogsDir,
 	"logs.backend":                       "disk",
 	"logs.persistence_enabled":           true,
-	"logs.tail.publish":                  "",              // #2356: on_demand with Redis, always without (LogTailSection.OnDemand); always until 0.6.0
+	"logs.tail.publish":                  "",              // #2356: on_demand with a shared tail (Redis, or Postgres in a Cluster server, #2733), always in Lite (LogTailSection.OnDemand); always until 0.6.0
 	"logs.tail.replay_budget_bytes":      int64(64 << 20), // #2356: 0 (no budget) until 0.6.0 (#1621)
 	"logs.sink.bucket":                   "",
 	"logs.sink.prefix":                   "",
@@ -292,6 +304,7 @@ var serverDefaults = map[string]any{
 	"ui.stylesheet_urls":                 []string{},
 	"ui.etag_revalidation":               false,
 	"ui.dashboard_cache_ttl":             "2s", // #2359
+	"ui.grid_cache_ttl":                  "1s", // #2737
 	"ui.plugins_dir":                     "",
 	"ui.hide_paused_dags_by_default":     false, // #1930
 	"ui.require_confirmation_dag_change": false,

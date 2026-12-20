@@ -143,7 +143,7 @@ func issuerSessionHandler(d issuerSessionDeps) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		token, err := auth.MintUserToken(d.jwtSecret, d.tokenTTL, *user)
+		token, err := auth.MintSSOUserToken(d.jwtSecret, d.tokenTTL, *user)
 		if err != nil {
 			d.logger.Error("trusted issuer sign-in: minting session token", "error", err)
 			d.refuse(c, http.StatusInternalServerError, issuerErrServer, "internal error", "could not open a session")
@@ -151,7 +151,7 @@ func issuerSessionHandler(d issuerSessionDeps) gin.HandlerFunc {
 		}
 		setSessionCookie(c, token, d.tokenTTL, d.session)
 		d.record(c, auditIssuerLoginSuccess, user.TenantID, user.ID, user.Email, nil)
-		c.Redirect(http.StatusSeeOther, sanitizeNext(c.PostForm("next"), c.Request.Host))
+		c.Redirect(http.StatusSeeOther, requestNext(c.Request.Context(), c.PostForm("next"), c.Request.Host))
 	}
 }
 

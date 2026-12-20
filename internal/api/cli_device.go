@@ -58,8 +58,10 @@ import (
 // and the consent form post under /api/v2/auth/cli/, where their cookies
 // are scoped.
 const (
-	cliDevicePath        = "/api/v2/auth/cli/device"
-	deviceVerifyPath     = "/api/v2/auth/device"
+	cliDevicePath    = "/api/v2/auth/cli/device"
+	deviceVerifyPath = "/api/v2/auth/device"
+	// oidcCallbackPath is where the identity provider returns the browser.
+	oidcCallbackPath     = "/api/v2/auth/oidc/callback"
 	cliDeviceCodePath    = "/api/v2/auth/cli/device/code"
 	cliDeviceConsentPath = "/api/v2/auth/cli/device/consent"
 )
@@ -294,14 +296,20 @@ func registerCLIDevice(r *gin.Engine, d *cliDeviceDeps, oidcLimiter *auth.RateLi
 
 // deviceVerifyURI is the absolute URL of the verification page, on the
 // origin of the configured OIDC redirect URL: the public address of the
-// server, which the operator set and the IdP already calls. It is "" when
-// that URL has no origin, and the device sign-in is then not served.
+// server, which the operator set and the IdP already calls. When that URL is
+// the standard callback under a path (server.base_path, #1145), the page
+// keeps the path. It is "" when that URL has no origin, and the device
+// sign-in is then not served.
 func deviceVerifyURI(redirectURL string) string {
 	u, err := url.Parse(redirectURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return ""
 	}
-	return u.Scheme + "://" + u.Host + deviceVerifyPath
+	base, _ := strings.CutSuffix(u.Path, oidcCallbackPath)
+	if base == u.Path {
+		base = ""
+	}
+	return u.Scheme + "://" + u.Host + base + deviceVerifyPath
 }
 
 // originOf is the scheme and host of an absolute URL, or "".
@@ -462,6 +470,7 @@ var deviceVerifyTemplate = template.Must(template.New("device").Parse(`<!doctype
 <form method="post" action="{{ .Action }}">
  <h1>Sign in the Dexaflow CLI</h1>
 {{ if .Message }} <p class="ssoerr" role="alert">{{ .Message }}</p>
+{{ end }}{{ if .Reference }} <p class="hint">Reference for the administrator: <code>{{ .Reference }}</code></p>
 {{ end }} <p class="hint">Sign in with single sign-on first. You then enter the code that
  <code>dexaflow auth login --device</code> shows in your terminal, and confirm it before the CLI is signed in.</p>
  <input type="hidden" name="user_code" value="{{ .UserCode }}">
@@ -474,6 +483,8 @@ type deviceVerifyPage struct {
 	Action   string
 	UserCode string
 	Message  string
+	// Reference is the refused sign-on's request id (#655).
+	Reference string
 }
 
 // deviceEntryTemplate asks the signed-in person for the user code. It posts
@@ -525,7 +536,7 @@ const (
 // against form-action too.
 func (d *cliDeviceDeps) renderVerifyPage(c *gin.Context, status int, page deviceVerifyPage) {
 	page.CSS = template.CSS(signInPageCSS) //nolint:gosec // G203: a constant of this package, never request data
-	page.Action = deviceVerifyPath
+	page.Action = withBasePath(c.Request.Context(), deviceVerifyPath)
 	formAction := "'self'"
 	if d.idpOrigin != "" {
 		formAction += " " + d.idpOrigin
@@ -552,6 +563,7 @@ func (d *cliDeviceDeps) verifyPageHandler() gin.HandlerFunc {
 		case ssoErrorServer:
 			page.Message = deviceMsgSSOFailed
 		}
+		page.Reference = ssoReference(c, true)
 		d.renderVerifyPage(c, http.StatusOK, page)
 	}
 }
@@ -599,7 +611,7 @@ func askDeviceCode(c *gin.Context, codes *cliCodes, insecure bool, logger *slog.
 	c.SetCookie(cliDeviceEntryCookie, sealed, int(cliConsentTTL.Seconds()), cliConsentCookiePath, "", cookieSecure(insecure), true)
 	page := deviceEntryPage{
 		CSS:    template.CSS(signInPageCSS), //nolint:gosec // G203: a constant of this package, never request data
-		Action: cliDeviceCodePath, Email: user.Email, Tenant: user.TenantID,
+		Action: withBasePath(c.Request.Context(), cliDeviceCodePath), Email: user.Email, Tenant: user.TenantID,
 		UserCode: prefill, CSRF: csrf, Message: message,
 	}
 	writeSignInPageHeaders(c, "'self'")
@@ -778,7 +790,7 @@ const (
 // and answers with a page, so form-action is this server alone.
 func renderDeviceConsent(c *gin.Context, status int, page deviceConsentPage) {
 	page.CSS = template.CSS(signInPageCSS) //nolint:gosec // G203: a constant of this package, never request data
-	page.Action = cliDeviceConsentPath
+	page.Action = withBasePath(c.Request.Context(), cliDeviceConsentPath)
 	page.Armed = page.Message == "" && page.Notice == ""
 	page.Script = template.JS(consentArmScript) //nolint:gosec // G203: a constant of this package, allowed by its CSP hash
 	writeSignInPageHeaders(c, "'self'")
@@ -954,7 +966,7 @@ func (d *cliDeviceDeps) poll(c *gin.Context, deviceCode string) {
 // minted for the user it was approved as, as /auth/token would answer.
 func (d *cliDeviceDeps) redeem(c *gin.Context, user auth.User) {
 	p := cliPending{Tenant: user.TenantID, UserID: user.ID, Email: user.Email}
-	token, err := auth.MintUserToken(d.jwtSecret, d.tokenTTL, user)
+	token, err := auth.MintSSOUserToken(d.jwtSecret, d.tokenTTL, user)
 	if err != nil {
 		if d.logger != nil {
 			d.logger.Error("oidc: cli device: minting token", "error", err)

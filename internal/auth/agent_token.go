@@ -163,7 +163,7 @@ func (a *JWTAuthenticator) mintAgentToken(id AgentIdentity, ttl time.Duration, o
 // error and is never re-minted.
 func (a *JWTAuthenticator) RenewAgentToken(token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error) {
 	var c agentClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceAgent), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceAgent), jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithTimeFunc(a.clock))
 	if err != nil || !parsed.Valid {
 		return "", false, errors.Join(ErrInvalidToken, err)
 	}
@@ -190,7 +190,7 @@ func (a *JWTAuthenticator) RenewAgentToken(token string, ttl, maxLifetime time.D
 // carries an *AgentTokenRejection saying why (#1125).
 func (a *JWTAuthenticator) AuthenticateAgent(token string) (*AgentIdentity, error) {
 	var c agentClaims
-	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceAgent), jwt.WithValidMethods([]string{"HS256"}), jwt.WithTimeFunc(a.clock))
+	parsed, err := jwt.ParseWithClaims(token, &c, a.verifyKey, jwt.WithIssuer(tokenIssuer), jwt.WithAudience(audienceAgent), jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithTimeFunc(a.clock))
 	if err != nil || !parsed.Valid {
 		return nil, errors.Join(ErrInvalidToken, agentTokenRejection(err, &c), err)
 	}

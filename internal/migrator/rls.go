@@ -74,6 +74,16 @@ func setRLS(ctx context.Context, db *sql.DB, on bool) error {
 		return fmt.Errorf("setting lock_timeout: %w", err)
 	}
 	for _, t := range migrations.RowSecurityTables {
+		// A table a later migration creates is absent from a database at an
+		// older version (or one migrated down past it); that migration turns
+		// its row level security on when it runs, following xcom_index.
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", t).Scan(&exists); err != nil {
+			return fmt.Errorf("looking up %s: %w", t, err)
+		}
+		if !exists {
+			continue
+		}
 		stmts := []string{"ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY"}
 		if !on {
 			stmts = []string{"NO FORCE ROW LEVEL SECURITY", "DISABLE ROW LEVEL SECURITY"}
@@ -103,7 +113,7 @@ SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
        EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = $1)
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = current_schema() AND c.relkind = 'r'`, migrations.RowSecurityPolicy)
+WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')`, migrations.RowSecurityPolicy)
 	if err != nil {
 		return nil, fmt.Errorf("reading row level security state: %w", err)
 	}

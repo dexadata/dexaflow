@@ -271,7 +271,7 @@ func uiNoRoute(uiSrv UIServer, authn auth.Authenticator, devNoAuth bool, session
 					return
 				}
 			}
-			uiSrv.Index(c.Writer, "/")
+			uiSrv.Index(c.Writer, basePath(c.Request.Context())+"/")
 			return
 		}
 		AbortProblem(c, http.StatusNotFound, "not found", "no such resource")
@@ -306,7 +306,8 @@ func refuseShell(c *gin.Context, verdict shellVerdict, session sessionCookieSpec
 		// than this host's (#1463); it can never work here.
 		clearSessionCookie(c, session)
 	}
-	c.Redirect(http.StatusFound, "/api/v2/auth/login?next="+url.QueryEscape(path))
+	// next is the browser's own path (#1145).
+	c.Redirect(http.StatusFound, "/api/v2/auth/login?next="+url.QueryEscape(withBasePath(c.Request.Context(), path)))
 }
 
 // shellSession reports what the request's tokens (bearer or the session cookie

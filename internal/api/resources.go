@@ -655,11 +655,17 @@ type pinnedVersions struct {
 
 // pinnedDagVersions reads the DAG's versions once, for one run or a page of them.
 func pinnedDagVersions(c *gin.Context, versions DagVersionLister) pinnedVersions {
-	p := pinnedVersions{dagID: c.Param("dag_id")}
+	return pinnedDagVersionsOf(c.Request.Context(), tenantOf(c), c.Param("dag_id"), versions)
+}
+
+// pinnedDagVersionsOf is pinnedDagVersions for a read that runs outside the
+// request, such as the shared read of a cached grid (#2737).
+func pinnedDagVersionsOf(ctx context.Context, tenant, dagID string, versions DagVersionLister) pinnedVersions {
+	p := pinnedVersions{dagID: dagID}
 	if versions == nil {
 		return p
 	}
-	vs, err := versions.ListDagVersions(c.Request.Context(), tenantOf(c), p.dagID)
+	vs, err := versions.ListDagVersions(ctx, tenant, p.dagID)
 	if err != nil {
 		return p
 	}

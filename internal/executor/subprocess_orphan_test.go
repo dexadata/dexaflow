@@ -4,6 +4,7 @@ package executor
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,6 +171,26 @@ func TestExecuteHandsTheAgentItsGroupRecord(t *testing.T) {
 	}
 	got := strings.TrimSpace(string(waitForFile(t, out)))
 	if want := e.groupPath("r", "t", 1) + " yes"; got != want {
+		t.Fatalf("agent saw %q, want %q", got, want)
+	}
+}
+
+// TestExecuteHandsTheAgentTheServerPID: the agent learns which pid started it,
+// and that pid is its parent, so it can tell when the server is gone and stop
+// retrying its final report for a day (#2630).
+func TestExecuteHandsTheAgentTheServerPID(t *testing.T) {
+	work := t.TempDir()
+	out := filepath.Join(work, "seen")
+	e := NewSubprocessExecutor(writeScript(t,
+		`printf '%s %s' "$DEXAFLOW_AGENT_PARENT_PID" "$PPID" > `+out), discardLogger())
+	e.SetWorkDir(work)
+	e.SetPIDDir(filepath.Join(t.TempDir(), "pids"))
+
+	if _, err := e.Execute(context.Background(), Request{RunID: "r", TaskID: "t", TryNumber: 1, TaskInstanceID: "ti"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	got := strings.TrimSpace(string(waitForFile(t, out)))
+	if want := fmt.Sprintf("%d %d", os.Getpid(), os.Getpid()); got != want {
 		t.Fatalf("agent saw %q, want %q", got, want)
 	}
 }
