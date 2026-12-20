@@ -86,6 +86,8 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
   - [func WithoutLegacyMetricNames\(\) ObservabilityOption](<#WithoutLegacyMetricNames>)
 - [type PoolStore](<#PoolStore>)
 - [type Problem](<#Problem>)
+- [type RequestLimitRecorder](<#RequestLimitRecorder>)
+- [type RequestLimits](<#RequestLimits>)
 - [type ResourceAuditWriter](<#ResourceAuditWriter>)
 - [type RunVersionLabeler](<#RunVersionLabeler>)
 - [type SchemaChecker](<#SchemaChecker>)
@@ -317,7 +319,7 @@ PrimaryReadsAfterWrites sends to the primary the reads of a request that writes 
 insecure is auth.session\_cookie\_insecure.
 
 <a name="RejectEncodedPathSeparators"></a>
-## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L611>)
+## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L615>)
 
 ```go
 func RejectEncodedPathSeparators() gin.HandlerFunc
@@ -335,7 +337,7 @@ func RequestID() gin.HandlerFunc
 RequestID assigns a request id \(honoring an inbound X\-Request\-Id of a safe shape, see validRequestID\) and echoes it.
 
 <a name="RequireDeployPermission"></a>
-## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L484>)
+## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L488>)
 
 ```go
 func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -344,7 +346,7 @@ func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
 RequireDeployPermission guards the routes that deploy a DAG: registering a version and setting the current version \(ADR 0074\). deploy:dag, the deployer role's grant, allows them, and so does write:dag, so a role that deployed before deploy:dag existed, a custom one included, still does. A scoped token also needs dexaflow:deploy. With viaIssuer \(auth.trusted\_issuer.deploy\_audience, \#1773\) the principal must also be a trusted\-issuer bearer of the deploy audience: a session, a password login token, an API token or a bearer of another audience is refused with 403, whatever its roles and scopes.
 
 <a name="RequireDeployRead"></a>
-## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L517>)
+## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L521>)
 
 ```go
 func RequireDeployRead() gin.HandlerFunc
@@ -353,7 +355,7 @@ func RequireDeployRead() gin.HandlerFunc
 RequireDeployRead guards a DAG read that a deploy needs: the DAG list, a DAG, its details and its versions \(ADR 0074\). It needs read:dag, and a scoped token needs dexaflow:read or dexaflow:deploy, so a deploy token reads what it deploys and none of the other reads its owner may have.
 
 <a name="RequirePermission"></a>
-## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L452>)
+## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L456>)
 
 ```go
 func RequirePermission(action, resource string) gin.HandlerFunc
@@ -362,7 +364,7 @@ func RequirePermission(action, resource string) gin.HandlerFunc
 RequirePermission enforces an RBAC permission on a route. For a principal whose token carries scopes \(ADR 0067\), a read route also needs dexaflow:read, and any other route is refused: a write a scoped token may call names its scope with RequireScopedPermission, so a write nobody mapped fails closed.
 
 <a name="RequireScope"></a>
-## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L471>)
+## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L475>)
 
 ```go
 func RequireScope(scope string) gin.HandlerFunc
@@ -371,7 +373,7 @@ func RequireScope(scope string) gin.HandlerFunc
 RequireScope is the scope check alone, for a protected route that checks no role permission \(any signed\-in user may call it\) and that a scoped token may reach when it carries scope. Without it, jwtAuth refuses a scoped token on the route.
 
 <a name="RequireScopedPermission"></a>
-## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L463>)
+## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L467>)
 
 ```go
 func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
@@ -380,7 +382,7 @@ func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
 RequireScopedPermission is RequirePermission for a write route that a scoped token may call when it carries scope \(ADR 0067\). The role check still runs first: a scope narrows what roles allow and never widens it.
 
 <a name="RequireUndeployPermission"></a>
-## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L494>)
+## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L498>)
 
 ```go
 func RequireUndeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -407,7 +409,7 @@ func StructuredLogger(logger *slog.Logger) gin.HandlerFunc
 StructuredLogger logs one structured line per request \(ADR 0010\).
 
 <a name="UserFromContext"></a>
-## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L438>)
+## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L442>)
 
 ```go
 func UserFromContext(c *gin.Context) (*auth.User, bool)
@@ -472,7 +474,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L176>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L101-L179>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -803,7 +805,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L386>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L389>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -812,7 +814,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L273-L332>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L276-L335>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -990,7 +992,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L181-L225>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L184-L228>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1238,6 +1240,33 @@ type Problem struct {
 }
 ```
 
+<a name="RequestLimitRecorder"></a>
+## type [RequestLimitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/request_limits.go#L29-L31>)
+
+RequestLimitRecorder counts the requests a limit refused.
+
+```go
+type RequestLimitRecorder interface {
+    RecordRequestLimited(tenant, limit string)
+}
+```
+
+<a name="RequestLimits"></a>
+## type [RequestLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/api/request_limits.go#L19-L26>)
+
+RequestLimits are the per\-tenant and per\-token request budgets of the API \(server.rate\_limit, \#2739\). A zero Budget is off.
+
+```go
+type RequestLimits struct {
+    Limiter   reqlimit.Limiter
+    PerTenant reqlimit.Budget
+    PerToken  reqlimit.Budget
+    Writes    reqlimit.Budget
+    // Recorder counts refusals; nil skips it.
+    Recorder RequestLimitRecorder
+}
+```
+
 <a name="ResourceAuditWriter"></a>
 ## type [ResourceAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resource_audit.go#L15-L17>)
 
@@ -1274,13 +1303,16 @@ type SchemaChecker interface {
 ```
 
 <a name="ServerDeps"></a>
-## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L94>)
+## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L97>)
 
 ServerDeps are the server\-wide HTTP settings \(server.\* in the config\) and the edition gates.
 
 ```go
 type ServerDeps struct {
-    CORSOrigins []string
+    // RequestLimits are the per-tenant and per-token request budgets
+    // (server.rate_limit, #2739); off when no budget is set.
+    RequestLimits RequestLimits
+    CORSOrigins   []string
     // TrustedProxies is the set of proxy IPs/CIDRs whose X-Forwarded-For header
     // gin will honor when resolving c.ClientIP(). Empty/nil trusts NO proxy, so
     // ClientIP is the direct peer and a spoofed XFF cannot forge the client IP
@@ -1355,7 +1387,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L336-L375>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L339-L378>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1522,7 +1554,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L228-L269>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L231-L272>)
 
 UIDeps are the embedded web UI and the Lite editor.
 

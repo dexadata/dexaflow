@@ -13,7 +13,7 @@ cache. The `datastore` setting (Helm `datastore`) picks where they live
 | | `postgres` | `redis` |
 |---|---|---|
 | **XCom values** | Postgres, written in the same transaction as their index row | Redis, one key per value; the index row in Postgres |
-| **Live log tail** | Postgres `LISTEN/NOTIFY`, one listening connection per replica | Redis pub/sub |
+| **Live log tail** | Postgres `LISTEN/NOTIFY`, one listening connection per replica | Redis streams, one per followed attempt |
 | **Sign-in rate limits** | an `UNLOGGED` Postgres table shared by every replica | Redis counters |
 | **Dashboard cache** | each replica's memory | Redis, shared by every replica |
 | **Services to run** | Postgres | Postgres and Redis ([Redis requirements](/operate/redis/)) |
