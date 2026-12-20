@@ -22,6 +22,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [func DevLoopbackOnly\(\) gin.HandlerFunc](<#DevLoopbackOnly>)
 - [func GzipJSON\(\) gin.HandlerFunc](<#GzipJSON>)
 - [func JWTAuth\(authn auth.Authenticator\) gin.HandlerFunc](<#JWTAuth>)
+- [func MountAtBasePath\(prefix string, h http.Handler\) http.Handler](<#MountAtBasePath>)
 - [func NewServer\(deps Dependencies\) \(\*gin.Engine, error\)](<#NewServer>)
 - [func NoStoreOnVolatileRoutes\(\) gin.HandlerFunc](<#NoStoreOnVolatileRoutes>)
 - [func ObservabilityHandler\(registry \*prometheus.Registry, checks map\[string\]HealthChecker, opts ...ObservabilityOption\) http.Handler](<#ObservabilityHandler>)
@@ -245,6 +246,15 @@ func JWTAuth(authn auth.Authenticator) gin.HandlerFunc
 
 JWTAuth validates the bearer token on protected routes and stores the user.
 
+<a name="MountAtBasePath"></a>
+## func [MountAtBasePath](<https://github.com/dexadata/dexaflow/blob/main/internal/api/base_path.go#L25>)
+
+```go
+func MountAtBasePath(prefix string, h http.Handler) http.Handler
+```
+
+MountAtBasePath serves h under prefix, such as /dexaflow, for a host shared by path \(\#1145\). A request under the prefix reaches h with the prefix stripped, so every route, middleware and public\-path check works as at the root. The root\-relative URLs h writes back are put under the prefix: the Location of a redirect and the Path of a cookie. /healthz and /readyz also answer at the root, so the probes need no change; anything else outside the prefix is 404, and the bare prefix redirects to prefix \+ "/". An empty prefix returns h unchanged.
+
 <a name="NewServer"></a>
 ## func [NewServer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/server.go#L41>)
 
@@ -458,7 +468,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L175>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L98-L176>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -472,7 +482,8 @@ type AuthDeps struct {
     // Required.
     RateLimiter *auth.RateLimiter
     // SharedRateLimits, when set, is the counter every API replica reaches
-    // (Redis): the limiters the server builds for its other sign-in routes
+    // (Redis, or Postgres in a cluster install without Redis, #2734): the
+    // limiters the server builds for its other sign-in routes
     // count through it, so N replicas allow the configured limit and not N
     // times it (#2357). Nil keeps them in process.
     SharedRateLimits auth.SharedCounter
@@ -569,7 +580,7 @@ type CIOIDCVerifier interface {
 ```
 
 <a name="CLIDeviceStore"></a>
-## type [CLIDeviceStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/cli_device.go#L195-L210>)
+## type [CLIDeviceStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/cli_device.go#L197-L212>)
 
 CLIDeviceStore keeps the device sign\-ins of the CLI \(ADR 0081\). storage implements it. Every method decides on the database's clock and keys a sign\-in by the HMAC of its codes, never the codes.
 
@@ -788,7 +799,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L382>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L383>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -797,7 +808,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L269-L328>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L270-L329>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -954,7 +965,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L180-L224>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L181-L225>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1316,7 +1327,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L332-L371>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L333-L372>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1483,7 +1494,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L227-L265>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L228-L266>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1530,7 +1541,7 @@ type UIDeps struct {
 ```
 
 <a name="UIPluginImportError"></a>
-## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L155>)
+## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L156>)
 
 UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
 
@@ -1539,7 +1550,7 @@ type UIPluginImportError = uiPluginImportError
 ```
 
 <a name="UIPlugins"></a>
-## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L84-L92>)
+## type [UIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L85-L93>)
 
 UIPlugins is what ui.plugins\_dir declared: the plugins that validated, in Airflow's PluginResponse shape, and one import error per plugin that did not.
 
@@ -1550,7 +1561,7 @@ type UIPlugins struct {
 ```
 
 <a name="LoadUIPlugins"></a>
-### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L98>)
+### func [LoadUIPlugins](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L99>)
 
 ```go
 func LoadUIPlugins(dir string) (*UIPlugins, error)
@@ -1559,7 +1570,7 @@ func LoadUIPlugins(dir string) (*UIPlugins, error)
 LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir that cannot be read is an error, so a typo in ui.plugins\_dir fails boot instead of serving no plugins in silence; a single plugin that does not validate only becomes an import error.
 
 <a name="UIPlugins.ImportErrors"></a>
-### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L158>)
+### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L159>)
 
 ```go
 func (p *UIPlugins) ImportErrors() []UIPluginImportError
@@ -1568,7 +1579,7 @@ func (p *UIPlugins) ImportErrors() []UIPluginImportError
 ImportErrors are the plugins that did not load.
 
 <a name="UIPlugins.Len"></a>
-### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L151>)
+### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L152>)
 
 ```go
 func (p *UIPlugins) Len() int

@@ -109,7 +109,7 @@ const proBannerHTML = `<div id="leoflow-pro-banner">CLUSTER</div>` +
 // crisply at any size regardless of the system font (a Unicode glyph rendered
 // faintly or not at all on some platforms). The accent has a hex fallback before
 // the oklch the app uses, for browsers without oklch support.
-const ideButtonHTML = `<a id="leoflow-ide-button" href="/ide" target="_blank" rel="noopener" title="Open the Dexaflow editor">` +
+const ideButtonHTML = `<a id="leoflow-ide-button" href="ide" target="_blank" rel="noopener" title="Open the Dexaflow editor">` +
 	`<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" ` +
 	`stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
 	`<polyline points="8 7 3 12 8 17"></polyline><polyline points="16 7 21 12 16 17"></polyline></svg>` +

@@ -99,6 +99,11 @@ type ServerSection struct {
 	// the log page URL a task's failure callback reads as ti.log_url (#2565).
 	// Empty (the default) builds none.
 	PublicURL string `mapstructure:"public_url"`
+	// BasePath serves the UI and the API under a path prefix, such as
+	// /dexaflow, for a host shared by path (#1145). Empty (the default)
+	// serves them at the root. /healthz and /readyz answer at the root as
+	// well, for the probes.
+	BasePath string `mapstructure:"base_path"`
 	// TrustedProxies lists the proxy IPs/CIDRs whose X-Forwarded-For is honored
 	// when resolving the client IP. Empty (the default) trusts no proxy, so a
 	// spoofed XFF cannot forge the client IP (audit H1); set it to the ingress
@@ -658,6 +663,7 @@ func (c *ServerConfig) Validate() error {
 		c.validateMigrateOnBoot,
 		c.validateBootstrap,
 		c.validatePublicURL,
+		c.validateBasePath,
 		c.Redis.Validate,
 	} {
 		if err := check(); err != nil {

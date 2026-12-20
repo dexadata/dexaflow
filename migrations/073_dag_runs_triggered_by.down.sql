@@ -1,5 +1,5 @@
--- 070_dag_runs_triggered_by.down.sql
--- Drops the columns: a binary before 070 never reads them. Runs created by a
+-- 073_dag_runs_triggered_by.down.sql
+-- Drops the columns: a binary before 073 never reads them. Runs created by a
 -- trigger_dag_run task stay; only the record of which task created them goes.
 -- rollback: lossless
 BEGIN;
