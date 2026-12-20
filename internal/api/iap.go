@@ -111,7 +111,7 @@ func iapLoginHandler(d iapDeps) gin.HandlerFunc {
 		if err != nil {
 			return // resolveUser audited and answered the refusal
 		}
-		token, err := auth.MintUserToken(d.oidc.jwtSecret, d.oidc.tokenTTL, *user)
+		token, err := auth.MintSSOUserToken(d.oidc.jwtSecret, d.oidc.tokenTTL, *user)
 		if err != nil {
 			abortSSOServerFailure(c, d.oidc.logger, "minting session token", err)
 			return

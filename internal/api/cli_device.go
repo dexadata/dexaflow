@@ -966,7 +966,7 @@ func (d *cliDeviceDeps) poll(c *gin.Context, deviceCode string) {
 // minted for the user it was approved as, as /auth/token would answer.
 func (d *cliDeviceDeps) redeem(c *gin.Context, user auth.User) {
 	p := cliPending{Tenant: user.TenantID, UserID: user.ID, Email: user.Email}
-	token, err := auth.MintUserToken(d.jwtSecret, d.tokenTTL, user)
+	token, err := auth.MintSSOUserToken(d.jwtSecret, d.tokenTTL, user)
 	if err != nil {
 		if d.logger != nil {
 			d.logger.Error("oidc: cli device: minting token", "error", err)

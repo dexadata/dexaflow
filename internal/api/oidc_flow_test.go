@@ -605,9 +605,26 @@ func TestOIDCHappyPathResolvesUserAndMintsSession(t *testing.T) {
 	if roles := tokenRoles(t, ck.Value); len(roles) != 1 || roles[0] != "editor" {
 		t.Errorf("token roles = %v, want [editor] (mapped from group data-eng)", roles)
 	}
+	// #2687: the session is marked as single sign-on, so it renews under
+	// the shorter SSO ceiling.
+	if !tokenIsSSO(t, ck.Value) {
+		t.Error("the OIDC session token carries no sso claim")
+	}
 	if !audit.has(auditOIDCLoginSuccess, "success") {
 		t.Error("login success was not audited")
 	}
+}
+
+// tokenIsSSO reports whether a minted token carries the single sign-on mark
+// (#2687).
+func tokenIsSSO(t *testing.T, token string) bool {
+	t.Helper()
+	var claims jwt.MapClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(token, &claims); err != nil {
+		t.Fatalf("parse minted token: %v", err)
+	}
+	sso, _ := claims["sso"].(bool)
+	return sso
 }
 
 // A returning user whose STORED tenant differs from the claim-derived tenant must

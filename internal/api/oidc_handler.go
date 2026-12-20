@@ -274,7 +274,7 @@ func oidcCallbackHandler(deps oidcDeps) gin.HandlerFunc {
 		if err != nil {
 			return // resolveUser already audited + answered the rejection
 		}
-		token, terr := auth.MintUserToken(deps.jwtSecret, deps.tokenTTL, *user)
+		token, terr := auth.MintSSOUserToken(deps.jwtSecret, deps.tokenTTL, *user)
 		if terr != nil {
 			abortSSOServerFailure(c, deps.logger, "minting session token", terr)
 			return
