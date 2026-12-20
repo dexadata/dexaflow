@@ -15,5 +15,8 @@ func newJWTAuthenticator(cfg *config.ServerConfig, store auth.UserStore) *auth.J
 	if cfg.UI.Edition != config.EditionLite {
 		authn.RefuseDevSubject()
 	}
+	// A session that began with single sign-on renews under its own ceiling
+	// (#2687): the identity provider is not asked again until the next sign-in.
+	authn.SetSSOMaxLifetime(time.Duration(cfg.Auth.JWT.SSOMaxLifetimeSeconds) * time.Second)
 	return authn
 }

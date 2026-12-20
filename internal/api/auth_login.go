@@ -61,6 +61,7 @@ var loginPageTemplate = template.Must(template.New("login").Parse(`<!doctype htm
 {{ end }}{{ if .SSORefused }} <p class="ssoerr" role="alert">Single sign-on did not complete, so you are not signed in.
  Try again. If it keeps failing, ask whoever administers this Dexaflow: the reason is recorded in
  the control plane's server log and audit trail, and is deliberately not shown here.</p>
+{{ end }}{{ if .Reference }} <p class="hint">Reference for the administrator: <code>{{ .Reference }}</code></p>
 {{ end }}{{ if .SSO }} <a class="sso" href="{{ .SSOPath }}?next={{ .NextQuery }}">Sign in with single sign-on</a>
 {{ end }}
 {{ if .Collapse }} <details>
@@ -285,6 +286,9 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			// deployment without a flow claim a sign-on happened at all.
 			SSORefused bool
 			SSOFailed  bool
+			// Reference is the refused request's id (#655), shown so the
+			// user can hand it to the administrator.
+			Reference string
 			// Collapse hides a form that cannot succeed; Focus puts the cursor in
 			// the form only when it is a way in.
 			Collapse bool
@@ -299,6 +303,7 @@ func loginPageHandler(o loginPageOpts) gin.HandlerFunc {
 			SSOPath:    withBasePath(c.Request.Context(), o.ssoStart()),
 			SSORefused: o.sso && c.Query(ssoErrorParam) == ssoErrorRefused,
 			SSOFailed:  o.sso && c.Query(ssoErrorParam) == ssoErrorServer,
+			Reference:  ssoReference(c, o.sso),
 			Collapse:   o.sso && !o.breakGlass,
 			Focus:      !o.sso || o.breakGlass,
 		}); err != nil {
@@ -340,4 +345,15 @@ func logoutHandler(session sessionCookieSpec, externalSignOut string, idp *oidc.
 		// form is the same one break-glass uses.
 		c.Redirect(http.StatusFound, "/api/v2/auth/login?"+loginLocalParam+"=1")
 	}
+}
+
+// ssoReference is the request id a refused sign-on carried to the page
+// (#655), or "" when the page shows no sign-on error or the value is not
+// the shape of a request id.
+func ssoReference(c *gin.Context, sso bool) string {
+	ref := c.Query(ssoRefParam)
+	if !sso || c.Query(ssoErrorParam) == "" || !validRequestID(ref) {
+		return ""
+	}
+	return ref
 }

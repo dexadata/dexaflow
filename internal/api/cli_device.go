@@ -470,6 +470,7 @@ var deviceVerifyTemplate = template.Must(template.New("device").Parse(`<!doctype
 <form method="post" action="{{ .Action }}">
  <h1>Sign in the Dexaflow CLI</h1>
 {{ if .Message }} <p class="ssoerr" role="alert">{{ .Message }}</p>
+{{ end }}{{ if .Reference }} <p class="hint">Reference for the administrator: <code>{{ .Reference }}</code></p>
 {{ end }} <p class="hint">Sign in with single sign-on first. You then enter the code that
  <code>dexaflow auth login --device</code> shows in your terminal, and confirm it before the CLI is signed in.</p>
  <input type="hidden" name="user_code" value="{{ .UserCode }}">
@@ -482,6 +483,8 @@ type deviceVerifyPage struct {
 	Action   string
 	UserCode string
 	Message  string
+	// Reference is the refused sign-on's request id (#655).
+	Reference string
 }
 
 // deviceEntryTemplate asks the signed-in person for the user code. It posts
@@ -560,6 +563,7 @@ func (d *cliDeviceDeps) verifyPageHandler() gin.HandlerFunc {
 		case ssoErrorServer:
 			page.Message = deviceMsgSSOFailed
 		}
+		page.Reference = ssoReference(c, true)
 		d.renderVerifyPage(c, http.StatusOK, page)
 	}
 }
@@ -962,7 +966,7 @@ func (d *cliDeviceDeps) poll(c *gin.Context, deviceCode string) {
 // minted for the user it was approved as, as /auth/token would answer.
 func (d *cliDeviceDeps) redeem(c *gin.Context, user auth.User) {
 	p := cliPending{Tenant: user.TenantID, UserID: user.ID, Email: user.Email}
-	token, err := auth.MintUserToken(d.jwtSecret, d.tokenTTL, user)
+	token, err := auth.MintSSOUserToken(d.jwtSecret, d.tokenTTL, user)
 	if err != nil {
 		if d.logger != nil {
 			d.logger.Error("oidc: cli device: minting token", "error", err)
