@@ -126,6 +126,9 @@ func TestIssuerSessionOpensTheUISessionAndLandsOnNext(t *testing.T) {
 	if err != nil || got.ID != "u-1" || got.TenantID != "acme" {
 		t.Errorf("session token authenticates as %+v (%v), want user u-1 in acme", got, err)
 	}
+	if !tokenIsSSO(t, token) {
+		t.Error("the trusted-issuer session carries no sso claim (#2687)")
+	}
 }
 
 // TestIssuerSessionKeepsNextOnThisOrigin locks that the handoff cannot be used

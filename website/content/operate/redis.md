@@ -5,17 +5,20 @@ weight: 33
 description: "What a Cluster install keeps in Redis, the settings and topologies the production profile requires, how to size it, and what a flush or a lost instance costs."
 ---
 
-A Cluster control plane needs an external Redis (`redis.url`, or a Sentinel
-or Redis Cluster, see [Supported topologies](#supported-topologies)). Lite does not:
-it keeps XCom in Postgres and tails logs in process
-([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)).
+Redis is an optional profile of a Cluster control plane (`redis.url`, or a
+Sentinel or Redis Cluster, see [Supported topologies](#supported-topologies)).
+With `datastore: postgres` a Cluster install runs on Postgres alone, and Lite
+never needs Redis ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/),
+[ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)).
+[Datastore profiles](/operate/datastore/) compares the two and says when to add
+Redis. This page applies to installs that keep Redis.
 
 ## What Redis holds
 
 | Data | Written by | Lifetime | Lost on a flush |
 |---|---|---|---|
 | **XCom values** | the agent, through the control plane, when a task returns a value or pushes one | 7 days from the push (a TTL on every key, [ADR 0006](/project/adrs/0006-xcom-redis/)); the Postgres index row of each value is kept with its run | Yes. A downstream task of a run in flight that pulls a lost value fails. Finished runs keep their state, but their XCom values are gone from the UI and the API. |
-| **Live log tail** | the control plane, one publish per log line | none: Redis pub/sub keeps nothing | No data: a follower watching a log reconnects and the full log stays in the log sink. |
+| **Live log tail** | the control plane, in batches of lines, only while someone follows the attempt (`logs.tail.publish: on_demand`, the default since 0.6.1) | none: Redis pub/sub keeps nothing | No data: a follower watching a log reconnects and the full log stays in the log sink. |
 | **Dashboard aggregates** | the first API replica a dashboard poll reaches after the value expired | `ui.dashboard_cache_ttl`, 2 seconds by default ([#2359](https://github.com/dexadata/dexaflow/issues/2359)) | No data: the next poll reads the database. If Redis is unreachable, each replica reads the database, one query per key at a time. |
 | **Sign-in rate limits** | every API replica, one increment per counted attempt | the current one-minute window | The counts restart at zero: an address gets a fresh minute of attempts. If Redis is unreachable, each replica counts on its own until it is back. |
 

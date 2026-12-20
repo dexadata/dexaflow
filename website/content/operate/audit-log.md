@@ -38,8 +38,8 @@ Dexaflow database, one row per action, and belong to a tenant.
 | `issuer.login.success`, `issuer.login.failure`, `issuer.bearer.failure` | Sign-in through a trusted issuer, and a bearer token from it that is refused. |
 | `ci_oidc.exchange` | A CI job exchanges its identity token for a Dexaflow token. |
 | `auth.token_exchange` | A task or warm worker pod exchanges its projected ServiceAccount token for its agent token (`auth.agent_token_transport: exchange`), with the `outcome` (`success`, `past_credential_lifetime`, `mint_failed`), the pod and the attempt or worker. An exchange refused before its pod resolves to an attempt (a token TokenReview rejects) is only logged, since anything that reaches the agent port can cause one. |
-| `auth.login` | A password sign-in while OIDC is off, accepted or refused for bad credentials. |
-| `auth.break_glass` | A password sign-in while OIDC is on, allowed or refused. |
+| `auth.login` | A password sign-in while OIDC is off, accepted or refused for bad credentials. A refusal's metadata has its `reason` ([Auth refusals](/operate/auth-troubleshooting/)), and every entry the `request_id`. |
+| `auth.break_glass` | A password sign-in while OIDC is on, allowed or refused, with the `reason` and `request_id` as for `auth.login`. |
 | `user.create` | A user is created. |
 | `user.deactivate`, `user.activate` | An admin deactivates or reactivates a user through `PATCH /api/v2/users/{user_id}`. |
 | `service.tenant.ensure`, `service.tenant.suspend`, `service.tenant.resume`, `service.user.ensure` | A call to the [operator service API](/reference/configuration/#operator-service-api). |
