@@ -184,6 +184,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) CreateOIDCUser\(ctx context.Context, tenant, email, provider, subject string, roles \[\]string\) \(\*auth.User, error\)](<#Repository.CreateOIDCUser>)
   - [func \(r \*Repository\) CreateUser\(ctx context.Context, tenant, email, password string, roles \[\]string\) \(domain.User, error\)](<#Repository.CreateUser>)
   - [func \(r \*Repository\) CrossDagDependencies\(ctx context.Context, tenant string\) \(\[\]domain.CrossDagDependency, error\)](<#Repository.CrossDagDependencies>)
+  - [func \(r \*Repository\) DagRunCalendar\(ctx context.Context, tenant, dagID, granularity string, rng domain.CalendarRange\) \(\[\]domain.CalendarBucket, error\)](<#Repository.DagRunCalendar>)
   - [func \(r \*Repository\) DagRunIDsAtLogicalDate\(ctx context.Context, tenant, dagID string, logicalDate time.Time\) \(\[\]string, error\)](<#Repository.DagRunIDsAtLogicalDate>)
   - [func \(r \*Repository\) DagRunVersionLabels\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(map\[string\]string, error\)](<#Repository.DagRunVersionLabels>)
   - [func \(r \*Repository\) DagStats\(ctx context.Context, tenant string\) \(domain.DagStats, error\)](<#Repository.DagStats>)
@@ -228,6 +229,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) ListDagRunsPage\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.DagRun, error\)](<#Repository.ListDagRunsPage>)
   - [func \(r \*Repository\) ListDagRunsWithFilter\(ctx context.Context, tenant, dagID string, filter domain.DagRunFilter\) \(runs \[\]domain.DagRun, total int, err error\)](<#Repository.ListDagRunsWithFilter>)
   - [func \(r \*Repository\) ListDagTags\(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int\) \(tags \[\]string, total int, err error\)](<#Repository.ListDagTags>)
+  - [func \(r \*Repository\) ListDagTaskInstancesAcrossRuns\(ctx context.Context, tenant, dagID string, filter domain.TaskInstanceFilter\) \(\[\]domain.RunTaskInstance, int, error\)](<#Repository.ListDagTaskInstancesAcrossRuns>)
   - [func \(r \*Repository\) ListDagVersions\(ctx context.Context, tenant, dagID string\) \(\[\]domain.DagVersion, error\)](<#Repository.ListDagVersions>)
   - [func \(r \*Repository\) ListDags\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#Repository.ListDags>)
   - [func \(r \*Repository\) ListDagsFiltered\(ctx context.Context, tenant, runState string, paused \*bool, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#Repository.ListDagsFiltered>)
@@ -239,6 +241,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) ListTaskInstanceAttempts\(ctx context.Context, tenant, dagID, runID, taskID string\) \(\[\]domain.TaskInstance, error\)](<#Repository.ListTaskInstanceAttempts>)
   - [func \(r \*Repository\) ListTaskInstances\(ctx context.Context, tenant, dagID, runID string, \_, \_ int\) \(\[\]domain.TaskInstance, int, error\)](<#Repository.ListTaskInstances>)
   - [func \(r \*Repository\) ListTaskInstancesWithFilter\(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter\) \(tis \[\]domain.TaskInstance, total int, err error\)](<#Repository.ListTaskInstancesWithFilter>)
+  - [func \(r \*Repository\) ListTenantDagRuns\(ctx context.Context, tenant string, filter domain.DagRunFilter\) \(\[\]domain.DagRun, int, error\)](<#Repository.ListTenantDagRuns>)
   - [func \(r \*Repository\) ListUsers\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.User, int, error\)](<#Repository.ListUsers>)
   - [func \(r \*Repository\) ListVariables\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.Variable, int, error\)](<#Repository.ListVariables>)
   - [func \(r \*Repository\) ListVariablesFiltered\(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int\) \(vars \[\]domain.Variable, total int, err error\)](<#Repository.ListVariablesFiltered>)
@@ -2296,6 +2299,15 @@ func (r *Repository) CrossDagDependencies(ctx context.Context, tenant string) ([
 
 CrossDagDependencies lists the cross\-DAG tasks of the tenant's active DAGs at their current versions \(ADR 0103, \#2344\): each external\_wait with the DAG it waits on, each trigger\_dag\_run with the DAG it triggers.
 
+<a name="Repository.DagRunCalendar"></a>
+### func \(\*Repository\) [DagRunCalendar](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_ui_panels.go#L18>)
+
+```go
+func (r *Repository) DagRunCalendar(ctx context.Context, tenant, dagID, granularity string, rng domain.CalendarRange) ([]domain.CalendarBucket, error)
+```
+
+DagRunCalendar counts the DAG's runs by state and by "day" or "hour" of their logical date in UTC, oldest first, for the calendar tab \(\#1929\).
+
 <a name="Repository.DagRunIDsAtLogicalDate"></a>
 ### func \(\*Repository\) [DagRunIDsAtLogicalDate](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dependencies.go#L41>)
 
@@ -2698,6 +2710,15 @@ func (r *Repository) ListDagTags(ctx context.Context, tenant, pattern, prefixPat
 
 ListDagTags returns a page of the tenant's distinct DAG tags, narrowed by an optional pattern \(anywhere in the name\) and prefix pattern, and the total.
 
+<a name="Repository.ListDagTaskInstancesAcrossRuns"></a>
+### func \(\*Repository\) [ListDagTaskInstancesAcrossRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_ui_panels.go#L109>)
+
+```go
+func (r *Repository) ListDagTaskInstancesAcrossRuns(ctx context.Context, tenant, dagID string, filter domain.TaskInstanceFilter) ([]domain.RunTaskInstance, int, error)
+```
+
+ListDagTaskInstancesAcrossRuns lists one DAG's task instances over all its runs, newest run first, with the total, for GET /api/v2/dags/\{dag\_id\}/dagRuns/\~/taskInstances \(\#1929\).
+
 <a name="Repository.ListDagVersions"></a>
 ### func \(\*Repository\) [ListDagVersions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L21>)
 
@@ -2796,6 +2817,15 @@ func (r *Repository) ListTaskInstancesWithFilter(ctx context.Context, tenant, da
 ```
 
 ListTaskInstancesWithFilter returns the task instances of a run matching the given filter.
+
+<a name="Repository.ListTenantDagRuns"></a>
+### func \(\*Repository\) [ListTenantDagRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_ui_panels.go#L50>)
+
+```go
+func (r *Repository) ListTenantDagRuns(ctx context.Context, tenant string, filter domain.DagRunFilter) ([]domain.DagRun, int, error)
+```
+
+ListTenantDagRuns lists the runs of every active DAG of the tenant, newest first, with the total, for GET /api/v2/dags/\~/dagRuns \(\#1929\).
 
 <a name="Repository.ListUsers"></a>
 ### func \(\*Repository\) [ListUsers](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L383>)
