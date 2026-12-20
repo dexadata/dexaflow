@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dexadata/dexaflow/internal/cli/atomicfile"
 	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -90,7 +91,7 @@ func (r *migrateKeyRun) savePreImage(raw []byte, prog *migrateProgress) error {
 		prog.ok(r, "kept the copy of your config from an earlier run at %s", r.preImagePath())
 		return nil
 	}
-	if err := r.write(r.preImagePath(), raw, atomicOpts{ownerFrom: r.configPath()}); err != nil {
+	if err := r.write(r.preImagePath(), raw, atomicfile.Opts{OwnerFrom: r.configPath()}); err != nil {
 		return fmt.Errorf("saving a copy of config.yaml before changing it: %w", err)
 	}
 	prog.ok(r, "saved your current config to %s", r.preImagePath())
@@ -145,13 +146,13 @@ func (r *migrateKeyRun) recordKeys(cfg liteKeyConfig, raw []byte, pf *preflightR
 	}
 	hook := func(stage string) {
 		switch stage {
-		case atomicTempWritten:
+		case atomicfile.TempWritten:
 			r.crashAt(kpRecordTempWritten)
-		case atomicRenamed:
+		case atomicfile.Renamed:
 			r.crashAt(kpRecordRenamed)
 		}
 	}
-	if werr := r.write(r.configPath(), next, atomicOpts{hook: hook}); werr != nil {
+	if werr := r.write(r.configPath(), next, atomicfile.Opts{Hook: hook}); werr != nil {
 		return "", nil, fmt.Errorf("recording the keys in %s (no row was touched): %w", r.configPath(), werr)
 	}
 	r.crashAt(kpAfterRecord)
@@ -247,11 +248,11 @@ func (r *migrateKeyRun) dropPredecessors(encKey string, prev []string, prog *mig
 		return err
 	}
 	hook := func(stage string) {
-		if stage == atomicTempWritten {
+		if stage == atomicfile.TempWritten {
 			r.crashAt(kpDropTempWritten)
 		}
 	}
-	if werr := r.write(r.configPath(), next, atomicOpts{hook: hook}); werr != nil {
+	if werr := r.write(r.configPath(), next, atomicfile.Opts{Hook: hook}); werr != nil {
 		return fmt.Errorf("dropping the predecessor from %s: %w", r.configPath(), werr)
 	}
 	if verr := r.readBack(encKey, nil); verr != nil {
@@ -281,7 +282,7 @@ func (r *migrateKeyRun) cleanupPreImage(ctx context.Context, current liteKeyConf
 		r.say("  could not remove %s: %v", path, rerr)
 		return
 	}
-	_ = syncDir(r.stateDir) //nolint:errcheck // best effort; a surviving pre-image is harmless
+	_ = atomicfile.SyncDir(r.stateDir) //nolint:errcheck // best effort; a surviving pre-image is harmless
 }
 
 func preImageStillNeeded(ctx context.Context, pre, current liteKeyConfig, dss []openedDatastore) bool {
