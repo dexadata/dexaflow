@@ -386,9 +386,12 @@ database:
   # -- Random extra lifetime, in milliseconds, added to each pooled connection so replicas started together do not all reconnect at once. 0 (default) adds none.
   connMaxLifetimeJitterMs: 0
 
+# -- Where XCom, the live log tail and the sign-in rate limits live (ADR 0117): `redis` (needs `redis.*`), `postgres` (Postgres alone, no Redis needed), or empty, which means `redis`. With `postgres` and `redis.*` still set, Redis only serves XCom reads of values pushed before the move: remove `redis.*` once the XCom TTL (7 days) has passed. See the datastore page of the operator docs.
+datastore: ""
+
 # Redis (XCom values and the live log tail; nothing takes a lock in Redis).
 redis:
-  # -- External Redis URI. Required for Cluster (the embedded XCom is Lite-only). Example: `redis://host:6379/0`, or `rediss://host:6380/0` for TLS.
+  # -- External Redis URI. Required unless `datastore` is `postgres`. Example: `redis://host:6379/0`, or `rediss://host:6380/0` for TLS.
   url: ""
   # -- Name of a Secret with key `redisUrl` (takes precedence over `url`).
   existingSecret: ""

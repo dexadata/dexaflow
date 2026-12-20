@@ -336,11 +336,24 @@ settings:
       The `dexaflow-migrate` image and tag of this release
       (`migrations.image`), set by the chart and named by the hint when
       `migrations.enabled` is false.
+  datastore:
+    edition: Cluster
+    description: >-
+      Where XCom, the live log tail, the sign-in rate limits and the dashboard
+      cache live ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/),
+      [Datastore profiles](/operate/datastore/)): `redis`, `postgres`, or unset,
+      which means `redis` when `redis.*` is configured and `postgres` otherwise.
+      `postgres` with `redis.*` still set is the move off Redis: XCom is read
+      from Postgres first and from Redis for the values pushed before, and
+      nothing else uses Redis; remove `redis.*` once one XCom TTL (7 days) has
+      passed. `redis` without a Redis configured fails at boot.
   redis.url:
     edition: '**Cluster only**'
     description: >-
-      Redis URL (XCom values and the live log tail, see [Redis requirements](/operate/redis/)). Empty selects the embedded Lite edition: XCom on
-      Postgres, in-process log tailer ([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)).
+      Redis URL (XCom values and the live log tail, see [Redis requirements](/operate/redis/)). Empty, with `datastore` unset, selects the
+      Postgres datastore: XCom on Postgres, and in Lite an in-process log tailer
+      ([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/),
+      [ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)).
       Cluster sets it via the Helm chart.
   redis.ca_file:
     edition: Cluster
