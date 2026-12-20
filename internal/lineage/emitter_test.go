@@ -63,7 +63,7 @@ func sampleRun() scheduler.RunState {
 // startEmitter runs an emitter on url. counts reads how many sends ended
 // each way so far; a send is counted only after the response is read, which
 // is after the sink has recorded the event, so a test waits on counts (see
-// waitCounted) before it stops the emitter or the last send can be cancelled.
+// waitCounted) before it stops the emitter or the last send can be canceled.
 func startEmitter(t *testing.T, url, key string) (e *Emitter, counts func() map[string]int, stop func()) {
 	t.Helper()
 	var mu sync.Mutex
