@@ -18,15 +18,15 @@ import (
 type Kind int
 
 const (
-	// Unset: the final stage sets no USER, so the base image decides.
+	// Unset means the final stage sets no USER, so the base image decides.
 	Unset Kind = iota
-	// NonRoot: a numeric id other than 0.
+	// NonRoot is a numeric id other than 0.
 	NonRoot
-	// Root: root, by name or as id 0.
+	// Root is root, by name or as id 0.
 	Root
-	// Named: a user name, which the kubelet cannot check is not root.
+	// Named is a user name, which the kubelet cannot check is not root.
 	Named
-	// Unresolved: a build variable, which only the build resolves.
+	// Unresolved is a build variable, which only the build resolves.
 	Unresolved
 )
 
