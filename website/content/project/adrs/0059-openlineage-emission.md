@@ -374,3 +374,31 @@ comments use `postgresql://host:5432/db` as the example namespace. The
 prescription above is unchanged and still correct. The specific scheme claim is
 withdrawn, because it would have sent us to normalise against the wrong rule.
 
+
+## Amendment B (2026-12-16): what the v1a slice settled (#760)
+
+Choices made while building v1a, the lifecycle events:
+
+- **Only the SDK's `facets` package is imported.** Since its 1.5x releases the
+  SDK's event package (`pkg/openlineage`) imports `pkg/transport`, and with it
+  the Google Cloud Data Catalog client, unconditionally. So A1's "client and
+  facet packages" is narrowed to `facets`, which needs only the standard
+  library; the RunEvent envelope (eight fields of spec 2-0-2) is defined in
+  `internal/lineage`, and the HTTP POST is a plain `net/http` call. The binary
+  links no other OpenLineage package.
+- **The emit site is the scheduler's run start and run settle**, through a
+  `LineageEmitter` the scheduler calls after `StartQueuedRun` and after
+  `SettleRun` succeed (a write that found the run moved on emits nothing). It
+  is not the per-task transition path D1 named: a task's success or failure is
+  written by the agent report, the reaper or a warm worker, not by the
+  scheduler, so no single seam sees every task end as it happens.
+- **Task events are sent when the run settles**, one `COMPLETE` or `FAIL` per
+  task instance that ran, with the settle time and without a `START`. Sending
+  them as each task ends needs a hook on every path that ends a task; that
+  comes with v1b if dataset lineage of long runs needs it sooner.
+- **Config is the top-level `lineage` section of D4**, without `transport`
+  (only HTTP) and `emit_dbt_datasets` (no datasets yet). Run ids: the DAG run's
+  id, and for a task a UUIDv5 of the run, the task and the try.
+- **Delivery is best effort**: one goroutine on the scheduler leader sends a
+  bounded queue (4,096); a full queue drops and counts
+  (`dexaflow_lineage_events_total`); no retry, no persistence.

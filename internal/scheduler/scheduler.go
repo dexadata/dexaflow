@@ -491,6 +491,7 @@ type Scheduler struct {
 	planTick        uint64
 	holds           int
 	alerter         Alerter
+	lineage         LineageEmitter
 	// alertSem bounds concurrent on-failure alert dispatches (#424): a mass
 	// failure must not spawn an unbounded burst of alert goroutines/POSTs. A
 	// buffered channel used as a counting semaphore; a saturated slot drops the
@@ -1079,6 +1080,10 @@ func (s *Scheduler) advance(ctx context.Context, run RunState) (res advanced, er
 		if !started {
 			s.logger.Debug("queued run moved on before its start; leaving it", "run", run.RunID, "dag", run.DagID)
 			s.record("start_run_superseded")
+			return res, nil
+		}
+		if s.lineage != nil {
+			s.lineage.RunStarted(run, s.clock())
 		}
 		return res, nil
 	}
@@ -1111,6 +1116,9 @@ func (s *Scheduler) advance(ctx context.Context, run RunState) (res advanced, er
 			return res, nil
 		}
 		s.maybeAlertFailure(ctx, state, run)
+		if s.lineage != nil {
+			s.lineage.RunEnded(run, state, s.clock())
+		}
 	}
 	return res, nil
 }

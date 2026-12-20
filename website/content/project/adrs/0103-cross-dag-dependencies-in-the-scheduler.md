@@ -269,3 +269,25 @@ the scheduler do unbounded work:
   the scheduler from the run it already holds: nothing is rendered.
 - The run is created through the repository, so it is charged to the tenant's
   daily run limit and refused for a suspended tenant like an API trigger.
+
+## Amendment (2026-12-15): what phase 3 settled (#2344)
+
+`ExternalTaskMarker` follows item 6, with these choices:
+
+- The marker is a `bash` task running `true` (like `EmptyOperator`) carrying
+  `external_task_marker`, not a new task type: the scheduler needs nothing new,
+  and the cost is one short pod.
+- Only the run's own logical date is accepted (the operator's default); any
+  other `logical_date` is refused at compile, since the clear would have to
+  render it.
+- The clear API (task instance clear and run clear) follows the markers among
+  the task instances it resets, as Airflow does, into every run of the other
+  DAG at that logical date in the same tenant, and applies `only_failed`
+  there too. The first marker's `recursion_depth` bounds the chain; a deeper
+  one is refused before anything is written. A run is reached once per clear,
+  at most 500 runs per clear and 100 runs of one DAG at one logical date.
+- The other DAGs' runs keep their own version. Each DAG is written by its own
+  clear call, so a failure part way leaves the earlier DAGs cleared; Airflow
+  writes them in one transaction.
+- `/ui/dependencies` lists external waits and triggers; markers are not drawn
+  as edges, since the wait they usually pair with already is.

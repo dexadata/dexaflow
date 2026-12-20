@@ -22,7 +22,9 @@ type Metrics struct {
 	SchedulerStepDowns    *prometheus.CounterVec // #311 leader churn observability
 	// ReplicaFallbacks counts list reads that fell back from the read
 	// replica to the primary, by reason (#2331).
-	ReplicaFallbacks   *prometheus.CounterVec
+	ReplicaFallbacks *prometheus.CounterVec
+	// LineageEvents counts OpenLineage events by result (ADR 0059).
+	LineageEvents      *prometheus.CounterVec
 	SchedulerReacquire prometheus.Histogram   // #311 step-down → re-acquire latency
 	AlertsDispatched   *prometheus.CounterVec // #424 on-failure alerts, by outcome
 
@@ -206,6 +208,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		TasksUndispatchable: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_tasks_undispatchable_total", Help: "Tasks queued with no executor to launch them, by reason.",
 		}, []string{"reason"}),
+		LineageEvents: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_lineage_events_total",
+			Help: "OpenLineage events by result (sent, failed, dropped) when lineage.enabled is on (ADR 0059). " +
+				"dropped means the send queue was full: the endpoint is down or slower than the event rate.",
+		}, []string{"result"}),
 		ReplicaFallbacks: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_db_replica_fallbacks_total",
 			Help: "List and dashboard reads that fell back from the read replica (database.read_url) to the primary, by reason " +
@@ -732,6 +739,11 @@ func (m *Metrics) RecordSchedulerDecision(decisionType string) {
 // and outcome ("sent" or "failed"). Satisfies failurealert.Recorder.
 func (m *Metrics) RecordAlert(dagID, channelType, result string) {
 	m.AlertsDispatched.WithLabelValues(dagID, channelType, result).Inc()
+}
+
+// RecordLineageEvent counts one OpenLineage event by result (ADR 0059).
+func (m *Metrics) RecordLineageEvent(result string) {
+	m.LineageEvents.WithLabelValues(result).Inc()
 }
 
 // RecordReplicaFallback counts a read that fell back from the read replica to
