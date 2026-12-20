@@ -74,7 +74,9 @@ def test_source_logical_date_template(monkeypatch, tmp_path, value):
 
 
 def test_iso_logical_date(monkeypatch, tmp_path):
-    task = _trigger(monkeypatch, tmp_path, 'trigger_dag_id="down", logical_date="2026-12-01T03:00:00-03:00"')
+    task = _trigger(
+        monkeypatch, tmp_path, 'trigger_dag_id="down", logical_date="2026-12-01T03:00:00-03:00"'
+    )
     assert task["trigger_dag_run"]["logical_date"] == "2026-12-01T03:00:00-03:00"
 
 
@@ -90,7 +92,8 @@ def test_iso_logical_date(monkeypatch, tmp_path):
     ('trigger_dag_id="down", poke_interval=-5', "poke_interval"),
 ])
 def test_refusals_name_the_field(monkeypatch, tmp_path, args, field):
-    with pytest.raises(ValueError, match=f"TriggerDagRunOperator on task 'kick': {field.replace('[', '.').replace(']', '.')}"):
+    pattern = field.replace("[", ".").replace("]", ".")
+    with pytest.raises(ValueError, match=f"TriggerDagRunOperator on task 'kick': {pattern}"):
         _trigger(monkeypatch, tmp_path, args)
 
 
