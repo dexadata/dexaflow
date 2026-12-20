@@ -164,10 +164,12 @@ func channelIsSecure(ctx context.Context) bool {
 }
 
 // checkLiveness consults the read-only task-instance liveness predicate on the
-// secret path (ADR 0055 D2/D3, E2). It is called ONLY by GetVariables and
-// GetConnections — never by the shared identify(), because Heartbeat/ReportState
-// are designed to run for a superseded TI so they can return the terminate
-// signal, and gating them on liveness would break it.
+// secret path (ADR 0055 D2/D3, E2) and on XCom pushes (#2690). It is called
+// ONLY by GetVariables, GetConnections and PushXCom, never by the shared
+// identify(), because Heartbeat/ReportState are designed to run for a
+// superseded TI so they can return the terminate signal, and gating them on
+// liveness would break it. The log stream is left ungated too: it may reopen
+// after the terminal report to flush the last lines.
 //
 // It returns a PermissionDenied error ONLY in enforce mode on a POSITIVE
 // not-live result. In observe mode a not-live result logs + audits a
@@ -184,7 +186,7 @@ func (s *Server) checkLiveness(ctx context.Context, id *auth.AgentIdentity, kind
 	live, err := s.liveness.IsTaskInstanceLive(ctx, *id)
 	if err != nil {
 		// Inconclusive: cannot conclude not-live. Never deny, never warn-as-not-live.
-		slog.Warn("secret-path liveness check inconclusive; delivering (transient error, token TTL bounds exposure)",
+		slog.Warn("liveness check inconclusive; serving the call (transient error, token TTL bounds exposure)",
 			"ti", id.TaskInstanceID, "run", id.RunID, "task", id.TaskID, "try", id.TryNumber, "kind", kind, "error", err)
 		return nil
 	}
@@ -193,14 +195,14 @@ func (s *Server) checkLiveness(ctx context.Context, id *auth.AgentIdentity, kind
 	}
 	// Positive not-live result: the TI is terminal, superseded, or reaped.
 	if s.livenessMode == LivenessEnforce {
-		slog.Warn("denying secrets: task instance is not live (secret_liveness_mode: enforce)",
+		slog.Warn("denying the call: task instance is not live (secret_liveness_mode: enforce)",
 			"ti", id.TaskInstanceID, "tenant", id.TenantID, "dag", id.DagID, "run", id.RunID,
 			"task", id.TaskID, "try", id.TryNumber, "kind", kind)
 		s.recordLiveness(ctx, id, kind, LivenessEnforce)
 		return status.Error(codes.PermissionDenied, "task instance is no longer live")
 	}
 	// Observe mode: would-have-denied, but deliver.
-	slog.Warn("would-have-denied secrets: task instance is not live (secret_liveness_mode: observe; delivering)",
+	slog.Warn("would have denied the call: task instance is not live (secret_liveness_mode: observe; serving it)",
 		"ti", id.TaskInstanceID, "tenant", id.TenantID, "dag", id.DagID, "run", id.RunID,
 		"task", id.TaskID, "try", id.TryNumber, "kind", kind)
 	s.recordLiveness(ctx, id, kind, LivenessObserve)

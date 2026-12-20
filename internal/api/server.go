@@ -204,7 +204,7 @@ func newServer(deps Dependencies) *gin.Engine {
 		r.POST(cliConsentPath, rateLimitByIP(oidcLimiter), cliConsentHandler(cliConsentDeps{
 			codes: codes, audit: deps.Auth.AuthAudit, logger: deps.Observability.Logger, insecure: deps.Auth.SessionCookieInsecure,
 		}))
-		r.GET("/api/v2/auth/oidc/callback", authRequest(), rateLimitByIP(oidcLimiter), oidcCallbackHandler(oidcDeps{
+		r.GET(oidcCallbackPath, authRequest(), rateLimitByIP(oidcLimiter), oidcCallbackHandler(oidcDeps{
 			cliCodes:  codes,
 			flow:      deps.Auth.OIDCFlow,
 			users:     deps.Auth.OIDCUsers,

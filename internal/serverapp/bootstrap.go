@@ -9,6 +9,12 @@ import (
 	"github.com/dexadata/dexaflow/internal/config"
 )
 
+// minBootstrapPasswordLength is the users API's minimum password length
+// (internal/api minPasswordLength). A shorter bootstrap password only warns
+// (#2690): refusing it would stop installs that boot with a short one, the
+// quick start's docker-compose.yml among them.
+const minBootstrapPasswordLength = 8
+
 // adminBootstrapper is what bootstrapAdmin needs from the user store.
 type adminBootstrapper interface {
 	AdminUserState(ctx context.Context, tenant, email string) (auth.AdminState, error)
@@ -39,8 +45,14 @@ func bootstrapAdmin(ctx context.Context, repo adminBootstrapper, cfg config.Boot
 		if err != nil {
 			return fmt.Errorf("bootstrap admin (hash): %w", err)
 		}
-	} else if created, err = repo.BootstrapAdmin(ctx, "default", email, pw); err != nil {
-		return fmt.Errorf("bootstrap admin: %w", err)
+	} else {
+		if len(pw) < minBootstrapPasswordLength {
+			logger.Warn("bootstrap.password is shorter than the eight characters the users API requires; "+
+				"set a longer one or bootstrap.password_hash", "config_key", "bootstrap.password", "length", len(pw))
+		}
+		if created, err = repo.BootstrapAdmin(ctx, "default", email, pw); err != nil {
+			return fmt.Errorf("bootstrap admin: %w", err)
+		}
 	}
 	if created {
 		logger.Info("bootstrapped admin user", "email", email)

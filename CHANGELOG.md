@@ -6,6 +6,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-19
+
 ### Upgrade
 
 - **Runs with the same logical date order by run_id** (#1620): the DAG list,

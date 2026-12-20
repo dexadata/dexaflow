@@ -120,6 +120,12 @@ type Runner struct {
 	// user code that keeps running only overlaps it. Zero never stops.
 	// DefaultMaxFailedHeartbeats is what the agent binary sets.
 	MaxFailedHeartbeats int
+	// ParentGone, when set, reports whether the server that started this
+	// agent has exited. Lite's subprocess executor names its pid (#2630): a
+	// terminal report then stops retrying once the server has been gone for
+	// orphanedReportBudget, instead of until the attempt credential's ceiling.
+	// Nil (a pod, whose deadline bounds it) never reads gone.
+	ParentGone func() bool
 	// lostControlPlane is set when the heartbeat loop stopped the task for
 	// MaxFailedHeartbeats, so execute reports that cause.
 	lostControlPlane atomic.Bool
