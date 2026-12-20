@@ -269,6 +269,7 @@ holds, then re-run.
 | 069 (secret use grants) | 69 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 68 |
 | 070 (`rate_limit_counters`) | 70 | nothing: one implicit transaction, rolled back, so the table is not there yet | 69 |
 | 071 (`xcom_values`) | 71 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 70 |
+| 072 (`log_tail_followers`) | 72 | nothing: one statement, rolled back, so the table is not there yet | 71 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's

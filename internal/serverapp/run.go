@@ -572,8 +572,8 @@ func schedulerDatabase(cfg *config.ServerConfig) config.DatabaseSection {
 // selectDatastore chooses the XCom backend and live-log tailer for the run.
 // On the Redis datastore it uses the Redis backends (ADR 0006). On the
 // Postgres datastore (datastore: postgres, or no Redis configured, ADR 0117)
-// it keeps XCom on Postgres and tails logs in process, so Lite and a Cluster
-// without Redis need none (ADR 0026); with Redis still configured there, XCom
+// it keeps XCom on Postgres and tails logs over LISTEN/NOTIFY (Cluster) or in
+// process (Lite), so neither needs Redis (ADR 0026); with Redis still configured there, XCom
 // reads fall back to it for the values pushed before the move, and nothing
 // else uses it. It returns a health checker for Redis (nil on the Postgres
 // datastore: a Redis kept only for the fallback does not gate readiness) and
@@ -622,20 +622,26 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 	return backend, logs.NewRedisTailer(rd.Client), rd, cleanup, nil
 }
 
-// postgresDatastore is selectDatastore on the Postgres datastore (ADR 0117).
+// postgresDatastore is selectDatastore on the Postgres datastore (ADR 0117):
+// XCom on Postgres, read through to Redis while an install moves off it, and
+// the live tail of postgresDatastoreTailer.
 func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, fromOptions xcom.Backend, logger *slog.Logger) (backend xcom.Backend, tailer logs.Tailer, redisHealth api.HealthChecker, cleanup func(), err error) {
+	tailer, stopTail, err := postgresDatastoreTailer(ctx, cfg, pg, logger)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
 	if fromOptions != nil {
-		logger.Info("postgres datastore: in-process log tailer")
-		return fromOptions, logs.NewMemoryTailer(), nil, func() {}, nil
+		return fromOptions, tailer, nil, stopTail, nil
 	}
 	pgBackend := xcom.NewPostgresBackend(pg.Pool)
 	startXComSweep(ctx, pgBackend, logger)
 	if !cfg.RedisXComFallback() {
-		logger.Info("postgres datastore: XCom on Postgres, in-process log tailer")
-		return pgBackend, logs.NewMemoryTailer(), nil, func() {}, nil
+		logger.Info("postgres datastore: XCom on Postgres")
+		return pgBackend, tailer, nil, stopTail, nil
 	}
 	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
 	if err != nil {
+		stopTail()
 		return nil, nil, nil, nil, fmt.Errorf("redis (read fallback of datastore postgres): %w", err)
 	}
 	logger.Warn("postgres datastore: XCom pushes go to Postgres, reads fall back to Redis for values pushed before the move; remove redis.* once the XCom TTL has passed")
@@ -643,9 +649,33 @@ func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storag
 		if cerr := rd.Close(); cerr != nil {
 			logger.Error("closing redis", "error", cerr)
 		}
+		stopTail()
 	}
 	previous := xcom.NewRedisBackend(rd.Client, xcom.WithBinaryEnvelope(cfg.Redis.XComFormat == "binary"))
-	return xcom.NewFallbackBackend(pgBackend, previous), logs.NewMemoryTailer(), nil, cleanup, nil
+	return xcom.NewFallbackBackend(pgBackend, previous), tailer, nil, cleanup, nil
+}
+
+// postgresDatastoreTailer is the live tailer of the Postgres datastore: in
+// a Cluster server, LISTEN/NOTIFY on a listening connection of its own, so a
+// follower on any replica hears the lines received on any other (ADR 0117,
+// #2733); in Lite, which runs one process, the in-process tailer.
+func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, logger *slog.Logger) (logs.Tailer, func(), error) {
+	if !cfg.PostgresTail() {
+		logger.Info("live log tail: in process (Postgres datastore)")
+		return logs.NewMemoryTailer(), func() {}, nil
+	}
+	listen, err := storage.NewListenPool(ctx, dbOptions(cfg.Database))
+	if err != nil {
+		return nil, nil, fmt.Errorf("live log tail: %w", err)
+	}
+	tctx, stop := context.WithCancel(ctx)
+	tailer := logs.NewPostgresTailer(pg.Pool, listen)
+	tailer.Start(tctx)
+	logger.Info("live log tail: Postgres LISTEN/NOTIFY (Postgres datastore)")
+	return tailer, func() {
+		stop()
+		listen.Close()
+	}, nil
 }
 
 // healthChecks builds the health checks read by /readyz and

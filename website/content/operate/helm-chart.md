@@ -313,6 +313,46 @@ The readiness check runs on its own dedicated database connection, separate from
 the pool serving API traffic, so a saturated control plane does not make every
 replica report itself unready at the same moment.
 
+## Serving under a path prefix
+
+When several tools share one host by path (`https://tools.example.com/dexaflow`,
+`/argocd`, ...), set `config.basePath` (`server.base_path`). The UI and the API
+then answer only under the prefix, and every redirect, cookie path and page
+link the server writes follows it:
+
+```yaml
+config:
+  basePath: /dexaflow
+  publicUrl: https://tools.example.com/dexaflow
+ingress:
+  enabled: true
+  hosts:
+    - host: tools.example.com
+      paths:
+        - path: /dexaflow
+          pathType: Prefix
+```
+
+- The reverse proxy must forward the path unchanged. Do not strip the prefix
+  with a rewrite annotation: the server strips it itself.
+- Every `ingress.hosts[].paths[].path` must start with the prefix. The chart
+  refuses to render one that does not, since the server answers 404 outside it,
+  and refuses a `rewrite-target` annotation.
+- `config.publicUrl`, which task log links start with, must end in the prefix.
+  Both the chart and the server refuse one that does not.
+- `/healthz` and `/readyz` also answer at the root, so the probes need no
+  change.
+- Single sign-on: `auth.oidc.redirectUrl` must include the prefix
+  (`https://tools.example.com/dexaflow/api/v2/auth/oidc/callback`), and so must
+  the redirect URL registered at the identity provider. The server refuses to
+  start with a redirect URL outside the prefix; a mismatch with the provider's
+  registration shows up as a refused sign-in.
+- Moving an existing install under a prefix keeps current sessions: the
+  session cookie set at `/` before the move still reaches the prefix until it
+  expires. New sign-ins set it at the prefix, and signing out clears both.
+- The CLI takes the prefix as part of the server URL:
+  `dexaflow auth login --server https://tools.example.com/dexaflow`.
+
 ## UI refresh interval
 
 The bundled UI polls DAG, run and task-instance state on a fixed interval.

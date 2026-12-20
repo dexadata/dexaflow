@@ -76,6 +76,7 @@ Package agentrpc implements the control\-plane side of the agent gRPC protocol: 
   - [func \(s \*Server\) SetTailPublishOnDemand\(on bool\)](<#Server.SetTailPublishOnDemand>)
   - [func \(s \*Server\) SetTailReplayBudget\(maxBytes int64, meter TailReplayMeter\)](<#Server.SetTailReplayBudget>)
   - [func \(s \*Server\) SetTokenExchange\(reviewer TokenReviewer, resolver PodTaskResolver, minter AgentTokenMinter, ttl time.Duration, allowInsecure bool\)](<#Server.SetTokenExchange>)
+  - [func \(s \*Server\) SetTokenExchangeAuditor\(a TokenExchangeAuditor\)](<#Server.SetTokenExchangeAuditor>)
   - [func \(s \*Server\) SetTokenRejectionRecorder\(r TokenRejectionRecorder\)](<#Server.SetTokenRejectionRecorder>)
   - [func \(s \*Server\) SetTokenRenewal\(renewer AgentTokenRenewer, renewalTTL, maxAttemptLifetime time.Duration\)](<#Server.SetTokenRenewal>)
   - [func \(s \*Server\) SetWarmPools\(reg \*WorkerRegistry\)](<#Server.SetWarmPools>)
@@ -86,6 +87,7 @@ Package agentrpc implements the control\-plane side of the agent gRPC protocol: 
 - [type TailReplayMeter](<#TailReplayMeter>)
 - [type TaskLivenessChecker](<#TaskLivenessChecker>)
 - [type TaskSpec](<#TaskSpec>)
+- [type TokenExchangeAuditor](<#TokenExchangeAuditor>)
 - [type TokenRejectionRecorder](<#TokenRejectionRecorder>)
 - [type TokenReviewer](<#TokenReviewer>)
 - [type WarmBinding](<#WarmBinding>)
@@ -251,7 +253,7 @@ func RecoveryUnaryInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor
 RecoveryUnaryInterceptor recovers panics in unary RPC handlers so a single malformed or unexpected request from an agent cannot crash the control plane. The panic is logged with its stack and translated to a gRPC Internal error; the server keeps serving. It should be the outermost interceptor so it also covers any later interceptor.
 
 <a name="AgentTokenMinter"></a>
-## type [AgentTokenMinter](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L58-L60>)
+## type [AgentTokenMinter](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L59-L61>)
 
 AgentTokenMinter issues a task\-scoped agent JWT for a resolved identity. It is satisfied by \*auth.JWTAuthenticator \(IssueAgentToken\) — the same minter used at dispatch and heartbeat renewal, so the exchanged token is indistinguishable from a dispatched one on every downstream path.
 
@@ -287,7 +289,7 @@ type AttemptKey struct {
 ```
 
 <a name="AttemptOriginMinter"></a>
-## type [AttemptOriginMinter](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L73-L75>)
+## type [AttemptOriginMinter](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L74-L76>)
 
 AttemptOriginMinter is an AgentTokenMinter that mints with a given attempt origin. \*auth.JWTAuthenticator satisfies it.
 
@@ -298,7 +300,7 @@ type AttemptOriginMinter interface {
 ```
 
 <a name="AttemptOriginResolver"></a>
-## type [AttemptOriginResolver](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L67-L69>)
+## type [AttemptOriginResolver](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L68-L70>)
 
 AttemptOriginResolver is a PodTaskResolver that also says when the reviewed pod's attempt began \(the pod's creation time for a task pod, zero when it does not apply\). The exchange mints the token with that origin, so a pod that exchanges again does not restart its credential lifetime ceiling \(\#2688\). A resolver without it keeps the mint time as the origin.
 
@@ -424,7 +426,7 @@ type LogPublisher interface {
 ```
 
 <a name="LogResumer"></a>
-## type [LogResumer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L792>)
+## type [LogResumer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L800>)
 
 LogResumer is implemented by log sinks that can continue an attempt's stored log \(logs.DiskSink, logs.ObjectSink\): Resume opens a writer that keeps what is already stored, where Open may start the attempt over.
 
@@ -455,7 +457,7 @@ type LogSubscriberProbe interface {
 ```
 
 <a name="PodTaskResolver"></a>
-## type [PodTaskResolver](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L49-L52>)
+## type [PodTaskResolver](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L50-L53>)
 
 PodTaskResolver maps a reviewed pod to the agent identity it runs, so the minted JWT is scoped correctly. It is an interface so it is mocked in unit tests; the concrete resolver reads the pod the apiserver validated.
 
@@ -513,7 +515,7 @@ const (
 ```
 
 <a name="ReviewedPod"></a>
-## type [ReviewedPod](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L21-L26>)
+## type [ReviewedPod](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L22-L27>)
 
 ReviewedPod is the pod a validated projected ServiceAccount token identifies. The concrete TokenReviewer fills it from the Kubernetes TokenReview response — the bound\-token status carries the pod name/uid the token was issued for. The field names the control plane resolves a task instance from are apiserver\-version\-dependent \(ADR 0055 D7\): the primary key is PodName in the task namespace; PodUID guards against a name\-reused stale pod.
 
@@ -569,7 +571,7 @@ type SecretsStore interface {
 ```
 
 <a name="Server"></a>
-## type [Server](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L203-L284>)
+## type [Server](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L203-L285>)
 
 Server implements agentv1.AgentServiceServer over a Store and Authenticator.
 
@@ -581,7 +583,7 @@ type Server struct {
 ```
 
 <a name="NewServer"></a>
-### func [NewServer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L293>)
+### func [NewServer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L294>)
 
 ```go
 func NewServer(authn Authenticator, store Store, xcomSvc XComService) *Server
@@ -632,7 +634,7 @@ func (s *Server) EnableWarmPools(onReclaim func(ReclaimEvent))
 EnableWarmPools turns on the warm\-worker assignment transport with a production registry \(ADR 0058 N1b\). onReclaim \(may be nil\) observes reclaim events for the future placement layer to consume. Call only when execution.warm\_pools\_enabled is set — the default leaves the handler inert.
 
 <a name="Server.ExchangeToken"></a>
-### func \(\*Server\) [ExchangeToken](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L102>)
+### func \(\*Server\) [ExchangeToken](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L153>)
 
 ```go
 func (s *Server) ExchangeToken(ctx context.Context, _ *agentv1.ExchangeTokenRequest) (*agentv1.ExchangeTokenResponse, error)
@@ -643,7 +645,7 @@ ExchangeToken validates the agent's projected ServiceAccount token \(bootstrap b
 It fails closed at every step: Unimplemented when the exchange is not wired, PermissionDenied on an insecure channel, Unauthenticated on a missing or rejected projected token, and Internal when the reviewed pod cannot be resolved to an attempt \(never mint an unscoped or misattributed token\). The minted token and the presented projected token are never logged.
 
 <a name="Server.FetchXCom"></a>
-### func \(\*Server\) [FetchXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L616>)
+### func \(\*Server\) [FetchXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L624>)
 
 ```go
 func (s *Server) FetchXCom(ctx context.Context, req *agentv1.FetchXComRequest) (*agentv1.FetchXComResponse, error)
@@ -661,7 +663,7 @@ func (s *Server) FetchXComBatch(ctx context.Context, req *agentv1.FetchXComBatch
 FetchXComBatch returns several upstream values in one call. Every item is authorized like FetchXCom before anything is read: an upstream the task did not declare as an input or dependency denies the whole batch. Keys are built from the caller's token identity, so the batch is scoped to its own tenant, DAG and run exactly like FetchXCom.
 
 <a name="Server.GetConnections"></a>
-### func \(\*Server\) [GetConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L267>)
+### func \(\*Server\) [GetConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L269>)
 
 ```go
 func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRequest) (*agentv1.GetConnectionsResponse, error)
@@ -670,7 +672,7 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 GetConnections returns the calling task's tenant Connections as Airflow URIs for the agent to export as AIRFLOW\_CONN\_\<CONN\_ID\>.
 
 <a name="Server.GetTaskSpec"></a>
-### func \(\*Server\) [GetTaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L382>)
+### func \(\*Server\) [GetTaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L383>)
 
 ```go
 func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest) (*agentv1.TaskSpec, error)
@@ -679,7 +681,7 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 GetTaskSpec returns the execution spec for the calling task instance.
 
 <a name="Server.GetVariables"></a>
-### func \(\*Server\) [GetVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L225>)
+### func \(\*Server\) [GetVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/secrets.go#L227>)
 
 ```go
 func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesRequest) (*agentv1.GetVariablesResponse, error)
@@ -688,7 +690,7 @@ func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesReques
 GetVariables returns the calling task's tenant Variables for the agent to export as AIRFLOW\_VAR\_\<KEY\>.
 
 <a name="Server.Heartbeat"></a>
-### func \(\*Server\) [Heartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L511>)
+### func \(\*Server\) [Heartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L512>)
 
 ```go
 func (s *Server) Heartbeat(ctx context.Context, _ *agentv1.HeartbeatRequest) (*agentv1.HeartbeatResponse, error)
@@ -697,7 +699,7 @@ func (s *Server) Heartbeat(ctx context.Context, _ *agentv1.HeartbeatRequest) (*a
 Heartbeat stamps the per\-TI liveness signal \(\#128\) and returns the server clock so the agent can detect skew. A storage error stamping the heartbeat is logged but does not fail the RPC — failing the call would risk the agent terminating itself unnecessarily on a transient DB blip. The scheduler reaper would, in the worst case, fail the TI as agent\_lost on the next tick; correct under "do no harm" \(ADR 0031\).
 
 <a name="Server.PushXCom"></a>
-### func \(\*Server\) [PushXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L583>)
+### func \(\*Server\) [PushXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L584>)
 
 ```go
 func (s *Server) PushXCom(ctx context.Context, req *agentv1.PushXComRequest) (*agentv1.PushXComResponse, error)
@@ -706,7 +708,7 @@ func (s *Server) PushXCom(ctx context.Context, req *agentv1.PushXComRequest) (*a
 PushXCom stores a value the task produced, keyed by the caller's identity. Size/schema violations are returned as a rejection, not a transport error, so the agent can fail the task with a clear reason.
 
 <a name="Server.Register"></a>
-### func \(\*Server\) [Register](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L370>)
+### func \(\*Server\) [Register](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L371>)
 
 ```go
 func (s *Server) Register(ctx context.Context, _ *agentv1.RegisterRequest) (*agentv1.RegisterResponse, error)
@@ -715,7 +717,7 @@ func (s *Server) Register(ctx context.Context, _ *agentv1.RegisterRequest) (*age
 Register acknowledges an agent's startup and returns the server clock.
 
 <a name="Server.ReportState"></a>
-### func \(\*Server\) [ReportState](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L437>)
+### func \(\*Server\) [ReportState](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L438>)
 
 ```go
 func (s *Server) ReportState(ctx context.Context, req *agentv1.ReportStateRequest) (*agentv1.ReportStateResponse, error)
@@ -751,7 +753,7 @@ func (s *Server) SetLivenessGate(checker TaskLivenessChecker, mode string)
 SetLivenessGate attaches the read\-only task\-instance liveness predicate the secret path consults, in the given mode \("observe" | "enforce", ADR 0055 E2\). An unrecognized mode falls back to observe, which never denies; the server configuration validates the mode at boot, so only a test passes another. A nil checker leaves the gate off \(delivery unchanged\), so the gate is opt\-in.
 
 <a name="Server.SetLogPublisher"></a>
-### func \(\*Server\) [SetLogPublisher](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L348>)
+### func \(\*Server\) [SetLogPublisher](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L349>)
 
 ```go
 func (s *Server) SetLogPublisher(p LogPublisher)
@@ -760,7 +762,7 @@ func (s *Server) SetLogPublisher(p LogPublisher)
 SetLogPublisher attaches the live\-tail publisher \(optional\). When set, StreamLogs publishes each line for the UI's live tail.
 
 <a name="Server.SetLogSink"></a>
-### func \(\*Server\) [SetLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L344>)
+### func \(\*Server\) [SetLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L345>)
 
 ```go
 func (s *Server) SetLogSink(sink LogSink)
@@ -769,7 +771,7 @@ func (s *Server) SetLogSink(sink LogSink)
 SetLogSink attaches the log sink that StreamLogs writes to. Without it, StreamLogs reports Unimplemented.
 
 <a name="Server.SetPublicURL"></a>
-### func \(\*Server\) [SetPublicURL](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L325>)
+### func \(\*Server\) [SetPublicURL](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L326>)
 
 ```go
 func (s *Server) SetPublicURL(u string)
@@ -814,7 +816,7 @@ func (s *Server) SetSecrets(store SecretsStore, allowInsecure bool)
 SetSecrets attaches the secrets store. allowInsecure permits serving secrets over a non\-TLS channel — for local/dev only; production must use TLS \(the handlers fail closed otherwise\). See ADR 0021 / issue \#58.
 
 <a name="Server.SetSettledHook"></a>
-### func \(\*Server\) [SetSettledHook](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L289>)
+### func \(\*Server\) [SetSettledHook](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L290>)
 
 ```go
 func (s *Server) SetSettledHook(fn func())
@@ -823,7 +825,7 @@ func (s *Server) SetSettledHook(fn func())
 SetSettledHook registers fn to run after an agent's terminal state report is recorded. The scheduler wires its coalescing Wake here when scheduler.eager\_promotion is on; fn must return without blocking.
 
 <a name="Server.SetShutdown"></a>
-### func \(\*Server\) [SetShutdown](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L321>)
+### func \(\*Server\) [SetShutdown](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L322>)
 
 ```go
 func (s *Server) SetShutdown(ctx context.Context)
@@ -832,7 +834,7 @@ func (s *Server) SetShutdown(ctx context.Context)
 SetShutdown wires the control plane's shutdown context: once ctx ends, every long\-lived stream returns Unavailable, so the gRPC graceful stop that follows completes instead of waiting for the tasks themselves to finish. An open StreamLogs first closes \(flushes\) its log writer; the agent treats the closed stream as best\-effort log delivery and keeps running its task. A StreamLogs that arrives AFTER the signal is refused before its writer is opened — the listener keeps accepting for the rest of the shutdown, and an opened\-then\- abandoned writer Puts an empty object over an attempt that is logging elsewhere. An open AwaitAssignment ends too — an idle warm worker holds one open indefinitely, so leaving it out would make the forced stop the normal shutdown path.
 
 <a name="Server.SetTailPublishOnDemand"></a>
-### func \(\*Server\) [SetTailPublishOnDemand](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L355>)
+### func \(\*Server\) [SetTailPublishOnDemand](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L356>)
 
 ```go
 func (s *Server) SetTailPublishOnDemand(on bool)
@@ -841,7 +843,7 @@ func (s *Server) SetTailPublishOnDemand(on bool)
 SetTailPublishOnDemand selects logs.tail.publish: false \("always", and what a Server never told otherwise does\) publishes every line as it arrives; true \("on\_demand", the server's configured default\) publishes only while a probe finds a follower, replaying the lines held since the last probe that found none \(see tailGate\).
 
 <a name="Server.SetTailReplayBudget"></a>
-### func \(\*Server\) [SetTailReplayBudget](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L360>)
+### func \(\*Server\) [SetTailReplayBudget](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L361>)
 
 ```go
 func (s *Server) SetTailReplayBudget(maxBytes int64, meter TailReplayMeter)
@@ -850,13 +852,22 @@ func (s *Server) SetTailReplayBudget(maxBytes int64, meter TailReplayMeter)
 SetTailReplayBudget bounds what the on\_demand gates of all streams hold for replay together \(logs.tail.replay\_budget\_bytes, see tailBudget\); 0 bounds nothing. meter, when set, receives the bytes held and the rings dropped.
 
 <a name="Server.SetTokenExchange"></a>
-### func \(\*Server\) [SetTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L84>)
+### func \(\*Server\) [SetTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L135>)
 
 ```go
 func (s *Server) SetTokenExchange(reviewer TokenReviewer, resolver PodTaskResolver, minter AgentTokenMinter, ttl time.Duration, allowInsecure bool)
 ```
 
 SetTokenExchange wires the projected\-SA\-token exchange \(ADR 0055 Fix \#3\): the TokenReview client, the pod→task\-instance resolver, the JWT minter, and the TTL of the minted task\-scoped token. allowInsecure permits running the exchange over a non\-TLS channel \(dev only\); production must use TLS \(ExchangeToken fails closed otherwise, like the secret path\). A nil reviewer leaves the exchange OFF — ExchangeToken then reports Unimplemented — which is the default \(env\-var\) transport, so a deployment that does not opt in is byte\-identical to today.
+
+<a name="Server.SetTokenExchangeAuditor"></a>
+### func \(\*Server\) [SetTokenExchangeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L104>)
+
+```go
+func (s *Server) SetTokenExchangeAuditor(a TokenExchangeAuditor)
+```
+
+SetTokenExchangeAuditor attaches the sink for token exchange audit events \(optional\). Without it the exchange is still logged.
 
 <a name="Server.SetTokenRejectionRecorder"></a>
 ### func \(\*Server\) [SetTokenRejectionRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/token_rejection.go#L46>)
@@ -868,7 +879,7 @@ func (s *Server) SetTokenRejectionRecorder(r TokenRejectionRecorder)
 SetTokenRejectionRecorder attaches the rejection meter. A nil recorder \(the default\) counts nothing; the log line is written either way. It is safe to call while the server is already serving.
 
 <a name="Server.SetTokenRenewal"></a>
-### func \(\*Server\) [SetTokenRenewal](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L306>)
+### func \(\*Server\) [SetTokenRenewal](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L307>)
 
 ```go
 func (s *Server) SetTokenRenewal(renewer AgentTokenRenewer, renewalTTL, maxAttemptLifetime time.Duration)
@@ -886,7 +897,7 @@ func (s *Server) SetWarmPools(reg *WorkerRegistry)
 SetWarmPools wires a prebuilt warm\-worker assignment registry \(ADR 0058 N1b\). A nil registry \(the default\) leaves AwaitAssignment inert — it returns FailedPrecondition — so with execution.warm\_pools\_enabled off the transport is completely dormant and no running path changes. Used by tests to inject a registry with a deterministic lease; callers wire it via EnableWarmPools.
 
 <a name="Server.StreamLogBatches"></a>
-### func \(\*Server\) [StreamLogBatches](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L669>)
+### func \(\*Server\) [StreamLogBatches](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L677>)
 
 ```go
 func (s *Server) StreamLogBatches(stream agentv1.AgentService_StreamLogBatchesServer) error
@@ -895,7 +906,7 @@ func (s *Server) StreamLogBatches(stream agentv1.AgentService_StreamLogBatchesSe
 StreamLogBatches is StreamLogs with several lines per message \(\#2328\).
 
 <a name="Server.StreamLogs"></a>
-### func \(\*Server\) [StreamLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L656>)
+### func \(\*Server\) [StreamLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L664>)
 
 ```go
 func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) error
@@ -1090,6 +1101,17 @@ type TaskSpec struct {
 }
 ```
 
+<a name="TokenExchangeAuditor"></a>
+## type [TokenExchangeAuditor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L86-L88>)
+
+TokenExchangeAuditor records in the audit log each token exchange whose pod resolved to an attempt or a warm worker \(\#2690\): its outcome, the reviewed pod and the identity it is for. tenantID is the tenant UUID the identity carries. It never carries a token. An exchange refused before that \(a projected token TokenReview rejects, a pod that is no attempt\) is only logged: anything that reaches the gRPC port can cause one, so a row each would let it grow the audit log without bound. Optional and best\-effort: a nil auditor or a write error only skips the row.
+
+```go
+type TokenExchangeAuditor interface {
+    RecordTokenExchange(ctx context.Context, tenantID, outcome string, fields map[string]string) error
+}
+```
+
 <a name="TokenRejectionRecorder"></a>
 ## type [TokenRejectionRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/token_rejection.go#L36-L38>)
 
@@ -1102,7 +1124,7 @@ type TokenRejectionRecorder interface {
 ```
 
 <a name="TokenReviewer"></a>
-## type [TokenReviewer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L35-L37>)
+## type [TokenReviewer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L36-L38>)
 
 TokenReviewer validates a projected ServiceAccount token against the control plane's audience via the Kubernetes TokenReview API and returns the pod it was issued for. It is the ONE apiserver call in the exchange, made once per pod at bootstrap \(never on the secret hot path\). It is an interface so it is MOCKED in unit tests — the concrete client needs a real apiserver and is exercised only by the owed real\-cluster e2e. An error \(bad signature, expired, wrong audience, or authenticated=false\) means the token is not a valid bootstrap credential.
 
