@@ -169,6 +169,64 @@ settings:
       `0s` keeps idle connections open, also when `DEXAFLOW_SERVER_READ_TIMEOUT`
       is set (the read timeout is never used as an idle timeout). Helm: set it through
       `extraEnv`.
+  server.rate_limit.per_tenant.rate:
+    edition: both
+    description: >-
+      Requests a second, on average, that one tenant may make to the API and the
+      UI data routes, whoever makes them (#2739). `0` (the default) sets no
+      limit; any other value must be at least `0.001`.
+      A request over it gets `429` with `Retry-After`. Sign-in routes keep their own
+      per-address limits, and `/healthz`, `/readyz` and `/api/v2/monitor/health`
+      are never limited. With Redis configured every replica spends one shared
+      budget (one Lua call per request spends every bucket the request counts
+      against, all or none, so a refused request spends nothing); without it
+      each replica enforces `1/server.rate_limit.replicas` of it, with no database write per
+      request. If Redis fails, each replica falls back to its own share for a few
+      seconds at a time. Refusals are counted in
+      `dexaflow_api_requests_limited_total`. Helm: set it through `extraEnv`.
+  server.rate_limit.per_tenant.burst:
+    edition: both
+    description: >-
+      Requests one tenant may make at once before `server.rate_limit.per_tenant.rate`
+      applies (#2739). `0` means the rate rounded up.
+  server.rate_limit.per_token.rate:
+    edition: both
+    description: >-
+      Requests a second, on average, of one credential: an API token, a bearer or
+      a browser session, so one script cannot take its whole tenant's budget
+      (#2739). It is the credential that signed the request in, keyed by a hash
+      and never stored; a renewed bearer or session starts a fresh bucket. `0` (the default)
+      sets no limit. Same rules as `server.rate_limit.per_tenant.rate`.
+  server.rate_limit.per_token.burst:
+    edition: both
+    description: >-
+      Requests one credential may make at once before
+      `server.rate_limit.per_token.rate` applies (#2739). `0` means the rate
+      rounded up.
+  server.rate_limit.writes.rate:
+    edition: both
+    description: >-
+      Requests a second, on average, that change something (any method but GET,
+      HEAD and OPTIONS: a trigger, a clear, a mark state), per tenant, on top of
+      the tenant budget (#2739). Set it below `server.rate_limit.per_tenant.rate`
+      to keep writes from crowding out reads. `0` (the default) sets no limit.
+      The rule is the method, not the route: a read made with POST counts as a
+      write.
+  server.rate_limit.writes.burst:
+    edition: both
+    description: >-
+      Writes one tenant may make at once before `server.rate_limit.writes.rate`
+      applies (#2739). `0` means the rate rounded up.
+  server.rate_limit.replicas:
+    edition: both
+    description: >-
+      How many API replicas share the request budgets when they are not shared
+      through Redis (#2739): with no Redis, and with Redis while it fails, each
+      replica enforces `1/replicas` of every budget, so the replicas together
+      allow about the configured rate. Set it to the API replica count (with an
+      HPA, to its usual count), with Redis too, or an outage multiplies the
+      budgets by the replica count. `1` by default; `0` also means one replica and a
+      negative value fails boot.
   server.pools_read_only:
     edition: Cluster
     description: >-
@@ -1676,8 +1734,8 @@ settings:
       When the control plane publishes received task-log lines for live followers.
       `always` publishes every line as it arrives. `on_demand` publishes only while
       someone follows the attempt: each log stream checks for followers at most
-      once a second (Redis `PUBSUB NUMSUB`/`NUMPAT`; on Postgres the
-      `log_tail_followers` table; Lite counts its own subscribers), or once per 512 lines or 512 KiB of output when the task logs
+      once a second (one Redis `ZCOUNT` of the attempt's follower set; on
+      Postgres the `log_tail_followers` table; Lite counts its own subscribers), or once per 512 lines or 512 KiB of output when the task logs
       faster than that, and replays to a new follower every line received since
       the last check that found none (a single line over 1 MiB is not replayed).
       A new follower of a quiet task sees the replay when the task next logs, at

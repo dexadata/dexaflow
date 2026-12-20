@@ -163,3 +163,21 @@ func (r *Redis) Ping(ctx context.Context) error {
 func (r *Redis) Close() error {
 	return r.Client.Close()
 }
+
+// tailReadPoolSize bounds the live tail's own Redis client: one blocking read
+// per tail group (logs.RedisTailer) plus room for a reconnect.
+const tailReadPoolSize = 10
+
+// NewTailReadClient builds the client the live tail's blocking stream reads
+// use, apart from the main client so they never hold the connections XCom
+// and the counters use. It does not dial: the first read does.
+func NewTailReadClient(cfg RedisOptions) (redis.UniversalClient, error) {
+	opts, err := redisUniversalOptions(cfg)
+	if err != nil {
+		return nil, err
+	}
+	opts.PoolSize = tailReadPoolSize
+	opts.MinIdleConns = 0
+	opts.MaxIdleConns = tailReadPoolSize
+	return redis.NewUniversalClient(opts), nil
+}

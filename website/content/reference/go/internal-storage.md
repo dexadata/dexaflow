@@ -21,6 +21,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [func NewCacheRedisClient\(cfg RedisOptions\) \(redis.UniversalClient, error\)](<#NewCacheRedisClient>)
 - [func NewLeaderPool\(ctx context.Context, cfg DatabaseOptions\) \(\*pgxpool.Pool, error\)](<#NewLeaderPool>)
 - [func NewListenPool\(ctx context.Context, cfg DatabaseOptions\) \(\*pgxpool.Pool, error\)](<#NewListenPool>)
+- [func NewTailReadClient\(cfg RedisOptions\) \(redis.UniversalClient, error\)](<#NewTailReadClient>)
 - [func RedisURLHasPassword\(rawURL string\) bool](<#RedisURLHasPassword>)
 - [func SecretScopingDefault\(ctx context.Context, pg \*Postgres\) \(policy string, found bool, err error\)](<#SecretScopingDefault>)
 - [func TryKeyMigrationLockExclusive\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#TryKeyMigrationLockExclusive>)
@@ -159,6 +160,9 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*RedisRateCounter\) Decr\(ctx context.Context, key string\) error](<#RedisRateCounter.Decr>)
   - [func \(r \*RedisRateCounter\) Get\(ctx context.Context, key string\) \(int64, error\)](<#RedisRateCounter.Get>)
   - [func \(r \*RedisRateCounter\) Incr\(ctx context.Context, key string, ttl time.Duration\) \(int64, error\)](<#RedisRateCounter.Incr>)
+- [type RedisRequestLimiter](<#RedisRequestLimiter>)
+  - [func NewRedisRequestLimiter\(client redis.UniversalClient\) \*RedisRequestLimiter](<#NewRedisRequestLimiter>)
+  - [func \(r \*RedisRequestLimiter\) Allow\(ctx context.Context, checks \[\]reqlimit.Check\) \(reqlimit.Decision, error\)](<#RedisRequestLimiter.Allow>)
 - [type RedisSentinelOptions](<#RedisSentinelOptions>)
 - [type ReencryptResult](<#ReencryptResult>)
   - [func \(r ReencryptResult\) Clean\(\) bool](<#ReencryptResult.Clean>)
@@ -621,6 +625,15 @@ func NewListenPool(ctx context.Context, cfg DatabaseOptions) (*pgxpool.Pool, err
 ```
 
 NewListenPool opens the single\-connection pool the live log tail holds for LISTEN on the Postgres datastore \(ADR 0117, \#2733\). It is built like the leader pool, for the same reasons: a session that LISTENs must be one stable connection to the database itself, never recycled on a timer and never a transaction\-mode pooler's, and a peer that vanished is noticed by keepalives within about a minute.
+
+<a name="NewTailReadClient"></a>
+## func [NewTailReadClient](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis.go#L174>)
+
+```go
+func NewTailReadClient(cfg RedisOptions) (redis.UniversalClient, error)
+```
+
+NewTailReadClient builds the client the live tail's blocking stream reads use, apart from the main client so they never hold the connections XCom and the counters use. It does not dial: the first read does.
 
 <a name="RedisURLHasPassword"></a>
 ## func [RedisURLHasPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_auth.go#L20>)
@@ -2037,6 +2050,35 @@ func (r *RedisRateCounter) Incr(ctx context.Context, key string, ttl time.Durati
 ```
 
 Incr counts one event of key and returns the count. key expires after ttl, which outlives the window the key names, since the key is created inside it.
+
+<a name="RedisRequestLimiter"></a>
+## type [RedisRequestLimiter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_request_limit.go#L62-L64>)
+
+RedisRequestLimiter keeps the API's request budgets in Redis, so every replica and the HPA spend one budget per key. The keys of one request must share a hash slot on a Redis Cluster: the API names them by tenant in a hash tag.
+
+```go
+type RedisRequestLimiter struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewRedisRequestLimiter"></a>
+### func [NewRedisRequestLimiter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_request_limit.go#L67>)
+
+```go
+func NewRedisRequestLimiter(client redis.UniversalClient) *RedisRequestLimiter
+```
+
+NewRedisRequestLimiter builds the shared request limiter over client.
+
+<a name="RedisRequestLimiter.Allow"></a>
+### func \(\*RedisRequestLimiter\) [Allow](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/redis_request_limit.go#L72>)
+
+```go
+func (r *RedisRequestLimiter) Allow(ctx context.Context, checks []reqlimit.Check) (reqlimit.Decision, error)
+```
+
+Allow spends one token from every check's bucket, all or none.
 
 <a name="RedisSentinelOptions"></a>
 ## type [RedisSentinelOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/options.go#L70-L77>)
