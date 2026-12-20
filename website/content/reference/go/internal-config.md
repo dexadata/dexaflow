@@ -1380,7 +1380,7 @@ type HelmSection struct {
 ```
 
 <a name="HomeLinkSection"></a>
-## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L176-L181>)
+## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L180-L185>)
 
 HomeLinkSection is the operator's way back from the UI: a label and the absolute http\(s\) URL it opens, in the same tab. Both are set or neither.
 
