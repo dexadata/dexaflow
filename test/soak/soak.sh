@@ -273,8 +273,29 @@ cleanup() {
   for pid in $children; do
     kill -CONT "$pid" 2>/dev/null
   done
+  # The server's own children are the task agents, which outlive it on purpose
+  # (a restart must still take their reports), and each agent's children lead
+  # their tasks' process groups. Resolve both before the server goes, or they
+  # are reparented and keep running after the harness (#2630). Agents of a
+  # server the restart fault replaced are already reparented and not found
+  # here; they exit by themselves once no server answers them.
+  local agents="" tasks=""
+  for pid in $children; do
+    agents="$agents $(pgrep -P "$pid" 2>/dev/null | tr '\n' ' ')"
+  done
+  for pid in $agents; do
+    tasks="$tasks $(pgrep -P "$pid" 2>/dev/null | tr '\n' ' ')"
+  done
+  # The server goes first, so the agents' reports of tasks stopped here do not
+  # land as failed runs in the soak's database.
   for pid in "$WATCHDOG_PID" "$FAULT_PID" "$MONITOR_PID" "$LITE_PID" "$FIXTURE_PID" $children; do
     [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  done
+  for pid in $agents; do
+    kill "$pid" 2>/dev/null
+  done
+  for pid in $tasks; do
+    kill -TERM -- "-$pid" 2>/dev/null
   done
   # A paused container would survive the harness and hold its memory, so always
   # unpause before stopping, whatever state the fault injector left it in. Only
@@ -282,8 +303,11 @@ cleanup() {
   # mid-fault would corrupt ITS experiment, not ours.
   [ "$OWNS_STACK" = "1" ] && docker unpause leoflow-soak-postgres >/dev/null 2>&1
   sleep 1
-  for pid in "$MONITOR_PID" "$LITE_PID" "$FIXTURE_PID" $children; do
+  for pid in "$MONITOR_PID" "$LITE_PID" "$FIXTURE_PID" $children $agents; do
     [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null
+  done
+  for pid in $tasks; do
+    kill -KILL -- "-$pid" 2>/dev/null
   done
   collect_evidence
   if [ "$OWNS_STACK" = "1" ] && [ "$KEEP_DB" = "0" ]; then

@@ -608,6 +608,66 @@ wait = ExternalTaskSensor(
 )
 ```
 
+### Triggering another DAG: `TriggerDagRunOperator`
+
+`TriggerDagRunOperator` (from
+`airflow.providers.standard.operators.trigger_dagrun`) compiles to a
+`trigger_dag_run` task that **the scheduler runs itself, with no pod**
+([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
+[#2343](https://github.com/dexadata/dexaflow/issues/2343)). Once its own
+upstreams are done, the task moves to `deferred`, holds no pool slot, and the
+scheduler creates the run of `trigger_dag_id` in the same tenant:
+
+- The run is created `queued` and `manual`, at the target DAG's current
+  version, with `conf`. It waits under the target's `max_active_runs` and
+  pause like a run triggered from the UI, and it counts toward the tenant's
+  daily run limit. Its creation is written to the target DAG's audit log with
+  the source DAG, run and task.
+- Its id is `trigger_run_id`, or, when that is not set, one derived from the
+  source run and task (`triggered__` and a hash), so a retry or a scheduler
+  failover finds the run it created instead of starting a second one.
+- Its logical date is `logical_date`, the time of the trigger when it is not
+  set, or the source run's own logical date when it is
+  `"{{ logical_date }}"` (also `"{{ ts }}"` and `"{{ dag_run.logical_date }}"`).
+- When a run with that id exists and this task did not create it, the task
+  fails, or is skipped with `skip_when_already_exists=True`.
+  `reset_dag_run=True` clears that run instead, every task of it, and runs it
+  again at the version it was created with.
+- A new attempt of the task (a retry or a clear) waits on the run it created
+  before; with `reset_dag_run=True` it clears that run first, so the run runs
+  again as in Airflow.
+- `fail_when_dag_is_paused=True` fails the task when the target DAG is paused;
+  without it the run waits for the unpause. A target DAG that does not exist in
+  the tenant fails the task. A DAG of another tenant is never seen.
+- Without `wait_for_completion` the task succeeds once the run exists. With
+  it, the task waits in `deferred` until the run reaches a state in
+  `allowed_states` (default `["success"]`) or `failed_states` (default
+  `["failed"]`), and fails in the second case. It looks again every
+  `poke_interval` (default 60 seconds; a value under 30 seconds waits 30) and
+  on the tick after the scheduler sees the run end. No try is consumed while it
+  waits.
+- `mode` and `deferrable` are accepted and change nothing.
+
+Every value must be a literal. The compiler refuses, naming the field, a
+callable, a Jinja template in any captured value (other than the source
+logical date above), a `logical_date` with no timezone, and
+`trigger_run_id_fn`. A subclass of `TriggerDagRunOperator` is refused, because
+its own `execute` would never run. Registration refuses a `conf` that is not a
+JSON object or is over 64 KiB. The scheduler runs up to 20 trigger tasks of
+one tenant per tick; more wait for the next tick.
+
+```python
+from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
+
+kick = TriggerDagRunOperator(
+    task_id="kick_reporting",
+    trigger_dag_id="reporting",
+    conf={"source": "ingest"},
+    logical_date="{{ logical_date }}",   # the same logical date as this run
+    wait_for_completion=True,
+)
+```
+
 ### Operators that need the Airflow metadata database
 
 A few standard operators do their work by reading or writing Airflow's metadata
@@ -619,7 +679,7 @@ failed on their first attempt, with the error in the last column:
 | Operator | What it needs | Error a task saw before 0.5.10 |
 | --- | --- | --- |
 | `ExternalTaskMarker` | the same cross-DAG lookup | `the task instance has no attribute 'get_ti_count'` |
-| `TriggerDagRunOperator` | a new run of another DAG, created by the scheduler | `DagRunTriggerException` |
+| A subclass of `TriggerDagRunOperator` | a new run of another DAG, through its own `execute` | `DagRunTriggerException` |
 | A subclass of `LatestOnlyOperator` | the DAG's run history, through its own decision | `Operator <Task(LatestOnlyOperator): ...> has not been assigned to a Dag yet` |
 
 `LatestOnlyOperator` itself is supported from 0.6.1; see
@@ -629,10 +689,11 @@ whatever its name: the compiler refuses it with the branching message. Your
 own direct subclass of `BaseBranchOperator` is supported from 0.6.3; see
 [DAG authoring](/author-dags/dag-authoring/).
 
-`TriggerDagRunOperator` and `ExternalTaskMarker` are planned the same way as
-`ExternalTaskSensor`
+`TriggerDagRunOperator` itself is supported from 0.6.3; see
+[Triggering another DAG](#triggering-another-dag-triggerdagrunoperator).
+`ExternalTaskMarker` is planned the same way
 ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-[#2340](https://github.com/dexadata/dexaflow/issues/2340)).
+[#2344](https://github.com/dexadata/dexaflow/issues/2344)).
 Until then, run the dependent work in the same DAG, or wait on the upstream DAG's output (a file, a table, an
 API) with a sensor that checks it, such as `S3KeySensor` or `SqlSensor` with
 `mode="reschedule"`.

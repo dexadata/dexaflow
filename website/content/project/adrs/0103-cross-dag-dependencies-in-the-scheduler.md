@@ -247,3 +247,25 @@ the scheduler do unbounded work:
 - **Ask authors to rewrite the wait as a sensor on the data** (for example
   `S3KeySensor`): this is the documented workaround today, not a migration
   path for DAGs that already use the standard operators.
+
+## Amendment (2026-12-15): what phase 2 settled (#2343)
+
+`trigger_dag_run` follows item 4, with these choices made while building it:
+
+- The derived run id is `triggered__` and 24 hex digits of a hash of the
+  source run's key and the task id: stable across retries and failovers, and
+  short whatever the ids' lengths.
+- The created run records the source run, the task and the task's attempt
+  epoch (migration 070). Within one attempt, a second look finds the run and
+  writes nothing. A new attempt (a retry or a clear of the task) waits on the
+  run it created before; with `reset_dag_run` it clears it first, which is what
+  a retry does in Airflow, where each attempt makes a new run. A run with the
+  id that the task did not create is a conflict, or a skip with
+  `skip_when_already_exists`.
+- `fail_when_dag_is_paused` and `skip_when_already_exists` are honored; both
+  are decided from the target's row, with no pod.
+- The one template the compiler accepts is the source run's own logical date
+  (`{{ logical_date }}`, `{{ ts }}`, `{{ dag_run.logical_date }}`), resolved by
+  the scheduler from the run it already holds: nothing is rendered.
+- The run is created through the repository, so it is charged to the tenant's
+  daily run limit and refused for a suspended tenant like an API trigger.

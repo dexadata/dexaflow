@@ -10,6 +10,9 @@ type Problem struct {
 	Status   int    `json:"status"`
 	Detail   string `json:"detail,omitempty"`
 	Instance string `json:"instance,omitempty"`
+	// RequestID is the request's X-Request-Id (#655), so a user can report
+	// the id an operator finds the request's log line and its exact cause by.
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // AbortProblemCause writes an RFC 7807 problem whose detail is safe to show the
@@ -46,10 +49,11 @@ func AbortProblem(c *gin.Context, status int, title, detail string) {
 	}
 	c.Header("Content-Type", "application/problem+json")
 	c.AbortWithStatusJSON(status, Problem{
-		Type:     "about:blank",
-		Title:    title,
-		Status:   status,
-		Detail:   detail,
-		Instance: c.Request.URL.Path,
+		Type:      "about:blank",
+		Title:     title,
+		Status:    status,
+		Detail:    detail,
+		Instance:  c.Request.URL.Path,
+		RequestID: c.GetString(contextKeyRequestID),
 	})
 }

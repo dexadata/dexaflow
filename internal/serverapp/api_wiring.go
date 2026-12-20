@@ -21,6 +21,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/observability"
 	"github.com/dexadata/dexaflow/internal/oidc"
+	"github.com/dexadata/dexaflow/internal/reqlimit"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/internal/ui"
 )
@@ -149,13 +150,17 @@ type apiExtras struct {
 	issuerOrigins []string
 	// sharedLimits is the counter the sign-in rate limits share across API
 	// replicas (#2357): Redis, or Postgres in a cluster install without Redis
-	// (#2734); nil in Lite.
+	// or on the Postgres datastore (#2734, #2735); nil in Lite.
 	sharedLimits auth.SharedCounter
+	// requestLimiter spends the API's request budgets (#2739): in Redis when
+	// it is the datastore, else in this process; nil when no budget is set.
+	requestLimiter reqlimit.Limiter
 	// reads routes the list pages and the dashboard to database.read_url
 	// (#2331); nil reads them from the primary.
 	reads *storage.ReadRouted
 	// aggregates is the store the dashboard's aggregates are shared through
-	// (#2359): Redis across API replicas, process memory without Redis.
+	// (#2359): Redis across API replicas, process memory on the Postgres
+	// datastore.
 	aggregates aggcache.Store
 	// iap verifies the Identity-Aware Proxy assertion under auth.provider:
 	// iap (ADR 0120), nil otherwise.
@@ -322,6 +327,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			ProbeBudget:     cfg.Server.ProbeBudget,
 		},
 		Server: api.ServerDeps{
+			RequestLimits:       requestLimits(cfg, extras.requestLimiter, tel),
 			CORSOrigins:         cfg.Server.CORS.AllowedOrigins,
 			TrustedProxies:      cfg.Server.TrustedProxies,
 			GzipResponses:       cfg.Server.GzipResponses,
@@ -392,6 +398,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			AutoRefreshIntervalSeconds: cfg.UI.AutoRefreshIntervalSeconds,
 			Theme:                      uiTheme(cfg),
 			ETagRevalidation:           cfg.UI.ETagRevalidation,
+			GridSummaries:              gridSummaryCache(cfg, extras.aggregates, tel),
 			SPA:                        uiSrv,
 			Plugins:                    plugins,
 			Workspace:                  editorFS,
@@ -445,7 +452,9 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 	if err != nil {
 		return nil, err
 	}
-	return newHTTPServer(cfg.Server.HTTPAddr, handler, cfg), nil
+	// Under server.base_path the UI and the API answer below the prefix, the
+	// probes at the root as well (#1145).
+	return newHTTPServer(cfg.Server.HTTPAddr, api.MountAtBasePath(cfg.Server.BasePath, handler), cfg), nil
 }
 
 // loadUIPlugins reads ui.plugins_dir (#1456). A directory that cannot be read
@@ -512,9 +521,11 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, servesAPI bool, apiSrv,
 // aggregateStore picks the store the dashboard's aggregates are shared
 // through: Redis when the server has it, through a client of its own that
 // fails fast, so every API replica shares one value per key; else process
-// memory (Lite, a single process). The returned func closes what it opened.
+// memory (Lite, or the Postgres datastore of ADR 0117, where each replica
+// keeps its own copy for one TTL). The grid summaries (#2737) share it. The
+// returned func closes what it opened.
 func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcache.Store, closeStore func()) {
-	if !cfg.Redis.Configured() || cfg.UI.DashboardCacheTTL <= 0 {
+	if cfg.PostgresDatastore() || (cfg.UI.DashboardCacheTTL <= 0 && cfg.UI.GridCacheTTL <= 0) {
 		return aggcache.NewMemoryStore(), func() {}
 	}
 	client, err := storage.NewCacheRedisClient(redisOptions(cfg.Redis))
@@ -536,6 +547,54 @@ func dashboardStats(cfg *config.ServerConfig, base api.DashboardStatsReader, sto
 		rec = tel.Metrics
 	}
 	return aggcache.NewDashboard(base, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
+}
+
+// gridSummaryCache shares the grid's task summaries through store for
+// ui.grid_cache_ttl (#2737); nil when the TTL is 0 or there is no store.
+func gridSummaryCache(cfg *config.ServerConfig, store aggcache.Store, tel *observability.Telemetry) api.GridSummaryCache {
+	if cfg.UI.GridCacheTTL <= 0 || store == nil {
+		return nil
+	}
+	var rec aggcache.Recorder
+	if tel.Metrics != nil {
+		rec = tel.Metrics
+	}
+	cache := aggcache.New(store, cfg.UI.GridCacheTTL, tel.Logger, rec)
+	return func(ctx context.Context, key string, load func(context.Context) (api.GridSummaries, error)) (api.GridSummaries, error) {
+		return aggcache.Load(ctx, cache, "grid_summaries", key, load)
+	}
+}
+
+// requestLimiter returns where the API's request budgets are spent (#2739):
+// Redis when it is the datastore, with each replica's own share as the
+// fallback while Redis fails, else process memory with each replica's share.
+// nil when server.rate_limit sets no budget.
+func requestLimiter(cfg *config.ServerConfig, redisHealth api.HealthChecker, logger *slog.Logger) reqlimit.Limiter {
+	if !cfg.Server.RateLimit.On() {
+		return nil
+	}
+	local := reqlimit.NewLocal(cfg.Server.RateLimit.Replicas)
+	rd, ok := redisHealth.(*storage.Redis)
+	if !ok || rd == nil {
+		return local
+	}
+	return reqlimit.NewFallback(storage.NewRedisRequestLimiter(rd.Client), local, func(err error) {
+		logger.Warn("request limits: Redis failed; enforcing this replica's share", "error", err)
+	})
+}
+
+// requestLimits maps server.rate_limit onto the API's middleware.
+func requestLimits(cfg *config.ServerConfig, limiter reqlimit.Limiter, tel *observability.Telemetry) api.RequestLimits {
+	l := api.RequestLimits{
+		Limiter:   limiter,
+		PerTenant: cfg.Server.RateLimit.PerTenant.Budget(),
+		PerToken:  cfg.Server.RateLimit.PerToken.Budget(),
+		Writes:    cfg.Server.RateLimit.Writes.Budget(),
+	}
+	if tel.Metrics != nil {
+		l.Recorder = tel.Metrics
+	}
+	return l
 }
 
 // sharedRateLimits returns the counter the sign-in rate limits share across

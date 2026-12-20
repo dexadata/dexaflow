@@ -643,13 +643,16 @@ issue.
 - **`ExternalTaskSensor`** compiles to a wait the scheduler evaluates with no
   pod; see
   [Waiting on another DAG](/author-dags/operators-sensors/#waiting-on-another-dag-externaltasksensor).
-- **Cross-DAG operators** (`ExternalTaskMarker`, `TriggerDagRunOperator`):
-  refused at compile, subclasses included, because they need the Airflow
-  metadata database, which a task pod does not have. See
+- **`TriggerDagRunOperator`** compiles to a run the scheduler creates itself,
+  with no pod, and waits for with `wait_for_completion`; a subclass is refused.
+  See
+  [Triggering another DAG](/author-dags/operators-sensors/#triggering-another-dag-triggerdagrunoperator).
+- **`ExternalTaskMarker`**: refused at compile, subclasses included, because it
+  needs the Airflow metadata database, which a task pod does not have. See
   [Operators that need the Airflow metadata database](/author-dags/operators-sensors/#operators-that-need-the-airflow-metadata-database).
-  Planned as waits the scheduler evaluates itself, with no pod
+  Planned as a marker the clear API follows
   ([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-  [#2340](https://github.com/dexadata/dexaflow/issues/2340)).
+  [#2344](https://github.com/dexadata/dexaflow/issues/2344)).
 - **`LatestOnlyOperator`**: supported from 0.6.1, answered by the scheduler
   with no pod; a subclass is refused. See
   [LatestOnlyOperator, answered by the scheduler](/author-dags/operators-sensors/#latestonlyoperator-answered-by-the-scheduler).

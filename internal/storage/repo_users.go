@@ -22,12 +22,12 @@ func (r *Repository) FindUserByLogin(ctx context.Context, tenant, username strin
 		// error is a real backend failure (DB down/unreachable) and MUST propagate so
 		// the caller returns a 5xx, not a misleading "invalid credentials" (#843).
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, "", auth.ErrInvalidCredentials
+			return nil, "", auth.RefuseLogin(auth.LoginUnknownUser)
 		}
 		return nil, "", fmt.Errorf("looking up user for login: %w", err)
 	}
 	if !row.IsActive {
-		return nil, "", auth.ErrInvalidCredentials
+		return nil, "", auth.RefuseLogin(auth.LoginUserInactive)
 	}
 	roles, err := r.q.GetUserRoles(ctx, row.ID)
 	if err != nil {

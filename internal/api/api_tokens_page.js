@@ -6,7 +6,10 @@
   // a user sees its own tokens, an account manager the tenant's. The page
   // never receives a token or its hash, only metadata, and writes every
   // value with textContent.
-  var API = '/api/v2/apiTokens';
+  // Under server.base_path (#1145) the page is served at
+  // <prefix>/dexaflow/api-tokens, and the API sits under the same prefix.
+  var here = window.location.pathname;
+  var API = here.slice(0, Math.max(0, here.lastIndexOf('/dexaflow/api-tokens'))) + '/api/v2/apiTokens';
   var PAGE = 50;
   var offset = 0;
   var total = 0;

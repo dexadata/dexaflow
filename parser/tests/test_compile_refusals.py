@@ -33,8 +33,6 @@ def _refusal(monkeypatch, tmp_path: Path, body: str) -> str:
 _METADATA_DB_OPERATORS = [
     ("airflow.providers.standard.sensors.external_task", "ExternalTaskMarker",
      "external_dag_id='down', external_task_id='t'", "#2340"),
-    ("airflow.providers.standard.operators.trigger_dagrun", "TriggerDagRunOperator",
-     "trigger_dag_id='down'", "#2340"),
 ]
 
 
@@ -69,6 +67,24 @@ def test_subclass_of_a_metadata_database_operator_is_refused(monkeypatch, tmp_pa
     assert "WaitForWarehouse" in message
     assert "ExternalTaskSensor" in message
     assert "metadata database" in message
+
+
+def test_subclass_of_trigger_dag_run_is_refused(monkeypatch, tmp_path):
+    # The class itself compiles to trigger_dag_run (#2343); a subclass may
+    # override execute(), which nothing would run.
+    message = _refusal(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG
+        from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
+
+        class KickWarehouse(TriggerDagRunOperator):
+            pass
+
+        with DAG("g"):
+            KickWarehouse(task_id="kick", trigger_dag_id="warehouse")
+    """)
+    assert "KickWarehouse" in message
+    assert "TriggerDagRunOperator" in message
+    assert "#2343" in message
 
 
 def test_branch_operator_subclass_without_choose_branch_is_refused(monkeypatch, tmp_path):

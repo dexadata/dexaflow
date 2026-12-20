@@ -1,0 +1,92 @@
+suite: the server served under a path prefix (#1145)
+templates:
+  - deployment.yaml
+  - ingress.yaml
+  - secret.yaml
+release:
+  name: leoflow
+set:
+  nameOverride: leoflow
+  agentTLS.enabled: true
+  agentTLS.serverCertSecret: leoflow-tls
+  agentTLS.caConfigMap: leoflow-ca
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: s
+tests:
+  - it: renders no base path by default
+    template: deployment.yaml
+    asserts:
+      - notContains: {path: "spec.template.spec.containers[0].env", content: {name: DEXAFLOW_SERVER_BASE_PATH, value: ""}, any: true}
+
+  - it: renders the base path
+    set:
+      config.basePath: /dexaflow
+    template: deployment.yaml
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: DEXAFLOW_SERVER_BASE_PATH, value: /dexaflow}}
+
+  - it: refuses an ingress path outside the base path
+    set:
+      config.basePath: /dexaflow
+      ingress.enabled: true
+    template: ingress.yaml
+    asserts:
+      - failedTemplate: {errorPattern: 'ingress path "/" is outside config.basePath "/dexaflow"'}
+
+  - it: accepts an ingress path under the base path
+    set:
+      config.basePath: /dexaflow
+      ingress.enabled: true
+      ingress.hosts:
+        - host: tools.example.com
+          paths:
+            - path: /dexaflow
+              pathType: Prefix
+    template: ingress.yaml
+    asserts:
+      - equal: {path: "spec.rules[0].http.paths[0].path", value: /dexaflow}
+
+  - it: refuses a path that only shares the prefix's letters
+    set:
+      config.basePath: /dexaflow
+      ingress.enabled: true
+      ingress.hosts:
+        - host: tools.example.com
+          paths:
+            - path: /dexaflowx
+              pathType: Prefix
+    template: ingress.yaml
+    asserts:
+      - failedTemplate: {errorPattern: 'outside config.basePath'}
+
+  - it: refuses an ingress that rewrites the prefix away
+    set:
+      config.basePath: /dexaflow
+      ingress.enabled: true
+      ingress.annotations:
+        nginx.ingress.kubernetes.io/rewrite-target: /$2
+      ingress.hosts:
+        - host: tools.example.com
+          paths:
+            - path: /dexaflow
+              pathType: Prefix
+    template: ingress.yaml
+    asserts:
+      - failedTemplate: {errorPattern: 'rewrite-target'}
+
+  - it: refuses a public URL that does not name the base path
+    set:
+      config.basePath: /dexaflow
+      config.publicUrl: https://tools.example.com
+    template: deployment.yaml
+    asserts:
+      - failedTemplate: {errorPattern: 'config.publicUrl "https://tools.example.com" must end in config.basePath "/dexaflow"'}
+
+  - it: accepts a public URL that names the base path
+    set:
+      config.basePath: /dexaflow
+      config.publicUrl: https://tools.example.com/dexaflow
+    template: deployment.yaml
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: DEXAFLOW_SERVER_BASE_PATH, value: /dexaflow}}

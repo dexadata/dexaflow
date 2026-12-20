@@ -137,10 +137,10 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	// only the declared names of a kind it declares, and the whole tenant vault of
 	// a kind it declares nothing of, with a warning.
 	agentSrv.SetSecretScoping(secretScoping)
-	// Bind secret delivery to task-instance liveness (ADR 0055 E2). The
-	// ExecutionStore is the read-only liveness predicate; the mode defaults to
-	// enforce (a task instance that is not live reads no secrets). Secret-path
-	// only.
+	// Bind secret delivery and XCom pushes to task-instance liveness (ADR 0055
+	// E2, #2690). The ExecutionStore is the read-only liveness predicate; the
+	// mode defaults to enforce (a task instance that is not live reads no
+	// secrets and pushes no XCom).
 	agentSrv.SetLivenessGate(store, secretLivenessMode)
 	// Projected-SA-token exchange (ADR 0055 Fix #3). Wired only when the operator
 	// selected the exchange transport on a Kubernetes executor; nil (the default)
@@ -161,6 +161,11 @@ func startAgentGRPC(ctx context.Context, addr string, authn *auth.JWTAuthenticat
 	// observable. Optional: without it the WARN log still fires.
 	if auditor, ok := secretsStore.(agentrpc.SecretLivenessAuditor); ok {
 		agentSrv.SetSecretLivenessAuditor(auditor)
+	}
+	// And the token exchange audit event (#2690), so every exchange leaves a
+	// row and not only a log line.
+	if auditor, ok := secretsStore.(agentrpc.TokenExchangeAuditor); ok {
+		agentSrv.SetTokenExchangeAuditor(auditor)
 	}
 	// Warm worker assignment transport (ADR 0058 N1b1-place). The registry is built
 	// once by startSchedulerSide and shared: the dispatcher's placer Assign()s onto
@@ -266,11 +271,25 @@ func buildTokenExchange(cfg *config.ServerConfig, newK8sClient func() (kubernete
 		return nil, fmt.Errorf("agent token transport %q requires a Kubernetes client, but none is available (no in-cluster config or kubeconfig): %w", config.AgentTokenTransportExchange, err)
 	}
 	resolver := kubeexchange.NewPodResolver(cs, cfg.Executor.TaskNamespace)
+	// A pod's identity must carry this control plane's signature (#2688).
+	// Only a pod created before this process started may carry none: it
+	// comes from a version that did not sign yet.
+	if cfg.Auth.JWT.Secret == "" {
+		slog.Warn("auth.jwt.secret is empty: pod identity signatures, like agent tokens, use a key anyone can compute; set it")
+	}
+	resolver.SetIdentityVerifier(podIdentityMAC(cfg), time.Now())
 	return &tokenExchange{
 		reviewer:    kubeexchange.NewTokenReviewer(cs, executor.DefaultAgentTokenAudience),
 		resolver:    resolver,
 		addPodCache: resolver.AddPodCache,
 	}, nil
+}
+
+// podIdentityMAC is the key the control plane signs and verifies pod
+// identities with, derived from auth.jwt.secret, verifying with
+// auth.jwt.previous_secrets too during a rotation (#2688).
+func podIdentityMAC(cfg *config.ServerConfig) *auth.PodIdentityMAC {
+	return auth.NewPodIdentityMAC(cfg.Auth.JWT.Secret, cfg.Auth.JWT.PreviousSecrets)
 }
 
 // agentInterceptors is the interceptor chain of the agent gRPC server.

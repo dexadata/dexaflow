@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -26,6 +27,16 @@ func NewXComIndex(pg *Postgres) *XComIndex {
 
 // RecordXCom upserts the metadata for a pushed XCom value.
 func (x *XComIndex) RecordXCom(ctx context.Context, e xcom.IndexEntry) error {
+	return x.record(ctx, x.q, e)
+}
+
+// RecordXComTx upserts the metadata for a pushed XCom value inside tx, the
+// transaction that writes the value on the Postgres datastore (#2732).
+func (x *XComIndex) RecordXComTx(ctx context.Context, tx pgx.Tx, e xcom.IndexEntry) error {
+	return x.record(ctx, x.q.WithTx(tx), e)
+}
+
+func (x *XComIndex) record(ctx context.Context, q *queries.Queries, e xcom.IndexEntry) error {
 	tid, err := parseUUID(e.TenantID)
 	if err != nil {
 		return fmt.Errorf("parsing tenant id: %w", err)
@@ -34,7 +45,7 @@ func (x *XComIndex) RecordXCom(ctx context.Context, e xcom.IndexEntry) error {
 	if err != nil {
 		return fmt.Errorf("parsing run id: %w", err)
 	}
-	return x.q.RecordXCom(ctx, queries.RecordXComParams{
+	return q.RecordXCom(ctx, queries.RecordXComParams{
 		TenantID:    tid,
 		DagRunID:    rid,
 		TaskID:      e.TaskID,
