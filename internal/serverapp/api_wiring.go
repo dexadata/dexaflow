@@ -21,6 +21,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/logs"
 	"github.com/dexadata/dexaflow/internal/observability"
 	"github.com/dexadata/dexaflow/internal/oidc"
+	"github.com/dexadata/dexaflow/internal/reqlimit"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/internal/ui"
 )
@@ -151,6 +152,9 @@ type apiExtras struct {
 	// replicas (#2357): Redis, or Postgres in a cluster install without Redis
 	// or on the Postgres datastore (#2734, #2735); nil in Lite.
 	sharedLimits auth.SharedCounter
+	// requestLimiter spends the API's request budgets (#2739): in Redis when
+	// it is the datastore, else in this process; nil when no budget is set.
+	requestLimiter reqlimit.Limiter
 	// reads routes the list pages and the dashboard to database.read_url
 	// (#2331); nil reads them from the primary.
 	reads *storage.ReadRouted
@@ -323,6 +327,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			ProbeBudget:     cfg.Server.ProbeBudget,
 		},
 		Server: api.ServerDeps{
+			RequestLimits:       requestLimits(cfg, extras.requestLimiter, tel),
 			CORSOrigins:         cfg.Server.CORS.AllowedOrigins,
 			TrustedProxies:      cfg.Server.TrustedProxies,
 			GzipResponses:       cfg.Server.GzipResponses,
@@ -540,6 +545,38 @@ func dashboardStats(cfg *config.ServerConfig, base api.DashboardStatsReader, sto
 		rec = tel.Metrics
 	}
 	return aggcache.NewDashboard(base, aggcache.New(store, cfg.UI.DashboardCacheTTL, tel.Logger, rec))
+}
+
+// requestLimiter returns where the API's request budgets are spent (#2739):
+// Redis when it is the datastore, with each replica's own share as the
+// fallback while Redis fails, else process memory with each replica's share.
+// nil when server.rate_limit sets no budget.
+func requestLimiter(cfg *config.ServerConfig, redisHealth api.HealthChecker, logger *slog.Logger) reqlimit.Limiter {
+	if !cfg.Server.RateLimit.On() {
+		return nil
+	}
+	local := reqlimit.NewLocal(cfg.Server.RateLimit.Replicas)
+	rd, ok := redisHealth.(*storage.Redis)
+	if !ok || rd == nil {
+		return local
+	}
+	return reqlimit.NewFallback(storage.NewRedisRequestLimiter(rd.Client), local, func(err error) {
+		logger.Warn("request limits: Redis failed; enforcing this replica's share", "error", err)
+	})
+}
+
+// requestLimits maps server.rate_limit onto the API's middleware.
+func requestLimits(cfg *config.ServerConfig, limiter reqlimit.Limiter, tel *observability.Telemetry) api.RequestLimits {
+	l := api.RequestLimits{
+		Limiter:   limiter,
+		PerTenant: cfg.Server.RateLimit.PerTenant.Budget(),
+		PerToken:  cfg.Server.RateLimit.PerToken.Budget(),
+		Writes:    cfg.Server.RateLimit.Writes.Budget(),
+	}
+	if tel.Metrics != nil {
+		l.Recorder = tel.Metrics
+	}
+	return l
 }
 
 // sharedRateLimits returns the counter the sign-in rate limits share across

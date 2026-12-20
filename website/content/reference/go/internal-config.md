@@ -83,6 +83,10 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
   - [func \(r RedisSection\) Validate\(\) error](<#RedisSection.Validate>)
 - [type RedisSentinelSection](<#RedisSentinelSection>)
 - [type RemoteBuilderSection](<#RemoteBuilderSection>)
+- [type RequestLimitSection](<#RequestLimitSection>)
+  - [func \(s RequestLimitSection\) On\(\) bool](<#RequestLimitSection.On>)
+- [type RequestRateSection](<#RequestRateSection>)
+  - [func \(r RequestRateSection\) Budget\(\) reqlimit.Budget](<#RequestRateSection.Budget>)
 - [type RetentionSection](<#RetentionSection>)
   - [func \(r RetentionSection\) Active\(usageRecording bool\) bool](<#RetentionSection.Active>)
   - [func \(r RetentionSection\) Enabled\(\) bool](<#RetentionSection.Enabled>)
@@ -399,7 +403,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L771>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L775>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -794,7 +798,7 @@ func (s CIOIDCSection) SessionTTL() time.Duration
 SessionTTL is SessionTTLSeconds as a duration; zero \(a section built in code rather than loaded\) is the default hour.
 
 <a name="CORSSection"></a>
-## type [CORSSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L233-L235>)
+## type [CORSSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L236-L238>)
 
 CORSSection configures cross\-origin access.
 
@@ -899,7 +903,7 @@ func Load(configFile string, flags *pflag.FlagSet) (*Config, error)
 Load assembles configuration from defaults, the given file \(when non\-empty\), LEOFLOW\_\* environment variables, and the provided flag set, in increasing order of precedence. A nil flag set or empty file path is ignored.
 
 <a name="DatabaseSection"></a>
-## type [DatabaseSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L238-L298>)
+## type [DatabaseSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L241-L301>)
 
 DatabaseSection configures the Postgres connection pool.
 
@@ -1614,7 +1618,7 @@ type LogsSection struct {
 ```
 
 <a name="MetricsSection"></a>
-## type [MetricsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L457-L462>)
+## type [MetricsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L460-L465>)
 
 MetricsSection configures the Prometheus scrape.
 
@@ -1748,7 +1752,7 @@ type OIDCSection struct {
 ```
 
 <a name="OTelSection"></a>
-## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L465-L476>)
+## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L468-L479>)
 
 OTelSection configures OpenTelemetry export.
 
@@ -1810,7 +1814,7 @@ type ObjectLogSection struct {
 ```
 
 <a name="ObservabilitySection"></a>
-## type [ObservabilitySection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L445-L454>)
+## type [ObservabilitySection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L448-L457>)
 
 ObservabilitySection configures logging, metrics, and tracing.
 
@@ -1895,7 +1899,7 @@ type PoolsSection struct {
 ```
 
 <a name="RedisClusterSection"></a>
-## type [RedisClusterSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L353-L357>)
+## type [RedisClusterSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L356-L360>)
 
 RedisClusterSection lists the seed nodes of a Redis Cluster.
 
@@ -1908,7 +1912,7 @@ type RedisClusterSection struct {
 ```
 
 <a name="RedisSection"></a>
-## type [RedisSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L301-L339>)
+## type [RedisSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L304-L342>)
 
 RedisSection configures the Redis connection.
 
@@ -1955,7 +1959,7 @@ type RedisSection struct {
 ```
 
 <a name="RedisSection.Configured"></a>
-### func \(RedisSection\) [Configured](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L361>)
+### func \(RedisSection\) [Configured](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L364>)
 
 ```go
 func (r RedisSection) Configured() bool
@@ -1964,7 +1968,7 @@ func (r RedisSection) Configured() bool
 Configured reports whether a Redis is configured at all, by URL, Sentinel or Cluster. None means the embedded datastore \(Lite, ADR 0026\).
 
 <a name="RedisSection.Validate"></a>
-### func \(RedisSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L404>)
+### func \(RedisSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L407>)
 
 ```go
 func (r RedisSection) Validate() error
@@ -1973,7 +1977,7 @@ func (r RedisSection) Validate() error
 Validate refuses a Redis configuration the client cannot use.
 
 <a name="RedisSentinelSection"></a>
-## type [RedisSentinelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L342-L350>)
+## type [RedisSentinelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L345-L353>)
 
 RedisSentinelSection names a Sentinel\-managed Redis master.
 
@@ -2002,6 +2006,59 @@ type RemoteBuilderSection struct {
     BuildKit BuildKitSection `mapstructure:"buildkit"`
 }
 ```
+
+<a name="RequestLimitSection"></a>
+## type [RequestLimitSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_rate_limit.go#L33-L47>)
+
+RequestLimitSection holds the per\-tenant and per\-token request limits of the API \(server.rate\_limit, \#2739\), off by default. They apply to authenticated /api/ and /ui/ requests, sign\-in and health routes excepted.
+
+```go
+type RequestLimitSection struct {
+    // PerTenant bounds every request of one tenant, whoever makes it.
+    PerTenant RequestRateSection `mapstructure:"per_tenant"`
+    // PerToken bounds the requests of one credential: an API token, a
+    // bearer, or a browser session.
+    PerToken RequestRateSection `mapstructure:"per_token"`
+    // Writes bounds one tenant's requests that change something (anything
+    // but GET, HEAD and OPTIONS: a trigger, a clear, a mark state), on top
+    // of PerTenant.
+    Writes RequestRateSection `mapstructure:"writes"`
+    // Replicas is how many API replicas share the budgets when they are not
+    // shared through Redis: with no Redis, and with Redis while it fails,
+    // each replica enforces 1/Replicas of every budget. 0 means 1.
+    Replicas int `mapstructure:"replicas"`
+}
+```
+
+<a name="RequestLimitSection.On"></a>
+### func \(RequestLimitSection\) [On](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_rate_limit.go#L50>)
+
+```go
+func (s RequestLimitSection) On() bool
+```
+
+On reports whether any request limit is configured.
+
+<a name="RequestRateSection"></a>
+## type [RequestRateSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_rate_limit.go#L13-L16>)
+
+RequestRateSection is one token bucket of the API's request limits \(\#2739\): Rate requests a second on average and Burst at once. A Rate of 0 \(the default\) turns the bucket off; a Burst of 0 means the rate rounded up.
+
+```go
+type RequestRateSection struct {
+    Rate  float64 `mapstructure:"rate"`
+    Burst int     `mapstructure:"burst"`
+}
+```
+
+<a name="RequestRateSection.Budget"></a>
+### func \(RequestRateSection\) [Budget](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_rate_limit.go#L19>)
+
+```go
+func (r RequestRateSection) Budget() reqlimit.Budget
+```
+
+Budget is the bucket as the limiter takes it.
 
 <a name="RetentionSection"></a>
 ## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L466-L492>)
@@ -2236,7 +2293,7 @@ type ServerConfig struct {
 ```
 
 <a name="LoadServer"></a>
-### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L480>)
+### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L483>)
 
 ```go
 func LoadServer(configFile string, flags *pflag.FlagSet) (*ServerConfig, error)
@@ -2272,7 +2329,7 @@ func (c *ServerConfig) PoolsEnabled() bool
 PoolsEnabled reports whether named pools are on: scheduler.pools.enabled when it is set, otherwise the cluster edition \(\#2173\).
 
 <a name="ServerConfig.PostgresDatastore"></a>
-### func \(\*ServerConfig\) [PostgresDatastore](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L376>)
+### func \(\*ServerConfig\) [PostgresDatastore](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L379>)
 
 ```go
 func (c *ServerConfig) PostgresDatastore() bool
@@ -2290,7 +2347,7 @@ func (c *ServerConfig) PostgresTail() bool
 PostgresTail reports whether the live tail runs on Postgres LISTEN/NOTIFY: a Cluster server on the Postgres datastore \(ADR 0117, \#2733, \#2735\). Lite keeps the in\-process tailer.
 
 <a name="ServerConfig.RedisXComFallback"></a>
-### func \(\*ServerConfig\) [RedisXComFallback](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L383>)
+### func \(\*ServerConfig\) [RedisXComFallback](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L386>)
 
 ```go
 func (c *ServerConfig) RedisXComFallback() bool
@@ -2322,7 +2379,7 @@ func (c *ServerConfig) SharedTail() bool
 SharedTail reports whether the live tail crosses processes, through Redis or Postgres, which makes on\_demand the default publish mode.
 
 <a name="ServerConfig.Validate"></a>
-### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L684>)
+### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L687>)
 
 ```go
 func (c *ServerConfig) Validate() error
@@ -2331,7 +2388,7 @@ func (c *ServerConfig) Validate() error
 Validate reports configuration errors that must abort startup.
 
 <a name="ServerSection"></a>
-## type [ServerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L96-L192>)
+## type [ServerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L96-L195>)
 
 ServerSection configures the HTTP, metrics, and agent gRPC listeners.
 
@@ -2432,11 +2489,14 @@ type ServerSection struct {
     // tenant cannot create pools then. Default false keeps pools writable under
     // write:pool and undefined pools unlimited, today's behavior.
     PoolsReadOnly bool `mapstructure:"pools_read_only"`
+    // RateLimit holds the per-tenant and per-token request limits of the API
+    // (#2739), off by default.
+    RateLimit RequestLimitSection `mapstructure:"rate_limit"`
 }
 ```
 
 <a name="ServerSection.EffectiveRole"></a>
-### func \(ServerSection\) [EffectiveRole](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L212>)
+### func \(ServerSection\) [EffectiveRole](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L215>)
 
 ```go
 func (s ServerSection) EffectiveRole() string
@@ -2445,7 +2505,7 @@ func (s ServerSection) EffectiveRole() string
 EffectiveRole returns the configured role, defaulting empty to RoleAll so an unset role \(Lite, and every pre\-0049 deployment\) keeps the monolith behavior.
 
 <a name="ServerSection.HTTPTLSEnabled"></a>
-### func \(ServerSection\) [HTTPTLSEnabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L196>)
+### func \(ServerSection\) [HTTPTLSEnabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L199>)
 
 ```go
 func (s ServerSection) HTTPTLSEnabled() bool
@@ -2454,7 +2514,7 @@ func (s ServerSection) HTTPTLSEnabled() bool
 HTTPTLSEnabled reports whether the API listener serves HTTPS, which needs both server.http\_tls\_cert and server.http\_tls\_key.
 
 <a name="ServerSection.ServesAPI"></a>
-### func \(ServerSection\) [ServesAPI](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L220>)
+### func \(ServerSection\) [ServesAPI](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L223>)
 
 ```go
 func (s ServerSection) ServesAPI() bool
@@ -2463,7 +2523,7 @@ func (s ServerSection) ServesAPI() bool
 ServesAPI reports whether this process runs the HTTP API \+ UI.
 
 <a name="ServerSection.ServesScheduler"></a>
-### func \(ServerSection\) [ServesScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L227>)
+### func \(ServerSection\) [ServesScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L230>)
 
 ```go
 func (s ServerSection) ServesScheduler() bool
