@@ -21,9 +21,11 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
 - [func HashPassword\(password string\) \(string, error\)](<#HashPassword>)
 - [func IsAPIToken\(token string\) bool](<#IsAPIToken>)
 - [func IsCISession\(token string\) bool](<#IsCISession>)
+- [func LoginRefusalReason\(err error\) string](<#LoginRefusalReason>)
 - [func MintCISession\(secret string, ttl time.Duration, now time.Time, s CISession\) \(string, time.Time, error\)](<#MintCISession>)
 - [func MintUserToken\(secret string, ttl time.Duration, user User\) \(string, error\)](<#MintUserToken>)
 - [func NewAPIToken\(\) \(token, hash string, err error\)](<#NewAPIToken>)
+- [func RefuseLogin\(reason string\) error](<#RefuseLogin>)
 - [func SpendPasswordCheck\(password string\)](<#SpendPasswordCheck>)
 - [func VerifyPassword\(hash, password string\) bool](<#VerifyPassword>)
 - [type APIToken](<#APIToken>)
@@ -117,6 +119,22 @@ const (
 )
 ```
 
+<a name="LoginUnknownUser"></a>The reasons a password sign\-in is refused \(\#655\). They are for the server log and the audit trail only: the client is told "invalid credentials" whatever the reason, so an attacker cannot tell an unknown address from a wrong password.
+
+```go
+const (
+    // LoginUnknownUser: no user of the tenant has that address.
+    LoginUnknownUser = "unknown_user"
+    // LoginUserInactive: the user exists and is deactivated.
+    LoginUserInactive = "user_inactive"
+    // LoginNoPassword: the user signs in through single sign-on and has no
+    // password.
+    LoginNoPassword = "sso_only_user"
+    // LoginWrongPassword: the password does not match.
+    LoginWrongPassword = "wrong_password"
+)
+```
+
 <a name="APITokenPrefix"></a>APITokenPrefix starts every API token \(ADR 0074\). It tells an API token apart from a JWT without parsing it, and lets secret scanners recognize a leaked one.
 
 ```go
@@ -197,10 +215,28 @@ var (
 )
 ```
 
+<a name="ErrAPITokenExpired"></a>ErrAPITokenExpired is joined with ErrInvalidToken when an API token is past its expiry \(\#655\).
+
+```go
+var ErrAPITokenExpired = errors.New("the api token expired")
+```
+
 <a name="ErrAPITokenNotFound"></a>ErrAPITokenNotFound is returned by APITokenStore.FindAPITokenByHash when no token has the given hash.
 
 ```go
 var ErrAPITokenNotFound = errors.New("api token not found")
+```
+
+<a name="ErrAPITokenRevoked"></a>ErrAPITokenRevoked is joined with ErrInvalidToken when an API token was revoked \(\#655\).
+
+```go
+var ErrAPITokenRevoked = errors.New("the api token was revoked")
+```
+
+<a name="ErrAPITokenTenantMismatch"></a>ErrAPITokenTenantMismatch is joined with ErrInvalidToken when an API token's owner is now in another tenant than the token was created in \(\#655\).
+
+```go
+var ErrAPITokenTenantMismatch = errors.New("the api token's owner is in another tenant")
 ```
 
 <a name="ErrInvalidCredentials"></a>ErrInvalidCredentials is returned when a username/password pair is rejected. It is the public contract's sentinel \(ADR 0099\).
@@ -221,10 +257,22 @@ var ErrInvalidToken = authn.ErrInvalidToken
 var ErrRoleNotFound = errors.New("role not found")
 ```
 
+<a name="ErrSessionRevoked"></a>ErrSessionRevoked is joined with ErrInvalidToken when a valid token's session began before its user's sign\-out cutoff \(\#655\).
+
+```go
+var ErrSessionRevoked = errors.New("the token's session was revoked")
+```
+
 <a name="ErrTenantlessToken"></a>ErrTenantlessToken is joined with ErrInvalidToken when a token is trusted from its signed claims but names no tenant: such a principal cannot be scoped to any tenant's data, so it is refused rather than given a default one.
 
 ```go
 var ErrTenantlessToken = errors.New("token names no tenant")
+```
+
+<a name="ErrUserInactive"></a>ErrUserInactive is joined with ErrInvalidToken when a valid token's user has been deactivated since it was issued \(\#655\).
+
+```go
+var ErrUserInactive = errors.New("the token's user is inactive")
 ```
 
 <a name="ErrUserNotFound"></a>ErrUserNotFound is returned by UserStore.FindUserByID when no user has the given id. Authenticate treats it as a signal to trust the token's signed claims \(the in\-process minting path has no backing row\), distinct from a store failure, which fails closed.
@@ -296,6 +344,15 @@ func IsCISession(token string) bool
 
 IsCISession reports whether token has the CI session form.
 
+<a name="LoginRefusalReason"></a>
+## func [LoginRefusalReason](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/refusal.go#L37>)
+
+```go
+func LoginRefusalReason(err error) string
+```
+
+LoginRefusalReason is the reason RefuseLogin attached to err, or "" when it carries none.
+
 <a name="MintCISession"></a>
 ## func [MintCISession](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L60>)
 
@@ -322,6 +379,15 @@ func NewAPIToken() (token, hash string, err error)
 ```
 
 NewAPIToken returns a fresh API token and the hash to store for it. The token is shown to its owner once and never stored.
+
+<a name="RefuseLogin"></a>
+## func [RefuseLogin](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/refusal.go#L33>)
+
+```go
+func RefuseLogin(reason string) error
+```
+
+RefuseLogin is ErrInvalidCredentials carrying reason, one of the Login\* constants, for the server log and audit trail.
 
 <a name="SpendPasswordCheck"></a>
 ## func [SpendPasswordCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L45>)
@@ -828,7 +894,7 @@ The attempt's original dispatch time is preserved across every renewal \(the oia
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
 <a name="JWTAuthenticator.RenewUserToken"></a>
-### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L256>)
+### func \(\*JWTAuthenticator\) [RenewUserToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/jwt.go#L259>)
 
 ```go
 func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl, maxLifetime time.Duration) (renewed string, ok bool, err error)
