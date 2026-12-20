@@ -6,8 +6,9 @@
 // Store (Redis in the cluster edition, process memory in Lite) for the TTL. A
 // Store that fails is skipped: the aggregate is read from the database.
 //
-// Only read-only aggregates go through it, never the state of one run or task
-// that a user acts on.
+// Only reads that tolerate being a TTL old go through it: the dashboard's
+// aggregates, and the grid's task summaries (#2737), which a browser that just
+// wrote reads past the cache so it sees its own change.
 package aggcache
 
 import (

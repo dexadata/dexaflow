@@ -27,7 +27,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [func NoStoreOnVolatileRoutes\(\) gin.HandlerFunc](<#NoStoreOnVolatileRoutes>)
 - [func ObservabilityHandler\(registry \*prometheus.Registry, checks map\[string\]HealthChecker, opts ...ObservabilityOption\) http.Handler](<#ObservabilityHandler>)
 - [func Observe\(metrics Metrics, tracer trace.Tracer\) gin.HandlerFunc](<#Observe>)
-- [func PrimaryReadsAfterWrites\(\) gin.HandlerFunc](<#PrimaryReadsAfterWrites>)
+- [func PrimaryReadsAfterWrites\(insecure bool\) gin.HandlerFunc](<#PrimaryReadsAfterWrites>)
 - [func RejectEncodedPathSeparators\(\) gin.HandlerFunc](<#RejectEncodedPathSeparators>)
 - [func RequestID\(\) gin.HandlerFunc](<#RequestID>)
 - [func RequireDeployPermission\(viaIssuer bool\) gin.HandlerFunc](<#RequireDeployPermission>)
@@ -67,6 +67,8 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ExecutionDeps](<#ExecutionDeps>)
 - [type ExecutorInfo](<#ExecutorInfo>)
 - [type FavoriteStore](<#FavoriteStore>)
+- [type GridSummaries](<#GridSummaries>)
+- [type GridSummaryCache](<#GridSummaryCache>)
 - [type HealthChecker](<#HealthChecker>)
   - [func Degrading\(hc HealthChecker\) HealthChecker](<#Degrading>)
 - [type Heartbeater](<#Heartbeater>)
@@ -308,13 +310,15 @@ func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc
 Observe wraps each request in an OTel span and records HTTP metrics \(ADR 0010\). A nil tracer falls back to the global \(no\-op\) tracer; nil metrics are skipped, so the middleware is safe in tests.
 
 <a name="PrimaryReadsAfterWrites"></a>
-## func [PrimaryReadsAfterWrites](<https://github.com/dexadata/dexaflow/blob/main/internal/api/primary_reads.go#L26>)
+## func [PrimaryReadsAfterWrites](<https://github.com/dexadata/dexaflow/blob/main/internal/api/primary_reads.go#L29>)
 
 ```go
-func PrimaryReadsAfterWrites() gin.HandlerFunc
+func PrimaryReadsAfterWrites(insecure bool) gin.HandlerFunc
 ```
 
-PrimaryReadsAfterWrites sends to the primary the reads of a request that writes \(anything but GET, HEAD and OPTIONS\), which must see its own write \(the task instance a mark\-state PATCH returns, the runs a clear picks\), and the reads of a browser for a few seconds after it wrote, so a list refetched right after a pause toggle or a trigger shows the change. Installed only when database.read\_url is set.
+PrimaryReadsAfterWrites sends to the primary the reads of a request that writes \(anything but GET, HEAD and OPTIONS\), which must see its own write \(the task instance a mark\-state PATCH returns, the runs a clear picks\), and the reads of a browser for a few seconds after it wrote, so a list refetched right after a pause toggle or a trigger shows the change. Installed when database.read\_url is set, and when the grid's summaries are cached \(\#2737\), which a browser that just wrote reads past the cache.
+
+insecure is auth.session\_cookie\_insecure.
 
 <a name="RejectEncodedPathSeparators"></a>
 ## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L615>)
@@ -814,7 +818,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L386>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L389>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -823,7 +827,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L273-L332>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L276-L335>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -914,6 +918,27 @@ type FavoriteStore interface {
     RemoveFavorite(ctx context.Context, tenant, userID, dagID string) error
     FavoriteDagIDs(ctx context.Context, tenant, userID string) (map[string]bool, error)
 }
+```
+
+<a name="GridSummaries"></a>
+## type [GridSummaries](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L155-L158>)
+
+GridSummaries is the computed body of one ti\_summaries poll: the records in request order and their ETag. It is what a GridSummaryCache shares.
+
+```go
+type GridSummaries struct {
+    Records []gridTISummariesDTO `json:"records"`
+    ETag    string               `json:"etag"`
+}
+```
+
+<a name="GridSummaryCache"></a>
+## type [GridSummaryCache](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L165>)
+
+GridSummaryCache shares the computed ti\_summaries of one key across the polls of every open grid for a short TTL \(\#2737\): load runs once per key per TTL. The key already names the tenant, the DAG and the run set; the auth chain runs on every request before the cache is read. nil reads through.
+
+```go
+type GridSummaryCache func(ctx context.Context, key string, load func(context.Context) (GridSummaries, error)) (GridSummaries, error)
 ```
 
 <a name="HealthChecker"></a>
@@ -1278,7 +1303,7 @@ type ResourceAuditWriter interface {
 ```
 
 <a name="RunVersionLabeler"></a>
-## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L224-L226>)
+## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L308-L310>)
 
 RunVersionLabeler reads the version label of many runs of one DAG in one query. The storage repository implements it; a DagRunRepository without it falls back to one GetDagRun per run.
 
@@ -1386,7 +1411,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L336-L375>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L339-L378>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1483,7 +1508,7 @@ type TaskPodSettings struct {
 ```
 
 <a name="TaskSummaryReader"></a>
-## type [TaskSummaryReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L18-L20>)
+## type [TaskSummaryReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L21-L23>)
 
 TaskSummaryReader fetches task instances across a set of runs of a DAG, the source for the grid's per\-cell state summaries.
 
@@ -1553,7 +1578,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L231-L269>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L231-L272>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1576,6 +1601,9 @@ type UIDeps struct {
     // compute an ETag, so the browser can revalidate them and get a 304. False
     // (the default) keeps no-store on every UI route.
     ETagRevalidation bool
+    // GridSummaries shares the grid's ti_summaries across polls for
+    // ui.grid_cache_ttl (#2737); nil reads the database on every poll.
+    GridSummaries GridSummaryCache
 
     // SPA serves the embedded SPA. When nil the server is API-only.
     SPA UIServer
