@@ -188,6 +188,9 @@ type ServerSection struct {
 	// tenant cannot create pools then. Default false keeps pools writable under
 	// write:pool and undefined pools unlimited, today's behavior.
 	PoolsReadOnly bool `mapstructure:"pools_read_only"`
+	// RateLimit holds the per-tenant and per-token request limits of the API
+	// (#2739), off by default.
+	RateLimit RequestLimitSection `mapstructure:"rate_limit"`
 }
 
 // HTTPTLSEnabled reports whether the API listener serves HTTPS, which needs
@@ -695,6 +698,7 @@ func (c *ServerConfig) Validate() error {
 	}
 	for _, check := range []func() error{
 		c.validateSecretPolicies,
+		c.Server.RateLimit.validate,
 		c.validateJWTPreviousSecrets,
 		c.validateExecution,
 		c.validateIncrementalTick,
