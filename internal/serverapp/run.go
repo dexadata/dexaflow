@@ -212,9 +212,9 @@ func Run(ctx context.Context, opts Options) error {
 	// handles them (ADR 0113, section 6).
 	go heartbeatReplica(ctx, storage.NewControlPlaneReplicas(pg), replicaName(), version.Get().Version, replicaBeat, tel.Logger)
 
-	// Datastore for XCom + live-log tailing: Redis when configured (production,
-	// ADR 0006), or the embedded Postgres/in-process backends when no Redis is
-	// set (Lite, ADR 0026). The signal is the presence of a Redis URL.
+	// Datastore for XCom + live-log tailing: Redis on the Redis datastore
+	// (ADR 0006), Postgres and in-process backends on the Postgres datastore
+	// (Lite, ADR 0026; Cluster with datastore: postgres, ADR 0117).
 	xcomBackend, logTailer, redisHealth, dsCleanup, err := selectDatastore(ctx, cfg, pg, opts.XComBackend, tel.Logger, tel.Metrics)
 	if err != nil {
 		return err
@@ -569,29 +569,22 @@ func schedulerDatabase(cfg *config.ServerConfig) config.DatabaseSection {
 	return db
 }
 
-// selectDatastore chooses the XCom backend and live-log tailer for the run. With
-// a configured Redis URL it uses the production Redis backends (ADR 0006); with
-// no Redis configured it uses the embedded backends, XCom on Postgres and an
-// in-process tailer, so Lite needs no Redis (ADR 0026). It returns a health
-// checker for Redis (nil when embedded) and a cleanup to defer. A backend
-// from options replaces the XCom store either way; Redis, when configured,
-// still serves the tailer.
+// selectDatastore chooses the XCom backend and live-log tailer for the run.
+// On the Redis datastore it uses the Redis backends (ADR 0006). On the
+// Postgres datastore (datastore: postgres, or no Redis configured, ADR 0117)
+// it keeps XCom on Postgres and tails logs over LISTEN/NOTIFY (Cluster) or in
+// process (Lite), so neither needs Redis (ADR 0026); with Redis still configured there, XCom
+// reads fall back to it for the values pushed before the move, and nothing
+// else uses it. It returns a health checker for Redis (nil on the Postgres
+// datastore: a Redis kept only for the fallback does not gate readiness) and
+// a cleanup to defer. A backend from options replaces the XCom store either
+// way; Redis, when it is the datastore, still serves the tailer.
 func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, fromOptions xcom.Backend, logger *slog.Logger, metrics *observability.Metrics) (backend xcom.Backend, tailer logs.Tailer, redisHealth api.HealthChecker, cleanup func(), err error) {
 	if fromOptions != nil {
 		logger.Info("xcom: backend from options", "type", fmt.Sprintf("%T", fromOptions))
 	}
-	if !cfg.Redis.Configured() {
-		tailer, stopTail, terr := postgresDatastoreTailer(ctx, cfg, pg, logger)
-		if terr != nil {
-			return nil, nil, nil, nil, terr
-		}
-		if fromOptions != nil {
-			return fromOptions, tailer, nil, stopTail, nil
-		}
-		logger.Info("Postgres datastore: XCom on Postgres (no Redis)")
-		pgBackend := xcom.NewPostgresBackend(pg.Pool)
-		startXComSweep(ctx, pgBackend, logger)
-		return pgBackend, tailer, nil, stopTail, nil
+	if cfg.PostgresDatastore() {
+		return postgresDatastore(ctx, cfg, pg, fromOptions, logger)
 	}
 	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
 	if err != nil {
@@ -639,13 +632,46 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 	return backend, logs.NewRedisTailer(rd.Client, logs.WithTailReadClient(tailReads)), rd, cleanup, nil
 }
 
-// postgresDatastoreTailer is the live tailer of a server without Redis: in
+// postgresDatastore is selectDatastore on the Postgres datastore (ADR 0117):
+// XCom on Postgres, read through to Redis while an install moves off it, and
+// the live tail of postgresDatastoreTailer.
+func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, fromOptions xcom.Backend, logger *slog.Logger) (backend xcom.Backend, tailer logs.Tailer, redisHealth api.HealthChecker, cleanup func(), err error) {
+	tailer, stopTail, err := postgresDatastoreTailer(ctx, cfg, pg, logger)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if fromOptions != nil {
+		return fromOptions, tailer, nil, stopTail, nil
+	}
+	pgBackend := xcom.NewPostgresBackend(pg.Pool)
+	startXComSweep(ctx, pgBackend, logger)
+	if !cfg.RedisXComFallback() {
+		logger.Info("postgres datastore: XCom on Postgres")
+		return pgBackend, tailer, nil, stopTail, nil
+	}
+	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
+	if err != nil {
+		stopTail()
+		return nil, nil, nil, nil, fmt.Errorf("redis (read fallback of datastore postgres): %w", err)
+	}
+	logger.Warn("postgres datastore: XCom pushes go to Postgres, reads fall back to Redis for values pushed before the move; remove redis.* once the XCom TTL has passed")
+	cleanup = func() {
+		if cerr := rd.Close(); cerr != nil {
+			logger.Error("closing redis", "error", cerr)
+		}
+		stopTail()
+	}
+	previous := xcom.NewRedisBackend(rd.Client, xcom.WithBinaryEnvelope(cfg.Redis.XComFormat == "binary"))
+	return xcom.NewFallbackBackend(pgBackend, previous), tailer, nil, cleanup, nil
+}
+
+// postgresDatastoreTailer is the live tailer of the Postgres datastore: in
 // a Cluster server, LISTEN/NOTIFY on a listening connection of its own, so a
 // follower on any replica hears the lines received on any other (ADR 0117,
 // #2733); in Lite, which runs one process, the in-process tailer.
 func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, logger *slog.Logger) (logs.Tailer, func(), error) {
 	if !cfg.PostgresTail() {
-		logger.Info("live log tail: in process (no Redis)")
+		logger.Info("live log tail: in process (Postgres datastore)")
 		return logs.NewMemoryTailer(), func() {}, nil
 	}
 	listen, err := storage.NewListenPool(ctx, dbOptions(cfg.Database))
@@ -655,7 +681,7 @@ func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *
 	tctx, stop := context.WithCancel(ctx)
 	tailer := logs.NewPostgresTailer(pg.Pool, listen)
 	tailer.Start(tctx)
-	logger.Info("live log tail: Postgres LISTEN/NOTIFY (no Redis)")
+	logger.Info("live log tail: Postgres LISTEN/NOTIFY (Postgres datastore)")
 	return tailer, func() {
 		stop()
 		listen.Close()

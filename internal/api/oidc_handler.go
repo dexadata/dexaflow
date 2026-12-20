@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -273,7 +274,7 @@ func oidcCallbackHandler(deps oidcDeps) gin.HandlerFunc {
 		if err != nil {
 			return // resolveUser already audited + answered the rejection
 		}
-		token, terr := auth.MintUserToken(deps.jwtSecret, deps.tokenTTL, *user)
+		token, terr := auth.MintSSOUserToken(deps.jwtSecret, deps.tokenTTL, *user)
 		if terr != nil {
 			abortSSOServerFailure(c, deps.logger, "minting session token", terr)
 			return
@@ -662,8 +663,14 @@ func (d oidcDeps) deny(c *gin.Context, action, tenant, userID, email, reason str
 // WARN rather than INFO because a rejected login is an operational event, and
 // rather than ERROR because fail-closed is this path working as designed.
 func (d oidcDeps) denyWithCause(c *gin.Context, action, tenant, userID, email, reason string, cause error) {
-	d.recordCtx(c.Request.Context(), action, tenant, userID, email, "denied", map[string]string{"reason": reason})
-	attrs := []any{"reason", reason, "action", action}
+	fields := map[string]string{"reason": reason}
+	requestID := c.GetString(contextKeyRequestID)
+	if requestID != "" {
+		fields["request_id"] = requestID
+	}
+	d.recordCtx(c.Request.Context(), action, tenant, userID, email, "denied", fields)
+	setAuthReason(c, reason)
+	attrs := []any{"reason", reason, "action", action, "request_id", requestID}
 	if email != "" {
 		attrs = append(attrs, "email", email)
 	}
@@ -689,8 +696,26 @@ func (d oidcDeps) denyWithCause(c *gin.Context, action, tenant, userID, email, r
 	// information an attacker probing the deployment is after), and the cause is
 	// already in the audit row and the WARN above, which is where an operator
 	// reads it.
-	c.Redirect(http.StatusFound, ssoRefusalTarget(c, ssoErrorRefused))
+	//
+	// It does carry the request id (#655): the sign-in page shows it as a
+	// reference the user can hand the administrator, who finds this WARN and
+	// the audit row by it.
+	c.Redirect(http.StatusFound, withSSOReference(ssoRefusalTarget(c, ssoErrorRefused), requestID))
 	c.Abort()
+}
+
+// ssoRefParam carries the request id of a refused sign-on to the page the
+// browser lands on, which shows it as a reference for the administrator.
+const ssoRefParam = "ref"
+
+// withSSOReference adds the refused request's id to target, the page a
+// refused sign-on sends the browser to, when target is one of this server's
+// own pages (not a CLI's loopback redirect) and there is an id.
+func withSSOReference(target, requestID string) string {
+	if requestID == "" || !strings.HasPrefix(target, "/") {
+		return target
+	}
+	return target + "&" + ssoRefParam + "=" + url.QueryEscape(requestID)
 }
 
 // loginPageWithSSOError is where a refused single sign-on sends the browser. The
@@ -721,9 +746,9 @@ const loginPageWithSSOServerFailure = "/api/v2/auth/login?" + ssoErrorParam + "=
 // a denial's does not, and the log line is what an operator reads.
 func abortSSOServerFailure(c *gin.Context, logger *slog.Logger, what string, cause error) {
 	if logger != nil {
-		logger.Error("oidc: "+what, "error", cause)
+		logger.Error("oidc: "+what, "error", cause, "request_id", c.GetString(contextKeyRequestID))
 	}
-	c.Redirect(http.StatusFound, ssoRefusalTarget(c, ssoErrorServer))
+	c.Redirect(http.StatusFound, withSSOReference(ssoRefusalTarget(c, ssoErrorServer), c.GetString(contextKeyRequestID)))
 	c.Abort()
 }
 
