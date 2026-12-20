@@ -49,8 +49,10 @@ func TestSelectDatastorePostgresMovesOffRedis(t *testing.T) {
 		t.Fatalf("selectDatastore: %v", err)
 	}
 	defer cleanup()
-	if _, ok := backend.(*xcom.FallbackBackend); !ok {
-		t.Fatalf("backend = %T, want the fallback backend", backend)
+	// The Postgres primary writes a value with its index row in one
+	// transaction, and the fallback keeps that path.
+	if _, ok := backend.(xcom.IndexedPusher); !ok {
+		t.Fatalf("backend = %T, want the fallback backend keeping the indexed push", backend)
 	}
 	if _, ok := tailer.(*logs.MemoryTailer); !ok {
 		t.Errorf("tailer = %T, want the in-process tailer", tailer)
