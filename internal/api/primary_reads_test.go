@@ -17,7 +17,7 @@ func TestPrimaryReadsAfterWrites(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	var primary bool
 	r := gin.New()
-	r.Use(PrimaryReadsAfterWrites())
+	r.Use(PrimaryReadsAfterWrites(false))
 	h := func(c *gin.Context) {
 		primary = readroute.IsPrimary(c.Request.Context())
 		c.Status(http.StatusNoContent)

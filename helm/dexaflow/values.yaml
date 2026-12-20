@@ -293,6 +293,8 @@ config:
   trustedProxies: []
   # -- The address a browser reaches the UI at (`server.public_url`), such as `https://dexaflow.example.com`. Each task attempt gets its log page URL from it, which a failure callback reads as `ti.log_url` to link its alert to the log (#2565). Empty (default) renders nothing, and `ti.log_url` is empty.
   publicUrl: ""
+  # -- Serve the UI and the API under a path prefix (`server.base_path`, #1145), such as `/dexaflow`, for a host shared by path. Every `ingress.hosts[].paths[].path` must then start with it (the chart refuses otherwise), and `publicUrl`, `auth.oidc.redirectUrl` and the redirect URL registered at the identity provider must include it. `/healthz` and `/readyz` still answer at the root, so the probes need no change. Empty (default) serves at the root.
+  basePath: ""
   alerts:
     # -- (bool) Refuse on-failure alert requests to loopback, private, link-local (including the `169.254.169.254` metadata address), shared, unspecified, multicast and broadcast addresses (`scheduler.alerts.block_private_destinations`). An alert's URL and headers come from a tenant's connection, so keep it on when tenants that do not trust each other share the engine. The check runs on the address actually dialed, after DNS resolution and on every redirect; with it on, alert requests ignore `HTTP_PROXY`/`HTTPS_PROXY`. Unset: on under the cluster profile, off under legacy. A set value wins over the profile: set `false` (or list the endpoint in `allowedCIDRs`) to keep an in-cluster alert endpoint reachable.
     blockPrivateDestinations: null
@@ -384,9 +386,12 @@ database:
   # -- Random extra lifetime, in milliseconds, added to each pooled connection so replicas started together do not all reconnect at once. 0 (default) adds none.
   connMaxLifetimeJitterMs: 0
 
+# -- Where XCom, the live log tail and the sign-in rate limits live (ADR 0117): `redis` (needs `redis.*`), `postgres` (Postgres alone, no Redis needed), or empty, which means `redis`. With `postgres` and `redis.*` still set, Redis only serves XCom reads of values pushed before the move: remove `redis.*` once the XCom TTL (7 days) has passed. See the datastore page of the operator docs.
+datastore: ""
+
 # Redis (XCom values and the live log tail; nothing takes a lock in Redis).
 redis:
-  # -- External Redis URI. Required for Cluster (the embedded XCom is Lite-only). Example: `redis://host:6379/0`, or `rediss://host:6380/0` for TLS.
+  # -- External Redis URI. Required unless `datastore` is `postgres`. Example: `redis://host:6379/0`, or `rediss://host:6380/0` for TLS.
   url: ""
   # -- Name of a Secret with key `redisUrl` (takes precedence over `url`).
   existingSecret: ""
@@ -472,6 +477,8 @@ auth:
   tokenTtlSeconds: 3600
   # -- Ceiling, in seconds, on the total age of a renewed user session, measured from first login and kept across every `POST /api/v2/auth/token/renew` (#801). Past it, renewal is refused and the user logs in again. `tokenTtlSeconds` is what bounds a stolen token; this only caps how long a live session may keep refreshing. `0` disables the ceiling. Sets `auth.jwt.max_lifetime_seconds`.
   sessionMaxLifetimeSeconds: 86400
+  # -- `sessionMaxLifetimeSeconds` for a session that began with single sign-on (OIDC, IAP, the CLI device sign-in or a trusted issuer), #2687. The identity provider is asked only at sign-in, so a user disabled there keeps renewing until a ceiling ends the session; this one is shorter by default (8h). The shorter of the two applies; `0` leaves these sessions to `sessionMaxLifetimeSeconds`. Sets `auth.jwt.sso_max_lifetime_seconds`.
+  ssoSessionMaxLifetimeSeconds: 28800
   # -- Bearer token for the operator service API under `/api/v2/service/` (#1283), which creates tenants (with the built-in roles and default pool, and only with `tenancy.mode: multi`) and links passwordless users to `trustedIssuer`. At least 32 characters; generate with `openssl rand -base64 48`. Stored in the chart Secret. It is a root-level credential: whoever holds it can create tenants and grant any role, admin included, in every tenant `trustedIssuer.allowedTenants` covers. Rotate it by changing the Secret and restarting. Empty (the default) leaves the service API off.
   serviceToken: ""
   # -- Name of an existing Secret with key `serviceToken`, used instead of `serviceToken`.
@@ -492,7 +499,7 @@ auth:
   # stamped, and the server takes the install default its database recorded.
   # -- Agent credential transport: `envvar` (default) puts the task-scoped bearer in a plaintext `LEOFLOW_AGENT_TOKEN` env var on the Pod object; `exchange` mounts a projected ServiceAccount token that the agent trades once, via a control-plane TokenReview, for the task-scoped JWT, so no bearer sits in plaintext on the pod spec. `exchange` needs the cluster-scoped TokenReview grant the chart renders with it (`rbac.create`), and is a hard prerequisite of `execution.warmPoolsEnabled` (ADR 0058 D2). Server-wide: switching it changes how EVERY task pod authenticates, warm or dedicated.
   agentTokenTransport: envvar
-  # -- Secret-delivery liveness gate: `enforce` (default) denies secrets to a task instance that is no longer live, so the token of a finished or superseded attempt reads nothing; `observe` logs and audits a would-have-denied but still delivers the secrets. Required at `enforce` by `execution.warmPoolsEnabled` (ADR 0058 D2), a reused pod's superseded attempt would otherwise still resolve secrets.
+  # -- Liveness gate on secret delivery and XCom pushes: `enforce` (default) denies secrets and XCom pushes to a task instance that is no longer live, so the token of a finished or superseded attempt reads and writes nothing; `observe` logs and audits a would-have-denied but still serves the call. Required at `enforce` by `execution.warmPoolsEnabled` (ADR 0058 D2), a reused pod's superseded attempt would otherwise still resolve secrets.
   secretLivenessMode: enforce
   # -- Scope-by-declaration policy for secret delivery: `permissive` delivers the WHOLE tenant vault to a task whose `leoflow.yaml` declares nothing of a kind, with a logged and audited warning, and only the declared names to a task that declares some; `enforce` delivers only the declared subset; `off` disables scoping and its warning entirely. Empty (the default) renders nothing and the server takes the install default its database recorded when it reached 0.6.2: `enforce` for an install that had registered no DAG yet, `permissive` for one that had, so an upgrade keeps delivering what it delivered. `enforce` denies secrets to a DAG that declares NONE, so on an older install run `permissive` first and read the scope-warning trail before flipping; the trail records each DAG that declares nothing of a kind, with `declared=0` (#800), and only covers DAGs that ran while you watched. Under `permissive` and `enforce`, a register or rollback by a principal without `use:variable` / `use:connection` (the `deployer` role) may not give a DAG's tasks a secret its current version does not receive. Operator-scoped, never DAG-author-settable.
   secretScoping: ""

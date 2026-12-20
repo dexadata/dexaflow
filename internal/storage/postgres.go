@@ -412,6 +412,24 @@ func NewLeaderPool(ctx context.Context, cfg DatabaseOptions) (*pgxpool.Pool, err
 	return pool, nil
 }
 
+// NewListenPool opens the single-connection pool the live log tail holds for
+// LISTEN on the Postgres datastore (ADR 0117, #2733). It is built like the
+// leader pool, for the same reasons: a session that LISTENs must be one
+// stable connection to the database itself, never recycled on a timer and
+// never a transaction-mode pooler's, and a peer that vanished is noticed by
+// keepalives within about a minute.
+func NewListenPool(ctx context.Context, cfg DatabaseOptions) (*pgxpool.Pool, error) {
+	pc, err := leaderPoolConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, pc)
+	if err != nil {
+		return nil, fmt.Errorf("creating the live tail listen pool: %w", err)
+	}
+	return pool, nil
+}
+
 // leaderPoolConfig builds the leader pool's config: one connection that is
 // never recycled (see NewLeaderPool), with no lifetime jitter, and none of the
 // main pool's statement timeout, which would cut the lock holder's queries.

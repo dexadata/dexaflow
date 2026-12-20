@@ -57,7 +57,10 @@ type ObservabilityDeps struct {
 // ServerDeps are the server-wide HTTP settings (server.* in the config) and
 // the edition gates.
 type ServerDeps struct {
-	CORSOrigins []string
+	// RequestLimits are the per-tenant and per-token request budgets
+	// (server.rate_limit, #2739); off when no budget is set.
+	RequestLimits RequestLimits
+	CORSOrigins   []string
 	// TrustedProxies is the set of proxy IPs/CIDRs whose X-Forwarded-For header
 	// gin will honor when resolving c.ClientIP(). Empty/nil trusts NO proxy, so
 	// ClientIP is the direct peer and a spoofed XFF cannot forge the client IP
@@ -243,6 +246,9 @@ type UIDeps struct {
 	// compute an ETag, so the browser can revalidate them and get a 304. False
 	// (the default) keeps no-store on every UI route.
 	ETagRevalidation bool
+	// GridSummaries shares the grid's ti_summaries across polls for
+	// ui.grid_cache_ttl (#2737); nil reads the database on every poll.
+	GridSummaries GridSummaryCache
 
 	// SPA serves the embedded SPA. When nil the server is API-only.
 	SPA UIServer

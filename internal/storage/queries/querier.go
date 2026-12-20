@@ -69,6 +69,9 @@ type Querier interface {
 	// duplicate dispatch cannot move the epoch of the live attempt. The row is the
 	// task's latest try, matching how the dispatcher has always resolved it.
 	ClaimAttemptEpoch(ctx context.Context, arg ClaimAttemptEpochParams) (ClaimAttemptEpochRow, error)
+	// Records that the task's attempt epoch now owns the run: after a reset, or
+	// when a new attempt of the same task reuses the run it created before.
+	ClaimTriggeredDagRun(ctx context.Context, arg ClaimTriggeredDagRunParams) error
 	// The DAG's stored next due time goes with its runs (#2175), and the slots of
 	// the deleted runs are never recorded as missed (#2631).
 	ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error)
@@ -186,6 +189,10 @@ type Querier interface {
 	// attributed correctly; pool_slots carries the task's EffectivePoolSlots so
 	// that occupancy is weighted like the admission gate's (#1499).
 	CreateTaskInstances(ctx context.Context, arg CreateTaskInstancesParams) (int64, error)
+	// A run created by a trigger_dag_run task (ADR 0103 item 4, #2343): queued and
+	// manual like an API trigger, plus the task that created it. The data
+	// interval is the logical date at both ends, as in CreateDagRun.
+	CreateTriggeredDagRun(ctx context.Context, arg CreateTriggeredDagRunParams) (DagRun, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.UUID, error)
 	// The callback the run's callback attempt was claimed for (ADR 0113):
 	// on_failure or on_success, as the settle recorded it in the operator. No row
@@ -1716,6 +1723,9 @@ type Querier interface {
 	// The snapshot of the current transaction, the watermark of a load made in
 	// one REPEATABLE READ transaction.
 	TransactionSnapshot(ctx context.Context) (string, error)
+	// The trigger_dag_run task as it is now: its attempt epoch fences the writes
+	// that follow, and only a deferred task triggers anything.
+	TriggerSourceTask(ctx context.Context, arg TriggerSourceTaskParams) (TriggerSourceTaskRow, error)
 	// The range of attempt epochs one try's executions can have, for the log
 	// reader (ADR 0051 amendment, #863). Epochs grow monotonically per row and the
 	// try only grows, so every execution of try N has an epoch above the latest
