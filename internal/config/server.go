@@ -40,6 +40,7 @@ type ServerConfig struct {
 	Bootstrap     BootstrapSection     `mapstructure:"bootstrap"`
 	Agent         AgentSection         `mapstructure:"agent"`
 	Helm          HelmSection          `mapstructure:"helm"`
+	Lineage       LineageSection       `mapstructure:"lineage"`
 	// SecretKey (LEOFLOW_SECRET_KEY) encrypts connection secrets at rest (ADR
 	// 0019). Raw 32 chars, 64-char hex, or base64. Empty disables connection
 	// writes.
@@ -714,6 +715,7 @@ func (c *ServerConfig) Validate() error {
 		c.validateBootstrap,
 		c.validatePublicURL,
 		c.validateBasePath,
+		c.Lineage.Validate,
 		c.Redis.Validate,
 		c.validateDatastore,
 	} {
