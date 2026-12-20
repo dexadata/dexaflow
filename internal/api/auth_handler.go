@@ -157,8 +157,8 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 		// on the designated local-admin allowlist, before touching the credential
 		// store. Audited either way.
 		if bg != nil && !bg.allows(username) {
-			recordBreakGlass(c, bg, tenant, username, "denied")
-			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "invalid credentials")
+			recordBreakGlass(c, bg, tenant, username, "denied", reasonBreakGlassNotAllowed)
+			abortAuth(c, http.StatusUnauthorized, reasonBreakGlassNotAllowed, "unauthorized", "invalid credentials", nil)
 			return
 		}
 		// Trim the username/tenant (emails carry no meaningful surrounding space and
@@ -182,13 +182,16 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 		}()
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidCredentials) {
-				// The attempt spent above stays counted toward the lockout.
+				// The attempt spent above stays counted toward the lockout. The
+				// client hears "invalid credentials" whatever the reason; the
+				// audit row and the log say which (#655).
+				reason := loginRefusalReason(err)
 				if bg != nil {
-					recordBreakGlass(c, bg, tenant, username, "bad_credentials")
+					recordBreakGlass(c, bg, tenant, username, "bad_credentials", reason)
 				} else {
-					recordPasswordLogin(c, audit, tenant, username, "bad_credentials")
+					recordPasswordLogin(c, audit, tenant, username, "bad_credentials", reason)
 				}
-				AbortProblem(c, http.StatusUnauthorized, "unauthorized", "invalid credentials")
+				abortAuth(c, http.StatusUnauthorized, reason, "unauthorized", "invalid credentials", nil)
 				return
 			}
 			// A non-credential error means the backend (DB) could not be reached, not
@@ -202,9 +205,9 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 		}
 		limiter.Refund(key)
 		if bg != nil {
-			recordBreakGlass(c, bg, tenant, username, "success")
+			recordBreakGlass(c, bg, tenant, username, "success", "")
 		} else {
-			recordPasswordLogin(c, audit, tenant, username, "success")
+			recordPasswordLogin(c, audit, tenant, username, "success", "")
 		}
 		// Only a login that actually issued a token writes the cookie: every
 		// rejection above returns before this point, so a refused attempt can never
@@ -260,7 +263,7 @@ func renewTokenHandler(renewer TokenRenewer, ttlSeconds, maxLifetimeSeconds int,
 			cookieToken = ck.Value
 		}
 		if len(tokens) == 0 {
-			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "missing bearer token")
+			abortAuth(c, http.StatusUnauthorized, reasonMissingCredentials, "unauthorized", "missing bearer token", nil)
 			return
 		}
 		// Renewal re-proves the principal against the user store, so it fails for
@@ -300,10 +303,10 @@ func renewTokenHandler(renewer TokenRenewer, ttlSeconds, maxLifetimeSeconds int,
 			return
 		}
 		if lifetimeExceeded {
-			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "session lifetime exceeded; log in again")
+			abortAuth(c, http.StatusUnauthorized, reasonSessionLifetime, "unauthorized", "session lifetime exceeded; log in again", nil)
 			return
 		}
-		AbortProblemCause(c, http.StatusUnauthorized, "unauthorized", "token cannot be renewed; log in again", invalidErr)
+		abortAuth(c, http.StatusUnauthorized, tokenRefusalReason(invalidErr), "unauthorized", "token cannot be renewed; log in again", invalidErr)
 	}
 }
 
@@ -314,21 +317,38 @@ const auditPasswordLogin = "auth.login"
 // recordPasswordLogin audits a password sign-in with OIDC off, best-effort like
 // recordBreakGlass. It records the username and the outcome, never the
 // password.
-func recordPasswordLogin(c *gin.Context, audit AuthAuditWriter, tenant, username, outcome string) {
+func recordPasswordLogin(c *gin.Context, audit AuthAuditWriter, tenant, username, outcome, reason string) {
 	if audit == nil {
 		return
 	}
-	if err := audit.RecordAuthEvent(c.Request.Context(), tenant, "", auditPasswordLogin, username, outcome, nil); err != nil {
+	if err := audit.RecordAuthEvent(c.Request.Context(), tenant, "", auditPasswordLogin, username, outcome, auditReasonFields(c, reason)); err != nil {
 		slog.Warn("recording password sign-in audit", "outcome", outcome, "error", logSafe(err.Error()))
 	}
 }
 
 // recordBreakGlass audits a break-glass credential-path attempt (H5),
 // best-effort so a flaky audit sink never changes the login outcome.
-func recordBreakGlass(c *gin.Context, bg *breakGlass, tenant, email, outcome string) {
+func recordBreakGlass(c *gin.Context, bg *breakGlass, tenant, email, outcome, reason string) {
 	if bg == nil || bg.audit == nil {
 		return
 	}
 	//nolint:errcheck // best-effort audit; a sink error must never fail the login
-	_ = bg.audit.RecordAuthEvent(c.Request.Context(), tenant, "", auditBreakGlass, email, outcome, nil)
+	_ = bg.audit.RecordAuthEvent(c.Request.Context(), tenant, "", auditBreakGlass, email, outcome, auditReasonFields(c, reason))
+}
+
+// auditReasonFields are the fields of a sign-in audit row (#655): the
+// refusal reason, when there is one, and the request id the log line and
+// the client's error carry. nil when there is neither.
+func auditReasonFields(c *gin.Context, reason string) map[string]string {
+	f := map[string]string{}
+	if reason != "" {
+		f["reason"] = reason
+	}
+	if id := c.GetString(contextKeyRequestID); id != "" {
+		f["request_id"] = id
+	}
+	if len(f) == 0 {
+		return nil
+	}
+	return f
 }
