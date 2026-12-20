@@ -320,7 +320,7 @@ func Run(ctx context.Context, opts Options) error {
 	// constructed: apiSrv stays nil and serveHTTP omits it.
 	aggStore, closeAggStore := aggregateStore(cfg, tel.Logger)
 	defer closeAggStore()
-	apiSrv, aerr := startAPISide(ctx, cfg, tel, authn, pg, repo, xcomReader, logSink, logTailer, checks, executorInfo, schedulerHealth, servesAPI, apiExtras{ui: opts.UIServer, authenticator: opts.Authenticator, issuer: opts.TrustedIssuer, issuerOrigins: opts.TrustedIssuerOrigins, sharedLimits: sharedRateLimits(redisHealth), aggregates: aggStore, reads: reads})
+	apiSrv, aerr := startAPISide(ctx, cfg, tel, authn, pg, repo, xcomReader, logSink, logTailer, checks, executorInfo, schedulerHealth, servesAPI, apiExtras{ui: opts.UIServer, authenticator: opts.Authenticator, issuer: opts.TrustedIssuer, issuerOrigins: opts.TrustedIssuerOrigins, sharedLimits: sharedRateLimits(cfg, redisHealth, pg), aggregates: aggStore, reads: reads})
 	if aerr != nil {
 		return aerr
 	}
@@ -581,14 +581,17 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 		logger.Info("xcom: backend from options", "type", fmt.Sprintf("%T", fromOptions))
 	}
 	if !cfg.Redis.Configured() {
-		if fromOptions != nil {
-			logger.Info("embedded datastore: in-process log tailer (no Redis)")
-			return fromOptions, logs.NewMemoryTailer(), nil, func() {}, nil
+		tailer, stopTail, terr := postgresDatastoreTailer(ctx, cfg, pg, logger)
+		if terr != nil {
+			return nil, nil, nil, nil, terr
 		}
-		logger.Info("embedded datastore: XCom on Postgres, in-process log tailer (no Redis)")
+		if fromOptions != nil {
+			return fromOptions, tailer, nil, stopTail, nil
+		}
+		logger.Info("Postgres datastore: XCom on Postgres (no Redis)")
 		pgBackend := xcom.NewPostgresBackend(pg.Pool)
 		startXComSweep(ctx, pgBackend, logger)
-		return pgBackend, logs.NewMemoryTailer(), nil, func() {}, nil
+		return pgBackend, tailer, nil, stopTail, nil
 	}
 	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
 	if err != nil {
@@ -624,6 +627,29 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 		backend = fromOptions
 	}
 	return backend, logs.NewRedisTailer(rd.Client), rd, cleanup, nil
+}
+
+// postgresDatastoreTailer is the live tailer of a server without Redis: in
+// a Cluster server, LISTEN/NOTIFY on a listening connection of its own, so a
+// follower on any replica hears the lines received on any other (ADR 0117,
+// #2733); in Lite, which runs one process, the in-process tailer.
+func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, logger *slog.Logger) (logs.Tailer, func(), error) {
+	if !cfg.PostgresTail() {
+		logger.Info("live log tail: in process (no Redis)")
+		return logs.NewMemoryTailer(), func() {}, nil
+	}
+	listen, err := storage.NewListenPool(ctx, dbOptions(cfg.Database))
+	if err != nil {
+		return nil, nil, fmt.Errorf("live log tail: %w", err)
+	}
+	tctx, stop := context.WithCancel(ctx)
+	tailer := logs.NewPostgresTailer(pg.Pool, listen)
+	tailer.Start(tctx)
+	logger.Info("live log tail: Postgres LISTEN/NOTIFY (no Redis)")
+	return tailer, func() {
+		stop()
+		listen.Close()
+	}, nil
 }
 
 // healthChecks builds the health checks read by /readyz and

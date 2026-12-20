@@ -1,0 +1,11 @@
+kind: Security
+body: |-
+  **More sign-in and agent hardening** (#2690). User and agent tokens without
+  an expiry are refused; Dexaflow never mints one, so only a token signed
+  outside it is affected. An attempt that is no longer live can no longer
+  push XCom under `auth.secret_liveness_mode: enforce` (the default), and
+  `observe` records it. An agent token exchange whose pod resolves to an
+  attempt or a warm worker is now an `auth.token_exchange` audit entry. A
+  bootstrap admin password shorter than eight characters logs a warning at
+  boot.
+time: 2026-12-19T17:30:00.000000000+00:00

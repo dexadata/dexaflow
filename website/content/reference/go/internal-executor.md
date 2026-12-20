@@ -20,10 +20,13 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [func IsOrphaned\(c ReapCandidate, threshold time.Duration, now time.Time\) bool](<#IsOrphaned>)
 - [func IsPodLostCandidate\(c PodLostCandidate, grace time.Duration, now time.Time\) bool](<#IsPodLostCandidate>)
 - [func OutlivedCredentialCeiling\(c AgentLostCandidate, ceiling time.Duration\) bool](<#OutlivedCredentialCeiling>)
+- [func ParseIdentitySignature\(v string\) \(signedAt int64, sig string, ok bool\)](<#ParseIdentitySignature>)
 - [func ResilienceBackstopKeys\(\) \[\]string](<#ResilienceBackstopKeys>)
 - [func SanitizeLabel\(s string\) string](<#SanitizeLabel>)
 - [func StagingClaimName\(dagID, runID string\) string](<#StagingClaimName>)
+- [func TaskIdentityPayload\(podName string, signedAt int64, annotation string\) \[\]byte](<#TaskIdentityPayload>)
 - [func ValidateResilienceLadder\(l ResilienceLadder\) error](<#ValidateResilienceLadder>)
+- [func WarmIdentityPayload\(podName string, signedAt int64, dagVersion, tenant string\) \[\]byte](<#WarmIdentityPayload>)
 - [type AgentLostCandidate](<#AgentLostCandidate>)
 - [type Attempt](<#Attempt>)
 - [type AttemptLiveness](<#AttemptLiveness>)
@@ -40,6 +43,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
 - [type HeartbeatFleet](<#HeartbeatFleet>)
 - [type HeartbeatFleetCounter](<#HeartbeatFleetCounter>)
 - [type HeartbeatReapStore](<#HeartbeatReapStore>)
+- [type IdentitySigner](<#IdentitySigner>)
 - [type InfraConfirmer](<#InfraConfirmer>)
 - [type InfraOverride](<#InfraOverride>)
 - [type InfraOverrideRecorder](<#InfraOverrideRecorder>)
@@ -51,6 +55,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func \(e \*KubernetesExecutor\) Execute\(ctx context.Context, req Request\) \(Disposition, error\)](<#KubernetesExecutor.Execute>)
   - [func \(e \*KubernetesExecutor\) GCStagingClaims\(ctx context.Context, ttl time.Duration\) error](<#KubernetesExecutor.GCStagingClaims>)
   - [func \(e \*KubernetesExecutor\) SetDecisionRecorder\(r DecisionRecorder\)](<#KubernetesExecutor.SetDecisionRecorder>)
+  - [func \(e \*KubernetesExecutor\) SetIdentitySigner\(s IdentitySigner\)](<#KubernetesExecutor.SetIdentitySigner>)
   - [func \(e \*KubernetesExecutor\) SetLogger\(l \*slog.Logger\)](<#KubernetesExecutor.SetLogger>)
   - [func \(e \*KubernetesExecutor\) SetPodMetrics\(r PodCreationRecorder\)](<#KubernetesExecutor.SetPodMetrics>)
   - [func \(e \*KubernetesExecutor\) SetStagingStore\(s StagingStore\)](<#KubernetesExecutor.SetStagingStore>)
@@ -67,6 +72,7 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func \(k \*KubernetesWarmPods\) LastTerminationReason\(podName string\) string](<#KubernetesWarmPods.LastTerminationReason>)
   - [func \(k \*KubernetesWarmPods\) ListWarmAnchors\(ctx context.Context\) \(\[\]string, error\)](<#KubernetesWarmPods.ListWarmAnchors>)
   - [func \(k \*KubernetesWarmPods\) ListWarmPods\(ctx context.Context\) \(\[\]WarmPodInfo, error\)](<#KubernetesWarmPods.ListWarmPods>)
+  - [func \(k \*KubernetesWarmPods\) SetIdentitySigner\(s IdentitySigner\)](<#KubernetesWarmPods.SetIdentitySigner>)
 - [type LadderWarning](<#LadderWarning>)
   - [func ResilienceLadderWarnings\(l ResilienceLadder\) \[\]LadderWarning](<#ResilienceLadderWarnings>)
 - [type OrphanStopper](<#OrphanStopper>)
@@ -256,6 +262,12 @@ const (
 )
 ```
 
+<a name="AgentIdentitySignatureAnnotation"></a>AgentIdentitySignatureAnnotation carries the control plane's signature of the identity a pod claims for the agent token exchange \(\#2688\). Its value is "\<unix seconds\>.\<mac\>": the time the pod was signed, then the signature of the pod's name, that time and its identity \(the AgentIdentityAnnotation payload of a task pod, the dag\_version and tenant labels of a warm pod\). The exchange refuses a pod whose signature does not verify, so a pod created or edited by anyone else in the task namespace cannot claim an identity of its own choosing, nor carry the signature of another pod.
+
+```go
+const AgentIdentitySignatureAnnotation = "leoflow.io/agent-identity-sig"
+```
+
 <a name="EventResilienceBackstopDisabled"></a>EventResilienceBackstopDisabled is the event attribute of the boot WARN for a ladder setting that removes a resilience backstop. An alert rule matches on it rather than on config\_key, which names the knob and not the event, so a second rung warning about the same key does not make the rule over\-match \(\#941\).
 
 ```go
@@ -287,7 +299,7 @@ const StartCredentialMargin = 2 * time.Minute
 ```
 
 <a name="BuildPod"></a>
-## func [BuildPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L162>)
+## func [BuildPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L170>)
 
 ```go
 func BuildPod(req Request) *corev1.Pod
@@ -357,6 +369,15 @@ OutlivedCredentialCeiling reports whether the candidate attempt went silent beca
 
 It judges when the attempt went silent, its last heartbeat measured from its running transition, never the reap time: an agent lost shortly before the ceiling is reaped after it, and its credential never lapsed, so it stays agent\_lost. A lapse has a last heartbeat later than the ceiling less credentialCeilingSlack. A non\-positive ceiling is the operator's "no ceiling" and never matches; neither does an attempt with no recorded start or heartbeat.
 
+<a name="ParseIdentitySignature"></a>
+## func [ParseIdentitySignature](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L44>)
+
+```go
+func ParseIdentitySignature(v string) (signedAt int64, sig string, ok bool)
+```
+
+ParseIdentitySignature splits an AgentIdentitySignatureAnnotation value into the time the pod was signed and its signature. ok is false for a value of any other shape.
+
 <a name="ResilienceBackstopKeys"></a>
 ## func [ResilienceBackstopKeys](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/resilience_ladder.go#L212>)
 
@@ -384,6 +405,15 @@ func StagingClaimName(dagID, runID string) string
 
 StagingClaimName is execution.StagingClaimName.
 
+<a name="TaskIdentityPayload"></a>
+## func [TaskIdentityPayload](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L30>)
+
+```go
+func TaskIdentityPayload(podName string, signedAt int64, annotation string) []byte
+```
+
+TaskIdentityPayload is what a task pod's signature covers: the pod's name, the time it was signed, and its AgentIdentityAnnotation value, under a prefix that keeps it apart from a warm pod's.
+
 <a name="ValidateResilienceLadder"></a>
 ## func [ValidateResilienceLadder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/resilience_ladder.go#L140>)
 
@@ -392,6 +422,15 @@ func ValidateResilienceLadder(l ResilienceLadder) error
 ```
 
 ValidateResilienceLadder checks the orderings the restart recovery depends on \(see ResilienceLadder\) and reports the first violated relation, naming both sides with their values. A relation between build\-time constants can only be broken by a code change, so its error says so and asks for a bug report; the one relation involving an operator knob names the config key. All build\-time rungs must be positive. It is pure — the server calls it once at boot and refuses to start on an error, turning what used to be a comment\-level convention into an enforced invariant.
+
+<a name="WarmIdentityPayload"></a>
+## func [WarmIdentityPayload](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L37>)
+
+```go
+func WarmIdentityPayload(podName string, signedAt int64, dagVersion, tenant string) []byte
+```
+
+WarmIdentityPayload is what a warm pod's signature covers: the pod's name, the time it was signed, and the dag\_version pool and tenant the exchange reads off its labels.
 
 <a name="AgentLostCandidate"></a>
 ## type [AgentLostCandidate](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/contract_aliases.go#L26>)
@@ -591,6 +630,17 @@ type HeartbeatReapStore interface {
 }
 ```
 
+<a name="IdentitySigner"></a>
+## type [IdentitySigner](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L23-L25>)
+
+IdentitySigner signs the identity payload of a pod. \*auth.PodIdentityMAC satisfies it.
+
+```go
+type IdentitySigner interface {
+    Sign(payload []byte) string
+}
+```
+
 <a name="InfraConfirmer"></a>
 ## type [InfraConfirmer](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/infra_confirm.go#L15-L18>)
 
@@ -633,7 +683,7 @@ type InfraOverrideReporter = execution.InfraOverrideReporter
 ```
 
 <a name="KubernetesExecutor"></a>
-## type [KubernetesExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L26-L40>)
+## type [KubernetesExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L26-L43>)
 
 KubernetesExecutor runs each task as an ephemeral pod \(ADR 0002\).
 
@@ -644,7 +694,7 @@ type KubernetesExecutor struct {
 ```
 
 <a name="NewKubernetesExecutor"></a>
-### func [NewKubernetesExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L86>)
+### func [NewKubernetesExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L93>)
 
 ```go
 func NewKubernetesExecutor(clientset kubernetes.Interface, namespace string) *KubernetesExecutor
@@ -671,7 +721,7 @@ func (e *KubernetesExecutor) DeleteTaskPod(ctx context.Context, a Attempt) (Tear
 DeleteTaskPod deletes the pod\(s\) for exactly one reaped attempt: the \(run, task, try, epoch\) tuple. Pinning try\-number and the attempt epoch is the invariant guard. A retry bumps try\_number in place and dispatches a new pod with a new try\-number label; every other rail that starts a new execution of the row \(an infra re\-place, a reschedule redispatch, a warm requeue\) and every dispatch bumps attempt\_epoch, and the new pod carries the new epoch label \(ADR 0051 amendment\). So a newer live attempt can never match and is never deleted \(\#901\). A pod already in a terminal phase is left for the reconciler \(\#928\). Tolerates NotFound.
 
 <a name="KubernetesExecutor.Execute"></a>
-### func \(\*KubernetesExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L100>)
+### func \(\*KubernetesExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L107>)
 
 ```go
 func (e *KubernetesExecutor) Execute(ctx context.Context, req Request) (Disposition, error)
@@ -689,7 +739,7 @@ func (e *KubernetesExecutor) GCStagingClaims(ctx context.Context, ttl time.Durat
 GCStagingClaims reclaims per\-run staging PVCs from the metadatabase\-tracked lifecycle \(ADR 0022\): a successful run frees its volume immediately; a failed run keeps it until ttl elapses after the run's terminal time \(clear\+re\-run safety\); an orphaned volume \(run row gone\) is reclaimed. Each deletion is recorded with its reason. In addition, unrecorded orphan staging PVCs left in Kubernetes are swept by label once ttl elapses \(\#1615\). A no\-op when no StagingStore is wired.
 
 <a name="KubernetesExecutor.SetDecisionRecorder"></a>
-### func \(\*KubernetesExecutor\) [SetDecisionRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L61>)
+### func \(\*KubernetesExecutor\) [SetDecisionRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L68>)
 
 ```go
 func (e *KubernetesExecutor) SetDecisionRecorder(r DecisionRecorder)
@@ -697,8 +747,17 @@ func (e *KubernetesExecutor) SetDecisionRecorder(r DecisionRecorder)
 
 SetDecisionRecorder wires the recorder that meters decisions and errors \(such as staging\_pvc\_delete\_error\).
 
+<a name="KubernetesExecutor.SetIdentitySigner"></a>
+### func \(\*KubernetesExecutor\) [SetIdentitySigner](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L59>)
+
+```go
+func (e *KubernetesExecutor) SetIdentitySigner(s IdentitySigner)
+```
+
+SetIdentitySigner makes every task pod this executor creates carry the signature of its identity annotation \(\#2688\).
+
 <a name="KubernetesExecutor.SetLogger"></a>
-### func \(\*KubernetesExecutor\) [SetLogger](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L64>)
+### func \(\*KubernetesExecutor\) [SetLogger](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L71>)
 
 ```go
 func (e *KubernetesExecutor) SetLogger(l *slog.Logger)
@@ -707,7 +766,7 @@ func (e *KubernetesExecutor) SetLogger(l *slog.Logger)
 SetLogger wires the logger used for executor operational messages.
 
 <a name="KubernetesExecutor.SetPodMetrics"></a>
-### func \(\*KubernetesExecutor\) [SetPodMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L52>)
+### func \(\*KubernetesExecutor\) [SetPodMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L55>)
 
 ```go
 func (e *KubernetesExecutor) SetPodMetrics(r PodCreationRecorder)
@@ -716,7 +775,7 @@ func (e *KubernetesExecutor) SetPodMetrics(r PodCreationRecorder)
 SetPodMetrics wires the recorder that meters task pod creates \(dexaflow\_pods\_created\_total, dexaflow\_task\_pod\_creation\_duration\_seconds\).
 
 <a name="KubernetesExecutor.SetStagingStore"></a>
-### func \(\*KubernetesExecutor\) [SetStagingStore](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L83>)
+### func \(\*KubernetesExecutor\) [SetStagingStore](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L90>)
 
 ```go
 func (e *KubernetesExecutor) SetStagingStore(s StagingStore)
@@ -725,7 +784,7 @@ func (e *KubernetesExecutor) SetStagingStore(s StagingStore)
 SetStagingStore wires the metadatabase\-backed staging\-volume lifecycle store \(ADR 0022\). With no store set, provisioning is not recorded and GC is a no\-op.
 
 <a name="KubernetesExecutor.SetTeardownRecorder"></a>
-### func \(\*KubernetesExecutor\) [SetTeardownRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L57>)
+### func \(\*KubernetesExecutor\) [SetTeardownRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L64>)
 
 ```go
 func (e *KubernetesExecutor) SetTeardownRecorder(r DecisionRecorder)
@@ -765,7 +824,7 @@ A present\-but\-finished pod is reported apart from an absence on purpose. The p
 Try\-number is pinned, the same invariant guard as DeleteTaskPod above. The retry rail resets up\_for\_retry \-\> none with try\_number\+1 and the planner re\-queues the TI \(storage/queries/runs.sql\), so a \`queued\`/\`running\` TI can be on try 2 while try 1's pod still lingers Pending after a failed best\-effort delete. Selecting on \(run, task\) alone would match that stale older pod and false\-defer the reap of the current attempt forever \(\#723\). Asking about the attempt the reaper is about to fail is the correct liveness question. The epoch is pinned for the same reason \(ADR 0051 amendment\): an infra re\-place keeps the try, so a lingering pod of the superseded execution must not defer the reap of its replacement.
 
 <a name="KubernetesWarmPods"></a>
-## type [KubernetesWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L26-L35>)
+## type [KubernetesWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L26-L38>)
 
 KubernetesWarmPods is the production WarmPodClient: it lists warm pods by the warm\-worker label, builds new ones via the injected spec func \+ BuildWarmPod, and deletes them, all in one namespace. It owns the label selector so the executor's warm\-worker label contract stays private to this package.
 
@@ -776,7 +835,7 @@ type KubernetesWarmPods struct {
 ```
 
 <a name="NewKubernetesWarmPods"></a>
-### func [NewKubernetesWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L39>)
+### func [NewKubernetesWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L42>)
 
 ```go
 func NewKubernetesWarmPods(cs kubernetes.Interface, namespace string, newSpec WarmPodSpecFunc) *KubernetesWarmPods
@@ -785,7 +844,7 @@ func NewKubernetesWarmPods(cs kubernetes.Interface, namespace string, newSpec Wa
 NewKubernetesWarmPods builds the cluster\-backed warm\-pod client. newSpec is the auth/config\-aware builder invoked per create; List and Delete do not need it.
 
 <a name="KubernetesWarmPods.CreateWarmPod"></a>
-### func \(\*KubernetesWarmPods\) [CreateWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L235>)
+### func \(\*KubernetesWarmPods\) [CreateWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L242>)
 
 ```go
 func (k *KubernetesWarmPods) CreateWarmPod(ctx context.Context, t WarmTarget, anchorName, anchorUID string) (string, error)
@@ -794,7 +853,7 @@ func (k *KubernetesWarmPods) CreateWarmPod(ctx context.Context, t WarmTarget, an
 CreateWarmPod mints the target's warm\-pod spec, builds the pod, and creates it. anchorName/anchorUID identify the version's GC\-anchor ConfigMap \(ADR 0058 D11\); when non\-empty they are threaded onto the spec so BuildWarmPod stamps the pod's ownerReference to the anchor. The reconciler ensures the anchor and reads its UID before any create, so both are populated on the live path; a caller that passes them empty gets a bare pod, unchanged.
 
 <a name="KubernetesWarmPods.DeleteWarmAnchor"></a>
-### func \(\*KubernetesWarmPods\) [DeleteWarmAnchor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L301>)
+### func \(\*KubernetesWarmPods\) [DeleteWarmAnchor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L309>)
 
 ```go
 func (k *KubernetesWarmPods) DeleteWarmAnchor(ctx context.Context, dagVersionID string) error
@@ -803,7 +862,7 @@ func (k *KubernetesWarmPods) DeleteWarmAnchor(ctx context.Context, dagVersionID 
 DeleteWarmAnchor deletes the per\-dag\-version GC\-anchor ConfigMap \(ADR 0058 D11\), tolerating NotFound \(already gone / never created\). The reconciler calls this ONLY for a fully\-drained inactive version \(zero live pods\), so the cascade the ownerReference sets up is a no\-op — it can never kill a live warm attempt.
 
 <a name="KubernetesWarmPods.DeleteWarmPod"></a>
-### func \(\*KubernetesWarmPods\) [DeleteWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L255>)
+### func \(\*KubernetesWarmPods\) [DeleteWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L263>)
 
 ```go
 func (k *KubernetesWarmPods) DeleteWarmPod(ctx context.Context, name string) error
@@ -812,7 +871,7 @@ func (k *KubernetesWarmPods) DeleteWarmPod(ctx context.Context, name string) err
 DeleteWarmPod removes one warm worker by name.
 
 <a name="KubernetesWarmPods.EnsureWarmAnchor"></a>
-### func \(\*KubernetesWarmPods\) [EnsureWarmAnchor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L270>)
+### func \(\*KubernetesWarmPods\) [EnsureWarmAnchor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L278>)
 
 ```go
 func (k *KubernetesWarmPods) EnsureWarmAnchor(ctx context.Context, dagVersionID string) (string, error)
@@ -821,7 +880,7 @@ func (k *KubernetesWarmPods) EnsureWarmAnchor(ctx context.Context, dagVersionID 
 EnsureWarmAnchor ensures the per\-dag\-version GC\-anchor ConfigMap exists and returns its UID \(ADR 0058 D11\). The anchor owns the version's warm pods via an ownerReference, so on control\-plane loss / namespace teardown the pods are cascade\-GC'd — the orphan class the reconciler\-as\-deleter cannot cover. It is create\-then\-read and idempotent: an AlreadyExists \(a prior tick, or another leader\) is success, and the UID is read back with a GET so every pod created this tick is stamped with the SAME owner UID. The anchor carries no data \(empty ConfigMap\); the labels only make it discoverable.
 
 <a name="KubernetesWarmPods.LastTerminationReason"></a>
-### func \(\*KubernetesWarmPods\) [LastTerminationReason](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L90>)
+### func \(\*KubernetesWarmPods\) [LastTerminationReason](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L97>)
 
 ```go
 func (k *KubernetesWarmPods) LastTerminationReason(podName string) string
@@ -830,7 +889,7 @@ func (k *KubernetesWarmPods) LastTerminationReason(podName string) string
 LastTerminationReason returns the warm\-worker container's terminated reason last observed for the named warm pod \(for example OOMKilled\), or "" when none was observed within the last warmTerminationMemory. It still answers after the pod is deleted, so the warm\-worker\-lost reaper can name an OOM kill of a worker the LIST no longer returns \(\#1835\).
 
 <a name="KubernetesWarmPods.ListWarmAnchors"></a>
-### func \(\*KubernetesWarmPods\) [ListWarmAnchors](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L53>)
+### func \(\*KubernetesWarmPods\) [ListWarmAnchors](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L60>)
 
 ```go
 func (k *KubernetesWarmPods) ListWarmAnchors(ctx context.Context) ([]string, error)
@@ -839,13 +898,22 @@ func (k *KubernetesWarmPods) ListWarmAnchors(ctx context.Context) ([]string, err
 ListWarmAnchors returns the dag\_version \(its label\) of every warm\-pool GC anchor in the namespace \(\#1500\). An anchor without the label reads "" and is skipped by the reconciler, never deleted on a guess.
 
 <a name="KubernetesWarmPods.ListWarmPods"></a>
-### func \(\*KubernetesWarmPods\) [ListWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L72>)
+### func \(\*KubernetesWarmPods\) [ListWarmPods](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L79>)
 
 ```go
 func (k *KubernetesWarmPods) ListWarmPods(ctx context.Context) ([]WarmPodInfo, error)
 ```
 
 ListWarmPods returns every warm\-worker pod in the namespace, tagged with the dag\_version it serves \(from its label\). It remembers the terminated reason of each terminal one, for LastTerminationReason.
+
+<a name="KubernetesWarmPods.SetIdentitySigner"></a>
+### func \(\*KubernetesWarmPods\) [SetIdentitySigner](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L51>)
+
+```go
+func (k *KubernetesWarmPods) SetIdentitySigner(s IdentitySigner)
+```
+
+SetIdentitySigner makes every warm pod this client creates carry the signature of its identity labels \(\#2688\).
 
 <a name="LadderWarning"></a>
 ## type [LadderWarning](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/resilience_ladder.go#L254-L268>)
@@ -923,7 +991,7 @@ type PendingSettle = execution.PendingSettle
 ```
 
 <a name="PodCreationRecorder"></a>
-## type [PodCreationRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L44-L48>)
+## type [PodCreationRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L47-L51>)
 
 PodCreationRecorder meters task pod creates. observability.Metrics implements it.
 
@@ -967,7 +1035,7 @@ func (s *PodEventSettler) Run(ctx context.Context)
 Run settles queued pods until ctx ends.
 
 <a name="PodIdentity"></a>
-## type [PodIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L435-L446>)
+## type [PodIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L443-L454>)
 
 PodIdentity is the JSON payload of AgentIdentityAnnotation: the full task\-instance identity the control plane mints the exchanged JWT for.
 
@@ -987,7 +1055,7 @@ type PodIdentity struct {
 ```
 
 <a name="ParseAgentIdentity"></a>
-### func [ParseAgentIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L451>)
+### func [ParseAgentIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L459>)
 
 ```go
 func ParseAgentIdentity(raw string) (PodIdentity, error)
@@ -1831,7 +1899,7 @@ type StaleQueuedCandidate = execution.StaleQueuedCandidate
 ```
 
 <a name="SubprocessExecutor"></a>
-## type [SubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L52-L69>)
+## type [SubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L53-L70>)
 
 SubprocessExecutor runs the agent as a host subprocess with no isolation. It is for dev mode only and logs a prominent warning on construction.
 
@@ -1842,7 +1910,7 @@ type SubprocessExecutor struct {
 ```
 
 <a name="NewSubprocessExecutor"></a>
-### func [NewSubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L75>)
+### func [NewSubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L76>)
 
 ```go
 func NewSubprocessExecutor(agentPath string, logger *slog.Logger) *SubprocessExecutor
@@ -1860,7 +1928,7 @@ func (e *SubprocessExecutor) AttemptProcessAlive(_ context.Context, runID, taskI
 AttemptProcessAlive reports whether the agent spawned for the \(run, task, try\) attempt is alive, by the PID this executor recorded when it spawned it, or, when that agent is gone, whether any process of the task group the agent recorded is still running \(an agent killed outright leaves its task behind, \#916\). No record of either means nothing is known for the attempt: \(false, nil\). A record that cannot be read, or a PID whose liveness cannot be probed, is an error so the caller defers, and so is a record directory another user could have tampered with \(see checkPIDDir\). A recorded PID that the OS reuses for an unrelated process reads alive; that only defers a reap, it never authorizes one.
 
 <a name="SubprocessExecutor.Execute"></a>
-### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L191>)
+### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L192>)
 
 ```go
 func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposition, error)
@@ -1880,7 +1948,7 @@ func (e *SubprocessExecutor) SetPIDDir(dir string)
 SetPIDDir sets the directory the executor records each spawned agent's PID in, one file per \(run, task, try\) attempt. The record lives on disk, not in memory, because the agent is detached and outlives a control\-plane restart: the restarted server must still be able to tell that an attempt's agent is alive. Empty restores the default under the system temp directory.
 
 <a name="SubprocessExecutor.SetWorkDir"></a>
-### func \(\*SubprocessExecutor\) [SetWorkDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L108>)
+### func \(\*SubprocessExecutor\) [SetWorkDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L109>)
 
 ```go
 func (e *SubprocessExecutor) SetWorkDir(dir string)

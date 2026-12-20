@@ -104,7 +104,8 @@ type AuthDeps struct {
 	// Required.
 	RateLimiter *auth.RateLimiter
 	// SharedRateLimits, when set, is the counter every API replica reaches
-	// (Redis): the limiters the server builds for its other sign-in routes
+	// (Redis, or Postgres in a cluster install without Redis, #2734): the
+	// limiters the server builds for its other sign-in routes
 	// count through it, so N replicas allow the configured limit and not N
 	// times it (#2357). Nil keeps them in process.
 	SharedRateLimits auth.SharedCounter

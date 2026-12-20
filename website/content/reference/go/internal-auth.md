@@ -65,6 +65,10 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
   - [func \(a \*JWTAuthenticator\) RenewUserToken\(ctx context.Context, token string, ttl, maxLifetime time.Duration\) \(renewed string, ok bool, err error\)](<#JWTAuthenticator.RenewUserToken>)
 - [type OIDCLinkResult](<#OIDCLinkResult>)
 - [type Permission](<#Permission>)
+- [type PodIdentityMAC](<#PodIdentityMAC>)
+  - [func NewPodIdentityMAC\(secret string, previous \[\]string\) \*PodIdentityMAC](<#NewPodIdentityMAC>)
+  - [func \(m \*PodIdentityMAC\) Sign\(payload \[\]byte\) string](<#PodIdentityMAC.Sign>)
+  - [func \(m \*PodIdentityMAC\) Verify\(payload \[\]byte, sig string\) bool](<#PodIdentityMAC.Verify>)
 - [type RateLimiter](<#RateLimiter>)
   - [func NewRateLimiter\(limit int, window time.Duration\) \*RateLimiter](<#NewRateLimiter>)
   - [func \(r \*RateLimiter\) Allow\(key string\) bool](<#RateLimiter.Allow>)
@@ -865,6 +869,44 @@ Permission is an action on a resource \(e.g. \{Action: "read", Resource: "dag"\}
 ```go
 type Permission = authn.Permission
 ```
+
+<a name="PodIdentityMAC"></a>
+## type [PodIdentityMAC](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/pod_identity.go#L20-L23>)
+
+PodIdentityMAC signs and verifies the identity the control plane stamps on the pods it creates for the agent token exchange \(\#2688\), so a pod that someone else created or edited in the task namespace cannot claim an attempt or a tenant. It signs with a key derived from auth.jwt.secret and verifies with that and with auth.jwt.previous\_secrets, so a rotation does not refuse a pod created just before it.
+
+```go
+type PodIdentityMAC struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewPodIdentityMAC"></a>
+### func [NewPodIdentityMAC](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/pod_identity.go#L27>)
+
+```go
+func NewPodIdentityMAC(secret string, previous []string) *PodIdentityMAC
+```
+
+NewPodIdentityMAC derives the signing key from secret and a verification key from it and each of previous.
+
+<a name="PodIdentityMAC.Sign"></a>
+### func \(\*PodIdentityMAC\) [Sign](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/pod_identity.go#L46>)
+
+```go
+func (m *PodIdentityMAC) Sign(payload []byte) string
+```
+
+Sign returns the signature of payload, base64url without padding.
+
+<a name="PodIdentityMAC.Verify"></a>
+### func \(\*PodIdentityMAC\) [Verify](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/pod_identity.go#L52>)
+
+```go
+func (m *PodIdentityMAC) Verify(payload []byte, sig string) bool
+```
+
+Verify reports whether sig is the signature of payload under any of the verification keys, compared in constant time.
 
 <a name="RateLimiter"></a>
 ## type [RateLimiter](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L35-L51>)
