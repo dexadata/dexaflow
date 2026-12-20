@@ -84,7 +84,7 @@ func loadConfig(opts Options) (*config.ServerConfig, error) {
 // (ADR 0049); the blessed Helm path applies migrations in a
 // pre-install/upgrade Job before any role starts.
 func openVerifiedPostgres(ctx context.Context, cfg *config.ServerConfig, tel *observability.Telemetry) (*storage.Postgres, error) {
-	pg, err := storage.NewPostgres(ctx, dbOptions(cfg.Database))
+	pg, err := storage.NewPostgres(ctx, dbOptions(openedPools(cfg)))
 	if err != nil {
 		return nil, err
 	}
@@ -555,6 +555,19 @@ func closeLogSink(sink logs.Sink, logger *slog.Logger) {
 	if err := c.Close(); err != nil {
 		logger.Warn("closing the task log sink failed", "error", err)
 	}
+}
+
+// openedPools is the database section with only the pools this process
+// opens: no scheduler pool when the scheduler is off, and neither the
+// scheduler nor the agent pool on a role that does not serve the scheduler
+// side. The boot connection budget check counts these (#1620 M-23).
+func openedPools(cfg *config.ServerConfig) config.DatabaseSection {
+	db := schedulerDatabase(cfg)
+	if !cfg.Server.ServesScheduler() {
+		db.SchedulerMaxConns = 0
+		db.AgentMaxConns = 0
+	}
+	return db
 }
 
 // schedulerDatabase is the database section the scheduler side opens its
