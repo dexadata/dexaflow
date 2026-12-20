@@ -35,7 +35,9 @@ def _marker(monkeypatch, tmp_path, args: str, default_args: str = "None") -> dic
 
 
 def test_marker_compiles_to_a_no_op_bash_task(monkeypatch, tmp_path):
-    task = _marker(monkeypatch, tmp_path, 'external_dag_id="down", external_task_id="load", retries=1')
+    task = _marker(
+        monkeypatch, tmp_path, 'external_dag_id="down", external_task_id="load", retries=1'
+    )
     assert task["type"] == "bash"
     assert task["entrypoint"] == "true"
     assert "operator_class" not in task
