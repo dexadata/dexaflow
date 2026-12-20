@@ -407,8 +407,8 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		}, []string{"tenant", "limit"}),
 		AggregateCacheLookups: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_aggregate_cache_lookups_total",
-			Help: "Dashboard aggregate reads by kind and result: hit (from the shared cache), shared (another request's query on this replica), " +
-				"miss (a database query of its own) or error (the cache failed and the database answered). See ui.dashboard_cache_ttl.",
+			Help: "Cached UI reads (dashboard aggregates, grid task summaries) by kind and result: hit (from the shared cache), shared (another request's query on this replica), " +
+				"miss (a database query of its own) or error (the cache failed and the database answered). See ui.dashboard_cache_ttl and ui.grid_cache_ttl.",
 		}, []string{"kind", "result"}),
 
 		ResilienceBackstopDisabled: f.NewGaugeVec(prometheus.GaugeOpts{
