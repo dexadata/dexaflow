@@ -1130,7 +1130,7 @@ def _expand_time_branch_follows(tasks: list[dict[str, Any]], groups: list[dict[s
                 if item in task_ids:
                     found = [item]
                 elif item in group_ids:
-                    found = _group_roots(tasks, item)
+                    found = _group_roots(tasks, groups, item)
                 else:
                     raise ValueError(
                         f"time branch task {entry['task_id']!r}: {key} names {item!r}, which "
@@ -1139,12 +1139,23 @@ def _expand_time_branch_follows(tasks: list[dict[str, Any]], groups: list[dict[s
             spec[key] = out
 
 
-def _group_roots(tasks: list[dict[str, Any]], group_id: str) -> list[str]:
+def _group_roots(tasks: list[dict[str, Any]], groups: list[dict[str, Any]],
+                 group_id: str) -> list[str]:
     """TaskGroup.roots: the group's tasks, nested groups included, with no
-    upstream inside the group."""
-    members = {t["task_id"] for t in tasks
-               if (t.get("task_group") or "") == group_id
-               or (t.get("task_group") or "").startswith(group_id + ".")}
+    upstream inside the group. Nesting follows each group's parent, not its id:
+    a group under one with prefix_group_id=False does not carry the prefix."""
+    parent = {g["group_id"]: g.get("parent") for g in groups}
+
+    def inside(gid: str) -> bool:
+        seen = set()
+        while gid and gid not in seen:
+            if gid == group_id:
+                return True
+            seen.add(gid)
+            gid = parent.get(gid) or ""
+        return False
+
+    members = {t["task_id"] for t in tasks if inside(t.get("task_group") or "")}
     return sorted(t["task_id"] for t in tasks if t["task_id"] in members
                   and not members.intersection(t.get("depends_on") or []))
 

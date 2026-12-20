@@ -166,6 +166,29 @@ def test_follow_task_group_expands_to_its_roots(monkeypatch, tmp_path):
     assert _task(spec, "gate")["time_branch"]["follow_if_true"] == ["load.a", "load.inner.c"]
 
 
+def test_follow_group_finds_nested_groups_by_parent_not_prefix(monkeypatch, tmp_path):
+    # Under prefix_group_id=False the nested group's id lacks "load.", so the
+    # members must come from the parent links.
+    spec = _compile(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG, TaskGroup
+        from airflow.providers.standard.operators.weekday import BranchDayOfWeekOperator
+        from airflow.providers.standard.operators.empty import EmptyOperator
+        with DAG("g"):
+            gate = BranchDayOfWeekOperator(
+                task_id="gate", week_day="Monday",
+                follow_task_ids_if_true="load", follow_task_ids_if_false="skip")
+            with TaskGroup("load", prefix_group_id=False) as load:
+                a = EmptyOperator(task_id="a")
+                with TaskGroup("inner"):
+                    c = EmptyOperator(task_id="c")
+                    d = EmptyOperator(task_id="d")
+                    c >> d
+                d >> a
+            gate >> [load, EmptyOperator(task_id="skip")]
+    """)
+    assert _task(spec, "gate")["time_branch"]["follow_if_true"] == ["inner.c"]
+
+
 def test_follow_unknown_id_is_refused(monkeypatch, tmp_path):
     message = _refusal(monkeypatch, tmp_path, """
         from airflow.sdk import DAG
