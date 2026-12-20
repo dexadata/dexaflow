@@ -69,16 +69,16 @@ func (t LogTailSection) OnDemand(shared bool) bool {
 }
 
 // PostgresTail reports whether the live tail runs on Postgres LISTEN/NOTIFY:
-// a Cluster server with no Redis configured (ADR 0117, #2733). Lite keeps the
-// in-process tailer.
+// a Cluster server on the Postgres datastore (ADR 0117, #2733, #2735). Lite
+// keeps the in-process tailer.
 func (c *ServerConfig) PostgresTail() bool {
-	return !c.Redis.Configured() && c.ClusterEdition()
+	return c.PostgresDatastore() && c.ClusterEdition()
 }
 
 // SharedTail reports whether the live tail crosses processes, through Redis
 // or Postgres, which makes on_demand the default publish mode.
 func (c *ServerConfig) SharedTail() bool {
-	return c.Redis.Configured() || c.PostgresTail()
+	return !c.PostgresDatastore() || c.PostgresTail()
 }
 
 // ObjectLogSection configures the object-store log backend for both the "s3" and

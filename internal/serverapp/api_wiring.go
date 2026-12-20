@@ -149,13 +149,14 @@ type apiExtras struct {
 	issuerOrigins []string
 	// sharedLimits is the counter the sign-in rate limits share across API
 	// replicas (#2357): Redis, or Postgres in a cluster install without Redis
-	// (#2734); nil in Lite.
+	// or on the Postgres datastore (#2734, #2735); nil in Lite.
 	sharedLimits auth.SharedCounter
 	// reads routes the list pages and the dashboard to database.read_url
 	// (#2331); nil reads them from the primary.
 	reads *storage.ReadRouted
 	// aggregates is the store the dashboard's aggregates are shared through
-	// (#2359): Redis across API replicas, process memory without Redis.
+	// (#2359): Redis across API replicas, process memory on the Postgres
+	// datastore.
 	aggregates aggcache.Store
 	// iap verifies the Identity-Aware Proxy assertion under auth.provider:
 	// iap (ADR 0120), nil otherwise.
@@ -515,10 +516,11 @@ func serveHTTP(ctx context.Context, logger *slog.Logger, servesAPI bool, apiSrv,
 // aggregateStore picks the store the dashboard's aggregates are shared
 // through: Redis when the server has it, through a client of its own that
 // fails fast, so every API replica shares one value per key; else process
-// memory (Lite, a single process). The grid summaries (#2737) share it. The
+// memory (Lite, or the Postgres datastore of ADR 0117, where each replica
+// keeps its own copy for one TTL). The grid summaries (#2737) share it. The
 // returned func closes what it opened.
 func aggregateStore(cfg *config.ServerConfig, logger *slog.Logger) (store aggcache.Store, closeStore func()) {
-	if !cfg.Redis.Configured() || (cfg.UI.DashboardCacheTTL <= 0 && cfg.UI.GridCacheTTL <= 0) {
+	if cfg.PostgresDatastore() || (cfg.UI.DashboardCacheTTL <= 0 && cfg.UI.GridCacheTTL <= 0) {
 		return aggcache.NewMemoryStore(), func() {}
 	}
 	client, err := storage.NewCacheRedisClient(redisOptions(cfg.Redis))

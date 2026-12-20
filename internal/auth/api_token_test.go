@@ -140,34 +140,35 @@ func TestAPITokenRefusals(t *testing.T) {
 	cases := []struct {
 		name  string
 		setup func(*fakeTokenStore, *fakeStore) string
+		cause error
 	}{
-		{"unknown token", func(*fakeTokenStore, *fakeStore) string { return APITokenPrefix + "nope" }},
+		{"unknown token", func(*fakeTokenStore, *fakeStore) string { return APITokenPrefix + "nope" }, ErrAPITokenNotFound},
 		{"revoked", func(ts *fakeTokenStore, _ *fakeStore) string {
 			at := tokenNow.Add(-time.Second)
 			ts.token.RevokedAt = &at
 			return ""
-		}},
+		}, ErrAPITokenRevoked},
 		{"expired", func(ts *fakeTokenStore, _ *fakeStore) string {
 			ts.token.ExpiresAt = tokenNow
 			return ""
-		}},
+		}, ErrAPITokenExpired},
 		{"owner deactivated", func(_ *fakeTokenStore, us *fakeStore) string {
 			us.inactive = true
 			return ""
-		}},
+		}, ErrUserInactive},
 		{"owner deleted", func(_ *fakeTokenStore, us *fakeStore) string {
 			us.byIDErr = ErrUserNotFound
 			return ""
-		}},
+		}, ErrUserNotFound},
 		{"owner in another tenant", func(_ *fakeTokenStore, us *fakeStore) string {
 			us.byIDUser.TenantID = "other"
 			return ""
-		}},
+		}, ErrAPITokenTenantMismatch},
 		{"tokenless tenant", func(ts *fakeTokenStore, us *fakeStore) string {
 			ts.token.TenantID = ""
 			us.byIDUser.TenantID = ""
 			return ""
-		}},
+		}, ErrTenantlessToken},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,8 +177,8 @@ func TestAPITokenRefusals(t *testing.T) {
 				plain = override
 			}
 			user, err := a.Authenticate(context.Background(), plain)
-			if !errors.Is(err, ErrInvalidToken) {
-				t.Fatalf("Authenticate = %+v, %v; want ErrInvalidToken", user, err)
+			if !errors.Is(err, ErrInvalidToken) || !errors.Is(err, tc.cause) {
+				t.Fatalf("Authenticate = %+v, %v; want ErrInvalidToken joined with %v (#655)", user, err, tc.cause)
 			}
 			if next.called {
 				t.Error("a refused API token fell through to the JWT authenticator")

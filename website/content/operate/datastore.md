@@ -1,0 +1,97 @@
+---
+title: Datastore profiles
+linkTitle: Datastore profiles
+weight: 32
+description: "The two datastore profiles of a Cluster install, Postgres alone or Postgres with Redis: what each keeps where, how to choose, how to size XCom in Postgres, and how to move an install off Redis."
+---
+
+A Cluster install keeps four kinds of short-lived data next to its metadata:
+XCom values, the live log tail, the sign-in rate limits and the dashboard
+cache. The `datastore` setting (Helm `datastore`) picks where they live
+([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)):
+
+| | `postgres` | `redis` |
+|---|---|---|
+| **XCom values** | Postgres, written in the same transaction as their index row | Redis, one key per value; the index row in Postgres |
+| **Live log tail** | Postgres `LISTEN/NOTIFY`, one listening connection per replica | Redis pub/sub |
+| **Sign-in rate limits** | an `UNLOGGED` Postgres table shared by every replica | Redis counters |
+| **Dashboard cache** | each replica's memory | Redis, shared by every replica |
+| **Services to run** | Postgres | Postgres and Redis ([Redis requirements](/operate/redis/)) |
+
+Unset, `datastore` means `redis` when `redis.*` is configured and `postgres`
+otherwise. The chart keeps refusing to render without Redis unless
+`datastore: postgres` is set, so an existing values file never changes
+profile on its own. Scheduling, dispatch, pools and leader election live in
+Postgres in both profiles.
+
+Lite always runs the Postgres profile, with the log tail in process
+([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)).
+
+## Which one to choose
+
+Start with `postgres`. One stateful service is one store to size, back up,
+secure and fail over, and an XCom value commits with its index row, so a
+failure cannot leave one without the other.
+
+Add Redis when one of these is measured, not expected:
+
+- **XCom write rate.** Postgres sustained about 2,600 pushes a second of 1 KiB
+  values on one connection and 545 a second of 200 KiB values in the
+  measurements behind ADR 0117. An install running 50,000 tasks a day
+  averages under one push a second. Redis pays off when XCom pushes are a
+  visible share of the database's write load.
+- **XCom storage.** The values of the last 7 days sit in Postgres, in its WAL
+  and in its backups (see [Sizing](#sizing-xcom-in-postgres)). When that
+  volume is a cost you do not want in the database, Redis holds it instead.
+- **Many dashboard viewers.** Without Redis each API replica refreshes the
+  dashboard aggregates on its own, one query per aggregate every
+  `ui.dashboard_cache_ttl` per replica.
+
+The live tail publishes only while someone follows a task
+(`logs.tail.publish: on_demand`); `always` is refused on the Postgres
+profile, because every notification takes a commit lock across the database.
+
+## Sizing XCom in Postgres
+
+Each value is at most 256 KiB and lives 7 days. The table holds roughly:
+
+```
+pushes per day x average value size x 7
+```
+
+A release that moves XCom between tables writes each value twice during its
+expand step (see the [version notes](/operate/upgrades/version-notes/)); plan for
+double the size until the matching contract step ships.
+
+The XCom table is partitioned by expiry day, so expired values are dropped a
+partition at a time instead of row by row, and deleting a run deletes its
+values. The WAL and backups carry the same bytes as the table: size the
+database disk and the backup retention for them.
+
+## Moving an install off Redis
+
+1. Upgrade to a release that ships the Postgres profile.
+2. Set `datastore: postgres` and keep `redis.*` as it is. New XCom values go
+   to Postgres. Reads try Postgres first and then Redis, so values pushed
+   before the change are still found. The live tail, the rate limits and the
+   dashboard cache stop using Redis at once, and Redis no longer counts
+   toward `/readyz`. Redis stays on two paths until step 4: a server checks
+   it can reach Redis when it starts, and deleting a run or clearing a task
+   deletes its XCom values in both stores, so those fail while Redis is
+   down rather than leave an old value readable.
+3. Wait one XCom TTL, 7 days, so the values in Redis expire. Nothing is
+   copied between the stores.
+4. Remove `redis.*` and roll out again. Redis can then be shut down.
+
+While the rollout of step 2 runs, replicas on the old setting still push to
+and read from Redis only, so a task whose upstream value was pushed through a
+new replica can miss it, fail its try and pass on retry. Roll it out at a
+quiet time, or give the DAGs that pass XCom retries.
+
+During step 2 a failure to reach Redis fails a read of a key that Postgres
+does not hold, rather than reporting it missing: the task fails its try and
+retries, instead of running with no input.
+
+To go back to Redis, set `datastore: redis` (or unset it) with `redis.*`
+configured. Values pushed to Postgres in the meantime are not read from
+Redis, so do it before tasks that depend on them run, or rerun those runs.

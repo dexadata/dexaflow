@@ -63,6 +63,8 @@ var serverDefaults = map[string]any{
 	// XCom on Postgres, in-process log tailer, ADR 0026). Production sets this
 	// explicitly via the Helm chart (external Redis).
 	"redis.url": "",
+	// ADR 0117: empty means redis when redis.* is set, postgres otherwise.
+	"datastore": "",
 	// Registered so AutomaticEnv binds LEOFLOW_REDIS_CA_FILE (the Helm chart sets
 	// it when redis.caConfigMap is configured); without it, verified TLS to a
 	// managed rediss:// endpoint silently falls back to system roots only (#725).
@@ -92,8 +94,9 @@ var serverDefaults = map[string]any{
 	// silently, and a session must re-authenticate at most once per day. The short
 	// token_ttl_seconds is what bounds a stolen token; this only caps total renewed
 	// age. A non-positive value disables the ceiling.
-	"auth.jwt.max_lifetime_seconds":    86400,
-	"auth.login_rate_limit_per_minute": 5,
+	"auth.jwt.max_lifetime_seconds":     86400,
+	"auth.jwt.sso_max_lifetime_seconds": 28800,
+	"auth.login_rate_limit_per_minute":  5,
 	// Secret scope-by-declaration and token-liveness policies (ADR 0055).
 	// permissive delivers the whole tenant vault to a task that declared
 	// nothing and only its declared set to one that declared some. enforce

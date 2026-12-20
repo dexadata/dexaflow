@@ -526,6 +526,9 @@ func TestCLIDeviceSignInIssuesTheBrowserFlowToken(t *testing.T) {
 	if claims["sub"] != "u-1" || claims["tenant_id"] != "default" || claims["email"] != "alice@corp.example" {
 		t.Errorf("token claims = %v, want the signed-in user", claims)
 	}
+	if claims["sso"] != true {
+		t.Error("the device sign-in token carries no sso claim (#2687)")
+	}
 	if got := tokenRoles(t, token); len(got) != 1 || got[0] != "editor" {
 		t.Errorf("roles = %v, want [editor] from the role mapping", got)
 	}

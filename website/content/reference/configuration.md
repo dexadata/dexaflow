@@ -568,13 +568,26 @@ recovery command a pod waiting for its schema names; see
 
 <!-- END GENERATED configref -->
 
+### Datastore (`datastore`)
+
+Which store holds XCom, the live log tail and the shared counters of a
+Cluster install. See [Datastore profiles](/operate/datastore/).
+
+<!-- BEGIN GENERATED configref settings datastore -->
+
+| Variable | Key | Type | Default | Edition | Purpose |
+|---|---|---|---|---|---|
+| `DEXAFLOW_DATASTORE` | `datastore` | string | _(empty)_ | Cluster | Where XCom, the live log tail, the sign-in rate limits and the dashboard cache live ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/), [Datastore profiles](/operate/datastore/)): `redis`, `postgres`, or unset, which means `redis` when `redis.*` is configured and `postgres` otherwise. `postgres` with `redis.*` still set is the move off Redis: XCom is read from Postgres first and from Redis for the values pushed before, and nothing else uses Redis; remove `redis.*` once one XCom TTL (7 days) has passed. `redis` without a Redis configured fails at boot. |
+
+<!-- END GENERATED configref -->
+
 ### Redis (`redis.*`)
 
 <!-- BEGIN GENERATED configref settings redis. -->
 
 | Variable | Key | Type | Default | Edition | Purpose |
 |---|---|---|---|---|---|
-| `DEXAFLOW_REDIS_URL` | `redis.url` | string | _(empty)_ | **Cluster only** | Redis URL (XCom values and the live log tail, see [Redis requirements](/operate/redis/)). Empty selects the embedded Lite edition: XCom on Postgres, in-process log tailer ([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)). Cluster sets it via the Helm chart. |
+| `DEXAFLOW_REDIS_URL` | `redis.url` | string | _(empty)_ | **Cluster only** | Redis URL (XCom values and the live log tail, see [Redis requirements](/operate/redis/)). Empty, with `datastore` unset, selects the Postgres datastore: XCom on Postgres, and in Lite an in-process log tailer ([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/), [ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)). Cluster sets it via the Helm chart. |
 | `DEXAFLOW_REDIS_CA_FILE` | `redis.ca_file` | string | _(empty)_ | Cluster | Absolute path to a PEM CA bundle trusted when negotiating TLS to a `rediss://` URL (#312). Needed for managed Redis (Memorystore, ElastiCache in-transit encryption, Azure Cache) whose server cert is signed by a provider/per-instance CA not in the container's system roots. Empty falls back to system roots only. The Helm chart sets it when `redis.caConfigMap` is configured. |
 | `DEXAFLOW_REDIS_REQUIRE_NOEVICTION` | `redis.require_noeviction` | bool | `false` | Cluster | Refuse to boot unless Redis runs `maxmemory-policy noeviction`, or when the policy cannot be read from `INFO memory` (#2354). XCom values carry a TTL, so a `volatile-*` policy (the default of several managed services) evicts them first under memory pressure and the downstream task fails with "not found". Off (the default), an unsafe policy logs a warning at boot and sets `dexaflow_redis_eviction_policy_safe` to 0. Helm: `redis.requireNoEviction`. |
 | `DEXAFLOW_REDIS_SENTINEL_MASTER` | `redis.sentinel.master` | string | _(empty)_ | Cluster | Name of the master a Redis Sentinel monitors. Set it with `redis.sentinel.addrs` to reach Redis through Sentinel, which follows a failover to the new master ([#2358](https://github.com/dexadata/dexaflow/issues/2358)). The URL, when set, then only gives the master's password, the database and TLS. Helm: `redis.sentinel.master`. |
@@ -608,6 +621,7 @@ and recording its metadata in Postgres.
 | `DEXAFLOW_AUTH_JWT_SECRET` | `auth.jwt.secret` | string | _(empty)_, required | both | Signs API/agent tokens. Required for both `jwt` and `oidc` (both mint the app's own HS256 token). Every server except Lite refuses a secret under 32 bytes, and every server except a loopback Lite refuses an example value printed in this repository; generate one with `openssl rand -hex 32`. |
 | `DEXAFLOW_AUTH_JWT_TOKEN_TTL_SECONDS` | `auth.jwt.token_ttl_seconds` | int | `3600` | both | Lifetime, in seconds, of an issued API token. The web UI renews its session every 15 minutes and when its tab is shown again, so a browser session with the UI open lasts up to `auth.jwt.max_lifetime_seconds`. |
 | `DEXAFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS` | `auth.jwt.max_lifetime_seconds` | int | `86400` | both | Ceiling, in seconds, on the **total** age of a transparently renewed session, measured from first login and preserved across every renewal. Past it, `POST /api/v2/auth/token/renew` refuses and the user must log in again; the short `TOKEN_TTL_SECONDS` is what bounds a stolen token, this only caps how long a live session may keep refreshing. A non-positive value disables the ceiling. Renewal also re-checks that the account is still active, so a deactivated user stops being issued tokens as well as being refused on use. The renew endpoint is rate-limited to 60 requests a minute per client IP, on a budget separate from login's. Helm: `auth.sessionMaxLifetimeSeconds`. |
+| `DEXAFLOW_AUTH_JWT_SSO_MAX_LIFETIME_SECONDS` | `auth.jwt.sso_max_lifetime_seconds` | int | `28800` | both | Ceiling, in seconds, on the total age of a renewed session that began with single sign-on (OIDC, IAP, the CLI device sign-in or a trusted issuer), measured from that sign-in like `auth.jwt.max_lifetime_seconds`. The identity provider is asked only at sign-in, so a user it disables keeps renewing until a ceiling ends the session: this one is shorter by default (8 hours). The shorter of the two ceilings applies; a non-positive value leaves these sessions to `auth.jwt.max_lifetime_seconds`. Helm: `auth.ssoSessionMaxLifetimeSeconds`. |
 | `DEXAFLOW_AUTH_JWT_PREVIOUS_SECRETS` | `auth.jwt.previous_secrets` | list | _(empty)_ | both | Secrets that signed tokens before a rotation of `auth.jwt.secret`, comma-separated in the environment. They verify user sessions, task agent tokens and CI sessions and never sign one: a renewal re-signs with the current secret, so sessions and running tasks carry over. At most four; boot fails on an empty or space-padded entry, one equal to the current secret, or one `auth.jwt.secret` itself would be refused as (an example value, or under 32 bytes on a server that is not Lite). Empty outside a rotation. See [rotating the JWT secret](/operate/users-roles-tokens/#rotating-the-jwt-secret). Helm: `auth.jwtPreviousSecrets`, or the `jwtPreviousSecrets` key of `auth.existingSecret`. |
 | `DEXAFLOW_AUTH_TRUSTED_ISSUER_NAME` | `auth.trusted_issuer.name` | string | _(empty)_ | both | Name of the trusted issuer, 1-40 lowercase letters, digits or `-`. Users the issuer may sign in are linked under `issuer:<name>`, so keep it stable once users exist. Helm: `auth.trustedIssuer.name`. |
 | `DEXAFLOW_AUTH_TRUSTED_ISSUER_ISSUER` | `auth.trusted_issuer.issuer` | string | _(empty)_ | both | Turns on the [trusted-issuer handoff](#trusted-issuer-handoff): a platform that already authenticates its users opens a UI session for them by posting a token its own issuer signed. The exact `iss` of those tokens. Empty disables it and the endpoint does not exist. Helm: `auth.trustedIssuer.issuer`. |

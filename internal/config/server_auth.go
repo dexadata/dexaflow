@@ -235,6 +235,14 @@ type JWTSection struct {
 	// non-positive value disables the ceiling (renewal never expires the session).
 	// Bind via LEOFLOW_AUTH_JWT_MAX_LIFETIME_SECONDS.
 	MaxLifetimeSeconds int `mapstructure:"max_lifetime_seconds"`
+	// SSOMaxLifetimeSeconds is MaxLifetimeSeconds for a session that began
+	// with single sign-on (OIDC, IAP, the CLI device sign-in, a trusted
+	// issuer), #2687. The identity provider is consulted only at that
+	// sign-in, so a user it disables keeps renewing until a ceiling ends the
+	// session; this one is shorter by default (8h). The shorter of the two
+	// applies; a non-positive value leaves those sessions to
+	// MaxLifetimeSeconds. Bind via DEXAFLOW_AUTH_JWT_SSO_MAX_LIFETIME_SECONDS.
+	SSOMaxLifetimeSeconds int `mapstructure:"sso_max_lifetime_seconds"`
 	// PreviousSecrets are secrets that signed tokens before a rotation
 	// (#2689). They verify user, agent and CI session tokens and never sign
 	// one; a renewal re-signs with Secret. Empty outside a rotation.
