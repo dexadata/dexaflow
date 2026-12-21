@@ -309,7 +309,7 @@ func pruneRefusal(rep *syncReport, ws *WorkspaceSpec, o syncOptions) string {
 }
 
 // syncReasonRevert is the reason of a rollback sync makes without
-// --rollback: the drift is a revert (ADR 0121).
+// --rollback: the drift is a revert (ADR 0122).
 const syncReasonRevert = "revert"
 
 // syncDagOf is the action a project's status asks for. A behind DAG is

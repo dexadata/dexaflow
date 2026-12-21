@@ -1939,7 +1939,7 @@ Plan one anyway:
 Without `--dag-version`, `dexaflow deploy` labeled a version
 `<git describe>-<hash>`; from 0.6.3 it is `c-<hash>`, a hash of what the DAG
 is built from alone
-([ADR 0121](/project/adrs/0121-content-only-default-label/)). The hash covers
+([ADR 0122](/project/adrs/0122-content-only-default-label/)). The hash covers
 the CLI version as before, so the first deploy of each DAG with the 0.6.3 CLI
 gets a new label: one code layer push and one new version per DAG, even where
 nothing changed. Until that deploy, `dexaflow status` and `dexaflow sync` show

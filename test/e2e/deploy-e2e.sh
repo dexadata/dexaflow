@@ -625,7 +625,7 @@ echo "$TWO_STEP_IMG" | grep -q "@sha256:" \
 log "two-step registered image: $TWO_STEP_IMG"
 
 # ---------------------------------------------------------------------------
-# The CONTENT LABEL and a revert (ADR 0121).
+# The CONTENT LABEL and a revert (ADR 0122).
 #
 # The legs above pass --dag-version. This one uses the default label,
 # c-<content hash>, in a git repository: deploy v1, deploy v2, then an

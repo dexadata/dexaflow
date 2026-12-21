@@ -903,7 +903,7 @@ paths:
             Whether the sources had uncommitted changes when the version was
             built, so the commit alone does not say what it holds: true or
             false (400 otherwise). A deploy does not revert past a version
-            built dirty (ADR 0121).
+            built dirty (ADR 0122).
           schema: { type: boolean }
       requestBody:
         required: true

@@ -79,7 +79,7 @@ type syncDag struct {
 	IsPaused       *bool          `json:"is_paused"`
 	Action         string         `json:"action"`
 	// Reason is why a rollback is made without --rollback: revert, for
-	// drift that is a revert (ADR 0121).
+	// drift that is a revert (ADR 0122).
 	Reason string `json:"reason,omitempty"`
 	// revertTarget is the version a revert makes current, with its image.
 	revertTarget registeredVersion

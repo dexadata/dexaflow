@@ -234,7 +234,7 @@ hint: version "v1" of this DAG is already registered with different content, and
 
 Without `--dag-version`, the label is derived from the DAG's content alone:
 `c-<hash>`, 16 hex digits of a hash of what the DAG is built from. Git plays
-no part in it ([ADR 0121](/project/adrs/0121-content-only-default-label/)), so
+no part in it ([ADR 0122](/project/adrs/0122-content-only-default-label/)), so
 a commit that leaves the DAG unchanged keeps its label, and a laptop, a full CI
 clone and a shallow one give the same label for the same content. The hash
 covers:

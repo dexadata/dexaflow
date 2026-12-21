@@ -26,7 +26,7 @@ import (
 )
 
 // contentLabelPrefix starts every default label: it names content, not a
-// commit (ADR 0121).
+// commit (ADR 0122).
 const contentLabelPrefix = "c-"
 
 // maxImageTag is the longest tag an OCI registry accepts.
@@ -86,7 +86,7 @@ func gitEnv(env []string) []string {
 
 // defaultDAGVersion derives the version label used when --dag-version is not
 // given: `c-<content hash>`, the same in every checkout of the same content
-// (ADR 0121).
+// (ADR 0122).
 //
 // The server treats a re-registered identical spec as a no-op and refuses a
 // known label with different content (409). The label used to start with

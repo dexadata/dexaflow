@@ -27,7 +27,7 @@ type deployPlan struct {
 	// with no build or push (#1772).
 	SourceMode bool `json:"source_mode,omitempty"`
 	// MakeCurrent is the older version a revert makes current again, with
-	// nothing built, pushed or registered (ADR 0121).
+	// nothing built, pushed or registered (ADR 0122).
 	MakeCurrent *planMakeCurrent `json:"make_current,omitempty"`
 }
 

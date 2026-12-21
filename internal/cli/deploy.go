@@ -1030,7 +1030,7 @@ func (d *deployRun) finish(ctx context.Context, res deployResult) error {
 }
 
 // preDeployCheck runs the content check (when enabled) and acts on it
-// (ADR 0121). A label that is already the current version finishes the
+// (ADR 0122). A label that is already the current version finishes the
 // deploy with nothing built, pushed or registered (alreadyCurrent). A label
 // that is an older version is a revert when judgeRevert says so (the
 // current version is the newest, and this checkout contains the clean

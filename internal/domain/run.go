@@ -88,7 +88,7 @@ type DagVersion struct {
 	VersionNumber int
 	CreatedAt     time.Time
 	// Version is the deployment label that produced this snapshot: by default a
-	// content label (c-<content hash>, ADR 0121) in production, or
+	// content label (c-<content hash>, ADR 0122) in production, or
 	// "dev-<timestamp>" in Lite. It is the stable
 	// per-deployment identifier under a stable dag_id.
 	Version string

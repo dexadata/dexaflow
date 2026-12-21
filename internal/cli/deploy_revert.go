@@ -31,7 +31,7 @@ type revertVerdict struct {
 // abbreviated or full. Anything else is never handed to git.
 var commitID = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
-// decideRevert tells a revert from an older checkout (ADR 0121) for one
+// decideRevert tells a revert from an older checkout (ADR 0122) for one
 // registered version: whether the checkout at dir contains commit, the one
 // the current version recorded in its build_info (it is HEAD or an ancestor
 // of HEAD). judgeRevert asks it for every version above the one the content
@@ -174,7 +174,7 @@ func pickVersion(versions []registeredVersion, label string) (registeredVersion,
 }
 
 // judgeRevert decides whether the stale content at dir is a revert of the
-// versions listed (ADR 0121). The content equals c.target, an older
+// versions listed (ADR 0122). The content equals c.target, an older
 // registered version, and c.running is current. It is a revert only when
 // every one of these holds: the current version is the newest registered
 // one, so the target is numbered below it (a current version with a newer
@@ -243,7 +243,7 @@ func versionsAbove(versions []registeredVersion, number int) []registeredVersion
 
 // checkRevertImage checks that the older version's pinned image is still in
 // the registry: a version whose image the registry's garbage collection
-// removed would start runs that cannot pull (ADR 0121). A registry that
+// removed would start runs that cannot pull (ADR 0122). A registry that
 // cannot be read (credentials, network) refuses too, with what to check,
 // since it says nothing about the image.
 func checkRevertImage(ctx context.Context, reg build.Registry, dagID string, target registeredVersion) error {

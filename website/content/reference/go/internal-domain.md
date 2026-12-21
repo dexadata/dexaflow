@@ -1005,7 +1005,7 @@ LocalOnly says why a build of this project must run on this machine, or "" when 
 <a name="BuildInfo"></a>
 ## type [BuildInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L26-L34>)
 
-BuildInfo is where a DAG version was built \(\#1702\): the git commit and repository of the sources, the CI pipeline run, the builder that produced the image, the base image it was built from and the version of the CLI that built and registered it. The base image carries the task agent, so it also names the agent version. Dirty is set when the project had uncommitted changes, tracked or untracked, so the commit alone does not say what was built \(ADR 0121\). Every field is optional.
+BuildInfo is where a DAG version was built \(\#1702\): the git commit and repository of the sources, the CI pipeline run, the builder that produced the image, the base image it was built from and the version of the CLI that built and registered it. The base image carries the task agent, so it also names the agent version. Dirty is set when the project had uncommitted changes, tracked or untracked, so the commit alone does not say what was built \(ADR 0122\). Every field is optional.
 
 It is metadata of the register, not part of dag.json: the same sources built by another pipeline compile to the same dag.json, the same content hash and the same version label, and the first register of that content keeps its build info. It is the caller's claim, recorded as sent and not verified.
 
@@ -1829,7 +1829,7 @@ type DagVersion struct {
     VersionNumber int
     CreatedAt     time.Time
     // Version is the deployment label that produced this snapshot: by default a
-    // content label (c-<content hash>, ADR 0121) in production, or
+    // content label (c-<content hash>, ADR 0122) in production, or
     // "dev-<timestamp>" in Lite. It is the stable
     // per-deployment identifier under a stable dag_id.
     Version string

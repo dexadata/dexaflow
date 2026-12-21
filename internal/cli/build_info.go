@@ -35,7 +35,7 @@ func collectBuildInfo(ctx context.Context, dir string, getenv func(string) strin
 
 // gitDirty reports whether the project at dir has uncommitted changes,
 // tracked or untracked and not ignored: its commit then does not say what a
-// deploy built, and a later deploy does not revert past it (ADR 0121). What
+// deploy built, and a later deploy does not revert past it (ADR 0122). What
 // a deploy or the parser leaves behind does not count: the dag.json compiled
 // into dir, and the Python bytecode and virtual environments the build
 // excludes by default.

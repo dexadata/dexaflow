@@ -1,8 +1,8 @@
 ---
-title: "ADR 0121: the default DAG version label names the content only, and a revert makes the older version current again"
-linkTitle: "0121 · Content-only default label"
-weight: 1210
-description: "ADR 0121: the default --dag-version is c- and a hash of what the DAG is built from, with no git describe in it. Content equal to an older registered version is a revert when the current version is the newest and the checkout contains the clean commit of every version above the older one: deploy and sync make that version current again with nothing built, once its image is known to be in the registry. Any other older content, a rollback in effect included, is refused, as before."
+title: "ADR 0122: the default DAG version label names the content only, and a revert makes the older version current again"
+linkTitle: "0122 · Content-only default label"
+weight: 1220
+description: "ADR 0122: the default --dag-version is c- and a hash of what the DAG is built from, with no git describe in it. Content equal to an older registered version is a revert when the current version is the newest and the checkout contains the clean commit of every version above the older one: deploy and sync make that version current again with nothing built, once its image is known to be in the registry. Any other older content, a rollback in effect included, is refused, as before."
 ---
 
 **Status:** Accepted (2026-12-21)

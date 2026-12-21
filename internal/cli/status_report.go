@@ -64,7 +64,7 @@ type dagStatus struct {
 	MatchedVersion *statusVersion `json:"matched_version,omitempty"`
 	// Revert marks drift whose local content equals MatchedVersion and that
 	// judgeRevert takes as a revert: a deploy makes that version current
-	// again, if its image is still in the registry (ADR 0121).
+	// again, if its image is still in the registry (ADR 0122).
 	Revert   bool       `json:"revert,omitempty"`
 	IsPaused *bool      `json:"is_paused"`
 	LastRun  *statusRun `json:"last_run"`
