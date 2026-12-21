@@ -177,3 +177,17 @@ func TestAirflowConnURISQLitePath(t *testing.T) {
 		})
 	}
 }
+
+// TestAirflowConnURIWebhookHost is the reported bug: an http connection whose
+// host is the whole webhook URL, the shape Cloud Composer and Airflow's own
+// docs use for Google Chat, Slack and Teams. The Go URL builder left `:` and
+// `&` raw, Airflow read the protocol as the host and the rest as a port, and
+// the task saw "conn_id isn't defined".
+func TestAirflowConnURIWebhookHost(t *testing.T) {
+	const host = "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1"
+	got := airflowConnURI(domain.Connection{ConnID: "chat", ConnType: "http", Host: host})
+	const want = "http://https://chat.googleapis.com%2Fv1%2Fspaces%2FAAA%2Fmessages%3Fkey%3Dk1%26token%3Dt1"
+	if got != want {
+		t.Fatalf("uri = %q, want Airflow's %q", got, want)
+	}
+}
