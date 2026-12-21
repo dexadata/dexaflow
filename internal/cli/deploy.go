@@ -114,7 +114,7 @@ func newDeployCommand() *cobra.Command {
 	cmd.Flags().Bool(noSourceModeFlag, false, "build and push an image even when a target, the workspace defaults or the cluster set source_mode_image")
 	cmd.Flags().StringVar(&o.builder, "builder", "docker", "image build tool to shell out to (e.g. docker, podman, nerdctl)")
 	cmd.Flags().StringVar(&o.dockerfile, "dockerfile", "Dockerfile", "Dockerfile path relative to the DAG directory")
-	cmd.Flags().StringVar(&o.dagVersion, "dag-version", "", "DAG version label (default: git describe of the project directory, or dev outside git, plus a hash of the DAG's content)")
+	cmd.Flags().StringVar(&o.dagVersion, "dag-version", "", "DAG version label (default: c- and a hash of the DAG's content, which git does not change)")
 	cmd.Flags().BoolVar(&o.paused, "paused", false, "leave the DAG paused after this deploy, new or not (default: a new DAG follows is_paused_upon_creation, else the server's dags_are_paused_at_creation; a redeploy keeps is_paused)")
 	cmd.Flags().BoolVar(&o.active, "active", false, "leave the DAG active (unpaused) after this deploy, new or not")
 	cmd.MarkFlagsMutuallyExclusive("paused", "active")

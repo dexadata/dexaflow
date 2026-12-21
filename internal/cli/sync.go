@@ -64,8 +64,11 @@ const syncLong = "Compares the DAG projects under <dir> with the DAGs registered
 	"  - drift or not deployed: the content label is not registered; the DAG is deployed exactly as " +
 	"`dexaflow deploy --all` deploys it (build or reuse the image, push, register). A new DAG is paused " +
 	"or not as the server decides for new DAGs; a redeploy never changes is_paused.\n" +
-	"  - behind: the content label is a registered version older than the current one, so the target " +
-	"runs something newer than this checkout (it was deployed from a newer commit). It is reported and " +
+	"  - revert: the content label is an older registered version and this checkout contains the commit " +
+	"the current version was built from (a git revert). That version is made current again with nothing " +
+	"built and is_paused kept, without --rollback, once its image is known to be in the registry.\n" +
+	"  - behind: the content label is a registered version older than the current one, and this checkout " +
+	"does not contain the current version's commit, so the target may run something newer. It is reported and " +
 	"left alone; with --rollback that older version is made current again, as `dexaflow rollback --to " +
 	"<label>` does, with nothing built and is_paused kept.\n" +
 	"  - not in workspace: the target holds a DAG no project under <dir> defines. It is reported, and " +
@@ -75,7 +78,7 @@ const syncLong = "Compares the DAG projects under <dir> with the DAGs registered
 	"its dag_id), or when it would pause more DAGs than --max-prune; without a terminal it needs --yes.\n\n" +
 	"Targets, tokens and deploy defaults resolve as for a command run in <dir>: --server, --target, " +
 	"then the target selected for the workspace around <dir>, its default_target, then the config file. " +
-	"The labels are computed as deploy computes them (git describe, the content and the CLI version), so " +
+	"The labels are computed as deploy computes them (the content and the CLI version), so " +
 	"pass the --registry, --platform and --dockerfile a deploy is given.\n\n" +
 	"--dry-run builds, pushes, registers and changes nothing, so it can run as a CI check or an " +
 	"Argo CD hook.\n\n" +
