@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_lite_postgres/
 title: "dexaflow lite postgres"
 linkTitle: "lite postgres"
-weight: 49
+weight: 50
 ---
 
 Manage the PostgreSQL major of this Lite install's datastore.

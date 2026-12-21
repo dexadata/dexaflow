@@ -11,6 +11,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveTenantAdmins = `-- name: CountActiveTenantAdmins :one
+SELECT COUNT(DISTINCT u.id)
+FROM users u
+JOIN user_roles ur ON ur.user_id = u.id
+JOIN roles r ON r.id = ur.role_id
+WHERE u.tenant_id = $1 AND u.is_active
+  AND (r.name = 'admin' OR EXISTS (
+      SELECT 1
+      FROM role_permissions rp
+      JOIN permissions p ON p.id = rp.permission_id
+      WHERE rp.role_id = r.id
+        AND (p.action = 'admin' OR (p.action = 'write' AND p.resource IN ('user', '*')))
+  ))
+`
+
+// How many active users of the tenant are administrators, with the same
+// predicate as CountUserAdminGrants: a role named admin, a permission with the
+// admin action, or a write on users. PATCH /api/v2/users/{user_id} refuses a
+// change that takes this from one or more to zero (#2229).
+func (q *Queries) CountActiveTenantAdmins(ctx context.Context, tenantID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveTenantAdmins, tenantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countLocalPasswordUser = `-- name: CountLocalPasswordUser :one
 SELECT COUNT(*)
 FROM users u
@@ -213,6 +239,82 @@ func (q *Queries) GetTenantByName(ctx context.Context, name string) (GetTenantBy
 	row := q.db.QueryRow(ctx, getTenantByName, name)
 	var i GetTenantByNameRow
 	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
+const getTenantUser = `-- name: GetTenantUser :one
+SELECT u.id, u.email, u.is_active, u.created_at,
+    ARRAY(
+        SELECT r.name
+        FROM user_roles ur
+        JOIN roles r ON r.id = ur.role_id
+        WHERE ur.user_id = u.id
+        ORDER BY r.name
+    )::text[] AS roles
+FROM users u
+WHERE u.tenant_id = $1 AND u.id = $2
+`
+
+type GetTenantUserParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ID       pgtype.UUID `json:"id"`
+}
+
+type GetTenantUserRow struct {
+	ID        pgtype.UUID        `json:"id"`
+	Email     string             `json:"email"`
+	IsActive  bool               `json:"is_active"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Roles     []string           `json:"roles"`
+}
+
+// One user of the tenant with its role names, sorted, for the answer of PATCH
+// /api/v2/users/{user_id}.
+func (q *Queries) GetTenantUser(ctx context.Context, arg GetTenantUserParams) (GetTenantUserRow, error) {
+	row := q.db.QueryRow(ctx, getTenantUser, arg.TenantID, arg.ID)
+	var i GetTenantUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.IsActive,
+		&i.CreatedAt,
+		&i.Roles,
+	)
+	return i, err
+}
+
+const getTenantUserForUpdate = `-- name: GetTenantUserForUpdate :one
+SELECT u.id, u.email, u.is_active, (u.oidc_subject IS NULL)::bool AS local
+FROM users u
+WHERE u.tenant_id = $1 AND u.id = $2
+FOR UPDATE
+`
+
+type GetTenantUserForUpdateParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ID       pgtype.UUID `json:"id"`
+}
+
+type GetTenantUserForUpdateRow struct {
+	ID       pgtype.UUID `json:"id"`
+	Email    string      `json:"email"`
+	IsActive bool        `json:"is_active"`
+	Local    bool        `json:"local"`
+}
+
+// One user of the tenant, locked for the change an admin makes through PATCH
+// /api/v2/users/{user_id} (#2229). local is true for a password account: no
+// single sign-on or trusted issuer identity, whose roles come from the
+// identity provider and which has no password to set.
+func (q *Queries) GetTenantUserForUpdate(ctx context.Context, arg GetTenantUserForUpdateParams) (GetTenantUserForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getTenantUserForUpdate, arg.TenantID, arg.ID)
+	var i GetTenantUserForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.IsActive,
+		&i.Local,
+	)
 	return i, err
 }
 
@@ -598,6 +700,19 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 	return items, nil
 }
 
+const lockTenantUserAdmins = `-- name: LockTenantUserAdmins :exec
+SELECT pg_advisory_xact_lock(hashtextextended('dexaflow.user_admins:' || ($1::uuid)::text, 0))
+`
+
+// Serializes the admin user changes of one tenant for the rest of the
+// transaction (#2229), so two admins removing each other's admin role, or
+// deactivating each other, at the same time cannot both pass the check that
+// the tenant keeps an active admin.
+func (q *Queries) LockTenantUserAdmins(ctx context.Context, dollar_1 pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockTenantUserAdmins, dollar_1)
+	return err
+}
+
 const setUserActive = `-- name: SetUserActive :one
 UPDATE users u
 SET is_active = $3,
@@ -646,6 +761,25 @@ func (q *Queries) SetUserActive(ctx context.Context, arg SetUserActiveParams) (S
 		&i.Roles,
 	)
 	return i, err
+}
+
+const setUserPasswordByID = `-- name: SetUserPasswordByID :exec
+UPDATE users
+SET password_hash = $2, sessions_valid_after = now()
+WHERE id = $1
+`
+
+type SetUserPasswordByIDParams struct {
+	ID           pgtype.UUID `json:"id"`
+	PasswordHash *string     `json:"password_hash"`
+}
+
+// An admin sets a local user's password (#2229). It always stamps
+// sessions_valid_after, so the sessions and renewals the user had are refused
+// and the user signs in again with the new password.
+func (q *Queries) SetUserPasswordByID(ctx context.Context, arg SetUserPasswordByIDParams) error {
+	_, err := q.db.Exec(ctx, setUserPasswordByID, arg.ID, arg.PasswordHash)
+	return err
 }
 
 const updateUserPassword = `-- name: UpdateUserPassword :execrows

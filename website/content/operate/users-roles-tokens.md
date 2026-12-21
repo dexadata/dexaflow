@@ -55,8 +55,28 @@ change is recorded in the [audit log](/operate/audit-log/) as
 API tokens it revoked. Deactivating ends the user's credentials for good: its
 API tokens are revoked, and every session it had stays refused. Reactivating
 restores the user with the roles it had, and the user signs in again and
-creates new API tokens. Changing a local user's roles or password through the API is
-not available yet ([#2229](https://github.com/dexadata/dexaflow/issues/2229)).
+creates new API tokens.
+
+The same call changes a local (password) user's roles and password. The body
+`{"roles": ["editor", "operator"]}` replaces every role the user has, and
+`{"roles": []}` removes them all. `{"password": "..."}` sets a new password,
+8 characters to 72 bytes, and ends the sessions the user had; its API tokens
+stay, so revoke them too after a suspected compromise. One body can carry
+`is_active`, `roles` and `password` together, and each part is recorded in
+the audit log (`user.roles_set`, `user.password_set`). A single sign-on or
+trusted issuer user gets its roles from the identity provider at each sign-in
+and has no password here, so the call refuses both for it with 409. No change
+may leave a tenant that has an active admin without one: removing the last
+admin's `admin` role or deactivating the last active admin answers 409.
+
+From the command line, `dexaflow auth update-user` does the same, naming the
+user by `--id` or `--email`:
+
+```bash
+dexaflow auth update-user --email bob@example.com --role editor --role operator
+dexaflow auth update-user --email bob@example.com --deactivate
+dexaflow auth update-user --email bob@example.com --password-stdin < new-password.txt
+```
 
 A password change ends the sessions opened under the old password. When the
 bootstrap admin's password changes (a new `bootstrap.password` or

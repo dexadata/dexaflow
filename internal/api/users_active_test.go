@@ -10,7 +10,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-// fakeActivatorStore is a UserStore that can also activate and deactivate, and
+// fakeActivatorStore is a UserStore that can also change accounts, and
 // records each call.
 type fakeActivatorStore struct {
 	fakeUserStore
@@ -21,14 +21,25 @@ type fakeActivatorStore struct {
 type activeCall struct {
 	tenant, actor, user string
 	active              bool
+	change              domain.UserChange
 }
 
-func (f *fakeActivatorStore) SetUserActive(_ context.Context, tenant, actorUserID, userID string, active bool) (domain.User, error) {
-	f.calls = append(f.calls, activeCall{tenant, actorUserID, userID, active})
+func (f *fakeActivatorStore) UpdateUser(_ context.Context, tenant, actorUserID, userID string, change domain.UserChange) (domain.User, error) {
+	call := activeCall{tenant: tenant, actor: actorUserID, user: userID, change: change}
+	active := true
+	if change.IsActive != nil {
+		active = *change.IsActive
+		call.active = active
+	}
+	f.calls = append(f.calls, call)
 	if f.err != nil {
 		return domain.User{}, f.err
 	}
-	return domain.User{ID: userID, Email: "bob@example.com", Roles: []string{"viewer"}, IsActive: active}, nil
+	roles := []string{"viewer"}
+	if change.Roles != nil {
+		roles = *change.Roles
+	}
+	return domain.User{ID: userID, Email: "bob@example.com", Roles: roles, IsActive: active}, nil
 }
 
 func TestPatchUserDeactivatesInTheCallersTenant(t *testing.T) {
@@ -38,9 +49,13 @@ func TestPatchUserDeactivatesInTheCallersTenant(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("deactivate = %d (%s)", rec.Code, rec.Body.String())
 	}
-	want := activeCall{tenant: "default", actor: "admin-1", user: "u-2", active: false}
-	if len(store.calls) != 1 || store.calls[0] != want {
-		t.Errorf("store calls = %+v, want [%+v]", store.calls, want)
+	if len(store.calls) != 1 {
+		t.Fatalf("store calls = %+v, want one", store.calls)
+	}
+	got := store.calls[0]
+	if got.tenant != "default" || got.actor != "admin-1" || got.user != "u-2" || got.change.IsActive == nil || *got.change.IsActive ||
+		got.change.Roles != nil || got.change.Password != nil {
+		t.Errorf("store call = %+v", got)
 	}
 	if !strings.Contains(rec.Body.String(), `"is_active":false`) {
 		t.Errorf("response does not show the account inactive: %s", rec.Body.String())
@@ -70,9 +85,12 @@ func TestPatchUserRefusesToDeactivateTheCaller(t *testing.T) {
 
 func TestPatchUserRefusesOtherFieldsAndEmptyBodies(t *testing.T) {
 	for name, body := range map[string]string{
-		"roles":           `{"is_active":true,"roles":["admin"]}`,
-		"password":        `{"password":"new-password"}`,
-		"no is_active":    `{}`,
+		"unknown field":   `{"is_active":true,"email":"x@example.com"}`,
+		"short password":  `{"password":"short"}`,
+		"long password":   `{"password":"` + strings.Repeat("p", auth.MaxPasswordBytes+1) + `"}`,
+		"empty role":      `{"roles":["viewer",""]}`,
+		"roles not list":  `{"roles":"admin"}`,
+		"nothing to do":   `{}`,
 		"not a boolean":   `{"is_active":"false"}`,
 		"two objects":     `{"is_active":true}{"is_active":false}`,
 		"not json at all": `deactivate`,
@@ -112,10 +130,74 @@ func TestPatchUserNeedsWriteUser(t *testing.T) {
 	}
 }
 
-func TestPatchUserIsNotMountedWithoutAnActivator(t *testing.T) {
+func TestPatchUserIsNotMountedWithoutAnUpdater(t *testing.T) {
 	rec := authGet(userServer(&fakeUserStore{}, adminUser()), http.MethodPatch, "/api/v2/users/u-2", `{"is_active":false}`)
 
 	if rec.Code == http.StatusOK {
 		t.Errorf("PATCH answered 200 with a store that cannot deactivate (%s)", rec.Body.String())
+	}
+}
+
+func TestPatchUserSetsRolesAndPassword(t *testing.T) {
+	store := &fakeActivatorStore{}
+	rec := authGet(userServer(store, adminUser()), http.MethodPatch, "/api/v2/users/u-2",
+		`{"roles":["editor","operator"],"password":"a-new-password"}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if len(store.calls) != 1 {
+		t.Fatalf("store calls = %+v", store.calls)
+	}
+	ch := store.calls[0].change
+	if ch.IsActive != nil || ch.Roles == nil || strings.Join(*ch.Roles, ",") != "editor,operator" ||
+		ch.Password == nil || *ch.Password != "a-new-password" {
+		t.Errorf("change = %+v", ch)
+	}
+	if strings.Contains(rec.Body.String(), "a-new-password") {
+		t.Errorf("the answer echoes the password: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"roles":["editor","operator"]`) {
+		t.Errorf("the answer does not show the new roles: %s", rec.Body.String())
+	}
+}
+
+func TestPatchUserEmptyRolesRemovesEveryRole(t *testing.T) {
+	store := &fakeActivatorStore{}
+	rec := authGet(userServer(store, adminUser()), http.MethodPatch, "/api/v2/users/u-2", `{"roles":[]}`)
+
+	if rec.Code != http.StatusOK || len(store.calls) != 1 {
+		t.Fatalf("PATCH = %d, calls %+v (%s)", rec.Code, store.calls, rec.Body.String())
+	}
+	if r := store.calls[0].change.Roles; r == nil || len(*r) != 0 {
+		t.Errorf("roles = %v, want an empty set", r)
+	}
+}
+
+func TestPatchUserMapsStoreRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"unknown role":   {domain.Safef(domain.ErrValidation, "unknown role %q", "boss"), http.StatusBadRequest},
+		"last admin":     {domain.Safef(domain.ErrConflict, "the tenant would have no active admin left"), http.StatusConflict},
+		"sso user roles": {domain.Safef(domain.ErrConflict, "user signs in through single sign-on"), http.StatusConflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeActivatorStore{err: tc.err}
+			rec := authGet(userServer(store, adminUser()), http.MethodPatch, "/api/v2/users/u-2", `{"roles":["boss"]}`)
+			if rec.Code != tc.want {
+				t.Errorf("PATCH = %d, want %d (%s)", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestPatchUserLetsTheCallerChangeTheirOwnRolesAndPassword(t *testing.T) {
+	store := &fakeActivatorStore{}
+	rec := authGet(userServer(store, adminUser()), http.MethodPatch, "/api/v2/users/admin-1", `{"password":"a-new-password"}`)
+
+	if rec.Code != http.StatusOK || len(store.calls) != 1 {
+		t.Errorf("own password = %d, calls %+v (%s)", rec.Code, store.calls, rec.Body.String())
 	}
 }

@@ -324,16 +324,22 @@ paths:
 
   /api/v2/users/{user_id}:
     patch:
-      summary: Activate or deactivate a user
+      summary: Change a user
       description: |
-        Admin-only. Deactivates or reactivates an account of the caller's
-        tenant. A deactivated user's sessions and API tokens stop working at
-        their next request, their token renewal is refused, and they cannot
-        sign in; reactivating restores access with a fresh sign-in. The change
-        and a user.deactivate or user.activate audit entry are written
-        together. is_active is the only field accepted. An admin cannot
-        deactivate their own account. A user of another tenant answers 404.
-        Requires the write:user permission.
+        Admin-only. Changes an account of the caller's tenant: is_active
+        deactivates or reactivates it, roles replaces its roles (an empty list
+        removes them all), and password sets a new password. Send at least one.
+        A deactivated user's sessions and API tokens stop working at their
+        next request, their token renewal is refused, and they cannot sign in;
+        reactivating restores access with a fresh sign-in. A new password ends
+        the user's sessions; its API tokens stay. Roles and the password apply
+        to a local password account only: a single sign-on or trusted issuer
+        user gets its roles from the identity provider and answers 409. Each
+        part changed is written together with its audit entry
+        (user.deactivate or user.activate, user.roles_set,
+        user.password_set). An admin cannot deactivate their own account, and
+        no change may leave the tenant without an active admin (409). A user
+        of another tenant answers 404. Requires the write:user permission.
       operationId: patchUser
       tags: [Users]
       parameters:
@@ -354,7 +360,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "400":
-          description: The body is not an object with is_active alone
+          description: The body sets nothing, has an unknown field, a password out of bounds, or an unknown role
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -363,7 +369,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The caller tried to deactivate their own account
+          description: The caller tried to deactivate their own account, the change would leave the tenant without an active admin, or it sets roles or a password on a single sign-on user
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1979,12 +1985,21 @@ components:
 
     PatchUserRequest:
       type: object
-      required: [is_active]
+      minProperties: 1
       additionalProperties: false
       properties:
         is_active:
           type: boolean
           description: false deactivates the account, true reactivates it.
+        roles:
+          type: array
+          items: { type: string }
+          description: The account's new roles, replacing the ones it has. An empty list removes them all.
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          description: A new password, 8 characters to 72 bytes. Ends the account's sessions.
     CreateUserRequest:
       type: object
       required: [email, password]

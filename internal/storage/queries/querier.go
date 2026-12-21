@@ -97,6 +97,11 @@ type Querier interface {
 	// keeps every tenant's ladder equal to default's as later migrations change it.
 	CopyDefaultSystemRoles(ctx context.Context, tenantID pgtype.UUID) error
 	CountAPITokens(ctx context.Context, arg CountAPITokensParams) (int64, error)
+	// How many active users of the tenant are administrators, with the same
+	// predicate as CountUserAdminGrants: a role named admin, a permission with the
+	// admin action, or a write on users. PATCH /api/v2/users/{user_id} refuses a
+	// change that takes this from one or more to zero (#2229).
+	CountActiveTenantAdmins(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error)
 	CountConnections(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountConnectionsFiltered(ctx context.Context, arg CountConnectionsFilteredParams) (int64, error)
@@ -530,6 +535,14 @@ type Querier interface {
 	// The suspension is read with the limits, so run creation learns both from
 	// the one row it already reads (#2181).
 	GetTenantLimits(ctx context.Context, id pgtype.UUID) (GetTenantLimitsRow, error)
+	// One user of the tenant with its role names, sorted, for the answer of PATCH
+	// /api/v2/users/{user_id}.
+	GetTenantUser(ctx context.Context, arg GetTenantUserParams) (GetTenantUserRow, error)
+	// One user of the tenant, locked for the change an admin makes through PATCH
+	// /api/v2/users/{user_id} (#2229). local is true for a password account: no
+	// single sign-on or trusted issuer identity, whose roles come from the
+	// identity provider and which has no password to set.
+	GetTenantUserForUpdate(ctx context.Context, arg GetTenantUserForUpdateParams) (GetTenantUserForUpdateRow, error)
 	// The id of a user of the tenant: no row when the user is gone or belongs to
 	// another tenant, so a stale token's subject records no creator.
 	GetTenantUserID(ctx context.Context, arg GetTenantUserIDParams) (pgtype.UUID, error)
@@ -1096,6 +1109,11 @@ type Querier interface {
 	// the run row the janitor holds, and waiting would deadlock; the janitor skips
 	// the batch and retries on a later cycle.
 	LockTaskInstancesOfRuns(ctx context.Context, arg LockTaskInstancesOfRunsParams) ([]LockTaskInstancesOfRunsRow, error)
+	// Serializes the admin user changes of one tenant for the rest of the
+	// transaction (#2229), so two admins removing each other's admin role, or
+	// deactivating each other, at the same time cannot both pass the check that
+	// the tenant keeps an active admin.
+	LockTenantUserAdmins(ctx context.Context, dollar_1 pgtype.UUID) error
 	// Records a poll, and the longer interval a slow_down answered with.
 	MarkCLIDevicePolled(ctx context.Context, arg MarkCLIDevicePolledParams) error
 	// Stamp a run's on-failure alert as DELIVERED. Called only after a successful
@@ -1627,6 +1645,10 @@ type Querier interface {
 	// stamps sessions_valid_after, so the sessions the user had stay refused after
 	// a reactivation; reactivating leaves the stamp as it is.
 	SetUserActive(ctx context.Context, arg SetUserActiveParams) (SetUserActiveRow, error)
+	// An admin sets a local user's password (#2229). It always stamps
+	// sessions_valid_after, so the sessions and renewals the user had are refused
+	// and the user signs in again with the new password.
+	SetUserPasswordByID(ctx context.Context, arg SetUserPasswordByIDParams) error
 	// An external wait ends: success when its target is met, failed (with the
 	// reason, which names the target) or skipped. Guarded on deferred and on the
 	// attempt_epoch the tick read, so a clear or a mark that came first wins.

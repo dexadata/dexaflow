@@ -299,6 +299,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) TenantUUID\(ctx context.Context, name string\) \(string, error\)](<#Repository.TenantUUID>)
   - [func \(r \*Repository\) TouchAPIToken\(ctx context.Context, id string, at time.Time\) \(bool, error\)](<#Repository.TouchAPIToken>)
   - [func \(r \*Repository\) TriggerRunFromTask\(ctx context.Context, req scheduler.TriggerRequest\) \(scheduler.TriggerOutcome, error\)](<#Repository.TriggerRunFromTask>)
+  - [func \(r \*Repository\) UpdateUser\(ctx context.Context, tenant, actorUserID, userID string, change domain.UserChange\) \(domain.User, error\)](<#Repository.UpdateUser>)
   - [func \(r \*Repository\) UserEmailInUse\(ctx context.Context, tenant, email string\) \(bool, error\)](<#Repository.UserEmailInUse>)
   - [func \(r \*Repository\) XComValues\(\) XComValueDeleter](<#Repository.XComValues>)
 - [type RetentionStore](<#RetentionStore>)
@@ -3373,6 +3374,19 @@ func (r *Repository) TriggerRunFromTask(ctx context.Context, req scheduler.Trigg
 TriggerRunFromTask creates, finds or resets the run a trigger\_dag\_run task asks for \(ADR 0103 item 4, \#2343\). The target DAG is looked up in the source task's tenant only, so a DAG of another tenant is a missing one. The creation goes through the tenant's daily run limit and suspension like an API trigger, and is idempotent on the run id: a retry, or a new leader, finds the run it created \(TriggerExisting\) instead of a second one.
 
 A run with the id that the task did not create is a conflict \(or a skip\), unless reset\_dag\_run asks to clear it. A run this task created in an earlier attempt \(a retry or a clear of the task\) is cleared with reset\_dag\_run and reused without it. The task's attempt epoch is recorded on the run, so a second look within the same attempt never resets it again.
+
+<a name="Repository.UpdateUser"></a>
+### func \(\*Repository\) [UpdateUser](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_user_update.go#L34>)
+
+```go
+func (r *Repository) UpdateUser(ctx context.Context, tenant, actorUserID, userID string, change domain.UserChange) (domain.User, error)
+```
+
+UpdateUser applies an admin's change to one user of the tenant \(\#2229\), in one transaction with an audit entry per changed part: user.activate or user.deactivate, user.roles\_set and user.password\_set. actorUserID is the admin acting. An unknown user, a malformed id or a user of another tenant is domain.ErrNotFound; an unknown role is domain.ErrValidation.
+
+Roles and the password change only on a local password account: a single sign\-on or trusted issuer user gets its roles from the identity provider at each sign\-in, and has no password, so either is domain.ErrConflict there. A change that would leave a tenant that had an active admin with none is domain.ErrConflict too; the tenant's user changes are serialized so two admins demoting each other cannot both pass that check.
+
+Deactivating revokes the user's API tokens and ends its sessions, as SetUserActive does. Setting a password ends its sessions; its API tokens are not tied to the password and stay.
 
 <a name="Repository.UserEmailInUse"></a>
 ### func \(\*Repository\) [UserEmailInUse](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L166>)
