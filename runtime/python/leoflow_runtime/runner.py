@@ -59,8 +59,12 @@ def _current_context(context: dict):
     return set_current_context(context)
 
 
-class TaskTerminated(RuntimeError):
-    """The agent stopped the task with SIGTERM while its operator ran (#2854)."""
+class TaskTerminated(BaseException):
+    """The agent stopped the task with SIGTERM while its operator ran (#2854).
+
+    A BaseException, as Airflow's AirflowTaskTerminated is: the handler raises
+    it from whatever frame execute is in, and an ``except Exception`` in a
+    polling loop or a retry wrapper must not swallow the stop."""
 
 
 @contextlib.contextmanager
@@ -84,7 +88,14 @@ def _on_kill_at_sigterm(op, class_name: str):
 
     def _handler(signum, frame):
         nonlocal fired
-        if os.getpid() != pid or fired:
+        if os.getpid() != pid:
+            # A forked child (multiprocessing, os.fork) inherited this handler.
+            # It must end on SIGTERM as it would have without it, so that
+            # pool.terminate() and Process.terminate() still work.
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+        if fired:
             return
         fired = True
         _lifecycle(f"received SIGTERM: stopping {class_name}, calling on_kill()")
@@ -1297,6 +1308,12 @@ def run_operator(operator_class: str, args: dict) -> None:
     try:
         with _current_context(context), _on_kill_at_sigterm(op, class_name):
             result = op.execute(context)
+    except TaskTerminated as exc:
+        # Stopped by the agent (#2854): on_kill already ran. The attempt fails,
+        # and a terminal attempt still gets its on_failure_callback.
+        context["exception"] = exc
+        _maybe_fire_on_failure_callback(context, _operator_failure_callback(op))
+        raise
     except Exception as exc:  # noqa: BLE001 — translate reschedule/deferral; re-raise the rest
         if _is_reschedule_exc(exc):
             _signal_reschedule(exc, class_name)  # writes the file + SystemExit, or raises

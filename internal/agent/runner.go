@@ -355,6 +355,13 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	if msg, reason, stopped := r.stopCause(timeoutCtx, timeout); stopped {
 		return r.failWithReason(ctx, exitCode, msg, reason)
 	}
+	// Any other stop (a heartbeat terminate for mark failed or a clear, a pod
+	// deletion or Spot preemption cancelling ctx) is never a success. With the
+	// SIGTERM grace (#2854) a task can exit 0 when told to stop, and its
+	// outputs then describe interrupted work.
+	if runErr == nil && exitCode == 0 && timeoutCtx.Err() != nil {
+		return r.fail(ctx, exitCode, errStoppedBeforeFinish, "")
+	}
 	// A reschedule-mode sensor poked not-ready, or the task skipped itself
 	// (#2347): it exits with rescheduleExitCode or skipExitCode AND leaves a file.
 	// The FILE is the real signal, a user task that exits 75 (EX_TEMPFAIL) or 99
@@ -401,6 +408,10 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	r.holdable = true
 	return r.reportSuccess(ctx)
 }
+
+// errStoppedBeforeFinish fails an attempt that exited 0 after the agent told
+// it to stop (#2854).
+var errStoppedBeforeFinish = errors.New("the task was stopped before it finished; its exit 0 does not count as a success")
 
 // stopCause names why the agent itself stopped the task, when it did: its
 // execution_timeout fired (#194), or the control plane stopped answering its

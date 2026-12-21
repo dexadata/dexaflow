@@ -103,3 +103,33 @@ func TestTaskStopGraceFromEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLeadersExitEndsTheGraceForItsGroup(t *testing.T) {
+	// A shell that does not forward SIGTERM dies on it and leaves its child
+	// running with the output pipe open. The child must be killed when the
+	// leader exits, not when the grace or the pipe wait passes.
+	if !leaderExitObservable {
+		t.Skip("waitid with WNOWAIT is Linux only")
+	}
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for i := 0; i < 500; i++ {
+			if _, err := os.Stat(ready); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
+	script := "sh -c 'trap \"\" TERM; while :; do sleep 0.05; done' & touch " + ready + "; wait"
+	var out bytes.Buffer
+	r := WithStopGrace(execRunner{waitDelay: 8 * time.Second}, 20*time.Second)
+	begin := time.Now()
+	_, _ = r.Run(ctx, []string{"sh", "-c", script}, nil, &out, &out) //nolint:errcheck // the exit status of a stopped task is not the point
+	if took := time.Since(begin); took > 4*time.Second {
+		t.Errorf("the group outlived its leader by %v", took)
+	}
+}

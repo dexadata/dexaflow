@@ -33,8 +33,10 @@ with a BigQuery job on a preempted node.
    the whole process group as before. A task that exits within the grace is
    not waited on further. The group is not sent SIGTERM: the runtime forwards
    the signal where a tool needs it (dbt), and a group-wide signal would reach
-   those processes twice. The reap after the task exits stays an immediate
-   SIGKILL of the group (#1216).
+   those processes twice. When the leader exits, the rest of its group is
+   SIGKILLed at once, so a shell or a TaskFlow task that does not forward
+   SIGTERM does not leave its children running for the grace. The reap after
+   the task exits stays an immediate SIGKILL of the group (#1216).
 2. **The grace fits the pod's termination grace.** The agent reads it from
    `DEXAFLOW_TASK_STOP_GRACE_SECONDS`, default 10 s, capped at 40 s. The
    executor sets it on a task pod that declares
@@ -46,20 +48,30 @@ with a BigQuery job on a preempted node.
    the stop grace, the pipe wait and the report.
 3. **The runtime calls on_kill once.** While an operator's `execute` runs, the
    runtime answers SIGTERM by calling the operator's `on_kill`, then fails the
-   attempt with `TaskTerminated`. Only the process that installed the handler
-   acts on it, and only once, so a forked child or a second signal does not
-   call `on_kill` again. A TaskFlow `@task` keeps the default end on SIGTERM.
+   attempt with `TaskTerminated`, a `BaseException` as Airflow's
+   `AirflowTaskTerminated` is, so an `except Exception` in operator code does
+   not swallow the stop. A terminal attempt still gets its
+   `on_failure_callback`. Only the process that installed the handler calls
+   `on_kill`, and only once: a forked child that inherited the handler
+   restores the default and ends on the signal, and a second signal is
+   ignored. A TaskFlow `@task` keeps the default end on SIGTERM.
 4. **The attempt's outcome is unchanged.** The agent still decides why the
    task stopped from its own context (timeout, lost control plane, a stop
-   request) and reports the attempt failed, so retries count the same way.
+   request) and reports the attempt failed, so retries count the same way. A
+   task that exits 0 after it was told to stop is reported failed too: its
+   outputs describe interrupted work.
 
 ## Consequences
 
 - Stopping a task now cancels the external work an operator started, as on
   Airflow. That includes mark failed and a clear of a running task, which
   before left the job running. Release notes say so.
-- A Spot preemption gives the task its grace before the node goes, so the
-  cancel usually lands. A SIGKILL from outside (OOM, a node lost without
+- A Spot preemption goes through the kubelet's graceful node shutdown, which
+  on GKE gives non-system pods about 15 s whatever the pod declares. The
+  default 10 s grace fits inside it, so the SIGTERM and on_kill usually land.
+  A grace derived from a larger declared termination grace does not: the node
+  can end the pod before the agent writes its outcome record, and the
+  reconciler settles the attempt instead. Keep the default on Spot pools. A SIGKILL from outside (OOM, a node lost without
   warning) still gives no chance to clean up; the task state store of #2854
   covers reattaching on the retry.
 - A stop takes up to the grace longer when the task ignores SIGTERM. The

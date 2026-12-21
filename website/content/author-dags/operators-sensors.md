@@ -355,7 +355,9 @@ the DAG declares one) before it kills what is left
 ([ADR 0122](/project/adrs/0122-a-stopped-task-gets-sigterm-and-a-grace/),
 [#2854](https://github.com/dexadata/dexaflow/issues/2854)). A task killed
 from outside without a SIGTERM (out of memory, a node lost) gets no
-`on_kill`.
+`on_kill`. On a Spot node the preemption gives the pod about 15 s on GKE,
+so keep the default grace there rather than declaring a long termination
+grace.
 
 ### Extra-links (the "Open in BigQuery" buttons)
 

@@ -295,10 +295,16 @@ func stopOnCancel(ctx context.Context, p *os.Process, grace time.Duration, exite
 		_ = killProcessGroup(p) //nolint:errcheck // the task is gone or unreachable; finishRun reaps the group
 		return
 	}
+	// The leader's own exit ends the grace for the rest of the group: a shell
+	// or a TaskFlow task that does not forward SIGTERM leaves its children
+	// running, and they must not outlive it by the grace.
+	leaderGone := leaderExited(p.Pid)
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {
 	case <-exited:
+	case <-leaderGone:
+		_ = killProcessGroup(p) //nolint:errcheck // best-effort: Wait collects the exit either way
 	case <-timer.C:
 		slog.Warn("the task did not stop within its grace after SIGTERM; killing its process group", "grace", grace)
 		_ = killProcessGroup(p) //nolint:errcheck // best-effort: Wait collects the exit either way

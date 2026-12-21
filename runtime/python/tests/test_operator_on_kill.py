@@ -41,6 +41,40 @@ _OPERATOR = textwrap.dedent('''
                 f.write("x")
 
 
+    class Swallowing(Base):
+        """Polls in a loop that catches every Exception, as provider code does."""
+
+        def execute(self, context):
+            open(self.marker + ".started", "w").close()
+            while True:
+                try:
+                    time.sleep(0.05)
+                except Exception:
+                    pass
+
+        def on_kill(self):
+            open(self.marker + ".killed", "a").close()
+
+
+    class Forking(Base):
+        """Starts a forked worker and stops it with SIGTERM, as pool.terminate() does."""
+
+        def execute(self, context):
+            import multiprocessing, signal
+            ctx = multiprocessing.get_context("fork")
+            p = ctx.Process(target=time.sleep, args=(60,))
+            p.start()
+            time.sleep(0.2)
+            p.terminate()
+            p.join(10)
+            if p.exitcode != -signal.SIGTERM:
+                raise RuntimeError(f"the worker did not end on SIGTERM: {p.exitcode}")
+            return "done"
+
+        def on_kill(self):
+            open(self.marker + ".killed", "a").close()
+
+
     class Quick(Base):
 
         def execute(self, context):
@@ -91,5 +125,21 @@ def test_sigterm_during_execute_calls_on_kill_once_and_fails(tmp_path):
 def test_on_kill_is_not_called_on_a_normal_exit(tmp_path):
     proc, marker = _start(tmp_path, "Quick")
     out, _ = proc.communicate(timeout=20)
+    assert proc.returncode == 0, out.decode()
+    assert not os.path.exists(marker + ".killed")
+
+
+def test_an_except_exception_in_execute_does_not_swallow_the_stop(tmp_path):
+    proc, marker = _start(tmp_path, "Swallowing")
+    _wait_for(marker + ".started", proc)
+    proc.send_signal(signal.SIGTERM)
+    out, _ = proc.communicate(timeout=20)
+    assert proc.returncode != 0, out.decode()
+    assert os.path.exists(marker + ".killed")
+
+
+def test_a_forked_worker_still_ends_on_sigterm(tmp_path):
+    proc, marker = _start(tmp_path, "Forking")
+    out, _ = proc.communicate(timeout=30)
     assert proc.returncode == 0, out.decode()
     assert not os.path.exists(marker + ".killed")

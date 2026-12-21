@@ -194,6 +194,9 @@ type fakeCmd struct {
 	exitCode         int
 	err              error
 	blockUntilCancel bool
+	// exitZeroOnCancel makes a blocked run exit 0 when stopped, as a task
+	// that handles SIGTERM cleanly does under the stop grace (#2854).
+	exitZeroOnCancel bool
 }
 
 func (c *fakeCmd) Run(ctx context.Context, argv, env []string, stdout, _ io.Writer) (int, error) {
@@ -203,6 +206,9 @@ func (c *fakeCmd) Run(ctx context.Context, argv, env []string, stdout, _ io.Writ
 	}
 	if c.blockUntilCancel {
 		<-ctx.Done()
+		if c.exitZeroOnCancel {
+			return 0, nil
+		}
 		return 137, ctx.Err()
 	}
 	return c.exitCode, c.err
@@ -848,6 +854,31 @@ func TestRunnerHeartbeatCancelsOnTerminate(t *testing.T) {
 	}
 	if last := client.states[len(client.states)-1]; last != agentv1.TaskState_TASK_STATE_FAILED {
 		t.Errorf("final state = %v, want failed after termination", last)
+	}
+}
+
+// TestRunnerStoppedTaskThatExitsZeroFails covers #2854: under the stop grace a
+// task told to stop (here a heartbeat terminate) can exit 0. That is an
+// interrupted attempt, never a success.
+func TestRunnerStoppedTaskThatExitsZeroFails(t *testing.T) {
+	client := &fakeClient{
+		spec:               &agentv1.TaskSpec{Operator: "bash", Entrypoint: "sleep 1000"},
+		heartbeatTerminate: true,
+	}
+	cmd := &fakeCmd{blockUntilCancel: true, exitZeroOnCancel: true}
+	r := newRunner(client, cmd, &recordingSink{})
+	r.HeartbeatInterval = 5 * time.Millisecond
+
+	if err := r.Run(context.Background()); err == nil {
+		t.Fatal("a stopped task that exited 0 should fail")
+	}
+	for _, s := range client.states {
+		if s == agentv1.TaskState_TASK_STATE_SUCCESS {
+			t.Fatalf("a stopped task was reported as success: %v", client.states)
+		}
+	}
+	if last := client.states[len(client.states)-1]; last != agentv1.TaskState_TASK_STATE_FAILED {
+		t.Errorf("final state = %v, want failed", last)
 	}
 }
 
