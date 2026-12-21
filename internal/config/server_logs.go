@@ -69,10 +69,13 @@ func (t LogTailSection) OnDemand(shared bool) bool {
 }
 
 // PostgresTail reports whether the live tail runs on Postgres LISTEN/NOTIFY:
-// a Cluster server on the Postgres datastore (ADR 0117, #2733, #2735). Lite
-// keeps the in-process tailer.
+// a server on the Postgres datastore that is the Cluster edition or is split
+// into api and scheduler processes (ADR 0117, #2733, #2735). A split process
+// cannot keep the tail in its own memory: the scheduler receives the lines
+// and an api process serves the follower. A single process outside the
+// Cluster edition, such as Lite, keeps the in-process tailer.
 func (c *ServerConfig) PostgresTail() bool {
-	return c.PostgresDatastore() && c.ClusterEdition()
+	return c.PostgresDatastore() && (c.ClusterEdition() || c.Server.EffectiveRole() != RoleAll)
 }
 
 // SharedTail reports whether the live tail crosses processes, through Redis
