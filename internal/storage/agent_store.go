@@ -162,6 +162,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		Branch:                  task.Branch,
 		DagTaskIDs:              branchTaskIDs(task, spec),
 		DownstreamTaskIDs:       branchChildren(task, spec),
+		BranchGroups:            branchGroups(task, spec),
 	}, nil
 }
 
@@ -237,6 +238,16 @@ func xcomAncestors(task domain.TaskSpec, spec domain.DAGSpec) []string {
 		}
 	}
 	return out
+}
+
+// branchGroups is every task group of the DAG with its roots, for a branch
+// task only (#2349): a branch callable may name a group, and the runtime
+// follows its roots, as Airflow does.
+func branchGroups(task domain.TaskSpec, spec domain.DAGSpec) map[string][]string {
+	if task.Branch == nil {
+		return nil
+	}
+	return spec.TaskGroupRoots()
 }
 
 // branchChildren is a branch task's direct children, in the DAG's task order.

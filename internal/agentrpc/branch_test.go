@@ -142,13 +142,30 @@ func TestGetTaskSpecCarriesTheBranchFields(t *testing.T) {
 	}
 }
 
+// A branch task's spec carries every task group with its roots (#2349), in
+// group id order.
+func TestGetTaskSpecCarriesTheBranchGroups(t *testing.T) {
+	store := &fakeStore{spec: branchSpec(domain.BranchKindBranch)}
+	store.spec.BranchGroups = map[string][]string{"z": {"z.a"}, "g": {"g.a", "g.b"}}
+	srv, a := newServer(store)
+	spec, err := srv.GetTaskSpec(ctxWithToken(t, a), &agentv1.GetTaskSpecRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := spec.GetBranchGroups()
+	if len(groups) != 2 || groups[0].GetGroupId() != "g" || groups[1].GetGroupId() != "z" ||
+		!reflect.DeepEqual(groups[0].GetRootTaskIds(), []string{"g.a", "g.b"}) {
+		t.Errorf("branch_groups = %v", groups)
+	}
+}
+
 func TestGetTaskSpecOfATaskThatIsNotABranch(t *testing.T) {
 	srv, a := newServer(&fakeStore{spec: TaskSpec{Operator: "python"}})
 	spec, err := srv.GetTaskSpec(ctxWithToken(t, a), &agentv1.GetTaskSpecRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.Branch != nil {
-		t.Errorf("branch = %+v, want unset", spec.Branch)
+	if spec.Branch != nil || spec.BranchGroups != nil {
+		t.Errorf("branch = %+v, groups = %v, want unset", spec.Branch, spec.BranchGroups)
 	}
 }

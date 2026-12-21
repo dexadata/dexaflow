@@ -1897,6 +1897,24 @@ operator: an older version does not know the `trigger_dag_run` task type. If
 the migration is interrupted, follow the 073 row of
 [An interrupted migration](#an-interrupted-migration).
 
+## Upgrading to 0.6.3: new branch operators need every replica on 0.6.3
+
+`BranchDateTimeOperator` and `BranchDayOfWeekOperator` compile to the new
+`time_branch` task type, which the scheduler decides without a pod
+([#2349](https://github.com/dexadata/dexaflow/issues/2349)). Releases before
+0.6.3 do not know the type: their registration refuses it, and a scheduler of
+an older release that finds one already registered dispatches it as a task,
+which fails. So register a DAG that uses either operator only once every
+replica runs 0.6.3, and roll back below 0.6.3 only after such DAGs are removed
+or redeployed without them.
+
+The same holds for `BranchSQLOperator`, whose task carries a branch that a
+registration before 0.6.3 refuses, and for a branch that returns a task group
+id: a control plane before 0.6.3 does not send the agent the group's root
+tasks, so the branch fails as if the id were unknown. A `BaseBranchOperator`
+subclass and `BranchSQLOperator` also need the agent and runtime of 0.6.3 in
+the DAG's image; rebuild it before deploying such a DAG.
+
 ## Upgrading to 0.6.3: PostgreSQL 18 is the one tested version
 
 0.6.3 tests only on PostgreSQL 18. Up to 0.6.2 the integration tests also ran
