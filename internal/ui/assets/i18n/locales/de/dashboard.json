@@ -34,7 +34,7 @@
     "metaDatabase": "Meta-Datenbank",
     "scheduler": "Planer",
     "status": "Status",
-    "triggerer": "Triggerer",
+    "triggerer": "Triggerer (Planer)",
     "unhealthy": "Nicht in Ordnung"
   },
   "history": "Historie",

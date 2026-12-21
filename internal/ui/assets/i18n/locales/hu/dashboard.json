@@ -16,7 +16,7 @@
     "metaDatabase": "MetaAdatbázis",
     "scheduler": "Ütemező",
     "status": "Státusz",
-    "triggerer": "Indító",
+    "triggerer": "Indító (Ütemező)",
     "unhealthy": "Nem egészséges"
   },
   "history": "Előzmények",

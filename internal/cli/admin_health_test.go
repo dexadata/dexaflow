@@ -14,14 +14,19 @@ import (
 // scheduler status controllable so a test can force an unhealthy report.
 func healthServer(t *testing.T, schedulerStatus string) *httptest.Server {
 	t.Helper()
+	return healthServerWith(t, apiclient.HealthInfo{
+		Scheduler:    &apiclient.ComponentHealth{Status: strptr(schedulerStatus)},
+		Metadatabase: &apiclient.ComponentHealth{Status: strptr("healthy")},
+		Triggerer:    &apiclient.ComponentHealth{Status: strptr("healthy")},
+	})
+}
+
+// healthServerWith serves health as the monitor health answer.
+func healthServerWith(t *testing.T, health apiclient.HealthInfo) *httptest.Server {
+	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v2/monitor/health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(t, w, apiclient.HealthInfo{
-			Scheduler:    &apiclient.ComponentHealth{Status: strptr(schedulerStatus)},
-			Metadatabase: &apiclient.ComponentHealth{Status: strptr("healthy")},
-			DagProcessor: &apiclient.ComponentHealth{Status: strptr("healthy")},
-			Triggerer:    &apiclient.ComponentHealth{Status: strptr("healthy")},
-		})
+		writeJSON(t, w, health)
 	})
 	mux.HandleFunc("/api/v2/monitor/executor", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(t, w, apiclient.ExecutorInfo{
@@ -105,5 +110,36 @@ func TestAdminHealthCommandHealthyExitsZero(t *testing.T) {
 	}
 	if !strings.Contains(out, "HEALTHY") || strings.Contains(out, "UNHEALTHY") {
 		t.Errorf("output = %q, want HEALTHY and not UNHEALTHY", out)
+	}
+}
+
+// TestFetchAdminHealthIgnoresTheDagProcessor pins #2770: a server that no
+// longer sends dag_processor is healthy, and an older one that still sends it
+// (a copy of the scheduler status) does not change the verdict or the report.
+func TestFetchAdminHealthIgnoresTheDagProcessor(t *testing.T) {
+	t.Parallel()
+	for name, dp := range map[string]*apiclient.ComponentHealth{
+		"absent":       nil,
+		"older server": {Status: strptr("healthy")},
+	} {
+		srv := healthServerWith(t, apiclient.HealthInfo{
+			Scheduler:    &apiclient.ComponentHealth{Status: strptr("healthy")},
+			Metadatabase: &apiclient.ComponentHealth{Status: strptr("healthy")},
+			Triggerer:    &apiclient.ComponentHealth{Status: strptr("healthy")},
+			DagProcessor: dp, //nolint:staticcheck // an older server still sends the deprecated field
+		})
+		rep, err := fetchAdminHealth(context.Background(), newTestClient(t, srv.URL))
+		srv.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !rep.healthy {
+			t.Errorf("%s: healthy = false, want true", name)
+		}
+		for _, c := range rep.components {
+			if c.name == "dag_processor" {
+				t.Errorf("%s: report lists dag_processor", name)
+			}
+		}
 	}
 }

@@ -38,7 +38,7 @@
     "metaDatabase": "Метабаза данных",
     "scheduler": "Планировщик",
     "status": "Статус",
-    "triggerer": "Триггерер",
+    "triggerer": "Триггерер (Планировщик)",
     "unhealthy": "Неисправный"
   },
   "history": "История",

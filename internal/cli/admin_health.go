@@ -85,7 +85,6 @@ func fetchAdminHealth(ctx context.Context, c *apiclient.ClientWithResponses) (*a
 	}{
 		{"scheduler", h.Scheduler},
 		{"metadatabase", h.Metadatabase},
-		{"dag_processor", h.DagProcessor},
 		{"triggerer", h.Triggerer},
 	} {
 		status := componentStatus(cc.comp)

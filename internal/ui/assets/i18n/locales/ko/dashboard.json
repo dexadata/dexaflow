@@ -34,7 +34,7 @@
     "metaDatabase": "메타데이터베이스",
     "scheduler": "스케줄러",
     "status": "상태",
-    "triggerer": "트리거러",
+    "triggerer": "트리거러 (스케줄러)",
     "unhealthy": "비정상"
   },
   "history": "기록",

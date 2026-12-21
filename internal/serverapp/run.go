@@ -305,15 +305,7 @@ func Run(ctx context.Context, opts Options) error {
 	// and shared read-only by the API's /readyz and the metrics-port /readyz.
 	checks := healthChecks(pg, redisHealth)
 
-	// In the split api role the scheduler runs in another process, so
-	// startSchedulerSide returned a nil health handle. Reporting the scheduler as
-	// healthy from nil would be a lie (finding F1); instead read its liveness
-	// from shared DB state: a live scheduler leader holds the leadership advisory
-	// lock (ADR 0009). The "all" role keeps its in-process handle (real tick
-	// health), unchanged.
-	if servesAPI && !servesScheduler {
-		schedulerHealth = storage.NewLeaderHealthReader(pg.Pool)
-	}
+	schedulerHealth = sharedSchedulerHealth(schedulerHealth, pg, servesAPI, servesScheduler)
 
 	// The API side (HTTP + embedded UI) is built only in the api/"all" role. The
 	// scheduler role serves no API, so none of the UI/handler machinery is even
@@ -334,6 +326,24 @@ func Run(ctx context.Context, opts Options) error {
 
 	tel.Logger.Info("dexaflow-server started", "role", cfg.Server.EffectiveRole(), "http_addr", cfg.Server.HTTPAddr, "metrics_addr", cfg.Server.MetricsAddr, "serves_api", servesAPI, "serves_scheduler", servesScheduler)
 	return serveExit(ctx, serveHTTP(ctx, tel.Logger, servesAPI, apiSrv, metricsSrv))
+}
+
+// sharedSchedulerHealth is the scheduler health the monitor reports. In the
+// split api role the scheduler runs in another process, so
+// startSchedulerSide returned a nil health handle. Reporting the scheduler as
+// healthy from nil would be a lie (finding F1); instead read its liveness
+// from shared DB state: a live scheduler leader holds the leadership advisory
+// lock (ADR 0009). A replica that runs the scheduler but does not lead asks
+// the same lock, so an install where no replica leads stops reporting healthy
+// once the failover grace passes (#2770); the leader keeps its tick heartbeat.
+func sharedSchedulerHealth(local api.Heartbeater, pg *storage.Postgres, servesAPI, servesScheduler bool) api.Heartbeater {
+	if servesAPI && !servesScheduler {
+		return storage.NewLeaderHealthReader(pg.Pool)
+	}
+	if sched, ok := local.(api.LocalScheduler); ok {
+		return api.LeaderAwareHeartbeat(sched, storage.NewLeaderHealthReader(pg.Pool), api.LeaderGrace)
+	}
+	return local
 }
 
 // stallReporter is the in-process scheduler's view of its own loop. The api

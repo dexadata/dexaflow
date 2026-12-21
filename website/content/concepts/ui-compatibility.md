@@ -299,8 +299,12 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
     - Login is `GET /api/v2/auth/login` → `_token` cookie (resolved above).
     - The home dashboard polls **`GET /api/v2/monitor/health`** to color the
       Scheduler/Metadatabase/Triggerer/DagProcessor widgets — implemented;
-      `metadatabase` is a real Postgres ping, the rest report healthy (the single
-      control plane subsumes those roles).
+      `metadatabase` is a real Postgres probe and `scheduler` a real heartbeat:
+      the leader's loop tick, and on any other replica whether some live
+      session holds the leadership lock (#2770). `triggerer` repeats the
+      scheduler status, and the badge says so ("Triggerer (via Scheduler)",
+      relabeled by `scripts/relabel-ui-health.py`). `dag_processor` is not
+      sent, so the UI hides that badge: DAGs are compiled at push.
     - Opening DAG properties fans out to public `/api/v2` list endpoints we don't
       implement (`dagTags`, `dagWarnings`, `importErrors`, `assets`,
       `assets/events`, `plugins`, `pools`, dag-run `hitlDetails`). They 404'd and

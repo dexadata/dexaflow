@@ -34,7 +34,7 @@
     "metaDatabase": "系统数据库",
     "scheduler": "调度器",
     "status": "状态",
-    "triggerer": "触发器",
+    "triggerer": "触发器 (调度器)",
     "unhealthy": "健康状态异常"
   },
   "history": "历史记录",
