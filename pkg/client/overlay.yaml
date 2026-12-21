@@ -47,3 +47,10 @@ actions:
     remove: true
   - target: $.paths['/api/v2/dags/{dag_id}/dbtManifest']
     remove: true
+  # The DAG and run delete routes (#2871) were served before the spec listed
+  # them; documenting them must not add methods to ClientInterface. The CLI
+  # sends its own request (internal/cli/dags.go).
+  - target: $.paths['/api/v2/dags/{dag_id}'].delete
+    remove: true
+  - target: $.paths['/api/v2/dags/{dag_id}/dagRuns/{dag_run_id}'].delete
+    remove: true

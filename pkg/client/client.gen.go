@@ -965,12 +965,6 @@ type ListDagsParams struct {
 	Paused     *bool     `form:"paused,omitempty" json:"paused,omitempty"`
 }
 
-// DeleteDagParams defines parameters for DeleteDag.
-type DeleteDagParams struct {
-	// Deregister true to remove the DAG and its versions instead of only clearing its history. Read as a boolean (true, false, 1, 0); any other value is a 400.
-	Deregister *bool `form:"deregister,omitempty" json:"deregister,omitempty"`
-}
-
 // ListDagRunsParams defines parameters for ListDagRuns.
 type ListDagRunsParams struct {
 	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
@@ -1443,13 +1437,6 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v2/dags (the `ListDags` operationId).
 	ListDags(ctx context.Context, params *ListDagsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// DeleteDag Clear a DAG's run history, or deregister the DAG
-	//
-	// What the UI's delete action calls. By default it clears the DAG's run history (its runs, task instances and XCom, stored values included) and keeps the DAG and its versions registered (ADR 0020); the scheduler then starts the DAG's schedule over, so the latest slot runs again, or with catchup the whole history from start_date. With deregister=true it removes the DAG and its versions too; the next deploy or Lite reload of a source that still has the DAG registers it again. The Dexaflow-Dag-Delete response header says which of the two ran. Both modes answer 409 while a task instance of the DAG is running, as Airflow does.
-	//
-	// Corresponds with DELETE /api/v2/dags/{dag_id} (the `DeleteDag` operationId).
-	DeleteDag(ctx context.Context, dagId DagID, params *DeleteDagParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// GetDag Get a DAG
 	//
 	// Corresponds with GET /api/v2/dags/{dag_id} (the `GetDag` operationId).
@@ -1523,13 +1510,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v2/dags/{dag_id}/dagRuns (the `TriggerDagRun` operationId).
 	TriggerDagRun(ctx context.Context, dagId DagID, body TriggerDagRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DeleteDagRun Delete a DAG run
-	//
-	// Removes the run with its task instances and XCom, stored values included. Answers 409 while a task instance of the run is running.
-	//
-	// Corresponds with DELETE /api/v2/dags/{dag_id}/dagRuns/{dag_run_id} (the `DeleteDagRun` operationId).
-	DeleteDagRun(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetDagRun Get a DAG run
 	//
@@ -2064,23 +2044,6 @@ func (c *Client) ListDags(ctx context.Context, params *ListDagsParams, reqEditor
 	return c.Client.Do(req)
 }
 
-// DeleteDag Clear a DAG's run history, or deregister the DAG
-//
-// What the UI's delete action calls. By default it clears the DAG's run history (its runs, task instances and XCom, stored values included) and keeps the DAG and its versions registered (ADR 0020); the scheduler then starts the DAG's schedule over, so the latest slot runs again, or with catchup the whole history from start_date. With deregister=true it removes the DAG and its versions too; the next deploy or Lite reload of a source that still has the DAG registers it again. The Dexaflow-Dag-Delete response header says which of the two ran. Both modes answer 409 while a task instance of the DAG is running, as Airflow does.
-//
-// Corresponds with DELETE /api/v2/dags/{dag_id} (the `DeleteDag` operationId).
-func (c *Client) DeleteDag(ctx context.Context, dagId DagID, params *DeleteDagParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteDagRequest(c.Server, dagId, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // GetDag Get a DAG
 //
 // Corresponds with GET /api/v2/dags/{dag_id} (the `GetDag` operationId).
@@ -2245,23 +2208,6 @@ func (c *Client) TriggerDagRunWithBody(ctx context.Context, dagId DagID, content
 // Corresponds with POST /api/v2/dags/{dag_id}/dagRuns (the `TriggerDagRun` operationId).
 func (c *Client) TriggerDagRun(ctx context.Context, dagId DagID, body TriggerDagRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewTriggerDagRunRequest(c.Server, dagId, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// DeleteDagRun Delete a DAG run
-//
-// Removes the run with its task instances and XCom, stored values included. Answers 409 while a task instance of the run is running.
-//
-// Corresponds with DELETE /api/v2/dags/{dag_id}/dagRuns/{dag_run_id} (the `DeleteDagRun` operationId).
-func (c *Client) DeleteDagRun(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteDagRunRequest(c.Server, dagId, dagRunId)
 	if err != nil {
 		return nil, err
 	}
@@ -3432,67 +3378,6 @@ func NewListDagsRequest(server string, params *ListDagsParams) (*http.Request, e
 	return req, nil
 }
 
-// NewDeleteDagRequest constructs an http.Request for the DeleteDag method
-func NewDeleteDagRequest(server string, dagId DagID, params *DeleteDagParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dag_id", dagId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/dags/%s", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Deregister != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "deregister", *params.Deregister, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewGetDagRequest constructs an http.Request for the GetDag method
 func NewGetDagRequest(server string, dagId DagID) (*http.Request, error) {
 	var err error
@@ -3808,47 +3693,6 @@ func NewTriggerDagRunRequestWithBody(server string, dagId DagID, contentType str
 	}
 
 	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewDeleteDagRunRequest constructs an http.Request for the DeleteDagRun method
-func NewDeleteDagRunRequest(server string, dagId DagID, dagRunId DagRunID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dag_id", dagId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "dag_run_id", dagRunId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/dags/%s/dagRuns/%s", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
 
 	return req, nil
 }
@@ -5339,15 +5183,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v2/dags (the `ListDags` operationId).
 	ListDagsWithResponse(ctx context.Context, params *ListDagsParams, reqEditors ...RequestEditorFn) (*ListDagsResponse, error)
 
-	// DeleteDagWithResponse Clear a DAG's run history, or deregister the DAG
-	//
-	// What the UI's delete action calls. By default it clears the DAG's run history (its runs, task instances and XCom, stored values included) and keeps the DAG and its versions registered (ADR 0020); the scheduler then starts the DAG's schedule over, so the latest slot runs again, or with catchup the whole history from start_date. With deregister=true it removes the DAG and its versions too; the next deploy or Lite reload of a source that still has the DAG registers it again. The Dexaflow-Dag-Delete response header says which of the two ran. Both modes answer 409 while a task instance of the DAG is running, as Airflow does.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with DELETE /api/v2/dags/{dag_id} (the `DeleteDag` operationId).
-	DeleteDagWithResponse(ctx context.Context, dagId DagID, params *DeleteDagParams, reqEditors ...RequestEditorFn) (*DeleteDagResponse, error)
-
 	// GetDagWithResponse Get a DAG
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5425,15 +5260,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v2/dags/{dag_id}/dagRuns (the `TriggerDagRun` operationId).
 	TriggerDagRunWithResponse(ctx context.Context, dagId DagID, body TriggerDagRunJSONRequestBody, reqEditors ...RequestEditorFn) (*TriggerDagRunResponse, error)
-
-	// DeleteDagRunWithResponse Delete a DAG run
-	//
-	// Removes the run with its task instances and XCom, stored values included. Answers 409 while a task instance of the run is running.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with DELETE /api/v2/dags/{dag_id}/dagRuns/{dag_run_id} (the `DeleteDagRun` operationId).
-	DeleteDagRunWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*DeleteDagRunResponse, error)
 
 	// GetDagRunWithResponse Get a DAG run
 	//
@@ -6491,82 +6317,6 @@ func (r ListDagsResponse) ContentType() string {
 	return ""
 }
 
-// DeleteDagResponse204Headers the declared response headers of an HTTP 204 response for DeleteDag
-type DeleteDagResponse204Headers struct {
-	DexaflowDagDelete *string
-}
-
-// DeleteDagResponse503Headers the declared response headers of an HTTP 503 response for DeleteDag
-type DeleteDagResponse503Headers struct {
-	RetryAfter *int
-}
-
-type DeleteDagResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *Error
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Error
-	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
-	ApplicationproblemJSON503 *AuthUnavailable
-	// Headers204 the parsed response headers for an HTTP 204 response
-	Headers204 *DeleteDagResponse204Headers
-	// Headers503 the parsed response headers for an HTTP 503 response
-	Headers503 *DeleteDagResponse503Headers
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r DeleteDagResponse) GetJSON400() *Error {
-	return r.JSON400
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r DeleteDagResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r DeleteDagResponse) GetJSON409() *Error {
-	return r.JSON409
-}
-
-// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
-func (r DeleteDagResponse) GetApplicationproblemJSON503() *AuthUnavailable {
-	return r.ApplicationproblemJSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r DeleteDagResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r DeleteDagResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeleteDagResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r DeleteDagResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 // GetDagResponse503Headers the declared response headers of an HTTP 503 response for GetDag
 type GetDagResponse503Headers struct {
 	RetryAfter *int
@@ -6947,68 +6697,6 @@ func (r TriggerDagRunResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r TriggerDagRunResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-// DeleteDagRunResponse503Headers the declared response headers of an HTTP 503 response for DeleteDagRun
-type DeleteDagRunResponse503Headers struct {
-	RetryAfter *int
-}
-
-type DeleteDagRunResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Error
-	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
-	ApplicationproblemJSON503 *AuthUnavailable
-	// Headers503 the parsed response headers for an HTTP 503 response
-	Headers503 *DeleteDagRunResponse503Headers
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r DeleteDagRunResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r DeleteDagRunResponse) GetJSON409() *Error {
-	return r.JSON409
-}
-
-// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
-func (r DeleteDagRunResponse) GetApplicationproblemJSON503() *AuthUnavailable {
-	return r.ApplicationproblemJSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r DeleteDagRunResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r DeleteDagRunResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeleteDagRunResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r DeleteDagRunResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -8912,21 +8600,6 @@ func (c *ClientWithResponses) ListDagsWithResponse(ctx context.Context, params *
 	return ParseListDagsResponse(rsp)
 }
 
-// DeleteDagWithResponse Clear a DAG's run history, or deregister the DAG
-//
-// What the UI's delete action calls. By default it clears the DAG's run history (its runs, task instances and XCom, stored values included) and keeps the DAG and its versions registered (ADR 0020); the scheduler then starts the DAG's schedule over, so the latest slot runs again, or with catchup the whole history from start_date. With deregister=true it removes the DAG and its versions too; the next deploy or Lite reload of a source that still has the DAG registers it again. The Dexaflow-Dag-Delete response header says which of the two ran. Both modes answer 409 while a task instance of the DAG is running, as Airflow does.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with DELETE /api/v2/dags/{dag_id} (the `DeleteDag` operationId).
-func (c *ClientWithResponses) DeleteDagWithResponse(ctx context.Context, dagId DagID, params *DeleteDagParams, reqEditors ...RequestEditorFn) (*DeleteDagResponse, error) {
-	rsp, err := c.DeleteDag(ctx, dagId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeleteDagResponse(rsp)
-}
-
 // GetDagWithResponse Get a DAG
 //
 // Returns a wrapper object for the known response body format(s).
@@ -9063,21 +8736,6 @@ func (c *ClientWithResponses) TriggerDagRunWithResponse(ctx context.Context, dag
 		return nil, err
 	}
 	return ParseTriggerDagRunResponse(rsp)
-}
-
-// DeleteDagRunWithResponse Delete a DAG run
-//
-// Removes the run with its task instances and XCom, stored values included. Answers 409 while a task instance of the run is running.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with DELETE /api/v2/dags/{dag_id}/dagRuns/{dag_run_id} (the `DeleteDagRun` operationId).
-func (c *ClientWithResponses) DeleteDagRunWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*DeleteDagRunResponse, error) {
-	rsp, err := c.DeleteDagRun(ctx, dagId, dagRunId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeleteDagRunResponse(rsp)
 }
 
 // GetDagRunWithResponse Get a DAG run
@@ -10240,79 +9898,6 @@ func ParseListDagsResponse(rsp *http.Response) (*ListDagsResponse, error) {
 	return response, nil
 }
 
-// ParseDeleteDagResponse parses an HTTP response from a DeleteDagWithResponse call
-func ParseDeleteDagResponse(rsp *http.Response) (*DeleteDagResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeleteDagResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case rsp.StatusCode == 204:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest AuthUnavailable
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON503 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 204:
-		var headers DeleteDagResponse204Headers
-		if values := rsp.Header.Values("Dexaflow-Dag-Delete"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "Dexaflow-Dag-Delete", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.DexaflowDagDelete = &value
-		}
-		response.Headers204 = &headers
-	case rsp.StatusCode == 503:
-		var headers DeleteDagResponse503Headers
-		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
-			var value int
-			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.RetryAfter = &value
-		}
-		response.Headers503 = &headers
-	}
-
-	return response, nil
-}
-
 // ParseGetDagResponse parses an HTTP response from a GetDagWithResponse call
 func ParseGetDagResponse(rsp *http.Response) (*GetDagResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -10635,62 +10220,6 @@ func ParseTriggerDagRunResponse(rsp *http.Response) (*TriggerDagRunResponse, err
 	switch {
 	case rsp.StatusCode == 503:
 		var headers TriggerDagRunResponse503Headers
-		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
-			var value int
-			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.RetryAfter = &value
-		}
-		response.Headers503 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseDeleteDagRunResponse parses an HTTP response from a DeleteDagRunWithResponse call
-func ParseDeleteDagRunResponse(rsp *http.Response) (*DeleteDagRunResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeleteDagRunResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case rsp.StatusCode == 204:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Error
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest AuthUnavailable
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON503 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 503:
-		var headers DeleteDagRunResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {

@@ -30,7 +30,7 @@ func TestDagDeleteSaysItClearsHistory(t *testing.T) {
 		var d struct {
 			DagActions struct {
 				Delete map[string]string `json:"delete"`
-			} `json:"dagActions"`
+			} `json:"dagActions"` //nolint:tagliatelle // the bundle's own camelCase key
 		}
 		if err := json.Unmarshal(raw, &d); err != nil {
 			t.Fatalf("%s: %v", f, err)
