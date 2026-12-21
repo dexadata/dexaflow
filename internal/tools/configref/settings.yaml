@@ -2185,6 +2185,48 @@ settings:
       Boot fails when the directory cannot be read; a plugin that does not validate is
       skipped and listed at `/api/v2/plugins/importErrors`. Empty serves only the
       built-in plugin. Helm: `ui.plugins.volume`. See [UI plugins](/operate/ui-plugins/).
+  ui.hide_paused_dags_by_default:
+    edition: both
+    description: >-
+      Hides paused DAGs in the DAG list until the user shows them, as Airflow's
+      setting of the same name (#1930). Helm: `ui.hidePausedDagsByDefault`.
+  ui.require_confirmation_dag_change:
+    edition: both
+    description: >-
+      Makes the UI ask for confirmation before it pauses, unpauses or triggers a
+      DAG (#1930). Helm: `ui.requireConfirmationDagChange`.
+  ui.default_wrap:
+    edition: both
+    description: >-
+      Wraps long log lines by default in the log view (#1930). Helm: `ui.defaultWrap`.
+  ui.dashboard_alert:
+    edition: both
+    description: >-
+      Banners on the UI home page, as a JSON array of objects with `text` and
+      `category` (`info`, `warning` or `error`), the shape of Airflow's
+      `dashboard_alert` (#1930). Boot fails on another key, an empty text or another
+      category. Empty shows none. Helm: `ui.dashboardAlerts`, a list rendered as JSON.
+  ui.rerun_with_latest_version:
+    edition: both
+    description: >-
+      Default of the "run on the latest version" switch in the clear and backfill
+      dialogs: `true` or `false` (#1930). Empty keeps each dialog's own default. Helm:
+      `ui.rerunWithLatestVersion`.
+  ui.external_log_url:
+    edition: both
+    description: >-
+      URL template of an attempt's logs in another system, such as Kibana, Grafana
+      or Datadog (#1930): the log view then shows a button that opens it, through
+      `GET /api/v2/dags/{dag_id}/dagRuns/{run_id}/taskInstances/{task_id}/externalLogUrl/{try_number}`.
+      The placeholders `{dag_id}`, `{run_id}`, `{task_id}`, `{try_number}` and
+      `{map_index}` are replaced, each escaped as one URL value. Must be an absolute
+      http(s) URL; boot fails on another scheme or an unknown placeholder. Empty
+      shows no button. Helm: `ui.externalLog.url`.
+  ui.external_log_name:
+    edition: both
+    description: >-
+      Label of the external log button, such as `Kibana`. Needs `ui.external_log_url`.
+      Helm: `ui.externalLog.name`.
   ui.etag_revalidation:
     edition: both
     description: >-
