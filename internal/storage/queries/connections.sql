@@ -9,7 +9,8 @@ LIMIT $2 OFFSET $3;
 SELECT count(*) FROM connections WHERE tenant_id = $1;
 
 -- name: ListConnectionsFiltered :many
-SELECT conn_id, conn_type, host, conn_schema, login, port, extra, description
+SELECT conn_id, conn_type, host, conn_schema, login, port, extra, description,
+       COALESCE(password, '') <> '' AS has_password
 FROM connections
 WHERE tenant_id = $1
   AND (sqlc.narg('connection_id_pattern')::text IS NULL OR conn_id ILIKE '%' || sqlc.narg('connection_id_pattern') || '%')

@@ -2130,14 +2130,20 @@ components:
       type: object
       required: [connection_id, conn_type]
       description: >-
-        An Airflow-style connection. The password is write-only and never
-        returned; secret-bearing keys inside `extra` are masked server-side.
+        An Airflow-style connection. The password is write-only: like Airflow,
+        a stored password is returned as the mask `***` and a missing one as
+        null, never the value. Secret-bearing keys inside `extra` are masked
+        server-side.
       properties:
         connection_id: { type: string }
         conn_type: { type: string }
         description: { type: string, nullable: true }
         host: { type: string, nullable: true }
         login: { type: string, nullable: true }
+        password:
+          type: string
+          nullable: true
+          description: The mask `***` when a password is stored, null otherwise.
         schema: { type: string, nullable: true }
         port: { type: integer, nullable: true }
         extra: { type: string, nullable: true }
@@ -2164,6 +2170,10 @@ components:
         mask `***`, and any key inside `extra` whose value is exactly `***`, is
         treated as "unchanged", so re-submitting a connection read back from GET
         (whose secrets are masked) never overwrites the real secret with the mask.
+        On PATCH an empty password also keeps the stored one (the edit form
+        sends a blank back for an untouched field); set the connection again
+        with POST to clear it. PATCH honors the `update_mask` query parameter
+        as Airflow does: a field the mask leaves out keeps its stored value.
       properties:
         connection_id: { type: string }
         conn_type: { type: string }

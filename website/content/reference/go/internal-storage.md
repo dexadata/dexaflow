@@ -2374,7 +2374,7 @@ func (r *Repository) DecideCLIDeviceAuthorization(ctx context.Context, id string
 DecideCLIDeviceAuthorization records the person's answer to a pending, unexpired device sign\-in: approved as user \(its tenant, id, email and the roles the sign\-in resolved\), or canceled. A sign\-in that is not pending, has expired, or, for an approval, a user who is not in user.TenantID, is domain.ErrNotFound and changes nothing, so a sign\-in is decided once.
 
 <a name="Repository.DeleteConnection"></a>
-### func \(\*Repository\) [DeleteConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L509>)
+### func \(\*Repository\) [DeleteConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L511>)
 
 ```go
 func (r *Repository) DeleteConnection(ctx context.Context, tenant, connID string) error
@@ -2508,7 +2508,7 @@ FindUserByOIDCSubject resolves an OIDC identity to a Dexaflow user by its immuta
 func (r *Repository) GetConnection(ctx context.Context, tenant, connID string) (domain.Connection, error)
 ```
 
-GetConnection returns a connection with extra decrypted; the password is not returned \(write\-only\). Returns ErrNotFound when absent.
+GetConnection returns a connection with extra decrypted; the password is not returned \(write\-only\), only HasPassword. Returns ErrNotFound when absent.
 
 <a name="Repository.GetCurrentSpec"></a>
 ### func \(\*Repository\) [GetCurrentSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L73>)
@@ -2650,7 +2650,7 @@ func (r *Repository) ListAuditLogsAfter(ctx context.Context, tenant, dagID strin
 ListAuditLogsAfter returns up to limit of the tenant's audit entries strictly before the cursor, newest first, optionally filtered to one DAG, and the number of entries matching the filter: the cursor's Total when it carries one, else a COUNT. It is the keyset form of ListAuditLogs; the cursor key is the entry id.
 
 <a name="Repository.ListConnections"></a>
-### func \(\*Repository\) [ListConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L426>)
+### func \(\*Repository\) [ListConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L427>)
 
 ```go
 func (r *Repository) ListConnections(ctx context.Context, tenant string, limit, offset int) ([]domain.Connection, int, error)
@@ -2659,7 +2659,7 @@ func (r *Repository) ListConnections(ctx context.Context, tenant string, limit, 
 ListConnections returns a page of connections \(no passwords\) and the total.
 
 <a name="Repository.ListConnectionsFiltered"></a>
-### func \(\*Repository\) [ListConnectionsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L431>)
+### func \(\*Repository\) [ListConnectionsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L432>)
 
 ```go
 func (r *Repository) ListConnectionsFiltered(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (conns []domain.Connection, total int, err error)

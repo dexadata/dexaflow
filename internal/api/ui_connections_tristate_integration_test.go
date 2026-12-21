@@ -82,7 +82,7 @@ func TestConnectionMaskedRoundTripFullStack(t *testing.T) {
 		t.Fatalf("create = %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// GET as the UI would: the password is absent, the extra token is masked.
+	// GET as the UI would: the password and the extra token are masked.
 	rec := authGet(srv, http.MethodGet, "/api/v2/connections/"+connID, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get = %d (%s)", rec.Code, rec.Body.String())

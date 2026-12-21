@@ -201,6 +201,16 @@ func updateVariableHandler(store VariableStore, audit ResourceAuditWriter) gin.H
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
+		// A field outside update_mask keeps its stored value, as in Airflow:
+		// the edit form sends every field and names the changed ones.
+		if m := updateMask(c); len(m) > 0 {
+			if !m.allows("value") {
+				body.Value = nil
+			}
+			if !m.allows("description") {
+				body.Description = nil
+			}
+		}
 		patch := buildVariablePatch(key, body.Value, body.Description, stored, false)
 		if err := store.SetVariablePatch(c.Request.Context(), tenantOf(c), patch); err != nil {
 			handleRepoError(c, err)
