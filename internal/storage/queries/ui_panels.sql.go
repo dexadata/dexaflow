@@ -286,7 +286,7 @@ func (q *Queries) ListDagTaskInstancesAcrossRuns(ctx context.Context, arg ListDa
 }
 
 const listTenantDagRunsFiltered = `-- name: ListTenantDagRunsFiltered :many
-SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, v.version AS dag_version_label, d.dag_id AS dag_name
+SELECT r.id, r.tenant_id, r.dag_id, r.dag_version_id, r.run_id, r.logical_date, r.data_interval_start, r.data_interval_end, r.state, r.trigger, r.conf, r.triggered_by, r.queued_at, r.started_at, r.ended_at, r.note, r.alerted_at, r.alert_attempts, r.next_alert_attempt_at, r.callback_claimed_at, r.triggered_by_run_id, r.triggered_by_task_id, r.triggered_by_epoch, v.version AS dag_version_label, d.dag_id AS dag_name
 FROM dag_runs r
 JOIN dags d ON d.id = r.dag_id
 LEFT JOIN dag_versions v ON v.id = r.dag_version_id
@@ -377,6 +377,9 @@ func (q *Queries) ListTenantDagRunsFiltered(ctx context.Context, arg ListTenantD
 			&i.DagRun.AlertAttempts,
 			&i.DagRun.NextAlertAttemptAt,
 			&i.DagRun.CallbackClaimedAt,
+			&i.DagRun.TriggeredByRunID,
+			&i.DagRun.TriggeredByTaskID,
+			&i.DagRun.TriggeredByEpoch,
 			&i.DagVersionLabel,
 			&i.DagName,
 		); err != nil {
