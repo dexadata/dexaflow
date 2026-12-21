@@ -26,8 +26,8 @@ func dbtTarget(t *testing.T, at time.Time, edit func(results *dbtRunResults)) st
 		}
 		if name == "run_results.json" && edit != nil {
 			var r dbtRunResults
-			if err := json.Unmarshal(b, &r); err != nil {
-				t.Fatal(err)
+			if uerr := json.Unmarshal(b, &r); uerr != nil {
+				t.Fatal(uerr)
 			}
 			edit(&r)
 			if b, err = json.Marshal(r); err != nil {
@@ -74,7 +74,7 @@ func TestDbtLineageReadsTheRealRun(t *testing.T) {
 		t.Fatalf("report =\n%+v\nwant\n%+v", got, want)
 	}
 	b, _ := json.Marshal(got) //nolint:errcheck // a plain struct
-	if string(b) == "" || containsAny(string(b), "loader", "s3cret") {
+	if len(b) == 0 || containsAny(string(b), "loader", "s3cret") {
 		t.Fatalf("the report carries a credential: %s", b)
 	}
 }

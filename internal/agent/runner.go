@@ -394,6 +394,9 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	if err := r.pushCustomXComs(ctx); err != nil {
 		return r.fail(ctx, 0, err, reasonOutputUndelivered)
 	}
+	// The datasets a dbt run read and wrote (ADR 0059 Amendment C): best
+	// effort, after the outputs the task's success depends on.
+	r.pushDbtLineage(ctx, argv, env, start)
 	// The outputs landed: a SUCCESS is kept if its report does not land.
 	r.holdable = true
 	return r.reportSuccess(ctx)

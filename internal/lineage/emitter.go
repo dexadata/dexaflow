@@ -37,6 +37,8 @@ type Emitter struct {
 	queue   chan RunEvent
 	observe func(result string)
 	logger  *slog.Logger
+	// datasets, when set, gives a successful task's event its datasets.
+	datasets DatasetSource
 }
 
 var _ scheduler.LineageEmitter = (*Emitter)(nil)
@@ -58,6 +60,10 @@ func New(cfg config.LineageSection, version string, observe func(result string),
 		logger:  logger,
 	}
 }
+
+// SetDatasets makes the emitter add to each successful task's event the
+// datasets src returns. Call it before Run.
+func (e *Emitter) SetDatasets(src DatasetSource) { e.datasets = src }
 
 // RunStarted queues the START of a DAG run.
 func (e *Emitter) RunStarted(run scheduler.RunState, at time.Time) {
@@ -113,12 +119,33 @@ func (e *Emitter) drain(parent context.Context) {
 }
 
 func (e *Emitter) send(ctx context.Context, ev RunEvent) {
+	e.addDatasets(ctx, &ev)
 	if err := e.post(ctx, ev); err != nil {
 		e.count(ResultFailed)
 		e.logger.Warn("sending an OpenLineage event", "job", ev.Job.Name, "event", ev.EventType, "error", err)
 		return
 	}
 	e.count(ResultSent)
+}
+
+// addDatasets reads the datasets of a successful task's event, on the
+// sender goroutine, so the read never holds the scheduler. An event whose
+// datasets cannot be read is still sent, without them.
+func (e *Emitter) addDatasets(ctx context.Context, ev *RunEvent) {
+	if e.datasets == nil || ev.task == nil {
+		return
+	}
+	inputs, outputs, err := e.datasets.TaskDatasets(ctx, *ev.task)
+	if err != nil {
+		e.logger.Warn("reading a task's datasets for OpenLineage", "job", ev.Job.Name, "error", err)
+		return
+	}
+	if inputs != nil {
+		ev.Inputs = inputs
+	}
+	if outputs != nil {
+		ev.Outputs = outputs
+	}
 }
 
 func (e *Emitter) post(ctx context.Context, ev RunEvent) error {
