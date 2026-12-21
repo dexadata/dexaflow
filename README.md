@@ -1,8 +1,9 @@
-<p align="center">
-  <img src="website/static/assets/icon-256.png" alt="Dexaflow" width="140">
-</p>
-
-<h1 align="center">Dexaflow</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/static/assets/wordmark-dark.png">
+    <img src="website/static/assets/wordmark-light.png" alt="Dexaflow" width="420">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>A fast, container-native workflow orchestrator, compatible with the Apache Airflow UI &amp; REST API.</strong>
