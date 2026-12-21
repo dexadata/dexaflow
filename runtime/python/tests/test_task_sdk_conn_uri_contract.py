@@ -52,7 +52,8 @@ def test_sdk_writes_and_reads_the_golden_uri(case):
     assert conn.get_uri() == case["uri"]
     assert _fields(Connection.from_uri(case["uri"], conn_id="x")) == case["parsed"]
     # The URI Dexaflow delivers (a schema's `/` kept as written).
-    assert _fields(Connection.from_uri(case["dexaflow_uri"], conn_id="x")) == case["dexaflow_parsed"]
+    delivered = Connection.from_uri(case["dexaflow_uri"], conn_id="x")
+    assert _fields(delivered) == case["dexaflow_parsed"]
 
 
 @pytest.mark.parametrize("case", _cases(), ids=lambda c: c["name"])
