@@ -248,6 +248,26 @@ Kubernetes only injects them into pods that RUN AS this ServiceAccount. Set
 leoflow.yaml (the same field Workload Identity uses), or task pods will fall back
 to the namespace default SA and the pull secrets will not apply.
 {{- end }}
+{{- $ti := .Values.auth.trustedIssuer | default dict }}
+{{- if and (ne (.Values.tenancy.mode | default "single") "multi") $ti.issuer }}
+{{- $others := list }}
+{{- range ($ti.allowedTenants | default list) }}
+{{- if not (has . (list "default" "*")) }}{{- $others = append $others . }}{{- end }}
+{{- end }}
+{{- if $others }}
+
+NOTE: auth.trustedIssuer.allowedTenants lists {{ join ", " $others }}, but
+tenancy.mode is single: this install has the one tenant "default", so a
+handoff for another tenant finds no tenant. List "default" only, or set
+tenancy.mode: multi (https://dexaflow.dexadata.ai/operate/multitenancy/).
+{{- end }}
+{{- if $ti.hostPattern }}
+
+NOTE: auth.trustedIssuer.hostPattern is set, but tenancy.mode is single: the
+pattern binds each tenant's sessions to its own host, and this install has one
+tenant. Leave it empty unless you serve several tenants.
+{{- end }}
+{{- end }}
 {{- if .Values.migrations.enabled }}
 
 Migrations run as a pre-install/pre-upgrade Job using image

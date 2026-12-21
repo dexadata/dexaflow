@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -188,5 +189,24 @@ func TestDbtResumeDirIsPerRun(t *testing.T) {
 	}
 	if strings.ContainsAny(filepath.Base(a), ":+") || filepath.Dir(a) != filepath.Join(os.TempDir(), "dexaflow-dbt-resume") {
 		t.Errorf("dir = %q", a)
+	}
+}
+
+// TestAgentEnvChoosesPlaintextOnLoopback locks #2690: a Lite agent dials the
+// server on loopback without TLS, as it always has, and now says so
+// explicitly, so it does not warn about the default and keeps working once
+// the agent's default becomes TLS in v1.0.0. A value the server process
+// itself was started with is inherited and wins.
+func TestAgentEnvChoosesPlaintextOnLoopback(t *testing.T) {
+	t.Setenv("LEOFLOW_AGENT_INSECURE", "")
+	if !slices.Contains(agentEnv(Request{}), "LEOFLOW_AGENT_INSECURE=true") {
+		t.Errorf("agentEnv without an inherited value = %v, want LEOFLOW_AGENT_INSECURE=true", agentEnv(Request{}))
+	}
+
+	t.Setenv("LEOFLOW_AGENT_INSECURE", "false")
+	for _, e := range agentEnv(Request{}) {
+		if strings.HasPrefix(e, "LEOFLOW_AGENT_INSECURE=") {
+			t.Errorf("agentEnv overrides the inherited value with %q", e)
+		}
 	}
 }

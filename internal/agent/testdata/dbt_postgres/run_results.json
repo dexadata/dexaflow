@@ -1,0 +1,20 @@
+{
+ "metadata": {
+  "dbt_schema_version": "https://schemas.getdbt.com/dbt/run-results/v6.json",
+  "dbt_version": "1.10.23"
+ },
+ "results": [
+  {
+   "status": "success",
+   "unique_id": "model.shop.stg_orders"
+  },
+  {
+   "status": "success",
+   "unique_id": "seed.shop.countries"
+  },
+  {
+   "status": "success",
+   "unique_id": "model.shop.orders_by_country"
+  }
+ ]
+}

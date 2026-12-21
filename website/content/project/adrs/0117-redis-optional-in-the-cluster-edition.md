@@ -100,8 +100,9 @@ is configured is allowed later and is not part of this decision.
 ### 4. Rollout
 
 - The Postgres datastore ships opt-in first (`datastore: postgres`, with Redis
-  unset), then becomes the default for new installs in 1.0. An install with
-  `redis.*` set keeps Redis until its operator removes it.
+  unset), then becomes the default for new installs in 0.6.3 (see the
+  amendment below). An install with `redis.*` set keeps Redis until its
+  operator removes it.
 - An install that moves from Redis to Postgres reads XCom from Postgres first
   and falls back to Redis for one TTL window; nothing is copied.
 - The chart stops failing without Redis once the Postgres tail exists, since
@@ -131,3 +132,21 @@ in front of the user lookup would delay revocation, which is immediate today.
 - Two datastore profiles must both stay tested: the existing Redis fault run
   for the Redis profile, and a Postgres-only run with several API replicas and
   the split scheduler for the default.
+
+## Amendment A (2026-12-21): the default moves to 0.6.3
+
+The rollout above made Postgres the default for new installs in 1.0, one
+release after the opt-in. The maintainer moved it to 0.6.3, the release that
+ships the Postgres backends (#2736). What decides the profile is unchanged:
+with `datastore` unset, the server and the chart both choose `redis` when any
+`redis.*` key is set and `postgres` otherwise, so an upgrade keeps the profile
+an install already runs and only a new install without Redis lands on
+Postgres. The chart sets `DEXAFLOW_DATASTORE=postgres` in that case, and still
+refuses `datastore: redis` with no Redis to reach.
+
+The Postgres-only run of the consequences is the split end-to-end test run a
+second time with no Redis service: two API processes, the scheduler with a
+standby that takes over a killed leader, an XCom read back through the second
+API process and a live log tail followed on it while the scheduler process
+receives the lines. The Redis profile keeps its own leg of the same test and
+the Redis fault run.

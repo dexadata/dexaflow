@@ -29,8 +29,8 @@ type TokenRenewer interface {
 // password login is rejected, and each attempt is audited (H5). It is nil in
 // JWT mode, where the credential path is ungated and unchanged.
 type breakGlass struct {
-	emails map[string]bool
-	audit  AuthAuditWriter
+	list  auth.BreakGlassList
+	audit AuthAuditWriter
 }
 
 // newBreakGlass builds the gate from the allowlist. In JWT mode (oidcEnabled
@@ -43,16 +43,19 @@ func newBreakGlass(emails []string, audit AuthAuditWriter, oidcEnabled bool) *br
 	if len(emails) == 0 && !oidcEnabled {
 		return nil
 	}
-	set := make(map[string]bool, len(emails))
-	for _, e := range emails {
-		set[strings.ToLower(strings.TrimSpace(e))] = true
-	}
-	return &breakGlass{emails: set, audit: audit}
+	return &breakGlass{list: auth.NewBreakGlassList(emails), audit: audit}
 }
 
-// allows reports whether the email may use the credential path.
-func (b *breakGlass) allows(email string) bool {
-	return b.emails[strings.ToLower(strings.TrimSpace(email))]
+// allows reports whether the email may use the credential path of tenant: an
+// entry "tenant/address" admits it in its tenant only, a bare address in
+// every tenant (#2690).
+func (b *breakGlass) allows(tenant, email string) bool {
+	return b.list.Allows(tenant, email)
+}
+
+// lists reports whether the email is on the allowlist in any tenant.
+func (b *breakGlass) lists(email string) bool {
+	return b.list.Lists(email)
 }
 
 // rateLimitByIP is a gin middleware that caps requests per client IP against its
@@ -156,7 +159,7 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 		// Break-glass gate (D8): under OIDC, reject any password login that is not
 		// on the designated local-admin allowlist, before touching the credential
 		// store. Audited either way.
-		if bg != nil && !bg.allows(username) {
+		if bg != nil && !bg.allows(tenant, username) {
 			recordBreakGlass(c, bg, tenant, username, "denied", reasonBreakGlassNotAllowed)
 			abortAuth(c, http.StatusUnauthorized, reasonBreakGlassNotAllowed, "unauthorized", "invalid credentials", nil)
 			return

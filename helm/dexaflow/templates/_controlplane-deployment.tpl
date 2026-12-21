@@ -440,9 +440,9 @@ spec:
                  Postgres datastore (ADR 0117) refuses always, since each NOTIFY
                  takes the commit lock, so it gets on_demand whatever the profile. */}}
             {{- $publish := include "leoflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.logs.tail).publish "cluster" "on_demand") | default "always" }}
-            {{- if eq (.ctx.Values.datastore | default "" | toString) "postgres" }}
+            {{- if eq (include "leoflow.datastore" .ctx) "postgres" }}
             {{- if eq ((.ctx.Values.logs.tail).publish | default "" | toString) "always" }}
-            {{- fail "logs.tail.publish: always is refused with datastore: postgres (every NOTIFY takes the database commit lock); leave it unset or set on_demand (ADR 0117)." }}
+            {{- fail "logs.tail.publish: always is refused on the Postgres datastore (every NOTIFY takes the database commit lock); leave it unset or set on_demand, or set redis.* (ADR 0117)." }}
             {{- end }}
             {{- $publish = "on_demand" }}
             {{- end }}
@@ -967,10 +967,11 @@ spec:
             - name: DEXAFLOW_DATABASE_MIGRATE_ON_BOOT
               value: "true"
             {{- end }}
-            {{- with .ctx.Values.datastore }}
+            {{- $datastore := include "leoflow.datastore" .ctx }}
+            {{- if or .ctx.Values.datastore (eq $datastore "postgres") }}
             # ADR 0117: where XCom, the live tail and the sign-in counters live.
             - name: DEXAFLOW_DATASTORE
-              value: {{ . | quote }}
+              value: {{ $datastore | quote }}
             {{- end }}
             {{- if or .ctx.Values.redis.existingSecret .ctx.Values.redis.url }}
             - name: DEXAFLOW_REDIS_URL

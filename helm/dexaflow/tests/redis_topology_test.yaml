@@ -93,7 +93,16 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: DEXAFLOW_REDIS_POOL_SIZE, value: "20"}
 
-  - it: no Redis at all fails the render
+  - it: no Redis at all renders the Postgres datastore (#2736)
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATASTORE, value: postgres}
+
+  - it: datastore redis with no Redis at all fails the render
+    set:
+      datastore: redis
     template: deployment.yaml
     asserts:
       - failedTemplate:
