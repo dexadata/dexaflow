@@ -166,3 +166,17 @@ func TestToTaskResponseReportsThePastFlags(t *testing.T) {
 		}
 	}
 }
+
+// Airflow's max_tries is the retries on top of the first try (task.retries, and
+// try_number + retries after a clear); a task instance stores its whole attempt
+// budget, one more. Reported as stored, a task with retries=2 read 3, and code
+// testing "try_number <= max_tries" for "a retry follows" was wrong on the last
+// try.
+func TestToTaskInstanceDTOReportsMaxTriesAsAirflow(t *testing.T) {
+	for _, c := range []struct{ budget, want int }{{3, 2}, {1, 0}, {6, 5}, {0, 0}} {
+		got := toTaskInstanceDTO(domain.TaskInstance{TaskID: "t", TryNumber: 1, MaxTries: c.budget}).MaxTries
+		if got != c.want {
+			t.Errorf("budget %d: max_tries = %d, want %d", c.budget, got, c.want)
+		}
+	}
+}
