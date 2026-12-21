@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_connections_delete/
 title: "dexaflow connections delete"
 linkTitle: "connections delete"
-weight: 30
+weight: 31
 ---
 
 Delete a connection.

@@ -78,6 +78,10 @@ def offenders(doc, where):
             raw = svc.get("image") if isinstance(svc, dict) else svc
             if isinstance(raw, str):
                 for img in resolve(raw, job):
+                    # An empty image skips the service (GitHub starts no
+                    # container for it), so a matrix leg pulls nothing.
+                    if img == "":
+                        continue
                     yield (f"{where}: jobs.{job_id}.services.{svc_id}.image", img)
 
 bad, scanned = [], 0
@@ -147,6 +151,15 @@ self_test() {
 	rm -f "$tmp/wf"/*.yaml
 	printf '# we used to write image: public.ecr.aws/docker/library/postgres:16 here\njobs:\n  a:\n    services:\n      db:\n        image: mirror.gcr.io/library/postgres:16\n' >"$tmp/wf/comment.yaml"
 	scan "$tmp/wf" >/dev/null 2>&1 || { echo "self-test FAIL: a comment naming the registry failed the gate" >&2; return 1; }
+
+	# A matrix leg with an empty service image starts no container, so it pulls
+	# nothing; its other leg is still checked.
+	rm -f "$tmp/wf"/*.yaml
+	printf 'jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - r: mirror.gcr.io/library/redis:7\n          - r: ""\n    services:\n      redis:\n        image: ${{ matrix.r }}\n' >"$tmp/wf/skip.yaml"
+	scan "$tmp/wf" >/dev/null 2>&1 || { echo "self-test FAIL: an empty matrix service image failed the gate" >&2; return 1; }
+	printf 'jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - r: redis:7\n          - r: ""\n    services:\n      redis:\n        image: ${{ matrix.r }}\n' >"$tmp/wf/skip.yaml"
+	rc=0; scan "$tmp/wf" >/dev/null 2>&1 || rc=$?
+	[ "$rc" -ne 0 ] || { echo "self-test FAIL: an empty leg hid the Docker Hub image of the other leg" >&2; return 1; }
 
 	# A missing or empty scan target must NOT report clean — that is how a gate
 	# silently stops gating after a directory move.

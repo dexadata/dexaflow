@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_push/
 title: "dexaflow push"
 linkTitle: "push"
-weight: 56
+weight: 57
 ---
 
 Register a compiled dag.json with the control plane.

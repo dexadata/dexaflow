@@ -172,7 +172,11 @@ type apiExtras struct {
 // refused both at once.
 func (e apiExtras) withConfiguredIssuer(ctx context.Context, cfg *config.ServerConfig) apiExtras {
 	if e.issuer == nil {
-		e.issuer = newTrustedIssuer(ctx, cfg)
+		var replay issuer.ReplayCounter
+		if e.sharedLimits != nil {
+			replay = e.sharedLimits
+		}
+		e.issuer = newTrustedIssuer(ctx, cfg, replay)
 		e.issuerOrigins = cfg.Auth.TrustedIssuer.AllowedOrigins
 	}
 	return e
@@ -180,13 +184,17 @@ func (e apiExtras) withConfiguredIssuer(ctx context.Context, cfg *config.ServerC
 
 // newTrustedIssuer builds the #1284 verifier from auth.trusted_issuer, or nil
 // when none is configured. It makes no network call: the JWKS is fetched on
-// first use, so an issuer outage never blocks boot.
-func newTrustedIssuer(ctx context.Context, cfg *config.ServerConfig) api.TrustedIssuer {
+// first use, so an issuer outage never blocks boot. replay, when not nil, is
+// the counter the API replicas share (the one the sign-in rate limits use),
+// so a handoff token is accepted once across replicas (#2690).
+func newTrustedIssuer(ctx context.Context, cfg *config.ServerConfig, replay issuer.ReplayCounter) api.TrustedIssuer {
 	s := cfg.Auth.TrustedIssuer
 	if !s.Enabled() {
 		return nil
 	}
-	return issuer.New(ctx, trustedIssuerConfig(s))
+	c := trustedIssuerConfig(s)
+	c.SharedReplay = replay
+	return issuer.New(ctx, c)
 }
 
 // trustedIssuerConfig maps auth.trusted_issuer onto the verifier's config.

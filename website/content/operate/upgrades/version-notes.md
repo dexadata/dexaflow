@@ -1897,6 +1897,25 @@ operator: an older version does not know the `trigger_dag_run` task type. If
 the migration is interrupted, follow the 073 row of
 [An interrupted migration](#an-interrupted-migration).
 
+## Upgrading to 0.6.3: break-glass entries by tenant and one handoff per token
+
+Nothing to change on upgrade
+([#2690](https://github.com/dexadata/dexaflow/issues/2690)):
+
+- A break-glass entry may now be written `tenant/address`, which admits that
+  address's password login in that tenant only. A bare address keeps admitting
+  it in every tenant that holds it. On a `tenancy.mode: multi` install the
+  server warns at boot about each bare entry; scope them when you can.
+- With several API replicas, a trusted issuer handoff token is accepted once
+  across all of them, through the counter the sign-in rate limits already
+  share (Redis, or Postgres without it). If that counter cannot be reached, the
+  handoff answers `503` and the issuer's page should mint a new token, where it
+  used to be accepted by the replica alone.
+- An agent started without `LEOFLOW_AGENT_INSECURE` logs a warning that it
+  dials in plaintext. The Kubernetes executor and Lite set the value, so only
+  an agent you start yourself is affected; set `false` (TLS) or `true`. The
+  unset default becomes TLS in v1.0.0.
+
 ## Upgrading to 0.6.3: new branch operators need every replica on 0.6.3
 
 `BranchDateTimeOperator` and `BranchDayOfWeekOperator` compile to the new
@@ -1933,3 +1952,29 @@ Plan one anyway:
 - **`make dev-up`** (contributors): `docker-compose.yml` moves its Postgres
   from 17 to 18, on a new volume; its comment says how to carry the old data
   over.
+
+## Upgrading to 0.6.3: a new install runs without Redis
+
+With `datastore` unset, the chart now picks the datastore the way the server
+always has: `redis` when any of `redis.url`, `redis.existingSecret`,
+`redis.sentinel.master` or `redis.cluster.addrs` is set, `postgres`
+otherwise ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/),
+[#2736](https://github.com/dexadata/dexaflow/issues/2736)). Before 0.6.3 a
+values file with no Redis failed to render unless it set `datastore: postgres`.
+
+- **An install that runs on Redis today** keeps it: its values set one of the
+  `redis.*` keys, so the upgrade renders the same datastore and the same env.
+  Nothing to do.
+- **A new install** with no `redis.*` runs XCom, the live tail and the sign-in
+  counters on Postgres, and the chart sets `DEXAFLOW_DATASTORE=postgres`. Size
+  Postgres for XCom as described in
+  [Datastore profiles](/operate/datastore/#sizing-xcom-in-postgres), or set
+  `redis.*` to keep the Redis profile.
+- `logs.tail.publish: always` is refused on the Postgres datastore, now also
+  when it comes from an unset `datastore` with no Redis: leave it unset or set
+  `on_demand`.
+
+To move an existing install off Redis, follow
+[Moving an install off Redis](/operate/datastore/#moving-an-install-off-redis); removing `redis.*` alone, without
+`datastore: postgres` first, drops the XCom read fallback for values pushed
+before the move.

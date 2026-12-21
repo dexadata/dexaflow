@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_deploy/
 title: "dexaflow deploy"
 linkTitle: "deploy"
-weight: 42
+weight: 43
 ---
 
 Build, push, and register a DAG to a control plane (Cluster).

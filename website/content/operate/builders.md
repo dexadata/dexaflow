@@ -270,7 +270,15 @@ image (or the whole image, for dependencies that are not pinned), when:
   daemon's pip would honor it, and the dependency layer resolves from PyPI;
 - uv finds no set of wheels: a dependency has no wheel for a platform, it
   conflicts with a package of the base image at another version, or PyPI
-  cannot be reached. The builder line carries uv's reason.
+  cannot be reached. The builder line carries uv's reason;
+- the packages of the base image hold back a dependency that is not pinned
+  to one version: uv resolves it, with every package of the base pinned, to
+  an older release than it resolves to without them, because a newer release
+  needs another version of a package the base ships. The whole build's pip
+  moves that package instead. The builder line names the dependency and both
+  versions, such as `apache-airflow-providers-google 6.0.0 instead of
+  23.1.0`. A dependency pinned with `==` is not compared: uv installs that
+  release or says why it cannot.
 
 With a [package index](#build-arguments-secrets-and-a-private-package-index),
 uv resolves and installs from it instead of PyPI; its URL and credentials

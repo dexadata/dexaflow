@@ -174,7 +174,66 @@ func (p *wheelPlan) resolve(ctx context.Context, cfg *domain.LeoflowConfig, deps
 	if err != nil {
 		return wheelPlatform{}, fmt.Sprintf("uv could not resolve the dependencies for %s: %v", platform, err)
 	}
+	if why = p.heldBack(ctx, wp, deps); why != "" {
+		return wheelPlatform{}, why
+	}
 	return wp, ""
+}
+
+// heldBack says which dependencies the packages of the base hold back, or
+// "". The dependency layer cannot replace a file of the base, so its
+// resolution pins every distribution of the base, and a dependency whose
+// newer releases need another version of one of them resolves, with no
+// error, to the newest release that does not: apache-airflow-providers-google
+// fell back to 6.0.0, a release for Airflow 2, because google-genai caps
+// tenacity under the release the base shipped. The whole build installs
+// with pip, which moves the package of the base instead. Only a dependency
+// not pinned to one version and not in the base is compared, against a
+// resolution without the base's constraints; when that resolution fails,
+// nothing is said, since the one with them stands.
+func (p *wheelPlan) heldBack(ctx context.Context, wp wheelPlatform, deps []string) string {
+	inBase := map[string]bool{}
+	for _, d := range wp.base.Dists {
+		inBase[normalizedName(d)] = true
+	}
+	var loose []string
+	for _, d := range unpinned(deps) {
+		if n := normalizedName(strings.TrimSpace(d)); n != "" && !inBase[n] && !slices.Contains(loose, n) {
+			loose = append(loose, n)
+		}
+	}
+	if len(loose) == 0 {
+		return ""
+	}
+	free, err := p.uv.compile(ctx, wp.tag, wp.base.Python, nil, deps)
+	if err != nil {
+		return ""
+	}
+	var held []string
+	for _, n := range loose {
+		with, without := resolvedVersion(wp.resolved, n), resolvedVersion(free, n)
+		if with != "" && without != "" && with != without {
+			held = append(held, fmt.Sprintf("%s %s instead of %s", n, with, without))
+		}
+	}
+	if len(held) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the packages of the base image hold back %s on %s: a newer release needs another version of a "+
+		"package the base ships, which the dependency layer cannot replace; pin the dependency to the release you want "+
+		"(name==version) to see the conflict, or keep the whole build, where pip moves the package of the base",
+		strings.Join(held, ", "), wp.platform)
+}
+
+// resolvedVersion is the version of the distribution named name in
+// resolved, or "".
+func resolvedVersion(resolved []resolvedDist, name string) string {
+	for _, d := range resolved {
+		if d.name == name {
+			return d.version
+		}
+	}
+	return ""
 }
 
 // runtimeBaseBlocker says why bi is not a runtime base the dependency layer

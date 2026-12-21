@@ -1,0 +1,87 @@
+{
+ "metadata": {
+  "adapter_type": "postgres",
+  "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
+  "dbt_version": "1.10.23"
+ },
+ "nodes": {
+  "model.shop.orders_by_country": {
+   "alias": "orders_by_country",
+   "config": {
+    "materialized": "view"
+   },
+   "database": "leoflow_dbt",
+   "depends_on": {
+    "nodes": [
+     "model.shop.paid_orders",
+     "seed.shop.countries"
+    ]
+   },
+   "name": "orders_by_country",
+   "relation_name": "\"leoflow_dbt\".\"analytics\".\"orders_by_country\"",
+   "resource_type": "model",
+   "schema": "analytics",
+   "unique_id": "model.shop.orders_by_country"
+  },
+  "model.shop.paid_orders": {
+   "alias": "paid_orders",
+   "config": {
+    "materialized": "ephemeral"
+   },
+   "database": "leoflow_dbt",
+   "depends_on": {
+    "nodes": [
+     "model.shop.stg_orders"
+    ]
+   },
+   "name": "paid_orders",
+   "relation_name": null,
+   "resource_type": "model",
+   "schema": "analytics",
+   "unique_id": "model.shop.paid_orders"
+  },
+  "model.shop.stg_orders": {
+   "alias": "stg_orders",
+   "config": {
+    "materialized": "table"
+   },
+   "database": "leoflow_dbt",
+   "depends_on": {
+    "nodes": [
+     "source.shop.raw.orders"
+    ]
+   },
+   "name": "stg_orders",
+   "relation_name": "\"leoflow_dbt\".\"analytics\".\"stg_orders\"",
+   "resource_type": "model",
+   "schema": "analytics",
+   "unique_id": "model.shop.stg_orders"
+  },
+  "seed.shop.countries": {
+   "alias": "countries",
+   "config": {
+    "materialized": "seed"
+   },
+   "database": "leoflow_dbt",
+   "depends_on": {
+    "nodes": []
+   },
+   "name": "countries",
+   "relation_name": "\"leoflow_dbt\".\"analytics\".\"countries\"",
+   "resource_type": "seed",
+   "schema": "analytics",
+   "unique_id": "seed.shop.countries"
+  }
+ },
+ "sources": {
+  "source.shop.raw.orders": {
+   "database": "leoflow_dbt",
+   "identifier": "orders",
+   "name": "orders",
+   "relation_name": "\"leoflow_dbt\".\"raw\".\"orders\"",
+   "resource_type": "source",
+   "schema": "raw",
+   "unique_id": "source.shop.raw.orders"
+  }
+ }
+}

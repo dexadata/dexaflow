@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_dags_dbt-manifest/
 title: "dexaflow dags dbt-manifest"
 linkTitle: "dags dbt-manifest"
-weight: 35
+weight: 36
 ---
 
 Export the dbt manifest.json a DAG version was compiled from.

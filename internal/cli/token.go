@@ -20,6 +20,7 @@ func newAuthCommand() *cobra.Command {
 	auth.AddCommand(newCreateTokenCommand())
 	auth.AddCommand(newLoginCommand())
 	auth.AddCommand(newCreateUserCommand())
+	auth.AddCommand(newUpdateUserCommand())
 	auth.AddCommand(newTokensCommand())
 	auth.AddCommand(newCITokenCommand())
 	return auth

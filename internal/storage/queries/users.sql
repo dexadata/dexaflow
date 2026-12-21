@@ -233,3 +233,60 @@ SET oidc_provider = $3, oidc_subject = $4, password_hash = NULL,
 WHERE id = $1 AND tenant_id = $2
   AND is_active
   AND oidc_provider IS NULL AND oidc_subject IS NULL;
+
+-- name: LockTenantUserAdmins :exec
+-- Serializes the admin user changes of one tenant for the rest of the
+-- transaction (#2229), so two admins removing each other's admin role, or
+-- deactivating each other, at the same time cannot both pass the check that
+-- the tenant keeps an active admin.
+SELECT pg_advisory_xact_lock(hashtextextended('dexaflow.user_admins:' || ($1::uuid)::text, 0));
+
+-- name: GetTenantUserForUpdate :one
+-- One user of the tenant, locked for the change an admin makes through PATCH
+-- /api/v2/users/{user_id} (#2229). local is true for a password account: no
+-- single sign-on or trusted issuer identity, whose roles come from the
+-- identity provider and which has no password to set.
+SELECT u.id, u.email, u.is_active, (u.oidc_subject IS NULL)::bool AS local
+FROM users u
+WHERE u.tenant_id = $1 AND u.id = $2
+FOR UPDATE;
+
+-- name: CountActiveTenantAdmins :one
+-- How many active users of the tenant are administrators, with the same
+-- predicate as CountUserAdminGrants: a role named admin, a permission with the
+-- admin action, or a write on users. PATCH /api/v2/users/{user_id} refuses a
+-- change that takes this from one or more to zero (#2229).
+SELECT COUNT(DISTINCT u.id)
+FROM users u
+JOIN user_roles ur ON ur.user_id = u.id
+JOIN roles r ON r.id = ur.role_id
+WHERE u.tenant_id = $1 AND u.is_active
+  AND (r.name = 'admin' OR EXISTS (
+      SELECT 1
+      FROM role_permissions rp
+      JOIN permissions p ON p.id = rp.permission_id
+      WHERE rp.role_id = r.id
+        AND (p.action = 'admin' OR (p.action = 'write' AND p.resource IN ('user', '*')))
+  ));
+
+-- name: SetUserPasswordByID :exec
+-- An admin sets a local user's password (#2229). It always stamps
+-- sessions_valid_after, so the sessions and renewals the user had are refused
+-- and the user signs in again with the new password.
+UPDATE users
+SET password_hash = $2, sessions_valid_after = now()
+WHERE id = $1;
+
+-- name: GetTenantUser :one
+-- One user of the tenant with its role names, sorted, for the answer of PATCH
+-- /api/v2/users/{user_id}.
+SELECT u.id, u.email, u.is_active, u.created_at,
+    ARRAY(
+        SELECT r.name
+        FROM user_roles ur
+        JOIN roles r ON r.id = ur.role_id
+        WHERE ur.user_id = u.id
+        ORDER BY r.name
+    )::text[] AS roles
+FROM users u
+WHERE u.tenant_id = $1 AND u.id = $2;

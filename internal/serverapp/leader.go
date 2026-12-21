@@ -113,7 +113,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 
 	drain := func() {}
 	if cfg.Scheduler.Enabled {
-		sched, dispatchOn, dispatchCloser, serr := startScheduler(ctx, cfg, schedPG, repo, schedExec, authn, warmReg, xchg.podCaches(), logSink, extraHooks, lease, closeLease, logger, metrics)
+		sched, dispatchOn, dispatchCloser, serr := startScheduler(ctx, cfg, schedPG, repo, schedExec, authn, warmReg, xchg.podCaches(), logSink, xcomSvc, extraHooks, lease, closeLease, logger, metrics)
 		if serr != nil {
 			closeLease()
 			releaseSchedPG()
@@ -186,7 +186,7 @@ func agentExecStore(ctx context.Context, pg *storage.Postgres, execStore *storag
 	return execStore.OnPool(agentPG), release, nil
 }
 
-func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, warmPools *agentrpc.WorkerRegistry, podCaches podCacheSink, logSink logs.Sink, extraHooks []admission.Hook, lease *storage.SchedulerLease, closeLease func(), logger *slog.Logger, metrics *observability.Metrics) (*scheduler.Scheduler, bool, io.Closer, error) {
+func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, warmPools *agentrpc.WorkerRegistry, podCaches podCacheSink, logSink logs.Sink, xcoms lineage.XComFetcher, extraHooks []admission.Hook, lease *storage.SchedulerLease, closeLease func(), logger *slog.Logger, metrics *observability.Metrics) (*scheduler.Scheduler, bool, io.Closer, error) {
 	alertClient, err := alertHTTPClient(cfg.Scheduler.Alerts)
 	if err != nil {
 		return nil, false, nil, err
@@ -242,7 +242,7 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 	// emitter sends from its own goroutine, so a slow catalog never holds
 	// the tick.
 	if cfg.Lineage.Enabled {
-		emitter := lineage.New(cfg.Lineage, version.Get().Version, metrics.RecordLineageEvent, logger)
+		emitter := newLineageEmitter(cfg.Lineage, xcoms, metrics.RecordLineageEvent, logger)
 		go emitter.Run(ctx)
 		sched.SetLineageEmitter(emitter)
 		logger.Info("OpenLineage emission enabled", "namespace", cfg.Lineage.Namespace)
@@ -329,4 +329,15 @@ func schedulerPool(ctx context.Context, pg *storage.Postgres, cfg *config.Server
 		onFenced = func() { metrics.RecordSchedulerDecision("leader_write_fenced") }
 	}
 	return pg.ForFencedScheduler(ctx, dbOptions(cfg.Database), lease, onFenced)
+}
+
+// newLineageEmitter is the OpenLineage emitter of an enabled lineage section:
+// a successful task's event carries the datasets its agent stored in xcoms
+// (ADR 0059 Amendment C).
+func newLineageEmitter(cfg config.LineageSection, xcoms lineage.XComFetcher, observe func(string), logger *slog.Logger) *lineage.Emitter {
+	emitter := lineage.New(cfg, version.Get().Version, observe, logger)
+	if xcoms != nil {
+		emitter.SetDatasets(lineage.NewXComDatasets(xcoms))
+	}
+	return emitter
 }

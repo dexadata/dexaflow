@@ -1,0 +1,3 @@
+kind: Changed
+body: '**A single-tenant install names the multi-tenant settings it ignores** (#2762 follow-up): under `tenancy.mode: single` with one tenant, the chart''s install notes and the server''s boot log warn when `auth.trusted_issuer.allowed_tenants` lists a tenant other than `default` or `auth.trusted_issuer.host_pattern` is set. Nothing is refused. The Multitenancy page lists every setting that only matters with several tenants, and the chart values say which ones they are.'
+time: 2026-12-21T15:00:00.000000+00:00
