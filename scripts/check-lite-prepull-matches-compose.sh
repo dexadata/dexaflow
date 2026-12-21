@@ -7,7 +7,7 @@
 # tag is written into the workflow. Two copies of a version string with nothing
 # between them is how the docs/adr links and the dependabot directories rotted,
 # so this is the gate for it. The tree already carries two Postgres majors
-# (docker-compose.yml runs 17-alpine, docker-compose.dev.yaml runs 16), so
+# (docker-compose.yml runs 18-alpine, docker-compose.dev.yaml runs 18 and 16), so
 # "someone bumps the wrong file" is not hypothetical here.
 #
 # If they drift, the pre-pull silently fetches an image nobody starts, the real

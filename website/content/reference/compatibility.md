@@ -17,9 +17,10 @@ Every cell carries one of three marks:
 ## 0.6.x
 
 Read against the CI jobs below on 2026-12-08, for `v0.6.0-rc.3`. The
-PostgreSQL rows are those of 0.6.1, which moved CI to PostgreSQL 18
-([#2572](https://github.com/dexadata/dexaflow/issues/2572)); 0.6.0 was tested
-on 16.
+PostgreSQL rows are those of 0.6.3: PostgreSQL 18 is the one tested version
+([#2572](https://github.com/dexadata/dexaflow/issues/2572)), and every other
+major is best effort. 0.6.0 was tested on 16; 0.6.1 and 0.6.2 also ran the
+integration tests on 16.
 
 {{% compatibility "0.6.x" %}}
 
