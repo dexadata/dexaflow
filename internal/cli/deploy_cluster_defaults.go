@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -32,10 +33,16 @@ type clusterRead struct {
 }
 
 // layer returns the cluster's defaults as the last layer of a deploy to
-// serverURL, nil when it advertises none (an older server answers 404). Any
-// other failure is an error that stops the deploy: going on with the local
-// settings built for a platform, base image, source mode or builder the
-// cluster did not choose, and registered the result as current.
+// serverURL, nil when it advertises none (an older server answers 404).
+//
+// An answer the deploy cannot use (an error status, a body or a value no
+// deploy could use) is an error that stops the deploy: going on with the
+// local settings built for a platform, base image, source mode or builder
+// the cluster did not choose, and registered the result as current. No
+// answer at all (the server unreachable, a timeout) is a *clusterUnreached:
+// the deploy settles its local config without the layer, so the local
+// checks and the reachability check report first, and stops right after
+// the server answers the preflight (deployRun.checkServer).
 func (c *clusterDefaultsCache) layer(ctx context.Context, serverURL, token string) (*defaultsLayer, error) {
 	if c == nil {
 		return deployClusterLayer(ctx, serverURL, token)
@@ -53,16 +60,32 @@ func (c *clusterDefaultsCache) layer(ctx context.Context, serverURL, token strin
 	return l, err
 }
 
+// clusterUnreached is a read of the deploy defaults that got no answer from
+// the server.
+type clusterUnreached struct{ err error }
+
+// Error implements error.
+func (e *clusterUnreached) Error() string { return e.err.Error() }
+
+// Unwrap returns the read error.
+func (e *clusterUnreached) Unwrap() error { return e.err }
+
 // deployClusterLayer is clusterLayer for a deploy, with an error that says
-// why the deploy stops and what to do.
+// why the deploy stops and what to do; a read that got no answer is a
+// *clusterUnreached around it.
 func deployClusterLayer(ctx context.Context, serverURL, token string) (*defaultsLayer, error) {
 	l, err := clusterLayer(ctx, serverURL, token)
-	if err != nil {
-		return nil, fmt.Errorf("reading the deploy defaults of %s: %w\n"+
-			"  the deploy stops rather than build with settings the cluster did not choose (platforms, base image, "+
-			"source mode, remote builder); retry, or fix deploy.defaults on the server (dexaflow doctor shows them)", serverURL, err)
+	if err == nil {
+		return l, nil
 	}
-	return l, nil
+	stop := fmt.Errorf("reading the deploy defaults of %s: %w\n"+
+		"  the deploy stops rather than build with settings the cluster did not choose (platforms, base image, "+
+		"source mode, remote builder); retry, or fix deploy.defaults on the server (dexaflow doctor shows them)", serverURL, err)
+	var uerr *url.Error
+	if errors.As(err, &uerr) {
+		return nil, &clusterUnreached{err: stop}
+	}
+	return nil, stop
 }
 
 // buildClusterLayer is the cluster layer of `build --push`: the deploy

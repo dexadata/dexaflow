@@ -305,11 +305,14 @@ that a `min_idle_workers` the project sets keeps no worker warm.
 
 A server from before this endpoint answers 404, and the deploy then resolves
 exactly as it did before, without a message. Any other failure to read the
-defaults (an error status, a timeout, an answer that is not usable) stops the
-deploy, `--plan` included, before anything is built: going on with the local
-settings would build for a platform, a base image or a builder the cluster
-did not choose, and register that image as current. Retry, or fix
-`deploy.defaults` on the server.
+defaults stops the deploy before anything is compiled or built: going on with
+the local settings would build for a platform, a base image or a builder the
+cluster did not choose, and register that image as current. An answer that
+is not usable (an error status, a body or a value no deploy could use) stops
+it at once, `--plan` included. A read that gets no answer (the server
+unreachable, a timeout) warns, and the deploy stops right after the
+preflight if the server answers that; `--plan`, which builds nothing, goes on
+with the local settings. Retry, or fix `deploy.defaults` on the server.
 
 `build --push` reads them too, from the server a deploy would go to (the
 target in use, `DEXAFLOW_SERVER_URL` or `server_url`), because

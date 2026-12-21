@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -674,7 +675,7 @@ func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 		}
 		return serr
 	}
-	cluster, cerr := o.cluster.layer(cmdContext(cmd), choice.URL, token)
+	cluster, unreached, cerr := deployClusterDefaults(cmd, o, choice.URL, token)
 	if cerr != nil {
 		return cerr
 	}
@@ -705,8 +706,25 @@ func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 		return fmt.Errorf("deploy aborted")
 	}
 	d := &deployRun{cmd: cmd, dir: dir, o: o, cfg: cfg, serverURL: serverURL, token: token, cluster: cluster, settings: settings,
-		sourceMode: prov.sourceMode}
+		sourceMode: prov.sourceMode, clusterUnread: unreached}
 	return d.run()
+}
+
+// deployClusterDefaults reads the cluster's deploy defaults for a deploy to
+// serverURL (clusterDefaultsCache.layer). An unusable answer is an error; a
+// read that got no answer is warned about and returned as unreached, for
+// deployRun.checkServer to stop on once the server answers.
+func deployClusterDefaults(cmd *cobra.Command, o deployOptions, serverURL, token string) (*defaultsLayer, *clusterUnreached, error) {
+	cluster, err := o.cluster.layer(cmdContext(cmd), serverURL, token)
+	var unreached *clusterUnreached
+	if err != nil && !errors.As(err, &unreached) {
+		return nil, nil, err
+	}
+	if unreached != nil {
+		//nolint:errcheck // advisory: the deploy stops once the server answers the preflight
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", unreached)
+	}
+	return cluster, unreached, nil
 }
 
 // deployRun is one DAG's deploy once its config and server are resolved.
@@ -730,6 +748,10 @@ type deployRun struct {
 	// preflightWarnings is what the dry run of the register warned about,
 	// already printed.
 	preflightWarnings []string
+	// clusterUnread is set when the cluster's deploy defaults got no answer:
+	// the deploy stops as soon as the server answers the preflight, since it
+	// would otherwise build without them.
+	clusterUnread *clusterUnreached
 }
 
 // readStateBefore records, for --active, whether the DAG was paused before
@@ -908,6 +930,11 @@ func (d *deployRun) checkServer(ctx context.Context) (serverAccess, error) {
 	access, err := checkServerAccess(ctx, d.cmd.ErrOrStderr(), d.serverURL, d.token, d.cfg.DagID, d.o.pausedOverride())
 	if err != nil {
 		return serverAccess{}, err
+	}
+	if d.clusterUnread != nil {
+		// The server answers now but did not answer for its deploy
+		// defaults: building without them is what this guards against.
+		return serverAccess{}, d.clusterUnread
 	}
 	_, werr := fmt.Fprintf(d.cmd.OutOrStdout(), "preflight:  control plane %s answers, the token may deploy\n", d.serverURL)
 	return access, werr

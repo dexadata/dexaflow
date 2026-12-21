@@ -230,6 +230,52 @@ func TestUnusableClusterDefaultsStopTheDeploy(t *testing.T) {
 	}
 }
 
+// droppedDefaults answers every request as next does, except the deploy
+// defaults, whose connection it closes with no answer: one failed read of a
+// server that answers the rest of the deploy.
+type droppedDefaults struct{ next http.Handler }
+
+func (d droppedDefaults) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/v2/deployDefaults" {
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hj.Hijack(); err == nil {
+				_ = conn.Close()
+				return
+			}
+		}
+		panic(http.ErrAbortHandler)
+	}
+	d.next.ServeHTTP(w, r)
+}
+
+// TestUnansweredClusterDefaultsStopTheDeployAfterThePreflight: a read of the
+// deploy defaults that gets no answer, from a server that then answers the
+// preflight, stops the deploy before the compile and the build. --plan,
+// which builds nothing, warns and plans with the local settings.
+func TestUnansweredClusterDefaultsStopTheDeployAfterThePreflight(t *testing.T) {
+	dir, stub, builderLog := clusterProject(t, "registry: {url: quay.io/me}\n")
+	fake := &deployServer{status: http.StatusNotFound}
+	srv := httptest.NewServer(droppedDefaults{next: fake})
+	defer srv.Close()
+	out, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--yes", "--config", emptyConfig(t))
+	if err == nil || !strings.Contains(err.Error(), "reading the deploy defaults of "+srv.URL) {
+		t.Fatalf("deploy went on after an unanswered deployDefaults read: err %v\n%s", err, out)
+	}
+	if b, rerr := os.ReadFile(builderLog); rerr == nil && len(b) > 0 {
+		t.Errorf("the builder ran:\n%s", b)
+	}
+	if compiled(dir) || fake.registers != 0 {
+		t.Errorf("compiled=%v registers=%d, want nothing done", compiled(dir), fake.registers)
+	}
+	_, errOut, perr := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--plan", "--config", emptyConfig(t))
+	if perr != nil {
+		t.Fatalf("deploy --plan: %v", perr)
+	}
+	if !strings.Contains(errOut, "warning: reading the deploy defaults of "+srv.URL) {
+		t.Errorf("--plan does not warn:\n%s", errOut)
+	}
+}
+
 // TestBuildPushStillWarnsOnUnusableClusterDefaults: `build --push` registers
 // nothing, so it keeps warning and building with the local settings.
 func TestBuildPushStillWarnsOnUnusableClusterDefaults(t *testing.T) {
