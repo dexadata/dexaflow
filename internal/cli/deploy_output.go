@@ -27,6 +27,7 @@ const (
 	deployStatusRegistered = "registered" // a new version was registered
 	deployStatusUnchanged  = "unchanged"  // the server already had this exact content
 	deployStatusCurrent    = "current"    // the content label is the current version: nothing built
+	deployStatusReverted   = "reverted"   // the content label was an older version, made current again: nothing built
 	deployStatusPlanned    = "planned"    // --plan: what a deploy would do
 	deployStatusRefused    = "refused"    // --plan: a deploy would be refused
 	deployStatusFailed     = "failed"     // --all: this DAG's deploy failed

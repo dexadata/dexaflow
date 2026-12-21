@@ -44,6 +44,10 @@ func TestRegisterVersionBuildInfo(t *testing.T) {
 			{name: "builder control", query: "?build_builder=a%0Ab", refused: "build_builder"},
 			{name: "base image too long", query: "?build_base_image=" + strings.Repeat("i", 513), refused: "build_base_image"},
 			{name: "cli version bidi", query: "?build_cli_version=v1%E2%80%AE", refused: "build_cli_version"},
+			{name: "dirty", query: "?build_commit=abc1234&build_dirty=true", want: &domain.BuildInfo{Commit: "abc1234", Dirty: true}},
+			{name: "not dirty", query: "?build_commit=abc1234&build_dirty=false", want: &domain.BuildInfo{Commit: "abc1234"}},
+			{name: "dirty not a boolean", query: "?build_dirty=yes", refused: "build_dirty"},
+			{name: "dirty empty", query: "?build_dirty=", refused: "build_dirty"},
 		} {
 			t.Run(route+" "+tc.name, func(t *testing.T) {
 				repo := &fakeVersionRepo{created: true}
