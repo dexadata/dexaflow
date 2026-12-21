@@ -1915,6 +1915,25 @@ tasks, so the branch fails as if the id were unknown. A `BaseBranchOperator`
 subclass and `BranchSQLOperator` also need the agent and runtime of 0.6.3 in
 the DAG's image; rebuild it before deploying such a DAG.
 
+## Upgrading to 0.6.3: PostgreSQL 18 is the one tested version
+
+0.6.3 tests only on PostgreSQL 18. Up to 0.6.2 the integration tests also ran
+on 16 and the [compatibility page](/reference/compatibility/) listed 15 to 17
+as supported; from 0.6.3 every major other than 18 is best effort: nothing
+stops Dexaflow from starting on it, and no CI job checks that it works. Nothing
+in the binary changes, so an upgrade does not need a database move to start.
+Plan one anyway:
+
+- **Cluster**: move the external Postgres to 18 with your provider's major
+  version upgrade (Cloud SQL, RDS and Azure Database each have one) or with
+  `pg_dump` and restore, during a window with the control plane scaled to
+  zero. Take a [backup](/operate/backup-restore/#cluster-helm) first.
+- **Lite**: an install from before 0.6.1 still runs 16; move it with
+  [`dexaflow lite postgres upgrade`](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
+- **`make dev-up`** (contributors): `docker-compose.yml` moves its Postgres
+  from 17 to 18, on a new volume; its comment says how to carry the old data
+  over.
+
 ## Upgrading to 0.6.3: a new install runs without Redis
 
 With `datastore` unset, the chart now picks the datastore the way the server

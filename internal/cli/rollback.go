@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/domain"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
@@ -99,7 +100,7 @@ func newAPIClient(cmd *cobra.Command, serverURL, token string) (*apiclient.Clien
 	if err != nil {
 		return nil, err
 	}
-	c, err := cliAPIClient(base, bearer)
+	c, err := httpclient.NewAPI(base, bearer)
 	if err != nil {
 		return nil, fmt.Errorf("building the API client: %w", err)
 	}

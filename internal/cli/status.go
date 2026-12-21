@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/envcompat"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
@@ -434,7 +435,7 @@ func (e *targetUnreadable) Unwrap() error { return e.err }
 // the reads with an error for the whole target; any other failure, a 403
 // included, is recorded on its DAG.
 func readTargetState(ctx context.Context, serverURL, token string, projects []statusProject, lastRun bool) ([]remoteDag, error) {
-	c, err := cliAPIClient(serverURL, token, apiclient.WithHTTPClient(cliHTTPClient(statusReadTimeout)))
+	c, err := httpclient.NewAPI(serverURL, token, apiclient.WithHTTPClient(httpclient.NewHTTP(statusReadTimeout)))
 	if err != nil {
 		return nil, fmt.Errorf("building the API client: %w", err)
 	}

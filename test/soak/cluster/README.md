@@ -45,7 +45,7 @@ not create. `down` refuses until `collect` has run in the past hour.
    bootstrap admin password is also written, mode 0600, to the state directory
    (`~/.dexaflow-soak-cluster/<context>__<namespace>/admin-password`), for the
    UI. Nothing secret is printed or written to the evidence volume.
-3. Postgres 16 (StatefulSet, with a `faultctl` container sharing its process
+3. Postgres 18 (StatefulSet, with a `faultctl` container sharing its process
    namespace) and Redis 7 (`noeviction`).
 4. The monitor, the fixture and the seeder, built for the nodes' architecture,
    and a checksum-verified `kubectl`, copied into the evidence volume. The

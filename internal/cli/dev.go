@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dexadata/dexaflow/internal/auth"
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/config"
 )
 
@@ -729,7 +730,7 @@ func devReadyOnce(ctx context.Context, baseURL string) bool {
 	if err != nil {
 		return false
 	}
-	resp, err := cliHTTPClient(0).Do(req)
+	resp, err := httpclient.NewHTTP(0).Do(req)
 	if err != nil {
 		return false
 	}

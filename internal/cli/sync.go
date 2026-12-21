@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
 
@@ -322,7 +323,7 @@ func syncDagOf(d dagStatus, rollback bool) syncDag {
 // absentDags lists the DAGs of the target that no project defines, each
 // with the pause --prune asks for when it is not paused yet.
 func absentDags(cmd *cobra.Command, serverURL, token string, projects []Project, prune bool) ([]syncDag, error) {
-	c, err := cliAPIClient(serverURL, token, apiclient.WithHTTPClient(cliHTTPClient(statusReadTimeout)))
+	c, err := httpclient.NewAPI(serverURL, token, apiclient.WithHTTPClient(httpclient.NewHTTP(statusReadTimeout)))
 	if err != nil {
 		return nil, fmt.Errorf("building the API client: %w", err)
 	}
@@ -354,7 +355,7 @@ func absentDags(cmd *cobra.Command, serverURL, token string, projects []Project,
 // recorded on its DAG and the others still go through.
 func applySync(cmd *cobra.Command, rep *syncReport, token string, projects []Project, o syncOptions) {
 	results := syncDeploys(cmd, rep, projects, o)
-	c, cerr := cliAPIClient(rep.Server, token)
+	c, cerr := httpclient.NewAPI(rep.Server, token)
 	ctx, out := cmdContext(cmd), cmd.OutOrStdout()
 	for i := range rep.Dags {
 		d := &rep.Dags[i]

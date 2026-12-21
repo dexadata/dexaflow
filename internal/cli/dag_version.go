@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dexadata/dexaflow/internal/cli/dockerignore"
+
 	"github.com/dexadata/dexaflow/internal/build"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/version"
@@ -304,7 +306,7 @@ type contentWalker struct {
 	// and the project Dockerfile): never skipped, never hashed twice.
 	pinned   map[string]bool
 	manifest string // slash path of dbt.manifest relative to dir, or ""
-	ignore   dockerignore
+	ignore   dockerignore.Rules
 	h        hash.Hash
 	// layer collects the entries of the code layer instead of hashing them
 	// (codeLayerFiles).
@@ -349,7 +351,7 @@ func newContentWalker(dir string, cfg *domain.LeoflowConfig, output string, ownD
 			// `COPY .` takes.
 			hashField(h, dockerignoreName, data)
 		}
-		w.ignore = parseDockerignore(data)
+		w.ignore = dockerignore.Parse(data)
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, hashReadError(ignorePath, err)
 	}
@@ -473,8 +475,8 @@ func (w *contentWalker) visit(r hashRootSpec, file, rel string, d fs.DirEntry) e
 	}
 	// A directory the .dockerignore excludes is still walked when a `!` line
 	// may bring part of it back, as the build does.
-	if !r.pinned && rel != "." && w.ignore.excluded(slash) {
-		if d.IsDir() && !w.ignore.mayReinclude(slash) {
+	if !r.pinned && rel != "." && w.ignore.Excluded(slash) {
+		if d.IsDir() && !w.ignore.MayReinclude(slash) {
 			return filepath.SkipDir
 		}
 		return nil

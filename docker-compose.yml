@@ -17,8 +17,21 @@
 #
 # This is for local development only; production runs managed Postgres/Redis.
 services:
+  # PostgreSQL 18, the version CI tests. The 18 image keeps its data under
+  # /var/lib/postgresql/18/docker, so the volume mounts at /var/lib/postgresql,
+  # and it is a new volume: a 17 data directory does not start on 18.
+  #
+  # Upgrading from a checkout that ran postgres:17-alpine: `make dev-up` starts
+  # an empty 18 database and applies the migrations, and the 17 data stays on
+  # the old `leoflow-pgdata` volume, untouched. Dev data is usually disposable;
+  # to keep it, dump it from 17 before you pull this change:
+  #   docker compose exec -T postgres pg_dump -U leoflow -Fc leoflow > dev-pg17.dump
+  # then, after `make dev-up`:
+  #   docker compose exec -T postgres pg_restore -U leoflow -d leoflow --clean --if-exists < dev-pg17.dump
+  # Once you no longer need it, remove the old volume with
+  #   docker volume rm "$(basename "$PWD")_leoflow-pgdata"
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: leoflow
       POSTGRES_PASSWORD: leoflow
@@ -26,7 +39,7 @@ services:
     ports:
       - "127.0.0.1:${DEXAFLOW_DEV_DB_PORT:-${LEOFLOW_DEV_DB_PORT:-5432}}:5432"
     volumes:
-      - leoflow-pgdata:/var/lib/postgresql/data
+      - dexaflow-pg18data:/var/lib/postgresql
       # On a fresh volume, also provision the isolated `leoflow_test` database
       # so integration tests never pollute the dev `leoflow` DB. For an existing
       # volume this init hook does not re-run — use `make test-db`.
@@ -117,5 +130,5 @@ services:
       - "127.0.0.1:9090:9090"
 
 volumes:
-  leoflow-pgdata:
+  dexaflow-pg18data:
   leoflow-redisdata:

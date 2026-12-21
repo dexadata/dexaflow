@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 )
 
 // The compile keeps the manifest.json each dbt project was rendered from next
@@ -176,7 +178,7 @@ func putDbtManifestOnce(ctx context.Context, u, token, version string, body []by
 	}
 	// Large projects' manifests are tens of MiB compressed at worst, and CI
 	// links can be slow.
-	resp, err := cliHTTPClient(10 * time.Minute).Do(req)
+	resp, err := httpclient.NewHTTP(10 * time.Minute).Do(req)
 	if err != nil {
 		return ctx.Err() == nil, err
 	}
