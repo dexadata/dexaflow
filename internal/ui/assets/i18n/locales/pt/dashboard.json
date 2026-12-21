@@ -16,7 +16,7 @@
     "metaDatabase": "Base de Dados de Metadados",
     "scheduler": "Agendador",
     "status": "Estado",
-    "triggerer": "Disparador",
+    "triggerer": "Disparador (Agendador)",
     "unhealthy": "Não saudável"
   },
   "history": "Histórico",

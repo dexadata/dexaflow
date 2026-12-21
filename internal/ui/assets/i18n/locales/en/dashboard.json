@@ -34,7 +34,7 @@
     "metaDatabase": "MetaDatabase",
     "scheduler": "Scheduler",
     "status": "Status",
-    "triggerer": "Triggerer",
+    "triggerer": "Triggerer (via Scheduler)",
     "unhealthy": "Unhealthy"
   },
   "history": "History",

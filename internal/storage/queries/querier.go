@@ -199,6 +199,11 @@ type Querier interface {
 	// interval is the logical date at both ends, as in CreateDagRun.
 	CreateTriggeredDagRun(ctx context.Context, arg CreateTriggeredDagRunParams) (DagRun, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.UUID, error)
+	// The cross-DAG edges of a tenant's active DAGs at their current versions
+	// (ADR 0103, #2344): every external_wait and trigger_dag_run task with the
+	// DAG it names. It reads each current spec once; the dependencies view is
+	// opened by hand, not polled.
+	CrossDagDependencies(ctx context.Context, tenantID pgtype.UUID) ([]CrossDagDependenciesRow, error)
 	// The callback the run's callback attempt was claimed for (ADR 0113):
 	// on_failure or on_success, as the settle recorded it in the operator. No row
 	// when the run has no live callback attempt.
@@ -208,6 +213,10 @@ type Querier interface {
 	// answer (a no-op for a scheduled slot, a conflict for a manual run id) instead
 	// of a refusal, and nothing is written (createRunWithinDailyLimit).
 	DagRunExistsByDagID(ctx context.Context, arg DagRunExistsByDagIDParams) (bool, error)
+	// The runs a clear reaches through an ExternalTaskMarker (ADR 0103 item 6,
+	// #2344): every run of the DAG at the logical date, in the tenant only,
+	// oldest first, bounded.
+	DagRunIDsAtLogicalDate(ctx context.Context, arg DagRunIDsAtLogicalDateParams) ([]string, error)
 	// The version label each listed run is pinned to, in one query. The grid's
 	// ti_summaries stream (polled every few seconds by every open grid) needs it
 	// for every run it shows; a GetDagRun per run made that one round trip per

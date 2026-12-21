@@ -42,7 +42,7 @@
     "metaDatabase": "قاعدة البيانات الوصفية",
     "scheduler": "المُجَدْوِل",
     "status": "الحالة",
-    "triggerer": "المُطلِق",
+    "triggerer": "المُطلِق (المُجَدْوِل)",
     "unhealthy": "غير سليم"
   },
   "history": "التاريخ",

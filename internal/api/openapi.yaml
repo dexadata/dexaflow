@@ -2531,8 +2531,14 @@ components:
       properties:
         metadatabase: { $ref: "#/components/schemas/ComponentHealth" }
         scheduler: { $ref: "#/components/schemas/ComponentHealth" }
-        triggerer: { $ref: "#/components/schemas/ComponentHealth" }
-        dag_processor: { $ref: "#/components/schemas/ComponentHealth" }
+        triggerer:
+          allOf: [{ $ref: "#/components/schemas/ComponentHealth" }]
+          description: "A copy of the scheduler status: the scheduler runs the triggers, there is no separate triggerer."
+        dag_processor:
+          allOf: [{ $ref: "#/components/schemas/ComponentHealth" }]
+          deprecated: true
+          x-deprecated-reason: "Dexaflow has no separate DAG processor; the server no longer sends it."
+          description: "Not sent since 0.6.3: Dexaflow has no separate DAG processor (DAGs are compiled at push). Older servers sent a copy of the scheduler status."
 
     ExecutorInfo:
       type: object

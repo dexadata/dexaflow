@@ -183,6 +183,8 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) CreateDagRun\(ctx context.Context, tenant, dagID string, run domain.DagRun\) \(domain.DagRun, error\)](<#Repository.CreateDagRun>)
   - [func \(r \*Repository\) CreateOIDCUser\(ctx context.Context, tenant, email, provider, subject string, roles \[\]string\) \(\*auth.User, error\)](<#Repository.CreateOIDCUser>)
   - [func \(r \*Repository\) CreateUser\(ctx context.Context, tenant, email, password string, roles \[\]string\) \(domain.User, error\)](<#Repository.CreateUser>)
+  - [func \(r \*Repository\) CrossDagDependencies\(ctx context.Context, tenant string\) \(\[\]domain.CrossDagDependency, error\)](<#Repository.CrossDagDependencies>)
+  - [func \(r \*Repository\) DagRunIDsAtLogicalDate\(ctx context.Context, tenant, dagID string, logicalDate time.Time\) \(\[\]string, error\)](<#Repository.DagRunIDsAtLogicalDate>)
   - [func \(r \*Repository\) DagRunVersionLabels\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(map\[string\]string, error\)](<#Repository.DagRunVersionLabels>)
   - [func \(r \*Repository\) DagStats\(ctx context.Context, tenant string\) \(domain.DagStats, error\)](<#Repository.DagStats>)
   - [func \(r \*Repository\) DagsArePausedAtCreation\(\) bool](<#Repository.DagsArePausedAtCreation>)
@@ -2285,6 +2287,24 @@ CreateUser provisions a new account in the tenant and grants it the given set of
 The insert and the role grants run in a single transaction, so a failure in any grant rolls the user insert back. Without that atomicity a failed grant would leave an account the \(tenant\_id, email\) UNIQUE makes impossible to recreate, every retry would 409 forever with no recovery path.
 
 This backs \`dexaflow auth create\-user\` \(ADR 0008\) and is purely additive: it does not touch the bootstrap/reconcile path.
+
+<a name="Repository.CrossDagDependencies"></a>
+### func \(\*Repository\) [CrossDagDependencies](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dependencies.go#L17>)
+
+```go
+func (r *Repository) CrossDagDependencies(ctx context.Context, tenant string) ([]domain.CrossDagDependency, error)
+```
+
+CrossDagDependencies lists the cross\-DAG tasks of the tenant's active DAGs at their current versions \(ADR 0103, \#2344\): each external\_wait with the DAG it waits on, each trigger\_dag\_run with the DAG it triggers.
+
+<a name="Repository.DagRunIDsAtLogicalDate"></a>
+### func \(\*Repository\) [DagRunIDsAtLogicalDate](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dependencies.go#L41>)
+
+```go
+func (r *Repository) DagRunIDsAtLogicalDate(ctx context.Context, tenant, dagID string, logicalDate time.Time) ([]string, error)
+```
+
+DagRunIDsAtLogicalDate lists the runs of dagID at logicalDate in the tenant, oldest first, at most 100: the runs a clear reaches through an ExternalTaskMarker \(ADR 0103 item 6, \#2344\). A DAG the tenant does not have is domain.ErrNotFound.
 
 <a name="Repository.DagRunVersionLabels"></a>
 ### func \(\*Repository\) [DagRunVersionLabels](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L161>)

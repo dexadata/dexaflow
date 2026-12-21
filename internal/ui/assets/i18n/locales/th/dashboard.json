@@ -14,7 +14,7 @@
     "metaDatabase": "MetaDatabase",
     "scheduler": "Scheduler",
     "status": "สถานะ",
-    "triggerer": "Triggerer",
+    "triggerer": "Triggerer (Scheduler)",
     "unhealthy": "ไม่ปกติ"
   },
   "history": "ประวัติ",

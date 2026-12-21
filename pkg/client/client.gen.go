@@ -670,10 +670,14 @@ type ExecutorInfo struct {
 
 // HealthInfo defines model for HealthInfo.
 type HealthInfo struct {
+	// DagProcessor Not sent since 0.6.3: Dexaflow has no separate DAG processor (DAGs are compiled at push). Older servers sent a copy of the scheduler status.
+	// Deprecated: Dexaflow has no separate DAG processor; the server no longer sends it.
 	DagProcessor *ComponentHealth `json:"dag_processor,omitempty"`
 	Metadatabase *ComponentHealth `json:"metadatabase,omitempty"`
 	Scheduler    *ComponentHealth `json:"scheduler,omitempty"`
-	Triggerer    *ComponentHealth `json:"triggerer,omitempty"`
+
+	// Triggerer A copy of the scheduler status: the scheduler runs the triggers, there is no separate triggerer.
+	Triggerer *ComponentHealth `json:"triggerer,omitempty"`
 }
 
 // PatchUserRequest defines model for PatchUserRequest.

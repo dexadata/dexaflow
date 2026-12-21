@@ -36,7 +36,7 @@
     "metaDatabase": "מטא מסד-נתונים",
     "scheduler": "מתזמן",
     "status": "סטאטוס",
-    "triggerer": "מנהל תהליכים בהמתנה",
+    "triggerer": "מנהל תהליכים בהמתנה (מתזמן)",
     "unhealthy": "לא תקין"
   },
   "history": "היסטוריה",
