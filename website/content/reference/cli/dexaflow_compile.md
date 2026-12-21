@@ -18,7 +18,7 @@ dexaflow compile [path] [flags]
 ```
       --build                build the DAG container image (requires --image)
       --builder string       image build tool to shell out to (e.g. docker, podman, nerdctl) (default "docker")
-      --dag-version string   DAG version label (default: git describe of the project directory, or dev outside git, plus a hash of the DAG's content)
+      --dag-version string   DAG version label (default: c- and a hash of the DAG's content, which git does not change)
       --dockerfile string    Dockerfile path relative to the DAG directory (default "Dockerfile")
   -h, --help                 help for compile
       --image string         container image reference for the DAG

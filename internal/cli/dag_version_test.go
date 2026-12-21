@@ -91,8 +91,8 @@ func TestDefaultDAGVersionOutsideGitUsesFixedBase(t *testing.T) {
 	t.Parallel()
 	dir := versionProject(t, "")
 	label := labelOf(t, dir)
-	if !regexp.MustCompile(`^dev-[0-9a-f]{12}$`).MatchString(label) {
-		t.Errorf("label outside git = %q, want dev-<12 hex>", label)
+	if !regexp.MustCompile(`^c-[0-9a-f]{16}$`).MatchString(label) {
+		t.Errorf("label outside git = %q, want c-<16 hex>", label)
 	}
 }
 
@@ -174,19 +174,54 @@ func TestDefaultDAGVersionDbtIgnoresParseArtifacts(t *testing.T) {
 	}
 }
 
-func TestDefaultDAGVersionUsesGitOfProjectDirNotCwd(t *testing.T) {
+func TestDefaultDAGVersionDoesNotDependOnGit(t *testing.T) {
 	t.Parallel()
 	// The test process runs inside this repository's checkout; the project is
-	// its own repository, tagged v1.2.3. The label must come from the project.
+	// its own repository, tagged v1.2.3. The label names the content only, so
+	// it is the one the same content gets outside git.
 	dir := versionProject(t, "")
+	outside := labelOf(t, dir)
 	gitInitTagged(t, dir, "v1.2.3")
-	label := labelOf(t, dir)
-	if !regexp.MustCompile(`^v1\.2\.3-[0-9a-f]{12}$`).MatchString(label) {
-		t.Errorf("label = %q, want v1.2.3-<hash> from the project's own repository", label)
+	if label := labelOf(t, dir); label != outside {
+		t.Errorf("label in git = %q, want %q, the label of the same content outside git", label, outside)
 	}
 	rev := readGitRevision(context.Background(), dir)
 	if rev.exactTag != "v1.2.3" || rev.sha == "" {
 		t.Errorf("revision = %+v, want exact tag v1.2.3 and a sha", rev)
+	}
+}
+
+// TestDefaultDAGVersionIsStableAcrossCommits: a commit that does not touch
+// what the DAG is built from keeps the label, and a shallow clone of the
+// repository labels the project as the full one does. The label used to
+// start with `git describe`, so every commit anywhere in the repository gave
+// every DAG a new label (a rebuild and a new version per DAG per push), and
+// a CI clone without the history or the tags labeled the same content
+// differently from a laptop.
+func TestDefaultDAGVersionIsStableAcrossCommits(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	project := filepath.Join(repo, "dags", "etl")
+	writeProjectFile(t, project, "dag.py", "# dag\n")
+	writeProjectFile(t, project, "dexaflow.yaml", "dag_id: etl\n")
+	writeProjectFile(t, repo, "docs/notes.md", "one\n")
+	gitInitTagged(t, repo, "v1.0.0")
+	first := labelOf(t, project)
+	writeProjectFile(t, repo, "docs/notes.md", "two\n")
+	gitRun(t, repo, "commit", "-q", "-am", "unrelated")
+	gitRun(t, repo, "tag", "v1.1.0")
+	if got := labelOf(t, project); got != first {
+		t.Errorf("an unrelated commit moved the label from %q to %q", first, got)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitRun(t, t.TempDir(), "clone", "-q", "--depth", "1", "--no-tags", "file://"+repo, clone)
+	if got := labelOf(t, filepath.Join(clone, "dags", "etl")); got != first {
+		t.Errorf("a shallow clone labels the project %q, the full clone %q", got, first)
+	}
+	writeProjectFile(t, project, "dag.py", "# dag v2\n")
+	gitRun(t, repo, "commit", "-q", "-am", "v2")
+	if got := labelOf(t, project); got == first {
+		t.Errorf("a change to the DAG kept the label %q", first)
 	}
 }
 
@@ -202,8 +237,8 @@ func TestDefaultDAGVersionDirtyTree(t *testing.T) {
 	}
 	writeProjectFile(t, dir, "dag.py", "# edited\n")
 	dirty := labelOf(t, dir)
-	if !strings.HasPrefix(dirty, "v1.0.0-") || dirty == clean {
-		t.Errorf("dirty label = %q (clean %q), want a new v1.0.0-<hash>", dirty, clean)
+	if !strings.HasPrefix(dirty, "c-") || dirty == clean {
+		t.Errorf("dirty label = %q (clean %q), want a new c-<hash>", dirty, clean)
 	}
 	writeProjectFile(t, dir, "dag.py", "# edited again\n")
 	if again := labelOf(t, dir); again == dirty || again == clean {
@@ -235,17 +270,6 @@ func TestSanitizeImageTag(t *testing.T) {
 		if got := sanitizeImageTag(c.in); got != c.want {
 			t.Errorf("sanitizeImageTag(%q) = %q, want %q", c.in, got, c.want)
 		}
-	}
-}
-
-func TestComposeDefaultLabelKeepsHashWithinTagLimit(t *testing.T) {
-	t.Parallel()
-	got := composeDefaultLabel(strings.Repeat("b/", 100), "0123456789ab")
-	if len(got) > 128 || !strings.HasSuffix(got, "-0123456789ab") || !labelShape.MatchString(got) {
-		t.Errorf("label = %q (len %d), want a valid tag ending in the hash", got, len(got))
-	}
-	if got := composeDefaultLabel("", "0123456789ab"); got != "dev-0123456789ab" {
-		t.Errorf("empty base = %q, want dev-0123456789ab", got)
 	}
 }
 
@@ -289,8 +313,8 @@ func TestCompileLabelsFromTheProjectRepository(t *testing.T) {
 		t.Fatalf("two compiles of the same content recorded %q, want one label twice", lines)
 	}
 	f := strings.Split(lines[0], "\t")
-	if !regexp.MustCompile(`^release-2\.0-[0-9a-f]{12}$`).MatchString(f[0]) {
-		t.Errorf("--dag-version %q, want release-2.0-<hash> from the project's repository", f[0])
+	if !regexp.MustCompile(`^c-[0-9a-f]{16}$`).MatchString(f[0]) {
+		t.Errorf("--dag-version %q, want the content label c-<hash>", f[0])
 	}
 	if f[1] != "reg.io/team/etl:release-2.0" {
 		t.Errorf("--image %q, want the project's exact tag, sanitized", f[1])

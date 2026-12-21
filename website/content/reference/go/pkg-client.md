@@ -879,7 +879,7 @@ DryRunRegister is a RequestEditorFn for RegisterDagVersion that sends the regist
 As an argument of the call it runs after the client\-level editors \(WithRequestEditorFn\): an editor of the client that signs the path signs the register path, not the dry run route.
 
 <a name="NewClearDagRunRequest"></a>
-## func [NewClearDagRunRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3783>)
+## func [NewClearDagRunRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3789>)
 
 ```go
 func NewClearDagRunRequest(server string, dagId DagID, dagRunId DagRunID, body ClearDagRunJSONRequestBody) (*http.Request, error)
@@ -888,7 +888,7 @@ func NewClearDagRunRequest(server string, dagId DagID, dagRunId DagRunID, body C
 NewClearDagRunRequest calls the generic ClearDagRun builder with application/json body
 
 <a name="NewClearDagRunRequestWithBody"></a>
-## func [NewClearDagRunRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3794>)
+## func [NewClearDagRunRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3800>)
 
 ```go
 func NewClearDagRunRequestWithBody(server string, dagId DagID, dagRunId DagRunID, contentType string, body io.Reader) (*http.Request, error)
@@ -897,7 +897,7 @@ func NewClearDagRunRequestWithBody(server string, dagId DagID, dagRunId DagRunID
 NewClearDagRunRequestWithBody constructs an http.Request for the ClearDagRun method, with any body, and a specified content type
 
 <a name="NewClearTaskInstancesRequest"></a>
-## func [NewClearTaskInstancesRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3463>)
+## func [NewClearTaskInstancesRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3469>)
 
 ```go
 func NewClearTaskInstancesRequest(server string, dagId DagID, body ClearTaskInstancesJSONRequestBody) (*http.Request, error)
@@ -906,7 +906,7 @@ func NewClearTaskInstancesRequest(server string, dagId DagID, body ClearTaskInst
 NewClearTaskInstancesRequest calls the generic ClearTaskInstances builder with application/json body
 
 <a name="NewClearTaskInstancesRequestWithBody"></a>
-## func [NewClearTaskInstancesRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3474>)
+## func [NewClearTaskInstancesRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3480>)
 
 ```go
 func NewClearTaskInstancesRequestWithBody(server string, dagId DagID, contentType string, body io.Reader) (*http.Request, error)
@@ -915,7 +915,7 @@ func NewClearTaskInstancesRequestWithBody(server string, dagId DagID, contentTyp
 NewClearTaskInstancesRequestWithBody constructs an http.Request for the ClearTaskInstances method, with any body, and a specified content type
 
 <a name="NewCreateAPITokenRequest"></a>
-## func [NewCreateAPITokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2924>)
+## func [NewCreateAPITokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2930>)
 
 ```go
 func NewCreateAPITokenRequest(server string, body CreateAPITokenJSONRequestBody) (*http.Request, error)
@@ -924,7 +924,7 @@ func NewCreateAPITokenRequest(server string, body CreateAPITokenJSONRequestBody)
 NewCreateAPITokenRequest calls the generic CreateAPIToken builder with application/json body
 
 <a name="NewCreateAPITokenRequestWithBody"></a>
-## func [NewCreateAPITokenRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2935>)
+## func [NewCreateAPITokenRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2941>)
 
 ```go
 func NewCreateAPITokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error)
@@ -933,7 +933,7 @@ func NewCreateAPITokenRequestWithBody(server string, contentType string, body io
 NewCreateAPITokenRequestWithBody constructs an http.Request for the CreateAPIToken method, with any body, and a specified content type
 
 <a name="NewCreateConnectionRequest"></a>
-## func [NewCreateConnectionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3091>)
+## func [NewCreateConnectionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3097>)
 
 ```go
 func NewCreateConnectionRequest(server string, body CreateConnectionJSONRequestBody) (*http.Request, error)
@@ -942,7 +942,7 @@ func NewCreateConnectionRequest(server string, body CreateConnectionJSONRequestB
 NewCreateConnectionRequest calls the generic CreateConnection builder with application/json body
 
 <a name="NewCreateConnectionRequestWithBody"></a>
-## func [NewCreateConnectionRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3102>)
+## func [NewCreateConnectionRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3108>)
 
 ```go
 func NewCreateConnectionRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error)
@@ -951,7 +951,7 @@ func NewCreateConnectionRequestWithBody(server string, contentType string, body 
 NewCreateConnectionRequestWithBody constructs an http.Request for the CreateConnection method, with any body, and a specified content type
 
 <a name="NewCreateUserRequest"></a>
-## func [NewCreateUserRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4584>)
+## func [NewCreateUserRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4602>)
 
 ```go
 func NewCreateUserRequest(server string, body CreateUserJSONRequestBody) (*http.Request, error)
@@ -960,7 +960,7 @@ func NewCreateUserRequest(server string, body CreateUserJSONRequestBody) (*http.
 NewCreateUserRequest calls the generic CreateUser builder with application/json body
 
 <a name="NewCreateUserRequestWithBody"></a>
-## func [NewCreateUserRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4595>)
+## func [NewCreateUserRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4613>)
 
 ```go
 func NewCreateUserRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error)
@@ -969,7 +969,7 @@ func NewCreateUserRequestWithBody(server string, contentType string, body io.Rea
 NewCreateUserRequestWithBody constructs an http.Request for the CreateUser method, with any body, and a specified content type
 
 <a name="NewCreateVariableRequest"></a>
-## func [NewCreateVariableRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4737>)
+## func [NewCreateVariableRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4755>)
 
 ```go
 func NewCreateVariableRequest(server string, body CreateVariableJSONRequestBody) (*http.Request, error)
@@ -978,7 +978,7 @@ func NewCreateVariableRequest(server string, body CreateVariableJSONRequestBody)
 NewCreateVariableRequest calls the generic CreateVariable builder with application/json body
 
 <a name="NewCreateVariableRequestWithBody"></a>
-## func [NewCreateVariableRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4748>)
+## func [NewCreateVariableRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4766>)
 
 ```go
 func NewCreateVariableRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error)
@@ -987,7 +987,7 @@ func NewCreateVariableRequestWithBody(server string, contentType string, body io
 NewCreateVariableRequestWithBody constructs an http.Request for the CreateVariable method, with any body, and a specified content type
 
 <a name="NewDeleteConnectionRequest"></a>
-## func [NewDeleteConnectionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3131>)
+## func [NewDeleteConnectionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3137>)
 
 ```go
 func NewDeleteConnectionRequest(server string, connectionId ConnectionID) (*http.Request, error)
@@ -996,7 +996,7 @@ func NewDeleteConnectionRequest(server string, connectionId ConnectionID) (*http
 NewDeleteConnectionRequest constructs an http.Request for the DeleteConnection method
 
 <a name="NewDeleteVariableRequest"></a>
-## func [NewDeleteVariableRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4777>)
+## func [NewDeleteVariableRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4795>)
 
 ```go
 func NewDeleteVariableRequest(server string, variableKey VariableKey) (*http.Request, error)
@@ -1005,7 +1005,7 @@ func NewDeleteVariableRequest(server string, variableKey VariableKey) (*http.Req
 NewDeleteVariableRequest constructs an http.Request for the DeleteVariable method
 
 <a name="NewGetConnectionRequest"></a>
-## func [NewGetConnectionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3165>)
+## func [NewGetConnectionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3171>)
 
 ```go
 func NewGetConnectionRequest(server string, connectionId ConnectionID) (*http.Request, error)
@@ -1014,7 +1014,7 @@ func NewGetConnectionRequest(server string, connectionId ConnectionID) (*http.Re
 NewGetConnectionRequest constructs an http.Request for the GetConnection method
 
 <a name="NewGetDagRequest"></a>
-## func [NewGetDagRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3382>)
+## func [NewGetDagRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3388>)
 
 ```go
 func NewGetDagRequest(server string, dagId DagID) (*http.Request, error)
@@ -1023,7 +1023,7 @@ func NewGetDagRequest(server string, dagId DagID) (*http.Request, error)
 NewGetDagRequest constructs an http.Request for the GetDag method
 
 <a name="NewGetDagRunRequest"></a>
-## func [NewGetDagRunRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3701>)
+## func [NewGetDagRunRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3707>)
 
 ```go
 func NewGetDagRunRequest(server string, dagId DagID, dagRunId DagRunID) (*http.Request, error)
@@ -1032,7 +1032,7 @@ func NewGetDagRunRequest(server string, dagId DagID, dagRunId DagRunID) (*http.R
 NewGetDagRunRequest constructs an http.Request for the GetDagRun method
 
 <a name="NewGetDagSourceRequest"></a>
-## func [NewGetDagSourceRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3246>)
+## func [NewGetDagSourceRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3252>)
 
 ```go
 func NewGetDagSourceRequest(server string, dagId DagID) (*http.Request, error)
@@ -1041,7 +1041,7 @@ func NewGetDagSourceRequest(server string, dagId DagID) (*http.Request, error)
 NewGetDagSourceRequest constructs an http.Request for the GetDagSource method
 
 <a name="NewGetDagSpecRequest"></a>
-## func [NewGetDagSpecRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4260>)
+## func [NewGetDagSpecRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4266>)
 
 ```go
 func NewGetDagSpecRequest(server string, dagId DagID) (*http.Request, error)
@@ -1050,7 +1050,7 @@ func NewGetDagSpecRequest(server string, dagId DagID) (*http.Request, error)
 NewGetDagSpecRequest constructs an http.Request for the GetDagSpec method
 
 <a name="NewGetDagVersionRequest"></a>
-## func [NewGetDagVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4219>)
+## func [NewGetDagVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4225>)
 
 ```go
 func NewGetDagVersionRequest(server string, dagId DagID, versionNumber int) (*http.Request, error)
@@ -1059,7 +1059,7 @@ func NewGetDagVersionRequest(server string, dagId DagID, versionNumber int) (*ht
 NewGetDagVersionRequest constructs an http.Request for the GetDagVersion method
 
 <a name="NewGetExternalLogUrlRequest"></a>
-## func [NewGetExternalLogUrlRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4048>)
+## func [NewGetExternalLogUrlRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4054>)
 
 ```go
 func NewGetExternalLogUrlRequest(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, params *GetExternalLogUrlParams) (*http.Request, error)
@@ -1068,7 +1068,7 @@ func NewGetExternalLogUrlRequest(server string, dagId DagID, dagRunId DagRunID, 
 NewGetExternalLogUrlRequest constructs an http.Request for the GetExternalLogUrl method
 
 <a name="NewGetHealthzRequest"></a>
-## func [NewGetHealthzRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4967>)
+## func [NewGetHealthzRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4985>)
 
 ```go
 func NewGetHealthzRequest(server string) (*http.Request, error)
@@ -1077,7 +1077,7 @@ func NewGetHealthzRequest(server string) (*http.Request, error)
 NewGetHealthzRequest constructs an http.Request for the GetHealthz method
 
 <a name="NewGetMonitorExecutorRequest"></a>
-## func [NewGetMonitorExecutorRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4464>)
+## func [NewGetMonitorExecutorRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4482>)
 
 ```go
 func NewGetMonitorExecutorRequest(server string) (*http.Request, error)
@@ -1086,7 +1086,7 @@ func NewGetMonitorExecutorRequest(server string) (*http.Request, error)
 NewGetMonitorExecutorRequest constructs an http.Request for the GetMonitorExecutor method
 
 <a name="NewGetMonitorHealthRequest"></a>
-## func [NewGetMonitorHealthRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4491>)
+## func [NewGetMonitorHealthRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4509>)
 
 ```go
 func NewGetMonitorHealthRequest(server string) (*http.Request, error)
@@ -1095,7 +1095,7 @@ func NewGetMonitorHealthRequest(server string) (*http.Request, error)
 NewGetMonitorHealthRequest constructs an http.Request for the GetMonitorHealth method
 
 <a name="NewGetReadyzRequest"></a>
-## func [NewGetReadyzRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4994>)
+## func [NewGetReadyzRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5012>)
 
 ```go
 func NewGetReadyzRequest(server string) (*http.Request, error)
@@ -1104,7 +1104,7 @@ func NewGetReadyzRequest(server string) (*http.Request, error)
 NewGetReadyzRequest constructs an http.Request for the GetReadyz method
 
 <a name="NewGetTaskInstanceRequest"></a>
-## func [NewGetTaskInstanceRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3878>)
+## func [NewGetTaskInstanceRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3884>)
 
 ```go
 func NewGetTaskInstanceRequest(server string, dagId DagID, dagRunId DagRunID, taskId TaskID) (*http.Request, error)
@@ -1113,7 +1113,7 @@ func NewGetTaskInstanceRequest(server string, dagId DagID, dagRunId DagRunID, ta
 NewGetTaskInstanceRequest constructs an http.Request for the GetTaskInstance method
 
 <a name="NewGetTaskLogsRequest"></a>
-## func [NewGetTaskLogsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4130>)
+## func [NewGetTaskLogsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4136>)
 
 ```go
 func NewGetTaskLogsRequest(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int) (*http.Request, error)
@@ -1122,7 +1122,7 @@ func NewGetTaskLogsRequest(server string, dagId DagID, dagRunId DagRunID, taskId
 NewGetTaskLogsRequest constructs an http.Request for the GetTaskLogs method
 
 <a name="NewGetVariableRequest"></a>
-## func [NewGetVariableRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4811>)
+## func [NewGetVariableRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4829>)
 
 ```go
 func NewGetVariableRequest(server string, variableKey VariableKey) (*http.Request, error)
@@ -1131,7 +1131,7 @@ func NewGetVariableRequest(server string, variableKey VariableKey) (*http.Reques
 NewGetVariableRequest constructs an http.Request for the GetVariable method
 
 <a name="NewGetVersionRequest"></a>
-## func [NewGetVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4845>)
+## func [NewGetVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4863>)
 
 ```go
 func NewGetVersionRequest(server string) (*http.Request, error)
@@ -1140,7 +1140,7 @@ func NewGetVersionRequest(server string) (*http.Request, error)
 NewGetVersionRequest constructs an http.Request for the GetVersion method
 
 <a name="NewGetXcomEntryRequest"></a>
-## func [NewGetXcomEntryRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4872>)
+## func [NewGetXcomEntryRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4890>)
 
 ```go
 func NewGetXcomEntryRequest(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, key string) (*http.Request, error)
@@ -1149,7 +1149,7 @@ func NewGetXcomEntryRequest(server string, dagId DagID, dagRunId DagRunID, taskI
 NewGetXcomEntryRequest constructs an http.Request for the GetXcomEntry method
 
 <a name="NewIssueTokenRequest"></a>
-## func [NewIssueTokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4927>)
+## func [NewIssueTokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4945>)
 
 ```go
 func NewIssueTokenRequest(server string, body IssueTokenJSONRequestBody) (*http.Request, error)
@@ -1158,7 +1158,7 @@ func NewIssueTokenRequest(server string, body IssueTokenJSONRequestBody) (*http.
 NewIssueTokenRequest calls the generic IssueToken builder with application/json body
 
 <a name="NewIssueTokenRequestWithBody"></a>
-## func [NewIssueTokenRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4938>)
+## func [NewIssueTokenRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4956>)
 
 ```go
 func NewIssueTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error)
@@ -1167,7 +1167,7 @@ func NewIssueTokenRequestWithBody(server string, contentType string, body io.Rea
 NewIssueTokenRequestWithBody constructs an http.Request for the IssueToken method, with any body, and a specified content type
 
 <a name="NewListAPITokensRequest"></a>
-## func [NewListAPITokensRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2858>)
+## func [NewListAPITokensRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2864>)
 
 ```go
 func NewListAPITokensRequest(server string, params *ListAPITokensParams) (*http.Request, error)
@@ -1176,7 +1176,7 @@ func NewListAPITokensRequest(server string, params *ListAPITokensParams) (*http.
 NewListAPITokensRequest constructs an http.Request for the ListAPITokens method
 
 <a name="NewListConnectionsRequest"></a>
-## func [NewListConnectionsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3025>)
+## func [NewListConnectionsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3031>)
 
 ```go
 func NewListConnectionsRequest(server string, params *ListConnectionsParams) (*http.Request, error)
@@ -1185,7 +1185,7 @@ func NewListConnectionsRequest(server string, params *ListConnectionsParams) (*h
 NewListConnectionsRequest constructs an http.Request for the ListConnections method
 
 <a name="NewListDagRunCallbacksRequest"></a>
-## func [NewListDagRunCallbacksRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3742>)
+## func [NewListDagRunCallbacksRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3748>)
 
 ```go
 func NewListDagRunCallbacksRequest(server string, dagId DagID, dagRunId DagRunID) (*http.Request, error)
@@ -1194,7 +1194,7 @@ func NewListDagRunCallbacksRequest(server string, dagId DagID, dagRunId DagRunID
 NewListDagRunCallbacksRequest constructs an http.Request for the ListDagRunCallbacks method
 
 <a name="NewListDagRunsRequest"></a>
-## func [NewListDagRunsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3557>)
+## func [NewListDagRunsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3563>)
 
 ```go
 func NewListDagRunsRequest(server string, dagId DagID, params *ListDagRunsParams) (*http.Request, error)
@@ -1203,7 +1203,7 @@ func NewListDagRunsRequest(server string, dagId DagID, params *ListDagRunsParams
 NewListDagRunsRequest constructs an http.Request for the ListDagRuns method
 
 <a name="NewListDagVersionsRequest"></a>
-## func [NewListDagVersionsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4185>)
+## func [NewListDagVersionsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4191>)
 
 ```go
 func NewListDagVersionsRequest(server string, dagId DagID) (*http.Request, error)
@@ -1212,7 +1212,7 @@ func NewListDagVersionsRequest(server string, dagId DagID) (*http.Request, error
 NewListDagVersionsRequest constructs an http.Request for the ListDagVersions method
 
 <a name="NewListDagsRequest"></a>
-## func [NewListDagsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3280>)
+## func [NewListDagsRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3286>)
 
 ```go
 func NewListDagsRequest(server string, params *ListDagsParams) (*http.Request, error)
@@ -1221,7 +1221,7 @@ func NewListDagsRequest(server string, params *ListDagsParams) (*http.Request, e
 NewListDagsRequest constructs an http.Request for the ListDags method
 
 <a name="NewListTaskInstancesRequest"></a>
-## func [NewListTaskInstancesRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3837>)
+## func [NewListTaskInstancesRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3843>)
 
 ```go
 func NewListTaskInstancesRequest(server string, dagId DagID, dagRunId DagRunID) (*http.Request, error)
@@ -1230,7 +1230,7 @@ func NewListTaskInstancesRequest(server string, dagId DagID, dagRunId DagRunID) 
 NewListTaskInstancesRequest constructs an http.Request for the ListTaskInstances method
 
 <a name="NewListUsersRequest"></a>
-## func [NewListUsersRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4518>)
+## func [NewListUsersRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4536>)
 
 ```go
 func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request, error)
@@ -1239,7 +1239,7 @@ func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request,
 NewListUsersRequest constructs an http.Request for the ListUsers method
 
 <a name="NewListVariablesRequest"></a>
-## func [NewListVariablesRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4671>)
+## func [NewListVariablesRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4689>)
 
 ```go
 func NewListVariablesRequest(server string, params *ListVariablesParams) (*http.Request, error)
@@ -1248,7 +1248,7 @@ func NewListVariablesRequest(server string, params *ListVariablesParams) (*http.
 NewListVariablesRequest constructs an http.Request for the ListVariables method
 
 <a name="NewPatchTaskInstanceDryRunRequest"></a>
-## func [NewPatchTaskInstanceDryRunRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3987>)
+## func [NewPatchTaskInstanceDryRunRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3993>)
 
 ```go
 func NewPatchTaskInstanceDryRunRequest(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceDryRunJSONRequestBody) (*http.Request, error)
@@ -1257,7 +1257,7 @@ func NewPatchTaskInstanceDryRunRequest(server string, dagId DagID, dagRunId DagR
 NewPatchTaskInstanceDryRunRequest calls the generic PatchTaskInstanceDryRun builder with application/json body
 
 <a name="NewPatchTaskInstanceDryRunRequestWithBody"></a>
-## func [NewPatchTaskInstanceDryRunRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3998>)
+## func [NewPatchTaskInstanceDryRunRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4004>)
 
 ```go
 func NewPatchTaskInstanceDryRunRequestWithBody(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, contentType string, body io.Reader) (*http.Request, error)
@@ -1266,7 +1266,7 @@ func NewPatchTaskInstanceDryRunRequestWithBody(server string, dagId DagID, dagRu
 NewPatchTaskInstanceDryRunRequestWithBody constructs an http.Request for the PatchTaskInstanceDryRun method, with any body, and a specified content type
 
 <a name="NewPatchTaskInstanceRequest"></a>
-## func [NewPatchTaskInstanceRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3926>)
+## func [NewPatchTaskInstanceRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3932>)
 
 ```go
 func NewPatchTaskInstanceRequest(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceJSONRequestBody) (*http.Request, error)
@@ -1275,7 +1275,7 @@ func NewPatchTaskInstanceRequest(server string, dagId DagID, dagRunId DagRunID, 
 NewPatchTaskInstanceRequest calls the generic PatchTaskInstance builder with application/json body
 
 <a name="NewPatchTaskInstanceRequestWithBody"></a>
-## func [NewPatchTaskInstanceRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3937>)
+## func [NewPatchTaskInstanceRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3943>)
 
 ```go
 func NewPatchTaskInstanceRequestWithBody(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, contentType string, body io.Reader) (*http.Request, error)
@@ -1284,7 +1284,7 @@ func NewPatchTaskInstanceRequestWithBody(server string, dagId DagID, dagRunId Da
 NewPatchTaskInstanceRequestWithBody constructs an http.Request for the PatchTaskInstance method, with any body, and a specified content type
 
 <a name="NewPatchUserRequest"></a>
-## func [NewPatchUserRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4624>)
+## func [NewPatchUserRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4642>)
 
 ```go
 func NewPatchUserRequest(server string, userId string, body PatchUserJSONRequestBody) (*http.Request, error)
@@ -1293,7 +1293,7 @@ func NewPatchUserRequest(server string, userId string, body PatchUserJSONRequest
 NewPatchUserRequest calls the generic PatchUser builder with application/json body
 
 <a name="NewPatchUserRequestWithBody"></a>
-## func [NewPatchUserRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4635>)
+## func [NewPatchUserRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4653>)
 
 ```go
 func NewPatchUserRequestWithBody(server string, userId string, contentType string, body io.Reader) (*http.Request, error)
@@ -1302,7 +1302,7 @@ func NewPatchUserRequestWithBody(server string, userId string, contentType strin
 NewPatchUserRequestWithBody constructs an http.Request for the PatchUser method, with any body, and a specified content type
 
 <a name="NewRegisterDagVersionRequest"></a>
-## func [NewRegisterDagVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4294>)
+## func [NewRegisterDagVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4300>)
 
 ```go
 func NewRegisterDagVersionRequest(server string, dagId DagID, params *RegisterDagVersionParams, body RegisterDagVersionJSONRequestBody) (*http.Request, error)
@@ -1311,7 +1311,7 @@ func NewRegisterDagVersionRequest(server string, dagId DagID, params *RegisterDa
 NewRegisterDagVersionRequest calls the generic RegisterDagVersion builder with application/json body
 
 <a name="NewRegisterDagVersionRequestWithBody"></a>
-## func [NewRegisterDagVersionRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4305>)
+## func [NewRegisterDagVersionRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L4311>)
 
 ```go
 func NewRegisterDagVersionRequestWithBody(server string, dagId DagID, params *RegisterDagVersionParams, contentType string, body io.Reader) (*http.Request, error)
@@ -1320,7 +1320,7 @@ func NewRegisterDagVersionRequestWithBody(server string, dagId DagID, params *Re
 NewRegisterDagVersionRequestWithBody constructs an http.Request for the RegisterDagVersion method, with any body, and a specified content type
 
 <a name="NewRenewTokenRequest"></a>
-## func [NewRenewTokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2998>)
+## func [NewRenewTokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3004>)
 
 ```go
 func NewRenewTokenRequest(server string) (*http.Request, error)
@@ -1329,7 +1329,7 @@ func NewRenewTokenRequest(server string) (*http.Request, error)
 NewRenewTokenRequest constructs an http.Request for the RenewToken method
 
 <a name="NewRevokeAPITokenRequest"></a>
-## func [NewRevokeAPITokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2964>)
+## func [NewRevokeAPITokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2970>)
 
 ```go
 func NewRevokeAPITokenRequest(server string, tokenId string) (*http.Request, error)
@@ -1338,7 +1338,7 @@ func NewRevokeAPITokenRequest(server string, tokenId string) (*http.Request, err
 NewRevokeAPITokenRequest constructs an http.Request for the RevokeAPIToken method
 
 <a name="NewSetDagCurrentVersionRequest"></a>
-## func [NewSetDagCurrentVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3510>)
+## func [NewSetDagCurrentVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3516>)
 
 ```go
 func NewSetDagCurrentVersionRequest(server string, dagId DagID, body SetDagCurrentVersionJSONRequestBody) (*http.Request, error)
@@ -1347,7 +1347,7 @@ func NewSetDagCurrentVersionRequest(server string, dagId DagID, body SetDagCurre
 NewSetDagCurrentVersionRequest calls the generic SetDagCurrentVersion builder with application/json body
 
 <a name="NewSetDagCurrentVersionRequestWithBody"></a>
-## func [NewSetDagCurrentVersionRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3521>)
+## func [NewSetDagCurrentVersionRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3527>)
 
 ```go
 func NewSetDagCurrentVersionRequestWithBody(server string, dagId DagID, contentType string, body io.Reader) (*http.Request, error)
@@ -1356,7 +1356,7 @@ func NewSetDagCurrentVersionRequestWithBody(server string, dagId DagID, contentT
 NewSetDagCurrentVersionRequestWithBody constructs an http.Request for the SetDagCurrentVersion method, with any body, and a specified content type
 
 <a name="NewTriggerDagRunRequest"></a>
-## func [NewTriggerDagRunRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3654>)
+## func [NewTriggerDagRunRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3660>)
 
 ```go
 func NewTriggerDagRunRequest(server string, dagId DagID, body TriggerDagRunJSONRequestBody) (*http.Request, error)
@@ -1365,7 +1365,7 @@ func NewTriggerDagRunRequest(server string, dagId DagID, body TriggerDagRunJSONR
 NewTriggerDagRunRequest calls the generic TriggerDagRun builder with application/json body
 
 <a name="NewTriggerDagRunRequestWithBody"></a>
-## func [NewTriggerDagRunRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3665>)
+## func [NewTriggerDagRunRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3671>)
 
 ```go
 func NewTriggerDagRunRequestWithBody(server string, dagId DagID, contentType string, body io.Reader) (*http.Request, error)
@@ -1374,7 +1374,7 @@ func NewTriggerDagRunRequestWithBody(server string, dagId DagID, contentType str
 NewTriggerDagRunRequestWithBody constructs an http.Request for the TriggerDagRun method, with any body, and a specified content type
 
 <a name="NewUpdateConnectionRequest"></a>
-## func [NewUpdateConnectionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3199>)
+## func [NewUpdateConnectionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3205>)
 
 ```go
 func NewUpdateConnectionRequest(server string, connectionId ConnectionID, body UpdateConnectionJSONRequestBody) (*http.Request, error)
@@ -1383,7 +1383,7 @@ func NewUpdateConnectionRequest(server string, connectionId ConnectionID, body U
 NewUpdateConnectionRequest calls the generic UpdateConnection builder with application/json body
 
 <a name="NewUpdateConnectionRequestWithBody"></a>
-## func [NewUpdateConnectionRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3210>)
+## func [NewUpdateConnectionRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3216>)
 
 ```go
 func NewUpdateConnectionRequestWithBody(server string, connectionId ConnectionID, contentType string, body io.Reader) (*http.Request, error)
@@ -1392,7 +1392,7 @@ func NewUpdateConnectionRequestWithBody(server string, connectionId ConnectionID
 NewUpdateConnectionRequestWithBody constructs an http.Request for the UpdateConnection method, with any body, and a specified content type
 
 <a name="NewUpdateDagRequest"></a>
-## func [NewUpdateDagRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3416>)
+## func [NewUpdateDagRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3422>)
 
 ```go
 func NewUpdateDagRequest(server string, dagId DagID, body UpdateDagJSONRequestBody) (*http.Request, error)
@@ -1401,7 +1401,7 @@ func NewUpdateDagRequest(server string, dagId DagID, body UpdateDagJSONRequestBo
 NewUpdateDagRequest calls the generic UpdateDag builder with application/json body
 
 <a name="NewUpdateDagRequestWithBody"></a>
-## func [NewUpdateDagRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3427>)
+## func [NewUpdateDagRequestWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L3433>)
 
 ```go
 func NewUpdateDagRequestWithBody(server string, dagId DagID, contentType string, body io.Reader) (*http.Request, error)
@@ -1460,7 +1460,7 @@ type AuthMethods struct {
 ```
 
 <a name="AuthUnavailable"></a>
-## type [AuthUnavailable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L936>)
+## type [AuthUnavailable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L939>)
 
 AuthUnavailable defines model for AuthUnavailable.
 
@@ -1469,7 +1469,7 @@ type AuthUnavailable = Error
 ```
 
 <a name="BuildInfo"></a>
-## type [BuildInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L267-L285>)
+## type [BuildInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L267-L288>)
 
 BuildInfo Dexaflow. Where a DAG version was built \(\#1702\), as the register claimed it, not verified. Every field is optional and absent when it was not sent.
 
@@ -1486,6 +1486,9 @@ type BuildInfo struct {
 
     // Commit The git commit of the sources.
     Commit *string `json:"commit,omitempty"`
+
+    // Dirty True when the sources had uncommitted changes when the version was built; absent otherwise.
+    Dirty *bool `json:"dirty,omitempty"`
 
     // PipelineUrl The CI pipeline run that built the version (http or https URL).
     PipelineUrl *string `json:"pipeline_url,omitempty"`
@@ -1563,7 +1566,7 @@ type CLITokenRequest struct {
 ```
 
 <a name="ClearDagRun200JSONResponseBody"></a>
-## type [ClearDagRun200JSONResponseBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L982-L984>)
+## type [ClearDagRun200JSONResponseBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L985-L987>)
 
 ClearDagRun200JSONResponseBody defines parameters for ClearDagRun.
 
@@ -1574,7 +1577,7 @@ type ClearDagRun200JSONResponseBody struct {
 ```
 
 <a name="ClearDagRun200JSONResponseBody.AsDAGRun"></a>
-### func \(ClearDagRun200JSONResponseBody\) [AsDAGRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1225>)
+### func \(ClearDagRun200JSONResponseBody\) [AsDAGRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1231>)
 
 ```go
 func (t ClearDagRun200JSONResponseBody) AsDAGRun() (DAGRun, error)
@@ -1583,7 +1586,7 @@ func (t ClearDagRun200JSONResponseBody) AsDAGRun() (DAGRun, error)
 AsDAGRun returns the union data inside the ClearDagRun200JSONResponseBody as a DAGRun
 
 <a name="ClearDagRun200JSONResponseBody.AsTaskInstanceCollection"></a>
-### func \(ClearDagRun200JSONResponseBody\) [AsTaskInstanceCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1199>)
+### func \(ClearDagRun200JSONResponseBody\) [AsTaskInstanceCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1205>)
 
 ```go
 func (t ClearDagRun200JSONResponseBody) AsTaskInstanceCollection() (TaskInstanceCollection, error)
@@ -1592,7 +1595,7 @@ func (t ClearDagRun200JSONResponseBody) AsTaskInstanceCollection() (TaskInstance
 AsTaskInstanceCollection returns the union data inside the ClearDagRun200JSONResponseBody as a TaskInstanceCollection
 
 <a name="ClearDagRun200JSONResponseBody.FromDAGRun"></a>
-### func \(\*ClearDagRun200JSONResponseBody\) [FromDAGRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1232>)
+### func \(\*ClearDagRun200JSONResponseBody\) [FromDAGRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1238>)
 
 ```go
 func (t *ClearDagRun200JSONResponseBody) FromDAGRun(v DAGRun) error
@@ -1601,7 +1604,7 @@ func (t *ClearDagRun200JSONResponseBody) FromDAGRun(v DAGRun) error
 FromDAGRun overwrites any union data inside the ClearDagRun200JSONResponseBody as the provided DAGRun
 
 <a name="ClearDagRun200JSONResponseBody.FromTaskInstanceCollection"></a>
-### func \(\*ClearDagRun200JSONResponseBody\) [FromTaskInstanceCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1206>)
+### func \(\*ClearDagRun200JSONResponseBody\) [FromTaskInstanceCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1212>)
 
 ```go
 func (t *ClearDagRun200JSONResponseBody) FromTaskInstanceCollection(v TaskInstanceCollection) error
@@ -1610,7 +1613,7 @@ func (t *ClearDagRun200JSONResponseBody) FromTaskInstanceCollection(v TaskInstan
 FromTaskInstanceCollection overwrites any union data inside the ClearDagRun200JSONResponseBody as the provided TaskInstanceCollection
 
 <a name="ClearDagRun200JSONResponseBody.MarshalJSON"></a>
-### func \(ClearDagRun200JSONResponseBody\) [MarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1250>)
+### func \(ClearDagRun200JSONResponseBody\) [MarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1256>)
 
 ```go
 func (t ClearDagRun200JSONResponseBody) MarshalJSON() ([]byte, error)
@@ -1619,7 +1622,7 @@ func (t ClearDagRun200JSONResponseBody) MarshalJSON() ([]byte, error)
 
 
 <a name="ClearDagRun200JSONResponseBody.MergeDAGRun"></a>
-### func \(\*ClearDagRun200JSONResponseBody\) [MergeDAGRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1239>)
+### func \(\*ClearDagRun200JSONResponseBody\) [MergeDAGRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1245>)
 
 ```go
 func (t *ClearDagRun200JSONResponseBody) MergeDAGRun(v DAGRun) error
@@ -1628,7 +1631,7 @@ func (t *ClearDagRun200JSONResponseBody) MergeDAGRun(v DAGRun) error
 MergeDAGRun performs a merge with any union data inside the ClearDagRun200JSONResponseBody, using the provided DAGRun
 
 <a name="ClearDagRun200JSONResponseBody.MergeTaskInstanceCollection"></a>
-### func \(\*ClearDagRun200JSONResponseBody\) [MergeTaskInstanceCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1213>)
+### func \(\*ClearDagRun200JSONResponseBody\) [MergeTaskInstanceCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1219>)
 
 ```go
 func (t *ClearDagRun200JSONResponseBody) MergeTaskInstanceCollection(v TaskInstanceCollection) error
@@ -1637,7 +1640,7 @@ func (t *ClearDagRun200JSONResponseBody) MergeTaskInstanceCollection(v TaskInsta
 MergeTaskInstanceCollection performs a merge with any union data inside the ClearDagRun200JSONResponseBody, using the provided TaskInstanceCollection
 
 <a name="ClearDagRun200JSONResponseBody.UnmarshalJSON"></a>
-### func \(\*ClearDagRun200JSONResponseBody\) [UnmarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1255>)
+### func \(\*ClearDagRun200JSONResponseBody\) [UnmarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1261>)
 
 ```go
 func (t *ClearDagRun200JSONResponseBody) UnmarshalJSON(b []byte) error
@@ -1646,7 +1649,7 @@ func (t *ClearDagRun200JSONResponseBody) UnmarshalJSON(b []byte) error
 
 
 <a name="ClearDagRunJSONRequestBody"></a>
-## type [ClearDagRunJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1055>)
+## type [ClearDagRunJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1061>)
 
 ClearDagRunJSONRequestBody defines body for ClearDagRun for application/json ContentType.
 
@@ -1655,7 +1658,7 @@ type ClearDagRunJSONRequestBody = DAGRunClearRequest
 ```
 
 <a name="ClearDagRunResponse"></a>
-## type [ClearDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6834-L6851>)
+## type [ClearDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6852-L6869>)
 
 
 
@@ -1681,7 +1684,7 @@ type ClearDagRunResponse struct {
 ```
 
 <a name="ParseClearDagRunResponse"></a>
-### func [ParseClearDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10333>)
+### func [ParseClearDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10351>)
 
 ```go
 func ParseClearDagRunResponse(rsp *http.Response) (*ClearDagRunResponse, error)
@@ -1690,7 +1693,7 @@ func ParseClearDagRunResponse(rsp *http.Response) (*ClearDagRunResponse, error)
 ParseClearDagRunResponse parses an HTTP response from a ClearDagRunWithResponse call
 
 <a name="ClearDagRunResponse.ContentType"></a>
-### func \(ClearDagRunResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6905>)
+### func \(ClearDagRunResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6923>)
 
 ```go
 func (r ClearDagRunResponse) ContentType() string
@@ -1699,7 +1702,7 @@ func (r ClearDagRunResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ClearDagRunResponse.GetApplicationproblemJSON503"></a>
-### func \(ClearDagRunResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6879>)
+### func \(ClearDagRunResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6897>)
 
 ```go
 func (r ClearDagRunResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -1708,7 +1711,7 @@ func (r ClearDagRunResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ClearDagRunResponse.GetBody"></a>
-### func \(ClearDagRunResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6884>)
+### func \(ClearDagRunResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6902>)
 
 ```go
 func (r ClearDagRunResponse) GetBody() []byte
@@ -1717,7 +1720,7 @@ func (r ClearDagRunResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ClearDagRunResponse.GetJSON200"></a>
-### func \(ClearDagRunResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6854>)
+### func \(ClearDagRunResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6872>)
 
 ```go
 func (r ClearDagRunResponse) GetJSON200() *ClearDagRun200JSONResponseBody
@@ -1726,7 +1729,7 @@ func (r ClearDagRunResponse) GetJSON200() *ClearDagRun200JSONResponseBody
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ClearDagRunResponse.GetJSON400"></a>
-### func \(ClearDagRunResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6859>)
+### func \(ClearDagRunResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6877>)
 
 ```go
 func (r ClearDagRunResponse) GetJSON400() *Error
@@ -1735,7 +1738,7 @@ func (r ClearDagRunResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="ClearDagRunResponse.GetJSON403"></a>
-### func \(ClearDagRunResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6864>)
+### func \(ClearDagRunResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6882>)
 
 ```go
 func (r ClearDagRunResponse) GetJSON403() *Error
@@ -1744,7 +1747,7 @@ func (r ClearDagRunResponse) GetJSON403() *Error
 GetJSON403 returns the response for an HTTP 403 \`application/json\` response
 
 <a name="ClearDagRunResponse.GetJSON404"></a>
-### func \(ClearDagRunResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6869>)
+### func \(ClearDagRunResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6887>)
 
 ```go
 func (r ClearDagRunResponse) GetJSON404() *NotFound
@@ -1753,7 +1756,7 @@ func (r ClearDagRunResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="ClearDagRunResponse.GetJSON409"></a>
-### func \(ClearDagRunResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6874>)
+### func \(ClearDagRunResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6892>)
 
 ```go
 func (r ClearDagRunResponse) GetJSON409() *Error
@@ -1762,7 +1765,7 @@ func (r ClearDagRunResponse) GetJSON409() *Error
 GetJSON409 returns the response for an HTTP 409 \`application/json\` response
 
 <a name="ClearDagRunResponse.Status"></a>
-### func \(ClearDagRunResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6889>)
+### func \(ClearDagRunResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6907>)
 
 ```go
 func (r ClearDagRunResponse) Status() string
@@ -1771,7 +1774,7 @@ func (r ClearDagRunResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ClearDagRunResponse.StatusCode"></a>
-### func \(ClearDagRunResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6897>)
+### func \(ClearDagRunResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6915>)
 
 ```go
 func (r ClearDagRunResponse) StatusCode() int
@@ -1780,7 +1783,7 @@ func (r ClearDagRunResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ClearDagRunResponse503Headers"></a>
-## type [ClearDagRunResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6830-L6832>)
+## type [ClearDagRunResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6848-L6850>)
 
 ClearDagRunResponse503Headers the declared response headers of an HTTP 503 response for ClearDagRun
 
@@ -1791,7 +1794,7 @@ type ClearDagRunResponse503Headers struct {
 ```
 
 <a name="ClearTaskInstancesJSONRequestBody"></a>
-## type [ClearTaskInstancesJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1046>)
+## type [ClearTaskInstancesJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1052>)
 
 ClearTaskInstancesJSONRequestBody defines body for ClearTaskInstances for application/json ContentType.
 
@@ -1800,7 +1803,7 @@ type ClearTaskInstancesJSONRequestBody = ClearTaskInstancesRequest
 ```
 
 <a name="ClearTaskInstancesRequest"></a>
-## type [ClearTaskInstancesRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L288-L310>)
+## type [ClearTaskInstancesRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L291-L313>)
 
 ClearTaskInstancesRequest defines model for ClearTaskInstancesRequest.
 
@@ -1831,7 +1834,7 @@ type ClearTaskInstancesRequest struct {
 ```
 
 <a name="ClearTaskInstancesResponse"></a>
-## type [ClearTaskInstancesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6449-L6460>)
+## type [ClearTaskInstancesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6467-L6478>)
 
 
 
@@ -1851,7 +1854,7 @@ type ClearTaskInstancesResponse struct {
 ```
 
 <a name="ParseClearTaskInstancesResponse"></a>
-### func [ParseClearTaskInstancesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10008>)
+### func [ParseClearTaskInstancesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10026>)
 
 ```go
 func ParseClearTaskInstancesResponse(rsp *http.Response) (*ClearTaskInstancesResponse, error)
@@ -1860,7 +1863,7 @@ func ParseClearTaskInstancesResponse(rsp *http.Response) (*ClearTaskInstancesRes
 ParseClearTaskInstancesResponse parses an HTTP response from a ClearTaskInstancesWithResponse call
 
 <a name="ClearTaskInstancesResponse.ContentType"></a>
-### func \(ClearTaskInstancesResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6499>)
+### func \(ClearTaskInstancesResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6517>)
 
 ```go
 func (r ClearTaskInstancesResponse) ContentType() string
@@ -1869,7 +1872,7 @@ func (r ClearTaskInstancesResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ClearTaskInstancesResponse.GetApplicationproblemJSON503"></a>
-### func \(ClearTaskInstancesResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6473>)
+### func \(ClearTaskInstancesResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6491>)
 
 ```go
 func (r ClearTaskInstancesResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -1878,7 +1881,7 @@ func (r ClearTaskInstancesResponse) GetApplicationproblemJSON503() *AuthUnavaila
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ClearTaskInstancesResponse.GetBody"></a>
-### func \(ClearTaskInstancesResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6478>)
+### func \(ClearTaskInstancesResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6496>)
 
 ```go
 func (r ClearTaskInstancesResponse) GetBody() []byte
@@ -1887,7 +1890,7 @@ func (r ClearTaskInstancesResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ClearTaskInstancesResponse.GetJSON200"></a>
-### func \(ClearTaskInstancesResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6463>)
+### func \(ClearTaskInstancesResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6481>)
 
 ```go
 func (r ClearTaskInstancesResponse) GetJSON200() *TaskInstanceCollection
@@ -1896,7 +1899,7 @@ func (r ClearTaskInstancesResponse) GetJSON200() *TaskInstanceCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ClearTaskInstancesResponse.GetJSON409"></a>
-### func \(ClearTaskInstancesResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6468>)
+### func \(ClearTaskInstancesResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6486>)
 
 ```go
 func (r ClearTaskInstancesResponse) GetJSON409() *Error
@@ -1905,7 +1908,7 @@ func (r ClearTaskInstancesResponse) GetJSON409() *Error
 GetJSON409 returns the response for an HTTP 409 \`application/json\` response
 
 <a name="ClearTaskInstancesResponse.Status"></a>
-### func \(ClearTaskInstancesResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6483>)
+### func \(ClearTaskInstancesResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6501>)
 
 ```go
 func (r ClearTaskInstancesResponse) Status() string
@@ -1914,7 +1917,7 @@ func (r ClearTaskInstancesResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ClearTaskInstancesResponse.StatusCode"></a>
-### func \(ClearTaskInstancesResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6491>)
+### func \(ClearTaskInstancesResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6509>)
 
 ```go
 func (r ClearTaskInstancesResponse) StatusCode() int
@@ -1923,7 +1926,7 @@ func (r ClearTaskInstancesResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ClearTaskInstancesResponse503Headers"></a>
-## type [ClearTaskInstancesResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6445-L6447>)
+## type [ClearTaskInstancesResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6463-L6465>)
 
 ClearTaskInstancesResponse503Headers the declared response headers of an HTTP 503 response for ClearTaskInstances
 
@@ -1934,7 +1937,7 @@ type ClearTaskInstancesResponse503Headers struct {
 ```
 
 <a name="ClearVersionNotApplied"></a>
-## type [ClearVersionNotApplied](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L313-L318>)
+## type [ClearVersionNotApplied](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L316-L321>)
 
 ClearVersionNotApplied Dexaflow\-only. The runs a clear with run\_on\_latest\_version keeps on their own version, each with the reason \(ADR 0086\): only a finished run with no task instance queued or running moves to the current version. The clear still applies to these runs, on their version. Left out when every run moved or the option was not asked, and on every response other than the two clear routes.
 
@@ -1948,7 +1951,7 @@ type ClearVersionNotApplied = []struct {
 ```
 
 <a name="Client"></a>
-## type [Client](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1271-L1285>)
+## type [Client](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1277-L1291>)
 
 Client which conforms to the OpenAPI3 specification for this service.
 
@@ -1971,7 +1974,7 @@ type Client struct {
 ```
 
 <a name="NewClient"></a>
-### func [NewClient](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1291>)
+### func [NewClient](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1297>)
 
 ```go
 func NewClient(server string, opts ...ClientOption) (*Client, error)
@@ -1980,7 +1983,7 @@ func NewClient(server string, opts ...ClientOption) (*Client, error)
 Creates a new Client, with reasonable defaults
 
 <a name="Client.ClearDagRun"></a>
-### func \(\*Client\) [ClearDagRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2279>)
+### func \(\*Client\) [ClearDagRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2285>)
 
 ```go
 func (c *Client) ClearDagRun(ctx context.Context, dagId DagID, dagRunId DagRunID, body ClearDagRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1995,7 +1998,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/clear \(the \`ClearDagRun\` operationId\).
 
 <a name="Client.ClearDagRunWithBody"></a>
-### func \(\*Client\) [ClearDagRunWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2260>)
+### func \(\*Client\) [ClearDagRunWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2266>)
 
 ```go
 func (c *Client) ClearDagRunWithBody(ctx context.Context, dagId DagID, dagRunId DagRunID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2010,7 +2013,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/clear \(the \`ClearDagRun\` operationId\).
 
 <a name="Client.ClearTaskInstances"></a>
-### func \(\*Client\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2122>)
+### func \(\*Client\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2128>)
 
 ```go
 func (c *Client) ClearTaskInstances(ctx context.Context, dagId DagID, body ClearTaskInstancesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2023,7 +2026,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /api/v2/dags/\{dag\_id\}/clearTaskInstances \(the \`ClearTaskInstances\` operationId\).
 
 <a name="Client.ClearTaskInstancesWithBody"></a>
-### func \(\*Client\) [ClearTaskInstancesWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2105>)
+### func \(\*Client\) [ClearTaskInstancesWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2111>)
 
 ```go
 func (c *Client) ClearTaskInstancesWithBody(ctx context.Context, dagId DagID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2036,7 +2039,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /api/v2/dags/\{dag\_id\}/clearTaskInstances \(the \`ClearTaskInstances\` operationId\).
 
 <a name="Client.CreateAPIToken"></a>
-### func \(\*Client\) [CreateAPIToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1844>)
+### func \(\*Client\) [CreateAPIToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1850>)
 
 ```go
 func (c *Client) CreateAPIToken(ctx context.Context, body CreateAPITokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2051,7 +2054,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /api/v2/apiTokens \(the \`CreateAPIToken\` operationId\).
 
 <a name="Client.CreateAPITokenWithBody"></a>
-### func \(\*Client\) [CreateAPITokenWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1825>)
+### func \(\*Client\) [CreateAPITokenWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1831>)
 
 ```go
 func (c *Client) CreateAPITokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2066,7 +2069,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /api/v2/apiTokens \(the \`CreateAPIToken\` operationId\).
 
 <a name="Client.CreateConnection"></a>
-### func \(\*Client\) [CreateConnection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1939>)
+### func \(\*Client\) [CreateConnection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1945>)
 
 ```go
 func (c *Client) CreateConnection(ctx context.Context, body CreateConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2081,7 +2084,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /api/v2/connections \(the \`CreateConnection\` operationId\).
 
 <a name="Client.CreateConnectionWithBody"></a>
-### func \(\*Client\) [CreateConnectionWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1918>)
+### func \(\*Client\) [CreateConnectionWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1924>)
 
 ```go
 func (c *Client) CreateConnectionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2096,7 +2099,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /api/v2/connections \(the \`CreateConnection\` operationId\).
 
 <a name="Client.CreateUser"></a>
-### func \(\*Client\) [CreateUser](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2599>)
+### func \(\*Client\) [CreateUser](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2605>)
 
 ```go
 func (c *Client) CreateUser(ctx context.Context, body CreateUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2111,7 +2114,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /api/v2/users \(the \`CreateUser\` operationId\).
 
 <a name="Client.CreateUserWithBody"></a>
-### func \(\*Client\) [CreateUserWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2578>)
+### func \(\*Client\) [CreateUserWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2584>)
 
 ```go
 func (c *Client) CreateUserWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2126,7 +2129,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /api/v2/users \(the \`CreateUser\` operationId\).
 
 <a name="Client.CreateVariable"></a>
-### func \(\*Client\) [CreateVariable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2721>)
+### func \(\*Client\) [CreateVariable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2727>)
 
 ```go
 func (c *Client) CreateVariable(ctx context.Context, body CreateVariableJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2141,7 +2144,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /api/v2/variables \(the \`CreateVariable\` operationId\).
 
 <a name="Client.CreateVariableWithBody"></a>
-### func \(\*Client\) [CreateVariableWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2701>)
+### func \(\*Client\) [CreateVariableWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2707>)
 
 ```go
 func (c *Client) CreateVariableWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2156,7 +2159,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /api/v2/variables \(the \`CreateVariable\` operationId\).
 
 <a name="Client.DeleteConnection"></a>
-### func \(\*Client\) [DeleteConnection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1954>)
+### func \(\*Client\) [DeleteConnection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1960>)
 
 ```go
 func (c *Client) DeleteConnection(ctx context.Context, connectionId ConnectionID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2167,7 +2170,7 @@ DeleteConnection Delete a connection
 Corresponds with DELETE /api/v2/connections/\{connection\_id\} \(the \`DeleteConnection\` operationId\).
 
 <a name="Client.DeleteVariable"></a>
-### func \(\*Client\) [DeleteVariable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2736>)
+### func \(\*Client\) [DeleteVariable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2742>)
 
 ```go
 func (c *Client) DeleteVariable(ctx context.Context, variableKey VariableKey, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2205,7 +2208,7 @@ func (c *Client) GetAuthMethods(ctx context.Context, reqEditors ...RequestEditor
 GetAuthMethods reads GET /api/v2/auth/methods through the client's Doer, server URL and request editors, then reqEditors. A server from before the route answers 404, which returns ErrAuthMethodsNotServed.
 
 <a name="Client.GetConnection"></a>
-### func \(\*Client\) [GetConnection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1969>)
+### func \(\*Client\) [GetConnection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1975>)
 
 ```go
 func (c *Client) GetConnection(ctx context.Context, connectionId ConnectionID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2216,7 +2219,7 @@ GetConnection Get a connection
 Corresponds with GET /api/v2/connections/\{connection\_id\} \(the \`GetConnection\` operationId\).
 
 <a name="Client.GetDag"></a>
-### func \(\*Client\) [GetDag](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2050>)
+### func \(\*Client\) [GetDag](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2056>)
 
 ```go
 func (c *Client) GetDag(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2227,7 +2230,7 @@ GetDag Get a DAG
 Corresponds with GET /api/v2/dags/\{dag\_id\} \(the \`GetDag\` operationId\).
 
 <a name="Client.GetDagRun"></a>
-### func \(\*Client\) [GetDagRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2224>)
+### func \(\*Client\) [GetDagRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2230>)
 
 ```go
 func (c *Client) GetDagRun(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2238,7 +2241,7 @@ GetDagRun Get a DAG run
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\} \(the \`GetDagRun\` operationId\).
 
 <a name="Client.GetDagSource"></a>
-### func \(\*Client\) [GetDagSource](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2020>)
+### func \(\*Client\) [GetDagSource](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2026>)
 
 ```go
 func (c *Client) GetDagSource(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2251,7 +2254,7 @@ The source registered with one version of the DAG, as in Airflow 3.2: version\_n
 Corresponds with GET /api/v2/dagSources/\{dag\_id\} \(the \`GetDagSource\` operationId\).
 
 <a name="Client.GetDagSpec"></a>
-### func \(\*Client\) [GetDagSpec](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2464>)
+### func \(\*Client\) [GetDagSpec](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2470>)
 
 ```go
 func (c *Client) GetDagSpec(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2262,7 +2265,7 @@ GetDagSpec Get a DAG's compiled spec \(the dag.json artifact\)
 Corresponds with GET /api/v2/dags/\{dag\_id\}/spec \(the \`GetDagSpec\` operationId\).
 
 <a name="Client.GetDagVersion"></a>
-### func \(\*Client\) [GetDagVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2449>)
+### func \(\*Client\) [GetDagVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2455>)
 
 ```go
 func (c *Client) GetDagVersion(ctx context.Context, dagId DagID, versionNumber int, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2300,7 +2303,7 @@ func (c *Client) GetDeployDefaults(ctx context.Context, reqEditors ...RequestEdi
 GetDeployDefaults reads GET /api/v2/deployDefaults through the client's Doer, server URL and request editors, then reqEditors. A server from before the route answers 404, which returns ErrDeployDefaultsNotServed; any other status but 200 is an error naming it. The route gets no generated method \(see overlay.yaml\): a new method on ClientInterface would break every implementation of it.
 
 <a name="Client.GetExternalLogUrl"></a>
-### func \(\*Client\) [GetExternalLogUrl](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2404>)
+### func \(\*Client\) [GetExternalLogUrl](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2410>)
 
 ```go
 func (c *Client) GetExternalLogUrl(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, params *GetExternalLogUrlParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2313,7 +2316,7 @@ Fills ui.external\_log\_url with the attempt's ids, each escaped as one URL valu
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\}/externalLogUrl/\{try\_number\} \(the \`GetExternalLogUrl\` operationId\).
 
 <a name="Client.GetHealthz"></a>
-### func \(\*Client\) [GetHealthz](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2830>)
+### func \(\*Client\) [GetHealthz](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2836>)
 
 ```go
 func (c *Client) GetHealthz(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2324,7 +2327,7 @@ GetHealthz Liveness probe
 Corresponds with GET /healthz \(the \`GetHealthz\` operationId\).
 
 <a name="Client.GetMonitorExecutor"></a>
-### func \(\*Client\) [GetMonitorExecutor](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2523>)
+### func \(\*Client\) [GetMonitorExecutor](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2529>)
 
 ```go
 func (c *Client) GetMonitorExecutor(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2335,7 +2338,7 @@ GetMonitorExecutor Executor capability and configuration
 Corresponds with GET /api/v2/monitor/executor \(the \`GetMonitorExecutor\` operationId\).
 
 <a name="Client.GetMonitorHealth"></a>
-### func \(\*Client\) [GetMonitorHealth](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2538>)
+### func \(\*Client\) [GetMonitorHealth](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2544>)
 
 ```go
 func (c *Client) GetMonitorHealth(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2346,7 +2349,7 @@ GetMonitorHealth Control\-plane health \(Airflow HealthInfoResponse shape\)
 Corresponds with GET /api/v2/monitor/health \(the \`GetMonitorHealth\` operationId\).
 
 <a name="Client.GetReadyz"></a>
-### func \(\*Client\) [GetReadyz](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2845>)
+### func \(\*Client\) [GetReadyz](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2851>)
 
 ```go
 func (c *Client) GetReadyz(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2357,7 +2360,7 @@ GetReadyz Readiness probe
 Corresponds with GET /readyz \(the \`GetReadyz\` operationId\).
 
 <a name="Client.GetTaskInstance"></a>
-### func \(\*Client\) [GetTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2311>)
+### func \(\*Client\) [GetTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2317>)
 
 ```go
 func (c *Client) GetTaskInstance(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2368,7 +2371,7 @@ GetTaskInstance Get a task instance
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\} \(the \`GetTaskInstance\` operationId\).
 
 <a name="Client.GetTaskLogs"></a>
-### func \(\*Client\) [GetTaskLogs](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2419>)
+### func \(\*Client\) [GetTaskLogs](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2425>)
 
 ```go
 func (c *Client) GetTaskLogs(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2379,7 +2382,7 @@ GetTaskLogs Get task logs
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\}/logs/\{try\_number\} \(the \`GetTaskLogs\` operationId\).
 
 <a name="Client.GetVariable"></a>
-### func \(\*Client\) [GetVariable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2751>)
+### func \(\*Client\) [GetVariable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2757>)
 
 ```go
 func (c *Client) GetVariable(ctx context.Context, variableKey VariableKey, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2390,7 +2393,7 @@ GetVariable Get a variable
 Corresponds with GET /api/v2/variables/\{variable\_key\} \(the \`GetVariable\` operationId\).
 
 <a name="Client.GetVersion"></a>
-### func \(\*Client\) [GetVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2766>)
+### func \(\*Client\) [GetVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2772>)
 
 ```go
 func (c *Client) GetVersion(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2401,7 +2404,7 @@ GetVersion Control\-plane version \(Airflow VersionInfo shape\)
 Corresponds with GET /api/v2/version \(the \`GetVersion\` operationId\).
 
 <a name="Client.GetXcomEntry"></a>
-### func \(\*Client\) [GetXcomEntry](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2781>)
+### func \(\*Client\) [GetXcomEntry](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2787>)
 
 ```go
 func (c *Client) GetXcomEntry(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, key string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2412,7 +2415,7 @@ GetXcomEntry Read XCom value \(read\-only proxy for the Redis backend\)
 Corresponds with GET /api/v2/xcoms/\{dag\_id\}/\{dag\_run\_id\}/\{task\_id\}/\{key\} \(the \`GetXcomEntry\` operationId\).
 
 <a name="Client.IssueToken"></a>
-### func \(\*Client\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2815>)
+### func \(\*Client\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2821>)
 
 ```go
 func (c *Client) IssueToken(ctx context.Context, body IssueTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2425,7 +2428,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /auth/token \(the \`IssueToken\` operationId\).
 
 <a name="Client.IssueTokenWithBody"></a>
-### func \(\*Client\) [IssueTokenWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2798>)
+### func \(\*Client\) [IssueTokenWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2804>)
 
 ```go
 func (c *Client) IssueTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2438,7 +2441,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /auth/token \(the \`IssueToken\` operationId\).
 
 <a name="Client.ListAPITokens"></a>
-### func \(\*Client\) [ListAPITokens](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1806>)
+### func \(\*Client\) [ListAPITokens](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1812>)
 
 ```go
 func (c *Client) ListAPITokens(ctx context.Context, params *ListAPITokensParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2451,7 +2454,7 @@ Lists the caller's unrevoked API tokens, newest first, expired ones included. A 
 Corresponds with GET /api/v2/apiTokens \(the \`ListAPITokens\` operationId\).
 
 <a name="Client.ListConnections"></a>
-### func \(\*Client\) [ListConnections](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1897>)
+### func \(\*Client\) [ListConnections](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1903>)
 
 ```go
 func (c *Client) ListConnections(ctx context.Context, params *ListConnectionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2464,7 +2467,7 @@ Lists the tenant's Airflow\-style connections. Passwords are write\-only and nev
 Corresponds with GET /api/v2/connections \(the \`ListConnections\` operationId\).
 
 <a name="Client.ListDagRunCallbacks"></a>
-### func \(\*Client\) [ListDagRunCallbacks](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2241>)
+### func \(\*Client\) [ListDagRunCallbacks](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2247>)
 
 ```go
 func (c *Client) ListDagRunCallbacks(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2477,7 +2480,7 @@ Each try of the run's DAG\-level callback attempt \(ADR 0113\), oldest first: it
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/callbacks \(the \`ListDagRunCallbacks\` operationId\).
 
 <a name="Client.ListDagRuns"></a>
-### func \(\*Client\) [ListDagRuns](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2175>)
+### func \(\*Client\) [ListDagRuns](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2181>)
 
 ```go
 func (c *Client) ListDagRuns(ctx context.Context, dagId DagID, params *ListDagRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2488,7 +2491,7 @@ ListDagRuns List DAG runs
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns \(the \`ListDagRuns\` operationId\).
 
 <a name="Client.ListDagVersions"></a>
-### func \(\*Client\) [ListDagVersions](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2434>)
+### func \(\*Client\) [ListDagVersions](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2440>)
 
 ```go
 func (c *Client) ListDagVersions(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2499,7 +2502,7 @@ ListDagVersions List a DAG's registered versions
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagVersions \(the \`ListDagVersions\` operationId\).
 
 <a name="Client.ListDags"></a>
-### func \(\*Client\) [ListDags](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2035>)
+### func \(\*Client\) [ListDags](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2041>)
 
 ```go
 func (c *Client) ListDags(ctx context.Context, params *ListDagsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2519,7 +2522,7 @@ func (c *Client) ListDbtManifests(ctx context.Context, dagID, version string, re
 ListDbtManifests reads GET /api/v2/dags/\{dag\_id\}/dbtManifests: the dbt manifests stored with version, the current version when version is empty. An answer other than 200 is a \*StatusError. The route gets no generated method \(see overlay.yaml\).
 
 <a name="Client.ListTaskInstances"></a>
-### func \(\*Client\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2296>)
+### func \(\*Client\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2302>)
 
 ```go
 func (c *Client) ListTaskInstances(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2532,7 +2535,7 @@ Pages with the same limit, offset and cursor query parameters as the DAG run lis
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances \(the \`ListTaskInstances\` operationId\).
 
 <a name="Client.ListUsers"></a>
-### func \(\*Client\) [ListUsers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2557>)
+### func \(\*Client\) [ListUsers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2563>)
 
 ```go
 func (c *Client) ListUsers(ctx context.Context, params *ListUsersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2545,7 +2548,7 @@ Lists the tenant's control\-plane accounts, newest first. Each entry carries the
 Corresponds with GET /api/v2/users \(the \`ListUsers\` operationId\).
 
 <a name="Client.ListVariables"></a>
-### func \(\*Client\) [ListVariables](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2681>)
+### func \(\*Client\) [ListVariables](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2687>)
 
 ```go
 func (c *Client) ListVariables(ctx context.Context, params *ListVariablesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2558,7 +2561,7 @@ Lists the tenant's Airflow\-style variables. Values of secret\-ish keys are mask
 Corresponds with GET /api/v2/variables \(the \`ListVariables\` operationId\).
 
 <a name="Client.PatchTaskInstance"></a>
-### func \(\*Client\) [PatchTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2349>)
+### func \(\*Client\) [PatchTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2355>)
 
 ```go
 func (c *Client) PatchTaskInstance(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2573,7 +2576,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with PATCH /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\} \(the \`PatchTaskInstance\` operationId\).
 
 <a name="Client.PatchTaskInstanceDryRun"></a>
-### func \(\*Client\) [PatchTaskInstanceDryRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2387>)
+### func \(\*Client\) [PatchTaskInstanceDryRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2393>)
 
 ```go
 func (c *Client) PatchTaskInstanceDryRun(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceDryRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2588,7 +2591,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with PATCH /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\}/dry\_run \(the \`PatchTaskInstanceDryRun\` operationId\).
 
 <a name="Client.PatchTaskInstanceDryRunWithBody"></a>
-### func \(\*Client\) [PatchTaskInstanceDryRunWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2368>)
+### func \(\*Client\) [PatchTaskInstanceDryRunWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2374>)
 
 ```go
 func (c *Client) PatchTaskInstanceDryRunWithBody(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2603,7 +2606,7 @@ Takes any type of body and a specified content type.
 Corresponds with PATCH /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\}/dry\_run \(the \`PatchTaskInstanceDryRun\` operationId\).
 
 <a name="Client.PatchTaskInstanceWithBody"></a>
-### func \(\*Client\) [PatchTaskInstanceWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2330>)
+### func \(\*Client\) [PatchTaskInstanceWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2336>)
 
 ```go
 func (c *Client) PatchTaskInstanceWithBody(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2618,7 +2621,7 @@ Takes any type of body and a specified content type.
 Corresponds with PATCH /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\} \(the \`PatchTaskInstance\` operationId\).
 
 <a name="Client.PatchUser"></a>
-### func \(\*Client\) [PatchUser](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2663>)
+### func \(\*Client\) [PatchUser](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2669>)
 
 ```go
 func (c *Client) PatchUser(ctx context.Context, userId string, body PatchUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2633,7 +2636,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with PATCH /api/v2/users/\{user\_id\} \(the \`PatchUser\` operationId\).
 
 <a name="Client.PatchUserWithBody"></a>
-### func \(\*Client\) [PatchUserWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2631>)
+### func \(\*Client\) [PatchUserWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2637>)
 
 ```go
 func (c *Client) PatchUserWithBody(ctx context.Context, userId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2657,7 +2660,7 @@ func (c *Client) PollCLIDeviceLogin(ctx context.Context, deviceCode string, reqE
 PollCLIDeviceLogin polls a device sign\-in once on POST /api/v2/auth/cli/token and returns the token once it was approved. A refusal is one of the ErrDevice sentinels, or ErrCLILoginCodeRefused for a device code that is not live; a 429 is ErrDeviceSlowDown too.
 
 <a name="Client.RegisterDagVersion"></a>
-### func \(\*Client\) [RegisterDagVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2508>)
+### func \(\*Client\) [RegisterDagVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2514>)
 
 ```go
 func (c *Client) RegisterDagVersion(ctx context.Context, dagId DagID, params *RegisterDagVersionParams, body RegisterDagVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2672,7 +2675,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /api/v2/dags/\{dag\_id\}/versions \(the \`RegisterDagVersion\` operationId\).
 
 <a name="Client.RegisterDagVersionWithBody"></a>
-### func \(\*Client\) [RegisterDagVersionWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2486>)
+### func \(\*Client\) [RegisterDagVersionWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2492>)
 
 ```go
 func (c *Client) RegisterDagVersionWithBody(ctx context.Context, dagId DagID, params *RegisterDagVersionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2687,7 +2690,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /api/v2/dags/\{dag\_id\}/versions \(the \`RegisterDagVersion\` operationId\).
 
 <a name="Client.RenewToken"></a>
-### func \(\*Client\) [RenewToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1878>)
+### func \(\*Client\) [RenewToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1884>)
 
 ```go
 func (c *Client) RenewToken(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2700,7 +2703,7 @@ Transparent renewal: given a still\-valid user bearer, re\-mints the same identi
 Corresponds with POST /api/v2/auth/token/renew \(the \`RenewToken\` operationId\).
 
 <a name="Client.RevokeAPIToken"></a>
-### func \(\*Client\) [RevokeAPIToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1861>)
+### func \(\*Client\) [RevokeAPIToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1867>)
 
 ```go
 func (c *Client) RevokeAPIToken(ctx context.Context, tokenId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2713,7 +2716,7 @@ Revokes one of the caller's API tokens, or any token of the tenant for a caller 
 Corresponds with DELETE /api/v2/apiTokens/\{token\_id\} \(the \`RevokeAPIToken\` operationId\).
 
 <a name="Client.SetDagCurrentVersion"></a>
-### func \(\*Client\) [SetDagCurrentVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2160>)
+### func \(\*Client\) [SetDagCurrentVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2166>)
 
 ```go
 func (c *Client) SetDagCurrentVersion(ctx context.Context, dagId DagID, body SetDagCurrentVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2728,7 +2731,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with PUT /api/v2/dags/\{dag\_id\}/currentVersion \(the \`SetDagCurrentVersion\` operationId\).
 
 <a name="Client.SetDagCurrentVersionWithBody"></a>
-### func \(\*Client\) [SetDagCurrentVersionWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2141>)
+### func \(\*Client\) [SetDagCurrentVersionWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2147>)
 
 ```go
 func (c *Client) SetDagCurrentVersionWithBody(ctx context.Context, dagId DagID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2752,7 +2755,7 @@ func (c *Client) StartCLIDeviceLogin(ctx context.Context, reqEditors ...RequestE
 StartCLIDeviceLogin starts a device sign\-in with POST /api/v2/auth/cli/device. A server without the route answers 404, which returns ErrDeviceLoginNotServed.
 
 <a name="Client.TriggerDagRun"></a>
-### func \(\*Client\) [TriggerDagRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2209>)
+### func \(\*Client\) [TriggerDagRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2215>)
 
 ```go
 func (c *Client) TriggerDagRun(ctx context.Context, dagId DagID, body TriggerDagRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2765,7 +2768,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with POST /api/v2/dags/\{dag\_id\}/dagRuns \(the \`TriggerDagRun\` operationId\).
 
 <a name="Client.TriggerDagRunWithBody"></a>
-### func \(\*Client\) [TriggerDagRunWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2192>)
+### func \(\*Client\) [TriggerDagRunWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2198>)
 
 ```go
 func (c *Client) TriggerDagRunWithBody(ctx context.Context, dagId DagID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2778,7 +2781,7 @@ Takes any type of body and a specified content type.
 Corresponds with POST /api/v2/dags/\{dag\_id\}/dagRuns \(the \`TriggerDagRun\` operationId\).
 
 <a name="Client.UpdateConnection"></a>
-### func \(\*Client\) [UpdateConnection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2003>)
+### func \(\*Client\) [UpdateConnection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2009>)
 
 ```go
 func (c *Client) UpdateConnection(ctx context.Context, connectionId ConnectionID, body UpdateConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2791,7 +2794,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with PATCH /api/v2/connections/\{connection\_id\} \(the \`UpdateConnection\` operationId\).
 
 <a name="Client.UpdateConnectionWithBody"></a>
-### func \(\*Client\) [UpdateConnectionWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1986>)
+### func \(\*Client\) [UpdateConnectionWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1992>)
 
 ```go
 func (c *Client) UpdateConnectionWithBody(ctx context.Context, connectionId ConnectionID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2804,7 +2807,7 @@ Takes any type of body and a specified content type.
 Corresponds with PATCH /api/v2/connections/\{connection\_id\} \(the \`UpdateConnection\` operationId\).
 
 <a name="Client.UpdateDag"></a>
-### func \(\*Client\) [UpdateDag](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2088>)
+### func \(\*Client\) [UpdateDag](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2094>)
 
 ```go
 func (c *Client) UpdateDag(ctx context.Context, dagId DagID, body UpdateDagJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2819,7 +2822,7 @@ Takes a body of the \`application/json\` content type.
 Corresponds with PATCH /api/v2/dags/\{dag\_id\} \(the \`UpdateDag\` operationId\).
 
 <a name="Client.UpdateDagWithBody"></a>
-### func \(\*Client\) [UpdateDagWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2069>)
+### func \(\*Client\) [UpdateDagWithBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L2075>)
 
 ```go
 func (c *Client) UpdateDagWithBody(ctx context.Context, dagId DagID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2834,7 +2837,7 @@ Takes any type of body and a specified content type.
 Corresponds with PATCH /api/v2/dags/\{dag\_id\} \(the \`UpdateDag\` operationId\).
 
 <a name="ClientInterface"></a>
-## type [ClientInterface](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1332-L1799>)
+## type [ClientInterface](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1338-L1805>)
 
 The interface specification for the client above.
 
@@ -3310,7 +3313,7 @@ type ClientInterface interface {
 ```
 
 <a name="ClientOption"></a>
-## type [ClientOption](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1288>)
+## type [ClientOption](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1294>)
 
 ClientOption allows setting custom parameters during construction
 
@@ -3319,7 +3322,7 @@ type ClientOption func(*Client) error
 ```
 
 <a name="WithBaseURL"></a>
-### func [WithBaseURL](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5050>)
+### func [WithBaseURL](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5068>)
 
 ```go
 func WithBaseURL(baseURL string) ClientOption
@@ -3328,7 +3331,7 @@ func WithBaseURL(baseURL string) ClientOption
 WithBaseURL overrides the baseURL.
 
 <a name="WithHTTPClient"></a>
-### func [WithHTTPClient](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1315>)
+### func [WithHTTPClient](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1321>)
 
 ```go
 func WithHTTPClient(doer HttpRequestDoer) ClientOption
@@ -3337,7 +3340,7 @@ func WithHTTPClient(doer HttpRequestDoer) ClientOption
 WithHTTPClient allows overriding the default Doer, which is automatically created using http.Client. This is useful for tests.
 
 <a name="WithRequestEditorFn"></a>
-### func [WithRequestEditorFn](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1324>)
+### func [WithRequestEditorFn](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1330>)
 
 ```go
 func WithRequestEditorFn(fn RequestEditorFn) ClientOption
@@ -3346,7 +3349,7 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption
 WithRequestEditorFn allows setting up a callback function, which will be called right before sending the request. This can be used to mutate the request.
 
 <a name="ClientWithResponses"></a>
-## type [ClientWithResponses](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5035-L5037>)
+## type [ClientWithResponses](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5053-L5055>)
 
 ClientWithResponses builds on ClientInterface to offer response payloads
 
@@ -3366,7 +3369,7 @@ func New(baseURL, token string, opts ...ClientOption) (*ClientWithResponses, err
 New builds a typed /api/v2 client for the control plane at baseURL \(an origin such as "http://localhost:8080", with or without a trailing slash\). When token is non\-empty every request carries "Authorization: Bearer \<token\>"; the MCP and CLI pass the caller's JWT through unchanged and never mint one \(ADR 0050 D9\). An empty token leaves requests unauthenticated, for dev/loopback use. Extra ClientOptions \(e.g. WithHTTPClient\) are applied after the auth editor.
 
 <a name="NewClientWithResponses"></a>
-### func [NewClientWithResponses](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5041>)
+### func [NewClientWithResponses](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5059>)
 
 ```go
 func NewClientWithResponses(server string, opts ...ClientOption) (*ClientWithResponses, error)
@@ -3375,7 +3378,7 @@ func NewClientWithResponses(server string, opts ...ClientOption) (*ClientWithRes
 NewClientWithResponses creates a new ClientWithResponses, which wraps Client with return type handling
 
 <a name="ClientWithResponses.ClearDagRunWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [ClearDagRunWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8776>)
+### func \(\*ClientWithResponses\) [ClearDagRunWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8794>)
 
 ```go
 func (c *ClientWithResponses) ClearDagRunWithBodyWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ClearDagRunResponse, error)
@@ -3390,7 +3393,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/clear \(the \`ClearDagRun\` operationId\).
 
 <a name="ClientWithResponses.ClearDagRunWithResponse"></a>
-### func \(\*ClientWithResponses\) [ClearDagRunWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8791>)
+### func \(\*ClientWithResponses\) [ClearDagRunWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8809>)
 
 ```go
 func (c *ClientWithResponses) ClearDagRunWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, body ClearDagRunJSONRequestBody, reqEditors ...RequestEditorFn) (*ClearDagRunResponse, error)
@@ -3405,7 +3408,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/clear \(the \`ClearDagRun\` operationId\).
 
 <a name="ClientWithResponses.ClearTaskInstancesWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [ClearTaskInstancesWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8651>)
+### func \(\*ClientWithResponses\) [ClearTaskInstancesWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8669>)
 
 ```go
 func (c *ClientWithResponses) ClearTaskInstancesWithBodyWithResponse(ctx context.Context, dagId DagID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ClearTaskInstancesResponse, error)
@@ -3418,7 +3421,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /api/v2/dags/\{dag\_id\}/clearTaskInstances \(the \`ClearTaskInstances\` operationId\).
 
 <a name="ClientWithResponses.ClearTaskInstancesWithResponse"></a>
-### func \(\*ClientWithResponses\) [ClearTaskInstancesWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8664>)
+### func \(\*ClientWithResponses\) [ClearTaskInstancesWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8682>)
 
 ```go
 func (c *ClientWithResponses) ClearTaskInstancesWithResponse(ctx context.Context, dagId DagID, body ClearTaskInstancesJSONRequestBody, reqEditors ...RequestEditorFn) (*ClearTaskInstancesResponse, error)
@@ -3431,7 +3434,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /api/v2/dags/\{dag\_id\}/clearTaskInstances \(the \`ClearTaskInstances\` operationId\).
 
 <a name="ClientWithResponses.CreateAPITokenWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [CreateAPITokenWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8419>)
+### func \(\*ClientWithResponses\) [CreateAPITokenWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8437>)
 
 ```go
 func (c *ClientWithResponses) CreateAPITokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAPITokenResponse, error)
@@ -3446,7 +3449,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /api/v2/apiTokens \(the \`CreateAPIToken\` operationId\).
 
 <a name="ClientWithResponses.CreateAPITokenWithResponse"></a>
-### func \(\*ClientWithResponses\) [CreateAPITokenWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8434>)
+### func \(\*ClientWithResponses\) [CreateAPITokenWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8452>)
 
 ```go
 func (c *ClientWithResponses) CreateAPITokenWithResponse(ctx context.Context, body CreateAPITokenJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAPITokenResponse, error)
@@ -3461,7 +3464,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /api/v2/apiTokens \(the \`CreateAPIToken\` operationId\).
 
 <a name="ClientWithResponses.CreateConnectionWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [CreateConnectionWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8498>)
+### func \(\*ClientWithResponses\) [CreateConnectionWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8516>)
 
 ```go
 func (c *ClientWithResponses) CreateConnectionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateConnectionResponse, error)
@@ -3476,7 +3479,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /api/v2/connections \(the \`CreateConnection\` operationId\).
 
 <a name="ClientWithResponses.CreateConnectionWithResponse"></a>
-### func \(\*ClientWithResponses\) [CreateConnectionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8515>)
+### func \(\*ClientWithResponses\) [CreateConnectionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8533>)
 
 ```go
 func (c *ClientWithResponses) CreateConnectionWithResponse(ctx context.Context, body CreateConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateConnectionResponse, error)
@@ -3491,7 +3494,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /api/v2/connections \(the \`CreateConnection\` operationId\).
 
 <a name="ClientWithResponses.CreateUserWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [CreateUserWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9042>)
+### func \(\*ClientWithResponses\) [CreateUserWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9060>)
 
 ```go
 func (c *ClientWithResponses) CreateUserWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUserResponse, error)
@@ -3506,7 +3509,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /api/v2/users \(the \`CreateUser\` operationId\).
 
 <a name="ClientWithResponses.CreateUserWithResponse"></a>
-### func \(\*ClientWithResponses\) [CreateUserWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9059>)
+### func \(\*ClientWithResponses\) [CreateUserWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9077>)
 
 ```go
 func (c *ClientWithResponses) CreateUserWithResponse(ctx context.Context, body CreateUserJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUserResponse, error)
@@ -3521,7 +3524,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /api/v2/users \(the \`CreateUser\` operationId\).
 
 <a name="ClientWithResponses.CreateVariableWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [CreateVariableWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9147>)
+### func \(\*ClientWithResponses\) [CreateVariableWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9165>)
 
 ```go
 func (c *ClientWithResponses) CreateVariableWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateVariableResponse, error)
@@ -3536,7 +3539,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /api/v2/variables \(the \`CreateVariable\` operationId\).
 
 <a name="ClientWithResponses.CreateVariableWithResponse"></a>
-### func \(\*ClientWithResponses\) [CreateVariableWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9163>)
+### func \(\*ClientWithResponses\) [CreateVariableWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9181>)
 
 ```go
 func (c *ClientWithResponses) CreateVariableWithResponse(ctx context.Context, body CreateVariableJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateVariableResponse, error)
@@ -3551,7 +3554,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /api/v2/variables \(the \`CreateVariable\` operationId\).
 
 <a name="ClientWithResponses.DeleteConnectionWithResponse"></a>
-### func \(\*ClientWithResponses\) [DeleteConnectionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8528>)
+### func \(\*ClientWithResponses\) [DeleteConnectionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8546>)
 
 ```go
 func (c *ClientWithResponses) DeleteConnectionWithResponse(ctx context.Context, connectionId ConnectionID, reqEditors ...RequestEditorFn) (*DeleteConnectionResponse, error)
@@ -3564,7 +3567,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with DELETE /api/v2/connections/\{connection\_id\} \(the \`DeleteConnection\` operationId\).
 
 <a name="ClientWithResponses.DeleteVariableWithResponse"></a>
-### func \(\*ClientWithResponses\) [DeleteVariableWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9176>)
+### func \(\*ClientWithResponses\) [DeleteVariableWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9194>)
 
 ```go
 func (c *ClientWithResponses) DeleteVariableWithResponse(ctx context.Context, variableKey VariableKey, reqEditors ...RequestEditorFn) (*DeleteVariableResponse, error)
@@ -3577,7 +3580,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with DELETE /api/v2/variables/\{variable\_key\} \(the \`DeleteVariable\` operationId\).
 
 <a name="ClientWithResponses.GetConnectionWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetConnectionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8541>)
+### func \(\*ClientWithResponses\) [GetConnectionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8559>)
 
 ```go
 func (c *ClientWithResponses) GetConnectionWithResponse(ctx context.Context, connectionId ConnectionID, reqEditors ...RequestEditorFn) (*GetConnectionResponse, error)
@@ -3590,7 +3593,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/connections/\{connection\_id\} \(the \`GetConnection\` operationId\).
 
 <a name="ClientWithResponses.GetDagRunWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetDagRunWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8746>)
+### func \(\*ClientWithResponses\) [GetDagRunWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8764>)
 
 ```go
 func (c *ClientWithResponses) GetDagRunWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*GetDagRunResponse, error)
@@ -3603,7 +3606,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\} \(the \`GetDagRun\` operationId\).
 
 <a name="ClientWithResponses.GetDagSourceWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetDagSourceWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8582>)
+### func \(\*ClientWithResponses\) [GetDagSourceWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8600>)
 
 ```go
 func (c *ClientWithResponses) GetDagSourceWithResponse(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*GetDagSourceResponse, error)
@@ -3618,7 +3621,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dagSources/\{dag\_id\} \(the \`GetDagSource\` operationId\).
 
 <a name="ClientWithResponses.GetDagSpecWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetDagSpecWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8946>)
+### func \(\*ClientWithResponses\) [GetDagSpecWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8964>)
 
 ```go
 func (c *ClientWithResponses) GetDagSpecWithResponse(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*GetDagSpecResponse, error)
@@ -3631,7 +3634,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/spec \(the \`GetDagSpec\` operationId\).
 
 <a name="ClientWithResponses.GetDagVersionWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetDagVersionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8933>)
+### func \(\*ClientWithResponses\) [GetDagVersionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8951>)
 
 ```go
 func (c *ClientWithResponses) GetDagVersionWithResponse(ctx context.Context, dagId DagID, versionNumber int, reqEditors ...RequestEditorFn) (*GetDagVersionResponse, error)
@@ -3644,7 +3647,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagVersions/\{version\_number\} \(the \`GetDagVersion\` operationId\).
 
 <a name="ClientWithResponses.GetDagWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetDagWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8608>)
+### func \(\*ClientWithResponses\) [GetDagWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8626>)
 
 ```go
 func (c *ClientWithResponses) GetDagWithResponse(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*GetDagResponse, error)
@@ -3657,7 +3660,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\} \(the \`GetDag\` operationId\).
 
 <a name="ClientWithResponses.GetExternalLogUrlWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetExternalLogUrlWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8894>)
+### func \(\*ClientWithResponses\) [GetExternalLogUrlWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8912>)
 
 ```go
 func (c *ClientWithResponses) GetExternalLogUrlWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, params *GetExternalLogUrlParams, reqEditors ...RequestEditorFn) (*GetExternalLogUrlResponse, error)
@@ -3672,7 +3675,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\}/externalLogUrl/\{try\_number\} \(the \`GetExternalLogUrl\` operationId\).
 
 <a name="ClientWithResponses.GetHealthzWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetHealthzWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9254>)
+### func \(\*ClientWithResponses\) [GetHealthzWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9272>)
 
 ```go
 func (c *ClientWithResponses) GetHealthzWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHealthzResponse, error)
@@ -3685,7 +3688,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /healthz \(the \`GetHealthz\` operationId\).
 
 <a name="ClientWithResponses.GetMonitorExecutorWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetMonitorExecutorWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8995>)
+### func \(\*ClientWithResponses\) [GetMonitorExecutorWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9013>)
 
 ```go
 func (c *ClientWithResponses) GetMonitorExecutorWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMonitorExecutorResponse, error)
@@ -3698,7 +3701,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/monitor/executor \(the \`GetMonitorExecutor\` operationId\).
 
 <a name="ClientWithResponses.GetMonitorHealthWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetMonitorHealthWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9008>)
+### func \(\*ClientWithResponses\) [GetMonitorHealthWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9026>)
 
 ```go
 func (c *ClientWithResponses) GetMonitorHealthWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetMonitorHealthResponse, error)
@@ -3711,7 +3714,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/monitor/health \(the \`GetMonitorHealth\` operationId\).
 
 <a name="ClientWithResponses.GetReadyzWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetReadyzWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9267>)
+### func \(\*ClientWithResponses\) [GetReadyzWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9285>)
 
 ```go
 func (c *ClientWithResponses) GetReadyzWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetReadyzResponse, error)
@@ -3724,7 +3727,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /readyz \(the \`GetReadyz\` operationId\).
 
 <a name="ClientWithResponses.GetTaskInstanceWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetTaskInstanceWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8819>)
+### func \(\*ClientWithResponses\) [GetTaskInstanceWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8837>)
 
 ```go
 func (c *ClientWithResponses) GetTaskInstanceWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, reqEditors ...RequestEditorFn) (*GetTaskInstanceResponse, error)
@@ -3737,7 +3740,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\} \(the \`GetTaskInstance\` operationId\).
 
 <a name="ClientWithResponses.GetTaskLogsWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetTaskLogsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8907>)
+### func \(\*ClientWithResponses\) [GetTaskLogsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8925>)
 
 ```go
 func (c *ClientWithResponses) GetTaskLogsWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, reqEditors ...RequestEditorFn) (*GetTaskLogsResponse, error)
@@ -3750,7 +3753,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\}/logs/\{try\_number\} \(the \`GetTaskLogs\` operationId\).
 
 <a name="ClientWithResponses.GetVariableWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetVariableWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9189>)
+### func \(\*ClientWithResponses\) [GetVariableWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9207>)
 
 ```go
 func (c *ClientWithResponses) GetVariableWithResponse(ctx context.Context, variableKey VariableKey, reqEditors ...RequestEditorFn) (*GetVariableResponse, error)
@@ -3763,7 +3766,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/variables/\{variable\_key\} \(the \`GetVariable\` operationId\).
 
 <a name="ClientWithResponses.GetVersionWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetVersionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9202>)
+### func \(\*ClientWithResponses\) [GetVersionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9220>)
 
 ```go
 func (c *ClientWithResponses) GetVersionWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetVersionResponse, error)
@@ -3776,7 +3779,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/version \(the \`GetVersion\` operationId\).
 
 <a name="ClientWithResponses.GetXcomEntryWithResponse"></a>
-### func \(\*ClientWithResponses\) [GetXcomEntryWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9215>)
+### func \(\*ClientWithResponses\) [GetXcomEntryWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9233>)
 
 ```go
 func (c *ClientWithResponses) GetXcomEntryWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, key string, reqEditors ...RequestEditorFn) (*GetXcomEntryResponse, error)
@@ -3789,7 +3792,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/xcoms/\{dag\_id\}/\{dag\_run\_id\}/\{task\_id\}/\{key\} \(the \`GetXcomEntry\` operationId\).
 
 <a name="ClientWithResponses.IssueTokenWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [IssueTokenWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9228>)
+### func \(\*ClientWithResponses\) [IssueTokenWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9246>)
 
 ```go
 func (c *ClientWithResponses) IssueTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IssueTokenResponse, error)
@@ -3802,7 +3805,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /auth/token \(the \`IssueToken\` operationId\).
 
 <a name="ClientWithResponses.IssueTokenWithResponse"></a>
-### func \(\*ClientWithResponses\) [IssueTokenWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9241>)
+### func \(\*ClientWithResponses\) [IssueTokenWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9259>)
 
 ```go
 func (c *ClientWithResponses) IssueTokenWithResponse(ctx context.Context, body IssueTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*IssueTokenResponse, error)
@@ -3815,7 +3818,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /auth/token \(the \`IssueToken\` operationId\).
 
 <a name="ClientWithResponses.ListAPITokensWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListAPITokensWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8404>)
+### func \(\*ClientWithResponses\) [ListAPITokensWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8422>)
 
 ```go
 func (c *ClientWithResponses) ListAPITokensWithResponse(ctx context.Context, params *ListAPITokensParams, reqEditors ...RequestEditorFn) (*ListAPITokensResponse, error)
@@ -3830,7 +3833,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/apiTokens \(the \`ListAPITokens\` operationId\).
 
 <a name="ClientWithResponses.ListConnectionsWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListConnectionsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8481>)
+### func \(\*ClientWithResponses\) [ListConnectionsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8499>)
 
 ```go
 func (c *ClientWithResponses) ListConnectionsWithResponse(ctx context.Context, params *ListConnectionsParams, reqEditors ...RequestEditorFn) (*ListConnectionsResponse, error)
@@ -3845,7 +3848,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/connections \(the \`ListConnections\` operationId\).
 
 <a name="ClientWithResponses.ListDagRunCallbacksWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListDagRunCallbacksWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8761>)
+### func \(\*ClientWithResponses\) [ListDagRunCallbacksWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8779>)
 
 ```go
 func (c *ClientWithResponses) ListDagRunCallbacksWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*ListDagRunCallbacksResponse, error)
@@ -3860,7 +3863,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/callbacks \(the \`ListDagRunCallbacks\` operationId\).
 
 <a name="ClientWithResponses.ListDagRunsWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListDagRunsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8707>)
+### func \(\*ClientWithResponses\) [ListDagRunsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8725>)
 
 ```go
 func (c *ClientWithResponses) ListDagRunsWithResponse(ctx context.Context, dagId DagID, params *ListDagRunsParams, reqEditors ...RequestEditorFn) (*ListDagRunsResponse, error)
@@ -3873,7 +3876,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns \(the \`ListDagRuns\` operationId\).
 
 <a name="ClientWithResponses.ListDagVersionsWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListDagVersionsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8920>)
+### func \(\*ClientWithResponses\) [ListDagVersionsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8938>)
 
 ```go
 func (c *ClientWithResponses) ListDagVersionsWithResponse(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*ListDagVersionsResponse, error)
@@ -3886,7 +3889,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagVersions \(the \`ListDagVersions\` operationId\).
 
 <a name="ClientWithResponses.ListDagsWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListDagsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8595>)
+### func \(\*ClientWithResponses\) [ListDagsWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8613>)
 
 ```go
 func (c *ClientWithResponses) ListDagsWithResponse(ctx context.Context, params *ListDagsParams, reqEditors ...RequestEditorFn) (*ListDagsResponse, error)
@@ -3899,7 +3902,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags \(the \`ListDags\` operationId\).
 
 <a name="ClientWithResponses.ListTaskInstancesWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListTaskInstancesWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8806>)
+### func \(\*ClientWithResponses\) [ListTaskInstancesWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8824>)
 
 ```go
 func (c *ClientWithResponses) ListTaskInstancesWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, reqEditors ...RequestEditorFn) (*ListTaskInstancesResponse, error)
@@ -3914,7 +3917,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances \(the \`ListTaskInstances\` operationId\).
 
 <a name="ClientWithResponses.ListUsersWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListUsersWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9025>)
+### func \(\*ClientWithResponses\) [ListUsersWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9043>)
 
 ```go
 func (c *ClientWithResponses) ListUsersWithResponse(ctx context.Context, params *ListUsersParams, reqEditors ...RequestEditorFn) (*ListUsersResponse, error)
@@ -3929,7 +3932,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/users \(the \`ListUsers\` operationId\).
 
 <a name="ClientWithResponses.ListVariablesWithResponse"></a>
-### func \(\*ClientWithResponses\) [ListVariablesWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9131>)
+### func \(\*ClientWithResponses\) [ListVariablesWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9149>)
 
 ```go
 func (c *ClientWithResponses) ListVariablesWithResponse(ctx context.Context, params *ListVariablesParams, reqEditors ...RequestEditorFn) (*ListVariablesResponse, error)
@@ -3944,7 +3947,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with GET /api/v2/variables \(the \`ListVariables\` operationId\).
 
 <a name="ClientWithResponses.PatchTaskInstanceDryRunWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [PatchTaskInstanceDryRunWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8864>)
+### func \(\*ClientWithResponses\) [PatchTaskInstanceDryRunWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8882>)
 
 ```go
 func (c *ClientWithResponses) PatchTaskInstanceDryRunWithBodyWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchTaskInstanceDryRunResponse, error)
@@ -3959,7 +3962,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with PATCH /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\}/dry\_run \(the \`PatchTaskInstanceDryRun\` operationId\).
 
 <a name="ClientWithResponses.PatchTaskInstanceDryRunWithResponse"></a>
-### func \(\*ClientWithResponses\) [PatchTaskInstanceDryRunWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8879>)
+### func \(\*ClientWithResponses\) [PatchTaskInstanceDryRunWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8897>)
 
 ```go
 func (c *ClientWithResponses) PatchTaskInstanceDryRunWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceDryRunJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchTaskInstanceDryRunResponse, error)
@@ -3974,7 +3977,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with PATCH /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\}/dry\_run \(the \`PatchTaskInstanceDryRun\` operationId\).
 
 <a name="ClientWithResponses.PatchTaskInstanceWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [PatchTaskInstanceWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8834>)
+### func \(\*ClientWithResponses\) [PatchTaskInstanceWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8852>)
 
 ```go
 func (c *ClientWithResponses) PatchTaskInstanceWithBodyWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchTaskInstanceResponse, error)
@@ -3989,7 +3992,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with PATCH /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\} \(the \`PatchTaskInstance\` operationId\).
 
 <a name="ClientWithResponses.PatchTaskInstanceWithResponse"></a>
-### func \(\*ClientWithResponses\) [PatchTaskInstanceWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8849>)
+### func \(\*ClientWithResponses\) [PatchTaskInstanceWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8867>)
 
 ```go
 func (c *ClientWithResponses) PatchTaskInstanceWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchTaskInstanceResponse, error)
@@ -4004,7 +4007,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with PATCH /api/v2/dags/\{dag\_id\}/dagRuns/\{dag\_run\_id\}/taskInstances/\{task\_id\} \(the \`PatchTaskInstance\` operationId\).
 
 <a name="ClientWithResponses.PatchUserWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [PatchUserWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9087>)
+### func \(\*ClientWithResponses\) [PatchUserWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9105>)
 
 ```go
 func (c *ClientWithResponses) PatchUserWithBodyWithResponse(ctx context.Context, userId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchUserResponse, error)
@@ -4019,7 +4022,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with PATCH /api/v2/users/\{user\_id\} \(the \`PatchUser\` operationId\).
 
 <a name="ClientWithResponses.PatchUserWithResponse"></a>
-### func \(\*ClientWithResponses\) [PatchUserWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9115>)
+### func \(\*ClientWithResponses\) [PatchUserWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9133>)
 
 ```go
 func (c *ClientWithResponses) PatchUserWithResponse(ctx context.Context, userId string, body PatchUserJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchUserResponse, error)
@@ -4034,7 +4037,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with PATCH /api/v2/users/\{user\_id\} \(the \`PatchUser\` operationId\).
 
 <a name="ClientWithResponses.RegisterDagVersionWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [RegisterDagVersionWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8964>)
+### func \(\*ClientWithResponses\) [RegisterDagVersionWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8982>)
 
 ```go
 func (c *ClientWithResponses) RegisterDagVersionWithBodyWithResponse(ctx context.Context, dagId DagID, params *RegisterDagVersionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegisterDagVersionResponse, error)
@@ -4049,7 +4052,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /api/v2/dags/\{dag\_id\}/versions \(the \`RegisterDagVersion\` operationId\).
 
 <a name="ClientWithResponses.RegisterDagVersionWithResponse"></a>
-### func \(\*ClientWithResponses\) [RegisterDagVersionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8982>)
+### func \(\*ClientWithResponses\) [RegisterDagVersionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9000>)
 
 ```go
 func (c *ClientWithResponses) RegisterDagVersionWithResponse(ctx context.Context, dagId DagID, params *RegisterDagVersionParams, body RegisterDagVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*RegisterDagVersionResponse, error)
@@ -4064,7 +4067,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /api/v2/dags/\{dag\_id\}/versions \(the \`RegisterDagVersion\` operationId\).
 
 <a name="ClientWithResponses.RenewTokenWithResponse"></a>
-### func \(\*ClientWithResponses\) [RenewTokenWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8464>)
+### func \(\*ClientWithResponses\) [RenewTokenWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8482>)
 
 ```go
 func (c *ClientWithResponses) RenewTokenWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RenewTokenResponse, error)
@@ -4079,7 +4082,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with POST /api/v2/auth/token/renew \(the \`RenewToken\` operationId\).
 
 <a name="ClientWithResponses.RevokeAPITokenWithResponse"></a>
-### func \(\*ClientWithResponses\) [RevokeAPITokenWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8449>)
+### func \(\*ClientWithResponses\) [RevokeAPITokenWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8467>)
 
 ```go
 func (c *ClientWithResponses) RevokeAPITokenWithResponse(ctx context.Context, tokenId string, reqEditors ...RequestEditorFn) (*RevokeAPITokenResponse, error)
@@ -4094,7 +4097,7 @@ Returns a wrapper object for the known response body format\(s\).
 Corresponds with DELETE /api/v2/apiTokens/\{token\_id\} \(the \`RevokeAPIToken\` operationId\).
 
 <a name="ClientWithResponses.SetDagCurrentVersionWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [SetDagCurrentVersionWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8679>)
+### func \(\*ClientWithResponses\) [SetDagCurrentVersionWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8697>)
 
 ```go
 func (c *ClientWithResponses) SetDagCurrentVersionWithBodyWithResponse(ctx context.Context, dagId DagID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetDagCurrentVersionResponse, error)
@@ -4109,7 +4112,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with PUT /api/v2/dags/\{dag\_id\}/currentVersion \(the \`SetDagCurrentVersion\` operationId\).
 
 <a name="ClientWithResponses.SetDagCurrentVersionWithResponse"></a>
-### func \(\*ClientWithResponses\) [SetDagCurrentVersionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8694>)
+### func \(\*ClientWithResponses\) [SetDagCurrentVersionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8712>)
 
 ```go
 func (c *ClientWithResponses) SetDagCurrentVersionWithResponse(ctx context.Context, dagId DagID, body SetDagCurrentVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*SetDagCurrentVersionResponse, error)
@@ -4124,7 +4127,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with PUT /api/v2/dags/\{dag\_id\}/currentVersion \(the \`SetDagCurrentVersion\` operationId\).
 
 <a name="ClientWithResponses.TriggerDagRunWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [TriggerDagRunWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8720>)
+### func \(\*ClientWithResponses\) [TriggerDagRunWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8738>)
 
 ```go
 func (c *ClientWithResponses) TriggerDagRunWithBodyWithResponse(ctx context.Context, dagId DagID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TriggerDagRunResponse, error)
@@ -4137,7 +4140,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with POST /api/v2/dags/\{dag\_id\}/dagRuns \(the \`TriggerDagRun\` operationId\).
 
 <a name="ClientWithResponses.TriggerDagRunWithResponse"></a>
-### func \(\*ClientWithResponses\) [TriggerDagRunWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8733>)
+### func \(\*ClientWithResponses\) [TriggerDagRunWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8751>)
 
 ```go
 func (c *ClientWithResponses) TriggerDagRunWithResponse(ctx context.Context, dagId DagID, body TriggerDagRunJSONRequestBody, reqEditors ...RequestEditorFn) (*TriggerDagRunResponse, error)
@@ -4150,7 +4153,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with POST /api/v2/dags/\{dag\_id\}/dagRuns \(the \`TriggerDagRun\` operationId\).
 
 <a name="ClientWithResponses.UpdateConnectionWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [UpdateConnectionWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8554>)
+### func \(\*ClientWithResponses\) [UpdateConnectionWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8572>)
 
 ```go
 func (c *ClientWithResponses) UpdateConnectionWithBodyWithResponse(ctx context.Context, connectionId ConnectionID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateConnectionResponse, error)
@@ -4163,7 +4166,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with PATCH /api/v2/connections/\{connection\_id\} \(the \`UpdateConnection\` operationId\).
 
 <a name="ClientWithResponses.UpdateConnectionWithResponse"></a>
-### func \(\*ClientWithResponses\) [UpdateConnectionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8567>)
+### func \(\*ClientWithResponses\) [UpdateConnectionWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8585>)
 
 ```go
 func (c *ClientWithResponses) UpdateConnectionWithResponse(ctx context.Context, connectionId ConnectionID, body UpdateConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateConnectionResponse, error)
@@ -4176,7 +4179,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with PATCH /api/v2/connections/\{connection\_id\} \(the \`UpdateConnection\` operationId\).
 
 <a name="ClientWithResponses.UpdateDagWithBodyWithResponse"></a>
-### func \(\*ClientWithResponses\) [UpdateDagWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8623>)
+### func \(\*ClientWithResponses\) [UpdateDagWithBodyWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8641>)
 
 ```go
 func (c *ClientWithResponses) UpdateDagWithBodyWithResponse(ctx context.Context, dagId DagID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateDagResponse, error)
@@ -4191,7 +4194,7 @@ Takes any type of body and a specified content type, and returns a wrapper objec
 Corresponds with PATCH /api/v2/dags/\{dag\_id\} \(the \`UpdateDag\` operationId\).
 
 <a name="ClientWithResponses.UpdateDagWithResponse"></a>
-### func \(\*ClientWithResponses\) [UpdateDagWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8638>)
+### func \(\*ClientWithResponses\) [UpdateDagWithResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8656>)
 
 ```go
 func (c *ClientWithResponses) UpdateDagWithResponse(ctx context.Context, dagId DagID, body UpdateDagJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDagResponse, error)
@@ -4206,7 +4209,7 @@ Takes a body of the \`application/json\` content type, and returns a wrapper obj
 Corresponds with PATCH /api/v2/dags/\{dag\_id\} \(the \`UpdateDag\` operationId\).
 
 <a name="ClientWithResponsesInterface"></a>
-## type [ClientWithResponsesInterface](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5062-L5587>)
+## type [ClientWithResponsesInterface](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5080-L5605>)
 
 ClientWithResponsesInterface is the interface specification for the client with responses above.
 
@@ -4740,7 +4743,7 @@ type ClientWithResponsesInterface interface {
 ```
 
 <a name="ComponentHealth"></a>
-## type [ComponentHealth](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L321-L326>)
+## type [ComponentHealth](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L324-L329>)
 
 ComponentHealth defines model for ComponentHealth.
 
@@ -4754,7 +4757,7 @@ type ComponentHealth struct {
 ```
 
 <a name="Connection"></a>
-## type [Connection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L329-L341>)
+## type [Connection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L332-L344>)
 
 Connection An Airflow\-style connection. The password is write\-only and never returned; secret\-bearing keys inside \`extra\` are masked server\-side.
 
@@ -4775,7 +4778,7 @@ type Connection struct {
 ```
 
 <a name="ConnectionBody"></a>
-## type [ConnectionBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L344-L354>)
+## type [ConnectionBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L347-L357>)
 
 ConnectionBody Connection create/replace payload. connection\_id is required on POST \(taken from the path on PATCH\). password and extra are write\-only. Every optional field is tri\-state: omit the key to preserve the stored value \(a partial write never wipes a field it does not mention, so the unreadable password survives a \`\-\-host\`\-only edit\), send an empty string to clear the field, or send a value to set it. A password equal to the mask \`\*\*\*\`, and any key inside \`extra\` whose value is exactly \`\*\*\*\`, is treated as "unchanged", so re\-submitting a connection read back from GET \(whose secrets are masked\) never overwrites the real secret with the mask.
 
@@ -4794,7 +4797,7 @@ type ConnectionBody struct {
 ```
 
 <a name="ConnectionCollection"></a>
-## type [ConnectionCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L357-L360>)
+## type [ConnectionCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L360-L363>)
 
 ConnectionCollection defines model for ConnectionCollection.
 
@@ -4806,7 +4809,7 @@ type ConnectionCollection struct {
 ```
 
 <a name="ConnectionID"></a>
-## type [ConnectionID](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L912>)
+## type [ConnectionID](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L915>)
 
 ConnectionID defines model for ConnectionID.
 
@@ -4815,7 +4818,7 @@ type ConnectionID = string
 ```
 
 <a name="CreateAPITokenJSONRequestBody"></a>
-## type [CreateAPITokenJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1034>)
+## type [CreateAPITokenJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1040>)
 
 CreateAPITokenJSONRequestBody defines body for CreateAPIToken for application/json ContentType.
 
@@ -4824,7 +4827,7 @@ type CreateAPITokenJSONRequestBody = CreateAPITokenRequest
 ```
 
 <a name="CreateAPITokenRequest"></a>
-## type [CreateAPITokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L363-L372>)
+## type [CreateAPITokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L366-L375>)
 
 CreateAPITokenRequest defines model for CreateAPITokenRequest.
 
@@ -4842,7 +4845,7 @@ type CreateAPITokenRequest struct {
 ```
 
 <a name="CreateAPITokenRequestScope"></a>
-## type [CreateAPITokenRequestScope](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L375>)
+## type [CreateAPITokenRequestScope](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L378>)
 
 CreateAPITokenRequestScope deploy registers versions, sets the current version and reads DAGs; read only reads.
 
@@ -4869,7 +4872,7 @@ func (e CreateAPITokenRequestScope) Valid() bool
 Valid indicates whether the value is a known member of the CreateAPITokenRequestScope enum.
 
 <a name="CreateAPITokenResponse"></a>
-## type [CreateAPITokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5663-L5680>)
+## type [CreateAPITokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5681-L5698>)
 
 
 
@@ -4895,7 +4898,7 @@ type CreateAPITokenResponse struct {
 ```
 
 <a name="ParseCreateAPITokenResponse"></a>
-### func [ParseCreateAPITokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9336>)
+### func [ParseCreateAPITokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9354>)
 
 ```go
 func ParseCreateAPITokenResponse(rsp *http.Response) (*CreateAPITokenResponse, error)
@@ -4904,7 +4907,7 @@ func ParseCreateAPITokenResponse(rsp *http.Response) (*CreateAPITokenResponse, e
 ParseCreateAPITokenResponse parses an HTTP response from a CreateAPITokenWithResponse call
 
 <a name="CreateAPITokenResponse.ContentType"></a>
-### func \(CreateAPITokenResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5734>)
+### func \(CreateAPITokenResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5752>)
 
 ```go
 func (r CreateAPITokenResponse) ContentType() string
@@ -4913,7 +4916,7 @@ func (r CreateAPITokenResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="CreateAPITokenResponse.GetApplicationproblemJSON503"></a>
-### func \(CreateAPITokenResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5708>)
+### func \(CreateAPITokenResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5726>)
 
 ```go
 func (r CreateAPITokenResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -4922,7 +4925,7 @@ func (r CreateAPITokenResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="CreateAPITokenResponse.GetBody"></a>
-### func \(CreateAPITokenResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5713>)
+### func \(CreateAPITokenResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5731>)
 
 ```go
 func (r CreateAPITokenResponse) GetBody() []byte
@@ -4931,7 +4934,7 @@ func (r CreateAPITokenResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="CreateAPITokenResponse.GetJSON201"></a>
-### func \(CreateAPITokenResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5683>)
+### func \(CreateAPITokenResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5701>)
 
 ```go
 func (r CreateAPITokenResponse) GetJSON201() *CreatedAPIToken
@@ -4940,7 +4943,7 @@ func (r CreateAPITokenResponse) GetJSON201() *CreatedAPIToken
 GetJSON201 returns the response for an HTTP 201 \`application/json\` response
 
 <a name="CreateAPITokenResponse.GetJSON400"></a>
-### func \(CreateAPITokenResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5688>)
+### func \(CreateAPITokenResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5706>)
 
 ```go
 func (r CreateAPITokenResponse) GetJSON400() *Error
@@ -4949,7 +4952,7 @@ func (r CreateAPITokenResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="CreateAPITokenResponse.GetJSON401"></a>
-### func \(CreateAPITokenResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5693>)
+### func \(CreateAPITokenResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5711>)
 
 ```go
 func (r CreateAPITokenResponse) GetJSON401() *Unauthorized
@@ -4958,7 +4961,7 @@ func (r CreateAPITokenResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="CreateAPITokenResponse.GetJSON403"></a>
-### func \(CreateAPITokenResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5698>)
+### func \(CreateAPITokenResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5716>)
 
 ```go
 func (r CreateAPITokenResponse) GetJSON403() *Error
@@ -4967,7 +4970,7 @@ func (r CreateAPITokenResponse) GetJSON403() *Error
 GetJSON403 returns the response for an HTTP 403 \`application/json\` response
 
 <a name="CreateAPITokenResponse.GetJSON409"></a>
-### func \(CreateAPITokenResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5703>)
+### func \(CreateAPITokenResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5721>)
 
 ```go
 func (r CreateAPITokenResponse) GetJSON409() *Error
@@ -4976,7 +4979,7 @@ func (r CreateAPITokenResponse) GetJSON409() *Error
 GetJSON409 returns the response for an HTTP 409 \`application/json\` response
 
 <a name="CreateAPITokenResponse.Status"></a>
-### func \(CreateAPITokenResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5718>)
+### func \(CreateAPITokenResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5736>)
 
 ```go
 func (r CreateAPITokenResponse) Status() string
@@ -4985,7 +4988,7 @@ func (r CreateAPITokenResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="CreateAPITokenResponse.StatusCode"></a>
-### func \(CreateAPITokenResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5726>)
+### func \(CreateAPITokenResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5744>)
 
 ```go
 func (r CreateAPITokenResponse) StatusCode() int
@@ -4994,7 +4997,7 @@ func (r CreateAPITokenResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="CreateAPITokenResponse503Headers"></a>
-## type [CreateAPITokenResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5659-L5661>)
+## type [CreateAPITokenResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5677-L5679>)
 
 CreateAPITokenResponse503Headers the declared response headers of an HTTP 503 response for CreateAPIToken
 
@@ -5005,7 +5008,7 @@ type CreateAPITokenResponse503Headers struct {
 ```
 
 <a name="CreateConnectionJSONRequestBody"></a>
-## type [CreateConnectionJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1037>)
+## type [CreateConnectionJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1043>)
 
 CreateConnectionJSONRequestBody defines body for CreateConnection for application/json ContentType.
 
@@ -5014,7 +5017,7 @@ type CreateConnectionJSONRequestBody = ConnectionBody
 ```
 
 <a name="CreateConnectionResponse"></a>
-## type [CreateConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5934-L5945>)
+## type [CreateConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5952-L5963>)
 
 
 
@@ -5034,7 +5037,7 @@ type CreateConnectionResponse struct {
 ```
 
 <a name="ParseCreateConnectionResponse"></a>
-### func [ParseCreateConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9579>)
+### func [ParseCreateConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9597>)
 
 ```go
 func ParseCreateConnectionResponse(rsp *http.Response) (*CreateConnectionResponse, error)
@@ -5043,7 +5046,7 @@ func ParseCreateConnectionResponse(rsp *http.Response) (*CreateConnectionRespons
 ParseCreateConnectionResponse parses an HTTP response from a CreateConnectionWithResponse call
 
 <a name="CreateConnectionResponse.ContentType"></a>
-### func \(CreateConnectionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5989>)
+### func \(CreateConnectionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6007>)
 
 ```go
 func (r CreateConnectionResponse) ContentType() string
@@ -5052,7 +5055,7 @@ func (r CreateConnectionResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="CreateConnectionResponse.GetBody"></a>
-### func \(CreateConnectionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5968>)
+### func \(CreateConnectionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5986>)
 
 ```go
 func (r CreateConnectionResponse) GetBody() []byte
@@ -5061,7 +5064,7 @@ func (r CreateConnectionResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="CreateConnectionResponse.GetJSON201"></a>
-### func \(CreateConnectionResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5948>)
+### func \(CreateConnectionResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5966>)
 
 ```go
 func (r CreateConnectionResponse) GetJSON201() *Connection
@@ -5070,7 +5073,7 @@ func (r CreateConnectionResponse) GetJSON201() *Connection
 GetJSON201 returns the response for an HTTP 201 \`application/json\` response
 
 <a name="CreateConnectionResponse.GetJSON400"></a>
-### func \(CreateConnectionResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5953>)
+### func \(CreateConnectionResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5971>)
 
 ```go
 func (r CreateConnectionResponse) GetJSON400() *Error
@@ -5079,7 +5082,7 @@ func (r CreateConnectionResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="CreateConnectionResponse.GetJSON401"></a>
-### func \(CreateConnectionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5958>)
+### func \(CreateConnectionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5976>)
 
 ```go
 func (r CreateConnectionResponse) GetJSON401() *Unauthorized
@@ -5088,7 +5091,7 @@ func (r CreateConnectionResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="CreateConnectionResponse.GetJSON503"></a>
-### func \(CreateConnectionResponse\) [GetJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5963>)
+### func \(CreateConnectionResponse\) [GetJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5981>)
 
 ```go
 func (r CreateConnectionResponse) GetJSON503() *EncryptionUnavailable
@@ -5097,7 +5100,7 @@ func (r CreateConnectionResponse) GetJSON503() *EncryptionUnavailable
 GetJSON503 returns the response for an HTTP 503 \`application/json\` response
 
 <a name="CreateConnectionResponse.Status"></a>
-### func \(CreateConnectionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5973>)
+### func \(CreateConnectionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5991>)
 
 ```go
 func (r CreateConnectionResponse) Status() string
@@ -5106,7 +5109,7 @@ func (r CreateConnectionResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="CreateConnectionResponse.StatusCode"></a>
-### func \(CreateConnectionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5981>)
+### func \(CreateConnectionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5999>)
 
 ```go
 func (r CreateConnectionResponse) StatusCode() int
@@ -5115,7 +5118,7 @@ func (r CreateConnectionResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="CreateUserJSONRequestBody"></a>
-## type [CreateUserJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1067>)
+## type [CreateUserJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1073>)
 
 CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 
@@ -5124,7 +5127,7 @@ type CreateUserJSONRequestBody = CreateUserRequest
 ```
 
 <a name="CreateUserRequest"></a>
-## type [CreateUserRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L378-L387>)
+## type [CreateUserRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L381-L390>)
 
 CreateUserRequest defines model for CreateUserRequest.
 
@@ -5142,7 +5145,7 @@ type CreateUserRequest struct {
 ```
 
 <a name="CreateUserResponse"></a>
-## type [CreateUserResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7727-L7742>)
+## type [CreateUserResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7745-L7760>)
 
 
 
@@ -5166,7 +5169,7 @@ type CreateUserResponse struct {
 ```
 
 <a name="ParseCreateUserResponse"></a>
-### func [ParseCreateUserResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11095>)
+### func [ParseCreateUserResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11113>)
 
 ```go
 func ParseCreateUserResponse(rsp *http.Response) (*CreateUserResponse, error)
@@ -5175,7 +5178,7 @@ func ParseCreateUserResponse(rsp *http.Response) (*CreateUserResponse, error)
 ParseCreateUserResponse parses an HTTP response from a CreateUserWithResponse call
 
 <a name="CreateUserResponse.ContentType"></a>
-### func \(CreateUserResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7791>)
+### func \(CreateUserResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7809>)
 
 ```go
 func (r CreateUserResponse) ContentType() string
@@ -5184,7 +5187,7 @@ func (r CreateUserResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="CreateUserResponse.GetApplicationproblemJSON503"></a>
-### func \(CreateUserResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7765>)
+### func \(CreateUserResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7783>)
 
 ```go
 func (r CreateUserResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -5193,7 +5196,7 @@ func (r CreateUserResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="CreateUserResponse.GetBody"></a>
-### func \(CreateUserResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7770>)
+### func \(CreateUserResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7788>)
 
 ```go
 func (r CreateUserResponse) GetBody() []byte
@@ -5202,7 +5205,7 @@ func (r CreateUserResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="CreateUserResponse.GetJSON201"></a>
-### func \(CreateUserResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7745>)
+### func \(CreateUserResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7763>)
 
 ```go
 func (r CreateUserResponse) GetJSON201() *User
@@ -5211,7 +5214,7 @@ func (r CreateUserResponse) GetJSON201() *User
 GetJSON201 returns the response for an HTTP 201 \`application/json\` response
 
 <a name="CreateUserResponse.GetJSON400"></a>
-### func \(CreateUserResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7750>)
+### func \(CreateUserResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7768>)
 
 ```go
 func (r CreateUserResponse) GetJSON400() *Error
@@ -5220,7 +5223,7 @@ func (r CreateUserResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="CreateUserResponse.GetJSON401"></a>
-### func \(CreateUserResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7755>)
+### func \(CreateUserResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7773>)
 
 ```go
 func (r CreateUserResponse) GetJSON401() *Unauthorized
@@ -5229,7 +5232,7 @@ func (r CreateUserResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="CreateUserResponse.GetJSON409"></a>
-### func \(CreateUserResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7760>)
+### func \(CreateUserResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7778>)
 
 ```go
 func (r CreateUserResponse) GetJSON409() *Error
@@ -5238,7 +5241,7 @@ func (r CreateUserResponse) GetJSON409() *Error
 GetJSON409 returns the response for an HTTP 409 \`application/json\` response
 
 <a name="CreateUserResponse.Status"></a>
-### func \(CreateUserResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7775>)
+### func \(CreateUserResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7793>)
 
 ```go
 func (r CreateUserResponse) Status() string
@@ -5247,7 +5250,7 @@ func (r CreateUserResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="CreateUserResponse.StatusCode"></a>
-### func \(CreateUserResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7783>)
+### func \(CreateUserResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7801>)
 
 ```go
 func (r CreateUserResponse) StatusCode() int
@@ -5256,7 +5259,7 @@ func (r CreateUserResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="CreateUserResponse503Headers"></a>
-## type [CreateUserResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7723-L7725>)
+## type [CreateUserResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7741-L7743>)
 
 CreateUserResponse503Headers the declared response headers of an HTTP 503 response for CreateUser
 
@@ -5267,7 +5270,7 @@ type CreateUserResponse503Headers struct {
 ```
 
 <a name="CreateVariableJSONRequestBody"></a>
-## type [CreateVariableJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1073>)
+## type [CreateVariableJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1079>)
 
 CreateVariableJSONRequestBody defines body for CreateVariable for application/json ContentType.
 
@@ -5276,7 +5279,7 @@ type CreateVariableJSONRequestBody = VariableBody
 ```
 
 <a name="CreateVariableResponse"></a>
-## type [CreateVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7948-L7961>)
+## type [CreateVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7966-L7979>)
 
 
 
@@ -5298,7 +5301,7 @@ type CreateVariableResponse struct {
 ```
 
 <a name="ParseCreateVariableResponse"></a>
-### func [ParseCreateVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11289>)
+### func [ParseCreateVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11307>)
 
 ```go
 func ParseCreateVariableResponse(rsp *http.Response) (*CreateVariableResponse, error)
@@ -5307,7 +5310,7 @@ func ParseCreateVariableResponse(rsp *http.Response) (*CreateVariableResponse, e
 ParseCreateVariableResponse parses an HTTP response from a CreateVariableWithResponse call
 
 <a name="CreateVariableResponse.ContentType"></a>
-### func \(CreateVariableResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8005>)
+### func \(CreateVariableResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8023>)
 
 ```go
 func (r CreateVariableResponse) ContentType() string
@@ -5316,7 +5319,7 @@ func (r CreateVariableResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="CreateVariableResponse.GetApplicationproblemJSON503"></a>
-### func \(CreateVariableResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7979>)
+### func \(CreateVariableResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7997>)
 
 ```go
 func (r CreateVariableResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -5325,7 +5328,7 @@ func (r CreateVariableResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="CreateVariableResponse.GetBody"></a>
-### func \(CreateVariableResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7984>)
+### func \(CreateVariableResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8002>)
 
 ```go
 func (r CreateVariableResponse) GetBody() []byte
@@ -5334,7 +5337,7 @@ func (r CreateVariableResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="CreateVariableResponse.GetJSON201"></a>
-### func \(CreateVariableResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7964>)
+### func \(CreateVariableResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7982>)
 
 ```go
 func (r CreateVariableResponse) GetJSON201() *Variable
@@ -5343,7 +5346,7 @@ func (r CreateVariableResponse) GetJSON201() *Variable
 GetJSON201 returns the response for an HTTP 201 \`application/json\` response
 
 <a name="CreateVariableResponse.GetJSON400"></a>
-### func \(CreateVariableResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7969>)
+### func \(CreateVariableResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7987>)
 
 ```go
 func (r CreateVariableResponse) GetJSON400() *Error
@@ -5352,7 +5355,7 @@ func (r CreateVariableResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="CreateVariableResponse.GetJSON401"></a>
-### func \(CreateVariableResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7974>)
+### func \(CreateVariableResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7992>)
 
 ```go
 func (r CreateVariableResponse) GetJSON401() *Unauthorized
@@ -5361,7 +5364,7 @@ func (r CreateVariableResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="CreateVariableResponse.Status"></a>
-### func \(CreateVariableResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7989>)
+### func \(CreateVariableResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8007>)
 
 ```go
 func (r CreateVariableResponse) Status() string
@@ -5370,7 +5373,7 @@ func (r CreateVariableResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="CreateVariableResponse.StatusCode"></a>
-### func \(CreateVariableResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7997>)
+### func \(CreateVariableResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8015>)
 
 ```go
 func (r CreateVariableResponse) StatusCode() int
@@ -5379,7 +5382,7 @@ func (r CreateVariableResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="CreateVariableResponse503Headers"></a>
-## type [CreateVariableResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7944-L7946>)
+## type [CreateVariableResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7962-L7964>)
 
 CreateVariableResponse503Headers the declared response headers of an HTTP 503 response for CreateVariable
 
@@ -5390,7 +5393,7 @@ type CreateVariableResponse503Headers struct {
 ```
 
 <a name="CreatedAPIToken"></a>
-## type [CreatedAPIToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L390-L405>)
+## type [CreatedAPIToken](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L393-L408>)
 
 CreatedAPIToken defines model for CreatedAPIToken.
 
@@ -5414,7 +5417,7 @@ type CreatedAPIToken struct {
 ```
 
 <a name="Cursor"></a>
-## type [Cursor](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L915>)
+## type [Cursor](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L918>)
 
 Cursor defines model for Cursor.
 
@@ -5423,7 +5426,7 @@ type Cursor = string
 ```
 
 <a name="DAG"></a>
-## type [DAG](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L408-L464>)
+## type [DAG](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L411-L467>)
 
 DAG Airflow 3.3's DAGResponse, plus is\_active, schedule\_interval and catchup, which older clients still read.
 
@@ -5488,7 +5491,7 @@ type DAG struct {
 ```
 
 <a name="DAGCollection"></a>
-## type [DAGCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L467-L470>)
+## type [DAGCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L470-L473>)
 
 DAGCollection defines model for DAGCollection.
 
@@ -5500,7 +5503,7 @@ type DAGCollection struct {
 ```
 
 <a name="DAGRun"></a>
-## type [DAGRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L473-L489>)
+## type [DAGRun](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L476-L492>)
 
 DAGRun defines model for DAGRun.
 
@@ -5525,7 +5528,7 @@ type DAGRun struct {
 ```
 
 <a name="DAGRunClearRequest"></a>
-## type [DAGRunClearRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L498-L513>)
+## type [DAGRunClearRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L501-L516>)
 
 DAGRunClearRequest defines model for DAGRunClearRequest.
 
@@ -5549,7 +5552,7 @@ type DAGRunClearRequest struct {
 ```
 
 <a name="DAGRunCollection"></a>
-## type [DAGRunCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L516-L525>)
+## type [DAGRunCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L519-L528>)
 
 DAGRunCollection defines model for DAGRunCollection.
 
@@ -5567,7 +5570,7 @@ type DAGRunCollection struct {
 ```
 
 <a name="DAGRunCreate"></a>
-## type [DAGRunCreate](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L528-L533>)
+## type [DAGRunCreate](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L531-L536>)
 
 DAGRunCreate defines model for DAGRunCreate.
 
@@ -5581,7 +5584,7 @@ type DAGRunCreate struct {
 ```
 
 <a name="DAGRunRunType"></a>
-## type [DAGRunRunType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L492>)
+## type [DAGRunRunType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L495>)
 
 DAGRunRunType defines model for DAGRun.RunType.
 
@@ -5610,7 +5613,7 @@ func (e DAGRunRunType) Valid() bool
 Valid indicates whether the value is a known member of the DAGRunRunType enum.
 
 <a name="DAGRunState"></a>
-## type [DAGRunState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L495>)
+## type [DAGRunState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L498>)
 
 DAGRunState defines model for DAGRun.State.
 
@@ -5639,7 +5642,7 @@ func (e DAGRunState) Valid() bool
 Valid indicates whether the value is a known member of the DAGRunState enum.
 
 <a name="DAGUpdate"></a>
-## type [DAGUpdate](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L536-L538>)
+## type [DAGUpdate](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L539-L541>)
 
 DAGUpdate is\_paused must be present; a body without it is refused with 400. It is not listed under required so the generated Go client keeps the field a pointer.
 
@@ -5650,7 +5653,7 @@ type DAGUpdate struct {
 ```
 
 <a name="DagCallbackTry"></a>
-## type [DagCallbackTry](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L541-L563>)
+## type [DagCallbackTry](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L544-L566>)
 
 DagCallbackTry One try of a run's DAG\-level callback attempt \(ADR 0113\).
 
@@ -5681,7 +5684,7 @@ type DagCallbackTry struct {
 ```
 
 <a name="DagCallbackTryKind"></a>
-## type [DagCallbackTryKind](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L566>)
+## type [DagCallbackTryKind](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L569>)
 
 DagCallbackTryKind The callback the run's settle claimed; known for the current try only.
 
@@ -5708,7 +5711,7 @@ func (e DagCallbackTryKind) Valid() bool
 Valid indicates whether the value is a known member of the DagCallbackTryKind enum.
 
 <a name="DagCurrentVersionChange"></a>
-## type [DagCurrentVersionChange](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L569-L580>)
+## type [DagCurrentVersionChange](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L572-L583>)
 
 DagCurrentVersionChange defines model for DagCurrentVersionChange.
 
@@ -5728,7 +5731,7 @@ type DagCurrentVersionChange struct {
 ```
 
 <a name="DagCurrentVersionRequest"></a>
-## type [DagCurrentVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L583-L587>)
+## type [DagCurrentVersionRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L586-L590>)
 
 DagCurrentVersionRequest Exactly one of version and version\_number.
 
@@ -5741,7 +5744,7 @@ type DagCurrentVersionRequest struct {
 ```
 
 <a name="DagID"></a>
-## type [DagID](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L918>)
+## type [DagID](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L921>)
 
 DagID defines model for DagID.
 
@@ -5750,7 +5753,7 @@ type DagID = string
 ```
 
 <a name="DagRunID"></a>
-## type [DagRunID](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L921>)
+## type [DagRunID](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L924>)
 
 DagRunID defines model for DagRunID.
 
@@ -5759,7 +5762,7 @@ type DagRunID = string
 ```
 
 <a name="DagSource"></a>
-## type [DagSource](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L590-L598>)
+## type [DagSource](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L593-L601>)
 
 DagSource defines model for DagSource.
 
@@ -5776,7 +5779,7 @@ type DagSource struct {
 ```
 
 <a name="DagSpec"></a>
-## type [DagSpec](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L601-L608>)
+## type [DagSpec](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L604-L611>)
 
 DagSpec A compiled dag.json, as described by docs/api/dag\-schema.json.
 
@@ -5792,7 +5795,7 @@ type DagSpec struct {
 ```
 
 <a name="DagSpec.Get"></a>
-### func \(DagSpec\) [Get](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1080>)
+### func \(DagSpec\) [Get](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1086>)
 
 ```go
 func (a DagSpec) Get(fieldName string) (value interface{}, found bool)
@@ -5801,7 +5804,7 @@ func (a DagSpec) Get(fieldName string) (value interface{}, found bool)
 Getter for additional properties for DagSpec. Returns the specified element and whether it was found
 
 <a name="DagSpec.MarshalJSON"></a>
-### func \(DagSpec\) [MarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1158>)
+### func \(DagSpec\) [MarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1164>)
 
 ```go
 func (a DagSpec) MarshalJSON() ([]byte, error)
@@ -5810,7 +5813,7 @@ func (a DagSpec) MarshalJSON() ([]byte, error)
 Override default JSON handling for DagSpec to handle AdditionalProperties
 
 <a name="DagSpec.Set"></a>
-### func \(\*DagSpec\) [Set](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1088>)
+### func \(\*DagSpec\) [Set](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1094>)
 
 ```go
 func (a *DagSpec) Set(fieldName string, value interface{})
@@ -5819,7 +5822,7 @@ func (a *DagSpec) Set(fieldName string, value interface{})
 Setter for additional properties for DagSpec
 
 <a name="DagSpec.UnmarshalJSON"></a>
-### func \(\*DagSpec\) [UnmarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1096>)
+### func \(\*DagSpec\) [UnmarshalJSON](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1102>)
 
 ```go
 func (a *DagSpec) UnmarshalJSON(b []byte) error
@@ -5828,7 +5831,7 @@ func (a *DagSpec) UnmarshalJSON(b []byte) error
 Override default JSON handling for DagSpec to handle AdditionalProperties
 
 <a name="DagVersion"></a>
-## type [DagVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L611-L634>)
+## type [DagVersion](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L614-L637>)
 
 DagVersion defines model for DagVersion.
 
@@ -5860,7 +5863,7 @@ type DagVersion struct {
 ```
 
 <a name="DagVersionCollection"></a>
-## type [DagVersionCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L637-L640>)
+## type [DagVersionCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L640-L643>)
 
 DagVersionCollection defines model for DagVersionCollection.
 
@@ -5890,7 +5893,7 @@ type DbtManifestInfo struct {
 ```
 
 <a name="DeleteConnectionResponse"></a>
-## type [DeleteConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6001-L6012>)
+## type [DeleteConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6019-L6030>)
 
 
 
@@ -5910,7 +5913,7 @@ type DeleteConnectionResponse struct {
 ```
 
 <a name="ParseDeleteConnectionResponse"></a>
-### func [ParseDeleteConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9626>)
+### func [ParseDeleteConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9644>)
 
 ```go
 func ParseDeleteConnectionResponse(rsp *http.Response) (*DeleteConnectionResponse, error)
@@ -5919,7 +5922,7 @@ func ParseDeleteConnectionResponse(rsp *http.Response) (*DeleteConnectionRespons
 ParseDeleteConnectionResponse parses an HTTP response from a DeleteConnectionWithResponse call
 
 <a name="DeleteConnectionResponse.ContentType"></a>
-### func \(DeleteConnectionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6051>)
+### func \(DeleteConnectionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6069>)
 
 ```go
 func (r DeleteConnectionResponse) ContentType() string
@@ -5928,7 +5931,7 @@ func (r DeleteConnectionResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="DeleteConnectionResponse.GetApplicationproblemJSON503"></a>
-### func \(DeleteConnectionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6025>)
+### func \(DeleteConnectionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6043>)
 
 ```go
 func (r DeleteConnectionResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -5937,7 +5940,7 @@ func (r DeleteConnectionResponse) GetApplicationproblemJSON503() *AuthUnavailabl
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="DeleteConnectionResponse.GetBody"></a>
-### func \(DeleteConnectionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6030>)
+### func \(DeleteConnectionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6048>)
 
 ```go
 func (r DeleteConnectionResponse) GetBody() []byte
@@ -5946,7 +5949,7 @@ func (r DeleteConnectionResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="DeleteConnectionResponse.GetJSON401"></a>
-### func \(DeleteConnectionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6015>)
+### func \(DeleteConnectionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6033>)
 
 ```go
 func (r DeleteConnectionResponse) GetJSON401() *Unauthorized
@@ -5955,7 +5958,7 @@ func (r DeleteConnectionResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="DeleteConnectionResponse.GetJSON404"></a>
-### func \(DeleteConnectionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6020>)
+### func \(DeleteConnectionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6038>)
 
 ```go
 func (r DeleteConnectionResponse) GetJSON404() *NotFound
@@ -5964,7 +5967,7 @@ func (r DeleteConnectionResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="DeleteConnectionResponse.Status"></a>
-### func \(DeleteConnectionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6035>)
+### func \(DeleteConnectionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6053>)
 
 ```go
 func (r DeleteConnectionResponse) Status() string
@@ -5973,7 +5976,7 @@ func (r DeleteConnectionResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="DeleteConnectionResponse.StatusCode"></a>
-### func \(DeleteConnectionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6043>)
+### func \(DeleteConnectionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6061>)
 
 ```go
 func (r DeleteConnectionResponse) StatusCode() int
@@ -5982,7 +5985,7 @@ func (r DeleteConnectionResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="DeleteConnectionResponse503Headers"></a>
-## type [DeleteConnectionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5997-L5999>)
+## type [DeleteConnectionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6015-L6017>)
 
 DeleteConnectionResponse503Headers the declared response headers of an HTTP 503 response for DeleteConnection
 
@@ -5993,7 +5996,7 @@ type DeleteConnectionResponse503Headers struct {
 ```
 
 <a name="DeleteVariableResponse"></a>
-## type [DeleteVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8017-L8028>)
+## type [DeleteVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8035-L8046>)
 
 
 
@@ -6013,7 +6016,7 @@ type DeleteVariableResponse struct {
 ```
 
 <a name="ParseDeleteVariableResponse"></a>
-### func [ParseDeleteVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11349>)
+### func [ParseDeleteVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11367>)
 
 ```go
 func ParseDeleteVariableResponse(rsp *http.Response) (*DeleteVariableResponse, error)
@@ -6022,7 +6025,7 @@ func ParseDeleteVariableResponse(rsp *http.Response) (*DeleteVariableResponse, e
 ParseDeleteVariableResponse parses an HTTP response from a DeleteVariableWithResponse call
 
 <a name="DeleteVariableResponse.ContentType"></a>
-### func \(DeleteVariableResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8067>)
+### func \(DeleteVariableResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8085>)
 
 ```go
 func (r DeleteVariableResponse) ContentType() string
@@ -6031,7 +6034,7 @@ func (r DeleteVariableResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="DeleteVariableResponse.GetApplicationproblemJSON503"></a>
-### func \(DeleteVariableResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8041>)
+### func \(DeleteVariableResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8059>)
 
 ```go
 func (r DeleteVariableResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -6040,7 +6043,7 @@ func (r DeleteVariableResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="DeleteVariableResponse.GetBody"></a>
-### func \(DeleteVariableResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8046>)
+### func \(DeleteVariableResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8064>)
 
 ```go
 func (r DeleteVariableResponse) GetBody() []byte
@@ -6049,7 +6052,7 @@ func (r DeleteVariableResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="DeleteVariableResponse.GetJSON401"></a>
-### func \(DeleteVariableResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8031>)
+### func \(DeleteVariableResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8049>)
 
 ```go
 func (r DeleteVariableResponse) GetJSON401() *Unauthorized
@@ -6058,7 +6061,7 @@ func (r DeleteVariableResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="DeleteVariableResponse.GetJSON404"></a>
-### func \(DeleteVariableResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8036>)
+### func \(DeleteVariableResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8054>)
 
 ```go
 func (r DeleteVariableResponse) GetJSON404() *NotFound
@@ -6067,7 +6070,7 @@ func (r DeleteVariableResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="DeleteVariableResponse.Status"></a>
-### func \(DeleteVariableResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8051>)
+### func \(DeleteVariableResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8069>)
 
 ```go
 func (r DeleteVariableResponse) Status() string
@@ -6076,7 +6079,7 @@ func (r DeleteVariableResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="DeleteVariableResponse.StatusCode"></a>
-### func \(DeleteVariableResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8059>)
+### func \(DeleteVariableResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8077>)
 
 ```go
 func (r DeleteVariableResponse) StatusCode() int
@@ -6085,7 +6088,7 @@ func (r DeleteVariableResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="DeleteVariableResponse503Headers"></a>
-## type [DeleteVariableResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8013-L8015>)
+## type [DeleteVariableResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8031-L8033>)
 
 DeleteVariableResponse503Headers the declared response headers of an HTTP 503 response for DeleteVariable
 
@@ -6224,7 +6227,7 @@ type DeployWarmPools struct {
 ```
 
 <a name="EncryptionUnavailable"></a>
-## type [EncryptionUnavailable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L939>)
+## type [EncryptionUnavailable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L942>)
 
 EncryptionUnavailable defines model for EncryptionUnavailable.
 
@@ -6233,7 +6236,7 @@ type EncryptionUnavailable = Error
 ```
 
 <a name="Error"></a>
-## type [Error](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L643-L652>)
+## type [Error](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L646-L655>)
 
 Error defines model for Error.
 
@@ -6251,7 +6254,7 @@ type Error struct {
 ```
 
 <a name="ExecutionReport"></a>
-## type [ExecutionReport](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L655-L661>)
+## type [ExecutionReport](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L658-L664>)
 
 ExecutionReport Where the version's tasks run \(Dexaflow\), from the same decision dispatch places an attempt with: on a warm worker of the version \(warm pools, ADR 0058\) or on a dedicated pod. Sent by the register and its dry run. A task is warm\-eligible; it still takes a dedicated pod when no warm worker is free. A task the dispatcher would offer to a warm worker is reported dedicated when no warm worker of its version can exist \(no idle worker kept, or a server that runs none\).
 
@@ -6266,7 +6269,7 @@ type ExecutionReport struct {
 ```
 
 <a name="ExecutorInfo"></a>
-## type [ExecutorInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L664-L669>)
+## type [ExecutorInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L667-L672>)
 
 ExecutorInfo defines model for ExecutorInfo.
 
@@ -6280,7 +6283,7 @@ type ExecutorInfo struct {
 ```
 
 <a name="GetConnectionResponse"></a>
-## type [GetConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6063-L6076>)
+## type [GetConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6081-L6094>)
 
 
 
@@ -6302,7 +6305,7 @@ type GetConnectionResponse struct {
 ```
 
 <a name="ParseGetConnectionResponse"></a>
-### func [ParseGetConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9682>)
+### func [ParseGetConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9700>)
 
 ```go
 func ParseGetConnectionResponse(rsp *http.Response) (*GetConnectionResponse, error)
@@ -6311,7 +6314,7 @@ func ParseGetConnectionResponse(rsp *http.Response) (*GetConnectionResponse, err
 ParseGetConnectionResponse parses an HTTP response from a GetConnectionWithResponse call
 
 <a name="GetConnectionResponse.ContentType"></a>
-### func \(GetConnectionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6120>)
+### func \(GetConnectionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6138>)
 
 ```go
 func (r GetConnectionResponse) ContentType() string
@@ -6320,7 +6323,7 @@ func (r GetConnectionResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetConnectionResponse.GetApplicationproblemJSON503"></a>
-### func \(GetConnectionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6094>)
+### func \(GetConnectionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6112>)
 
 ```go
 func (r GetConnectionResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -6329,7 +6332,7 @@ func (r GetConnectionResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetConnectionResponse.GetBody"></a>
-### func \(GetConnectionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6099>)
+### func \(GetConnectionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6117>)
 
 ```go
 func (r GetConnectionResponse) GetBody() []byte
@@ -6338,7 +6341,7 @@ func (r GetConnectionResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetConnectionResponse.GetJSON200"></a>
-### func \(GetConnectionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6079>)
+### func \(GetConnectionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6097>)
 
 ```go
 func (r GetConnectionResponse) GetJSON200() *Connection
@@ -6347,7 +6350,7 @@ func (r GetConnectionResponse) GetJSON200() *Connection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetConnectionResponse.GetJSON401"></a>
-### func \(GetConnectionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6084>)
+### func \(GetConnectionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6102>)
 
 ```go
 func (r GetConnectionResponse) GetJSON401() *Unauthorized
@@ -6356,7 +6359,7 @@ func (r GetConnectionResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="GetConnectionResponse.GetJSON404"></a>
-### func \(GetConnectionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6089>)
+### func \(GetConnectionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6107>)
 
 ```go
 func (r GetConnectionResponse) GetJSON404() *NotFound
@@ -6365,7 +6368,7 @@ func (r GetConnectionResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetConnectionResponse.Status"></a>
-### func \(GetConnectionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6104>)
+### func \(GetConnectionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6122>)
 
 ```go
 func (r GetConnectionResponse) Status() string
@@ -6374,7 +6377,7 @@ func (r GetConnectionResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetConnectionResponse.StatusCode"></a>
-### func \(GetConnectionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6112>)
+### func \(GetConnectionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6130>)
 
 ```go
 func (r GetConnectionResponse) StatusCode() int
@@ -6383,7 +6386,7 @@ func (r GetConnectionResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetConnectionResponse503Headers"></a>
-## type [GetConnectionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6059-L6061>)
+## type [GetConnectionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6077-L6079>)
 
 GetConnectionResponse503Headers the declared response headers of an HTTP 503 response for GetConnection
 
@@ -6394,7 +6397,7 @@ type GetConnectionResponse503Headers struct {
 ```
 
 <a name="GetDagResponse"></a>
-## type [GetDagResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6325-L6336>)
+## type [GetDagResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6343-L6354>)
 
 
 
@@ -6414,7 +6417,7 @@ type GetDagResponse struct {
 ```
 
 <a name="ParseGetDagResponse"></a>
-### func [ParseGetDagResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9902>)
+### func [ParseGetDagResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9920>)
 
 ```go
 func ParseGetDagResponse(rsp *http.Response) (*GetDagResponse, error)
@@ -6423,7 +6426,7 @@ func ParseGetDagResponse(rsp *http.Response) (*GetDagResponse, error)
 ParseGetDagResponse parses an HTTP response from a GetDagWithResponse call
 
 <a name="GetDagResponse.ContentType"></a>
-### func \(GetDagResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6375>)
+### func \(GetDagResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6393>)
 
 ```go
 func (r GetDagResponse) ContentType() string
@@ -6432,7 +6435,7 @@ func (r GetDagResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetDagResponse.GetApplicationproblemJSON503"></a>
-### func \(GetDagResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6349>)
+### func \(GetDagResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6367>)
 
 ```go
 func (r GetDagResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -6441,7 +6444,7 @@ func (r GetDagResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetDagResponse.GetBody"></a>
-### func \(GetDagResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6354>)
+### func \(GetDagResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6372>)
 
 ```go
 func (r GetDagResponse) GetBody() []byte
@@ -6450,7 +6453,7 @@ func (r GetDagResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetDagResponse.GetJSON200"></a>
-### func \(GetDagResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6339>)
+### func \(GetDagResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6357>)
 
 ```go
 func (r GetDagResponse) GetJSON200() *DAG
@@ -6459,7 +6462,7 @@ func (r GetDagResponse) GetJSON200() *DAG
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetDagResponse.GetJSON404"></a>
-### func \(GetDagResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6344>)
+### func \(GetDagResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6362>)
 
 ```go
 func (r GetDagResponse) GetJSON404() *NotFound
@@ -6468,7 +6471,7 @@ func (r GetDagResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetDagResponse.Status"></a>
-### func \(GetDagResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6359>)
+### func \(GetDagResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6377>)
 
 ```go
 func (r GetDagResponse) Status() string
@@ -6477,7 +6480,7 @@ func (r GetDagResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetDagResponse.StatusCode"></a>
-### func \(GetDagResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6367>)
+### func \(GetDagResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6385>)
 
 ```go
 func (r GetDagResponse) StatusCode() int
@@ -6486,7 +6489,7 @@ func (r GetDagResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetDagResponse503Headers"></a>
-## type [GetDagResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6321-L6323>)
+## type [GetDagResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6339-L6341>)
 
 GetDagResponse503Headers the declared response headers of an HTTP 503 response for GetDag
 
@@ -6497,7 +6500,7 @@ type GetDagResponse503Headers struct {
 ```
 
 <a name="GetDagRunResponse"></a>
-## type [GetDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6711-L6722>)
+## type [GetDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6729-L6740>)
 
 
 
@@ -6517,7 +6520,7 @@ type GetDagRunResponse struct {
 ```
 
 <a name="ParseGetDagRunResponse"></a>
-### func [ParseGetDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10237>)
+### func [ParseGetDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10255>)
 
 ```go
 func ParseGetDagRunResponse(rsp *http.Response) (*GetDagRunResponse, error)
@@ -6526,7 +6529,7 @@ func ParseGetDagRunResponse(rsp *http.Response) (*GetDagRunResponse, error)
 ParseGetDagRunResponse parses an HTTP response from a GetDagRunWithResponse call
 
 <a name="GetDagRunResponse.ContentType"></a>
-### func \(GetDagRunResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6761>)
+### func \(GetDagRunResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6779>)
 
 ```go
 func (r GetDagRunResponse) ContentType() string
@@ -6535,7 +6538,7 @@ func (r GetDagRunResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetDagRunResponse.GetApplicationproblemJSON503"></a>
-### func \(GetDagRunResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6735>)
+### func \(GetDagRunResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6753>)
 
 ```go
 func (r GetDagRunResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -6544,7 +6547,7 @@ func (r GetDagRunResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetDagRunResponse.GetBody"></a>
-### func \(GetDagRunResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6740>)
+### func \(GetDagRunResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6758>)
 
 ```go
 func (r GetDagRunResponse) GetBody() []byte
@@ -6553,7 +6556,7 @@ func (r GetDagRunResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetDagRunResponse.GetJSON200"></a>
-### func \(GetDagRunResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6725>)
+### func \(GetDagRunResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6743>)
 
 ```go
 func (r GetDagRunResponse) GetJSON200() *DAGRun
@@ -6562,7 +6565,7 @@ func (r GetDagRunResponse) GetJSON200() *DAGRun
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetDagRunResponse.GetJSON404"></a>
-### func \(GetDagRunResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6730>)
+### func \(GetDagRunResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6748>)
 
 ```go
 func (r GetDagRunResponse) GetJSON404() *NotFound
@@ -6571,7 +6574,7 @@ func (r GetDagRunResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetDagRunResponse.Status"></a>
-### func \(GetDagRunResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6745>)
+### func \(GetDagRunResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6763>)
 
 ```go
 func (r GetDagRunResponse) Status() string
@@ -6580,7 +6583,7 @@ func (r GetDagRunResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetDagRunResponse.StatusCode"></a>
-### func \(GetDagRunResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6753>)
+### func \(GetDagRunResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6771>)
 
 ```go
 func (r GetDagRunResponse) StatusCode() int
@@ -6589,7 +6592,7 @@ func (r GetDagRunResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetDagRunResponse503Headers"></a>
-## type [GetDagRunResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6707-L6709>)
+## type [GetDagRunResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6725-L6727>)
 
 GetDagRunResponse503Headers the declared response headers of an HTTP 503 response for GetDagRun
 
@@ -6600,7 +6603,7 @@ type GetDagRunResponse503Headers struct {
 ```
 
 <a name="GetDagSourceResponse"></a>
-## type [GetDagSourceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6201-L6214>)
+## type [GetDagSourceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6219-L6232>)
 
 
 
@@ -6622,7 +6625,7 @@ type GetDagSourceResponse struct {
 ```
 
 <a name="ParseGetDagSourceResponse"></a>
-### func [ParseGetDagSourceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9796>)
+### func [ParseGetDagSourceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9814>)
 
 ```go
 func ParseGetDagSourceResponse(rsp *http.Response) (*GetDagSourceResponse, error)
@@ -6631,7 +6634,7 @@ func ParseGetDagSourceResponse(rsp *http.Response) (*GetDagSourceResponse, error
 ParseGetDagSourceResponse parses an HTTP response from a GetDagSourceWithResponse call
 
 <a name="GetDagSourceResponse.ContentType"></a>
-### func \(GetDagSourceResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6258>)
+### func \(GetDagSourceResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6276>)
 
 ```go
 func (r GetDagSourceResponse) ContentType() string
@@ -6640,7 +6643,7 @@ func (r GetDagSourceResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetDagSourceResponse.GetApplicationproblemJSON503"></a>
-### func \(GetDagSourceResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6232>)
+### func \(GetDagSourceResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6250>)
 
 ```go
 func (r GetDagSourceResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -6649,7 +6652,7 @@ func (r GetDagSourceResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetDagSourceResponse.GetBody"></a>
-### func \(GetDagSourceResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6237>)
+### func \(GetDagSourceResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6255>)
 
 ```go
 func (r GetDagSourceResponse) GetBody() []byte
@@ -6658,7 +6661,7 @@ func (r GetDagSourceResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetDagSourceResponse.GetJSON200"></a>
-### func \(GetDagSourceResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6217>)
+### func \(GetDagSourceResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6235>)
 
 ```go
 func (r GetDagSourceResponse) GetJSON200() *DagSource
@@ -6667,7 +6670,7 @@ func (r GetDagSourceResponse) GetJSON200() *DagSource
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetDagSourceResponse.GetJSON400"></a>
-### func \(GetDagSourceResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6222>)
+### func \(GetDagSourceResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6240>)
 
 ```go
 func (r GetDagSourceResponse) GetJSON400() *Error
@@ -6676,7 +6679,7 @@ func (r GetDagSourceResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="GetDagSourceResponse.GetJSON404"></a>
-### func \(GetDagSourceResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6227>)
+### func \(GetDagSourceResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6245>)
 
 ```go
 func (r GetDagSourceResponse) GetJSON404() *NotFound
@@ -6685,7 +6688,7 @@ func (r GetDagSourceResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetDagSourceResponse.Status"></a>
-### func \(GetDagSourceResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6242>)
+### func \(GetDagSourceResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6260>)
 
 ```go
 func (r GetDagSourceResponse) Status() string
@@ -6694,7 +6697,7 @@ func (r GetDagSourceResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetDagSourceResponse.StatusCode"></a>
-### func \(GetDagSourceResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6250>)
+### func \(GetDagSourceResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6268>)
 
 ```go
 func (r GetDagSourceResponse) StatusCode() int
@@ -6703,7 +6706,7 @@ func (r GetDagSourceResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetDagSourceResponse503Headers"></a>
-## type [GetDagSourceResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6197-L6199>)
+## type [GetDagSourceResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6215-L6217>)
 
 GetDagSourceResponse503Headers the declared response headers of an HTTP 503 response for GetDagSource
 
@@ -6714,7 +6717,7 @@ type GetDagSourceResponse503Headers struct {
 ```
 
 <a name="GetDagSpecResponse"></a>
-## type [GetDagSpecResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7396-L7407>)
+## type [GetDagSpecResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7414-L7425>)
 
 
 
@@ -6734,7 +6737,7 @@ type GetDagSpecResponse struct {
 ```
 
 <a name="ParseGetDagSpecResponse"></a>
-### func [ParseGetDagSpecResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10806>)
+### func [ParseGetDagSpecResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10824>)
 
 ```go
 func ParseGetDagSpecResponse(rsp *http.Response) (*GetDagSpecResponse, error)
@@ -6743,7 +6746,7 @@ func ParseGetDagSpecResponse(rsp *http.Response) (*GetDagSpecResponse, error)
 ParseGetDagSpecResponse parses an HTTP response from a GetDagSpecWithResponse call
 
 <a name="GetDagSpecResponse.ContentType"></a>
-### func \(GetDagSpecResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7446>)
+### func \(GetDagSpecResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7464>)
 
 ```go
 func (r GetDagSpecResponse) ContentType() string
@@ -6752,7 +6755,7 @@ func (r GetDagSpecResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetDagSpecResponse.GetApplicationproblemJSON503"></a>
-### func \(GetDagSpecResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7420>)
+### func \(GetDagSpecResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7438>)
 
 ```go
 func (r GetDagSpecResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -6761,7 +6764,7 @@ func (r GetDagSpecResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetDagSpecResponse.GetBody"></a>
-### func \(GetDagSpecResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7425>)
+### func \(GetDagSpecResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7443>)
 
 ```go
 func (r GetDagSpecResponse) GetBody() []byte
@@ -6770,7 +6773,7 @@ func (r GetDagSpecResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetDagSpecResponse.GetJSON200"></a>
-### func \(GetDagSpecResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7410>)
+### func \(GetDagSpecResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7428>)
 
 ```go
 func (r GetDagSpecResponse) GetJSON200() *map[string]interface{}
@@ -6779,7 +6782,7 @@ func (r GetDagSpecResponse) GetJSON200() *map[string]interface{}
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetDagSpecResponse.GetJSON404"></a>
-### func \(GetDagSpecResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7415>)
+### func \(GetDagSpecResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7433>)
 
 ```go
 func (r GetDagSpecResponse) GetJSON404() *NotFound
@@ -6788,7 +6791,7 @@ func (r GetDagSpecResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetDagSpecResponse.Status"></a>
-### func \(GetDagSpecResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7430>)
+### func \(GetDagSpecResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7448>)
 
 ```go
 func (r GetDagSpecResponse) Status() string
@@ -6797,7 +6800,7 @@ func (r GetDagSpecResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetDagSpecResponse.StatusCode"></a>
-### func \(GetDagSpecResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7438>)
+### func \(GetDagSpecResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7456>)
 
 ```go
 func (r GetDagSpecResponse) StatusCode() int
@@ -6806,7 +6809,7 @@ func (r GetDagSpecResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetDagSpecResponse503Headers"></a>
-## type [GetDagSpecResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7392-L7394>)
+## type [GetDagSpecResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7410-L7412>)
 
 GetDagSpecResponse503Headers the declared response headers of an HTTP 503 response for GetDagSpec
 
@@ -6817,7 +6820,7 @@ type GetDagSpecResponse503Headers struct {
 ```
 
 <a name="GetDagVersionResponse"></a>
-## type [GetDagVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7334-L7345>)
+## type [GetDagVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7352-L7363>)
 
 
 
@@ -6837,7 +6840,7 @@ type GetDagVersionResponse struct {
 ```
 
 <a name="ParseGetDagVersionResponse"></a>
-### func [ParseGetDagVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10753>)
+### func [ParseGetDagVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10771>)
 
 ```go
 func ParseGetDagVersionResponse(rsp *http.Response) (*GetDagVersionResponse, error)
@@ -6846,7 +6849,7 @@ func ParseGetDagVersionResponse(rsp *http.Response) (*GetDagVersionResponse, err
 ParseGetDagVersionResponse parses an HTTP response from a GetDagVersionWithResponse call
 
 <a name="GetDagVersionResponse.ContentType"></a>
-### func \(GetDagVersionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7384>)
+### func \(GetDagVersionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7402>)
 
 ```go
 func (r GetDagVersionResponse) ContentType() string
@@ -6855,7 +6858,7 @@ func (r GetDagVersionResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetDagVersionResponse.GetApplicationproblemJSON503"></a>
-### func \(GetDagVersionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7358>)
+### func \(GetDagVersionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7376>)
 
 ```go
 func (r GetDagVersionResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -6864,7 +6867,7 @@ func (r GetDagVersionResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetDagVersionResponse.GetBody"></a>
-### func \(GetDagVersionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7363>)
+### func \(GetDagVersionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7381>)
 
 ```go
 func (r GetDagVersionResponse) GetBody() []byte
@@ -6873,7 +6876,7 @@ func (r GetDagVersionResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetDagVersionResponse.GetJSON200"></a>
-### func \(GetDagVersionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7348>)
+### func \(GetDagVersionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7366>)
 
 ```go
 func (r GetDagVersionResponse) GetJSON200() *DagVersion
@@ -6882,7 +6885,7 @@ func (r GetDagVersionResponse) GetJSON200() *DagVersion
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetDagVersionResponse.GetJSON404"></a>
-### func \(GetDagVersionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7353>)
+### func \(GetDagVersionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7371>)
 
 ```go
 func (r GetDagVersionResponse) GetJSON404() *NotFound
@@ -6891,7 +6894,7 @@ func (r GetDagVersionResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetDagVersionResponse.Status"></a>
-### func \(GetDagVersionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7368>)
+### func \(GetDagVersionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7386>)
 
 ```go
 func (r GetDagVersionResponse) Status() string
@@ -6900,7 +6903,7 @@ func (r GetDagVersionResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetDagVersionResponse.StatusCode"></a>
-### func \(GetDagVersionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7376>)
+### func \(GetDagVersionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7394>)
 
 ```go
 func (r GetDagVersionResponse) StatusCode() int
@@ -6909,7 +6912,7 @@ func (r GetDagVersionResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetDagVersionResponse503Headers"></a>
-## type [GetDagVersionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7330-L7332>)
+## type [GetDagVersionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7348-L7350>)
 
 GetDagVersionResponse503Headers the declared response headers of an HTTP 503 response for GetDagVersion
 
@@ -6920,7 +6923,7 @@ type GetDagVersionResponse503Headers struct {
 ```
 
 <a name="GetExternalLogUrlParams"></a>
-## type [GetExternalLogUrlParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L987-L989>)
+## type [GetExternalLogUrlParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L990-L992>)
 
 GetExternalLogUrlParams defines parameters for GetExternalLogUrl.
 
@@ -6931,7 +6934,7 @@ type GetExternalLogUrlParams struct {
 ```
 
 <a name="GetExternalLogUrlResponse"></a>
-## type [GetExternalLogUrlResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7160-L7173>)
+## type [GetExternalLogUrlResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7178-L7191>)
 
 
 
@@ -6953,7 +6956,7 @@ type GetExternalLogUrlResponse struct {
 ```
 
 <a name="ParseGetExternalLogUrlResponse"></a>
-### func [ParseGetExternalLogUrlResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10619>)
+### func [ParseGetExternalLogUrlResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10637>)
 
 ```go
 func ParseGetExternalLogUrlResponse(rsp *http.Response) (*GetExternalLogUrlResponse, error)
@@ -6962,7 +6965,7 @@ func ParseGetExternalLogUrlResponse(rsp *http.Response) (*GetExternalLogUrlRespo
 ParseGetExternalLogUrlResponse parses an HTTP response from a GetExternalLogUrlWithResponse call
 
 <a name="GetExternalLogUrlResponse.ContentType"></a>
-### func \(GetExternalLogUrlResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7219>)
+### func \(GetExternalLogUrlResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7237>)
 
 ```go
 func (r GetExternalLogUrlResponse) ContentType() string
@@ -6971,7 +6974,7 @@ func (r GetExternalLogUrlResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetExternalLogUrlResponse.GetBody"></a>
-### func \(GetExternalLogUrlResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7198>)
+### func \(GetExternalLogUrlResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7216>)
 
 ```go
 func (r GetExternalLogUrlResponse) GetBody() []byte
@@ -6980,7 +6983,7 @@ func (r GetExternalLogUrlResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetExternalLogUrlResponse.GetJSON200"></a>
-### func \(GetExternalLogUrlResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7176-L7178>)
+### func \(GetExternalLogUrlResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7194-L7196>)
 
 ```go
 func (r GetExternalLogUrlResponse) GetJSON200() *struct {
@@ -6991,7 +6994,7 @@ func (r GetExternalLogUrlResponse) GetJSON200() *struct {
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetExternalLogUrlResponse.GetJSON400"></a>
-### func \(GetExternalLogUrlResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7183>)
+### func \(GetExternalLogUrlResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7201>)
 
 ```go
 func (r GetExternalLogUrlResponse) GetJSON400() *Error
@@ -7000,7 +7003,7 @@ func (r GetExternalLogUrlResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="GetExternalLogUrlResponse.GetJSON401"></a>
-### func \(GetExternalLogUrlResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7188>)
+### func \(GetExternalLogUrlResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7206>)
 
 ```go
 func (r GetExternalLogUrlResponse) GetJSON401() *Unauthorized
@@ -7009,7 +7012,7 @@ func (r GetExternalLogUrlResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="GetExternalLogUrlResponse.GetJSON404"></a>
-### func \(GetExternalLogUrlResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7193>)
+### func \(GetExternalLogUrlResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7211>)
 
 ```go
 func (r GetExternalLogUrlResponse) GetJSON404() *NotFound
@@ -7018,7 +7021,7 @@ func (r GetExternalLogUrlResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetExternalLogUrlResponse.Status"></a>
-### func \(GetExternalLogUrlResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7203>)
+### func \(GetExternalLogUrlResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7221>)
 
 ```go
 func (r GetExternalLogUrlResponse) Status() string
@@ -7027,7 +7030,7 @@ func (r GetExternalLogUrlResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetExternalLogUrlResponse.StatusCode"></a>
-### func \(GetExternalLogUrlResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7211>)
+### func \(GetExternalLogUrlResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7229>)
 
 ```go
 func (r GetExternalLogUrlResponse) StatusCode() int
@@ -7036,7 +7039,7 @@ func (r GetExternalLogUrlResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetHealthzResponse"></a>
-## type [GetHealthzResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8329-L8332>)
+## type [GetHealthzResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8347-L8350>)
 
 
 
@@ -7048,7 +7051,7 @@ type GetHealthzResponse struct {
 ```
 
 <a name="ParseGetHealthzResponse"></a>
-### func [ParseGetHealthzResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11627>)
+### func [ParseGetHealthzResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11645>)
 
 ```go
 func ParseGetHealthzResponse(rsp *http.Response) (*GetHealthzResponse, error)
@@ -7057,7 +7060,7 @@ func ParseGetHealthzResponse(rsp *http.Response) (*GetHealthzResponse, error)
 ParseGetHealthzResponse parses an HTTP response from a GetHealthzWithResponse call
 
 <a name="GetHealthzResponse.ContentType"></a>
-### func \(GetHealthzResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8356>)
+### func \(GetHealthzResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8374>)
 
 ```go
 func (r GetHealthzResponse) ContentType() string
@@ -7066,7 +7069,7 @@ func (r GetHealthzResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetHealthzResponse.GetBody"></a>
-### func \(GetHealthzResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8335>)
+### func \(GetHealthzResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8353>)
 
 ```go
 func (r GetHealthzResponse) GetBody() []byte
@@ -7075,7 +7078,7 @@ func (r GetHealthzResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetHealthzResponse.Status"></a>
-### func \(GetHealthzResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8340>)
+### func \(GetHealthzResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8358>)
 
 ```go
 func (r GetHealthzResponse) Status() string
@@ -7084,7 +7087,7 @@ func (r GetHealthzResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetHealthzResponse.StatusCode"></a>
-### func \(GetHealthzResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8348>)
+### func \(GetHealthzResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8366>)
 
 ```go
 func (r GetHealthzResponse) StatusCode() int
@@ -7093,7 +7096,7 @@ func (r GetHealthzResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetMonitorExecutorResponse"></a>
-## type [GetMonitorExecutorResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7555-L7564>)
+## type [GetMonitorExecutorResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7573-L7582>)
 
 
 
@@ -7111,7 +7114,7 @@ type GetMonitorExecutorResponse struct {
 ```
 
 <a name="ParseGetMonitorExecutorResponse"></a>
-### func [ParseGetMonitorExecutorResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10950>)
+### func [ParseGetMonitorExecutorResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10968>)
 
 ```go
 func ParseGetMonitorExecutorResponse(rsp *http.Response) (*GetMonitorExecutorResponse, error)
@@ -7120,7 +7123,7 @@ func ParseGetMonitorExecutorResponse(rsp *http.Response) (*GetMonitorExecutorRes
 ParseGetMonitorExecutorResponse parses an HTTP response from a GetMonitorExecutorWithResponse call
 
 <a name="GetMonitorExecutorResponse.ContentType"></a>
-### func \(GetMonitorExecutorResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7598>)
+### func \(GetMonitorExecutorResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7616>)
 
 ```go
 func (r GetMonitorExecutorResponse) ContentType() string
@@ -7129,7 +7132,7 @@ func (r GetMonitorExecutorResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetMonitorExecutorResponse.GetApplicationproblemJSON503"></a>
-### func \(GetMonitorExecutorResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7572>)
+### func \(GetMonitorExecutorResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7590>)
 
 ```go
 func (r GetMonitorExecutorResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -7138,7 +7141,7 @@ func (r GetMonitorExecutorResponse) GetApplicationproblemJSON503() *AuthUnavaila
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetMonitorExecutorResponse.GetBody"></a>
-### func \(GetMonitorExecutorResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7577>)
+### func \(GetMonitorExecutorResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7595>)
 
 ```go
 func (r GetMonitorExecutorResponse) GetBody() []byte
@@ -7147,7 +7150,7 @@ func (r GetMonitorExecutorResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetMonitorExecutorResponse.GetJSON200"></a>
-### func \(GetMonitorExecutorResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7567>)
+### func \(GetMonitorExecutorResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7585>)
 
 ```go
 func (r GetMonitorExecutorResponse) GetJSON200() *ExecutorInfo
@@ -7156,7 +7159,7 @@ func (r GetMonitorExecutorResponse) GetJSON200() *ExecutorInfo
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetMonitorExecutorResponse.Status"></a>
-### func \(GetMonitorExecutorResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7582>)
+### func \(GetMonitorExecutorResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7600>)
 
 ```go
 func (r GetMonitorExecutorResponse) Status() string
@@ -7165,7 +7168,7 @@ func (r GetMonitorExecutorResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetMonitorExecutorResponse.StatusCode"></a>
-### func \(GetMonitorExecutorResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7590>)
+### func \(GetMonitorExecutorResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7608>)
 
 ```go
 func (r GetMonitorExecutorResponse) StatusCode() int
@@ -7174,7 +7177,7 @@ func (r GetMonitorExecutorResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetMonitorExecutorResponse503Headers"></a>
-## type [GetMonitorExecutorResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7551-L7553>)
+## type [GetMonitorExecutorResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7569-L7571>)
 
 GetMonitorExecutorResponse503Headers the declared response headers of an HTTP 503 response for GetMonitorExecutor
 
@@ -7185,7 +7188,7 @@ type GetMonitorExecutorResponse503Headers struct {
 ```
 
 <a name="GetMonitorHealthResponse"></a>
-## type [GetMonitorHealthResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7610-L7619>)
+## type [GetMonitorHealthResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7628-L7637>)
 
 
 
@@ -7203,7 +7206,7 @@ type GetMonitorHealthResponse struct {
 ```
 
 <a name="ParseGetMonitorHealthResponse"></a>
-### func [ParseGetMonitorHealthResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10996>)
+### func [ParseGetMonitorHealthResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11014>)
 
 ```go
 func ParseGetMonitorHealthResponse(rsp *http.Response) (*GetMonitorHealthResponse, error)
@@ -7212,7 +7215,7 @@ func ParseGetMonitorHealthResponse(rsp *http.Response) (*GetMonitorHealthRespons
 ParseGetMonitorHealthResponse parses an HTTP response from a GetMonitorHealthWithResponse call
 
 <a name="GetMonitorHealthResponse.ContentType"></a>
-### func \(GetMonitorHealthResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7653>)
+### func \(GetMonitorHealthResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7671>)
 
 ```go
 func (r GetMonitorHealthResponse) ContentType() string
@@ -7221,7 +7224,7 @@ func (r GetMonitorHealthResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetMonitorHealthResponse.GetApplicationproblemJSON503"></a>
-### func \(GetMonitorHealthResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7627>)
+### func \(GetMonitorHealthResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7645>)
 
 ```go
 func (r GetMonitorHealthResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -7230,7 +7233,7 @@ func (r GetMonitorHealthResponse) GetApplicationproblemJSON503() *AuthUnavailabl
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetMonitorHealthResponse.GetBody"></a>
-### func \(GetMonitorHealthResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7632>)
+### func \(GetMonitorHealthResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7650>)
 
 ```go
 func (r GetMonitorHealthResponse) GetBody() []byte
@@ -7239,7 +7242,7 @@ func (r GetMonitorHealthResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetMonitorHealthResponse.GetJSON200"></a>
-### func \(GetMonitorHealthResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7622>)
+### func \(GetMonitorHealthResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7640>)
 
 ```go
 func (r GetMonitorHealthResponse) GetJSON200() *HealthInfo
@@ -7248,7 +7251,7 @@ func (r GetMonitorHealthResponse) GetJSON200() *HealthInfo
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetMonitorHealthResponse.Status"></a>
-### func \(GetMonitorHealthResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7637>)
+### func \(GetMonitorHealthResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7655>)
 
 ```go
 func (r GetMonitorHealthResponse) Status() string
@@ -7257,7 +7260,7 @@ func (r GetMonitorHealthResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetMonitorHealthResponse.StatusCode"></a>
-### func \(GetMonitorHealthResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7645>)
+### func \(GetMonitorHealthResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7663>)
 
 ```go
 func (r GetMonitorHealthResponse) StatusCode() int
@@ -7266,7 +7269,7 @@ func (r GetMonitorHealthResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetMonitorHealthResponse503Headers"></a>
-## type [GetMonitorHealthResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7606-L7608>)
+## type [GetMonitorHealthResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7624-L7626>)
 
 GetMonitorHealthResponse503Headers the declared response headers of an HTTP 503 response for GetMonitorHealth
 
@@ -7277,7 +7280,7 @@ type GetMonitorHealthResponse503Headers struct {
 ```
 
 <a name="GetReadyzResponse"></a>
-## type [GetReadyzResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8363-L8366>)
+## type [GetReadyzResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8381-L8384>)
 
 
 
@@ -7289,7 +7292,7 @@ type GetReadyzResponse struct {
 ```
 
 <a name="ParseGetReadyzResponse"></a>
-### func [ParseGetReadyzResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11643>)
+### func [ParseGetReadyzResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11661>)
 
 ```go
 func ParseGetReadyzResponse(rsp *http.Response) (*GetReadyzResponse, error)
@@ -7298,7 +7301,7 @@ func ParseGetReadyzResponse(rsp *http.Response) (*GetReadyzResponse, error)
 ParseGetReadyzResponse parses an HTTP response from a GetReadyzWithResponse call
 
 <a name="GetReadyzResponse.ContentType"></a>
-### func \(GetReadyzResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8390>)
+### func \(GetReadyzResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8408>)
 
 ```go
 func (r GetReadyzResponse) ContentType() string
@@ -7307,7 +7310,7 @@ func (r GetReadyzResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetReadyzResponse.GetBody"></a>
-### func \(GetReadyzResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8369>)
+### func \(GetReadyzResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8387>)
 
 ```go
 func (r GetReadyzResponse) GetBody() []byte
@@ -7316,7 +7319,7 @@ func (r GetReadyzResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetReadyzResponse.Status"></a>
-### func \(GetReadyzResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8374>)
+### func \(GetReadyzResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8392>)
 
 ```go
 func (r GetReadyzResponse) Status() string
@@ -7325,7 +7328,7 @@ func (r GetReadyzResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetReadyzResponse.StatusCode"></a>
-### func \(GetReadyzResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8382>)
+### func \(GetReadyzResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8400>)
 
 ```go
 func (r GetReadyzResponse) StatusCode() int
@@ -7334,7 +7337,7 @@ func (r GetReadyzResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetTaskInstanceResponse"></a>
-## type [GetTaskInstanceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6972-L6981>)
+## type [GetTaskInstanceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6990-L6999>)
 
 
 
@@ -7352,7 +7355,7 @@ type GetTaskInstanceResponse struct {
 ```
 
 <a name="ParseGetTaskInstanceResponse"></a>
-### func [ParseGetTaskInstanceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10453>)
+### func [ParseGetTaskInstanceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10471>)
 
 ```go
 func ParseGetTaskInstanceResponse(rsp *http.Response) (*GetTaskInstanceResponse, error)
@@ -7361,7 +7364,7 @@ func ParseGetTaskInstanceResponse(rsp *http.Response) (*GetTaskInstanceResponse,
 ParseGetTaskInstanceResponse parses an HTTP response from a GetTaskInstanceWithResponse call
 
 <a name="GetTaskInstanceResponse.ContentType"></a>
-### func \(GetTaskInstanceResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7015>)
+### func \(GetTaskInstanceResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7033>)
 
 ```go
 func (r GetTaskInstanceResponse) ContentType() string
@@ -7370,7 +7373,7 @@ func (r GetTaskInstanceResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetTaskInstanceResponse.GetApplicationproblemJSON503"></a>
-### func \(GetTaskInstanceResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6989>)
+### func \(GetTaskInstanceResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7007>)
 
 ```go
 func (r GetTaskInstanceResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -7379,7 +7382,7 @@ func (r GetTaskInstanceResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetTaskInstanceResponse.GetBody"></a>
-### func \(GetTaskInstanceResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6994>)
+### func \(GetTaskInstanceResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7012>)
 
 ```go
 func (r GetTaskInstanceResponse) GetBody() []byte
@@ -7388,7 +7391,7 @@ func (r GetTaskInstanceResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetTaskInstanceResponse.GetJSON200"></a>
-### func \(GetTaskInstanceResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6984>)
+### func \(GetTaskInstanceResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7002>)
 
 ```go
 func (r GetTaskInstanceResponse) GetJSON200() *TaskInstance
@@ -7397,7 +7400,7 @@ func (r GetTaskInstanceResponse) GetJSON200() *TaskInstance
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetTaskInstanceResponse.Status"></a>
-### func \(GetTaskInstanceResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6999>)
+### func \(GetTaskInstanceResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7017>)
 
 ```go
 func (r GetTaskInstanceResponse) Status() string
@@ -7406,7 +7409,7 @@ func (r GetTaskInstanceResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetTaskInstanceResponse.StatusCode"></a>
-### func \(GetTaskInstanceResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7007>)
+### func \(GetTaskInstanceResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7025>)
 
 ```go
 func (r GetTaskInstanceResponse) StatusCode() int
@@ -7415,7 +7418,7 @@ func (r GetTaskInstanceResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetTaskInstanceResponse503Headers"></a>
-## type [GetTaskInstanceResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6968-L6970>)
+## type [GetTaskInstanceResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6986-L6988>)
 
 GetTaskInstanceResponse503Headers the declared response headers of an HTTP 503 response for GetTaskInstance
 
@@ -7426,7 +7429,7 @@ type GetTaskInstanceResponse503Headers struct {
 ```
 
 <a name="GetTaskLogsResponse"></a>
-## type [GetTaskLogsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7231-L7238>)
+## type [GetTaskLogsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7249-L7256>)
 
 
 
@@ -7442,7 +7445,7 @@ type GetTaskLogsResponse struct {
 ```
 
 <a name="ParseGetTaskLogsResponse"></a>
-### func [ParseGetTaskLogsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10668>)
+### func [ParseGetTaskLogsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10686>)
 
 ```go
 func ParseGetTaskLogsResponse(rsp *http.Response) (*GetTaskLogsResponse, error)
@@ -7451,7 +7454,7 @@ func ParseGetTaskLogsResponse(rsp *http.Response) (*GetTaskLogsResponse, error)
 ParseGetTaskLogsResponse parses an HTTP response from a GetTaskLogsWithResponse call
 
 <a name="GetTaskLogsResponse.ContentType"></a>
-### func \(GetTaskLogsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7267>)
+### func \(GetTaskLogsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7285>)
 
 ```go
 func (r GetTaskLogsResponse) ContentType() string
@@ -7460,7 +7463,7 @@ func (r GetTaskLogsResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetTaskLogsResponse.GetApplicationproblemJSON503"></a>
-### func \(GetTaskLogsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7241>)
+### func \(GetTaskLogsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7259>)
 
 ```go
 func (r GetTaskLogsResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -7469,7 +7472,7 @@ func (r GetTaskLogsResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetTaskLogsResponse.GetBody"></a>
-### func \(GetTaskLogsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7246>)
+### func \(GetTaskLogsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7264>)
 
 ```go
 func (r GetTaskLogsResponse) GetBody() []byte
@@ -7478,7 +7481,7 @@ func (r GetTaskLogsResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetTaskLogsResponse.Status"></a>
-### func \(GetTaskLogsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7251>)
+### func \(GetTaskLogsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7269>)
 
 ```go
 func (r GetTaskLogsResponse) Status() string
@@ -7487,7 +7490,7 @@ func (r GetTaskLogsResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetTaskLogsResponse.StatusCode"></a>
-### func \(GetTaskLogsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7259>)
+### func \(GetTaskLogsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7277>)
 
 ```go
 func (r GetTaskLogsResponse) StatusCode() int
@@ -7496,7 +7499,7 @@ func (r GetTaskLogsResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetTaskLogsResponse503Headers"></a>
-## type [GetTaskLogsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7227-L7229>)
+## type [GetTaskLogsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7245-L7247>)
 
 GetTaskLogsResponse503Headers the declared response headers of an HTTP 503 response for GetTaskLogs
 
@@ -7507,7 +7510,7 @@ type GetTaskLogsResponse503Headers struct {
 ```
 
 <a name="GetVariableResponse"></a>
-## type [GetVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8079-L8092>)
+## type [GetVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8097-L8110>)
 
 
 
@@ -7529,7 +7532,7 @@ type GetVariableResponse struct {
 ```
 
 <a name="ParseGetVariableResponse"></a>
-### func [ParseGetVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11405>)
+### func [ParseGetVariableResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11423>)
 
 ```go
 func ParseGetVariableResponse(rsp *http.Response) (*GetVariableResponse, error)
@@ -7538,7 +7541,7 @@ func ParseGetVariableResponse(rsp *http.Response) (*GetVariableResponse, error)
 ParseGetVariableResponse parses an HTTP response from a GetVariableWithResponse call
 
 <a name="GetVariableResponse.ContentType"></a>
-### func \(GetVariableResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8136>)
+### func \(GetVariableResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8154>)
 
 ```go
 func (r GetVariableResponse) ContentType() string
@@ -7547,7 +7550,7 @@ func (r GetVariableResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetVariableResponse.GetApplicationproblemJSON503"></a>
-### func \(GetVariableResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8110>)
+### func \(GetVariableResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8128>)
 
 ```go
 func (r GetVariableResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -7556,7 +7559,7 @@ func (r GetVariableResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetVariableResponse.GetBody"></a>
-### func \(GetVariableResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8115>)
+### func \(GetVariableResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8133>)
 
 ```go
 func (r GetVariableResponse) GetBody() []byte
@@ -7565,7 +7568,7 @@ func (r GetVariableResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetVariableResponse.GetJSON200"></a>
-### func \(GetVariableResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8095>)
+### func \(GetVariableResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8113>)
 
 ```go
 func (r GetVariableResponse) GetJSON200() *Variable
@@ -7574,7 +7577,7 @@ func (r GetVariableResponse) GetJSON200() *Variable
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetVariableResponse.GetJSON401"></a>
-### func \(GetVariableResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8100>)
+### func \(GetVariableResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8118>)
 
 ```go
 func (r GetVariableResponse) GetJSON401() *Unauthorized
@@ -7583,7 +7586,7 @@ func (r GetVariableResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="GetVariableResponse.GetJSON404"></a>
-### func \(GetVariableResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8105>)
+### func \(GetVariableResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8123>)
 
 ```go
 func (r GetVariableResponse) GetJSON404() *NotFound
@@ -7592,7 +7595,7 @@ func (r GetVariableResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetVariableResponse.Status"></a>
-### func \(GetVariableResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8120>)
+### func \(GetVariableResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8138>)
 
 ```go
 func (r GetVariableResponse) Status() string
@@ -7601,7 +7604,7 @@ func (r GetVariableResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetVariableResponse.StatusCode"></a>
-### func \(GetVariableResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8128>)
+### func \(GetVariableResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8146>)
 
 ```go
 func (r GetVariableResponse) StatusCode() int
@@ -7610,7 +7613,7 @@ func (r GetVariableResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetVariableResponse503Headers"></a>
-## type [GetVariableResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8075-L8077>)
+## type [GetVariableResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8093-L8095>)
 
 GetVariableResponse503Headers the declared response headers of an HTTP 503 response for GetVariable
 
@@ -7621,7 +7624,7 @@ type GetVariableResponse503Headers struct {
 ```
 
 <a name="GetVersionResponse"></a>
-## type [GetVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8148-L8157>)
+## type [GetVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8166-L8175>)
 
 
 
@@ -7639,7 +7642,7 @@ type GetVersionResponse struct {
 ```
 
 <a name="ParseGetVersionResponse"></a>
-### func [ParseGetVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11465>)
+### func [ParseGetVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11483>)
 
 ```go
 func ParseGetVersionResponse(rsp *http.Response) (*GetVersionResponse, error)
@@ -7648,7 +7651,7 @@ func ParseGetVersionResponse(rsp *http.Response) (*GetVersionResponse, error)
 ParseGetVersionResponse parses an HTTP response from a GetVersionWithResponse call
 
 <a name="GetVersionResponse.ContentType"></a>
-### func \(GetVersionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8191>)
+### func \(GetVersionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8209>)
 
 ```go
 func (r GetVersionResponse) ContentType() string
@@ -7657,7 +7660,7 @@ func (r GetVersionResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetVersionResponse.GetApplicationproblemJSON503"></a>
-### func \(GetVersionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8165>)
+### func \(GetVersionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8183>)
 
 ```go
 func (r GetVersionResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -7666,7 +7669,7 @@ func (r GetVersionResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetVersionResponse.GetBody"></a>
-### func \(GetVersionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8170>)
+### func \(GetVersionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8188>)
 
 ```go
 func (r GetVersionResponse) GetBody() []byte
@@ -7675,7 +7678,7 @@ func (r GetVersionResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetVersionResponse.GetJSON200"></a>
-### func \(GetVersionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8160>)
+### func \(GetVersionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8178>)
 
 ```go
 func (r GetVersionResponse) GetJSON200() *VersionInfo
@@ -7684,7 +7687,7 @@ func (r GetVersionResponse) GetJSON200() *VersionInfo
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetVersionResponse.Status"></a>
-### func \(GetVersionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8175>)
+### func \(GetVersionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8193>)
 
 ```go
 func (r GetVersionResponse) Status() string
@@ -7693,7 +7696,7 @@ func (r GetVersionResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetVersionResponse.StatusCode"></a>
-### func \(GetVersionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8183>)
+### func \(GetVersionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8201>)
 
 ```go
 func (r GetVersionResponse) StatusCode() int
@@ -7702,7 +7705,7 @@ func (r GetVersionResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetVersionResponse503Headers"></a>
-## type [GetVersionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8144-L8146>)
+## type [GetVersionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8162-L8164>)
 
 GetVersionResponse503Headers the declared response headers of an HTTP 503 response for GetVersion
 
@@ -7713,7 +7716,7 @@ type GetVersionResponse503Headers struct {
 ```
 
 <a name="GetXcomEntryResponse"></a>
-## type [GetXcomEntryResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8203-L8214>)
+## type [GetXcomEntryResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8221-L8232>)
 
 
 
@@ -7733,7 +7736,7 @@ type GetXcomEntryResponse struct {
 ```
 
 <a name="ParseGetXcomEntryResponse"></a>
-### func [ParseGetXcomEntryResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11511>)
+### func [ParseGetXcomEntryResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11529>)
 
 ```go
 func ParseGetXcomEntryResponse(rsp *http.Response) (*GetXcomEntryResponse, error)
@@ -7742,7 +7745,7 @@ func ParseGetXcomEntryResponse(rsp *http.Response) (*GetXcomEntryResponse, error
 ParseGetXcomEntryResponse parses an HTTP response from a GetXcomEntryWithResponse call
 
 <a name="GetXcomEntryResponse.ContentType"></a>
-### func \(GetXcomEntryResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8253>)
+### func \(GetXcomEntryResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8271>)
 
 ```go
 func (r GetXcomEntryResponse) ContentType() string
@@ -7751,7 +7754,7 @@ func (r GetXcomEntryResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="GetXcomEntryResponse.GetApplicationproblemJSON503"></a>
-### func \(GetXcomEntryResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8227>)
+### func \(GetXcomEntryResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8245>)
 
 ```go
 func (r GetXcomEntryResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -7760,7 +7763,7 @@ func (r GetXcomEntryResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="GetXcomEntryResponse.GetBody"></a>
-### func \(GetXcomEntryResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8232>)
+### func \(GetXcomEntryResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8250>)
 
 ```go
 func (r GetXcomEntryResponse) GetBody() []byte
@@ -7769,7 +7772,7 @@ func (r GetXcomEntryResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="GetXcomEntryResponse.GetJSON200"></a>
-### func \(GetXcomEntryResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8217>)
+### func \(GetXcomEntryResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8235>)
 
 ```go
 func (r GetXcomEntryResponse) GetJSON200() *XComEntry
@@ -7778,7 +7781,7 @@ func (r GetXcomEntryResponse) GetJSON200() *XComEntry
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="GetXcomEntryResponse.GetJSON404"></a>
-### func \(GetXcomEntryResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8222>)
+### func \(GetXcomEntryResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8240>)
 
 ```go
 func (r GetXcomEntryResponse) GetJSON404() *NotFound
@@ -7787,7 +7790,7 @@ func (r GetXcomEntryResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="GetXcomEntryResponse.Status"></a>
-### func \(GetXcomEntryResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8237>)
+### func \(GetXcomEntryResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8255>)
 
 ```go
 func (r GetXcomEntryResponse) Status() string
@@ -7796,7 +7799,7 @@ func (r GetXcomEntryResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="GetXcomEntryResponse.StatusCode"></a>
-### func \(GetXcomEntryResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8245>)
+### func \(GetXcomEntryResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8263>)
 
 ```go
 func (r GetXcomEntryResponse) StatusCode() int
@@ -7805,7 +7808,7 @@ func (r GetXcomEntryResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="GetXcomEntryResponse503Headers"></a>
-## type [GetXcomEntryResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8199-L8201>)
+## type [GetXcomEntryResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8217-L8219>)
 
 GetXcomEntryResponse503Headers the declared response headers of an HTTP 503 response for GetXcomEntry
 
@@ -7816,7 +7819,7 @@ type GetXcomEntryResponse503Headers struct {
 ```
 
 <a name="HealthInfo"></a>
-## type [HealthInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L672-L681>)
+## type [HealthInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L675-L684>)
 
 HealthInfo defines model for HealthInfo.
 
@@ -7834,7 +7837,7 @@ type HealthInfo struct {
 ```
 
 <a name="HttpRequestDoer"></a>
-## type [HttpRequestDoer](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1266-L1268>)
+## type [HttpRequestDoer](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1272-L1274>)
 
 Doer performs HTTP requests.
 
@@ -7847,7 +7850,7 @@ type HttpRequestDoer interface {
 ```
 
 <a name="IssueTokenJSONRequestBody"></a>
-## type [IssueTokenJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1076>)
+## type [IssueTokenJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1082>)
 
 IssueTokenJSONRequestBody defines body for IssueToken for application/json ContentType.
 
@@ -7856,7 +7859,7 @@ type IssueTokenJSONRequestBody = TokenRequest
 ```
 
 <a name="IssueTokenResponse"></a>
-## type [IssueTokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8270-L8283>)
+## type [IssueTokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8288-L8301>)
 
 
 
@@ -7878,7 +7881,7 @@ type IssueTokenResponse struct {
 ```
 
 <a name="ParseIssueTokenResponse"></a>
-### func [ParseIssueTokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11564>)
+### func [ParseIssueTokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11582>)
 
 ```go
 func ParseIssueTokenResponse(rsp *http.Response) (*IssueTokenResponse, error)
@@ -7887,7 +7890,7 @@ func ParseIssueTokenResponse(rsp *http.Response) (*IssueTokenResponse, error)
 ParseIssueTokenResponse parses an HTTP response from a IssueTokenWithResponse call
 
 <a name="IssueTokenResponse.ContentType"></a>
-### func \(IssueTokenResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8322>)
+### func \(IssueTokenResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8340>)
 
 ```go
 func (r IssueTokenResponse) ContentType() string
@@ -7896,7 +7899,7 @@ func (r IssueTokenResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="IssueTokenResponse.GetApplicationproblemJSON503"></a>
-### func \(IssueTokenResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8296>)
+### func \(IssueTokenResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8314>)
 
 ```go
 func (r IssueTokenResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -7905,7 +7908,7 @@ func (r IssueTokenResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="IssueTokenResponse.GetBody"></a>
-### func \(IssueTokenResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8301>)
+### func \(IssueTokenResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8319>)
 
 ```go
 func (r IssueTokenResponse) GetBody() []byte
@@ -7914,7 +7917,7 @@ func (r IssueTokenResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="IssueTokenResponse.GetJSON200"></a>
-### func \(IssueTokenResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8286>)
+### func \(IssueTokenResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8304>)
 
 ```go
 func (r IssueTokenResponse) GetJSON200() *TokenResponse
@@ -7923,7 +7926,7 @@ func (r IssueTokenResponse) GetJSON200() *TokenResponse
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="IssueTokenResponse.GetJSON401"></a>
-### func \(IssueTokenResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8291>)
+### func \(IssueTokenResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8309>)
 
 ```go
 func (r IssueTokenResponse) GetJSON401() *Unauthorized
@@ -7932,7 +7935,7 @@ func (r IssueTokenResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="IssueTokenResponse.Status"></a>
-### func \(IssueTokenResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8306>)
+### func \(IssueTokenResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8324>)
 
 ```go
 func (r IssueTokenResponse) Status() string
@@ -7941,7 +7944,7 @@ func (r IssueTokenResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="IssueTokenResponse.StatusCode"></a>
-### func \(IssueTokenResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8314>)
+### func \(IssueTokenResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8332>)
 
 ```go
 func (r IssueTokenResponse) StatusCode() int
@@ -7950,7 +7953,7 @@ func (r IssueTokenResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="IssueTokenResponse200Headers"></a>
-## type [IssueTokenResponse200Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8261-L8263>)
+## type [IssueTokenResponse200Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8279-L8281>)
 
 IssueTokenResponse200Headers the declared response headers of an HTTP 200 response for IssueToken
 
@@ -7961,7 +7964,7 @@ type IssueTokenResponse200Headers struct {
 ```
 
 <a name="IssueTokenResponse503Headers"></a>
-## type [IssueTokenResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8266-L8268>)
+## type [IssueTokenResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L8284-L8286>)
 
 IssueTokenResponse503Headers the declared response headers of an HTTP 503 response for IssueToken
 
@@ -7972,7 +7975,7 @@ type IssueTokenResponse503Headers struct {
 ```
 
 <a name="Limit"></a>
-## type [Limit](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L924>)
+## type [Limit](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L927>)
 
 Limit defines model for Limit.
 
@@ -7981,7 +7984,7 @@ type Limit = int
 ```
 
 <a name="ListAPITokensParams"></a>
-## type [ListAPITokensParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L948-L951>)
+## type [ListAPITokensParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L951-L954>)
 
 ListAPITokensParams defines parameters for ListAPITokens.
 
@@ -7993,7 +7996,7 @@ type ListAPITokensParams struct {
 ```
 
 <a name="ListAPITokensResponse"></a>
-## type [ListAPITokensResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5594-L5607>)
+## type [ListAPITokensResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5612-L5625>)
 
 
 
@@ -8015,7 +8018,7 @@ type ListAPITokensResponse struct {
 ```
 
 <a name="ParseListAPITokensResponse"></a>
-### func [ParseListAPITokensResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9276>)
+### func [ParseListAPITokensResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9294>)
 
 ```go
 func ParseListAPITokensResponse(rsp *http.Response) (*ListAPITokensResponse, error)
@@ -8024,7 +8027,7 @@ func ParseListAPITokensResponse(rsp *http.Response) (*ListAPITokensResponse, err
 ParseListAPITokensResponse parses an HTTP response from a ListAPITokensWithResponse call
 
 <a name="ListAPITokensResponse.ContentType"></a>
-### func \(ListAPITokensResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5651>)
+### func \(ListAPITokensResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5669>)
 
 ```go
 func (r ListAPITokensResponse) ContentType() string
@@ -8033,7 +8036,7 @@ func (r ListAPITokensResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListAPITokensResponse.GetApplicationproblemJSON503"></a>
-### func \(ListAPITokensResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5625>)
+### func \(ListAPITokensResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5643>)
 
 ```go
 func (r ListAPITokensResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -8042,7 +8045,7 @@ func (r ListAPITokensResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ListAPITokensResponse.GetBody"></a>
-### func \(ListAPITokensResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5630>)
+### func \(ListAPITokensResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5648>)
 
 ```go
 func (r ListAPITokensResponse) GetBody() []byte
@@ -8051,7 +8054,7 @@ func (r ListAPITokensResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListAPITokensResponse.GetJSON200"></a>
-### func \(ListAPITokensResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5610>)
+### func \(ListAPITokensResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5628>)
 
 ```go
 func (r ListAPITokensResponse) GetJSON200() *APITokenCollection
@@ -8060,7 +8063,7 @@ func (r ListAPITokensResponse) GetJSON200() *APITokenCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListAPITokensResponse.GetJSON401"></a>
-### func \(ListAPITokensResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5615>)
+### func \(ListAPITokensResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5633>)
 
 ```go
 func (r ListAPITokensResponse) GetJSON401() *Unauthorized
@@ -8069,7 +8072,7 @@ func (r ListAPITokensResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="ListAPITokensResponse.GetJSON403"></a>
-### func \(ListAPITokensResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5620>)
+### func \(ListAPITokensResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5638>)
 
 ```go
 func (r ListAPITokensResponse) GetJSON403() *Error
@@ -8078,7 +8081,7 @@ func (r ListAPITokensResponse) GetJSON403() *Error
 GetJSON403 returns the response for an HTTP 403 \`application/json\` response
 
 <a name="ListAPITokensResponse.Status"></a>
-### func \(ListAPITokensResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5635>)
+### func \(ListAPITokensResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5653>)
 
 ```go
 func (r ListAPITokensResponse) Status() string
@@ -8087,7 +8090,7 @@ func (r ListAPITokensResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListAPITokensResponse.StatusCode"></a>
-### func \(ListAPITokensResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5643>)
+### func \(ListAPITokensResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5661>)
 
 ```go
 func (r ListAPITokensResponse) StatusCode() int
@@ -8096,7 +8099,7 @@ func (r ListAPITokensResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListAPITokensResponse503Headers"></a>
-## type [ListAPITokensResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5590-L5592>)
+## type [ListAPITokensResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5608-L5610>)
 
 ListAPITokensResponse503Headers the declared response headers of an HTTP 503 response for ListAPITokens
 
@@ -8107,7 +8110,7 @@ type ListAPITokensResponse503Headers struct {
 ```
 
 <a name="ListConnectionsParams"></a>
-## type [ListConnectionsParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L954-L957>)
+## type [ListConnectionsParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L957-L960>)
 
 ListConnectionsParams defines parameters for ListConnections.
 
@@ -8119,7 +8122,7 @@ type ListConnectionsParams struct {
 ```
 
 <a name="ListConnectionsResponse"></a>
-## type [ListConnectionsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5877-L5888>)
+## type [ListConnectionsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5895-L5906>)
 
 
 
@@ -8139,7 +8142,7 @@ type ListConnectionsResponse struct {
 ```
 
 <a name="ParseListConnectionsResponse"></a>
-### func [ParseListConnectionsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9526>)
+### func [ParseListConnectionsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9544>)
 
 ```go
 func ParseListConnectionsResponse(rsp *http.Response) (*ListConnectionsResponse, error)
@@ -8148,7 +8151,7 @@ func ParseListConnectionsResponse(rsp *http.Response) (*ListConnectionsResponse,
 ParseListConnectionsResponse parses an HTTP response from a ListConnectionsWithResponse call
 
 <a name="ListConnectionsResponse.ContentType"></a>
-### func \(ListConnectionsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5927>)
+### func \(ListConnectionsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5945>)
 
 ```go
 func (r ListConnectionsResponse) ContentType() string
@@ -8157,7 +8160,7 @@ func (r ListConnectionsResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListConnectionsResponse.GetApplicationproblemJSON503"></a>
-### func \(ListConnectionsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5901>)
+### func \(ListConnectionsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5919>)
 
 ```go
 func (r ListConnectionsResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -8166,7 +8169,7 @@ func (r ListConnectionsResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ListConnectionsResponse.GetBody"></a>
-### func \(ListConnectionsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5906>)
+### func \(ListConnectionsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5924>)
 
 ```go
 func (r ListConnectionsResponse) GetBody() []byte
@@ -8175,7 +8178,7 @@ func (r ListConnectionsResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListConnectionsResponse.GetJSON200"></a>
-### func \(ListConnectionsResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5891>)
+### func \(ListConnectionsResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5909>)
 
 ```go
 func (r ListConnectionsResponse) GetJSON200() *ConnectionCollection
@@ -8184,7 +8187,7 @@ func (r ListConnectionsResponse) GetJSON200() *ConnectionCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListConnectionsResponse.GetJSON401"></a>
-### func \(ListConnectionsResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5896>)
+### func \(ListConnectionsResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5914>)
 
 ```go
 func (r ListConnectionsResponse) GetJSON401() *Unauthorized
@@ -8193,7 +8196,7 @@ func (r ListConnectionsResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="ListConnectionsResponse.Status"></a>
-### func \(ListConnectionsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5911>)
+### func \(ListConnectionsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5929>)
 
 ```go
 func (r ListConnectionsResponse) Status() string
@@ -8202,7 +8205,7 @@ func (r ListConnectionsResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListConnectionsResponse.StatusCode"></a>
-### func \(ListConnectionsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5919>)
+### func \(ListConnectionsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5937>)
 
 ```go
 func (r ListConnectionsResponse) StatusCode() int
@@ -8211,7 +8214,7 @@ func (r ListConnectionsResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListConnectionsResponse503Headers"></a>
-## type [ListConnectionsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5873-L5875>)
+## type [ListConnectionsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5891-L5893>)
 
 ListConnectionsResponse503Headers the declared response headers of an HTTP 503 response for ListConnections
 
@@ -8222,7 +8225,7 @@ type ListConnectionsResponse503Headers struct {
 ```
 
 <a name="ListDagRunCallbacksResponse"></a>
-## type [ListDagRunCallbacksResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6768-L6780>)
+## type [ListDagRunCallbacksResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6786-L6798>)
 
 
 
@@ -8243,7 +8246,7 @@ type ListDagRunCallbacksResponse struct {
 ```
 
 <a name="ParseListDagRunCallbacksResponse"></a>
-### func [ParseListDagRunCallbacksResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10290>)
+### func [ParseListDagRunCallbacksResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10308>)
 
 ```go
 func ParseListDagRunCallbacksResponse(rsp *http.Response) (*ListDagRunCallbacksResponse, error)
@@ -8252,7 +8255,7 @@ func ParseListDagRunCallbacksResponse(rsp *http.Response) (*ListDagRunCallbacksR
 ParseListDagRunCallbacksResponse parses an HTTP response from a ListDagRunCallbacksWithResponse call
 
 <a name="ListDagRunCallbacksResponse.ContentType"></a>
-### func \(ListDagRunCallbacksResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6822>)
+### func \(ListDagRunCallbacksResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6840>)
 
 ```go
 func (r ListDagRunCallbacksResponse) ContentType() string
@@ -8261,7 +8264,7 @@ func (r ListDagRunCallbacksResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListDagRunCallbacksResponse.GetBody"></a>
-### func \(ListDagRunCallbacksResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6801>)
+### func \(ListDagRunCallbacksResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6819>)
 
 ```go
 func (r ListDagRunCallbacksResponse) GetBody() []byte
@@ -8270,7 +8273,7 @@ func (r ListDagRunCallbacksResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListDagRunCallbacksResponse.GetJSON200"></a>
-### func \(ListDagRunCallbacksResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6783-L6786>)
+### func \(ListDagRunCallbacksResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6801-L6804>)
 
 ```go
 func (r ListDagRunCallbacksResponse) GetJSON200() *struct {
@@ -8282,7 +8285,7 @@ func (r ListDagRunCallbacksResponse) GetJSON200() *struct {
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListDagRunCallbacksResponse.GetJSON401"></a>
-### func \(ListDagRunCallbacksResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6791>)
+### func \(ListDagRunCallbacksResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6809>)
 
 ```go
 func (r ListDagRunCallbacksResponse) GetJSON401() *Unauthorized
@@ -8291,7 +8294,7 @@ func (r ListDagRunCallbacksResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="ListDagRunCallbacksResponse.GetJSON404"></a>
-### func \(ListDagRunCallbacksResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6796>)
+### func \(ListDagRunCallbacksResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6814>)
 
 ```go
 func (r ListDagRunCallbacksResponse) GetJSON404() *NotFound
@@ -8300,7 +8303,7 @@ func (r ListDagRunCallbacksResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="ListDagRunCallbacksResponse.Status"></a>
-### func \(ListDagRunCallbacksResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6806>)
+### func \(ListDagRunCallbacksResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6824>)
 
 ```go
 func (r ListDagRunCallbacksResponse) Status() string
@@ -8309,7 +8312,7 @@ func (r ListDagRunCallbacksResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListDagRunCallbacksResponse.StatusCode"></a>
-### func \(ListDagRunCallbacksResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6814>)
+### func \(ListDagRunCallbacksResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6832>)
 
 ```go
 func (r ListDagRunCallbacksResponse) StatusCode() int
@@ -8318,7 +8321,7 @@ func (r ListDagRunCallbacksResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListDagRunsParams"></a>
-## type [ListDagRunsParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L969-L976>)
+## type [ListDagRunsParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L972-L979>)
 
 ListDagRunsParams defines parameters for ListDagRuns.
 
@@ -8334,7 +8337,7 @@ type ListDagRunsParams struct {
 ```
 
 <a name="ListDagRunsParamsState"></a>
-## type [ListDagRunsParamsState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L979>)
+## type [ListDagRunsParamsState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L982>)
 
 ListDagRunsParamsState defines parameters for ListDagRuns.
 
@@ -8363,7 +8366,7 @@ func (e ListDagRunsParamsState) Valid() bool
 Valid indicates whether the value is a known member of the ListDagRunsParamsState enum.
 
 <a name="ListDagRunsResponse"></a>
-## type [ListDagRunsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6601-L6610>)
+## type [ListDagRunsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6619-L6628>)
 
 
 
@@ -8381,7 +8384,7 @@ type ListDagRunsResponse struct {
 ```
 
 <a name="ParseListDagRunsResponse"></a>
-### func [ParseListDagRunsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10145>)
+### func [ParseListDagRunsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10163>)
 
 ```go
 func ParseListDagRunsResponse(rsp *http.Response) (*ListDagRunsResponse, error)
@@ -8390,7 +8393,7 @@ func ParseListDagRunsResponse(rsp *http.Response) (*ListDagRunsResponse, error)
 ParseListDagRunsResponse parses an HTTP response from a ListDagRunsWithResponse call
 
 <a name="ListDagRunsResponse.ContentType"></a>
-### func \(ListDagRunsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6644>)
+### func \(ListDagRunsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6662>)
 
 ```go
 func (r ListDagRunsResponse) ContentType() string
@@ -8399,7 +8402,7 @@ func (r ListDagRunsResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListDagRunsResponse.GetApplicationproblemJSON503"></a>
-### func \(ListDagRunsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6618>)
+### func \(ListDagRunsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6636>)
 
 ```go
 func (r ListDagRunsResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -8408,7 +8411,7 @@ func (r ListDagRunsResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ListDagRunsResponse.GetBody"></a>
-### func \(ListDagRunsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6623>)
+### func \(ListDagRunsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6641>)
 
 ```go
 func (r ListDagRunsResponse) GetBody() []byte
@@ -8417,7 +8420,7 @@ func (r ListDagRunsResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListDagRunsResponse.GetJSON200"></a>
-### func \(ListDagRunsResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6613>)
+### func \(ListDagRunsResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6631>)
 
 ```go
 func (r ListDagRunsResponse) GetJSON200() *DAGRunCollection
@@ -8426,7 +8429,7 @@ func (r ListDagRunsResponse) GetJSON200() *DAGRunCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListDagRunsResponse.Status"></a>
-### func \(ListDagRunsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6628>)
+### func \(ListDagRunsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6646>)
 
 ```go
 func (r ListDagRunsResponse) Status() string
@@ -8435,7 +8438,7 @@ func (r ListDagRunsResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListDagRunsResponse.StatusCode"></a>
-### func \(ListDagRunsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6636>)
+### func \(ListDagRunsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6654>)
 
 ```go
 func (r ListDagRunsResponse) StatusCode() int
@@ -8444,7 +8447,7 @@ func (r ListDagRunsResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListDagRunsResponse503Headers"></a>
-## type [ListDagRunsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6597-L6599>)
+## type [ListDagRunsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6615-L6617>)
 
 ListDagRunsResponse503Headers the declared response headers of an HTTP 503 response for ListDagRuns
 
@@ -8455,7 +8458,7 @@ type ListDagRunsResponse503Headers struct {
 ```
 
 <a name="ListDagVersionsResponse"></a>
-## type [ListDagVersionsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7279-L7288>)
+## type [ListDagVersionsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7297-L7306>)
 
 
 
@@ -8473,7 +8476,7 @@ type ListDagVersionsResponse struct {
 ```
 
 <a name="ParseListDagVersionsResponse"></a>
-### func [ParseListDagVersionsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10707>)
+### func [ParseListDagVersionsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10725>)
 
 ```go
 func ParseListDagVersionsResponse(rsp *http.Response) (*ListDagVersionsResponse, error)
@@ -8482,7 +8485,7 @@ func ParseListDagVersionsResponse(rsp *http.Response) (*ListDagVersionsResponse,
 ParseListDagVersionsResponse parses an HTTP response from a ListDagVersionsWithResponse call
 
 <a name="ListDagVersionsResponse.ContentType"></a>
-### func \(ListDagVersionsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7322>)
+### func \(ListDagVersionsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7340>)
 
 ```go
 func (r ListDagVersionsResponse) ContentType() string
@@ -8491,7 +8494,7 @@ func (r ListDagVersionsResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListDagVersionsResponse.GetApplicationproblemJSON503"></a>
-### func \(ListDagVersionsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7296>)
+### func \(ListDagVersionsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7314>)
 
 ```go
 func (r ListDagVersionsResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -8500,7 +8503,7 @@ func (r ListDagVersionsResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ListDagVersionsResponse.GetBody"></a>
-### func \(ListDagVersionsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7301>)
+### func \(ListDagVersionsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7319>)
 
 ```go
 func (r ListDagVersionsResponse) GetBody() []byte
@@ -8509,7 +8512,7 @@ func (r ListDagVersionsResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListDagVersionsResponse.GetJSON200"></a>
-### func \(ListDagVersionsResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7291>)
+### func \(ListDagVersionsResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7309>)
 
 ```go
 func (r ListDagVersionsResponse) GetJSON200() *DagVersionCollection
@@ -8518,7 +8521,7 @@ func (r ListDagVersionsResponse) GetJSON200() *DagVersionCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListDagVersionsResponse.Status"></a>
-### func \(ListDagVersionsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7306>)
+### func \(ListDagVersionsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7324>)
 
 ```go
 func (r ListDagVersionsResponse) Status() string
@@ -8527,7 +8530,7 @@ func (r ListDagVersionsResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListDagVersionsResponse.StatusCode"></a>
-### func \(ListDagVersionsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7314>)
+### func \(ListDagVersionsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7332>)
 
 ```go
 func (r ListDagVersionsResponse) StatusCode() int
@@ -8536,7 +8539,7 @@ func (r ListDagVersionsResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListDagVersionsResponse503Headers"></a>
-## type [ListDagVersionsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7275-L7277>)
+## type [ListDagVersionsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7293-L7295>)
 
 ListDagVersionsResponse503Headers the declared response headers of an HTTP 503 response for ListDagVersions
 
@@ -8547,7 +8550,7 @@ type ListDagVersionsResponse503Headers struct {
 ```
 
 <a name="ListDagsParams"></a>
-## type [ListDagsParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L960-L966>)
+## type [ListDagsParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L963-L969>)
 
 ListDagsParams defines parameters for ListDags.
 
@@ -8562,7 +8565,7 @@ type ListDagsParams struct {
 ```
 
 <a name="ListDagsResponse"></a>
-## type [ListDagsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6270-L6279>)
+## type [ListDagsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6288-L6297>)
 
 
 
@@ -8580,7 +8583,7 @@ type ListDagsResponse struct {
 ```
 
 <a name="ParseListDagsResponse"></a>
-### func [ParseListDagsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9856>)
+### func [ParseListDagsResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9874>)
 
 ```go
 func ParseListDagsResponse(rsp *http.Response) (*ListDagsResponse, error)
@@ -8589,7 +8592,7 @@ func ParseListDagsResponse(rsp *http.Response) (*ListDagsResponse, error)
 ParseListDagsResponse parses an HTTP response from a ListDagsWithResponse call
 
 <a name="ListDagsResponse.ContentType"></a>
-### func \(ListDagsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6313>)
+### func \(ListDagsResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6331>)
 
 ```go
 func (r ListDagsResponse) ContentType() string
@@ -8598,7 +8601,7 @@ func (r ListDagsResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListDagsResponse.GetApplicationproblemJSON503"></a>
-### func \(ListDagsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6287>)
+### func \(ListDagsResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6305>)
 
 ```go
 func (r ListDagsResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -8607,7 +8610,7 @@ func (r ListDagsResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ListDagsResponse.GetBody"></a>
-### func \(ListDagsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6292>)
+### func \(ListDagsResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6310>)
 
 ```go
 func (r ListDagsResponse) GetBody() []byte
@@ -8616,7 +8619,7 @@ func (r ListDagsResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListDagsResponse.GetJSON200"></a>
-### func \(ListDagsResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6282>)
+### func \(ListDagsResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6300>)
 
 ```go
 func (r ListDagsResponse) GetJSON200() *DAGCollection
@@ -8625,7 +8628,7 @@ func (r ListDagsResponse) GetJSON200() *DAGCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListDagsResponse.Status"></a>
-### func \(ListDagsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6297>)
+### func \(ListDagsResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6315>)
 
 ```go
 func (r ListDagsResponse) Status() string
@@ -8634,7 +8637,7 @@ func (r ListDagsResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListDagsResponse.StatusCode"></a>
-### func \(ListDagsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6305>)
+### func \(ListDagsResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6323>)
 
 ```go
 func (r ListDagsResponse) StatusCode() int
@@ -8643,7 +8646,7 @@ func (r ListDagsResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListDagsResponse503Headers"></a>
-## type [ListDagsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6266-L6268>)
+## type [ListDagsResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6284-L6286>)
 
 ListDagsResponse503Headers the declared response headers of an HTTP 503 response for ListDags
 
@@ -8654,7 +8657,7 @@ type ListDagsResponse503Headers struct {
 ```
 
 <a name="ListTaskInstancesResponse"></a>
-## type [ListTaskInstancesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6917-L6926>)
+## type [ListTaskInstancesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6935-L6944>)
 
 
 
@@ -8672,7 +8675,7 @@ type ListTaskInstancesResponse struct {
 ```
 
 <a name="ParseListTaskInstancesResponse"></a>
-### func [ParseListTaskInstancesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10407>)
+### func [ParseListTaskInstancesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10425>)
 
 ```go
 func ParseListTaskInstancesResponse(rsp *http.Response) (*ListTaskInstancesResponse, error)
@@ -8681,7 +8684,7 @@ func ParseListTaskInstancesResponse(rsp *http.Response) (*ListTaskInstancesRespo
 ParseListTaskInstancesResponse parses an HTTP response from a ListTaskInstancesWithResponse call
 
 <a name="ListTaskInstancesResponse.ContentType"></a>
-### func \(ListTaskInstancesResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6960>)
+### func \(ListTaskInstancesResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6978>)
 
 ```go
 func (r ListTaskInstancesResponse) ContentType() string
@@ -8690,7 +8693,7 @@ func (r ListTaskInstancesResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListTaskInstancesResponse.GetApplicationproblemJSON503"></a>
-### func \(ListTaskInstancesResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6934>)
+### func \(ListTaskInstancesResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6952>)
 
 ```go
 func (r ListTaskInstancesResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -8699,7 +8702,7 @@ func (r ListTaskInstancesResponse) GetApplicationproblemJSON503() *AuthUnavailab
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ListTaskInstancesResponse.GetBody"></a>
-### func \(ListTaskInstancesResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6939>)
+### func \(ListTaskInstancesResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6957>)
 
 ```go
 func (r ListTaskInstancesResponse) GetBody() []byte
@@ -8708,7 +8711,7 @@ func (r ListTaskInstancesResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListTaskInstancesResponse.GetJSON200"></a>
-### func \(ListTaskInstancesResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6929>)
+### func \(ListTaskInstancesResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6947>)
 
 ```go
 func (r ListTaskInstancesResponse) GetJSON200() *TaskInstanceCollection
@@ -8717,7 +8720,7 @@ func (r ListTaskInstancesResponse) GetJSON200() *TaskInstanceCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListTaskInstancesResponse.Status"></a>
-### func \(ListTaskInstancesResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6944>)
+### func \(ListTaskInstancesResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6962>)
 
 ```go
 func (r ListTaskInstancesResponse) Status() string
@@ -8726,7 +8729,7 @@ func (r ListTaskInstancesResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListTaskInstancesResponse.StatusCode"></a>
-### func \(ListTaskInstancesResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6952>)
+### func \(ListTaskInstancesResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6970>)
 
 ```go
 func (r ListTaskInstancesResponse) StatusCode() int
@@ -8735,7 +8738,7 @@ func (r ListTaskInstancesResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListTaskInstancesResponse503Headers"></a>
-## type [ListTaskInstancesResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6913-L6915>)
+## type [ListTaskInstancesResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6931-L6933>)
 
 ListTaskInstancesResponse503Headers the declared response headers of an HTTP 503 response for ListTaskInstances
 
@@ -8746,7 +8749,7 @@ type ListTaskInstancesResponse503Headers struct {
 ```
 
 <a name="ListUsersParams"></a>
-## type [ListUsersParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1022-L1025>)
+## type [ListUsersParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1028-L1031>)
 
 ListUsersParams defines parameters for ListUsers.
 
@@ -8758,7 +8761,7 @@ type ListUsersParams struct {
 ```
 
 <a name="ListUsersResponse"></a>
-## type [ListUsersResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7665-L7676>)
+## type [ListUsersResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7683-L7694>)
 
 
 
@@ -8778,7 +8781,7 @@ type ListUsersResponse struct {
 ```
 
 <a name="ParseListUsersResponse"></a>
-### func [ParseListUsersResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11042>)
+### func [ParseListUsersResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11060>)
 
 ```go
 func ParseListUsersResponse(rsp *http.Response) (*ListUsersResponse, error)
@@ -8787,7 +8790,7 @@ func ParseListUsersResponse(rsp *http.Response) (*ListUsersResponse, error)
 ParseListUsersResponse parses an HTTP response from a ListUsersWithResponse call
 
 <a name="ListUsersResponse.ContentType"></a>
-### func \(ListUsersResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7715>)
+### func \(ListUsersResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7733>)
 
 ```go
 func (r ListUsersResponse) ContentType() string
@@ -8796,7 +8799,7 @@ func (r ListUsersResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListUsersResponse.GetApplicationproblemJSON503"></a>
-### func \(ListUsersResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7689>)
+### func \(ListUsersResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7707>)
 
 ```go
 func (r ListUsersResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -8805,7 +8808,7 @@ func (r ListUsersResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ListUsersResponse.GetBody"></a>
-### func \(ListUsersResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7694>)
+### func \(ListUsersResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7712>)
 
 ```go
 func (r ListUsersResponse) GetBody() []byte
@@ -8814,7 +8817,7 @@ func (r ListUsersResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListUsersResponse.GetJSON200"></a>
-### func \(ListUsersResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7679>)
+### func \(ListUsersResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7697>)
 
 ```go
 func (r ListUsersResponse) GetJSON200() *UserCollection
@@ -8823,7 +8826,7 @@ func (r ListUsersResponse) GetJSON200() *UserCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListUsersResponse.GetJSON401"></a>
-### func \(ListUsersResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7684>)
+### func \(ListUsersResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7702>)
 
 ```go
 func (r ListUsersResponse) GetJSON401() *Unauthorized
@@ -8832,7 +8835,7 @@ func (r ListUsersResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="ListUsersResponse.Status"></a>
-### func \(ListUsersResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7699>)
+### func \(ListUsersResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7717>)
 
 ```go
 func (r ListUsersResponse) Status() string
@@ -8841,7 +8844,7 @@ func (r ListUsersResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListUsersResponse.StatusCode"></a>
-### func \(ListUsersResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7707>)
+### func \(ListUsersResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7725>)
 
 ```go
 func (r ListUsersResponse) StatusCode() int
@@ -8850,7 +8853,7 @@ func (r ListUsersResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListUsersResponse503Headers"></a>
-## type [ListUsersResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7661-L7663>)
+## type [ListUsersResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7679-L7681>)
 
 ListUsersResponse503Headers the declared response headers of an HTTP 503 response for ListUsers
 
@@ -8861,7 +8864,7 @@ type ListUsersResponse503Headers struct {
 ```
 
 <a name="ListVariablesParams"></a>
-## type [ListVariablesParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1028-L1031>)
+## type [ListVariablesParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1034-L1037>)
 
 ListVariablesParams defines parameters for ListVariables.
 
@@ -8873,7 +8876,7 @@ type ListVariablesParams struct {
 ```
 
 <a name="ListVariablesResponse"></a>
-## type [ListVariablesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7886-L7897>)
+## type [ListVariablesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7904-L7915>)
 
 
 
@@ -8893,7 +8896,7 @@ type ListVariablesResponse struct {
 ```
 
 <a name="ParseListVariablesResponse"></a>
-### func [ParseListVariablesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11236>)
+### func [ParseListVariablesResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11254>)
 
 ```go
 func ParseListVariablesResponse(rsp *http.Response) (*ListVariablesResponse, error)
@@ -8902,7 +8905,7 @@ func ParseListVariablesResponse(rsp *http.Response) (*ListVariablesResponse, err
 ParseListVariablesResponse parses an HTTP response from a ListVariablesWithResponse call
 
 <a name="ListVariablesResponse.ContentType"></a>
-### func \(ListVariablesResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7936>)
+### func \(ListVariablesResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7954>)
 
 ```go
 func (r ListVariablesResponse) ContentType() string
@@ -8911,7 +8914,7 @@ func (r ListVariablesResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="ListVariablesResponse.GetApplicationproblemJSON503"></a>
-### func \(ListVariablesResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7910>)
+### func \(ListVariablesResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7928>)
 
 ```go
 func (r ListVariablesResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -8920,7 +8923,7 @@ func (r ListVariablesResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="ListVariablesResponse.GetBody"></a>
-### func \(ListVariablesResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7915>)
+### func \(ListVariablesResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7933>)
 
 ```go
 func (r ListVariablesResponse) GetBody() []byte
@@ -8929,7 +8932,7 @@ func (r ListVariablesResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="ListVariablesResponse.GetJSON200"></a>
-### func \(ListVariablesResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7900>)
+### func \(ListVariablesResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7918>)
 
 ```go
 func (r ListVariablesResponse) GetJSON200() *VariableCollection
@@ -8938,7 +8941,7 @@ func (r ListVariablesResponse) GetJSON200() *VariableCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="ListVariablesResponse.GetJSON401"></a>
-### func \(ListVariablesResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7905>)
+### func \(ListVariablesResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7923>)
 
 ```go
 func (r ListVariablesResponse) GetJSON401() *Unauthorized
@@ -8947,7 +8950,7 @@ func (r ListVariablesResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="ListVariablesResponse.Status"></a>
-### func \(ListVariablesResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7920>)
+### func \(ListVariablesResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7938>)
 
 ```go
 func (r ListVariablesResponse) Status() string
@@ -8956,7 +8959,7 @@ func (r ListVariablesResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="ListVariablesResponse.StatusCode"></a>
-### func \(ListVariablesResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7928>)
+### func \(ListVariablesResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7946>)
 
 ```go
 func (r ListVariablesResponse) StatusCode() int
@@ -8965,7 +8968,7 @@ func (r ListVariablesResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="ListVariablesResponse503Headers"></a>
-## type [ListVariablesResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7882-L7884>)
+## type [ListVariablesResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7900-L7902>)
 
 ListVariablesResponse503Headers the declared response headers of an HTTP 503 response for ListVariables
 
@@ -8976,7 +8979,7 @@ type ListVariablesResponse503Headers struct {
 ```
 
 <a name="NotFound"></a>
-## type [NotFound](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L942>)
+## type [NotFound](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L945>)
 
 NotFound defines model for NotFound.
 
@@ -8985,7 +8988,7 @@ type NotFound = Error
 ```
 
 <a name="Offset"></a>
-## type [Offset](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L927>)
+## type [Offset](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L930>)
 
 Offset defines model for Offset.
 
@@ -8994,7 +8997,7 @@ type Offset = int
 ```
 
 <a name="PatchTaskInstanceDryRunJSONRequestBody"></a>
-## type [PatchTaskInstanceDryRunJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1061>)
+## type [PatchTaskInstanceDryRunJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1067>)
 
 PatchTaskInstanceDryRunJSONRequestBody defines body for PatchTaskInstanceDryRun for application/json ContentType.
 
@@ -9003,7 +9006,7 @@ type PatchTaskInstanceDryRunJSONRequestBody = TaskInstanceStateUpdate
 ```
 
 <a name="PatchTaskInstanceDryRunResponse"></a>
-## type [PatchTaskInstanceDryRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7096-L7109>)
+## type [PatchTaskInstanceDryRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7114-L7127>)
 
 
 
@@ -9025,7 +9028,7 @@ type PatchTaskInstanceDryRunResponse struct {
 ```
 
 <a name="ParsePatchTaskInstanceDryRunResponse"></a>
-### func [ParsePatchTaskInstanceDryRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10559>)
+### func [ParsePatchTaskInstanceDryRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10577>)
 
 ```go
 func ParsePatchTaskInstanceDryRunResponse(rsp *http.Response) (*PatchTaskInstanceDryRunResponse, error)
@@ -9034,7 +9037,7 @@ func ParsePatchTaskInstanceDryRunResponse(rsp *http.Response) (*PatchTaskInstanc
 ParsePatchTaskInstanceDryRunResponse parses an HTTP response from a PatchTaskInstanceDryRunWithResponse call
 
 <a name="PatchTaskInstanceDryRunResponse.ContentType"></a>
-### func \(PatchTaskInstanceDryRunResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7153>)
+### func \(PatchTaskInstanceDryRunResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7171>)
 
 ```go
 func (r PatchTaskInstanceDryRunResponse) ContentType() string
@@ -9043,7 +9046,7 @@ func (r PatchTaskInstanceDryRunResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="PatchTaskInstanceDryRunResponse.GetApplicationproblemJSON503"></a>
-### func \(PatchTaskInstanceDryRunResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7127>)
+### func \(PatchTaskInstanceDryRunResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7145>)
 
 ```go
 func (r PatchTaskInstanceDryRunResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -9052,7 +9055,7 @@ func (r PatchTaskInstanceDryRunResponse) GetApplicationproblemJSON503() *AuthUna
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="PatchTaskInstanceDryRunResponse.GetBody"></a>
-### func \(PatchTaskInstanceDryRunResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7132>)
+### func \(PatchTaskInstanceDryRunResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7150>)
 
 ```go
 func (r PatchTaskInstanceDryRunResponse) GetBody() []byte
@@ -9061,7 +9064,7 @@ func (r PatchTaskInstanceDryRunResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="PatchTaskInstanceDryRunResponse.GetJSON200"></a>
-### func \(PatchTaskInstanceDryRunResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7112>)
+### func \(PatchTaskInstanceDryRunResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7130>)
 
 ```go
 func (r PatchTaskInstanceDryRunResponse) GetJSON200() *TaskInstanceCollection
@@ -9070,7 +9073,7 @@ func (r PatchTaskInstanceDryRunResponse) GetJSON200() *TaskInstanceCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="PatchTaskInstanceDryRunResponse.GetJSON400"></a>
-### func \(PatchTaskInstanceDryRunResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7117>)
+### func \(PatchTaskInstanceDryRunResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7135>)
 
 ```go
 func (r PatchTaskInstanceDryRunResponse) GetJSON400() *Error
@@ -9079,7 +9082,7 @@ func (r PatchTaskInstanceDryRunResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="PatchTaskInstanceDryRunResponse.GetJSON404"></a>
-### func \(PatchTaskInstanceDryRunResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7122>)
+### func \(PatchTaskInstanceDryRunResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7140>)
 
 ```go
 func (r PatchTaskInstanceDryRunResponse) GetJSON404() *NotFound
@@ -9088,7 +9091,7 @@ func (r PatchTaskInstanceDryRunResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="PatchTaskInstanceDryRunResponse.Status"></a>
-### func \(PatchTaskInstanceDryRunResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7137>)
+### func \(PatchTaskInstanceDryRunResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7155>)
 
 ```go
 func (r PatchTaskInstanceDryRunResponse) Status() string
@@ -9097,7 +9100,7 @@ func (r PatchTaskInstanceDryRunResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="PatchTaskInstanceDryRunResponse.StatusCode"></a>
-### func \(PatchTaskInstanceDryRunResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7145>)
+### func \(PatchTaskInstanceDryRunResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7163>)
 
 ```go
 func (r PatchTaskInstanceDryRunResponse) StatusCode() int
@@ -9106,7 +9109,7 @@ func (r PatchTaskInstanceDryRunResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="PatchTaskInstanceDryRunResponse503Headers"></a>
-## type [PatchTaskInstanceDryRunResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7092-L7094>)
+## type [PatchTaskInstanceDryRunResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7110-L7112>)
 
 PatchTaskInstanceDryRunResponse503Headers the declared response headers of an HTTP 503 response for PatchTaskInstanceDryRun
 
@@ -9117,7 +9120,7 @@ type PatchTaskInstanceDryRunResponse503Headers struct {
 ```
 
 <a name="PatchTaskInstanceJSONRequestBody"></a>
-## type [PatchTaskInstanceJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1058>)
+## type [PatchTaskInstanceJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1064>)
 
 PatchTaskInstanceJSONRequestBody defines body for PatchTaskInstance for application/json ContentType.
 
@@ -9126,7 +9129,7 @@ type PatchTaskInstanceJSONRequestBody = TaskInstanceStateUpdate
 ```
 
 <a name="PatchTaskInstanceResponse"></a>
-## type [PatchTaskInstanceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7027-L7040>)
+## type [PatchTaskInstanceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7045-L7058>)
 
 
 
@@ -9148,7 +9151,7 @@ type PatchTaskInstanceResponse struct {
 ```
 
 <a name="ParsePatchTaskInstanceResponse"></a>
-### func [ParsePatchTaskInstanceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10499>)
+### func [ParsePatchTaskInstanceResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10517>)
 
 ```go
 func ParsePatchTaskInstanceResponse(rsp *http.Response) (*PatchTaskInstanceResponse, error)
@@ -9157,7 +9160,7 @@ func ParsePatchTaskInstanceResponse(rsp *http.Response) (*PatchTaskInstanceRespo
 ParsePatchTaskInstanceResponse parses an HTTP response from a PatchTaskInstanceWithResponse call
 
 <a name="PatchTaskInstanceResponse.ContentType"></a>
-### func \(PatchTaskInstanceResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7084>)
+### func \(PatchTaskInstanceResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7102>)
 
 ```go
 func (r PatchTaskInstanceResponse) ContentType() string
@@ -9166,7 +9169,7 @@ func (r PatchTaskInstanceResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="PatchTaskInstanceResponse.GetApplicationproblemJSON503"></a>
-### func \(PatchTaskInstanceResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7058>)
+### func \(PatchTaskInstanceResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7076>)
 
 ```go
 func (r PatchTaskInstanceResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -9175,7 +9178,7 @@ func (r PatchTaskInstanceResponse) GetApplicationproblemJSON503() *AuthUnavailab
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="PatchTaskInstanceResponse.GetBody"></a>
-### func \(PatchTaskInstanceResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7063>)
+### func \(PatchTaskInstanceResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7081>)
 
 ```go
 func (r PatchTaskInstanceResponse) GetBody() []byte
@@ -9184,7 +9187,7 @@ func (r PatchTaskInstanceResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="PatchTaskInstanceResponse.GetJSON200"></a>
-### func \(PatchTaskInstanceResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7043>)
+### func \(PatchTaskInstanceResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7061>)
 
 ```go
 func (r PatchTaskInstanceResponse) GetJSON200() *TaskInstanceCollection
@@ -9193,7 +9196,7 @@ func (r PatchTaskInstanceResponse) GetJSON200() *TaskInstanceCollection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="PatchTaskInstanceResponse.GetJSON400"></a>
-### func \(PatchTaskInstanceResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7048>)
+### func \(PatchTaskInstanceResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7066>)
 
 ```go
 func (r PatchTaskInstanceResponse) GetJSON400() *Error
@@ -9202,7 +9205,7 @@ func (r PatchTaskInstanceResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="PatchTaskInstanceResponse.GetJSON404"></a>
-### func \(PatchTaskInstanceResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7053>)
+### func \(PatchTaskInstanceResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7071>)
 
 ```go
 func (r PatchTaskInstanceResponse) GetJSON404() *NotFound
@@ -9211,7 +9214,7 @@ func (r PatchTaskInstanceResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="PatchTaskInstanceResponse.Status"></a>
-### func \(PatchTaskInstanceResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7068>)
+### func \(PatchTaskInstanceResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7086>)
 
 ```go
 func (r PatchTaskInstanceResponse) Status() string
@@ -9220,7 +9223,7 @@ func (r PatchTaskInstanceResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="PatchTaskInstanceResponse.StatusCode"></a>
-### func \(PatchTaskInstanceResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7076>)
+### func \(PatchTaskInstanceResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7094>)
 
 ```go
 func (r PatchTaskInstanceResponse) StatusCode() int
@@ -9229,7 +9232,7 @@ func (r PatchTaskInstanceResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="PatchTaskInstanceResponse503Headers"></a>
-## type [PatchTaskInstanceResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7023-L7025>)
+## type [PatchTaskInstanceResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7041-L7043>)
 
 PatchTaskInstanceResponse503Headers the declared response headers of an HTTP 503 response for PatchTaskInstance
 
@@ -9240,7 +9243,7 @@ type PatchTaskInstanceResponse503Headers struct {
 ```
 
 <a name="PatchUserJSONRequestBody"></a>
-## type [PatchUserJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1070>)
+## type [PatchUserJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1076>)
 
 PatchUserJSONRequestBody defines body for PatchUser for application/json ContentType.
 
@@ -9249,7 +9252,7 @@ type PatchUserJSONRequestBody = PatchUserRequest
 ```
 
 <a name="PatchUserRequest"></a>
-## type [PatchUserRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L684-L693>)
+## type [PatchUserRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L687-L696>)
 
 PatchUserRequest defines model for PatchUserRequest.
 
@@ -9267,7 +9270,7 @@ type PatchUserRequest struct {
 ```
 
 <a name="PatchUserResponse"></a>
-## type [PatchUserResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7803-L7820>)
+## type [PatchUserResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7821-L7838>)
 
 
 
@@ -9293,7 +9296,7 @@ type PatchUserResponse struct {
 ```
 
 <a name="ParsePatchUserResponse"></a>
-### func [ParsePatchUserResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11162>)
+### func [ParsePatchUserResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L11180>)
 
 ```go
 func ParsePatchUserResponse(rsp *http.Response) (*PatchUserResponse, error)
@@ -9302,7 +9305,7 @@ func ParsePatchUserResponse(rsp *http.Response) (*PatchUserResponse, error)
 ParsePatchUserResponse parses an HTTP response from a PatchUserWithResponse call
 
 <a name="PatchUserResponse.ContentType"></a>
-### func \(PatchUserResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7874>)
+### func \(PatchUserResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7892>)
 
 ```go
 func (r PatchUserResponse) ContentType() string
@@ -9311,7 +9314,7 @@ func (r PatchUserResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="PatchUserResponse.GetApplicationproblemJSON503"></a>
-### func \(PatchUserResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7848>)
+### func \(PatchUserResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7866>)
 
 ```go
 func (r PatchUserResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -9320,7 +9323,7 @@ func (r PatchUserResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="PatchUserResponse.GetBody"></a>
-### func \(PatchUserResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7853>)
+### func \(PatchUserResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7871>)
 
 ```go
 func (r PatchUserResponse) GetBody() []byte
@@ -9329,7 +9332,7 @@ func (r PatchUserResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="PatchUserResponse.GetJSON200"></a>
-### func \(PatchUserResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7823>)
+### func \(PatchUserResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7841>)
 
 ```go
 func (r PatchUserResponse) GetJSON200() *User
@@ -9338,7 +9341,7 @@ func (r PatchUserResponse) GetJSON200() *User
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="PatchUserResponse.GetJSON400"></a>
-### func \(PatchUserResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7828>)
+### func \(PatchUserResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7846>)
 
 ```go
 func (r PatchUserResponse) GetJSON400() *Error
@@ -9347,7 +9350,7 @@ func (r PatchUserResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="PatchUserResponse.GetJSON401"></a>
-### func \(PatchUserResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7833>)
+### func \(PatchUserResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7851>)
 
 ```go
 func (r PatchUserResponse) GetJSON401() *Unauthorized
@@ -9356,7 +9359,7 @@ func (r PatchUserResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="PatchUserResponse.GetJSON404"></a>
-### func \(PatchUserResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7838>)
+### func \(PatchUserResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7856>)
 
 ```go
 func (r PatchUserResponse) GetJSON404() *NotFound
@@ -9365,7 +9368,7 @@ func (r PatchUserResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="PatchUserResponse.GetJSON409"></a>
-### func \(PatchUserResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7843>)
+### func \(PatchUserResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7861>)
 
 ```go
 func (r PatchUserResponse) GetJSON409() *Error
@@ -9374,7 +9377,7 @@ func (r PatchUserResponse) GetJSON409() *Error
 GetJSON409 returns the response for an HTTP 409 \`application/json\` response
 
 <a name="PatchUserResponse.Status"></a>
-### func \(PatchUserResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7858>)
+### func \(PatchUserResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7876>)
 
 ```go
 func (r PatchUserResponse) Status() string
@@ -9383,7 +9386,7 @@ func (r PatchUserResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="PatchUserResponse.StatusCode"></a>
-### func \(PatchUserResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7866>)
+### func \(PatchUserResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7884>)
 
 ```go
 func (r PatchUserResponse) StatusCode() int
@@ -9392,7 +9395,7 @@ func (r PatchUserResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="PatchUserResponse503Headers"></a>
-## type [PatchUserResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7799-L7801>)
+## type [PatchUserResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7817-L7819>)
 
 PatchUserResponse503Headers the declared response headers of an HTTP 503 response for PatchUser
 
@@ -9403,7 +9406,7 @@ type PatchUserResponse503Headers struct {
 ```
 
 <a name="RegisterDagVersionJSONRequestBody"></a>
-## type [RegisterDagVersionJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1064>)
+## type [RegisterDagVersionJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1070>)
 
 RegisterDagVersionJSONRequestBody defines body for RegisterDagVersion for application/json ContentType.
 
@@ -9412,7 +9415,7 @@ type RegisterDagVersionJSONRequestBody = DagSpec
 ```
 
 <a name="RegisterDagVersionParams"></a>
-## type [RegisterDagVersionParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L992-L1019>)
+## type [RegisterDagVersionParams](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L995-L1025>)
 
 RegisterDagVersionParams defines parameters for RegisterDagVersion.
 
@@ -9444,11 +9447,14 @@ type RegisterDagVersionParams struct {
 
     // BuildCliVersion The version of the CLI that built and registered the version, at most 128 bytes, with no space, control or format character.
     BuildCliVersion *string `form:"build_cli_version,omitempty" json:"build_cli_version,omitempty"`
+
+    // BuildDirty Whether the sources had uncommitted changes when the version was built, so the commit alone does not say what it holds: true or false (400 otherwise). A deploy does not revert past a version built dirty (ADR 0122).
+    BuildDirty *bool `form:"build_dirty,omitempty" json:"build_dirty,omitempty"`
 }
 ```
 
 <a name="RegisterDagVersionResponse"></a>
-## type [RegisterDagVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7463-L7484>)
+## type [RegisterDagVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7481-L7502>)
 
 
 
@@ -9478,7 +9484,7 @@ type RegisterDagVersionResponse struct {
 ```
 
 <a name="ParseRegisterDagVersionResponse"></a>
-### func [ParseRegisterDagVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10859>)
+### func [ParseRegisterDagVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10877>)
 
 ```go
 func ParseRegisterDagVersionResponse(rsp *http.Response) (*RegisterDagVersionResponse, error)
@@ -9487,7 +9493,7 @@ func ParseRegisterDagVersionResponse(rsp *http.Response) (*RegisterDagVersionRes
 ParseRegisterDagVersionResponse parses an HTTP response from a RegisterDagVersionWithResponse call
 
 <a name="RegisterDagVersionResponse.ContentType"></a>
-### func \(RegisterDagVersionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7543>)
+### func \(RegisterDagVersionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7561>)
 
 ```go
 func (r RegisterDagVersionResponse) ContentType() string
@@ -9496,7 +9502,7 @@ func (r RegisterDagVersionResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="RegisterDagVersionResponse.GetApplicationproblemJSON503"></a>
-### func \(RegisterDagVersionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7517>)
+### func \(RegisterDagVersionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7535>)
 
 ```go
 func (r RegisterDagVersionResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -9505,7 +9511,7 @@ func (r RegisterDagVersionResponse) GetApplicationproblemJSON503() *AuthUnavaila
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="RegisterDagVersionResponse.GetBody"></a>
-### func \(RegisterDagVersionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7522>)
+### func \(RegisterDagVersionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7540>)
 
 ```go
 func (r RegisterDagVersionResponse) GetBody() []byte
@@ -9514,7 +9520,7 @@ func (r RegisterDagVersionResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="RegisterDagVersionResponse.GetJSON200"></a>
-### func \(RegisterDagVersionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7487>)
+### func \(RegisterDagVersionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7505>)
 
 ```go
 func (r RegisterDagVersionResponse) GetJSON200() *VersionRegistration
@@ -9523,7 +9529,7 @@ func (r RegisterDagVersionResponse) GetJSON200() *VersionRegistration
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="RegisterDagVersionResponse.GetJSON201"></a>
-### func \(RegisterDagVersionResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7492>)
+### func \(RegisterDagVersionResponse\) [GetJSON201](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7510>)
 
 ```go
 func (r RegisterDagVersionResponse) GetJSON201() *VersionRegistration
@@ -9532,7 +9538,7 @@ func (r RegisterDagVersionResponse) GetJSON201() *VersionRegistration
 GetJSON201 returns the response for an HTTP 201 \`application/json\` response
 
 <a name="RegisterDagVersionResponse.GetJSON400"></a>
-### func \(RegisterDagVersionResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7497>)
+### func \(RegisterDagVersionResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7515>)
 
 ```go
 func (r RegisterDagVersionResponse) GetJSON400() *Error
@@ -9541,7 +9547,7 @@ func (r RegisterDagVersionResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="RegisterDagVersionResponse.GetJSON401"></a>
-### func \(RegisterDagVersionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7502>)
+### func \(RegisterDagVersionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7520>)
 
 ```go
 func (r RegisterDagVersionResponse) GetJSON401() *Unauthorized
@@ -9550,7 +9556,7 @@ func (r RegisterDagVersionResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="RegisterDagVersionResponse.GetJSON403"></a>
-### func \(RegisterDagVersionResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7507>)
+### func \(RegisterDagVersionResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7525>)
 
 ```go
 func (r RegisterDagVersionResponse) GetJSON403() *Error
@@ -9559,7 +9565,7 @@ func (r RegisterDagVersionResponse) GetJSON403() *Error
 GetJSON403 returns the response for an HTTP 403 \`application/json\` response
 
 <a name="RegisterDagVersionResponse.GetJSON409"></a>
-### func \(RegisterDagVersionResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7512>)
+### func \(RegisterDagVersionResponse\) [GetJSON409](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7530>)
 
 ```go
 func (r RegisterDagVersionResponse) GetJSON409() *Error
@@ -9568,7 +9574,7 @@ func (r RegisterDagVersionResponse) GetJSON409() *Error
 GetJSON409 returns the response for an HTTP 409 \`application/json\` response
 
 <a name="RegisterDagVersionResponse.Status"></a>
-### func \(RegisterDagVersionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7527>)
+### func \(RegisterDagVersionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7545>)
 
 ```go
 func (r RegisterDagVersionResponse) Status() string
@@ -9577,7 +9583,7 @@ func (r RegisterDagVersionResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="RegisterDagVersionResponse.StatusCode"></a>
-### func \(RegisterDagVersionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7535>)
+### func \(RegisterDagVersionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7553>)
 
 ```go
 func (r RegisterDagVersionResponse) StatusCode() int
@@ -9586,7 +9592,7 @@ func (r RegisterDagVersionResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="RegisterDagVersionResponse403Headers"></a>
-## type [RegisterDagVersionResponse403Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7454-L7456>)
+## type [RegisterDagVersionResponse403Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7472-L7474>)
 
 RegisterDagVersionResponse403Headers the declared response headers of an HTTP 403 response for RegisterDagVersion
 
@@ -9597,7 +9603,7 @@ type RegisterDagVersionResponse403Headers struct {
 ```
 
 <a name="RegisterDagVersionResponse503Headers"></a>
-## type [RegisterDagVersionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7459-L7461>)
+## type [RegisterDagVersionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L7477-L7479>)
 
 RegisterDagVersionResponse503Headers the declared response headers of an HTTP 503 response for RegisterDagVersion
 
@@ -9608,7 +9614,7 @@ type RegisterDagVersionResponse503Headers struct {
 ```
 
 <a name="RenewTokenResponse"></a>
-## type [RenewTokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5815-L5826>)
+## type [RenewTokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5833-L5844>)
 
 
 
@@ -9628,7 +9634,7 @@ type RenewTokenResponse struct {
 ```
 
 <a name="ParseRenewTokenResponse"></a>
-### func [ParseRenewTokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9473>)
+### func [ParseRenewTokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9491>)
 
 ```go
 func ParseRenewTokenResponse(rsp *http.Response) (*RenewTokenResponse, error)
@@ -9637,7 +9643,7 @@ func ParseRenewTokenResponse(rsp *http.Response) (*RenewTokenResponse, error)
 ParseRenewTokenResponse parses an HTTP response from a RenewTokenWithResponse call
 
 <a name="RenewTokenResponse.ContentType"></a>
-### func \(RenewTokenResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5865>)
+### func \(RenewTokenResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5883>)
 
 ```go
 func (r RenewTokenResponse) ContentType() string
@@ -9646,7 +9652,7 @@ func (r RenewTokenResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="RenewTokenResponse.GetApplicationproblemJSON503"></a>
-### func \(RenewTokenResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5839>)
+### func \(RenewTokenResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5857>)
 
 ```go
 func (r RenewTokenResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -9655,7 +9661,7 @@ func (r RenewTokenResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="RenewTokenResponse.GetBody"></a>
-### func \(RenewTokenResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5844>)
+### func \(RenewTokenResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5862>)
 
 ```go
 func (r RenewTokenResponse) GetBody() []byte
@@ -9664,7 +9670,7 @@ func (r RenewTokenResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="RenewTokenResponse.GetJSON200"></a>
-### func \(RenewTokenResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5829>)
+### func \(RenewTokenResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5847>)
 
 ```go
 func (r RenewTokenResponse) GetJSON200() *TokenResponse
@@ -9673,7 +9679,7 @@ func (r RenewTokenResponse) GetJSON200() *TokenResponse
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="RenewTokenResponse.GetJSON401"></a>
-### func \(RenewTokenResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5834>)
+### func \(RenewTokenResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5852>)
 
 ```go
 func (r RenewTokenResponse) GetJSON401() *Unauthorized
@@ -9682,7 +9688,7 @@ func (r RenewTokenResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="RenewTokenResponse.Status"></a>
-### func \(RenewTokenResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5849>)
+### func \(RenewTokenResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5867>)
 
 ```go
 func (r RenewTokenResponse) Status() string
@@ -9691,7 +9697,7 @@ func (r RenewTokenResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="RenewTokenResponse.StatusCode"></a>
-### func \(RenewTokenResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5857>)
+### func \(RenewTokenResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5875>)
 
 ```go
 func (r RenewTokenResponse) StatusCode() int
@@ -9700,7 +9706,7 @@ func (r RenewTokenResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="RenewTokenResponse503Headers"></a>
-## type [RenewTokenResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5811-L5813>)
+## type [RenewTokenResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5829-L5831>)
 
 RenewTokenResponse503Headers the declared response headers of an HTTP 503 response for RenewToken
 
@@ -9711,7 +9717,7 @@ type RenewTokenResponse503Headers struct {
 ```
 
 <a name="RequestEditorFn"></a>
-## type [RequestEditorFn](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1261>)
+## type [RequestEditorFn](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1267>)
 
 RequestEditorFn is the function signature for the RequestEditor callback function
 
@@ -9735,7 +9741,7 @@ c.GetDagSourceWithResponse(ctx, dagID, client.WithDagSourceVersion(n))
 The generated GetDagSource does not take the parameter itself, so that its signature stays compatible \(see overlay.yaml\).
 
 <a name="RevokeAPITokenResponse"></a>
-## type [RevokeAPITokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5746-L5759>)
+## type [RevokeAPITokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5764-L5777>)
 
 
 
@@ -9757,7 +9763,7 @@ type RevokeAPITokenResponse struct {
 ```
 
 <a name="ParseRevokeAPITokenResponse"></a>
-### func [ParseRevokeAPITokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9410>)
+### func [ParseRevokeAPITokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9428>)
 
 ```go
 func ParseRevokeAPITokenResponse(rsp *http.Response) (*RevokeAPITokenResponse, error)
@@ -9766,7 +9772,7 @@ func ParseRevokeAPITokenResponse(rsp *http.Response) (*RevokeAPITokenResponse, e
 ParseRevokeAPITokenResponse parses an HTTP response from a RevokeAPITokenWithResponse call
 
 <a name="RevokeAPITokenResponse.ContentType"></a>
-### func \(RevokeAPITokenResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5803>)
+### func \(RevokeAPITokenResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5821>)
 
 ```go
 func (r RevokeAPITokenResponse) ContentType() string
@@ -9775,7 +9781,7 @@ func (r RevokeAPITokenResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="RevokeAPITokenResponse.GetApplicationproblemJSON503"></a>
-### func \(RevokeAPITokenResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5777>)
+### func \(RevokeAPITokenResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5795>)
 
 ```go
 func (r RevokeAPITokenResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -9784,7 +9790,7 @@ func (r RevokeAPITokenResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="RevokeAPITokenResponse.GetBody"></a>
-### func \(RevokeAPITokenResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5782>)
+### func \(RevokeAPITokenResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5800>)
 
 ```go
 func (r RevokeAPITokenResponse) GetBody() []byte
@@ -9793,7 +9799,7 @@ func (r RevokeAPITokenResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="RevokeAPITokenResponse.GetJSON401"></a>
-### func \(RevokeAPITokenResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5762>)
+### func \(RevokeAPITokenResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5780>)
 
 ```go
 func (r RevokeAPITokenResponse) GetJSON401() *Unauthorized
@@ -9802,7 +9808,7 @@ func (r RevokeAPITokenResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="RevokeAPITokenResponse.GetJSON403"></a>
-### func \(RevokeAPITokenResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5767>)
+### func \(RevokeAPITokenResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5785>)
 
 ```go
 func (r RevokeAPITokenResponse) GetJSON403() *Error
@@ -9811,7 +9817,7 @@ func (r RevokeAPITokenResponse) GetJSON403() *Error
 GetJSON403 returns the response for an HTTP 403 \`application/json\` response
 
 <a name="RevokeAPITokenResponse.GetJSON404"></a>
-### func \(RevokeAPITokenResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5772>)
+### func \(RevokeAPITokenResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5790>)
 
 ```go
 func (r RevokeAPITokenResponse) GetJSON404() *NotFound
@@ -9820,7 +9826,7 @@ func (r RevokeAPITokenResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="RevokeAPITokenResponse.Status"></a>
-### func \(RevokeAPITokenResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5787>)
+### func \(RevokeAPITokenResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5805>)
 
 ```go
 func (r RevokeAPITokenResponse) Status() string
@@ -9829,7 +9835,7 @@ func (r RevokeAPITokenResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="RevokeAPITokenResponse.StatusCode"></a>
-### func \(RevokeAPITokenResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5795>)
+### func \(RevokeAPITokenResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5813>)
 
 ```go
 func (r RevokeAPITokenResponse) StatusCode() int
@@ -9838,7 +9844,7 @@ func (r RevokeAPITokenResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="RevokeAPITokenResponse503Headers"></a>
-## type [RevokeAPITokenResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5742-L5744>)
+## type [RevokeAPITokenResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L5760-L5762>)
 
 RevokeAPITokenResponse503Headers the declared response headers of an HTTP 503 response for RevokeAPIToken
 
@@ -9849,7 +9855,7 @@ type RevokeAPITokenResponse503Headers struct {
 ```
 
 <a name="SetDagCurrentVersionJSONRequestBody"></a>
-## type [SetDagCurrentVersionJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1049>)
+## type [SetDagCurrentVersionJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1055>)
 
 SetDagCurrentVersionJSONRequestBody defines body for SetDagCurrentVersion for application/json ContentType.
 
@@ -9858,7 +9864,7 @@ type SetDagCurrentVersionJSONRequestBody = DagCurrentVersionRequest
 ```
 
 <a name="SetDagCurrentVersionResponse"></a>
-## type [SetDagCurrentVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6516-L6535>)
+## type [SetDagCurrentVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6534-L6553>)
 
 
 
@@ -9886,7 +9892,7 @@ type SetDagCurrentVersionResponse struct {
 ```
 
 <a name="ParseSetDagCurrentVersionResponse"></a>
-### func [ParseSetDagCurrentVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10061>)
+### func [ParseSetDagCurrentVersionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10079>)
 
 ```go
 func ParseSetDagCurrentVersionResponse(rsp *http.Response) (*SetDagCurrentVersionResponse, error)
@@ -9895,7 +9901,7 @@ func ParseSetDagCurrentVersionResponse(rsp *http.Response) (*SetDagCurrentVersio
 ParseSetDagCurrentVersionResponse parses an HTTP response from a SetDagCurrentVersionWithResponse call
 
 <a name="SetDagCurrentVersionResponse.ContentType"></a>
-### func \(SetDagCurrentVersionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6589>)
+### func \(SetDagCurrentVersionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6607>)
 
 ```go
 func (r SetDagCurrentVersionResponse) ContentType() string
@@ -9904,7 +9910,7 @@ func (r SetDagCurrentVersionResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="SetDagCurrentVersionResponse.GetApplicationproblemJSON503"></a>
-### func \(SetDagCurrentVersionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6563>)
+### func \(SetDagCurrentVersionResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6581>)
 
 ```go
 func (r SetDagCurrentVersionResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -9913,7 +9919,7 @@ func (r SetDagCurrentVersionResponse) GetApplicationproblemJSON503() *AuthUnavai
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="SetDagCurrentVersionResponse.GetBody"></a>
-### func \(SetDagCurrentVersionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6568>)
+### func \(SetDagCurrentVersionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6586>)
 
 ```go
 func (r SetDagCurrentVersionResponse) GetBody() []byte
@@ -9922,7 +9928,7 @@ func (r SetDagCurrentVersionResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="SetDagCurrentVersionResponse.GetJSON200"></a>
-### func \(SetDagCurrentVersionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6538>)
+### func \(SetDagCurrentVersionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6556>)
 
 ```go
 func (r SetDagCurrentVersionResponse) GetJSON200() *DagCurrentVersionChange
@@ -9931,7 +9937,7 @@ func (r SetDagCurrentVersionResponse) GetJSON200() *DagCurrentVersionChange
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="SetDagCurrentVersionResponse.GetJSON400"></a>
-### func \(SetDagCurrentVersionResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6543>)
+### func \(SetDagCurrentVersionResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6561>)
 
 ```go
 func (r SetDagCurrentVersionResponse) GetJSON400() *Error
@@ -9940,7 +9946,7 @@ func (r SetDagCurrentVersionResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="SetDagCurrentVersionResponse.GetJSON401"></a>
-### func \(SetDagCurrentVersionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6548>)
+### func \(SetDagCurrentVersionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6566>)
 
 ```go
 func (r SetDagCurrentVersionResponse) GetJSON401() *Unauthorized
@@ -9949,7 +9955,7 @@ func (r SetDagCurrentVersionResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="SetDagCurrentVersionResponse.GetJSON403"></a>
-### func \(SetDagCurrentVersionResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6553>)
+### func \(SetDagCurrentVersionResponse\) [GetJSON403](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6571>)
 
 ```go
 func (r SetDagCurrentVersionResponse) GetJSON403() *Error
@@ -9958,7 +9964,7 @@ func (r SetDagCurrentVersionResponse) GetJSON403() *Error
 GetJSON403 returns the response for an HTTP 403 \`application/json\` response
 
 <a name="SetDagCurrentVersionResponse.GetJSON404"></a>
-### func \(SetDagCurrentVersionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6558>)
+### func \(SetDagCurrentVersionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6576>)
 
 ```go
 func (r SetDagCurrentVersionResponse) GetJSON404() *NotFound
@@ -9967,7 +9973,7 @@ func (r SetDagCurrentVersionResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="SetDagCurrentVersionResponse.Status"></a>
-### func \(SetDagCurrentVersionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6573>)
+### func \(SetDagCurrentVersionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6591>)
 
 ```go
 func (r SetDagCurrentVersionResponse) Status() string
@@ -9976,7 +9982,7 @@ func (r SetDagCurrentVersionResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="SetDagCurrentVersionResponse.StatusCode"></a>
-### func \(SetDagCurrentVersionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6581>)
+### func \(SetDagCurrentVersionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6599>)
 
 ```go
 func (r SetDagCurrentVersionResponse) StatusCode() int
@@ -9985,7 +9991,7 @@ func (r SetDagCurrentVersionResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="SetDagCurrentVersionResponse403Headers"></a>
-## type [SetDagCurrentVersionResponse403Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6507-L6509>)
+## type [SetDagCurrentVersionResponse403Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6525-L6527>)
 
 SetDagCurrentVersionResponse403Headers the declared response headers of an HTTP 403 response for SetDagCurrentVersion
 
@@ -9996,7 +10002,7 @@ type SetDagCurrentVersionResponse403Headers struct {
 ```
 
 <a name="SetDagCurrentVersionResponse503Headers"></a>
-## type [SetDagCurrentVersionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6512-L6514>)
+## type [SetDagCurrentVersionResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6530-L6532>)
 
 SetDagCurrentVersionResponse503Headers the declared response headers of an HTTP 503 response for SetDagCurrentVersion
 
@@ -10032,7 +10038,7 @@ func (e *StatusError) Error() string
 Error names the route and the status.
 
 <a name="TaskExecution"></a>
-## type [TaskExecution](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L696-L702>)
+## type [TaskExecution](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L699-L705>)
 
 TaskExecution defines model for TaskExecution.
 
@@ -10047,7 +10053,7 @@ type TaskExecution struct {
 ```
 
 <a name="TaskExecutionMode"></a>
-## type [TaskExecutionMode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L705>)
+## type [TaskExecutionMode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L708>)
 
 TaskExecutionMode defines model for TaskExecution.Mode.
 
@@ -10074,7 +10080,7 @@ func (e TaskExecutionMode) Valid() bool
 Valid indicates whether the value is a known member of the TaskExecutionMode enum.
 
 <a name="TaskID"></a>
-## type [TaskID](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L930>)
+## type [TaskID](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L933>)
 
 TaskID defines model for TaskID.
 
@@ -10083,7 +10089,7 @@ type TaskID = string
 ```
 
 <a name="TaskInstance"></a>
-## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L708-L727>)
+## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L711-L730>)
 
 TaskInstance defines model for TaskInstance.
 
@@ -10111,7 +10117,7 @@ type TaskInstance struct {
 ```
 
 <a name="TaskInstanceCollection"></a>
-## type [TaskInstanceCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L733-L744>)
+## type [TaskInstanceCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L736-L747>)
 
 TaskInstanceCollection defines model for TaskInstanceCollection.
 
@@ -10131,7 +10137,7 @@ type TaskInstanceCollection struct {
 ```
 
 <a name="TaskInstanceState"></a>
-## type [TaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L730>)
+## type [TaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L733>)
 
 TaskInstanceState defines model for TaskInstance.State.
 
@@ -10166,7 +10172,7 @@ func (e TaskInstanceState) Valid() bool
 Valid indicates whether the value is a known member of the TaskInstanceState enum.
 
 <a name="TaskInstanceStateUpdate"></a>
-## type [TaskInstanceStateUpdate](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L747-L752>)
+## type [TaskInstanceStateUpdate](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L750-L755>)
 
 TaskInstanceStateUpdate defines model for TaskInstanceStateUpdate.
 
@@ -10180,7 +10186,7 @@ type TaskInstanceStateUpdate struct {
 ```
 
 <a name="TaskInstanceStateUpdateNewState"></a>
-## type [TaskInstanceStateUpdateNewState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L755>)
+## type [TaskInstanceStateUpdateNewState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L758>)
 
 TaskInstanceStateUpdateNewState defines model for TaskInstanceStateUpdate.NewState.
 
@@ -10208,7 +10214,7 @@ func (e TaskInstanceStateUpdateNewState) Valid() bool
 Valid indicates whether the value is a known member of the TaskInstanceStateUpdateNewState enum.
 
 <a name="TaskPodsReport"></a>
-## type [TaskPodsReport](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L758-L764>)
+## type [TaskPodsReport](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L761-L767>)
 
 TaskPodsReport What the version's task pods would run as \(Dexaflow\), sent by the dry run route only, absent from a register. A server that starts no task pods sends run\_as\_non\_root false and no service account.
 
@@ -10223,7 +10229,7 @@ type TaskPodsReport struct {
 ```
 
 <a name="TaskServiceAccountCheck"></a>
-## type [TaskServiceAccountCheck](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L767-L780>)
+## type [TaskServiceAccountCheck](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L770-L783>)
 
 TaskServiceAccountCheck defines model for TaskServiceAccountCheck.
 
@@ -10245,7 +10251,7 @@ type TaskServiceAccountCheck struct {
 ```
 
 <a name="TokenRequest"></a>
-## type [TokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L783-L786>)
+## type [TokenRequest](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L786-L789>)
 
 TokenRequest defines model for TokenRequest.
 
@@ -10257,7 +10263,7 @@ type TokenRequest struct {
 ```
 
 <a name="TokenResponse"></a>
-## type [TokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L789-L797>)
+## type [TokenResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L792-L800>)
 
 TokenResponse defines model for TokenResponse.
 
@@ -10274,7 +10280,7 @@ type TokenResponse struct {
 ```
 
 <a name="TriggerDagRunJSONRequestBody"></a>
-## type [TriggerDagRunJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1052>)
+## type [TriggerDagRunJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1058>)
 
 TriggerDagRunJSONRequestBody defines body for TriggerDagRun for application/json ContentType.
 
@@ -10283,7 +10289,7 @@ type TriggerDagRunJSONRequestBody = DAGRunCreate
 ```
 
 <a name="TriggerDagRunResponse"></a>
-## type [TriggerDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6656-L6665>)
+## type [TriggerDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6674-L6683>)
 
 
 
@@ -10301,7 +10307,7 @@ type TriggerDagRunResponse struct {
 ```
 
 <a name="ParseTriggerDagRunResponse"></a>
-### func [ParseTriggerDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10191>)
+### func [ParseTriggerDagRunResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L10209>)
 
 ```go
 func ParseTriggerDagRunResponse(rsp *http.Response) (*TriggerDagRunResponse, error)
@@ -10310,7 +10316,7 @@ func ParseTriggerDagRunResponse(rsp *http.Response) (*TriggerDagRunResponse, err
 ParseTriggerDagRunResponse parses an HTTP response from a TriggerDagRunWithResponse call
 
 <a name="TriggerDagRunResponse.ContentType"></a>
-### func \(TriggerDagRunResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6699>)
+### func \(TriggerDagRunResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6717>)
 
 ```go
 func (r TriggerDagRunResponse) ContentType() string
@@ -10319,7 +10325,7 @@ func (r TriggerDagRunResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="TriggerDagRunResponse.GetApplicationproblemJSON503"></a>
-### func \(TriggerDagRunResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6673>)
+### func \(TriggerDagRunResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6691>)
 
 ```go
 func (r TriggerDagRunResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -10328,7 +10334,7 @@ func (r TriggerDagRunResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="TriggerDagRunResponse.GetBody"></a>
-### func \(TriggerDagRunResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6678>)
+### func \(TriggerDagRunResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6696>)
 
 ```go
 func (r TriggerDagRunResponse) GetBody() []byte
@@ -10337,7 +10343,7 @@ func (r TriggerDagRunResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="TriggerDagRunResponse.GetJSON200"></a>
-### func \(TriggerDagRunResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6668>)
+### func \(TriggerDagRunResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6686>)
 
 ```go
 func (r TriggerDagRunResponse) GetJSON200() *DAGRun
@@ -10346,7 +10352,7 @@ func (r TriggerDagRunResponse) GetJSON200() *DAGRun
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="TriggerDagRunResponse.Status"></a>
-### func \(TriggerDagRunResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6683>)
+### func \(TriggerDagRunResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6701>)
 
 ```go
 func (r TriggerDagRunResponse) Status() string
@@ -10355,7 +10361,7 @@ func (r TriggerDagRunResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="TriggerDagRunResponse.StatusCode"></a>
-### func \(TriggerDagRunResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6691>)
+### func \(TriggerDagRunResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6709>)
 
 ```go
 func (r TriggerDagRunResponse) StatusCode() int
@@ -10364,7 +10370,7 @@ func (r TriggerDagRunResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="TriggerDagRunResponse503Headers"></a>
-## type [TriggerDagRunResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6652-L6654>)
+## type [TriggerDagRunResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6670-L6672>)
 
 TriggerDagRunResponse503Headers the declared response headers of an HTTP 503 response for TriggerDagRun
 
@@ -10375,7 +10381,7 @@ type TriggerDagRunResponse503Headers struct {
 ```
 
 <a name="Unauthorized"></a>
-## type [Unauthorized](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L945>)
+## type [Unauthorized](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L948>)
 
 Unauthorized defines model for Unauthorized.
 
@@ -10384,7 +10390,7 @@ type Unauthorized = Error
 ```
 
 <a name="UpdateConnectionJSONRequestBody"></a>
-## type [UpdateConnectionJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1040>)
+## type [UpdateConnectionJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1046>)
 
 UpdateConnectionJSONRequestBody defines body for UpdateConnection for application/json ContentType.
 
@@ -10393,7 +10399,7 @@ type UpdateConnectionJSONRequestBody = ConnectionBody
 ```
 
 <a name="UpdateConnectionResponse"></a>
-## type [UpdateConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6127-L6140>)
+## type [UpdateConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6145-L6158>)
 
 
 
@@ -10415,7 +10421,7 @@ type UpdateConnectionResponse struct {
 ```
 
 <a name="ParseUpdateConnectionResponse"></a>
-### func [ParseUpdateConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9742>)
+### func [ParseUpdateConnectionResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9760>)
 
 ```go
 func ParseUpdateConnectionResponse(rsp *http.Response) (*UpdateConnectionResponse, error)
@@ -10424,7 +10430,7 @@ func ParseUpdateConnectionResponse(rsp *http.Response) (*UpdateConnectionRespons
 ParseUpdateConnectionResponse parses an HTTP response from a UpdateConnectionWithResponse call
 
 <a name="UpdateConnectionResponse.ContentType"></a>
-### func \(UpdateConnectionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6189>)
+### func \(UpdateConnectionResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6207>)
 
 ```go
 func (r UpdateConnectionResponse) ContentType() string
@@ -10433,7 +10439,7 @@ func (r UpdateConnectionResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="UpdateConnectionResponse.GetBody"></a>
-### func \(UpdateConnectionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6168>)
+### func \(UpdateConnectionResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6186>)
 
 ```go
 func (r UpdateConnectionResponse) GetBody() []byte
@@ -10442,7 +10448,7 @@ func (r UpdateConnectionResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="UpdateConnectionResponse.GetJSON200"></a>
-### func \(UpdateConnectionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6143>)
+### func \(UpdateConnectionResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6161>)
 
 ```go
 func (r UpdateConnectionResponse) GetJSON200() *Connection
@@ -10451,7 +10457,7 @@ func (r UpdateConnectionResponse) GetJSON200() *Connection
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="UpdateConnectionResponse.GetJSON400"></a>
-### func \(UpdateConnectionResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6148>)
+### func \(UpdateConnectionResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6166>)
 
 ```go
 func (r UpdateConnectionResponse) GetJSON400() *Error
@@ -10460,7 +10466,7 @@ func (r UpdateConnectionResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="UpdateConnectionResponse.GetJSON401"></a>
-### func \(UpdateConnectionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6153>)
+### func \(UpdateConnectionResponse\) [GetJSON401](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6171>)
 
 ```go
 func (r UpdateConnectionResponse) GetJSON401() *Unauthorized
@@ -10469,7 +10475,7 @@ func (r UpdateConnectionResponse) GetJSON401() *Unauthorized
 GetJSON401 returns the response for an HTTP 401 \`application/json\` response
 
 <a name="UpdateConnectionResponse.GetJSON404"></a>
-### func \(UpdateConnectionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6158>)
+### func \(UpdateConnectionResponse\) [GetJSON404](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6176>)
 
 ```go
 func (r UpdateConnectionResponse) GetJSON404() *NotFound
@@ -10478,7 +10484,7 @@ func (r UpdateConnectionResponse) GetJSON404() *NotFound
 GetJSON404 returns the response for an HTTP 404 \`application/json\` response
 
 <a name="UpdateConnectionResponse.GetJSON503"></a>
-### func \(UpdateConnectionResponse\) [GetJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6163>)
+### func \(UpdateConnectionResponse\) [GetJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6181>)
 
 ```go
 func (r UpdateConnectionResponse) GetJSON503() *EncryptionUnavailable
@@ -10487,7 +10493,7 @@ func (r UpdateConnectionResponse) GetJSON503() *EncryptionUnavailable
 GetJSON503 returns the response for an HTTP 503 \`application/json\` response
 
 <a name="UpdateConnectionResponse.Status"></a>
-### func \(UpdateConnectionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6173>)
+### func \(UpdateConnectionResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6191>)
 
 ```go
 func (r UpdateConnectionResponse) Status() string
@@ -10496,7 +10502,7 @@ func (r UpdateConnectionResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="UpdateConnectionResponse.StatusCode"></a>
-### func \(UpdateConnectionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6181>)
+### func \(UpdateConnectionResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6199>)
 
 ```go
 func (r UpdateConnectionResponse) StatusCode() int
@@ -10505,7 +10511,7 @@ func (r UpdateConnectionResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="UpdateDagJSONRequestBody"></a>
-## type [UpdateDagJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1043>)
+## type [UpdateDagJSONRequestBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L1049>)
 
 UpdateDagJSONRequestBody defines body for UpdateDag for application/json ContentType.
 
@@ -10514,7 +10520,7 @@ type UpdateDagJSONRequestBody = DAGUpdate
 ```
 
 <a name="UpdateDagResponse"></a>
-## type [UpdateDagResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6387-L6398>)
+## type [UpdateDagResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6405-L6416>)
 
 
 
@@ -10534,7 +10540,7 @@ type UpdateDagResponse struct {
 ```
 
 <a name="ParseUpdateDagResponse"></a>
-### func [ParseUpdateDagResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9955>)
+### func [ParseUpdateDagResponse](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L9973>)
 
 ```go
 func ParseUpdateDagResponse(rsp *http.Response) (*UpdateDagResponse, error)
@@ -10543,7 +10549,7 @@ func ParseUpdateDagResponse(rsp *http.Response) (*UpdateDagResponse, error)
 ParseUpdateDagResponse parses an HTTP response from a UpdateDagWithResponse call
 
 <a name="UpdateDagResponse.ContentType"></a>
-### func \(UpdateDagResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6437>)
+### func \(UpdateDagResponse\) [ContentType](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6455>)
 
 ```go
 func (r UpdateDagResponse) ContentType() string
@@ -10552,7 +10558,7 @@ func (r UpdateDagResponse) ContentType() string
 ContentType is a convenience method to retrieve the Content\-Type value from the HTTP response headers
 
 <a name="UpdateDagResponse.GetApplicationproblemJSON503"></a>
-### func \(UpdateDagResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6411>)
+### func \(UpdateDagResponse\) [GetApplicationproblemJSON503](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6429>)
 
 ```go
 func (r UpdateDagResponse) GetApplicationproblemJSON503() *AuthUnavailable
@@ -10561,7 +10567,7 @@ func (r UpdateDagResponse) GetApplicationproblemJSON503() *AuthUnavailable
 GetApplicationproblemJSON503 returns the response for an HTTP 503 \`application/problem\+json\` response
 
 <a name="UpdateDagResponse.GetBody"></a>
-### func \(UpdateDagResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6416>)
+### func \(UpdateDagResponse\) [GetBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6434>)
 
 ```go
 func (r UpdateDagResponse) GetBody() []byte
@@ -10570,7 +10576,7 @@ func (r UpdateDagResponse) GetBody() []byte
 GetBody returns the raw response body bytes
 
 <a name="UpdateDagResponse.GetJSON200"></a>
-### func \(UpdateDagResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6401>)
+### func \(UpdateDagResponse\) [GetJSON200](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6419>)
 
 ```go
 func (r UpdateDagResponse) GetJSON200() *DAG
@@ -10579,7 +10585,7 @@ func (r UpdateDagResponse) GetJSON200() *DAG
 GetJSON200 returns the response for an HTTP 200 \`application/json\` response
 
 <a name="UpdateDagResponse.GetJSON400"></a>
-### func \(UpdateDagResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6406>)
+### func \(UpdateDagResponse\) [GetJSON400](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6424>)
 
 ```go
 func (r UpdateDagResponse) GetJSON400() *Error
@@ -10588,7 +10594,7 @@ func (r UpdateDagResponse) GetJSON400() *Error
 GetJSON400 returns the response for an HTTP 400 \`application/json\` response
 
 <a name="UpdateDagResponse.Status"></a>
-### func \(UpdateDagResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6421>)
+### func \(UpdateDagResponse\) [Status](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6439>)
 
 ```go
 func (r UpdateDagResponse) Status() string
@@ -10597,7 +10603,7 @@ func (r UpdateDagResponse) Status() string
 Status returns HTTPResponse.Status
 
 <a name="UpdateDagResponse.StatusCode"></a>
-### func \(UpdateDagResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6429>)
+### func \(UpdateDagResponse\) [StatusCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6447>)
 
 ```go
 func (r UpdateDagResponse) StatusCode() int
@@ -10606,7 +10612,7 @@ func (r UpdateDagResponse) StatusCode() int
 StatusCode returns HTTPResponse.StatusCode
 
 <a name="UpdateDagResponse503Headers"></a>
-## type [UpdateDagResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6383-L6385>)
+## type [UpdateDagResponse503Headers](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L6401-L6403>)
 
 UpdateDagResponse503Headers the declared response headers of an HTTP 503 response for UpdateDag
 
@@ -10617,7 +10623,7 @@ type UpdateDagResponse503Headers struct {
 ```
 
 <a name="User"></a>
-## type [User](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L800-L806>)
+## type [User](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L803-L809>)
 
 User defines model for User.
 
@@ -10632,7 +10638,7 @@ type User struct {
 ```
 
 <a name="UserCollection"></a>
-## type [UserCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L809-L812>)
+## type [UserCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L812-L815>)
 
 UserCollection defines model for UserCollection.
 
@@ -10644,7 +10650,7 @@ type UserCollection struct {
 ```
 
 <a name="UserListItem"></a>
-## type [UserListItem](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L815-L821>)
+## type [UserListItem](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L818-L824>)
 
 UserListItem One account in the user list. Dexaflow accounts are email\-keyed and carry a set of RBAC roles, so this diverges from the Airflow FAB users API \(username\-keyed with first\_name/last\_name\).
 
@@ -10659,7 +10665,7 @@ type UserListItem struct {
 ```
 
 <a name="Variable"></a>
-## type [Variable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L824-L833>)
+## type [Variable](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L827-L836>)
 
 Variable An Airflow\-style variable. The value is masked server\-side when the key looks sensitive \(secret/password/token/...\).
 
@@ -10677,7 +10683,7 @@ type Variable struct {
 ```
 
 <a name="VariableBody"></a>
-## type [VariableBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L836-L840>)
+## type [VariableBody](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L839-L843>)
 
 VariableBody Variable create/replace payload. value and description are tri\-state: omit the key to preserve the stored value, send an empty string to clear it, or send a value to set it. A value equal to the mask \`\*\*\*\` for a sensitive\-looking key \(secret/password/token/...\) is treated as "unchanged", so re\-submitting a variable read back from GET \(whose sensitive value is masked\) never overwrites the real value with the mask.
 
@@ -10690,7 +10696,7 @@ type VariableBody struct {
 ```
 
 <a name="VariableCollection"></a>
-## type [VariableCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L843-L846>)
+## type [VariableCollection](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L846-L849>)
 
 VariableCollection defines model for VariableCollection.
 
@@ -10702,7 +10708,7 @@ type VariableCollection struct {
 ```
 
 <a name="VariableKey"></a>
-## type [VariableKey](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L933>)
+## type [VariableKey](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L936>)
 
 VariableKey defines model for VariableKey.
 
@@ -10711,7 +10717,7 @@ type VariableKey = string
 ```
 
 <a name="VersionInfo"></a>
-## type [VersionInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L849-L852>)
+## type [VersionInfo](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L852-L855>)
 
 VersionInfo defines model for VersionInfo.
 
@@ -10723,7 +10729,7 @@ type VersionInfo struct {
 ```
 
 <a name="VersionRegistration"></a>
-## type [VersionRegistration](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L855-L879>)
+## type [VersionRegistration](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L858-L882>)
 
 VersionRegistration defines model for VersionRegistration.
 
@@ -10756,7 +10762,7 @@ type VersionRegistration struct {
 ```
 
 <a name="WarmPoolReport"></a>
-## type [WarmPoolReport](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L882-L893>)
+## type [WarmPoolReport](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L885-L896>)
 
 WarmPoolReport defines model for WarmPoolReport.
 
@@ -10776,7 +10782,7 @@ type WarmPoolReport struct {
 ```
 
 <a name="WarmPoolReportPreviousPool"></a>
-## type [WarmPoolReportPreviousPool](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L896>)
+## type [WarmPoolReportPreviousPool](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L899>)
 
 WarmPoolReportPreviousPool draining for a new version of an existing DAG when this server keeps warm workers; the previous version's idle warm workers, if it has any, are removed, and each busy one once its attempt ends.
 
@@ -10802,7 +10808,7 @@ func (e WarmPoolReportPreviousPool) Valid() bool
 Valid indicates whether the value is a known member of the WarmPoolReportPreviousPool enum.
 
 <a name="WarmPoolReportState"></a>
-## type [WarmPoolReportState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L899>)
+## type [WarmPoolReportState](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L902>)
 
 WarmPoolReportState off: warm pools are off. none: this version gets no warm worker \(staging, source mode, no idle worker kept, or a server that runs no warm workers: the subprocess executor, or pod dispatch disabled\). on: the version keeps min\_idle\_workers idle warm workers, up to max\_pool\_size, while it is the DAG's current version; for a DAG that declares min\_idle\_workers they start at the next reconcile \(when a paused DAG is unpaused\), else with the version's first run.
 
@@ -10830,7 +10836,7 @@ func (e WarmPoolReportState) Valid() bool
 Valid indicates whether the value is a known member of the WarmPoolReportState enum.
 
 <a name="XComEntry"></a>
-## type [XComEntry](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L902-L909>)
+## type [XComEntry](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.gen.go#L905-L912>)
 
 XComEntry defines model for XComEntry.
 

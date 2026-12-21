@@ -85,7 +85,7 @@ dexaflow-deploy:
       aud: "[[.OIDC.Audience]]"
 [[- end]]
   variables:
-    GIT_DEPTH: "0" # --changed-since and the version label need the history
+    GIT_DEPTH: "0" # --changed-since and the revert check need the history
     DEXAFLOW_SUMMARY_FILE: $CI_PROJECT_DIR/dexaflow-deploy.md
     DEXAFLOW_REPORT_FILE: $CI_PROJECT_DIR/dexaflow-deploy.json
 [[- if .Daemon]]

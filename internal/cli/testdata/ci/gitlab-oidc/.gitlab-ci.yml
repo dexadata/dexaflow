@@ -47,7 +47,7 @@ dexaflow-deploy:
     DEXAFLOW_OIDC_TOKEN:
       aud: "https://dexaflow.acme.example"
   variables:
-    GIT_DEPTH: "0" # --changed-since and the version label need the history
+    GIT_DEPTH: "0" # --changed-since and the revert check need the history
     DEXAFLOW_SUMMARY_FILE: $CI_PROJECT_DIR/dexaflow-deploy.md
     DEXAFLOW_REPORT_FILE: $CI_PROJECT_DIR/dexaflow-deploy.json
   rules:

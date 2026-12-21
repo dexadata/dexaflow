@@ -422,7 +422,10 @@ these differences:
   entry whose `error_detail` the log viewer folds into a traceback of the
   user's code. The agent sets `DEXAFLOW_LOG_EVENTS=1` and the runtime writes
   these as structured lines; `print()` output stays plain text, and the plain
-  text log view prints the traceback as Python does (#2754).
+  text log view prints the traceback as Python does (#2754). Records Airflow
+  and its providers log through structlog are entries the same way, a message
+  of several lines stays one entry, and extra fields (such as a warning's
+  `category`) follow the message as `key=value` (#2852).
 - **Next run.** `next_dagrun_logical_date`, `next_dagrun_run_after` and the
   next data interval bounds hold the DAG's next schedule slot, never before its
   `start_date`, in the schedule's time zone; `null` with no repeating cron
