@@ -689,9 +689,10 @@ func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storag
 }
 
 // postgresDatastoreTailer is the live tailer of the Postgres datastore: in
-// a Cluster server, LISTEN/NOTIFY on a listening connection of its own, so a
-// follower on any replica hears the lines received on any other (ADR 0117,
-// #2733); in Lite, which runs one process, the in-process tailer.
+// a Cluster server or a split api or scheduler process, LISTEN/NOTIFY on a
+// listening connection of its own, so a follower on any replica hears the
+// lines received on any other (ADR 0117, #2733); in a single process such as
+// Lite, the in-process tailer.
 func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, logger *slog.Logger) (logs.Tailer, func(), error) {
 	if !cfg.PostgresTail() {
 		logger.Info("live log tail: in process (Postgres datastore)")
