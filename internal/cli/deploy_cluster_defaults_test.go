@@ -3,6 +3,7 @@ package cli
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -190,10 +191,12 @@ func TestDeployToAServerWithoutClusterDefaults(t *testing.T) {
 	}
 }
 
-// TestUnusableClusterDefaultsAreIgnoredWithAWarning: an error answer or a
-// value no deploy could use is not applied; the deploy warns and goes on
-// with its local settings.
-func TestUnusableClusterDefaultsAreIgnoredWithAWarning(t *testing.T) {
+// TestUnusableClusterDefaultsStopTheDeploy: an error answer or a value no
+// deploy could use stops the deploy before anything is built. Going on with
+// the local settings built for a platform, a base image or a builder the
+// cluster did not choose, and registered that image as current, after a
+// single failed read.
+func TestUnusableClusterDefaultsStopTheDeploy(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		body   string
@@ -206,21 +209,39 @@ func TestUnusableClusterDefaultsAreIgnoredWithAWarning(t *testing.T) {
 		{name: "invalid platform", body: `{"registry":"","platforms":["x86"],"base_image":""}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir, stub, _ := clusterProject(t, "registry: {url: quay.io/me}\n")
-			fake := &clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, body: tc.body, status: tc.status}
-			srv := httptest.NewServer(fake)
-			defer srv.Close()
-			out, errOut, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--plan", "--config", emptyConfig(t))
-			if err != nil {
-				t.Fatalf("deploy --plan: %v\n%s", err, out)
-			}
-			if !strings.Contains(errOut, "warning: ignoring the deploy defaults of "+srv.URL) {
-				t.Errorf("stderr does not warn:\n%s", errOut)
-			}
-			if strings.Contains(out, "(from the deploy defaults of") {
-				t.Errorf("an unusable answer was applied:\n%s", out)
+			for _, mode := range [][]string{{"--plan"}, {"--yes"}} {
+				dir, stub, builderLog := clusterProject(t, "registry: {url: quay.io/me}\n")
+				fake := &clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, body: tc.body, status: tc.status}
+				srv := httptest.NewServer(fake)
+				args := append([]string{"deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--config", emptyConfig(t)}, mode...)
+				out, _, err := run(t, args...)
+				srv.Close()
+				if err == nil {
+					t.Fatalf("deploy %v went on after an unusable deployDefaults answer:\n%s", mode, out)
+				}
+				if !strings.Contains(err.Error(), "deploy defaults of "+srv.URL) {
+					t.Errorf("deploy %v: error does not name the deploy defaults: %v", mode, err)
+				}
+				if b, rerr := os.ReadFile(builderLog); rerr == nil && len(b) > 0 {
+					t.Errorf("deploy %v ran the builder before stopping:\n%s", mode, b)
+				}
 			}
 		})
+	}
+}
+
+// TestBuildPushStillWarnsOnUnusableClusterDefaults: `build --push` registers
+// nothing, so it keeps warning and building with the local settings.
+func TestBuildPushStillWarnsOnUnusableClusterDefaults(t *testing.T) {
+	var warn strings.Builder
+	fake := &clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, status: http.StatusInternalServerError}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	if l := readClusterLayer(t.Context(), &warn, srv.URL, "tok"); l != nil {
+		t.Fatalf("an error answer gave a layer: %+v", l)
+	}
+	if !strings.Contains(warn.String(), "warning: ignoring the deploy defaults of "+srv.URL) {
+		t.Errorf("no warning:\n%s", warn.String())
 	}
 }
 
