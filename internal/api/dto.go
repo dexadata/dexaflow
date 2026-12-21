@@ -299,20 +299,24 @@ func renderedMapIndex(idx int) *string {
 
 // asAirflowShowsIt is ti as Airflow reports a task the scheduler settled
 // without running it (upstream_failed, skipped by a trigger rule, removed),
-// one that never reached scheduled or queued (#2867): try 0, and the decision
-// time, stored as its end, as both start and end with no duration. The row
-// keeps its own attempt number and a null start, which the attempt
-// bookkeeping and the usage events read (ADR 0096).
+// one that never started (#2867): the decision time, stored as its end, as
+// both start and end with no duration, and try 0 when it is the task's first
+// try. The row keeps its own attempt number and a null start, which the
+// attempt bookkeeping and the usage events read (ADR 0096).
 func asAirflowShowsIt(ti domain.TaskInstance) domain.TaskInstance {
 	switch ti.State {
 	case domain.TaskStateUpstreamFailed, domain.TaskStateSkipped, domain.TaskStateRemoved:
 	default:
 		return ti
 	}
-	if ti.ScheduledAt != nil || ti.QueuedAt != nil {
-		return ti
+	if ti.ScheduledAt != nil || ti.QueuedAt != nil || ti.StartedAt != nil {
+		return ti // it ran (a wait stamps a start without scheduled or queued)
 	}
-	ti.TryNumber = 0
+	// Try 0 only for a first try: a row settled after a clear keeps its
+	// number, so its earlier tries stay reachable and no two attempts read 0.
+	if ti.TryNumber == 1 {
+		ti.TryNumber = 0
+	}
 	if ti.StartedAt == nil && ti.EndedAt != nil {
 		ti.StartedAt = ti.EndedAt
 		zero := 0.0
