@@ -213,8 +213,11 @@ func taskStateError(err error) taskStateResponse {
 		return taskStateResponse{Code: "not_live", Error: st.Message()}
 	case codes.InvalidArgument:
 		return taskStateResponse{Code: "invalid", Error: st.Message()}
+	case codes.DeadlineExceeded:
+		return taskStateResponse{Code: "error", Error: "the control plane did not answer in time"}
+	default:
 	}
-	if errors.Is(err, context.DeadlineExceeded) || st.Code() == codes.DeadlineExceeded {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return taskStateResponse{Code: "error", Error: "the control plane did not answer in time"}
 	}
 	return taskStateResponse{Code: "error", Error: "the control plane could not serve the request (" + st.Code().String() + ")"}

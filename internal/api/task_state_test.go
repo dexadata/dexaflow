@@ -53,7 +53,7 @@ func TestTaskStateStoreRoutes(t *testing.T) {
 	base := "/api/v2/dags/d/dagRuns/r1/taskInstances/load/state-store"
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, base, nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, base, http.NoBody))
 	var list struct {
 		TaskStateStore []map[string]any `json:"task_state_store"`
 		TotalEntries   int              `json:"total_entries"`
@@ -66,33 +66,33 @@ func TestTaskStateStoreRoutes(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, base+"/job", nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, base+"/job", http.NoBody))
 	if w.Code != http.StatusOK {
 		t.Errorf("get one key = %d %s", w.Code, w.Body)
 	}
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, base+"/nope", nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, base+"/nope", http.NoBody))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("get a missing key = %d", w.Code)
 	}
 
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, base+"/job", nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodDelete, base+"/job", http.NoBody))
 	if w.Code != http.StatusNoContent || len(store.deleted) != 1 || *store.deleted[0] != "job" {
 		t.Errorf("delete one key = %d, deleted %v", w.Code, store.deleted)
 	}
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, base+"/jobs/bq", nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodDelete, base+"/jobs/bq", http.NoBody))
 	if w.Code != http.StatusNoContent || *store.deleted[len(store.deleted)-1] != "jobs/bq" {
 		t.Errorf("delete a key with a slash = %d, deleted %v", w.Code, store.deleted)
 	}
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, base+"/missing", nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodDelete, base+"/missing", http.NoBody))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("delete a missing key = %d", w.Code)
 	}
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, base, nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodDelete, base, http.NoBody))
 	if w.Code != http.StatusNoContent || store.deleted[len(store.deleted)-1] != nil {
 		t.Errorf("delete all = %d, deleted %v", w.Code, store.deleted)
 	}
@@ -101,7 +101,7 @@ func TestTaskStateStoreRoutes(t *testing.T) {
 func TestTaskStateStoreRoutesWithoutAStore(t *testing.T) {
 	r := taskStateRouter(nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v2/dags/d/dagRuns/r1/taskInstances/load/state-store", nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v2/dags/d/dagRuns/r1/taskInstances/load/state-store", http.NoBody))
 	if w.Code != http.StatusOK {
 		t.Errorf("list without a store = %d", w.Code)
 	}

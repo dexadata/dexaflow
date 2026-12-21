@@ -71,7 +71,7 @@ func (c *stateClient) ClearTaskState(context.Context, *agentv1.ClearTaskStateReq
 // ask sends one request line on a fresh connection and decodes the answer.
 func ask(t *testing.T, sock, line string) taskStateResponse {
 	t.Helper()
-	conn, err := net.Dial("unix", sock)
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", sock)
 	if err != nil {
 		t.Fatalf("dialing the state socket: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestTaskStateBridgeCloseDoesNotWaitOnAnIdleConnection(t *testing.T) {
 	// A helper the task left behind keeps a connection open; the attempt
 	// must still end.
 	b := startTaskStateBridge(context.Background(), newStateClient())
-	conn, err := net.Dial("unix", socketOf(t, b))
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", socketOf(t, b))
 	if err != nil {
 		t.Fatal(err)
 	}

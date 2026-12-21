@@ -35,7 +35,7 @@ func memKey(id auth.AgentIdentity, key string) string {
 	return id.TenantID + "/" + id.RunID + "/" + id.TaskID + "/" + key
 }
 
-func (m *memTaskState) GetTaskState(_ context.Context, id auth.AgentIdentity, key string) ([]byte, bool, error) {
+func (m *memTaskState) GetTaskState(_ context.Context, id auth.AgentIdentity, key string) (value []byte, found bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	v, ok := m.values[memKey(id, key)]

@@ -197,6 +197,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(t TaskSpec\) WaitsOnPast\(\) bool](<#TaskSpec.WaitsOnPast>)
 - [type TaskState](<#TaskState>)
   - [func \(s TaskState\) IsTerminal\(\) bool](<#TaskState.IsTerminal>)
+- [type TaskStateEntry](<#TaskStateEntry>)
 - [type TaskType](<#TaskType>)
 - [type TenancyMode](<#TenancyMode>)
   - [func ParseTenancyMode\(s string\) \(TenancyMode, error\)](<#ParseTenancyMode>)
@@ -463,6 +464,12 @@ const MaxSuspensionReasonLength = 500
 const ReservedMetadataPrefix = "leoflow.io/"
 ```
 
+<a name="TaskStateMaxKeys"></a>TaskStateMaxKeys is how many live keys one task instance may hold.
+
+```go
+const TaskStateMaxKeys = 100
+```
+
 ## Variables
 
 <a name="ErrCyclicDAG"></a>
@@ -550,6 +557,18 @@ var ErrSecretUseDenied = errors.New("secret use denied")
 
 ```go
 var ErrSingleTenant = errors.New("single-tenant install")
+```
+
+<a name="ErrTaskStateFull"></a>ErrTaskStateFull is returned for a new key past TaskStateMaxKeys.
+
+```go
+var ErrTaskStateFull = errors.New("task instance holds the maximum number of state keys")
+```
+
+<a name="ErrTaskStateNotLive"></a>ErrTaskStateNotLive is returned for a task state write from an attempt that is no longer live: reaped, superseded by a retry or cleared \(ADR 0051\).
+
+```go
+var ErrTaskStateNotLive = errors.New("task instance is not live")
 ```
 
 <a name="ErrTenantSuspended"></a>ErrTenantSuspended is returned when a write would create work for a tenant the operator suspended through the service API. The API maps it to 409: the request is well formed, and it succeeds once the suspension is lifted.
@@ -3384,6 +3403,20 @@ func (s TaskState) IsTerminal() bool
 ```
 
 IsTerminal reports whether the task state is final \(no further automatic transitions occur from it\).
+
+<a name="TaskStateEntry"></a>
+## type [TaskStateEntry](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_state.go#L21-L26>)
+
+TaskStateEntry is one key of a task instance's state, for the REST API.
+
+```go
+type TaskStateEntry struct {
+    Key       string
+    Value     []byte // JSON
+    UpdatedAt time.Time
+    ExpiresAt *time.Time
+}
+```
 
 <a name="TaskType"></a>
 ## type [TaskType](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L16>)

@@ -43,7 +43,7 @@ type TaskStateStore interface {
 	ClearTaskState(ctx context.Context, id auth.AgentIdentity) error
 }
 
-// SetTaskState wires the task state store (ADR 0123). retention is the
+// SetTaskStateStore wires the task state store (ADR 0123). retention is the
 // default expiry of a key set without one; zero never expires. Without it the
 // RPCs answer Unimplemented and the task sees no state store.
 func (s *Server) SetTaskStateStore(store TaskStateStore, retention time.Duration) {
