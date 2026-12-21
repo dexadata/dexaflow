@@ -59,7 +59,8 @@ def _returned(tmp_path):
 
 
 @pytest.mark.parametrize(("cls", "want"), [("Plain", "plain"), ("Child", "child+plain")])
-def test_operator_runs_without_the_task_runner_warning(tmp_path, monkeypatch, caplog, capfd, cls, want):
+def test_operator_runs_without_the_task_runner_warning(
+        tmp_path, monkeypatch, caplog, capfd, cls, want):
     ops = _ops(tmp_path, monkeypatch)
     with caplog.at_level(logging.WARNING):
         runner.run_operator(f"{ops}.{cls}", {})
