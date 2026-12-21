@@ -246,7 +246,7 @@ func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
 		Duration:         ti.Duration,
 		State:            state,
 		TryNumber:        ti.TryNumber,
-		MaxTries:         ti.MaxTries,
+		MaxTries:         airflowMaxTries(ti.MaxTries),
 		TaskDisplayName:  ti.TaskID,
 		DagDisplayName:   ti.DagID,
 		Hostname:         &hostname,
@@ -294,4 +294,11 @@ func renderedMapIndex(idx int) *string {
 	}
 	s := strconv.Itoa(idx)
 	return &s
+}
+
+// airflowMaxTries is a task instance's attempt budget (retries + 1, and
+// try_number + retries after a clear) as Airflow reports max_tries: the
+// retries on top of the first try.
+func airflowMaxTries(budget int) int {
+	return max(budget-1, 0)
 }

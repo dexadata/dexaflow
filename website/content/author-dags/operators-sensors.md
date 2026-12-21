@@ -239,8 +239,9 @@ operator itself; on a `@task` or bash task, and for `dag` everywhere, the
 runtime holds no Airflow object, so `task` and `dag` carry their ids
 (`{{ task.task_id }}`, `{{ dag.dag_id }}`) and nothing else.
 
-`ti` carries, besides its ids, `try_number`, `max_tries` and the XCom
-methods: `log_url` (the UI page of this try's log, built from the control
+`ti` carries, besides its ids, `try_number`, `max_tries` (Airflow's value:
+the retries on top of the first try, so `try_number <= max_tries` means a
+retry follows) and the XCom methods: `log_url` (the UI page of this try's log, built from the control
 plane's [`server.public_url`](/reference/configuration/); an empty string when
 it is not set), `hostname` (the pod), `operator` (the operator's class name on
 an operator run), `start_date` (when the attempt started), and `state`,

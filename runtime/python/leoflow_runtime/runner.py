@@ -688,9 +688,11 @@ class _StandaloneTaskInstance(_ContextObject):
         self.run_id = os.environ.get("LEOFLOW_RUN_ID", "")
         self.map_index = -1
         self.try_number = _env_int("LEOFLOW_TRY_NUMBER", 1)
-        # The attempt budget the agent delivers (retries + 1); without it this
-        # attempt is treated as the last, as the on_failure_callback gate does.
-        self.max_tries = _env_int("LEOFLOW_MAX_TRIES", self.try_number)
+        # Airflow's max_tries: the retries on top of the first try, so
+        # "try_number <= max_tries" means a retry follows. The agent delivers
+        # the whole attempt budget (retries + 1); without it this attempt is
+        # the last, as the on_failure_callback gate treats it.
+        self.max_tries = max(_env_int("LEOFLOW_MAX_TRIES", self.try_number) - 1, 0)
         self.task = task if task is not None else _StandaloneTask(self.task_id, self.dag_id)
         # What a failure callback commonly formats into its alert (#2565). The
         # log page URL comes from the control plane's public URL; without one it
