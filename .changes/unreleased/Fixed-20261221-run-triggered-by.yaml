@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+  **A run reports what triggered it, and a trigger answers 200** (#2868). A
+  run's `triggered_by` reads as on Airflow (`timetable`, `backfill`, `asset`,
+  `rest_api`) instead of null. `POST /api/v2/dags/{dag_id}/dagRuns` answers
+  200, as Airflow 3.3 and the OpenAPI spec do, so the generated client reads
+  the new run. A script that checked for 201 should accept any 2xx.
+time: 2026-12-21T23:00:00.000000000+00:00
