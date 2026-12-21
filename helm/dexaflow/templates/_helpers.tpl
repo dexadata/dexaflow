@@ -1014,3 +1014,20 @@ Usage: include "leoflow.profiled" (dict "ctx" $ "value" .Values.x "cluster" 512)
 {{- .cluster -}}
 {{- end -}}
 {{- end -}}
+
+{{- /*
+leoflow.datastore is where XCom, the live tail and the sign-in counters live
+(ADR 0117): the `datastore` value when set, else `redis` when any `redis.*`
+is set, so an install that already runs on Redis keeps it across upgrades,
+else `postgres`, the default of a new install since 0.6.3 (#2736).
+*/}}
+{{- define "leoflow.datastore" -}}
+{{- $set := .Values.datastore | default "" | toString -}}
+{{- if $set -}}
+{{- $set -}}
+{{- else if or .Values.redis.existingSecret .Values.redis.url .Values.redis.sentinel.master .Values.redis.cluster.addrs -}}
+redis
+{{- else -}}
+postgres
+{{- end -}}
+{{- end -}}

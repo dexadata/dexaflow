@@ -402,12 +402,12 @@ database:
   # -- Random extra lifetime, in milliseconds, added to each pooled connection so replicas started together do not all reconnect at once. 0 (default) adds none.
   connMaxLifetimeJitterMs: 0
 
-# -- Where XCom, the live log tail and the sign-in rate limits live (ADR 0117): `redis` (needs `redis.*`), `postgres` (Postgres alone, no Redis needed), or empty, which means `redis`. With `postgres` and `redis.*` still set, Redis only serves XCom reads of values pushed before the move: remove `redis.*` once the XCom TTL (7 days) has passed. See the datastore page of the operator docs.
+# -- Where XCom, the live log tail and the sign-in rate limits live (ADR 0117): `redis` (needs `redis.*`), `postgres` (Postgres alone, no Redis needed), or empty, which means `redis` when any `redis.*` is set and `postgres` otherwise, so a new install runs without Redis and an install that already has Redis keeps it on upgrade (0.6.3). With `postgres` and `redis.*` still set, Redis only serves XCom reads of values pushed before the move: remove `redis.*` once the XCom TTL (7 days) has passed. See the datastore page of the operator docs.
 datastore: ""
 
 # Redis (XCom values and the live log tail; nothing takes a lock in Redis).
 redis:
-  # -- External Redis URI. Required unless `datastore` is `postgres`. Example: `redis://host:6379/0`, or `rediss://host:6380/0` for TLS.
+  # -- External Redis URI. Setting it (or `existingSecret`, `sentinel.master` or `cluster.addrs`) keeps XCom, the live tail and the sign-in counters on Redis unless `datastore` is `postgres`; leave all of them empty to run on Postgres alone. Example: `redis://host:6379/0`, or `rediss://host:6380/0` for TLS.
   url: ""
   # -- Name of a Secret with key `redisUrl` (takes precedence over `url`).
   existingSecret: ""

@@ -20,6 +20,12 @@
 # SIGKILL, and the standby must take the lock and run a new run to success. The
 # chart runs the same two processes as split.scheduler.replicaCount: 2.
 #
+# With LEOFLOW_E2E_DATASTORE=postgres it is the Postgres-only HA run of ADR
+# 0117 (#2736): no Redis at all, a second api process, XCom read back through
+# that second process, and a live log tail followed on it while the scheduler
+# process receives the lines (LISTEN/NOTIFY across processes). CI runs it next
+# to the Redis profile, with no Redis service started.
+#
 # It also asserts role ISOLATION at the socket level: the api process serves no
 # gRPC and the scheduler process serves no HTTP API; each still answers /healthz
 # on its metrics port (the kubelet probe target for a scheduler-only pod).
@@ -55,9 +61,16 @@ SCHED_HTTP_PORT="8081"
 SCHED_METRICS_PORT="9092"
 GRPC_PORT="9091"
 API="http://localhost:${API_HTTP_PORT}"
+# The second api process of the Postgres-only run.
+API2_HTTP_PORT="${LEOFLOW_E2E_API2_HTTP_PORT:-8082}"
+API2_METRICS_PORT="9095"
+API2="http://localhost:${API2_HTTP_PORT}"
+DATASTORE="${LEOFLOW_E2E_DATASTORE:-redis}"
+case "$DATASTORE" in redis|postgres) ;; *) echo "LEOFLOW_E2E_DATASTORE must be redis or postgres, not ${DATASTORE}" >&2; exit 2 ;; esac
 # Address task pods dial to reach the scheduler process's gRPC on the host.
 HOST_ADDR="${LEOFLOW_E2E_HOST_ADDR:-$([ "$(uname -s)" = Linux ] && echo host.k3d.internal || echo host.docker.internal)}"
 API_PID=""
+API2_PID=""
 SCHED_PID=""
 SCHED2_PID=""
 # The standby scheduler of the ADR 0105 scenario, on ports of its own.
@@ -78,6 +91,7 @@ fail() { printf '\033[1;31mFAIL:\033[0m %s\n' "$*" >&2; dump_pods; exit 1; }
 
 cleanup() {
   [ -n "$API_PID" ] && kill "$API_PID" 2>/dev/null || true
+  [ -n "$API2_PID" ] && kill "$API2_PID" 2>/dev/null || true
   [ -n "$SCHED_PID" ] && kill "$SCHED_PID" 2>/dev/null || true
   [ -n "$SCHED2_PID" ] && kill "$SCHED2_PID" 2>/dev/null || true
   k3d cluster delete "$CLUSTER" >/dev/null 2>&1 || true
@@ -126,8 +140,20 @@ def transform(value: str) -> str:
     return value.upper()
 
 
+@task
+def slow() -> None:
+    # Long enough for the script to follow its log live on an api process.
+    import time
+
+    print("split e2e: slow started", flush=True)
+    for i in range(40):
+        print(f"split e2e: slow tick {i}", flush=True)
+        time.sleep(1)
+    print("split e2e: slow done", flush=True)
+
+
 with DAG("splitdag", schedule=None, catchup=False, tags=["e2e", "split"]):
-    transform(extract())
+    transform(extract()) >> slow()
 PY
 cat > "$WORKDIR/$DAG_ID/Dockerfile" <<DOCKER
 FROM ${BASE_IMAGE}
@@ -154,10 +180,16 @@ export LEOFLOW_AUTH_JWT_SECRET
 export LEOFLOW_BOOTSTRAP_PASSWORD="admin"
 export LEOFLOW_SECRET_KEY="split-e2e-key-32-bytes-padding!!"
 export LEOFLOW_AGENT_ALLOW_INSECURE_SECRETS=true
-# Split REQUIRES a shared datastore: with no Redis each process would use its own
-# in-process XCom backend and the api could not read XCom the scheduler's pods
-# produced. The Helm chart mandates Redis for exactly this reason; mirror it here.
-export LEOFLOW_REDIS_URL="${LEOFLOW_E2E_REDIS_URL:-redis://localhost:6379/0}"
+# Split REQUIRES a shared datastore. The Redis profile shares Redis; the
+# Postgres profile (ADR 0117) keeps XCom, the live tail and the sign-in
+# counters in the shared Postgres and sets no Redis at all.
+if [ "$DATASTORE" = postgres ]; then
+  unset LEOFLOW_REDIS_URL DEXAFLOW_REDIS_URL
+  export LEOFLOW_DATASTORE=postgres
+else
+  export LEOFLOW_REDIS_URL="${LEOFLOW_E2E_REDIS_URL:-redis://localhost:6379/0}"
+fi
+log "datastore: ${DATASTORE}"
 # Both processes write/read task logs from the same dir (the scheduler receives
 # them over gRPC and writes; the api reads them for the UI) — the host-process
 # analogue of the shared RWX logs PVC.
@@ -181,6 +213,14 @@ LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${API_HTTP_PORT}" \
 LEOFLOW_SERVER_METRICS_ADDR="0.0.0.0:${API_METRICS_PORT}" \
   "$ROOT/bin/leoflow-server" &
 API_PID=$!
+if [ "$DATASTORE" = postgres ]; then
+  log "Starting a SECOND api process (Postgres-only HA run, ADR 0117)"
+  LEOFLOW_SERVER_ROLE=api \
+  LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${API2_HTTP_PORT}" \
+  LEOFLOW_SERVER_METRICS_ADDR="0.0.0.0:${API2_METRICS_PORT}" \
+    "$ROOT/bin/leoflow-server" &
+  API2_PID=$!
+fi
 sleep 5
 
 # ── Role isolation assertions ────────────────────────────────────────────────
@@ -234,8 +274,60 @@ wait_run_success() {
   done
 }
 
+# follow_slow_on API: follows the live log of the slow task on that api
+# process while it runs, and requires the line it prints last. The follow
+# starts before that line exists, so the line can only arrive through the live
+# tail, from the scheduler process that received it.
+follow_slow_on() {
+  local api="$1" deadline state out ti try
+  deadline=$(( $(date +%s) + 300 ))
+  while :; do
+    # The task instance may not exist yet, or one request may fail: keep
+    # polling until the deadline instead of letting set -e end the script.
+    ti="$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+      "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow" 2>/dev/null || echo '{}')"
+    state="$(echo "$ti" | jq -r '.state')"
+    try="$(echo "$ti" | jq -r '.try_number')"
+    [ "$state" = running ] && break
+    case "$state" in success|failed|upstream_failed) fail "slow was ${state} before the follow started: the live tail cannot be checked" ;; esac
+    [ "$(date +%s)" -gt "$deadline" ] && fail "slow never ran (state ${state})"
+    sleep 1
+  done
+  # A follow opened before the attempt has stored any line answers "no logs"
+  # and never tails, so wait for the first line before following.
+  local stored=""
+  until echo "$stored" | grep -q "split e2e: slow started"; do
+    [ "$(date +%s)" -gt "$deadline" ] && fail "slow never logged its first line"
+    sleep 1
+    stored="$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+      "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow/logs/${try}" 2>/dev/null || true)"
+  done
+  # The last line must still be ahead, or the follow would prove nothing.
+  if echo "$stored" | grep -q "split e2e: slow done"; then
+    fail "slow had finished before the follow opened: the live tail was not exercised"
+  fi
+  out="$WORKDIR/slow-follow.log"
+  curl -sS -N --max-time 90 -H "Authorization: Bearer $TOKEN" \
+    "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow/logs/${try}?follow=true" >"$out" 2>&1 || true
+  grep -q "split e2e: slow done" "$out" || { cat "$out" >&2; fail "following slow on $api never showed its last line: the live tail did not cross processes"; }
+  log "live tail OK on $api: $(grep -c 'split e2e: slow tick' "$out") tick lines streamed while slow ran"
+}
+
+if [ "$DATASTORE" = postgres ]; then
+  log "Following the slow task's log live on the SECOND api process"
+  follow_slow_on "$API2"
+fi
+
 log "Waiting for all task instances to succeed (dispatched by the SEPARATE scheduler process, via the DB)"
 wait_run_success "$RUN_ID"
+
+if [ "$DATASTORE" = postgres ]; then
+  log "Reading extract's XCom through the SECOND api process"
+  xv="$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+    "$API2/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/extract/xcomEntries/return_value" | jq -r '.value')"
+  echo "$xv" | grep -q "payload-split" || fail "the second api process read XCom ${xv}, want payload-split"
+  log "XCom OK on the second api process: ${xv}"
+fi
 
 log "Asserting TaskFlow value passing across two pods (proves cross-pod XCom via the DB)"
 tlog=""
@@ -293,4 +385,5 @@ RUN2_ID="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type:
 wait_run_success "$RUN2_ID"
 log "standby takeover OK: the run after the leader's death succeeded on the new leader"
 
+[ "$DATASTORE" = postgres ] && log "POSTGRES-ONLY HA run passed: two api processes, a scheduler with standby, XCom and the live tail across processes, no Redis (ADR 0117)"
 log "SPLIT E2E passed: api and scheduler ran as separate processes cooperating via the DB (ADR 0049), and a standby scheduler took over a killed leader (ADR 0105)"
