@@ -293,22 +293,24 @@ follow_slow_on() {
     [ "$(date +%s)" -gt "$deadline" ] && fail "slow never ran (state ${state})"
     sleep 1
   done
-  # A follow opened before the attempt has stored any line answers "no logs"
-  # and never tails, so wait for the first line before following.
-  local stored=""
-  until echo "$stored" | grep -q "split e2e: slow started"; do
-    [ "$(date +%s)" -gt "$deadline" ] && fail "slow never logged its first line"
-    sleep 1
-    stored="$(curl -fsS -H "Authorization: Bearer $TOKEN" \
-      "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow/logs/${try}" 2>/dev/null || true)"
-  done
-  # The last line must still be ahead, or the follow would prove nothing.
-  if echo "$stored" | grep -q "split e2e: slow done"; then
-    fail "slow had finished before the follow opened: the live tail was not exercised"
-  fi
+  # The server buffers a stored log until the attempt ends, so while slow runs
+  # the stored read is empty and every line the follow shows came through the
+  # live tail. A follow opened before the attempt's log stream exists answers
+  # "No logs available" and does not tail: open it again until it tails.
   out="$WORKDIR/slow-follow.log"
-  curl -sS -N --max-time 90 -H "Authorization: Bearer $TOKEN" \
-    "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow/logs/${try}?follow=true" >"$out" 2>&1 || true
+  while :; do
+    [ "$(date +%s)" -gt "$deadline" ] && fail "the follow on $api never tailed slow"
+    # The last line must still be ahead, or the follow would prove nothing.
+    if curl -fsS -H "Authorization: Bearer $TOKEN" \
+      "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow/logs/${try}" 2>/dev/null |
+      grep -q "split e2e: slow done"; then
+      fail "slow had finished before the follow opened: the live tail was not exercised"
+    fi
+    curl -sS -N --max-time 90 -H "Authorization: Bearer $TOKEN" \
+      "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow/logs/${try}?follow=true" >"$out" 2>&1 || true
+    grep -q "No logs available" "$out" || break
+    sleep 1
+  done
   grep -q "split e2e: slow done" "$out" || { cat "$out" >&2; fail "following slow on $api never showed its last line: the live tail did not cross processes"; }
   log "live tail OK on $api: $(grep -c 'split e2e: slow tick' "$out") tick lines streamed while slow ran"
 }
