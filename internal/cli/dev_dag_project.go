@@ -47,8 +47,8 @@ func linkDagProject(home, dagID, projectPath string, cfg *domain.LeoflowConfig) 
 		return fmt.Errorf("resolving project %s: %w", projectPath, err)
 	}
 	venv := dagVenvDir(home, dagID)
-	if err := os.MkdirAll(filepath.Join(venv, liteProjectViews), 0o750); err != nil {
-		return fmt.Errorf("creating the project view of %s: %w", abs, err)
+	if merr := os.MkdirAll(filepath.Join(venv, liteProjectViews), 0o750); merr != nil {
+		return fmt.Errorf("creating the project view of %s: %w", abs, merr)
 	}
 	target := abs
 	if !shipsWholeProject(abs, cfg) {
