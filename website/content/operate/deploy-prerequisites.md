@@ -288,28 +288,37 @@ and which labels it has registered:
   new `--dag-version`.
 - **The label is registered but another version is current.** The content
   went back to an older version's. Deploy asks whether this checkout is newer
-  or older than what runs: the current version recorded the commit it was
-  built from, and `git merge-base --is-ancestor <commit> HEAD` runs in the
-  project directory.
-  - **The checkout contains that commit: a revert** (a `git revert`, or a
-    change undone by hand). Deploy checks that the older version's pinned
-    image is still in the registry, then makes it current again, with nothing
+  or older than what runs. Each version recorded the commit it was built from
+  and whether that checkout had uncommitted changes, and
+  `git merge-base --is-ancestor <commit> HEAD` runs in the project directory.
+  - **A revert** (a `git revert`, or a change undone by hand) is when all of
+    these hold: the older version is numbered below the current one, the
+    current version is the newest registered one, no version above the older
+    one was built with uncommitted changes, and the checkout contains the
+    commit of every version above the older one. Deploy checks that the older
+    version's pinned image is still in the registry, reads the current
+    version again, then makes the older one current, with nothing
     built, pushed or registered: `content matches version <label> (#N),
     registered before; checkout <sha> contains the current version's commit
     <sha>: making it current again (a revert), nothing to build`. `--paused`,
     `--active` and `--trigger` apply as for an up-to-date deploy, and
     `is_paused` is otherwise kept. Runs already created keep their version.
-  - **Otherwise** deploy stops before building and says why: the checkout
-    does not contain the commit (it may be older than what runs), it is a
-    shallow clone without the commit (fetch the history: `git fetch
-    --unshallow`, or `fetch-depth: 0`), the project is not in git, or the
-    current version recorded no commit. The message names
+  - **Otherwise** deploy stops before building and says why: the current
+    version was made current by a rollback (a deploy does not undo it), a
+    version above the older one was built with uncommitted changes, the
+    checkout does not contain a commit (it may be older than what runs), it is
+    a shallow clone without the commit or the history to it (fetch the
+    history: `git fetch --unshallow`, or `fetch-depth: 0`), the project is not
+    in git, or a version recorded no commit. The message names
     `dexaflow rollback <dag_id> --to <label>` (see
     [Rolling back](/operate/cicd-deploy/workflows/#rolling-back)). An image the
-    registry no longer holds is refused too. To register the same content as
-    a new version instead, pass a new `--dag-version`.
+    registry no longer holds is refused too, and so is one the registry does
+    not let the CLI read (check `dexaflow registry login`). If another
+    pipeline switched the current version meanwhile, the deploy stops. To
+    register the same content as a new version instead, pass a new
+    `--dag-version`.
 
-  `--force` skips this check, and `--plan` shows a revert as a `make current`
+  `--force` skips this check, and `--plan` shows a revert as a `current`
   step.
 - **The label is unknown**, the DAG has never been registered (`404`), or it
   has no current version: deploy builds and registers as usual, unless the

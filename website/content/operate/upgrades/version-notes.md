@@ -1950,11 +1950,14 @@ DAG on every commit.
 Two behaviors follow:
 
 - **A revert is deployed without a build.** Content that equals an older
-  registered version, in a checkout that contains the commit the current
-  version was built from, makes that version current again, once its image is
-  found in the registry. The pipeline needs the history for the check
-  (`fetch-depth: 0`, or `GIT_DEPTH: "0"`); a shallow clone that lacks the
-  commit is refused with a message saying to fetch it.
+  registered version makes that version current again, once its image is
+  found in the registry, when the current version is the newest one and the
+  checkout contains the commit of every version above the older one, none of
+  them built with uncommitted changes. A version made current by
+  `dexaflow rollback` stays current: a deploy does not undo a rollback. The
+  pipeline needs the history for the check (`fetch-depth: 0`, or
+  `GIT_DEPTH: "0"`); a shallow clone that lacks a commit or the history to it
+  is refused with a message saying to fetch it.
 - **Unpinned dependencies are not refreshed by unrelated commits.** Each
   commit used to rebuild every image, which picked up new upstream releases of
   a dependency written without a version. Pin dependencies, or deploy with
