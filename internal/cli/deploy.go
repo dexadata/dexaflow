@@ -674,7 +674,10 @@ func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 		}
 		return serr
 	}
-	cluster := o.cluster.layer(cmdContext(cmd), cmd.ErrOrStderr(), choice.URL, token)
+	cluster, cerr := o.cluster.layer(cmdContext(cmd), choice.URL, token)
+	if cerr != nil {
+		return cerr
+	}
 	prov, perr := settleDeployConfig(cmd, dir, cfg, cluster)
 	if perr != nil {
 		return perr

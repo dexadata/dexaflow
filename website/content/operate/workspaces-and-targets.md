@@ -305,14 +305,19 @@ that a `min_idle_workers` the project sets keeps no worker warm.
 
 A server from before this endpoint answers 404, and the deploy then resolves
 exactly as it did before, without a message. Any other failure to read the
-defaults (an error status, an answer that is not usable) prints a warning and
-the deploy goes on with the local settings only.
+defaults (an error status, a timeout, an answer that is not usable) stops the
+deploy, `--plan` included, before anything is built: going on with the local
+settings would build for a platform, a base image or a builder the cluster
+did not choose, and register that image as current. Retry, or fix
+`deploy.defaults` on the server.
 
 `build --push` reads them too, from the server a deploy would go to (the
-target in use, `DEXAFLOW_SERVER_URL` or `server_url`), the same way, because
+target in use, `DEXAFLOW_SERVER_URL` or `server_url`), because
 the content label hashes the resolved platforms and base image: an image it
 pushes then carries the label `deploy --skip-build` to that server looks up.
-With no server configured it uses the local sources alone. `compile` and a
+A failure to read them only warns there, since `build --push` registers
+nothing; the build then uses the local sources alone, as it does with no
+server configured. `compile` and a
 `build` without `--push` never ask a server, so on a cluster that advertises
 platforms or a base image their label can differ from the deploy's. A deploy
 sent with another `--server` or `--target` than the one `build --push` used

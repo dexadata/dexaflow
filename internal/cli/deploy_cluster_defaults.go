@@ -21,28 +21,48 @@ import (
 // every time.
 type clusterDefaultsCache struct {
 	mu     sync.Mutex
-	layers map[string]*defaultsLayer
+	layers map[string]clusterRead
+}
+
+// clusterRead is one read of a server's deploy defaults: the layer, or the
+// error that stops every deploy to that server in the command.
+type clusterRead struct {
+	layer *defaultsLayer
+	err   error
 }
 
 // layer returns the cluster's defaults as the last layer of a deploy to
-// serverURL, nil when it advertises none. Read failures warn on warn and
-// return nil: the deploy goes on with its local settings, as before the
-// route existed.
-func (c *clusterDefaultsCache) layer(ctx context.Context, warn io.Writer, serverURL, token string) *defaultsLayer {
+// serverURL, nil when it advertises none (an older server answers 404). Any
+// other failure is an error that stops the deploy: going on with the local
+// settings built for a platform, base image, source mode or builder the
+// cluster did not choose, and registered the result as current.
+func (c *clusterDefaultsCache) layer(ctx context.Context, serverURL, token string) (*defaultsLayer, error) {
 	if c == nil {
-		return readClusterLayer(ctx, warn, serverURL, token)
+		return deployClusterLayer(ctx, serverURL, token)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if l, ok := c.layers[serverURL]; ok {
-		return l
+	if r, ok := c.layers[serverURL]; ok {
+		return r.layer, r.err
 	}
-	l := readClusterLayer(ctx, warn, serverURL, token)
+	l, err := deployClusterLayer(ctx, serverURL, token)
 	if c.layers == nil {
-		c.layers = map[string]*defaultsLayer{}
+		c.layers = map[string]clusterRead{}
 	}
-	c.layers[serverURL] = l
-	return l
+	c.layers[serverURL] = clusterRead{layer: l, err: err}
+	return l, err
+}
+
+// deployClusterLayer is clusterLayer for a deploy, with an error that says
+// why the deploy stops and what to do.
+func deployClusterLayer(ctx context.Context, serverURL, token string) (*defaultsLayer, error) {
+	l, err := clusterLayer(ctx, serverURL, token)
+	if err != nil {
+		return nil, fmt.Errorf("reading the deploy defaults of %s: %w\n"+
+			"  the deploy stops rather than build with settings the cluster did not choose (platforms, base image, "+
+			"source mode, remote builder); retry, or fix deploy.defaults on the server (dexaflow doctor shows them)", serverURL, err)
+	}
+	return l, nil
 }
 
 // buildClusterLayer is the cluster layer of `build --push`: the deploy
@@ -61,6 +81,8 @@ func buildClusterLayer(cmd *cobra.Command) *defaultsLayer {
 
 // readClusterLayer reads and checks the server's deploy defaults
 // (clusterLayer), warning on warn and returning nil when they are unusable.
+// It is for the commands that register nothing (`build --push`, doctor); a
+// deploy stops instead (clusterDefaultsCache.layer).
 func readClusterLayer(ctx context.Context, warn io.Writer, serverURL, token string) *defaultsLayer {
 	l, err := clusterLayer(ctx, serverURL, token)
 	if err != nil {
@@ -73,7 +95,7 @@ func readClusterLayer(ctx context.Context, warn io.Writer, serverURL, token stri
 
 // clusterLayer reads and checks the server's deploy defaults as the last
 // layer of a deploy to serverURL: nil when it advertises none, an error when
-// what it advertises cannot be used (a deploy then ignores it).
+// what it advertises cannot be used (a deploy then stops).
 func clusterLayer(ctx context.Context, serverURL, token string) (*defaultsLayer, error) {
 	d, found, err := fetchClusterDefaults(ctx, serverURL, token)
 	if err != nil {
