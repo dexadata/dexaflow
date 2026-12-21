@@ -124,6 +124,112 @@ def take_over() -> None:
     root.handlers[:] = keep[:1]
     if root.level == logging.NOTSET or root.level > logging.INFO:
         root.setLevel(logging.INFO)
+    _take_over_structlog()
+
+
+# The renderers structlog ends a pipeline with: each turns the event into the
+# text it prints. take_over swaps a known one for _structlog_event, and leaves
+# any other pipeline alone rather than guess where its text is made.
+_STRUCTLOG_RENDERERS = (
+    "ConsoleRenderer", "JSONRenderer", "KeyValueRenderer", "LogfmtRenderer",
+)
+
+# Keys of a structlog event that are its frame or the event itself, not fields
+# to show beside the message.
+_STRUCTLOG_OWN_KEYS = frozenset({
+    "event", "level", "log_level", "logger", "logger_name", "timestamp", "loc",
+    "filename", "lineno", "func_name", "pathname", "module", "process",
+    "process_name", "thread", "thread_name", "exc_info", "exception", "stack",
+    "positional_args",
+})
+
+
+def _take_over_structlog() -> None:
+    """Make the records logged through structlog events too (#2852).
+
+    Airflow 3 and its providers log through structlog, which the Task SDK sets
+    up on import with a console renderer writing text straight to the stream,
+    past the logging handler. The renderer at the end of that pipeline is
+    swapped for _structlog_event, so each record keeps its level, logger and
+    source; the processors before it (level, logger name, call site, secret
+    masking) still run. Without structlog nothing changes."""
+    try:
+        import structlog
+    except ImportError:
+        return
+    processors = list(structlog.get_config().get("processors") or ())
+    if not processors or processors[-1] is _structlog_event:
+        return
+    if type(processors[-1]).__name__ not in _STRUCTLOG_RENDERERS:
+        return
+    processors[-1] = _structlog_event
+    structlog.configure(processors=processors)
+
+
+def _structlog_source(event_dict: dict) -> tuple[str, int]:
+    """The file and line a structlog record names: Airflow's ``loc``
+    (``file.py:12``), else the call site's filename and lineno."""
+    loc = event_dict.get("loc")
+    if isinstance(loc, str) and ":" in loc:
+        name, _, line = loc.rpartition(":")
+        if line.isdigit():
+            return name, int(line)
+    filename = event_dict.get("filename") or ""
+    try:
+        lineno = int(event_dict.get("lineno") or 0)
+    except (TypeError, ValueError):
+        lineno = 0
+    return os.path.basename(str(filename)), lineno
+
+
+def _structlog_error(event_dict: dict) -> BaseException | None:
+    """The exception a structlog record still carries (``log.exception`` sets
+    exc_info, which a rendering processor removes), or None."""
+    info = event_dict.get("exc_info")
+    if isinstance(info, BaseException):
+        return info
+    if isinstance(info, tuple) and len(info) == 3:
+        return info[1]
+    if info is True:
+        return sys.exc_info()[1]
+    return None
+
+
+def _structlog_event(logger, method_name: str, event_dict: dict):
+    """The last processor of the structlog pipeline: write the record as one
+    event and drop it, so the renderer it replaces prints nothing. Fields
+    beyond the record's own (a warning's ``category``, an operator's bound
+    values) follow the message as ``key=value``, as the console showed them."""
+    import structlog
+
+    message = str(event_dict.get("event", ""))
+    extras = [f"{k}={v}" for k, v in event_dict.items() if k not in _STRUCTLOG_OWN_KEYS]
+    if extras:
+        message = f"{message} {' '.join(extras)}"
+    filename, lineno = _structlog_source(event_dict)
+    level = str(event_dict.get("level") or event_dict.get("log_level") or method_name)
+    event = {
+        "level": level.lower(),
+        "logger": str(event_dict.get("logger") or event_dict.get("logger_name") or ""),
+        "event": message,
+        "filename": filename,
+        "lineno": lineno,
+    }
+    exc = _structlog_error(event_dict)
+    rendered = event_dict.get("exception")
+    if exc is not None:
+        event["error_detail"] = error_detail(exc)
+    elif isinstance(rendered, list) and rendered:
+        # A pipeline that rendered the exception already (dict_tracebacks, as
+        # Airflow's JSON one) left it in Airflow's error_detail shape.
+        event["error_detail"] = rendered
+    elif rendered:
+        event["event"] = f"{message}\n{rendered}"
+    try:
+        _write(event)
+    except Exception:  # noqa: BLE001, S110 (logging must never fail the task)
+        pass
+    raise structlog.DropEvent
 
 
 def task_failed(exc: BaseException) -> None:
