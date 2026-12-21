@@ -251,7 +251,7 @@ caught up by the next one. `BUILD_URL` is recorded as the version's
 Set up once: the credentials `dexaflow-deploy-token` (secret text, the deploy
 token) and `dexaflow-registry` (username and password for the registry), and,
 in the branch source, the clone behaviours that fetch tags and do not clone
-shallow (`git describe` and `--changed-since` need the history).
+shallow (`--changed-since` and the revert check need the history).
 
 <!-- ci-recipe: jenkins -->
 ```groovy title="Jenkinsfile"

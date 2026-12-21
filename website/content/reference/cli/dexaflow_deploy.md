@@ -20,7 +20,7 @@ dexaflow deploy [path | dag_id] [flags]
       --all                    deploy every DAG project in the workspace
       --builder string         image build tool to shell out to (e.g. docker, podman, nerdctl) (default "docker")
       --changed-since string   with --all, deploy only the projects whose image or version label inputs differ between this git ref and the working tree (uncommitted files included); the others are skipped and listed
-      --dag-version string     DAG version label (default: git describe of the project directory, or dev outside git, plus a hash of the DAG's content)
+      --dag-version string     DAG version label (default: c- and a hash of the DAG's content, which git does not change)
       --dockerfile string      Dockerfile path relative to the DAG directory (default "Dockerfile")
       --follow                 follow the run: print task state changes and logs, the UI link, and exit with the run's result
       --force                  build, push and register even when the default content label is already deployed
