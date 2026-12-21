@@ -51,12 +51,15 @@ def test_sdk_writes_and_reads_the_golden_uri(case):
     conn = Connection(conn_id="x", **case["conn"])
     assert conn.get_uri() == case["uri"]
     assert _fields(Connection.from_uri(case["uri"], conn_id="x")) == case["parsed"]
+    # The URI Dexaflow delivers (a schema's `/` kept as written).
+    assert _fields(Connection.from_uri(case["dexaflow_uri"], conn_id="x")) == case["dexaflow_parsed"]
 
 
 @pytest.mark.parametrize("case", _cases(), ids=lambda c: c["name"])
-def test_dbt_profile_reader_agrees_with_from_uri(case):
-    want = Connection.from_uri(case["uri"], conn_id="x")
-    got = _parse_conn_uri(case["uri"])
+@pytest.mark.parametrize("key", ["uri", "dexaflow_uri"])
+def test_dbt_profile_reader_agrees_with_from_uri(case, key):
+    want = Connection.from_uri(case[key], conn_id="x")
+    got = _parse_conn_uri(case[key])
     assert got.hostname == (want.host or "")
     assert got.port == want.port
     assert got.login == (want.login or "")

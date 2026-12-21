@@ -12,6 +12,10 @@ import (
 
 type Querier interface {
 	AddFavorite(ctx context.Context, arg AddFavoriteParams) error
+	// The active DAGs of the tenant whose current version names the connection in
+	// an alerts: on_failure rule. A write to such a connection must leave it with an
+	// http(s) URL, or the alert fails only when a run fails.
+	AlertRuleDagIDs(ctx context.Context, arg AlertRuleDagIDsParams) ([]string, error)
 	// Approves a pending, unexpired sign-in as a user of the named tenant. The
 	// join is the tenant check: a user outside that tenant matches no row, and
 	// neither does a sign-in already decided, so each is approved once across

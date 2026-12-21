@@ -24,6 +24,10 @@ type goldenCase struct {
 	URI       string     `json:"uri"`
 	FlatExtra bool       `json:"flat_extra"`
 	Parsed    goldenConn `json:"parsed"`
+	// DexaflowURI is Airflow's URI with a schema's `/` kept as written
+	// (schemaPath); DexaflowParsed is what from_uri reads from it.
+	DexaflowURI    string     `json:"dexaflow_uri"`
+	DexaflowParsed goldenConn `json:"dexaflow_parsed"`
 }
 
 func loadConnURIGolden(t *testing.T) []goldenCase {
@@ -95,9 +99,10 @@ func assertSameConn(t *testing.T, got, want Fields) {
 
 // TestFormatMatchesAirflow holds the emitter to the bytes Airflow's
 // own Connection.get_uri writes (testdata/conn_uri_golden.json, generated from
-// the Task SDK the runtime image pins). A URI that differs is one Airflow's
-// from_uri may read differently in the task: a webhook URL in the host used to
-// come out as a port and surface as "conn_id isn't defined".
+// the Task SDK the runtime image pins), with the one documented difference of
+// schemaPath. A URI that differs is one Airflow's from_uri may read differently
+// in the task: a webhook URL in the host used to come out as a port and
+// surface as "conn_id isn't defined".
 func TestFormatMatchesAirflow(t *testing.T) {
 	for _, tc := range loadConnURIGolden(t) {
 		t.Run(tc.Name, func(t *testing.T) {
@@ -109,11 +114,11 @@ func TestFormatMatchesAirflow(t *testing.T) {
 				if err != nil {
 					t.Fatalf("parsing our own %q: %v", got, err)
 				}
-				assertSameConn(t, parsed, tc.Parsed.toFields())
+				assertSameConn(t, parsed, tc.DexaflowParsed.toFields())
 				return
 			}
-			if got != tc.URI {
-				t.Errorf("uri differs from Airflow's get_uri\n got: %s\nwant: %s", got, tc.URI)
+			if got != tc.DexaflowURI {
+				t.Errorf("uri differs from Airflow's get_uri\n got: %s\nwant: %s", got, tc.DexaflowURI)
 			}
 		})
 	}
@@ -130,6 +135,11 @@ func TestParseMatchesAirflow(t *testing.T) {
 				t.Fatalf("parsing Airflow's %q: %v", tc.URI, err)
 			}
 			assertSameConn(t, got, tc.Parsed.toFields())
+			got, err = Parse("x", tc.DexaflowURI)
+			if err != nil {
+				t.Fatalf("parsing %q: %v", tc.DexaflowURI, err)
+			}
+			assertSameConn(t, got, tc.DexaflowParsed.toFields())
 		})
 	}
 }
@@ -147,7 +157,7 @@ func TestRoundTripsWhereAirflowDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertSameConn(t, got, tc.Parsed.toFields())
+			assertSameConn(t, got, tc.DexaflowParsed.toFields())
 		})
 	}
 }

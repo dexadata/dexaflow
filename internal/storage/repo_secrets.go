@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -207,8 +208,38 @@ func (r *Repository) AlertEndpoint(ctx context.Context, tenantID, connID string)
 	return endpointURL, headers, nil
 }
 
+// validateAlertConnections refuses a spec whose alerts: rules name an existing
+// connection that does not resolve to an http(s) URL, a mistake that otherwise
+// surfaces only when a run fails, as a scheduler log line. A connection that
+// does not exist yet is checked when it is written (checkAlertConnectionWrite). It needs the vault key to read the password; without one there is
+// nothing to check and the send reports it as before. The error names the DAG
+// and the connection, never the URL.
+func (r *Repository) validateAlertConnections(ctx context.Context, tid pgtype.UUID, spec domain.DAGSpec) error {
+	if spec.Alerts == nil || r.cipher == nil {
+		return nil
+	}
+	for _, rule := range spec.Alerts.OnFailure {
+		row, err := r.q.GetConnection(ctx, queries.GetConnectionParams{TenantID: tid, ConnID: rule.Conn})
+		if err != nil {
+			// A connection created after the DAG (Lite registers at boot, before
+			// the user adds it) is checked when it is written instead.
+			if errors.Is(mapNotFound(err), domain.ErrNotFound) {
+				continue
+			}
+			return fmt.Errorf("checking alert connection %q: %w", rule.Conn, err)
+		}
+		if _, err := r.alertURL(rule.Conn, row.Password, strOrEmpty(row.Host)); err != nil {
+			return domain.Safef(domain.ErrValidation,
+				"dag %q: alerts rule %q: connection %q holds no http:// or https:// URL in its password (or, with an empty password, in its host)",
+				spec.DagID, rule.Type, rule.Conn)
+		}
+	}
+	return nil
+}
+
 // alertURL is the alert endpoint of a connection: its decrypted password, or,
 // when the password is absent or empty, a host that is a whole http(s) URL.
+// Any other scheme is refused, so a typo fails here and not in the sender.
 func (r *Repository) alertURL(connID string, password *string, host string) (string, error) {
 	if password != nil {
 		u, err := r.decryptExtra(password)
@@ -216,6 +247,9 @@ func (r *Repository) alertURL(connID string, password *string, host string) (str
 			return "", fmt.Errorf("decrypting connection %q secret: %w", connID, err)
 		}
 		if u != "" {
+			if !isHTTPURL(u) {
+				return "", fmt.Errorf("connection %q secret is not an http:// or https:// URL", connID)
+			}
 			return u, nil
 		}
 	}
@@ -366,6 +400,12 @@ func (r *Repository) SetConnection(ctx context.Context, tenant string, c domain.
 		port = &p
 	}
 	return r.withTenantWrite(ctx, tenant, func(tid pgtype.UUID) error {
+		// An empty field preserves the stored one here (encOrEmpty, strPtr).
+		if verr := r.checkAlertConnectionWrite(ctx, tid, domain.ConnectionPatch{
+			ConnID: c.ConnID, Password: strPtr(c.Password), Host: strPtr(c.Host),
+		}); verr != nil {
+			return verr
+		}
 		return r.q.UpsertConnection(ctx, queries.UpsertConnectionParams{
 			TenantID: tid, ConnID: c.ConnID, ConnType: c.ConnType,
 			Host: strPtr(c.Host), ConnSchema: strPtr(c.Schema), Login: strPtr(c.Login),
@@ -422,12 +462,55 @@ func (r *Repository) SetConnectionPatch(ctx context.Context, tenant string, p do
 		port = &pp
 	}
 	return r.withTenantWrite(ctx, tenant, func(tid pgtype.UUID) error {
+		if verr := r.checkAlertConnectionWrite(ctx, tid, p); verr != nil {
+			return verr
+		}
 		return r.q.UpsertConnection(ctx, queries.UpsertConnectionParams{
 			TenantID: tid, ConnID: p.ConnID, ConnType: p.ConnType,
 			Host: p.Host, ConnSchema: p.Schema, Login: p.Login,
 			Password: encPass, Port: port, Extra: encExtra, Description: p.Description,
 		})
 	})
+}
+
+// checkAlertConnectionWrite refuses a write that would leave a connection an
+// active DAG's alerts: block names without an http(s) URL (in its password,
+// or, with an empty password, in its host). The connection does not know it is
+// an alert channel, so the DAGs that name it decide; a connection no alert
+// names is written as before. The error names the DAGs, never the value.
+func (r *Repository) checkAlertConnectionWrite(ctx context.Context, tid pgtype.UUID, p domain.ConnectionPatch) error {
+	dags, err := r.q.AlertRuleDagIDs(ctx, queries.AlertRuleDagIDsParams{TenantID: tid, ConnID: p.ConnID})
+	if err != nil {
+		return fmt.Errorf("checking alert rules for connection %q: %w", p.ConnID, err)
+	}
+	if len(dags) == 0 {
+		return nil
+	}
+	password, host := "", ""
+	if p.Password == nil || p.Host == nil {
+		row, gerr := r.q.GetConnection(ctx, queries.GetConnectionParams{TenantID: tid, ConnID: p.ConnID})
+		if gerr != nil && !errors.Is(mapNotFound(gerr), domain.ErrNotFound) {
+			return fmt.Errorf("reading connection %q: %w", p.ConnID, gerr)
+		}
+		if gerr == nil {
+			if password, err = r.decryptExtra(row.Password); err != nil {
+				return fmt.Errorf("decrypting connection %q secret: %w", p.ConnID, err)
+			}
+			host = strOrEmpty(row.Host)
+		}
+	}
+	if p.Password != nil {
+		password = *p.Password
+	}
+	if p.Host != nil {
+		host = *p.Host
+	}
+	if isHTTPURL(password) || password == "" && isHTTPURL(host) {
+		return nil
+	}
+	return domain.Safef(domain.ErrValidation,
+		"connection %q is the alert channel of %s: its password must be an http:// or https:// URL (or, with an empty password, its host)",
+		p.ConnID, strings.Join(dags, ", "))
 }
 
 // GetConnection returns a connection with extra decrypted; the password is not

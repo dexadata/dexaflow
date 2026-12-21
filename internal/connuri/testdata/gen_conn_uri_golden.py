@@ -2,7 +2,10 @@
 
 The golden file is the contract connuri.Format and connuri.Parse are
 held to: every entry records what Airflow's own Connection.get_uri writes for a
-connection, and what Connection.from_uri reads back from that URI.
+connection, and what Connection.from_uri reads back from that URI. It also
+records dexaflow_uri, the URI Dexaflow writes: Airflow's, except that a `/` in
+the schema stays as written and an absolute schema gets no second slash
+(connuri.schemaPath), and what from_uri reads from it.
 
     pip install "apache-airflow-task-sdk==$(awk -F= '/^ARG AIRFLOW_TASK_SDK_VERSION=/{print $2; exit}' runtime/Dockerfile)"
     python internal/connuri/testdata/gen_conn_uri_golden.py
@@ -17,6 +20,8 @@ from __future__ import annotations
 import json
 import os
 from importlib.metadata import version
+
+from urllib.parse import quote
 
 from airflow.sdk.definitions.connection import Connection
 
@@ -87,8 +92,15 @@ def main() -> None:
         uri = conn.get_uri()
         parsed = fields(Connection.from_uri(uri, conn_id="x"))
         flat = bool(conn.extra) and "__extra__=" not in uri
+        dexaflow_uri = uri
+        schema = entry["conn"]["schema"]
+        if schema and "/" in schema:
+            lead = "" if schema.startswith("/") else "/"
+            dexaflow_uri = uri.replace("/" + quote(schema, safe=""), lead + quote(schema, safe="/"), 1)
+        dexaflow_parsed = fields(Connection.from_uri(dexaflow_uri, conn_id="x"))
         out.append({"name": entry["name"], "conn": entry["conn"], "uri": uri,
-                    "flat_extra": flat, "parsed": parsed})
+                    "flat_extra": flat, "parsed": parsed,
+                    "dexaflow_uri": dexaflow_uri, "dexaflow_parsed": dexaflow_parsed})
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "conn_uri_golden.json")
     doc = {"task_sdk": version("apache-airflow-task-sdk"), "cases": out}
     with open(path, "w", encoding="utf-8") as handle:

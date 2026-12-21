@@ -105,3 +105,16 @@ SET password = $2, extra = $3, updated_at = now()
 WHERE id = $1
   AND password IS NOT DISTINCT FROM sqlc.arg(expect_password)
   AND extra IS NOT DISTINCT FROM sqlc.arg(expect_extra);
+
+-- name: AlertRuleDagIDs :many
+-- The active DAGs of the tenant whose current version names the connection in
+-- an alerts: on_failure rule. A write to such a connection must leave it with an
+-- http(s) URL, or the alert fails only when a run fails.
+SELECT d.dag_id
+FROM dags d
+JOIN dag_versions v ON v.id = d.current_version_id
+WHERE d.tenant_id = sqlc.arg(tenant_id)
+  AND d.is_active
+  AND v.spec @> jsonb_build_object('alerts', jsonb_build_object('on_failure', jsonb_build_array(jsonb_build_object('conn', sqlc.arg(conn_id)::text))))
+ORDER BY d.dag_id
+LIMIT 5;

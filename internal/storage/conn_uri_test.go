@@ -145,39 +145,17 @@ func TestAirflowConnURISchemeUnderscoreNormalized(t *testing.T) {
 }
 
 // TestAirflowConnURISQLitePath pins the sqlite contract: the Schema field
-// carries the database file path and is percent-encoded whole, as Airflow's
-// get_uri does, so an absolute path keeps its leading slash through from_uri
-// (`sqlite:///%2Fvar...` reads back as `/var/...`). The older form
-// `sqlite:///var/...` read back as the relative `var/...`.
+// carries the database file path, and the builder renders the 3-slash form
+// `sqlite:///<absolute path>` whether the operator typed the path with or
+// without a leading slash, with the path's `/` left as written. Airflow's
+// get_uri would write `sqlite:///%2Fvar...`, which breaks the
+// urlparse(uri).path reading the sqlite guide documents (schemaPath).
 func TestAirflowConnURISQLitePath(t *testing.T) {
-	cases := []struct {
-		name   string
-		schema string
-		want   string
-	}{
-		{
-			name:   "absolute path with leading slash",
-			schema: "/var/lib/leoflow/warehouse.db",
-			want:   "sqlite:///%2Fvar%2Flib%2Fleoflow%2Fwarehouse.db",
-		},
-		{
-			name:   "relative path without leading slash",
-			schema: "var/lib/leoflow/warehouse.db",
-			want:   "sqlite:///var%2Flib%2Fleoflow%2Fwarehouse.db",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			c := domain.Connection{ConnID: "sqlite_target", ConnType: "sqlite", Schema: tc.schema}
-			got := airflowConnURI(c)
-			if got != tc.want {
-				t.Errorf("uri = %q, want %q", got, tc.want)
-			}
-			back, err := parseConnURI(c.ConnID, got)
-			if err != nil || back.Schema != tc.schema {
-				t.Errorf("schema read back = %q (err %v), want %q", back.Schema, err, tc.schema)
-			}
-		})
+	for _, schema := range []string{"/var/lib/leoflow/warehouse.db", "var/lib/leoflow/warehouse.db"} {
+		got := airflowConnURI(domain.Connection{ConnID: "sqlite_target", ConnType: "sqlite", Schema: schema})
+		if want := "sqlite:///var/lib/leoflow/warehouse.db"; got != want {
+			t.Errorf("schema %q: uri = %q, want %q", schema, got, want)
+		}
 	}
 }
 

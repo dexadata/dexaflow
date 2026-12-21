@@ -22,6 +22,16 @@
         "schema": "analytics",
         "port": 5432,
         "extra": null
+      },
+      "dexaflow_uri": "postgres://user:p%40ss%20word@db.internal:5432/analytics",
+      "dexaflow_parsed": {
+        "conn_type": "postgres",
+        "host": "db.internal",
+        "login": "user",
+        "password": "p@ss word",
+        "schema": "analytics",
+        "port": 5432,
+        "extra": null
       }
     },
     {
@@ -38,6 +48,16 @@
       "uri": "http://api.example.com",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "http",
+        "host": "api.example.com",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "http://api.example.com",
+      "dexaflow_parsed": {
         "conn_type": "http",
         "host": "api.example.com",
         "login": null,
@@ -68,6 +88,16 @@
         "schema": "",
         "port": null,
         "extra": null
+      },
+      "dexaflow_uri": "http://https://chat.googleapis.com%2Fv1%2Fspaces%2FAAA%2Fmessages%3Fkey%3Dk1%26token%3Dt1",
+      "dexaflow_parsed": {
+        "conn_type": "http",
+        "host": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
       }
     },
     {
@@ -84,6 +114,16 @@
       "uri": "https://https%3A%2F%2Fchat.googleapis.com%2Fv1%2Fspaces%2FAAA%2Fmessages%3Fkey%3Dk1%26token%3Dt1",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "https",
+        "host": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "https://https%3A%2F%2Fchat.googleapis.com%2Fv1%2Fspaces%2FAAA%2Fmessages%3Fkey%3Dk1%26token%3Dt1",
+      "dexaflow_parsed": {
         "conn_type": "https",
         "host": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1",
         "login": null,
@@ -114,6 +154,16 @@
         "schema": "",
         "port": null,
         "extra": null
+      },
+      "dexaflow_uri": "http://https://hooks.slack.com%2Fservices%2FT000%2FB000%2FXXXX",
+      "dexaflow_parsed": {
+        "conn_type": "http",
+        "host": "https://hooks.slack.com/services/T000/B000/XXXX",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
       }
     },
     {
@@ -130,6 +180,16 @@
       "uri": "http://https://contoso.webhook.office.com%2Fwebhookb2%2Fabc%40def%2FIncomingWebhook%2F123%2F456",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "http",
+        "host": "https://contoso.webhook.office.com/webhookb2/abc@def/IncomingWebhook/123/456",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "http://https://contoso.webhook.office.com%2Fwebhookb2%2Fabc%40def%2FIncomingWebhook%2F123%2F456",
+      "dexaflow_parsed": {
         "conn_type": "http",
         "host": "https://contoso.webhook.office.com/webhookb2/abc@def/IncomingWebhook/123/456",
         "login": null,
@@ -160,6 +220,16 @@
         "schema": "",
         "port": 8443,
         "extra": null
+      },
+      "dexaflow_uri": "http://https://api.example.com:8443",
+      "dexaflow_parsed": {
+        "conn_type": "http",
+        "host": "https://api.example.com",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 8443,
+        "extra": null
       }
     },
     {
@@ -176,6 +246,16 @@
       "uri": "http://http%3A%2F%2Fapi.example.com%2Fv1",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "http",
+        "host": "http://api.example.com/v1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "http://http%3A%2F%2Fapi.example.com%2Fv1",
+      "dexaflow_parsed": {
         "conn_type": "http",
         "host": "http://api.example.com/v1",
         "login": null,
@@ -206,6 +286,16 @@
         "schema": "",
         "port": null,
         "extra": "{\"http_path\": \"/sql/1.0/warehouses/abc\"}"
+      },
+      "dexaflow_uri": "databricks://https://:dapi@adb-123.4.azuredatabricks.net/?http_path=%2Fsql%2F1.0%2Fwarehouses%2Fabc",
+      "dexaflow_parsed": {
+        "conn_type": "databricks",
+        "host": "https://adb-123.4.azuredatabricks.net",
+        "login": "",
+        "password": "dapi",
+        "schema": "",
+        "port": null,
+        "extra": "{\"http_path\": \"/sql/1.0/warehouses/abc\"}"
       }
     },
     {
@@ -222,6 +312,16 @@
       "uri": "http://api.example.com%2Fv1%2Fx",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "http",
+        "host": "api.example.com/v1/x",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "http://api.example.com%2Fv1%2Fx",
+      "dexaflow_parsed": {
         "conn_type": "http",
         "host": "api.example.com/v1/x",
         "login": null,
@@ -252,6 +352,16 @@
         "schema": "",
         "port": null,
         "extra": null
+      },
+      "dexaflow_uri": "http://h%3A1",
+      "dexaflow_parsed": {
+        "conn_type": "http",
+        "host": "h:1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
       }
     },
     {
@@ -268,6 +378,16 @@
       "uri": "postgres://%3A%3A1:5432",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "::1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": null
+      },
+      "dexaflow_uri": "postgres://%3A%3A1:5432",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "::1",
         "login": null,
@@ -298,6 +418,16 @@
         "schema": "",
         "port": null,
         "extra": null
+      },
+      "dexaflow_uri": "http://my%20host",
+      "dexaflow_parsed": {
+        "conn_type": "http",
+        "host": "my host",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
       }
     },
     {
@@ -314,6 +444,16 @@
       "uri": "http://h%2541st",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "http",
+        "host": "h%41st",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "http://h%2541st",
+      "dexaflow_parsed": {
         "conn_type": "http",
         "host": "h%41st",
         "login": null,
@@ -344,6 +484,16 @@
         "schema": "",
         "port": 5432,
         "extra": null
+      },
+      "dexaflow_uri": "postgres://DB.Example.COM:5432",
+      "dexaflow_parsed": {
+        "conn_type": "postgres",
+        "host": "db.example.com",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": null
       }
     },
     {
@@ -360,6 +510,16 @@
       "uri": "postgres://us%40r%3A%2F%25%2B%23:p%40%3A%2F%25%2B%23%20%3F%26%3D@db:5432/app",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "us@r:/%+#",
+        "password": "p@:/%+# ?&=",
+        "schema": "app",
+        "port": 5432,
+        "extra": null
+      },
+      "dexaflow_uri": "postgres://us%40r%3A%2F%25%2B%23:p%40%3A%2F%25%2B%23%20%3F%26%3D@db:5432/app",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "db",
         "login": "us@r:/%+#",
@@ -390,6 +550,16 @@
         "schema": "db",
         "port": 5432,
         "extra": null
+      },
+      "dexaflow_uri": "postgres://u:a%2F%2Fb%3Ac%40d%2F%2Fe@h:5432/db",
+      "dexaflow_parsed": {
+        "conn_type": "postgres",
+        "host": "h",
+        "login": "u",
+        "password": "a//b:c@d//e",
+        "schema": "db",
+        "port": 5432,
+        "extra": null
       }
     },
     {
@@ -406,6 +576,16 @@
       "uri": "postgres://jos%C3%A9:s%C3%A9nh%C3%A4%E2%82%AC@db:5432/app",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "josé",
+        "password": "sénhä€",
+        "schema": "app",
+        "port": 5432,
+        "extra": null
+      },
+      "dexaflow_uri": "postgres://jos%C3%A9:s%C3%A9nh%C3%A4%E2%82%AC@db:5432/app",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "db",
         "login": "josé",
@@ -436,6 +616,16 @@
         "schema": "",
         "port": 5432,
         "extra": null
+      },
+      "dexaflow_uri": "postgres://:pw@db:5432",
+      "dexaflow_parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "",
+        "password": "pw",
+        "schema": "",
+        "port": 5432,
+        "extra": null
       }
     },
     {
@@ -452,6 +642,16 @@
       "uri": "postgres://u@db",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "u",
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "postgres://u@db",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "db",
         "login": "u",
@@ -482,6 +682,16 @@
         "schema": "a/b",
         "port": 5432,
         "extra": null
+      },
+      "dexaflow_uri": "postgres://db:5432/a/b",
+      "dexaflow_parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "a/b",
+        "port": 5432,
+        "extra": null
       }
     },
     {
@@ -498,6 +708,16 @@
       "uri": "postgres://db:5432/a%3Fb%23c%25d%20e",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "a?b#c%d e",
+        "port": 5432,
+        "extra": null
+      },
+      "dexaflow_uri": "postgres://db:5432/a%3Fb%23c%25d%20e",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "db",
         "login": null,
@@ -528,6 +748,16 @@
         "schema": "/tmp/x.db",
         "port": null,
         "extra": null
+      },
+      "dexaflow_uri": "sqlite:///tmp/x.db",
+      "dexaflow_parsed": {
+        "conn_type": "sqlite",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "tmp/x.db",
+        "port": null,
+        "extra": null
       }
     },
     {
@@ -544,6 +774,16 @@
       "uri": "sqlite:///local.db",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "sqlite",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "local.db",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "sqlite:///local.db",
+      "dexaflow_parsed": {
         "conn_type": "sqlite",
         "host": "",
         "login": null,
@@ -574,6 +814,16 @@
         "schema": "/tmp/wh.duckdb",
         "port": null,
         "extra": null
+      },
+      "dexaflow_uri": "duckdb:///tmp/wh.duckdb",
+      "dexaflow_parsed": {
+        "conn_type": "duckdb",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "tmp/wh.duckdb",
+        "port": null,
+        "extra": null
       }
     },
     {
@@ -590,6 +840,16 @@
       "uri": "postgres://db:5432/?__extra__=%7B%22a%22%3A+%7B%22b%22%3A+%5B1%2C+2%5D%7D%2C+%22q%22%3A+%22x%26y%3Dz%2Bw%22%2C+%22u%22%3A+%22%5Cu00e7%5Cu00e3o%22%7D",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": "{\"a\": {\"b\": [1, 2]}, \"q\": \"x&y=z+w\", \"u\": \"\\u00e7\\u00e3o\"}"
+      },
+      "dexaflow_uri": "postgres://db:5432/?__extra__=%7B%22a%22%3A+%7B%22b%22%3A+%5B1%2C+2%5D%7D%2C+%22q%22%3A+%22x%26y%3Dz%2Bw%22%2C+%22u%22%3A+%22%5Cu00e7%5Cu00e3o%22%7D",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "db",
         "login": null,
@@ -620,6 +880,16 @@
         "schema": "",
         "port": null,
         "extra": "{\"sslmode\": \"require\"}"
+      },
+      "dexaflow_uri": "postgres://db/?sslmode=require",
+      "dexaflow_parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": "{\"sslmode\": \"require\"}"
       }
     },
     {
@@ -636,6 +906,16 @@
       "uri": "postgres://db/app?x=1",
       "flat_extra": true,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "app",
+        "port": null,
+        "extra": "{\"x\": \"1\"}"
+      },
+      "dexaflow_uri": "postgres://db/app?x=1",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "db",
         "login": null,
@@ -666,6 +946,16 @@
         "schema": "",
         "port": null,
         "extra": "{\"keyfile_dict\": {\"type\": \"service_account\", \"private_key\": \"-----BEGIN KEY-----\\nAB+/=\\n\"}, \"project\": \"p\"}"
+      },
+      "dexaflow_uri": "google-cloud-platform:///?__extra__=%7B%22keyfile_dict%22%3A+%7B%22type%22%3A+%22service_account%22%2C+%22private_key%22%3A+%22-----BEGIN+KEY-----%5CnAB%2B%2F%3D%5Cn%22%7D%2C+%22project%22%3A+%22p%22%7D",
+      "dexaflow_parsed": {
+        "conn_type": "google_cloud_platform",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": "{\"keyfile_dict\": {\"type\": \"service_account\", \"private_key\": \"-----BEGIN KEY-----\\nAB+/=\\n\"}, \"project\": \"p\"}"
       }
     },
     {
@@ -682,6 +972,16 @@
       "uri": "aws:///?region_name=us-east-1&role_arn=arn%3Aaws%3Aiam%3A%3A1%3Arole%2Fr",
       "flat_extra": true,
       "parsed": {
+        "conn_type": "aws",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": "{\"region_name\": \"us-east-1\", \"role_arn\": \"arn:aws:iam::1:role/r\"}"
+      },
+      "dexaflow_uri": "aws:///?region_name=us-east-1&role_arn=arn%3Aaws%3Aiam%3A%3A1%3Arole%2Fr",
+      "dexaflow_parsed": {
         "conn_type": "aws",
         "host": "",
         "login": null,
@@ -712,6 +1012,16 @@
         "schema": "",
         "port": 10000,
         "extra": null
+      },
+      "dexaflow_uri": "spark-sql://spark:10000",
+      "dexaflow_parsed": {
+        "conn_type": "spark_sql",
+        "host": "spark",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 10000,
+        "extra": null
       }
     },
     {
@@ -728,6 +1038,16 @@
       "uri": "postgres://@:5432",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "",
+        "login": "",
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": null
+      },
+      "dexaflow_uri": "postgres://@:5432",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "",
         "login": "",
@@ -758,6 +1078,16 @@
         "schema": "",
         "port": 5432,
         "extra": null
+      },
+      "dexaflow_uri": "postgres://u@:5432",
+      "dexaflow_parsed": {
+        "conn_type": "postgres",
+        "host": "",
+        "login": "u",
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": null
       }
     },
     {
@@ -774,6 +1104,16 @@
       "uri": "postgres:///app",
       "flat_extra": false,
       "parsed": {
+        "conn_type": "postgres",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "app",
+        "port": null,
+        "extra": null
+      },
+      "dexaflow_uri": "postgres:///app",
+      "dexaflow_parsed": {
         "conn_type": "postgres",
         "host": "",
         "login": null,
@@ -804,6 +1144,16 @@
         "schema": "",
         "port": null,
         "extra": null
+      },
+      "dexaflow_uri": "fs://",
+      "dexaflow_parsed": {
+        "conn_type": "fs",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
       }
     },
     {
@@ -820,6 +1170,16 @@
       "uri": "http:///?webhook=https%3A%2F%2Fhooks.example.com%2F%2Fteam%3Ftoken%3Dab%2Fcd%2Bef%26x%3D1%23frag",
       "flat_extra": true,
       "parsed": {
+        "conn_type": "http",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": "{\"webhook\": \"https://hooks.example.com//team?token=ab/cd+ef&x=1#frag\"}"
+      },
+      "dexaflow_uri": "http:///?webhook=https%3A%2F%2Fhooks.example.com%2F%2Fteam%3Ftoken%3Dab%2Fcd%2Bef%26x%3D1%23frag",
+      "dexaflow_parsed": {
         "conn_type": "http",
         "host": "",
         "login": null,

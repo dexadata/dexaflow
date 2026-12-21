@@ -20,7 +20,9 @@ import (
 //     front, unless it equals the conn_type, and the rest of the host is
 //     percent-encoded with no safe characters, so `/ ? & = :` cannot be read as
 //     URI delimiters;
-//   - login, password, host and schema are percent-encoded the same way;
+//   - login, password and host are percent-encoded the same way, and so is the
+//     schema except for `/`, the one place this differs from Airflow (see
+//     schemaPath);
 //   - a port with no host and no credentials is written `@:port`, and a port of
 //     zero is left out, as Airflow does;
 //   - extra always travels under the __extra__ query parameter. Airflow writes a
@@ -60,7 +62,7 @@ func Format(c Fields) string {
 		}
 	}
 	if c.Schema != "" {
-		hostBlock += "/" + pyQuote(c.Schema)
+		hostBlock += schemaPath(c.Schema)
 	}
 	b.WriteString(hostBlock)
 
@@ -73,6 +75,26 @@ func Format(c Fields) string {
 		b.WriteString(url.Values{"__extra__": {c.Extra}}.Encode())
 	}
 	return b.String()
+}
+
+// schemaPath is the URI path for a schema: `/` and the schema encoded like
+// pyQuote, except that `/` stays as written and a schema that already starts
+// with `/` gets no second one. Airflow encodes the slash
+// (`sqlite:///%2Ftmp%2Fdb`); Dexaflow has always delivered `sqlite:///tmp/db`,
+// and its sqlite and duckdb guidance reads the file path with
+// urlparse(uri).path, which does not decode. No Airflow hook reads a file path
+// from the schema (SqliteHook reads the host), and from_uri reads this form as
+// it always did: the path without its leading slash.
+func schemaPath(s string) string {
+	parts := strings.Split(s, "/")
+	for i, p := range parts {
+		parts[i] = pyQuote(p)
+	}
+	path := strings.Join(parts, "/")
+	if strings.HasPrefix(s, "/") {
+		return path
+	}
+	return "/" + path
 }
 
 // pyQuote is Python's urllib.parse.quote(s, safe=""): every byte outside

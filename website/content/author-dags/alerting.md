@@ -77,11 +77,29 @@ reference it by id from any DAG:
   [`dexaflow connections set`](/reference/cli/dexaflow_connections_set/)).
 - **The API:** `POST /api/v2/connections`, as the tabs below show.
 
-The URL goes in **Password** so it is encrypted at rest. A connection that
-already keeps the whole URL in its **Host** and leaves the password empty,
-the shape Cloud Composer and the Airflow provider docs use for webhook
-connections, works too: the `alerts:` block falls back to a host that starts
-with `http://` or `https://`. When both are set, the password wins.
+The URL goes in **Password** so it is encrypted at rest and never shown back.
+A connection that already
+keeps the whole URL in its **Host** and leaves the password empty, the shape
+Cloud Composer and the Airflow provider docs use for webhook connections,
+works too: the `alerts:` block falls back to a host that starts with
+`http://` or `https://`. When both are set, the password wins.
+
+{{% alert title="A URL in the host is not a secret" color="warning" %}}
+The host is stored in clear and shown to everyone who can read connections,
+in the UI and in `GET /api/v2/connections`, as in Airflow. A webhook URL
+carries the token that lets anyone post to the channel, so prefer the
+password. Keep the URL in the host only for a connection that must also
+serve Airflow code reading `.host`, and treat its readers as holders of
+the token.
+{{% /alert %}}
+
+**The URL is checked before a run needs it.** Only an `http://` or
+`https://` URL is accepted. A deploy whose `alerts:` rule names an existing
+connection without one is refused, and so is a write that would leave the
+connection of an active DAG's alert without one; both errors name the DAG
+and the connection, never the URL. A connection created after the DAG is
+checked when it is written. A send that still finds no URL (the connection
+was deleted, say) is logged by the scheduler and retried, as before.
 
 {{< tabpane text=true >}}
 {{% tab header="Slack" %}}
