@@ -91,7 +91,7 @@ def build_context(dag, kind: str) -> dict:
     context["dag_run"].end_date = end
     context["reason"] = reason
     # A DAG callback has no task state store of its own; the relevant task's
-    # is its task's, not the callback's (ADR 0123).
+    # is its task's, not the callback's (ADR 0124).
     context.pop("task_state_store", None)
     return context
 

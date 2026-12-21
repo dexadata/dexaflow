@@ -358,7 +358,7 @@ type StoreDeps struct {
 	Tasks    TaskInstanceRepository
 	Versions DagVersionRepository
 	Xcoms    XComReader
-	// TaskState serves the task state store routes (ADR 0123); nil answers
+	// TaskState serves the task state store routes (ADR 0124); nil answers
 	// an empty list and leaves the rest unserved.
 	TaskState TaskStateStore
 	Logs      LogReader

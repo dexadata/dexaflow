@@ -342,7 +342,7 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	start := time.Now()
 	emitTaskStarted(r.Sink)
 	emitTaskBoot(r.Sink, argv, env)
-	// The task state store (ADR 0123): the bridge lives for the attempt.
+	// The task state store (ADR 0124): the bridge lives for the attempt.
 	stateBridge := startTaskStateBridge(runCtx, r.Client)
 	exitCode, runErr := r.Cmd.Run(timeoutCtx, argv, append(env, stateBridge.env()...), stdout, stderr)
 	stateBridge.close()

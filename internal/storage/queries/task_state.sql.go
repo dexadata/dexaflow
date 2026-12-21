@@ -107,7 +107,7 @@ type DeleteTaskStateForTasksParams struct {
 }
 
 // Wipes the state of the task instances a clear is resetting, in the clear's
-// transaction, as Airflow does (ADR 0123).
+// transaction, as Airflow does (ADR 0124).
 func (q *Queries) DeleteTaskStateForTasks(ctx context.Context, arg DeleteTaskStateForTasksParams) error {
 	_, err := q.db.Exec(ctx, deleteTaskStateForTasks, arg.TenantID, arg.DagRunID, arg.TaskIds)
 	return err

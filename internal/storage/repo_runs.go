@@ -303,7 +303,7 @@ func (r *Repository) ListTaskInstanceAttempts(ctx context.Context, tenant, dagID
 	}
 	out := make([]domain.TaskInstance, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, domain.TaskInstance{
+		out = append(out, closeArchivedAttempt(row.ArchivedAt, domain.TaskInstance{
 			DagID:       dagID,
 			RunID:       runID,
 			TaskID:      taskID,
@@ -325,9 +325,31 @@ func (r *Repository) ListTaskInstanceAttempts(ctx context.Context, tenant, dagID
 			// it must carry the same cause the run-level list does. The UNION already
 			// selects error_message from both history and the live row.
 			FailureReason: strOrEmpty(row.ErrorMessage),
-		})
+		}))
 	}
 	return out, nil
+}
+
+// closeArchivedAttempt reports an archived try that did not finish (up_for_retry
+// on the retry rail, running or queued when a clear archived it) as failed,
+// ended when it was archived, as Airflow's TaskInstanceHistory.record_ti
+// archives it. The Airflow SPA draws a pending state up to now, so a retried
+// try stored as up_for_retry covered the next try's bar in the Gantt (#2851).
+// The current row (archivedAt not valid) is returned as is.
+func closeArchivedAttempt(archivedAt pgtype.Timestamptz, ti domain.TaskInstance) domain.TaskInstance {
+	if !archivedAt.Valid || ti.State.IsTerminal() {
+		return ti
+	}
+	ti.State = domain.TaskStateFailed
+	if ti.EndedAt == nil {
+		end := archivedAt.Time
+		ti.EndedAt = &end
+	}
+	if ti.Duration == nil && ti.StartedAt != nil {
+		d := ti.EndedAt.Sub(*ti.StartedAt).Seconds()
+		ti.Duration = &d
+	}
+	return ti
 }
 
 // ListTaskInstances returns the task instances of a run.
@@ -557,7 +579,7 @@ func (r *Repository) deleteClearedXComAndState(ctx context.Context, q *queries.Q
 		return fmt.Errorf("deleting the cleared tasks' xcom values: %w", err)
 	}
 	// A cleared task starts without the state its earlier tries kept, as on
-	// Airflow; a retry keeps it (ADR 0123).
+	// Airflow; a retry keeps it (ADR 0124).
 	if err := q.DeleteTaskStateForTasks(ctx, queries.DeleteTaskStateForTasksParams{
 		TenantID: run.TenantID, DagRunID: run.ID, TaskIds: taskIDs,
 	}); err != nil {

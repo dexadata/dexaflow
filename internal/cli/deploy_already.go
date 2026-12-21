@@ -48,43 +48,72 @@ const (
 // register would be refused the same way; any other answer stops it too,
 // naming --force.
 func checkDeployed(ctx context.Context, warn io.Writer, serverURL, token, dagID, label string) (deployedState, string, error) {
+	c, err := inspectDeployed(ctx, warn, serverURL, token, dagID, label)
+	return c.state, c.current, err
+}
+
+// deployCheck is what inspectDeployed learned: the state of the label, the
+// current label, and the registered versions when they were read (for a
+// stale label, which a revert needs).
+type deployCheck struct {
+	state    deployedState
+	current  string
+	versions []registeredVersion
+}
+
+// inspectDeployed is checkDeployed with the versions it read.
+func inspectDeployed(ctx context.Context, warn io.Writer, serverURL, token, dagID, label string) (deployCheck, error) {
 	if dagID == "" || label == "" {
-		return deployUnknown, "", nil
+		return deployCheck{}, nil
 	}
 	base := strings.TrimRight(serverURL, "/") + "/api/v2/dags/" + url.PathEscape(dagID)
 	var details struct {
 		BundleVersion *string `json:"bundle_version"`
 	}
 	if ok, err := getControlPlaneJSON(ctx, warn, base+"/details", token, label, &details); !ok || err != nil {
-		return deployUnknown, "", err
+		return deployCheck{}, err
 	}
 	current := ""
 	if details.BundleVersion != nil {
 		current = *details.BundleVersion
 	}
 	if state := classifyLabel(label, current, nil); state != deployUnknown || current == "" {
-		return state, current, nil
+		return deployCheck{state: state, current: current}, nil
 	}
 	versions, err := listRegisteredVersions(base, func(u string, page any) (bool, error) {
 		return getControlPlaneJSON(ctx, warn, u, token, label, page)
 	})
 	if err != nil || versions == nil {
-		return deployUnknown, current, err
+		return deployCheck{current: current}, err
 	}
 	registered := make([]string, 0, len(versions))
 	for _, v := range versions {
 		registered = append(registered, v.Label)
 	}
-	return classifyLabel(label, current, registered), current, nil
+	return deployCheck{state: classifyLabel(label, current, registered), current: current, versions: versions}, nil
 }
 
 // registeredVersion is one entry of GET /api/v2/dags/{dag_id}/dagVersions.
-// IsCurrent is nil from a server that does not report it (Airflow).
+// IsCurrent is nil from a server that does not report it (Airflow); Image
+// and BuildInfo are empty from such a server too. Every field but the two
+// pointers is a value, so listRegisteredVersions can compare entries.
 type registeredVersion struct {
 	Label     string     `json:"bundle_version"`
 	Number    int        `json:"version_number"`
 	CreatedAt *time.Time `json:"created_at"`
 	IsCurrent *bool      `json:"is_current"`
+	Image     string     `json:"image"`
+	// BuildInfo is where the version was built (#1702): the commit is what
+	// decideRevert compares the checkout with.
+	BuildInfo registeredBuild `json:"build_info"`
+}
+
+// registeredBuild is the part of a version's build_info a revert reads: the
+// commit, and whether the checkout it was built from had uncommitted
+// changes.
+type registeredBuild struct {
+	Commit string `json:"commit"`
+	Dirty  bool   `json:"dirty"`
 }
 
 // versionsPageSize is the page size listRegisteredVersions asks for.

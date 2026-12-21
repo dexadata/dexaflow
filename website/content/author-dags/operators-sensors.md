@@ -275,7 +275,7 @@ provided or listed
 
 `context["task_state_store"]` is Airflow 3.3's task state store: JSON values a
 task keeps across its retries, wiped when the task instance is cleared
-([ADR 0123](/project/adrs/0123-task-state-store/),
+([ADR 0124](/project/adrs/0124-task-state-store/),
 [#2854](https://github.com/dexadata/dexaflow/issues/2854)). Operators built on
 the Task SDK's `ResumableJobMixin`, such as `BigQueryInsertJobOperator`, keep
 the id of the job they submitted there, and their next try reattaches to the

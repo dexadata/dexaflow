@@ -476,7 +476,7 @@ type RetentionSection struct {
 	// Default 30; 0 keeps every event.
 	UsageEventsDays int `mapstructure:"usage_events_days"`
 	// TaskStateStoreDays is the default retention of a task state store key
-	// (ADR 0123), Airflow's [state_store] default_retention_days: a key set
+	// (ADR 0124), Airflow's [state_store] default_retention_days: a key set
 	// without its own retention expires this many days after it was written.
 	// Default 30; 0 never expires. The hourly cleanup deletes expired keys,
 	// whether or not the janitor's other classes are on.

@@ -1039,9 +1039,9 @@ func (b *BuildConfig) LocalOnly() string
 LocalOnly says why a build of this project must run on this machine, or "" when any builder may run it: build secrets and the package index reach the build from this machine's environment, and a remote builder would have to store them in its own build record.
 
 <a name="BuildInfo"></a>
-## type [BuildInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L24-L31>)
+## type [BuildInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L26-L34>)
 
-BuildInfo is where a DAG version was built \(\#1702\): the git commit and repository of the sources, the CI pipeline run, the builder that produced the image, the base image it was built from and the version of the CLI that built and registered it. The base image carries the task agent, so it also names the agent version. Every field is optional.
+BuildInfo is where a DAG version was built \(\#1702\): the git commit and repository of the sources, the CI pipeline run, the builder that produced the image, the base image it was built from and the version of the CLI that built and registered it. The base image carries the task agent, so it also names the agent version. Dirty is set when the project had uncommitted changes, tracked or untracked, so the commit alone does not say what was built \(ADR 0122\). Every field is optional.
 
 It is metadata of the register, not part of dag.json: the same sources built by another pipeline compile to the same dag.json, the same content hash and the same version label, and the first register of that content keeps its build info. It is the caller's claim, recorded as sent and not verified.
 
@@ -1053,11 +1053,12 @@ type BuildInfo struct {
     Builder     string `json:"builder,omitempty"`
     BaseImage   string `json:"base_image,omitempty"`
     CLIVersion  string `json:"cli_version,omitempty"`
+    Dirty       bool   `json:"dirty,omitempty"`
 }
 ```
 
 <a name="BuildInfo.IsZero"></a>
-### func \(BuildInfo\) [IsZero](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L65>)
+### func \(BuildInfo\) [IsZero](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L68>)
 
 ```go
 func (b BuildInfo) IsZero() bool
@@ -1066,7 +1067,7 @@ func (b BuildInfo) IsZero() bool
 IsZero reports whether b holds no field.
 
 <a name="BuildInfo.Sanitized"></a>
-### func \(BuildInfo\) [Sanitized](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L90>)
+### func \(BuildInfo\) [Sanitized](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L93>)
 
 ```go
 func (b BuildInfo) Sanitized() BuildInfo
@@ -1075,7 +1076,7 @@ func (b BuildInfo) Sanitized() BuildInfo
 Sanitized returns b without the fields Validate would refuse, so a client sends only what a server accepts.
 
 <a name="BuildInfo.Validate"></a>
-### func \(BuildInfo\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L76>)
+### func \(BuildInfo\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_info.go#L79>)
 
 ```go
 func (b BuildInfo) Validate() error
@@ -1864,7 +1865,7 @@ type DagVersion struct {
     VersionNumber int
     CreatedAt     time.Time
     // Version is the deployment label that produced this snapshot: by default a
-    // git describe (tag/SHA) plus a content hash in production, or
+    // content label (c-<content hash>, ADR 0122) in production, or
     // "dev-<timestamp>" in Lite. It is the stable
     // per-deployment identifier under a stable dag_id.
     Version string

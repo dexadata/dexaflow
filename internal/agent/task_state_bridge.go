@@ -18,7 +18,7 @@ import (
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
 
-// The task state store bridge (ADR 0123, #2854). The runtime has no channel to
+// The task state store bridge (ADR 0124, #2854). The runtime has no channel to
 // the control plane and never sees the attempt's credential, so the agent
 // listens on a Unix socket in a private directory and forwards each request
 // as a gRPC call with its own credential.
@@ -68,7 +68,7 @@ type taskStateBridge struct {
 
 // startTaskStateBridge listens on a fresh socket for the attempt. It returns
 // nil and logs when the socket cannot be made: the task then runs without a
-// state store, as before ADR 0123.
+// state store, as before ADR 0124.
 func startTaskStateBridge(ctx context.Context, client agentv1.AgentServiceClient) *taskStateBridge {
 	if client == nil {
 		return nil

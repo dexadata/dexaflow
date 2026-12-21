@@ -98,7 +98,7 @@ type AgentServiceClient interface {
 	// returns FailedPrecondition when warm pools are off, so the transport is
 	// inert by default.
 	AwaitAssignment(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[WorkerMessage, WorkAssignment], error)
-	// The task state store (ADR 0123, #2854): JSON values the task keeps
+	// The task state store (ADR 0124, #2854): JSON values the task keeps
 	// across its retries, scoped by the control plane to the task instance
 	// the credential names. Any attempt may read; only the live attempt may
 	// write. A control plane older than these answers Unimplemented, and the
@@ -352,7 +352,7 @@ type AgentServiceServer interface {
 	// returns FailedPrecondition when warm pools are off, so the transport is
 	// inert by default.
 	AwaitAssignment(grpc.BidiStreamingServer[WorkerMessage, WorkAssignment]) error
-	// The task state store (ADR 0123, #2854): JSON values the task keeps
+	// The task state store (ADR 0124, #2854): JSON values the task keeps
 	// across its retries, scoped by the control plane to the task instance
 	// the credential names. Any attempt may read; only the live attempt may
 	// write. A control plane older than these answers Unimplemented, and the

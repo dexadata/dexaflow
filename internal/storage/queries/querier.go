@@ -308,7 +308,7 @@ type Querier interface {
 	// REST API.
 	DeleteTaskStateByName(ctx context.Context, arg DeleteTaskStateByNameParams) (int64, error)
 	// Wipes the state of the task instances a clear is resetting, in the clear's
-	// transaction, as Airflow does (ADR 0123).
+	// transaction, as Airflow does (ADR 0124).
 	DeleteTaskStateForTasks(ctx context.Context, arg DeleteTaskStateForTasksParams) error
 	// Deletes one key for the live attempt the credential names.
 	DeleteTaskStateKeyIfLive(ctx context.Context, arg DeleteTaskStateKeyIfLiveParams) (int64, error)
@@ -970,6 +970,9 @@ type Querier interface {
 	// get them via the JOIN. pool and pool_slots are the current TI's too: history
 	// does not record them, so every attempt reports the pool the task is charged
 	// to now (#1589).
+	// archived_at is set on history rows only (NULL on the current row): the
+	// repository reads an archived try that did not finish as failed, as Airflow's
+	// TaskInstanceHistory.record_ti archives it (#2851).
 	ListTaskInstanceAttempts(ctx context.Context, arg ListTaskInstanceAttemptsParams) ([]ListTaskInstanceAttemptsRow, error)
 	// The scheduler tick's read (#2325): for every active run, in one round trip,
 	// only the columns the planner's projection reads (taskInstanceMaps), not the

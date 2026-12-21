@@ -531,6 +531,50 @@ func isolationCases() map[string]func(*testing.T, *isolationFixture) {
 				f.assertNothing(t, f.callTool(t, "apply_plan", map[string]any{"plan_id": planned.PlanID}))
 			})
 		},
+		// The monitoring reads: tenant A's r1 failed and tenant B's succeeded,
+		// so a read that crossed tenants would show a success.
+		"list_runs": func(t *testing.T, f *isolationFixture) {
+			o := f.callTool(t, "list_runs", map[string]any{"dag_id": f.shared})
+			f.assertNoLeak(t, o)
+			if o.isError || !strings.Contains(o.text, `\"state\":\"failed\"`) || strings.Contains(o.text, "success") {
+				t.Errorf("list_runs is not tenant A's runs alone:\n%s", o.text)
+			}
+			f.assertNothing(t, f.callTool(t, "list_runs", map[string]any{"dag_id": f.bOnly}))
+		},
+		"get_dag": func(t *testing.T, f *isolationFixture) {
+			o := f.callTool(t, "get_dag", map[string]any{"dag_id": f.shared})
+			f.assertNoLeak(t, o)
+			if o.isError || !strings.Contains(o.text, `\"state\":\"failed\"`) || strings.Contains(o.text, "success") {
+				t.Errorf("get_dag is not tenant A's DAG:\n%s", o.text)
+			}
+			f.assertNothing(t, f.callTool(t, "get_dag", map[string]any{"dag_id": f.bOnly}))
+		},
+		"list_dag_versions": func(t *testing.T, f *isolationFixture) {
+			o := f.callTool(t, "list_dag_versions", map[string]any{"dag_id": f.shared})
+			f.assertNoLeak(t, o)
+			if o.isError || !strings.Contains(o.text, "version_number") {
+				t.Errorf("list_dag_versions lacks tenant A's versions:\n%s", o.text)
+			}
+			// The control plane lists the versions of a DAG the caller's tenant
+			// does not own as an empty set, not a 404.
+			f.assertEmpty(t, f.callTool(t, "list_dag_versions", map[string]any{"dag_id": f.bOnly}), `\"total_entries\":0`)
+		},
+		// The authoring guide and prompt are static text and never call the
+		// control plane.
+		mcp.AuthoringGuideURI: func(t *testing.T, f *isolationFixture) {
+			o := f.readResource(t, mcp.AuthoringGuideURI)
+			f.assertNoLeak(t, o)
+			if o.isError || !strings.Contains(o.text, "dexaflow deploy") {
+				t.Errorf("%s did not serve the guide:\n%s", mcp.AuthoringGuideURI, o.text)
+			}
+		},
+		promptCase + "dag_authoring": func(t *testing.T, f *isolationFixture) {
+			o := f.getPrompt(t, "dag_authoring", map[string]string{"description": "copy " + f.bOnly})
+			f.assertNoLeak(t, o)
+			if o.isError || !strings.Contains(o.text, mcp.AuthoringGuideURI) {
+				t.Errorf("dag_authoring did not answer:\n%s", o.text)
+			}
+		},
 		// dbt_lineage reads the spec and the dbt manifest of a version. Tenant
 		// B's DAG is refused; the shared id resolves to tenant A's version,
 		// which has no manifest, and the answer names nothing of tenant B's.

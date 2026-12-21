@@ -95,7 +95,7 @@ func registerAirflow33Unserved(r gin.IRouter) {
 	r.PUT("/api/v2/assets/:asset_id/state-store/:key", notAvailable(featureStateStore))
 	r.DELETE("/api/v2/assets/:asset_id/state-store/:key", notAvailable(featureStateStore))
 
-	// The task state store is the task's own memory (ADR 0123): the API reads
+	// The task state store is the task's own memory (ADR 0124): the API reads
 	// and deletes it (registerTaskStateStore) but does not write it.
 	r.PUT(taskStateStorePath+"/:key", notAvailable(featureStateStore))
 

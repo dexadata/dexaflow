@@ -53,7 +53,7 @@ WHERE ti.id = s.task_instance_id
 
 -- name: DeleteTaskStateForTasks :exec
 -- Wipes the state of the task instances a clear is resetting, in the clear's
--- transaction, as Airflow does (ADR 0123).
+-- transaction, as Airflow does (ADR 0124).
 DELETE FROM task_state_store s
 USING task_instances ti
 WHERE ti.id = s.task_instance_id

@@ -2274,7 +2274,7 @@ func (r *Repository) ClearImportError(ctx context.Context, tenant, filename stri
 ClearImportError removes any recorded error for a file \(a good re\-import\).
 
 <a name="Repository.ClearTaskInstances"></a>
-### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L423>)
+### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L445>)
 
 ```go
 func (r *Repository) ClearTaskInstances(ctx context.Context, tenant, dagID, runID string, taskIDs []string, onlyFailed bool, opts domain.ClearOptions) (int, error)
@@ -2857,7 +2857,7 @@ func (r *Repository) ListTaskInstanceAttempts(ctx context.Context, tenant, dagID
 ListTaskInstanceAttempts returns every attempt for \(run, task\), oldest first, the current task\_instances row UNIONed with all archived task\_instance\_history rows. The UI's /tries endpoint needs this to render one navigable tab per attempt; without history, a cleared task shows only the latest attempt and the user cannot inspect prior failures \(Lima bug \#241\).
 
 <a name="Repository.ListTaskInstances"></a>
-### func \(\*Repository\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L334>)
+### func \(\*Repository\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L356>)
 
 ```go
 func (r *Repository) ListTaskInstances(ctx context.Context, tenant, dagID, runID string, _, _ int) ([]domain.TaskInstance, int, error)
@@ -2866,7 +2866,7 @@ func (r *Repository) ListTaskInstances(ctx context.Context, tenant, dagID, runID
 ListTaskInstances returns the task instances of a run.
 
 <a name="Repository.ListTaskInstancesWithFilter"></a>
-### func \(\*Repository\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L355>)
+### func \(\*Repository\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L377>)
 
 ```go
 func (r *Repository) ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) (tis []domain.TaskInstance, total int, err error)
@@ -3220,7 +3220,7 @@ func (r *Repository) SetCurrentDagVersionAs(ctx context.Context, tenant string, 
 SetCurrentDagVersionAs is SetCurrentDagVersion for req, whose RequireDigest, while warn or enforce, the audit entry records with whether the target's image is pinned by digest \(\#1703\).
 
 <a name="Repository.SetDagRunNote"></a>
-### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L694>)
+### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L716>)
 
 ```go
 func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
@@ -3229,7 +3229,7 @@ func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID str
 SetDagRunNote stores a user's note on a run, from the UI's note editor \(\#2755\); a nil note clears it.
 
 <a name="Repository.SetDagRunState"></a>
-### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L614>)
+### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L636>)
 
 ```go
 func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
@@ -3274,7 +3274,7 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 SetPool creates or updates a pool \(its slot cap and description\). The is\_default flag is not writable through this path: only the seed migration marks the implicit default pool.
 
 <a name="Repository.SetTaskInstanceNote"></a>
-### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L715>)
+### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L737>)
 
 ```go
 func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
@@ -3283,7 +3283,7 @@ func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, run
 SetTaskInstanceNote stores a user's note on a task instance, from the UI's note editor \(\#2755\): on the map index given, or on every map index of the task when mapIndex is nil. A nil note clears it. A task the run does not have is domain.ErrNotFound.
 
 <a name="Repository.SetTaskInstanceState"></a>
-### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L675>)
+### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L697>)
 
 ```go
 func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
@@ -3346,7 +3346,7 @@ func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.
 SuspendTenant suspends the tenant, or changes the mode or reason of its suspension \(\#2181\). From then on no new run is created for it, manual or scheduled; its DAGs keep their own paused flag. Under stop it also fails the tenant's queued and running task instances; the scheduler repeats that on every tick, so an attempt dispatched while this call ran is stopped too. An unknown tenant is ErrNotFound and a suspension the engine cannot apply is ErrValidation.
 
 <a name="Repository.TaskInstancesForRuns"></a>
-### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L743>)
+### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L765>)
 
 ```go
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)

@@ -924,7 +924,7 @@ SetTaskState writes one key of the caller's task instance, from its live attempt
 func (s *Server) SetTaskStateStore(store TaskStateStore, retention time.Duration)
 ```
 
-SetTaskStateStore wires the task state store \(ADR 0123\). retention is the default expiry of a key set without one; zero never expires. Without it the RPCs answer Unimplemented and the task sees no state store.
+SetTaskStateStore wires the task state store \(ADR 0124\). retention is the default expiry of a key set without one; zero never expires. Without it the RPCs answer Unimplemented and the task sees no state store.
 
 <a name="Server.SetTokenExchange"></a>
 ### func \(\*Server\) [SetTokenExchange](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/exchange.go#L135>)

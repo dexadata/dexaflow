@@ -57,7 +57,7 @@ func startCleanup(ctx context.Context, idx *storage.XComIndex, taskState *storag
 					if err := idx.PurgeExpired(ctx); err != nil {
 						logger.Error("purging expired xcom index", "error", err)
 					}
-					// Task state keys past their retention (ADR 0123).
+					// Task state keys past their retention (ADR 0124).
 					if err := taskState.PurgeExpired(ctx); err != nil {
 						logger.Error("purging expired task state", "error", err)
 					}

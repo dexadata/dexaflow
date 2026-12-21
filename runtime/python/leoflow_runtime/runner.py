@@ -843,7 +843,7 @@ def _operator_context(task=None, ti=None) -> dict:
     if var is not None:
         ctx["var"] = var
         ctx["conn"] = conn
-    # The task state store, when the agent offers one (ADR 0123).
+    # The task state store, when the agent offers one (ADR 0124).
     state_store = task_state.from_env()
     if state_store is not None:
         ctx["task_state_store"] = state_store

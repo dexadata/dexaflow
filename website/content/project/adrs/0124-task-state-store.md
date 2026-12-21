@@ -1,13 +1,13 @@
 ---
-title: "ADR 0123: a task instance has a state store that survives its retries, so a resumable operator reattaches to its external job"
-linkTitle: "0123 · Task state store"
-weight: 1230
-description: "ADR 0123: Dexaflow serves Airflow 3.3's task state store. A running task reads and writes JSON values scoped to its task instance through the agent, which forwards them to the control plane; the values survive retries, are wiped when the task instance is cleared, expire after a retention, and only the live attempt may write them."
+title: "ADR 0124: a task instance has a state store that survives its retries, so a resumable operator reattaches to its external job"
+linkTitle: "0124 · Task state store"
+weight: 1240
+description: "ADR 0124: Dexaflow serves Airflow 3.3's task state store. A running task reads and writes JSON values scoped to its task instance through the agent, which forwards them to the control plane; the values survive retries, are wiped when the task instance is cleared, expire after a retention, and only the live attempt may write them."
 ---
 
 **Status:** Accepted (2026-12-21)
 **Date:** 2026-12-21
-**Relates:** ADR 0004 (thin agent), ADR 0051 (attempt epoch fence), ADR 0090 (expand and contract migrations), ADR 0104 (tenant policy), ADR 0122 (SIGTERM and on_kill), #2854
+**Relates:** ADR 0004 (thin agent), ADR 0051 (attempt epoch fence), ADR 0090 (expand and contract migrations), ADR 0104 (tenant policy), ADR 0123 (SIGTERM and on_kill), #2854
 
 ## Context
 
@@ -21,7 +21,7 @@ reattaches to the job instead of submitting a new one.
 
 Dexaflow does not provide the key. The mixin logs "task_state_store not
 available, crash recovery is disabled" and every retry submits a new job.
-After a Spot preemption the first job keeps running (ADR 0122 now cancels it
+After a Spot preemption the first job keeps running (ADR 0123 now cancels it
 when the pod gets its SIGTERM, but not when the node is lost without one),
 and the retry pays for the same query a second time. #2854 found this in
 production.

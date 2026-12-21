@@ -91,7 +91,7 @@ func (f *fakeClient) GetTaskSpec(context.Context, *agentv1.GetTaskSpecRequest, .
 	return f.spec, nil
 }
 
-// The task state RPCs (ADR 0123) answer Unimplemented, as an older control
+// The task state RPCs (ADR 0124) answer Unimplemented, as an older control
 // plane does; stateClient in task_state_bridge_test.go serves them.
 func (f *fakeClient) GetTaskState(context.Context, *agentv1.GetTaskStateRequest, ...grpc.CallOption) (*agentv1.GetTaskStateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "no task state store")

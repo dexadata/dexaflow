@@ -1,5 +1,5 @@
 -- 074_task_state_store.up.sql
--- The task state store of Airflow 3.3 (ADR 0123, #2854): JSON values a task
+-- The task state store of Airflow 3.3 (ADR 0124, #2854): JSON values a task
 -- keeps across its retries, one row per (task instance, key).
 --
 -- - The task instance row is the scope: its id is stable across retries and

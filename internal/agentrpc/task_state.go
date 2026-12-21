@@ -16,7 +16,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-// The task state store (ADR 0123, #2854). The control plane takes the scope
+// The task state store (ADR 0124, #2854). The control plane takes the scope
 // (tenant, run, task) from the attempt's credential, never from the request.
 
 // TaskStateMaxValueBytes caps one value, Airflow's default
@@ -43,7 +43,7 @@ type TaskStateStore interface {
 	ClearTaskState(ctx context.Context, id auth.AgentIdentity) error
 }
 
-// SetTaskStateStore wires the task state store (ADR 0123). retention is the
+// SetTaskStateStore wires the task state store (ADR 0124). retention is the
 // default expiry of a key set without one; zero never expires. Without it the
 // RPCs answer Unimplemented and the task sees no state store.
 func (s *Server) SetTaskStateStore(store TaskStateStore, retention time.Duration) {

@@ -5,30 +5,38 @@ import "testing"
 // TestPostgresTailFollowsTheEditionAndRedis: the live tail runs on Postgres
 // in a Cluster server without Redis (ADR 0117, #2733), stays in process in
 // Lite, and on Redis when it is configured; on_demand is the default of
-// both shared tails.
+// both shared tails. A server split into api and scheduler processes runs
+// the tail on Postgres whatever its edition, since a tail kept in one
+// process cannot reach a follower on another.
 func TestPostgresTailFollowsTheEditionAndRedis(t *testing.T) {
 	cases := []struct {
-		edition, redis   string
-		postgres, shared bool
+		edition, role, redis string
+		postgres, shared     bool
 	}{
-		{EditionCluster, "", true, true},
-		{EditionProAlias, "", true, true},
-		{EditionLite, "", false, false},
-		{EditionCluster, "redis://r:6379/0", false, true},
-		{EditionLite, "redis://r:6379/0", false, true},
+		{EditionCluster, "", "", true, true},
+		{EditionProAlias, "", "", true, true},
+		{EditionLite, "", "", false, false},
+		{"", "", "", false, false},
+		{"", RoleAll, "", false, false},
+		{"", RoleAPI, "", true, true},
+		{"", RoleScheduler, "", true, true},
+		{EditionCluster, "", "redis://r:6379/0", false, true},
+		{EditionLite, "", "redis://r:6379/0", false, true},
+		{"", RoleAPI, "redis://r:6379/0", false, true},
 	}
 	for _, tc := range cases {
 		c := &ServerConfig{}
 		c.UI.Edition = tc.edition
+		c.Server.Role = tc.role
 		c.Redis.URL = tc.redis
 		if got := c.PostgresTail(); got != tc.postgres {
-			t.Errorf("%s, redis %q: PostgresTail = %v, want %v", tc.edition, tc.redis, got, tc.postgres)
+			t.Errorf("%s, role %q, redis %q: PostgresTail = %v, want %v", tc.edition, tc.role, tc.redis, got, tc.postgres)
 		}
 		if got := c.SharedTail(); got != tc.shared {
-			t.Errorf("%s, redis %q: SharedTail = %v, want %v", tc.edition, tc.redis, got, tc.shared)
+			t.Errorf("%s, role %q, redis %q: SharedTail = %v, want %v", tc.edition, tc.role, tc.redis, got, tc.shared)
 		}
 		if got := c.Logs.Tail.OnDemand(c.SharedTail()); got != tc.shared {
-			t.Errorf("%s, redis %q: unset publish is on_demand = %v, want %v", tc.edition, tc.redis, got, tc.shared)
+			t.Errorf("%s, role %q, redis %q: unset publish is on_demand = %v, want %v", tc.edition, tc.role, tc.redis, got, tc.shared)
 		}
 	}
 }

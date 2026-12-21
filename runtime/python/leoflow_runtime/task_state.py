@@ -1,4 +1,4 @@
-"""The task state store, ``context["task_state_store"]`` (ADR 0123, #2854).
+"""The task state store, ``context["task_state_store"]`` (ADR 0124, #2854).
 
 Airflow 3.3 gives a running task a small JSON key/value store scoped to its
 task instance: it survives the task's retries and is wiped when the task
@@ -54,7 +54,7 @@ class TaskStateStore:
 
     def _call(self, request: dict) -> dict | None:
         """Sends one request and returns the answer, or None when the control
-        plane serves no state store (an older release), as before ADR 0123."""
+        plane serves no state store (an older release), as before ADR 0124."""
         line = json.dumps(request, separators=(",", ":")).encode() + b"\n"
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(_TIMEOUT_SECONDS)
@@ -119,6 +119,6 @@ class TaskStateStore:
 
 def from_env():
     """The store when the agent offers one, else None (the key stays out of the
-    context, as before ADR 0123)."""
+    context, as before ADR 0124)."""
     path = os.environ.get(SOCKET_ENV, "")
     return TaskStateStore(path) if path else None

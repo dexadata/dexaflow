@@ -1850,7 +1850,7 @@ jobs:
       - name: Task context contract
         run: python -m pytest runtime/python/tests/test_task_sdk_context_contract.py -q
       # The Task SDK's ResumableJobMixin reattaches to its job on a retry
-      # through context["task_state_store"] (ADR 0123, #2854).
+      # through context["task_state_store"] (ADR 0124, #2854).
       - name: Task state store contract
         run: python -m pytest runtime/python/tests/test_task_state_store.py -q
       # A captured operator's on_failure_callback, read off its task in a real
@@ -1861,6 +1861,10 @@ jobs:
       # (#2480): the runtime must set the SDK's current context around both.
       - name: Current context contract
         run: python -m pytest runtime/python/tests/test_task_sdk_current_context.py -q
+      # Records the SDK and providers log through structlog reach the task log
+      # as events, with their level and source (#2852).
+      - name: Structlog events contract
+        run: python -m pytest runtime/python/tests/test_task_sdk_structlog_events.py -q
       # PythonSensor, @task.sensor and TimeDeltaSensor with the args the compiler
       # writes (#2339): the callable read off the task, timedeltas rebuilt.
       - name: Sensor contract

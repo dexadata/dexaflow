@@ -222,7 +222,7 @@ type Server struct {
 	secretAudit      SecretScopeAuditor
 	emptyScopeWarned emptyScopeWarnings
 	liveness         TaskLivenessChecker
-	// taskState serves the task state store (ADR 0123); nil answers
+	// taskState serves the task state store (ADR 0124); nil answers
 	// Unimplemented. Set after the listener starts, so it is read atomically.
 	taskState            atomic.Pointer[taskStateConfig]
 	livenessMode         string

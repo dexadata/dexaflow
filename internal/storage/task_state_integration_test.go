@@ -1,6 +1,6 @@
 //go:build integration
 
-// Package storage_test: the task state store (ADR 0123, #2854) against a real
+// Package storage_test: the task state store (ADR 0124, #2854) against a real
 // Postgres. A value survives the task's retries, a write from an attempt that
 // is not live is refused, a clear wipes the state, an expired key is neither
 // read nor kept, and the REST reads and deletes find it by name.

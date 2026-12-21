@@ -365,7 +365,7 @@ does. For each DAG it reports:
 
 | Column | What it is |
 |---|---|
-| STATUS | `in sync`: the local content label is the version new runs use, so a deploy would build and register nothing. `behind: local equals <label>`: the local content is an older registered version; `dexaflow rollback <dag_id> --to <label>` makes it current again. `drift: local changes not deployed`: the local content is no registered version; a deploy registers it. `not deployed`: the server does not know the DAG (or holds no current version of it). |
+| STATUS | `in sync`: the local content label is the version new runs use, so a deploy would build and register nothing. `behind: local equals <label>`: the local content is a registered version that is not current and not a revert (this checkout does not contain the commit of a newer version, so it may be older than what runs, or the current version was made current by a rollback); `dexaflow rollback <dag_id> --to <label>` makes it current again. `drift: local changes not deployed`: the local content is no registered version; a deploy registers it. `drift: local equals the older <label> (#N) (a revert)`: the local content is an older version, the current version is the newest, and the checkout contains the clean commit of every version above it, so a deploy (or `sync`) makes that version current again without a build if its image is still in the registry. `not deployed`: the server does not know the DAG (or holds no current version of it). |
 | CURRENT VERSION | The label and number of the version new runs use. |
 | REGISTERED | When that version was registered. |
 | PAUSED | The DAG's `is_paused`. |
@@ -375,9 +375,11 @@ The local label is computed by the same code as `dexaflow deploy`, with the
 target's, the workspace's and the cluster's deploy defaults, so `status` and
 `deploy` cannot disagree. Two consequences follow from what the label
 covers. A DAG deployed with an explicit `--dag-version` shows as drift,
-since only a content label says anything about content. And the label starts
-with `git describe` of the project, so a new commit moves it even when the
-DAG's files did not change, exactly as it does for a deploy. A deploy given
+since only a content label says anything about content. And the label
+depends on content only, so a commit that does not touch the DAG leaves it in
+sync. Telling `behind` from a revert needs the commit the current version
+recorded in the clone, so a shallow clone may show `behind` where a full one
+shows a revert. A deploy given
 `--registry`, `--platform` or `--dockerfile` labels with them; pass the same
 flags to `status` (or set `DEXAFLOW_REGISTRY`), since they are part of the
 label.

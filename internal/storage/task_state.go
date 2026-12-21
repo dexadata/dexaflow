@@ -14,7 +14,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/storage/queries"
 )
 
-// The task state store (ADR 0123, #2854): JSON values a task keeps across its
+// The task state store (ADR 0124, #2854): JSON values a task keeps across its
 // retries, scoped to its task instance row and wiped when it is cleared.
 
 // GetTaskState reads one unexpired key of the task instance the credential

@@ -88,7 +88,7 @@ DAGRUN_ATTRIBUTES_NOT_PROVIDED = {
 
 # Every value the agent delivers, so the context is the fullest the runtime builds.
 _AGENT_ENV = {
-    # The agent offers the task state store on a socket (ADR 0123).
+    # The agent offers the task state store on a socket (ADR 0124).
     "DEXAFLOW_TASK_STATE_SOCKET": "/nonexistent/state.sock",
     "LEOFLOW_DAG_ID": "report",
     "LEOFLOW_TASK_ID": "build",
@@ -280,7 +280,7 @@ def test_dag_callback_context_is_the_task_context_and_reason(tmp_path, monkeypat
     # A DAG-level callback answers a settled run, not a raised error, so like
     # Airflow it gets no "exception" (ADR 0113); a Task SDK that annotates the
     # key must not make it expected here.
-    # Nor a task state store: it belongs to a task instance (ADR 0123).
+    # Nor a task state store: it belongs to a task instance (ADR 0124).
     expected = (_sdk_context_keys() - (set(CONTEXT_KEYS_NOT_PROVIDED) - {"reason"})
                 - {"exception", "task_state_store"})
     assert set(context) == expected

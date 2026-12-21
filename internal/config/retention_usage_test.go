@@ -59,7 +59,7 @@ func TestRetentionUsageEventsWindowIsChecked(t *testing.T) {
 }
 
 // TestRetentionTaskStateStoreDays: the task state store keeps a key 30 days
-// by default (ADR 0123), and a window outside 0 to a century fails boot.
+// by default (ADR 0124), and a window outside 0 to a century fails boot.
 func TestRetentionTaskStateStoreDays(t *testing.T) {
 	c, err := LoadServer("", nil)
 	if err != nil {

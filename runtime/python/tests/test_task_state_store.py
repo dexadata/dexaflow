@@ -1,4 +1,4 @@
-"""The task state store (ADR 0123, #2854).
+"""The task state store (ADR 0124, #2854).
 
 ``context["task_state_store"]`` reaches the agent over the Unix socket named by
 DEXAFLOW_TASK_STATE_SOCKET. A fake agent here serves the socket from memory,

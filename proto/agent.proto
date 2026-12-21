@@ -76,7 +76,7 @@ service AgentService {
     // inert by default.
     rpc AwaitAssignment (stream WorkerMessage) returns (stream WorkAssignment);
 
-    // The task state store (ADR 0123, #2854): JSON values the task keeps
+    // The task state store (ADR 0124, #2854): JSON values the task keeps
     // across its retries, scoped by the control plane to the task instance
     // the credential names. Any attempt may read; only the live attempt may
     // write. A control plane older than these answers Unimplemented, and the
@@ -473,7 +473,7 @@ message HeartbeatResponse {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// Task state store (ADR 0123)
+// Task state store (ADR 0124)
 
 message GetTaskStateRequest {
     string key = 1;

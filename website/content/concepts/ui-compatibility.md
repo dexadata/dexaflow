@@ -422,7 +422,10 @@ these differences:
   entry whose `error_detail` the log viewer folds into a traceback of the
   user's code. The agent sets `DEXAFLOW_LOG_EVENTS=1` and the runtime writes
   these as structured lines; `print()` output stays plain text, and the plain
-  text log view prints the traceback as Python does (#2754).
+  text log view prints the traceback as Python does (#2754). Records Airflow
+  and its providers log through structlog are entries the same way, a message
+  of several lines stays one entry, and extra fields (such as a warning's
+  `category`) follow the message as `key=value` (#2852).
 - **Next run.** `next_dagrun_logical_date`, `next_dagrun_run_after` and the
   next data interval bounds hold the DAG's next schedule slot, never before its
   `start_date`, in the schedule's time zone; `null` with no repeating cron
@@ -469,7 +472,7 @@ Known gaps the 3.3 UI exposes, none of them a crash:
     the task state store through the API (`PUT`, `PATCH`
     `.../taskInstances/{task_id}/state-store/{key}`) answers `501` too; its
     list, key read and deletes are served
-    ([ADR 0123](/project/adrs/0123-task-state-store/)).
+    ([ADR 0124](/project/adrs/0124-task-state-store/)).
   - Partitioned runs: `GET /ui/partitioned_dag_runs` answers an empty list and
     `GET /ui/pending_partitioned_dag_run/{dag_id}` answers `501`.
   - Bulk actions on task instances (`PATCH .../dagRuns/{dag_run_id}/taskInstances`)

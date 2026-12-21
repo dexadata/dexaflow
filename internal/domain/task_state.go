@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// The task state store (ADR 0123, #2854).
+// The task state store (ADR 0124, #2854).
 
 // TaskStateMaxKeys is how many live keys one task instance may hold.
 const TaskStateMaxKeys = 100

@@ -13,7 +13,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-// The task state store routes of Airflow 3.3 (ADR 0123, #2854): a task
+// The task state store routes of Airflow 3.3 (ADR 0124, #2854): a task
 // instance's keys are listed, read and deleted. Writes are the task's own.
 
 const taskStateStorePath = "/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store"
