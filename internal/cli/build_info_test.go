@@ -70,8 +70,9 @@ func TestCollectBuildInfoFromGitAndGitHub(t *testing.T) {
 
 // TestCollectBuildInfoMarksADirtyCheckout: a project with uncommitted
 // changes, tracked or untracked, is built from more than its commit, and the
-// build info says so; the compiled dag.json a deploy leaves does not count,
-// and a change outside the project does not either.
+// build info says so; the compiled dag.json a deploy leaves, Python bytecode
+// and a virtual environment do not count, and a change outside the project
+// does not either.
 func TestCollectBuildInfoMarksADirtyCheckout(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -84,7 +85,15 @@ func TestCollectBuildInfoMarksADirtyCheckout(t *testing.T) {
 	if got := collectBuildInfo(ctx, dir, env); got.Dirty {
 		t.Errorf("a clean checkout is dirty: %+v", got)
 	}
-	for name, path := range map[string]string{"outside the project": filepath.Join(root, "notes.txt"), "the compiled spec": filepath.Join(dir, "dag.json")} {
+	for name, path := range map[string]string{
+		"outside the project": filepath.Join(root, "notes.txt"), "the compiled spec": filepath.Join(dir, "dag.json"),
+		"bytecode": filepath.Join(dir, "lib", "__pycache__", "helpers.cpython-312.pyc"), "a stray pyc": filepath.Join(dir, "old.pyc"),
+		"a virtual environment": filepath.Join(dir, ".venv", "pyvenv.cfg"),
+		"a venv":                filepath.Join(dir, "venv", "pyvenv.cfg"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
