@@ -183,6 +183,20 @@ RUN pip install --no-cache-dir "apache-airflow-task-sdk==${AIRFLOW_TASK_SDK_VERS
 ARG CERTIFI_VERSION=2026.10.19
 RUN pip install --no-cache-dir "certifi==${CERTIFI_VERSION}"
 
+# tenacity also comes in transitively with the Task SDK (>=8.3.0), so unpinned
+# it is whatever release was newest when this layer was built. A DAG image
+# built without a daemon (ADR 0078) resolves its `requirements:` with every
+# package of this image pinned, and google-genai, which the current
+# apache-airflow-providers-google needs, caps tenacity under 9.2.0: with
+# 9.2.1 here, that build fell back to apache-airflow-providers-google 6.0.0,
+# a release for Airflow 2 that fails to import. 9.1.4 is the newest release
+# under that cap and the one runtime/data/requirements.txt locks. The build
+# also detects a package held back this way and keeps the whole build
+# (internal/cli/wheels.go), so this pin only keeps the common connector on
+# the faster path. Raise it when google-genai allows a newer tenacity.
+ARG TENACITY_VERSION=9.1.4
+RUN pip install --no-cache-dir "tenacity==${TENACITY_VERSION}"
+
 # setuptools is upgraded ONLY where the base image already ships it. The
 # python:3.10 and 3.11 slim images preinstall setuptools 79.0.1, whose vendored
 # jaraco.context 5.3.0 (CVE-2026-23949) and wheel 0.45.1 (CVE-2026-24049) are
@@ -224,7 +238,7 @@ ENTRYPOINT ["dexaflow-agent"]
 # Every package comes from runtime/data/requirements.txt, compiled with hashes
 # from requirements.in (runtime/data/README.md), so a rebuild installs the same
 # files and pip refuses anything else. The lock repeats the base's own pins
-# (Task SDK, certifi), so nothing above moves; only setuptools moves, to a
+# (Task SDK, certifi, tenacity), so nothing above moves; only setuptools moves, to a
 # release without pkg_resources (runtime/data/README.md). The lock is complete
 # and was resolved with runtime/data/overrides.txt, which lifts declared
 # bounds on purpose, so pip installs it as is (--no-deps) instead of resolving

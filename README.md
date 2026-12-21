@@ -1,17 +1,18 @@
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/static/assets/wordmark-dark.png">
+    <img src="website/static/assets/wordmark-light.png" alt="Dexaflow" width="420">
+  </picture>
+</h1>
+
 <p align="center">
-  <img src="website/static/assets/icon-256.png" alt="Dexaflow" width="140">
+  <strong>An open source (Apache 2.0), container-native workflow orchestrator, compatible with the Apache Airflow UI &amp; REST API.</strong>
 </p>
 
-<h1 align="center">Dexaflow</h1>
-
 <p align="center">
-  <strong>A fast, container-native workflow orchestrator — compatible with the Apache Airflow UI &amp; REST API.</strong>
-</p>
-
-<p align="center">
-  <em>The workflow orchestrator that ate Apache Airflow's lunch.<br>
-  Same UI. Same vocabulary. Zero of the pain.<br>
-  <strong>Native map-reduce for ML/AI</strong> — fan-out + reduce as a Python list comprehension, no XCom plumbing, no broker, no special operator.</em>
+  <em>Run DAGs written with the Apache Airflow Task SDK on Kubernetes, one container image per DAG.<br>
+  Same Apache Airflow UI. Same vocabulary. Built to work alongside the Airflow ecosystem.<br>
+  <strong>Native map-reduce for ML/AI</strong>: fan-out + reduce as a Python list comprehension, no XCom plumbing, no broker, no special operator.</em>
 </p>
 
 <p align="center">
@@ -117,38 +118,38 @@ Full guide for both tracks → **[Installation](https://dexaflow.dexadata.ai/get
 
 ---
 
-## The Five Wounds Apache Airflow Will Not Heal
+## Why Dexaflow
 
-Airflow is the most widely deployed workflow orchestrator on earth. It is also the one that bleeds the most in production. Every data engineer recognizes these wounds:
+Apache Airflow defined how data teams describe workflows: DAGs, tasks, trigger rules, the TaskFlow API and a UI that a whole industry knows. Dexaflow builds on that work. It keeps the Airflow authoring model and the Apache Airflow UI, and changes how a DAG is packaged and run, for teams on Kubernetes that want:
 
-- **The scheduler that stalls.** Three seconds between tasks. Ten when the cluster is busy. Pipelines that should run in two minutes take twenty.
-- **The triggerer that suffocates.** Above five hundred concurrent sensors, the Python asyncio loop chokes. Sensors stop firing. SLAs miss.
-- **The DAG file that re-parses itself to death.** Every scheduler loop opens every `.py` file in `/dags`. CPU spikes for nothing. Memory grows. Restarts become a ritual.
-- **The worker that leaks until it dies.** Long-running Celery workers accumulate file descriptors, database connections, half-loaded modules. OOMKilled at three in the morning. Always.
-- **The dependency hell that has no door.** `pandas==1.0` for the legacy DAG, `pandas==2.0` for the new one. One Airflow image. Pick a side. Cry either way.
+- **Short gaps between tasks.** A Go scheduler works over pre-compiled specs, so a task starts as soon as its dependencies are met.
+- **DAGs compiled once.** A DAG becomes an immutable artifact at build time; the control plane never parses Python.
+- **Many sensors on few resources.** A deferred sensor is a goroutine, not a worker slot.
+- **A fresh worker for every task.** Each task runs in its own short-lived pod.
+- **Dependencies per DAG.** Each DAG has its own image, so `pandas==1.0` and `pandas==2.0` live side by side.
 
-Dexaflow was built to close these five wounds, on day one, by construction.
+Airflow can reach much of this today with the `KubernetesExecutor` and the `KubernetesPodOperator`. Dexaflow makes that shape the default and the only mode. If Airflow serves your team well, it remains a great choice; Dexaflow is for teams that want this particular trade-off, with the tools and habits they already have.
 
-## How It Closes Them
+## How It Works
 
 Dexaflow does not invent a new execution model. Pod-per-task is the right pattern, and Airflow's `KubernetesExecutor` proved it years ago. What Dexaflow does is **strip out the Python overhead from every layer of the orchestration stack**:
 
-| Wound | Airflow today | Dexaflow |
+| Area | Typical Airflow deployment | Dexaflow |
 |---|---|---|
-| Scheduler decision | A Python loop that re-reads DAG files and holds the GIL | **A Go loop over pre-compiled specs.** Planning 1,000 active runs of 20 tasks takes 4.7 ms; the database read before it is the larger cost, 555 ms at 100,000 task instances, and is being lowered ([measured](test/load/BASELINE.md#scheduler-tick-read)) |
+| Scheduler decision | A Python scheduler loop | **A Go loop over pre-compiled specs.** Planning 1,000 active runs of 20 tasks takes 4.7 ms; the database read before it is the larger cost, 555 ms at 100,000 task instances, and is being lowered ([measured](test/load/BASELINE.md#scheduler-tick-read)) |
 | Sensor concurrency | Bounded by the asyncio Triggerer | **A deferred sensor is a goroutine, not a worker slot** (by design; no load test of sensor count yet) |
-| DAG parsing cost | Re-parsed every scheduler loop | **Zero**: the DAG is compiled once to an immutable spec |
-| Worker lifecycle | Long-lived, leak-prone | **Ephemeral pod per task**: spawn, run, die |
+| DAG parsing cost | Parsed periodically by the DAG processor | **Zero**: the DAG is compiled once to an immutable spec |
+| Worker lifecycle | Long-lived (Celery) or a pod per task (`KubernetesExecutor`) | **Ephemeral pod per task**: spawn, run, die |
 | Worker image | One shared Airflow image for every DAG | **Each DAG is its own image**, built from its own dependencies |
-| Dependency isolation | Workaround via `KubernetesPodOperator` | **Native**: every DAG is a container |
+| Dependency isolation | Per task, via `KubernetesPodOperator` | **Native**: every DAG is a container |
 | Code change to running DAG | Rebuild and roll the shared image | **About a third of a second** for a code-only deploy with a local registry, whatever the dependencies ([measured](test/load/BASELINE.md#code-only-deploy)) |
-| Observability | Retrofitted with effort | **Native**: Prometheus, OpenTelemetry and structured logs |
+| Observability | StatsD and OpenTelemetry, configured per deployment | **Native**: Prometheus, OpenTelemetry and structured logs |
 
 Every number above links to the run that produced it, with the commit and the
 host; the rest are properties of the design, stated as such. The full set is
 in [the performance baseline](test/load/BASELINE.md).
 
-This is not marketing. This is what falls out of replacing a Python control plane with Go and embracing the container as the unit of isolation.
+These follow from running the control plane in Go and using the container as the unit of isolation.
 
 ## What Dexaflow Is
 
@@ -382,26 +383,26 @@ TOKEN=$(./bin/dexaflow auth create-token --username admin@dexaflow.local --passw
 
 > The Airflow 3.3.2 UI ships embedded in the server and is served at `/` (see the one-command demo above and `docs/ui-compatibility.md`). The Scalar API reference is at `/docs`. Load tests are the remaining Phase 6 work.
 
-## Honest Comparison
+## Comparison
 
-We have no patience for marketing fiction. Here is where Dexaflow sits in the landscape:
+Here is where Dexaflow sits next to the projects it learns from:
 
 | | Airflow | Argo Workflows | Prefect | Dagster | **Dexaflow** |
 |---|---|---|---|---|---|
 | Language of control plane | Python | Go | Python | Python | **Go** |
 | Pod-per-task model | Optional (KubernetesExecutor) | Yes | Optional | Optional | **Yes, only mode** |
-| Dependency isolation per DAG | Workaround | Manual | Partial | Partial | **Native** |
+| Dependency isolation per DAG | Via `KubernetesPodOperator` | Manual | Partial | Partial | **Native** |
 | UI familiar to Airflow users | Yes | No | No | No | **Yes (Airflow UI)** |
-| GitOps-first DAG model | No | Yes | Partial | Partial | **Yes** |
+| GitOps-first DAG model | Partial (Git DAG bundles) | Yes | Partial | Partial | **Yes** |
 | Scheduler in Go (no GIL) | No | Yes | No | No | **Yes** |
-| Native observability | Add-on | Partial | Partial | Yes | **Built-in** |
-| Mental model | Celery-era | K8s-native | Python-native | Software-defined assets | **K8s-native + Airflow vocabulary** |
+| Native observability | Yes (StatsD, OpenTelemetry) | Partial | Partial | Yes | **Built-in** |
+| Mental model | Python-native, pluggable executors | K8s-native | Python-native | Software-defined assets | **K8s-native + Airflow vocabulary** |
 
-We borrow from Argo Workflows (container-native), from Prefect (modern developer experience), and from Airflow (the UI and vocabulary). We do not pretend we invented any of those. We just put them together in a way nobody had.
+We borrow from Argo Workflows (container-native), from Prefect (modern developer experience), and from Airflow (the UI and vocabulary). We did not invent any of those. Dexaflow puts them together for teams that run on Kubernetes.
 
 ## Engineering Discipline
 
-Dexaflow holds itself to a higher bar than most open source projects, because workflow orchestrators must be boring and reliable to be useful:
+Dexaflow aims for a high bar, because workflow orchestrators must be boring and reliable to be useful:
 
 - **Strict TDD** — every line of production code is preceded by a failing test ([ADR 0011](https://dexaflow.dexadata.ai/project/adrs/0011-tdd-strict/))
 - **golangci-lint A+ stack** — the goreportcard checks (gofmt, govet, gocyclo ≤ 15, golint, ineffassign, misspell) enforced in CI from the first commit ([ADR 0012](https://dexaflow.dexadata.ai/project/adrs/0012-code-quality-standards/))
@@ -452,9 +453,9 @@ We also studied the source of Argo Workflows, Prefect, and Dagster carefully. Ea
 
 ---
 
-> **Star the repo if you have ever waited five seconds for an Airflow task to start.**
+> **Star the repo if Dexaflow is useful to you.**
 > **Watch the repo if you want a heads-up on every release.**
-> **Open an issue if you have a chronic Airflow pain we have not addressed yet — pre-1.0 is the time to shape the API.**
+> **Open an issue if a DAG that runs on Apache Airflow does not run on Dexaflow: pre-1.0 is the time to shape the API.**
 
 ---
 

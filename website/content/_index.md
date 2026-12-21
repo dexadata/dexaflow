@@ -1,12 +1,13 @@
 ---
 title: Dexaflow
 linkTitle: Home
-description: A Go control plane with an Airflow-compatible UI and REST API — container-native orchestration with native map-reduce, and none of the Python pain.
+description: Run DAGs written with the Apache Airflow Task SDK on Kubernetes, one container image per DAG, with a Go control plane, the Apache Airflow UI and native map-reduce.
 ---
 
-{{% blocks/cover title="Dexaflow" subtitle="The orchestrator that ate Airflow's lunch" image_anchor="top" height="med" color="primary" %}}
-A **Go control plane** with an Airflow-compatible UI and REST API — zero of the
-Python pain. Native map-reduce for ML/AI: fan-out + reduce as a list comprehension.
+{{% blocks/cover title="Dexaflow" subtitle="Open source, built on the Apache Airflow Task SDK" image_anchor="top" height="med" color="primary" %}}
+An **open source** (Apache 2.0) **Go control plane** with an Airflow-compatible
+UI and REST API, built to work alongside the Airflow ecosystem. Native map-reduce for ML/AI: fan-out +
+reduce as a list comprehension.
 
 <a class="btn btn-lg btn-primary me-3 mb-4" href="/get-started/quickstart/">
   Get started <i class="fas fa-arrow-alt-circle-right ms-2"></i>

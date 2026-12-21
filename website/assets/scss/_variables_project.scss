@@ -1,31 +1,32 @@
 /*
-  Leoflow brand palette — Docsy/Bootstrap SCSS overrides.
+  Dexaflow brand palette, Docsy/Bootstrap SCSS overrides.
 
   Imported by Docsy BEFORE Bootstrap (td/_main.scss order:
   functions -> variables_forward -> variables_project -> variables -> bootstrap),
   so values set here (no !default) win over Docsy's defaults and feed Bootstrap's
-  colour system — including the auto-derived dark-theme (data-bs-theme="dark")
+  colour system, including the auto-derived dark-theme (data-bs-theme="dark")
   tints/shades in Bootstrap 5.3.
 
-  Colours are sampled from the brand logo (website/static/assets/logo.png / icon.png):
-    - navy   #2C4089  the wordmark + outline colour  -> $primary
-    - magenta#AC1F6E  the pinwheel accent            -> $secondary
-    - green  #7DAE1F  (derived, darkened lime for AA) -> accent, used in styles
-    - orange #F4AB4C  the lion                        -> accent only
+  Colours follow the DexaData brand (dexadata.ai): the "//" mark is #3B82F6 on
+  black. #3B82F6 is too light for text on white, so $primary uses the darker
+  #2563EB (5.2:1 on white, AA); $secondary is near-black slate.
+    - blue   #2563EB  links, buttons, hero        -> $primary
+    - slate  #0F172A  dark sections, accents      -> $secondary
+    - green  #7DAE1F  accent, used in styles
+    - orange #F4AB4C  accent only
 
-  Contrast (WCAG) on white: navy 9.5:1 (AAA), magenta 6.6:1 (AA). Dark-mode link
-  readability is handled in _variables_project_after_bs.scss.
+  Dark-mode link readability is handled in _variables_project_after_bs.scss.
 
   SINGLE-VARIABLE SWAP: change $primary below to re-skin the whole site (links,
   buttons, hero, section paint, cards). $secondary is the accent.
 */
 
-$primary: #2c4089; // brand navy
-$secondary: #ac1f6e; // brand magenta
+$primary: #2563eb; // DexaData blue, AA on white
+$secondary: #0f172a; // slate
 
 // Brand accents (not Bootstrap theme colours; consumed by _styles_project.scss).
-$lf-navy: #2c4089;
-$lf-magenta: #ac1f6e;
+$lf-navy: #1e40af;
+$lf-magenta: #3b82f6;
 $lf-green: #7dae1f;
 $lf-orange: #f4ab4c;
 

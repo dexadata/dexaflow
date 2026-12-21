@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The data variant of the task image (runtime/data/README.md) installs its lock
 # on top of the base with `pip --no-deps`, so whatever the lock pins wins. The
-# base pins the Task SDK and certifi as ARG defaults in runtime/Dockerfile, and
-# the data lock repeats both: runtime/data/requirements.in states them and
+# base pins the Task SDK, certifi and tenacity as ARG defaults in
+# runtime/Dockerfile, and the data lock repeats them: runtime/data/requirements.in states them and
 # runtime/data/requirements.txt locks them. The README says "bump them in
 # both", and a sentence cannot fail a build. A bump of the Dockerfile alone
 # would ship a data image that silently moves the SDK or the CA bundle back
@@ -24,6 +24,7 @@ root = sys.argv[1]
 PINS = {
 	"AIRFLOW_TASK_SDK_VERSION": "apache-airflow-task-sdk",
 	"CERTIFI_VERSION": "certifi",
+	"TENACITY_VERSION": "tenacity",
 }
 
 
@@ -82,9 +83,9 @@ self_test() {
 
 	_mkroot() { # <dir>
 		mkdir -p "$1/runtime/data"
-		printf 'ARG AIRFLOW_TASK_SDK_VERSION=1.3.1\nARG CERTIFI_VERSION=2026.10.19\n' >"$1/runtime/Dockerfile"
-		printf 'apache-airflow-task-sdk==1.3.1\ncertifi==2026.10.19\ndbt-core\n' >"$1/runtime/data/requirements.in"
-		printf 'apache-airflow-task-sdk==1.3.1 \\\n    --hash=sha256:aa\ncertifi==2026.10.19 \\\n    --hash=sha256:bb\n' >"$1/runtime/data/requirements.txt"
+		printf 'ARG AIRFLOW_TASK_SDK_VERSION=1.3.1\nARG CERTIFI_VERSION=2026.10.19\nARG TENACITY_VERSION=9.1.4\n' >"$1/runtime/Dockerfile"
+		printf 'apache-airflow-task-sdk==1.3.1\ncertifi==2026.10.19\ntenacity==9.1.4\ndbt-core\n' >"$1/runtime/data/requirements.in"
+		printf 'apache-airflow-task-sdk==1.3.1 \\\n    --hash=sha256:aa\ncertifi==2026.10.19 \\\n    --hash=sha256:bb\ntenacity==9.1.4 \\\n    --hash=sha256:cc\n' >"$1/runtime/data/requirements.txt"
 	}
 
 	_case() { # <name> <want-rc> <want-substring> <mutator>

@@ -30,7 +30,9 @@ import (
 // answers --version and `python find` (failing with a nopython file).
 // `pip compile` pins every requirement of
 // its last argument to the version it names, or to the content of the
-// version file (1.0 without one), with a hash of the pin, and keeps a copy
+// version file (1.0 without one), or of the heldback file when it runs with
+// constraints, with a hash of the pin (a failfree file fails it when it
+// runs without constraints), and keeps a copy
 // of its constraints in constraints.txt; a fail file makes
 // it fail with that file as its standard error. `pip install` lays out, for
 // each line of -r, a package, its dist-info with a RECORD, and a console
@@ -46,23 +48,25 @@ if [ "$1" = "python" ]; then
   echo /usr/bin/python3; exit 0
 fi
 if [ -f "$d/fail" ]; then cat "$d/fail" >&2; exit 2; fi
-sub="$2"; out=""; target=""; reqs=""; last=""
+sub="$2"; out=""; target=""; reqs=""; last=""; con=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2;;
     --target) target="$2"; shift 2;;
     -r) reqs="$2"; shift 2;;
-    -c) cp "$2" "$d/constraints.txt"; shift 2;;
+    -c) cp "$2" "$d/constraints.txt"; con=1; shift 2;;
     --python-platform|--python-version|--only-binary) shift 2;;
     *) last="$1"; shift;;
   esac
 done
 if [ "$sub" = compile ]; then
+  if [ -z "$con" ] && [ -f "$d/failfree" ]; then echo "error: no solution without the base" >&2; exit 1; fi
   : > "$out"
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     n=$(echo "$line" | sed 's/[^A-Za-z0-9._-].*//')
     v=$(echo "$line" | sed -n 's/.*==\([^ ;]*\).*/\1/p')
+    [ -z "$v" ] && [ -n "$con" ] && [ -f "$d/heldback" ] && v=$(cat "$d/heldback")
     [ -z "$v" ] && v=$(cat "$d/version" 2>/dev/null || echo 1.0)
     printf '%s==%s \\\n    --hash=sha256:%s\n' "$n" "$v" "$(printf '%s' "$n$v" | sha256sum | cut -c1-64)" >> "$out"
   done < "$last"
@@ -342,6 +346,60 @@ func TestUnpinnedDependenciesTakeTheDependencyLayer(t *testing.T) {
 	}
 	if tags := depsTags(t, host); len(tags) != 2 {
 		t.Errorf("dependency tags = %q, want one per resolution", tags)
+	}
+}
+
+// A dependency the packages of the base hold back to an older release than
+// it resolves to without them keeps the whole build, which may move a
+// package of the base, and the reason names both versions; uv resolves
+// without the constraints only for such a dependency, not for one pinned to
+// one version.
+func TestADependencyTheBaseHoldsBackKeepsTheWholeBuild(t *testing.T) {
+	d := testDeps()
+	dir, _, uv := wheelProject(t, d, "[apache-airflow-providers-google]")
+	for name, v := range map[string]string{"version": "23.1.0", "heldback": "6.0.0"} {
+		if err := os.WriteFile(filepath.Join(uv, name), []byte(v), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	split, why := splitOf(t, d, dir)
+	if split != nil {
+		t.Fatalf("split = %+v, want the whole build", split)
+	}
+	for _, want := range []string{"apache-airflow-providers-google", "6.0.0", "23.1.0", "packages of the base image"} {
+		if !strings.Contains(why, want) {
+			t.Errorf("reason %q does not say %q", why, want)
+		}
+	}
+	calls := uvCalls(t, uv)
+	if len(calls) != 2 || strings.Contains(calls[0], " -c ") == strings.Contains(calls[1], " -c ") {
+		t.Errorf("uv calls = %q, want one resolution with the base's constraints and one without", calls)
+	}
+
+	if err := os.WriteFile(filepath.Join(uv, "failfree"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if split, why = splitOf(t, d, dir); split == nil || split.Wheels == nil {
+		t.Errorf("split = %+v (%q), want the dependency layer when only the resolution without the base fails", split, why)
+	}
+	for _, f := range []string{"failfree", "heldback"} {
+		if err := os.Remove(filepath.Join(uv, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if split, why = splitOf(t, d, dir); split == nil || split.Wheels == nil {
+		t.Errorf("split = %+v (%q), want the dependency layer when the base holds nothing back", split, why)
+	}
+
+	if err := os.Remove(filepath.Join(uv, "calls.log")); err != nil {
+		t.Fatal(err)
+	}
+	editYAML(t, dir, "[apache-airflow-providers-google]", "[apache-airflow-providers-google==23.1.0]")
+	if split, why = splitOf(t, d, dir); split == nil || split.Wheels == nil {
+		t.Fatalf("pinned: split = %+v (%q), want the dependency layer", split, why)
+	}
+	if calls := uvCalls(t, uv); len(calls) != 1 {
+		t.Errorf("pinned: uv calls = %q, want only the resolution with the base's constraints", calls)
 	}
 }
 
