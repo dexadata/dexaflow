@@ -32,4 +32,5 @@ Manage authentication tokens.
 * [dexaflow auth create-user](/reference/cli/dexaflow_auth_create-user/)	 - Create a user on the control plane (admin only).
 * [dexaflow auth login](/reference/cli/dexaflow_auth_login/)	 - Authenticate to a control plane (Cluster) and store the token.
 * [dexaflow auth tokens](/reference/cli/dexaflow_auth_tokens/)	 - List and revoke API tokens.
+* [dexaflow auth update-user](/reference/cli/dexaflow_auth_update-user/)	 - Change a user's roles, password or active state (admin only).
 

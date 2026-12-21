@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_ci/
 title: "dexaflow ci"
 linkTitle: "ci"
-weight: 21
+weight: 22
 ---
 
 Set up a CI pipeline that deploys the workspace.

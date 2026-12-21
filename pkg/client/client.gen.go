@@ -686,7 +686,13 @@ type HealthInfo struct {
 // PatchUserRequest defines model for PatchUserRequest.
 type PatchUserRequest struct {
 	// IsActive false deactivates the account, true reactivates it.
-	IsActive bool `json:"is_active"`
+	IsActive *bool `json:"is_active,omitempty"`
+
+	// Password A new password, 8 characters to 72 bytes. Ends the account's sessions.
+	Password *string `json:"password,omitempty"`
+
+	// Roles The account's new roles, replacing the ones it has. An empty list removes them all.
+	Roles *[]string `json:"roles,omitempty"`
 }
 
 // TaskExecution defines model for TaskExecution.
@@ -1681,32 +1687,44 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v2/users (the `CreateUser` operationId).
 	CreateUser(ctx context.Context, body CreateUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PatchUserWithBody Activate or deactivate a user
+	// PatchUserWithBody Change a user
 	//
-	// Admin-only. Deactivates or reactivates an account of the caller's
-	// tenant. A deactivated user's sessions and API tokens stop working at
-	// their next request, their token renewal is refused, and they cannot
-	// sign in; reactivating restores access with a fresh sign-in. The change
-	// and a user.deactivate or user.activate audit entry are written
-	// together. is_active is the only field accepted. An admin cannot
-	// deactivate their own account. A user of another tenant answers 404.
-	// Requires the write:user permission.
+	// Admin-only. Changes an account of the caller's tenant: is_active
+	// deactivates or reactivates it, roles replaces its roles (an empty list
+	// removes them all), and password sets a new password. Send at least one.
+	// A deactivated user's sessions and API tokens stop working at their
+	// next request, their token renewal is refused, and they cannot sign in;
+	// reactivating restores access with a fresh sign-in. A new password ends
+	// the user's sessions; its API tokens stay. Roles and the password apply
+	// to a local password account only: a single sign-on or trusted issuer
+	// user gets its roles from the identity provider and answers 409. Each
+	// part changed is written together with its audit entry
+	// (user.deactivate or user.activate, user.roles_set,
+	// user.password_set). An admin cannot deactivate their own account, and
+	// no change may leave the tenant without an active admin (409). A user
+	// of another tenant answers 404. Requires the write:user permission.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with PATCH /api/v2/users/{user_id} (the `PatchUser` operationId).
 	PatchUserWithBody(ctx context.Context, userId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PatchUser Activate or deactivate a user
+	// PatchUser Change a user
 	//
-	// Admin-only. Deactivates or reactivates an account of the caller's
-	// tenant. A deactivated user's sessions and API tokens stop working at
-	// their next request, their token renewal is refused, and they cannot
-	// sign in; reactivating restores access with a fresh sign-in. The change
-	// and a user.deactivate or user.activate audit entry are written
-	// together. is_active is the only field accepted. An admin cannot
-	// deactivate their own account. A user of another tenant answers 404.
-	// Requires the write:user permission.
+	// Admin-only. Changes an account of the caller's tenant: is_active
+	// deactivates or reactivates it, roles replaces its roles (an empty list
+	// removes them all), and password sets a new password. Send at least one.
+	// A deactivated user's sessions and API tokens stop working at their
+	// next request, their token renewal is refused, and they cannot sign in;
+	// reactivating restores access with a fresh sign-in. A new password ends
+	// the user's sessions; its API tokens stay. Roles and the password apply
+	// to a local password account only: a single sign-on or trusted issuer
+	// user gets its roles from the identity provider and answers 409. Each
+	// part changed is written together with its audit entry
+	// (user.deactivate or user.activate, user.roles_set,
+	// user.password_set). An admin cannot deactivate their own account, and
+	// no change may leave the tenant without an active admin (409). A user
+	// of another tenant answers 404. Requires the write:user permission.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2596,16 +2614,22 @@ func (c *Client) CreateUser(ctx context.Context, body CreateUserJSONRequestBody,
 	return c.Client.Do(req)
 }
 
-// PatchUserWithBody Activate or deactivate a user
+// PatchUserWithBody Change a user
 //
-// Admin-only. Deactivates or reactivates an account of the caller's
-// tenant. A deactivated user's sessions and API tokens stop working at
-// their next request, their token renewal is refused, and they cannot
-// sign in; reactivating restores access with a fresh sign-in. The change
-// and a user.deactivate or user.activate audit entry are written
-// together. is_active is the only field accepted. An admin cannot
-// deactivate their own account. A user of another tenant answers 404.
-// Requires the write:user permission.
+// Admin-only. Changes an account of the caller's tenant: is_active
+// deactivates or reactivates it, roles replaces its roles (an empty list
+// removes them all), and password sets a new password. Send at least one.
+// A deactivated user's sessions and API tokens stop working at their
+// next request, their token renewal is refused, and they cannot sign in;
+// reactivating restores access with a fresh sign-in. A new password ends
+// the user's sessions; its API tokens stay. Roles and the password apply
+// to a local password account only: a single sign-on or trusted issuer
+// user gets its roles from the identity provider and answers 409. Each
+// part changed is written together with its audit entry
+// (user.deactivate or user.activate, user.roles_set,
+// user.password_set). An admin cannot deactivate their own account, and
+// no change may leave the tenant without an active admin (409). A user
+// of another tenant answers 404. Requires the write:user permission.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2622,16 +2646,22 @@ func (c *Client) PatchUserWithBody(ctx context.Context, userId string, contentTy
 	return c.Client.Do(req)
 }
 
-// PatchUser Activate or deactivate a user
+// PatchUser Change a user
 //
-// Admin-only. Deactivates or reactivates an account of the caller's
-// tenant. A deactivated user's sessions and API tokens stop working at
-// their next request, their token renewal is refused, and they cannot
-// sign in; reactivating restores access with a fresh sign-in. The change
-// and a user.deactivate or user.activate audit entry are written
-// together. is_active is the only field accepted. An admin cannot
-// deactivate their own account. A user of another tenant answers 404.
-// Requires the write:user permission.
+// Admin-only. Changes an account of the caller's tenant: is_active
+// deactivates or reactivates it, roles replaces its roles (an empty list
+// removes them all), and password sets a new password. Send at least one.
+// A deactivated user's sessions and API tokens stop working at their
+// next request, their token renewal is refused, and they cannot sign in;
+// reactivating restores access with a fresh sign-in. A new password ends
+// the user's sessions; its API tokens stay. Roles and the password apply
+// to a local password account only: a single sign-on or trusted issuer
+// user gets its roles from the identity provider and answers 409. Each
+// part changed is written together with its audit entry
+// (user.deactivate or user.activate, user.roles_set,
+// user.password_set). An admin cannot deactivate their own account, and
+// no change may leave the tenant without an active admin (409). A user
+// of another tenant answers 404. Requires the write:user permission.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5443,32 +5473,44 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v2/users (the `CreateUser` operationId).
 	CreateUserWithResponse(ctx context.Context, body CreateUserJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUserResponse, error)
 
-	// PatchUserWithBodyWithResponse Activate or deactivate a user
+	// PatchUserWithBodyWithResponse Change a user
 	//
-	// Admin-only. Deactivates or reactivates an account of the caller's
-	// tenant. A deactivated user's sessions and API tokens stop working at
-	// their next request, their token renewal is refused, and they cannot
-	// sign in; reactivating restores access with a fresh sign-in. The change
-	// and a user.deactivate or user.activate audit entry are written
-	// together. is_active is the only field accepted. An admin cannot
-	// deactivate their own account. A user of another tenant answers 404.
-	// Requires the write:user permission.
+	// Admin-only. Changes an account of the caller's tenant: is_active
+	// deactivates or reactivates it, roles replaces its roles (an empty list
+	// removes them all), and password sets a new password. Send at least one.
+	// A deactivated user's sessions and API tokens stop working at their
+	// next request, their token renewal is refused, and they cannot sign in;
+	// reactivating restores access with a fresh sign-in. A new password ends
+	// the user's sessions; its API tokens stay. Roles and the password apply
+	// to a local password account only: a single sign-on or trusted issuer
+	// user gets its roles from the identity provider and answers 409. Each
+	// part changed is written together with its audit entry
+	// (user.deactivate or user.activate, user.roles_set,
+	// user.password_set). An admin cannot deactivate their own account, and
+	// no change may leave the tenant without an active admin (409). A user
+	// of another tenant answers 404. Requires the write:user permission.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PATCH /api/v2/users/{user_id} (the `PatchUser` operationId).
 	PatchUserWithBodyWithResponse(ctx context.Context, userId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchUserResponse, error)
 
-	// PatchUserWithResponse Activate or deactivate a user
+	// PatchUserWithResponse Change a user
 	//
-	// Admin-only. Deactivates or reactivates an account of the caller's
-	// tenant. A deactivated user's sessions and API tokens stop working at
-	// their next request, their token renewal is refused, and they cannot
-	// sign in; reactivating restores access with a fresh sign-in. The change
-	// and a user.deactivate or user.activate audit entry are written
-	// together. is_active is the only field accepted. An admin cannot
-	// deactivate their own account. A user of another tenant answers 404.
-	// Requires the write:user permission.
+	// Admin-only. Changes an account of the caller's tenant: is_active
+	// deactivates or reactivates it, roles replaces its roles (an empty list
+	// removes them all), and password sets a new password. Send at least one.
+	// A deactivated user's sessions and API tokens stop working at their
+	// next request, their token renewal is refused, and they cannot sign in;
+	// reactivating restores access with a fresh sign-in. A new password ends
+	// the user's sessions; its API tokens stay. Roles and the password apply
+	// to a local password account only: a single sign-on or trusted issuer
+	// user gets its roles from the identity provider and answers 409. Each
+	// part changed is written together with its audit entry
+	// (user.deactivate or user.activate, user.roles_set,
+	// user.password_set). An admin cannot deactivate their own account, and
+	// no change may leave the tenant without an active admin (409). A user
+	// of another tenant answers 404. Requires the write:user permission.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9040,16 +9082,22 @@ func (c *ClientWithResponses) CreateUserWithResponse(ctx context.Context, body C
 	return ParseCreateUserResponse(rsp)
 }
 
-// PatchUserWithBodyWithResponse Activate or deactivate a user
+// PatchUserWithBodyWithResponse Change a user
 //
-// Admin-only. Deactivates or reactivates an account of the caller's
-// tenant. A deactivated user's sessions and API tokens stop working at
-// their next request, their token renewal is refused, and they cannot
-// sign in; reactivating restores access with a fresh sign-in. The change
-// and a user.deactivate or user.activate audit entry are written
-// together. is_active is the only field accepted. An admin cannot
-// deactivate their own account. A user of another tenant answers 404.
-// Requires the write:user permission.
+// Admin-only. Changes an account of the caller's tenant: is_active
+// deactivates or reactivates it, roles replaces its roles (an empty list
+// removes them all), and password sets a new password. Send at least one.
+// A deactivated user's sessions and API tokens stop working at their
+// next request, their token renewal is refused, and they cannot sign in;
+// reactivating restores access with a fresh sign-in. A new password ends
+// the user's sessions; its API tokens stay. Roles and the password apply
+// to a local password account only: a single sign-on or trusted issuer
+// user gets its roles from the identity provider and answers 409. Each
+// part changed is written together with its audit entry
+// (user.deactivate or user.activate, user.roles_set,
+// user.password_set). An admin cannot deactivate their own account, and
+// no change may leave the tenant without an active admin (409). A user
+// of another tenant answers 404. Requires the write:user permission.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9062,16 +9110,22 @@ func (c *ClientWithResponses) PatchUserWithBodyWithResponse(ctx context.Context,
 	return ParsePatchUserResponse(rsp)
 }
 
-// PatchUserWithResponse Activate or deactivate a user
+// PatchUserWithResponse Change a user
 //
-// Admin-only. Deactivates or reactivates an account of the caller's
-// tenant. A deactivated user's sessions and API tokens stop working at
-// their next request, their token renewal is refused, and they cannot
-// sign in; reactivating restores access with a fresh sign-in. The change
-// and a user.deactivate or user.activate audit entry are written
-// together. is_active is the only field accepted. An admin cannot
-// deactivate their own account. A user of another tenant answers 404.
-// Requires the write:user permission.
+// Admin-only. Changes an account of the caller's tenant: is_active
+// deactivates or reactivates it, roles replaces its roles (an empty list
+// removes them all), and password sets a new password. Send at least one.
+// A deactivated user's sessions and API tokens stop working at their
+// next request, their token renewal is refused, and they cannot sign in;
+// reactivating restores access with a fresh sign-in. A new password ends
+// the user's sessions; its API tokens stay. Roles and the password apply
+// to a local password account only: a single sign-on or trusted issuer
+// user gets its roles from the identity provider and answers 409. Each
+// part changed is written together with its audit entry
+// (user.deactivate or user.activate, user.roles_set,
+// user.password_set). An admin cannot deactivate their own account, and
+// no change may leave the tenant without an active admin (409). A user
+// of another tenant answers 404. Requires the write:user permission.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
