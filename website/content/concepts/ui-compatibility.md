@@ -404,7 +404,15 @@ these differences:
   each state among its task instances) and the state Airflow would show for
   it: the first of failed, upstream_failed, up_for_retry, up_for_reschedule,
   running, restarting, deferred, awaiting_input, queued, scheduled, none,
-  success, skipped and removed that one of them is in (#2753).
+  success, skipped and removed that one of them is in (#2753). A dependency
+  wired to a group (`stage >> stats`, `task >> group`, `group >> task`) runs
+  in the graph through the group's `upstream_join_id` and
+  `downstream_join_id` nodes, as in Airflow, instead of an edge from every
+  leaf to every root (#2848). A DAG gets them once it is redeployed with a
+  0.6.3 CLI.
+- **Operator names.** A graph node and a task instance's `operator` and
+  `operator_name` carry the operator class (`BigQueryInsertJobOperator`,
+  `ExternalTaskSensor`), not the Dexaflow task type (#2847).
 - **Notes.** `PATCH .../dagRuns/{dag_run_id}` with `{"note": ...}` and
   `PATCH .../taskInstances/{task_id}` with `{"note": ...}` store the note;
   `null` or an empty string clears it, and `update_mask` limits the write to

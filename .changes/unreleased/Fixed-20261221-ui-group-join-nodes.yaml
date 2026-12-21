@@ -1,0 +1,11 @@
+kind: Fixed
+body: |-
+  **The graph draws a dependency between task groups through join nodes, as
+  Airflow does** (#2848). `stage >> stats` showed an edge from every task of
+  `stage` to every task of `stats`; the graph now runs it through
+  `stage.downstream_join_id` and `stats.upstream_join_id`, and the same holds
+  for a task wired to a group or a group to a task. Each task group in
+  `dag.json` records the groups and tasks wired straight to it; a DAG gets the
+  join nodes once it is redeployed with a 0.6.3 CLI, and registering one needs
+  every replica on 0.6.3.
+time: 2026-12-21T20:00:00.000000000+00:00

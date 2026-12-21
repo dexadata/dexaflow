@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,4 +232,109 @@ func equalCounts(got map[string]int, want map[string]int) bool {
 		}
 	}
 	return true
+}
+
+// joinedSpec is start >> stage >> stats >> end with stage (s1, s2) and stats
+// (t1, t2, t3), recorded on the groups as the parser writes them (#2848).
+func joinedSpec() domain.DAGSpec {
+	stats := []string{"stage.s1", "stage.s2"}
+	return domain.DAGSpec{
+		DagID: "joined",
+		TaskGroups: []domain.TaskGroupSpec{
+			{GroupID: "stage", UpstreamTaskIDs: []string{"start"}, DownstreamGroupIDs: []string{"stats"}},
+			{GroupID: "stats", UpstreamGroupIDs: []string{"stage"}, UpstreamTaskIDs: stats, DownstreamTaskIDs: []string{"end"}},
+		},
+		Tasks: []domain.TaskSpec{
+			{TaskID: "start", Type: "python"},
+			{TaskID: "stage.s1", Type: "python", TaskGroup: "stage", DependsOn: []string{"start"}},
+			{TaskID: "stage.s2", Type: "python", TaskGroup: "stage", DependsOn: []string{"start"}},
+			{TaskID: "stats.t1", Type: "python", TaskGroup: "stats", DependsOn: stats},
+			{TaskID: "stats.t2", Type: "python", TaskGroup: "stats", DependsOn: stats},
+			{TaskID: "stats.t3", Type: "python", TaskGroup: "stats", DependsOn: []string{"stats.t2"}},
+			{TaskID: "end", Type: "python", DependsOn: []string{"stats.t1", "stats.t3"}},
+		},
+	}
+}
+
+// A dependency wired to a group runs through its join nodes, as Airflow's
+// graph draws it, instead of the cross product of leaves and roots (#2848).
+func TestStructureDataJoinsGroupEdges(t *testing.T) {
+	rec := authGet(structureServer(&fakeSpecReader{spec: joinedSpec()}), http.MethodGet, "/ui/structure/structure_data?dag_id=joined", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("structure_data = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var sd struct {
+		Nodes []treeNode          `json:"nodes"`
+		Edges []map[string]string `json:"edges"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &sd); err != nil {
+		t.Fatal(err)
+	}
+	joins := map[string]string{}
+	for _, n := range sd.Nodes {
+		if n.Children == nil {
+			continue
+		}
+		for _, k := range *n.Children {
+			if k.Type == "join" {
+				joins[k.ID] = n.ID
+			}
+		}
+	}
+	wantJoins := map[string]string{
+		"stage.upstream_join_id": "stage", "stage.downstream_join_id": "stage",
+		"stats.upstream_join_id": "stats", "stats.downstream_join_id": "stats",
+	}
+	if len(joins) != len(wantJoins) {
+		t.Errorf("join nodes = %v, want %v", joins, wantJoins)
+	}
+	for id, g := range wantJoins {
+		if joins[id] != g {
+			t.Errorf("join %s in group %q, want %q (all: %v)", id, joins[id], g, joins)
+		}
+	}
+	got := map[string]bool{}
+	for _, e := range sd.Edges {
+		k := e["source_id"] + "->" + e["target_id"]
+		if got[k] {
+			t.Errorf("edge %s served twice", k)
+		}
+		got[k] = true
+	}
+	want := []string{
+		"start->stage.upstream_join_id",
+		"stage.upstream_join_id->stage.s1", "stage.upstream_join_id->stage.s2",
+		"stage.s1->stage.downstream_join_id", "stage.s2->stage.downstream_join_id",
+		"stage.downstream_join_id->stats.upstream_join_id",
+		"stats.upstream_join_id->stats.t1", "stats.upstream_join_id->stats.t2",
+		"stats.t2->stats.t3",
+		"stats.t1->stats.downstream_join_id", "stats.t3->stats.downstream_join_id",
+		"stats.downstream_join_id->end",
+	}
+	for _, e := range want {
+		if !got[e] {
+			t.Errorf("missing edge %s", e)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("edges = %v, want exactly %v", got, want)
+	}
+}
+
+// A group nobody wires to keeps no join node, and its edges stay between tasks.
+func TestStructureDataNoJoinsWithoutGroupEdges(t *testing.T) {
+	spec := joinedSpec()
+	for i := range spec.TaskGroups {
+		g := &spec.TaskGroups[i]
+		g.UpstreamGroupIDs, g.DownstreamGroupIDs, g.UpstreamTaskIDs, g.DownstreamTaskIDs = nil, nil, nil, nil
+	}
+	edges := graphEdges(spec)
+	for _, e := range edges {
+		if strings.Contains(e.SourceID, "join_id") || strings.Contains(e.TargetID, "join_id") {
+			t.Fatalf("edge %s->%s through a join, want task edges only", e.SourceID, e.TargetID)
+		}
+	}
+	if len(edges) != 9 {
+		t.Errorf("want the 9 task edges, got %d: %v", len(edges), edges)
+	}
 }

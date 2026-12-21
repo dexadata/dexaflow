@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
@@ -12,8 +13,10 @@ import (
 // 3.3 does: a group is a node whose children are its tasks and inner groups,
 // labeled by its own id without the parent's prefix, and the grid stream adds
 // one row per group that aggregates the states of every task under it. Edges
-// stay between tasks; the UI folds them onto a closed group itself. A group is
-// display only: it changes nothing in how its tasks run.
+// run between tasks, except those wired to a group itself, which run through
+// the group's join nodes as in Airflow (#2848); the UI folds them onto a
+// closed group itself. A group is display only: it changes nothing in how its
+// tasks run.
 
 // uiTreeNode is one node of the task tree: a task (task set) or a group.
 type uiTreeNode struct {
@@ -103,6 +106,14 @@ func structureNodes(tree []*uiTreeNode) []structureNodeDTO {
 	for _, n := range tree {
 		if n.group != nil {
 			kids := structureNodes(n.children)
+			// The proxy nodes the group's edges run through, after its
+			// children, as Airflow's task_group_to_dict appends them (#2848).
+			if len(n.group.UpstreamGroupIDs) > 0 || len(n.group.UpstreamTaskIDs) > 0 {
+				kids = append(kids, structureNodeDTO{ID: upstreamJoinID(n.group.GroupID), Type: "join"})
+			}
+			if len(n.group.DownstreamGroupIDs) > 0 || len(n.group.DownstreamTaskIDs) > 0 {
+				kids = append(kids, structureNodeDTO{ID: downstreamJoinID(n.group.GroupID), Type: "join"})
+			}
 			mapped := false
 			tooltip := n.group.Tooltip
 			out = append(out, structureNodeDTO{
@@ -245,4 +256,160 @@ func aggregateState(counts map[string]int) domain.TaskState {
 		}
 	}
 	return domain.TaskStateNone
+}
+
+// upstreamJoinID and downstreamJoinID are the ids of a group's join nodes, as
+// Airflow names them.
+func upstreamJoinID(groupID string) string   { return groupID + ".upstream_join_id" }
+func downstreamJoinID(groupID string) string { return groupID + ".downstream_join_id" }
+
+type graphEdge struct{ source, target string }
+
+// graphEdges is the graph's edge list, as Airflow's dag_edges builds it: the
+// dependencies between tasks, except that an edge into or out of a group
+// recorded on the group (group >> group, task >> group, group >> task) runs
+// through the group's join nodes instead of from every leaf to every root
+// (#2848). A DAG compiled before the groups recorded their neighbours keeps
+// its task to task edges.
+func graphEdges(spec domain.DAGSpec) []structureEdgeDTO {
+	sorted := topoSortTasks(spec.Tasks)
+	known := make(map[string]bool, len(sorted))
+	for _, t := range sorted {
+		known[t.TaskID] = true
+	}
+	var edges []graphEdge
+	for _, t := range sorted {
+		deps := append([]string(nil), t.DependsOn...)
+		sort.Strings(deps)
+		for _, dep := range deps {
+			if known[dep] {
+				edges = append(edges, graphEdge{dep, t.TaskID})
+			}
+		}
+	}
+	add, skip := groupJoinEdges(spec, known)
+	out := make([]structureEdgeDTO, 0, len(edges)+len(add))
+	seen := make(map[graphEdge]bool, len(edges)+len(add))
+	for _, e := range edges {
+		if !skip[e] && !seen[e] {
+			seen[e] = true
+			out = append(out, structureEdgeDTO{SourceID: e.source, TargetID: e.target})
+		}
+	}
+	extra := make([]graphEdge, 0, len(add))
+	for e := range add {
+		if !skip[e] && !seen[e] {
+			extra = append(extra, e)
+		}
+	}
+	sort.Slice(extra, func(i, j int) bool {
+		if extra[i].source != extra[j].source {
+			return extra[i].source < extra[j].source
+		}
+		return extra[i].target < extra[j].target
+	})
+	for _, e := range extra {
+		out = append(out, structureEdgeDTO{SourceID: e.source, TargetID: e.target})
+	}
+	return out
+}
+
+// groupJoinEdges is the collect_edges step of Airflow's dag_edges: the edges
+// through the join nodes to add, and the task level edges they replace.
+func groupJoinEdges(spec domain.DAGSpec, known map[string]bool) (add, skip map[graphEdge]bool) {
+	add, skip = map[graphEdge]bool{}, map[graphEdge]bool{}
+	if len(spec.TaskGroups) == 0 {
+		return add, skip
+	}
+	roots, leaves := groupRootsAndLeaves(spec)
+	declared := make(map[string]bool, len(spec.TaskGroups))
+	for _, g := range spec.TaskGroups {
+		declared[g.GroupID] = true
+	}
+	for _, g := range spec.TaskGroups {
+		down := downstreamJoinID(g.GroupID)
+		up := upstreamJoinID(g.GroupID)
+		for _, target := range g.DownstreamGroupIDs {
+			if !declared[target] {
+				continue
+			}
+			targetUp := upstreamJoinID(target)
+			add[graphEdge{down, targetUp}] = true
+			for _, leaf := range leaves[g.GroupID] {
+				add[graphEdge{leaf, down}] = true
+				for _, root := range roots[target] {
+					skip[graphEdge{leaf, root}] = true
+				}
+				skip[graphEdge{leaf, targetUp}] = true
+			}
+			for _, root := range roots[target] {
+				add[graphEdge{targetUp, root}] = true
+				skip[graphEdge{down, root}] = true
+			}
+		}
+		for _, target := range g.DownstreamTaskIDs {
+			if !known[target] {
+				continue
+			}
+			add[graphEdge{down, target}] = true
+			for _, leaf := range leaves[g.GroupID] {
+				add[graphEdge{leaf, down}] = true
+				skip[graphEdge{leaf, target}] = true
+			}
+		}
+		for _, source := range g.UpstreamTaskIDs {
+			if !known[source] {
+				continue
+			}
+			add[graphEdge{source, up}] = true
+			for _, root := range roots[g.GroupID] {
+				add[graphEdge{up, root}] = true
+				skip[graphEdge{source, root}] = true
+			}
+		}
+	}
+	return add, skip
+}
+
+// groupRootsAndLeaves maps each group to its roots (tasks of the group, nested
+// groups included, with no upstream in the group) and its leaves (no
+// downstream in the group), in the DAG's task order.
+func groupRootsAndLeaves(spec domain.DAGSpec) (roots, leaves map[string][]string) {
+	roots = spec.TaskGroupRoots()
+	parent := make(map[string]string, len(spec.TaskGroups))
+	for _, g := range spec.TaskGroups {
+		parent[g.GroupID] = g.Parent
+	}
+	members := make(map[string]map[string]bool, len(spec.TaskGroups))
+	for _, t := range spec.Tasks {
+		for g, seen := t.TaskGroup, 0; g != "" && seen <= len(spec.TaskGroups); g, seen = parent[g], seen+1 {
+			if members[g] == nil {
+				members[g] = map[string]bool{}
+			}
+			members[g][t.TaskID] = true
+		}
+	}
+	leaves = make(map[string][]string, len(spec.TaskGroups))
+	for _, g := range spec.TaskGroups {
+		in := members[g.GroupID]
+		upstreamInGroup := map[string]bool{}
+		for _, t := range spec.Tasks {
+			if !in[t.TaskID] {
+				continue
+			}
+			for _, dep := range t.DependsOn {
+				if in[dep] {
+					upstreamInGroup[dep] = true
+				}
+			}
+		}
+		out := []string{}
+		for _, t := range spec.Tasks {
+			if in[t.TaskID] && !upstreamInGroup[t.TaskID] {
+				out = append(out, t.TaskID)
+			}
+		}
+		leaves[g.GroupID] = out
+	}
+	return roots, leaves
 }
