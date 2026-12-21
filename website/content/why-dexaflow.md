@@ -7,34 +7,39 @@ aliases:
   - /why-leoflow/
 title: Why Dexaflow
 weight: 5
-description: "The five wounds Airflow won't heal, and how Dexaflow heals them."
+description: "Where Dexaflow fits next to Apache Airflow, and what it keeps and changes."
 type: docs
 menu: { main: { weight: 5 } }
 ---
 
-Apache Airflow is the most deployed workflow orchestrator on earth — and the one
-that bleeds most in production. Dexaflow keeps everything engineers love (the UI,
-the vocabulary, the pod-per-task model) and cuts out the part that hurts: the
-**Python control plane**.
+Apache Airflow defined how data teams describe workflows, and Dexaflow builds on
+that work. It keeps what engineers know (the Apache Airflow UI, the vocabulary,
+the TaskFlow authoring, the pod-per-task model) and changes how a DAG is
+packaged and run: a **Go control plane** and **one container image per DAG**.
 
-## The five wounds Airflow won't heal — and how Dexaflow heals them
+## Where Dexaflow fits
 
-| Airflow wound | Dexaflow cure |
+Dexaflow is for teams on Kubernetes that want the shape below as the default.
+Airflow can reach much of it with the `KubernetesExecutor` and the
+`KubernetesPodOperator`; if Airflow serves your team well, it remains a great
+choice.
+
+| You want | How Dexaflow does it |
 |---|---|
-| **The scheduler that stalls** — seconds between tasks; minutes-long pipelines that should take seconds. | A **Go scheduler** (goroutines, no GIL): a tight state-machine loop, no Python re-parse tax. |
-| **The triggerer that suffocates** — past ~500 sensors the asyncio loop chokes and SLAs miss. | Go concurrency, not a single asyncio loop — backpressure-friendly by design. |
-| **The DAG file that re-parses itself to death** — every loop opens every `.py` in `/dags`; CPU spikes for nothing. | **DAGs are immutable artifacts** (`dag.json` + image). Parsed once, at compile. The control plane never re-parses Python. |
-| **The worker that leaks until it dies** — long-lived Celery workers accumulate FDs/connections, OOMKilled at 3 a.m. | **Pod-per-task**: each task is a fresh, ephemeral pod. Nothing to leak. |
-| **The dependency hell with no door** — `pandas==1.0` vs `2.0`, one image, pick a side. | **One image per DAG**: each DAG carries its own dependencies. No shared `/dags`, no conflicts. |
+| **Short gaps between tasks** | A **Go scheduler** (goroutines, no GIL) over pre-compiled specs: a tight state-machine loop. |
+| **Many sensors on few resources** | A deferred sensor is a goroutine, not a worker slot. |
+| **DAGs parsed once** | **DAGs are immutable artifacts** (`dag.json` + image). Parsed once, at compile. The control plane never parses Python. |
+| **A fresh worker for every task** | **Pod-per-task**: each task is a fresh, ephemeral pod. |
+| **Dependencies per DAG** | **One image per DAG**: each DAG carries its own dependencies. No shared `/dags`, no conflicts. |
 
 ## What you keep
-- The **Airflow 3.2.x UI** (grid, graph, dashboard) — unmodified. ([UI compatibility](/concepts/ui-compatibility/))
+- The **Apache Airflow 3.3.2 UI** (grid, graph, dashboard), unmodified. ([UI compatibility](/concepts/ui-compatibility/))
 - The **vocabulary**: DAGs, tasks, runs, XCom, trigger rules. ([Concepts](/concepts/core-concepts/))
 - The **TaskFlow** authoring you already know. ([DAG authoring](/author-dags/dag-authoring/))
 
 ## What you gain
-- A **real dev loop** (`dexaflow lite` — isolated cluster, hot reload). ([Operating modes](/concepts/editions/))
+- A **real dev loop** (`dexaflow lite`: isolated cluster, hot reload). ([Operating modes](/concepts/editions/))
 - **GitOps**: every DAG is a versioned, immutable artifact built in CI. ([Deploy](/operate/cicd-deploy/))
-- A control plane you can actually **operate** — Go, observable, no GIL.
+- A control plane that is simple to **operate**: one Go binary, observable, no GIL.
 
 <a class="btn btn-lg btn-primary me-3 mb-3" href="/get-started/quickstart/">Get started</a> <a class="btn btn-lg btn-secondary me-3 mb-3" href="/concepts/architecture/">See the architecture</a>
