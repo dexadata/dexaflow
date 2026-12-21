@@ -111,7 +111,9 @@ func structureNodes(tree []*uiTreeNode) []structureNodeDTO {
 			})
 			continue
 		}
-		op := string(n.task.Type)
+		// The operator class, as Airflow's graph shows under the task name
+		// (#2847), not the Dexaflow task type.
+		op := n.task.OperatorName()
 		out = append(out, structureNodeDTO{ID: n.id, Label: n.label, Type: "task", Operator: &op})
 	}
 	return out

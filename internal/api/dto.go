@@ -218,7 +218,9 @@ func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
 		s := string(ti.State)
 		state = &s
 	}
-	op := strPtrOrNil(ti.Operator)
+	// Instances recorded before #2847 stored the task type; show the class
+	// the type stands for where there is one.
+	op := strPtrOrNil(domain.LegacyOperatorName(ti.Operator))
 	// Defaults so the task panel never shows blank fields for values every task
 	// has (Airflow shows queue "default", priority_weight, the run user).
 	queue := "default"

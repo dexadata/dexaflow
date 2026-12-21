@@ -50,8 +50,14 @@ func TestToTaskInstanceDTO(t *testing.T) {
 	if ti.State == nil || *ti.State != "running" {
 		t.Errorf("state = %v, want running", ti.State)
 	}
-	if ti.Operator == nil || *ti.Operator != "python" {
-		t.Errorf("operator = %v, want python", ti.Operator)
+	// A row recorded before #2847 holds the task type; the API serves the
+	// class it stands for.
+	if ti.Operator == nil || *ti.Operator != "PythonOperator" || ti.OperatorName == nil || *ti.OperatorName != "PythonOperator" {
+		t.Errorf("operator = %v / %v, want PythonOperator for a stored python type", ti.Operator, ti.OperatorName)
+	}
+	cur := toTaskInstanceDTO(domain.TaskInstance{DagID: "etl", RunID: "r1", TaskID: "load", Operator: "BigQueryInsertJobOperator"})
+	if cur.Operator == nil || *cur.Operator != "BigQueryInsertJobOperator" {
+		t.Errorf("operator = %v, want the stored class as it is", cur.Operator)
 	}
 	if ti.ID == "" || ti.Pool != "default_pool" {
 		t.Errorf("ti missing synthetic id / pool defaults: %+v", ti)

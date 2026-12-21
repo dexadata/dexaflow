@@ -86,6 +86,10 @@ func TestOperatorName(t *testing.T) {
 		// #2344: the marker is a bash task the UI names by its Airflow class.
 		{domain.TaskSpec{Type: domain.TaskTypeBash, ExternalTaskMarker: &domain.ExternalTaskMarkerSpec{ExternalDagID: "d", ExternalTaskID: "t"}}, "ExternalTaskMarker"},
 		{domain.TaskSpec{Type: domain.TaskType("custom")}, "custom"}, // unknown -> passthrough
+		// #2847: a captured provider operator shows its own short class.
+		{domain.TaskSpec{Type: domain.TaskTypeAirflowOperator, OperatorClass: "airflow.providers.google.cloud.operators.bigquery.BigQueryInsertJobOperator"}, "BigQueryInsertJobOperator"},
+		{domain.TaskSpec{Type: domain.TaskTypeAirflowOperator, OperatorClass: "MyOperator"}, "MyOperator"},
+		{domain.TaskSpec{Type: domain.TaskTypeTriggerDagRun}, "TriggerDagRunOperator"},
 		// ADR 0064 D5: the task details panel names the branch operator, as Airflow does.
 		{domain.TaskSpec{Type: domain.TaskTypePython, Branch: &domain.BranchSpec{Kind: domain.BranchKindBranch}}, "BranchPythonOperator"},
 		{domain.TaskSpec{Type: domain.TaskTypePython, Branch: &domain.BranchSpec{Kind: domain.BranchKindShortCircuit}}, "ShortCircuitOperator"},

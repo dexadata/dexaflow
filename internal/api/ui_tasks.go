@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -81,122 +80,27 @@ type taskCollectionDTO struct {
 // from, which are Airflow 3's: the core `airflow.operators.*` modules were
 // removed and the compiler refuses them by name.
 func classRef(t domain.TaskSpec) classRefDTO {
-	// A captured provider operator already carries its own dotted class, so the
-	// module is whatever precedes the final dot rather than a lookup.
-	if t.Type == domain.TaskTypeAirflowOperator && t.OperatorClass != "" {
-		if i := strings.LastIndex(t.OperatorClass, "."); i > 0 {
-			mod := t.OperatorClass[:i]
-			return classRefDTO{ModulePath: &mod, ClassName: t.OperatorClass[i+1:]}
-		}
-		return classRefDTO{ModulePath: strPtr("leoflow.tasks"), ClassName: t.OperatorClass}
+	module, class := t.AirflowClass()
+	if module == "" {
+		// A leoflow-owned module rather than an Airflow one. The pair means
+		// "this class, in this module", so naming a real Airflow module that
+		// does not contain the class produces a reference that resolves to
+		// nothing: a consumer treating it as an import gets an error, and a
+		// human reading the catalog is told something false. leoflow.tasks is
+		// a non-empty string, so OpenMetadata is satisfied, it cannot be
+		// mistaken for an importable path, and it says the true thing: a
+		// leoflow task type with no Airflow class behind it.
+		module = "leoflow.tasks"
 	}
-	switch t.Type {
-	case domain.TaskTypePython:
-		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.python"), ClassName: operatorName(t)}
-	case domain.TaskTypeBash:
-		if t.ExternalTaskMarker != nil {
-			return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskMarker"}
-		}
-		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.bash"), ClassName: "BashOperator"}
-	case domain.TaskTypeExternalWait:
-		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskSensor"}
-	case domain.TaskTypeTriggerDagRun:
-		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.trigger_dagrun"), ClassName: "TriggerDagRunOperator"}
-	case domain.TaskTypeLatestOnly:
-		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.latest_only"), ClassName: "LatestOnlyOperator"}
-	case domain.TaskTypeTimeBranch:
-		if module, class, ok := timeBranchClass(t); ok {
-			return classRefDTO{ModulePath: strPtr(module), ClassName: class}
-		}
-	case domain.TaskTypeTimeWait:
-		if module, class, ok := timeSensorClass(t); ok {
-			return classRefDTO{ModulePath: strPtr(module), ClassName: class}
-		}
-	default:
-	}
-	// A leoflow-owned module rather than an Airflow one. The pair means "this
-	// class, in this module", so naming a real Airflow module that does not
-	// contain the class produces a reference that resolves to nothing: a
-	// consumer treating it as an import gets an error, and a human reading the
-	// catalog is told something false. leoflow.tasks is a non-empty string, so
-	// OpenMetadata is satisfied, it cannot be mistaken for an importable path,
-	// and it says the true thing: a leoflow task type with no Airflow class
-	// behind it.
-	return classRefDTO{ModulePath: strPtr("leoflow.tasks"), ClassName: operatorName(t)}
+	return classRefDTO{ModulePath: &module, ClassName: class}
 }
 
 func strPtr(s string) *string { return &s }
 
-// operatorName maps a Dexaflow task to the Airflow-style operator name the UI
-// displays. A python task with a branch property is the Airflow operator that
-// compiled to it (ADR 0064 D5).
-func operatorName(t domain.TaskSpec) string {
-	switch t.Type {
-	case domain.TaskTypePython:
-		if t.Branch != nil && t.Branch.Kind == domain.BranchKindShortCircuit {
-			return "ShortCircuitOperator"
-		}
-		if t.Branch != nil {
-			return "BranchPythonOperator"
-		}
-		return "PythonOperator"
-	case domain.TaskTypeBash:
-		if t.ExternalTaskMarker != nil {
-			return "ExternalTaskMarker"
-		}
-		return "BashOperator"
-	case domain.TaskTypeExternalWait:
-		return "ExternalTaskSensor"
-	case domain.TaskTypeTriggerDagRun:
-		return "TriggerDagRunOperator"
-	case domain.TaskTypeLatestOnly:
-		return "LatestOnlyOperator"
-	case domain.TaskTypeTimeBranch:
-		if _, class, ok := timeBranchClass(t); ok {
-			return class
-		}
-	case domain.TaskTypeTimeWait:
-		if _, class, ok := timeSensorClass(t); ok {
-			return class
-		}
-	default:
-	}
-	return string(t.Type)
-}
-
-// timeSensorClass is the standard time sensor a time_wait task was compiled
-// from (ADR 0103 item 8, #2345).
-func timeSensorClass(t domain.TaskSpec) (module, class string, ok bool) {
-	if t.Type != domain.TaskTypeTimeWait || t.TimeWait == nil {
-		return "", "", false
-	}
-	switch t.TimeWait.Kind {
-	case domain.TimeWaitDelta:
-		return "airflow.providers.standard.sensors.time_delta", "TimeDeltaSensor", true
-	case domain.TimeWaitFromStart:
-		return "airflow.providers.standard.sensors.time_delta", "WaitSensor", true
-	case domain.TimeWaitTimeOfDay:
-		return "airflow.providers.standard.sensors.time", "TimeSensor", true
-	case domain.TimeWaitDateTime:
-		return "airflow.providers.standard.sensors.date_time", "DateTimeSensor", true
-	}
-	return "", "", false
-}
-
-// timeBranchClass is the Airflow operator a time_branch task came from
-// (#2349), for the UI's operator column.
-func timeBranchClass(t domain.TaskSpec) (module, class string, ok bool) {
-	if t.Type != domain.TaskTypeTimeBranch || t.TimeBranch == nil {
-		return "", "", false
-	}
-	switch t.TimeBranch.Kind {
-	case domain.TimeBranchDateTime:
-		return "airflow.providers.standard.operators.datetime", "BranchDateTimeOperator", true
-	case domain.TimeBranchDayOfWeek:
-		return "airflow.providers.standard.operators.weekday", "BranchDayOfWeekOperator", true
-	}
-	return "", "", false
-}
+// operatorName is the operator class the UI displays for a task: the class a
+// captured provider operator was written with, or the Airflow operator a
+// native type was compiled from (ADR 0064 D5, #2847).
+func operatorName(t domain.TaskSpec) string { return t.OperatorName() }
 
 // downstreamIDs returns the ids of tasks that declare taskID as an upstream.
 func downstreamIDs(tasks []domain.TaskSpec, taskID string) []string {

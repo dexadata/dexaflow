@@ -1,0 +1,10 @@
+kind: Fixed
+body: |-
+  **The graph and the task instance panel name the operator class, as Airflow
+  does** (#2847). A node showed the Dexaflow task type (`airflow_operator`,
+  `external_wait`) under its name; it now shows the class, such as
+  `BigQueryInsertJobOperator` or `ExternalTaskSensor`, and task instances carry
+  the same class in `operator` and `operator_name`. Task instances recorded
+  before the upgrade show the class where their type implies one; a captured
+  provider operator from those runs keeps showing `airflow_operator`.
+time: 2026-12-21T19:30:00.000000000+00:00
