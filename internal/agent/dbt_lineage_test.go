@@ -116,6 +116,16 @@ func TestDbtLineageIgnoresResultsOfAnotherAttempt(t *testing.T) {
 	}
 }
 
+// A file system that keeps whole seconds writes results made a moment after
+// the attempt started with a time before it: they are still this attempt's.
+func TestDbtLineageReadsResultsOfTheSameSecond(t *testing.T) {
+	start := time.Date(2026, 12, 21, 12, 0, 0, 900_000_000, time.UTC)
+	dir := dbtTarget(t, start.Truncate(time.Second), nil)
+	if _, ok, err := dbtLineage([]string{dbtArgv}, []string{"DBT_TARGET_PATH=" + dir}, start); !ok || err != nil {
+		t.Fatalf("results of the attempt's own second were skipped: ok %v, err %v", ok, err)
+	}
+}
+
 func TestDbtLocationReadsTheManagedConnection(t *testing.T) {
 	cases := []struct {
 		name    string
