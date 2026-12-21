@@ -61,7 +61,7 @@ tests:
     template: deployment.yaml
     asserts:
       - failedTemplate:
-          errorPattern: "Set datastore: postgres to run on Postgres alone"
+          errorPattern: "is required with datastore: redis"
 
   - it: an unknown datastore fails the render
     set:
@@ -89,12 +89,54 @@ tests:
     template: deployment.yaml
     asserts:
       - failedTemplate:
-          errorPattern: "always is refused with datastore: postgres"
+          errorPattern: "always is refused on the Postgres datastore"
 
-  - it: a null datastore keeps requiring Redis
+  - it: a new install with no datastore and no Redis runs on Postgres (#2736)
     set:
       datastore: null
     template: deployment.yaml
     asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATASTORE, value: postgres}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_REDIS_URL}
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_LOGS_TAIL_PUBLISH, value: on_demand}
+
+  - it: an unset datastore with redis.existingSecret keeps Redis on upgrade (#2736)
+    set:
+      redis.existingSecret: my-redis
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATASTORE}
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_REDIS_URL}
+          any: true
+
+  - it: an unset datastore with a Sentinel keeps Redis (#2736)
+    set:
+      redis.sentinel.master: mymaster
+      redis.sentinel.addrs: ["s1:26379"]
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATASTORE}
+          any: true
+
+  - it: an unset datastore with no Redis refuses an explicit always tail
+    set:
+      logs.tail.publish: always
+    template: deployment.yaml
+    asserts:
       - failedTemplate:
-          errorPattern: "Set datastore: postgres to run on Postgres alone"
+          errorPattern: "always is refused on the Postgres datastore"
+

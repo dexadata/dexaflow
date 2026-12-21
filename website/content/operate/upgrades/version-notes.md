@@ -1896,3 +1896,29 @@ created stay. Upgrade every replica before deploying a DAG that uses the
 operator: an older version does not know the `trigger_dag_run` task type. If
 the migration is interrupted, follow the 073 row of
 [An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 0.6.3: a new install runs without Redis
+
+With `datastore` unset, the chart now picks the datastore the way the server
+always has: `redis` when any of `redis.url`, `redis.existingSecret`,
+`redis.sentinel.master` or `redis.cluster.addrs` is set, `postgres`
+otherwise ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/),
+[#2736](https://github.com/dexadata/dexaflow/issues/2736)). Before 0.6.3 a
+values file with no Redis failed to render unless it set `datastore: postgres`.
+
+- **An install that runs on Redis today** keeps it: its values set one of the
+  `redis.*` keys, so the upgrade renders the same datastore and the same env.
+  Nothing to do.
+- **A new install** with no `redis.*` runs XCom, the live tail and the sign-in
+  counters on Postgres, and the chart sets `DEXAFLOW_DATASTORE=postgres`. Size
+  Postgres for XCom as described in
+  [Datastore profiles](/operate/datastore/#sizing-xcom-in-postgres), or set
+  `redis.*` to keep the Redis profile.
+- `logs.tail.publish: always` is refused on the Postgres datastore, now also
+  when it comes from an unset `datastore` with no Redis: leave it unset or set
+  `on_demand`.
+
+To move an existing install off Redis, follow
+[Moving an install off Redis](/operate/datastore/#moving-an-install-off-redis); removing `redis.*` alone, without
+`datastore: postgres` first, drops the XCom read fallback for values pushed
+before the move.

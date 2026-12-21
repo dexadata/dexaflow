@@ -28,14 +28,15 @@ tests:
       - failedTemplate:
           errorMessage: "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Lite-only)."
 
-  - it: fails the install if redis.url AND redis.existingSecret are both empty
+  - it: runs on the Postgres datastore when redis.url and redis.existingSecret are both empty (#2736)
     template: deployment.yaml
     set:
       database.url: postgres://h/d
       auth.jwtSecret: jwt
     asserts:
-      - failedTemplate:
-          errorMessage: "redis.url, redis.existingSecret, redis.sentinel.master or redis.cluster.addrs is required: the Pro edition needs an external Redis (the embedded XCom + log tailer is Lite-only). Set datastore: postgres to run on Postgres alone (ADR 0117)."
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATASTORE, value: postgres}
 
   - it: omits DEXAFLOW_SECRET_KEY env entry when neither secretKey nor secretKeyExistingSecret is set
     template: deployment.yaml
