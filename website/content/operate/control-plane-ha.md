@@ -460,6 +460,14 @@ The chart sets no `maxSurge`, so Kubernetes' default of 25% of the replicas,
 rounded up, applies to each Deployment. The migration Job adds one
 short-lived connection per upgrade.
 
+From 0.6.3, each pod checks its own share at boot: when twice what its pools
+may open (`maxOpenConns + 3`, plus `schedulerMaxConns` and `agentMaxConns`
+when set) does not fit the server's `max_connections` less its reserved
+slots, it logs a warning naming both numbers
+([#1620](https://github.com/dexadata/dexaflow/issues/1620)). Twice, because a
+rolling update runs a new pod next to the old one for a while. It only warns:
+the other replicas and clients share the limit in ways one pod cannot see.
+
 With the shipped defaults and the HPA on at `maxReplicas` 6, a rollout at full
 scale runs 6 pods plus `ceil(25% of 6) = 2` surge pods, so the worst case is
 `8 * (20 + 3) = 184` connections. Stock Postgres allows

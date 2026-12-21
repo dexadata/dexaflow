@@ -32,3 +32,30 @@ func TestSchedulerPoolOnlyWhenTheSchedulerRuns(t *testing.T) {
 		}
 	}
 }
+
+// The boot connection budget counts only the pools the process opens: an
+// API-only pod with scheduler_max_conns set opens no scheduler pool, and a
+// role that does not serve the scheduler side opens no agent pool (#1620).
+func TestOpenedPoolsCountsOnlyThePoolsTheProcessOpens(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		role             string
+		enabled          bool
+		sched, agent     int
+		wantSched, wantA int
+	}{
+		{name: "all in one with the scheduler", role: "", enabled: true, sched: 20, agent: 10, wantSched: 20, wantA: 10},
+		{name: "scheduler off", role: "", enabled: false, sched: 20, agent: 10, wantSched: 0, wantA: 10},
+		{name: "api only", role: "api", enabled: true, sched: 20, agent: 10, wantSched: 0, wantA: 0},
+	} {
+		cfg := &config.ServerConfig{}
+		cfg.Server.Role = tc.role
+		cfg.Scheduler.Enabled = tc.enabled
+		cfg.Database.SchedulerMaxConns = tc.sched
+		cfg.Database.AgentMaxConns = tc.agent
+		got := openedPools(cfg)
+		if got.SchedulerMaxConns != tc.wantSched || got.AgentMaxConns != tc.wantA {
+			t.Errorf("%s: scheduler %d agent %d, want %d and %d", tc.name, got.SchedulerMaxConns, got.AgentMaxConns, tc.wantSched, tc.wantA)
+		}
+	}
+}

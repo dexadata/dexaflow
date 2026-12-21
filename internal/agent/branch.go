@@ -34,6 +34,14 @@ func branchEnv(spec *agentv1.TaskSpec, path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	groups := make(map[string][]string, len(spec.GetBranchGroups()))
+	for _, g := range spec.GetBranchGroups() {
+		groups[g.GetGroupId()] = nonNil(g.GetRootTaskIds())
+	}
+	groupsJSON, err := json.Marshal(groups)
+	if err != nil {
+		return nil, err
+	}
 	// A file left by an earlier attempt on this worker must never stand for
 	// this attempt's decision.
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -44,6 +52,7 @@ func branchEnv(spec *agentv1.TaskSpec, path string) ([]string, error) {
 		"LEOFLOW_BRANCH_PATH=" + path,
 		"LEOFLOW_BRANCH_TASK_IDS=" + string(ids),
 		"LEOFLOW_BRANCH_DOWNSTREAM=" + string(children),
+		"LEOFLOW_BRANCH_GROUPS=" + string(groupsJSON),
 	}, nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/dexadata/dexaflow/internal/cli/atomicfile"
 	"github.com/dexadata/dexaflow/migrations"
 )
 
@@ -180,18 +181,18 @@ func restoreConfigFiles(out io.Writer, leoflowHome string, archive archiveConten
 	if len(archive.Config) > 0 {
 		if cur, err := os.ReadFile(cfgPath); err == nil { //nolint:gosec // the user's own config
 			pre := filepath.Join(leoflowHome, preRestoreName)
-			if werr := writeFileAtomicWith(pre, cur, atomicOpts{ownerFrom: cfgPath}); werr != nil {
+			if werr := atomicfile.WriteWith(pre, cur, atomicfile.Opts{OwnerFrom: cfgPath}); werr != nil {
 				return fmt.Errorf("keeping the current config.yaml before replacing it: %w", werr)
 			}
 			devPrintf(out, "✓ kept the config.yaml this restore replaces at %s (removed once every stored secret is found under the restored keys: by the next `dexaflow lite` with one datastore, else by `dexaflow lite migrate-key`)\n", pre)
 		}
-		if err := writeFileAtomic(cfgPath, archive.Config); err != nil {
+		if err := atomicfile.Write(cfgPath, archive.Config); err != nil {
 			return fmt.Errorf("restoring config.yaml: %w", err)
 		}
 		devPrintln(out, "✓ config.yaml restored")
 	}
 	if len(archive.Setup) > 0 {
-		if err := writeFileAtomic(filepath.Join(leoflowHome, "setup.json"), archive.Setup); err != nil {
+		if err := atomicfile.Write(filepath.Join(leoflowHome, "setup.json"), archive.Setup); err != nil {
 			return fmt.Errorf("restoring setup.json: %w", err)
 		}
 		devPrintln(out, "✓ setup.json restored")

@@ -977,6 +977,11 @@ type ClearDagRun200JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// GetExternalLogUrlParams defines parameters for GetExternalLogUrl.
+type GetExternalLogUrlParams struct {
+	MapIndex *int `form:"map_index,omitempty" json:"map_index,omitempty"`
+}
+
 // RegisterDagVersionParams defines parameters for RegisterDagVersion.
 type RegisterDagVersionParams struct {
 	// IsPaused Sets the DAG's is_paused for this register (true or false). Any other value is refused with 400. Sending it needs write on dags, and a scoped token also needs the dexaflow:run scope (403 otherwise).
@@ -1577,6 +1582,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with PATCH /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/dry_run (the `PatchTaskInstanceDryRun` operationId).
 	PatchTaskInstanceDryRun(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceDryRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetExternalLogUrl Get the address of an attempt's logs in an external system
+	//
+	// Fills ui.external_log_url with the attempt's ids, each escaped as one URL value (#1930). The UI calls it from the log view when /ui/config has show_external_log_redirect. 404 when no template is configured. Needs read on task instances.
+	//
+	// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/externalLogUrl/{try_number} (the `GetExternalLogUrl` operationId).
+	GetExternalLogUrl(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, params *GetExternalLogUrlParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTaskLogs Get task logs
 	//
@@ -2356,6 +2368,23 @@ func (c *Client) PatchTaskInstanceDryRunWithBody(ctx context.Context, dagId DagI
 // Corresponds with PATCH /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/dry_run (the `PatchTaskInstanceDryRun` operationId).
 func (c *Client) PatchTaskInstanceDryRun(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceDryRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPatchTaskInstanceDryRunRequest(c.Server, dagId, dagRunId, taskId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetExternalLogUrl Get the address of an attempt's logs in an external system
+//
+// Fills ui.external_log_url with the attempt's ids, each escaped as one URL value (#1930). The UI calls it from the log view when /ui/config has show_external_log_redirect. 404 when no template is configured. Needs read on task instances.
+//
+// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/externalLogUrl/{try_number} (the `GetExternalLogUrl` operationId).
+func (c *Client) GetExternalLogUrl(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, params *GetExternalLogUrlParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetExternalLogUrlRequest(c.Server, dagId, dagRunId, taskId, tryNumber, params)
 	if err != nil {
 		return nil, err
 	}
@@ -3985,6 +4014,88 @@ func NewPatchTaskInstanceDryRunRequestWithBody(server string, dagId DagID, dagRu
 	return req, nil
 }
 
+// NewGetExternalLogUrlRequest constructs an http.Request for the GetExternalLogUrl method
+func NewGetExternalLogUrlRequest(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, params *GetExternalLogUrlParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dag_id", dagId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "dag_run_id", dagRunId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "task_id", taskId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "try_number", tryNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/dags/%s/dagRuns/%s/taskInstances/%s/externalLogUrl/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.MapIndex != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "map_index", *params.MapIndex, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetTaskLogsRequest constructs an http.Request for the GetTaskLogs method
 func NewGetTaskLogsRequest(server string, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int) (*http.Request, error) {
 	var err error
@@ -5205,6 +5316,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PATCH /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/dry_run (the `PatchTaskInstanceDryRun` operationId).
 	PatchTaskInstanceDryRunWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, body PatchTaskInstanceDryRunJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchTaskInstanceDryRunResponse, error)
+
+	// GetExternalLogUrlWithResponse Get the address of an attempt's logs in an external system
+	//
+	// Fills ui.external_log_url with the attempt's ids, each escaped as one URL value (#1930). The UI calls it from the log view when /ui/config has show_external_log_redirect. 404 when no template is configured. Needs read on task instances.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/externalLogUrl/{try_number} (the `GetExternalLogUrl` operationId).
+	GetExternalLogUrlWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, params *GetExternalLogUrlParams, reqEditors ...RequestEditorFn) (*GetExternalLogUrlResponse, error)
 
 	// GetTaskLogsWithResponse Get task logs
 	//
@@ -6995,6 +7115,72 @@ func (r PatchTaskInstanceDryRunResponse) ContentType() string {
 	return ""
 }
 
+type GetExternalLogUrlResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Url string `json:"url"`
+	}
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetExternalLogUrlResponse) GetJSON200() *struct {
+	Url string `json:"url"`
+} {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetExternalLogUrlResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetExternalLogUrlResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetExternalLogUrlResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetBody returns the raw response body bytes
+func (r GetExternalLogUrlResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetExternalLogUrlResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetExternalLogUrlResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetExternalLogUrlResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetTaskLogsResponse503Headers the declared response headers of an HTTP 503 response for GetTaskLogs
 type GetTaskLogsResponse503Headers struct {
 	RetryAfter *int
@@ -8654,6 +8840,21 @@ func (c *ClientWithResponses) PatchTaskInstanceDryRunWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParsePatchTaskInstanceDryRunResponse(rsp)
+}
+
+// GetExternalLogUrlWithResponse Get the address of an attempt's logs in an external system
+//
+// Fills ui.external_log_url with the attempt's ids, each escaped as one URL value (#1930). The UI calls it from the log view when /ui/config has show_external_log_redirect. 404 when no template is configured. Needs read on task instances.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/externalLogUrl/{try_number} (the `GetExternalLogUrl` operationId).
+func (c *ClientWithResponses) GetExternalLogUrlWithResponse(ctx context.Context, dagId DagID, dagRunId DagRunID, taskId TaskID, tryNumber int, params *GetExternalLogUrlParams, reqEditors ...RequestEditorFn) (*GetExternalLogUrlResponse, error) {
+	rsp, err := c.GetExternalLogUrl(ctx, dagId, dagRunId, taskId, tryNumber, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetExternalLogUrlResponse(rsp)
 }
 
 // GetTaskLogsWithResponse Get task logs
@@ -10355,6 +10556,55 @@ func ParsePatchTaskInstanceDryRunResponse(rsp *http.Response) (*PatchTaskInstanc
 			headers.RetryAfter = &value
 		}
 		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetExternalLogUrlResponse parses an HTTP response from a GetExternalLogUrlWithResponse call
+func ParseGetExternalLogUrlResponse(rsp *http.Response) (*GetExternalLogUrlResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetExternalLogUrlResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Url string `json:"url"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	}
 
 	return response, nil

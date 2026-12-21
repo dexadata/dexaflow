@@ -20,6 +20,7 @@ import (
 
 	dexaflow "github.com/dexadata/dexaflow"
 	"github.com/dexadata/dexaflow/internal/auth"
+	"github.com/dexadata/dexaflow/internal/cli/atomicfile"
 	"github.com/dexadata/dexaflow/internal/setup"
 )
 
@@ -469,7 +470,7 @@ func writeLiteConfig(leoflowHome, parserCmd string, lc liteSettings, adminHash s
 	if sec.secretKeyPrevious != "" {
 		_, _ = fmt.Fprintf(&b, "secret_key_previous: %q\n", sec.secretKeyPrevious)
 	}
-	return writeFileAtomic(filepath.Join(leoflowHome, "config.yaml"), []byte(b.String()))
+	return atomicfile.Write(filepath.Join(leoflowHome, "config.yaml"), []byte(b.String()))
 }
 
 // generateSecretKey returns a fresh per-install connection-encryption key (32

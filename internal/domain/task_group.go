@@ -31,3 +31,50 @@ func (d *DAGSpec) validateTaskGroups() error {
 	}
 	return nil
 }
+
+// TaskGroupRoots maps each task group of the DAG to its root tasks, as
+// Airflow's TaskGroup.roots: the tasks in the group or in a group nested in
+// it that depend on no task of the group, in the DAG's task order. A branch
+// that chooses a group id follows these tasks (#2349). Nil when the DAG
+// declares no group.
+func (d *DAGSpec) TaskGroupRoots() map[string][]string {
+	if len(d.TaskGroups) == 0 {
+		return nil
+	}
+	parent := make(map[string]string, len(d.TaskGroups))
+	for _, g := range d.TaskGroups {
+		parent[g.GroupID] = g.Parent
+	}
+	// members[g] holds every task of g and of the groups nested in it.
+	members := make(map[string]map[string]bool, len(d.TaskGroups))
+	for _, t := range d.Tasks {
+		for g, seen := t.TaskGroup, 0; g != "" && seen <= len(d.TaskGroups); g, seen = parent[g], seen+1 {
+			if members[g] == nil {
+				members[g] = map[string]bool{}
+			}
+			members[g][t.TaskID] = true
+		}
+	}
+	roots := make(map[string][]string, len(d.TaskGroups))
+	for _, g := range d.TaskGroups {
+		in := members[g.GroupID]
+		out := []string{}
+		for _, t := range d.Tasks {
+			if !in[t.TaskID] {
+				continue
+			}
+			inner := false
+			for _, up := range t.DependsOn {
+				if in[up] {
+					inner = true
+					break
+				}
+			}
+			if !inner {
+				out = append(out, t.TaskID)
+			}
+		}
+		roots[g.GroupID] = out
+	}
+	return roots
+}

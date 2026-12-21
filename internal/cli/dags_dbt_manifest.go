@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 )
 
 // newDagsDbtManifestCommand exports the dbt manifest.json stored with a
@@ -84,7 +86,7 @@ func fetchDbtManifest(cmd *cobra.Command, base, bearer, dagID, version, group st
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	resp, err := cliHTTPClient(2 * time.Minute).Do(req)
+	resp, err := httpclient.NewHTTP(2 * time.Minute).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetching the dbt manifest: %w", err)
 	}
