@@ -232,10 +232,11 @@ Each task runs in its own pod, pulled from the local registry by digest. The run
 also shows in the UI, with the task logs.
 
 To deploy a change to the DAG, give it a new version:
-`dexaflow deploy hello_local --yes --trigger --dag-version v2`. The version
-defaults to `git describe`, and outside a git repository to `dev`; registering
-`dev` again with different content is refused with a `409` (see
-[the `dev` default and its 409](/operate/deploy-prerequisites/#8---dag-version-outside-a-git-repo--the-dev-default-and-its-409)).
+`dexaflow deploy hello_local --yes --trigger --dag-version v2`. Without
+`--dag-version` the version is `c-<hash>` of the DAG's content, so a changed
+DAG gets a new one by itself; registering a label you chose again with
+different content is refused with a `409` (see
+[the version label and its 409](/operate/deploy-prerequisites/#8-the-version-label-and-its-409)).
 
 ## Test a change from a checkout
 

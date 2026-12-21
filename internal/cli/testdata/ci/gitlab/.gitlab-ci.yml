@@ -37,7 +37,7 @@ dexaflow-deploy:
     entrypoint: [""] # GitLab runs the script in a shell
   resource_group: dexaflow-deploy
   variables:
-    GIT_DEPTH: "0" # --changed-since and the version label need the history
+    GIT_DEPTH: "0" # --changed-since and the revert check need the history
     DEXAFLOW_SUMMARY_FILE: $CI_PROJECT_DIR/dexaflow-deploy.md
     DEXAFLOW_REPORT_FILE: $CI_PROJECT_DIR/dexaflow-deploy.json
   rules:

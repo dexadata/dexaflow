@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"net/url"
+	"path/filepath"
 	"strings"
 
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -13,7 +14,8 @@ import (
 // (#1702): the commit the project's git work tree is on, its repository (the
 // origin remote, else the CI's own variable), the CI pipeline run read from
 // the well-known variables of GitHub Actions, GitLab CI, Jenkins, Buildkite
-// and CircleCI, and this CLI's version. getenv is os.Getenv outside tests.
+// and CircleCI, this CLI's version, and whether the project has uncommitted
+// changes (gitDirty). getenv is os.Getenv outside tests.
 // What cannot be read is left empty, and a value the server would refuse is
 // dropped (domain.BuildInfo.Sanitized), so build info never fails a deploy.
 // The builder and the base image are added by the build.
@@ -23,11 +25,33 @@ func collectBuildInfo(ctx context.Context, dir string, getenv func(string) strin
 		Repo:        browsableRemote(gitOutput(ctx, dir, "remote", "get-url", "origin")),
 		PipelineURL: withoutQuery(ciPipelineURL(getenv)),
 		CLIVersion:  version.Get().Version,
+		Dirty:       gitDirty(ctx, dir),
 	}
 	if b.Repo == "" {
 		b.Repo = withoutQuery(ciRepoURL(getenv))
 	}
 	return b.Sanitized()
+}
+
+// gitDirty reports whether the project at dir has uncommitted changes,
+// tracked or untracked and not ignored: its commit then does not say what a
+// deploy built, and a later deploy does not revert past it (ADR 0122). What
+// a deploy or the parser leaves behind does not count: the dag.json compiled
+// into dir, and the Python bytecode and virtual environments the build
+// excludes by default.
+// Outside git, or when git fails, it is false: no commit is recorded either.
+func gitDirty(ctx context.Context, dir string) bool {
+	return gitOutput(ctx, dir, append([]string{"status", "--porcelain", "--", "."}, dirtyExcludes(dir)...)...) != ""
+}
+
+// dirtyExcludes are the pathspecs gitDirty leaves out.
+func dirtyExcludes(dir string) []string {
+	return []string{
+		":(exclude)" + filepath.Base(deployOutput(dir)),
+		":(exclude,glob)**/*.pyc",
+		":(exclude,glob).venv/**",
+		":(exclude,glob)venv/**",
+	}
 }
 
 // ciRepoURL is the repository URL the CI names, "" outside a known CI.
@@ -97,7 +121,7 @@ func browsableRemote(remote string) string {
 }
 
 // addBuildInfo sets the build_* query parameters of a register from b, one
-// per field that is set.
+// per field that is set; build_dirty is sent only when true.
 func addBuildInfo(q url.Values, b *domain.BuildInfo) {
 	if b == nil {
 		return
@@ -109,5 +133,8 @@ func addBuildInfo(q url.Values, b *domain.BuildInfo) {
 		if v != "" {
 			q.Set(name, v)
 		}
+	}
+	if b.Dirty {
+		q.Set("build_dirty", "true")
 	}
 }

@@ -277,6 +277,9 @@ type BuildInfo struct {
 	// Commit The git commit of the sources.
 	Commit *string `json:"commit,omitempty"`
 
+	// Dirty True when the sources had uncommitted changes when the version was built; absent otherwise.
+	Dirty *bool `json:"dirty,omitempty"`
+
 	// PipelineUrl The CI pipeline run that built the version (http or https URL).
 	PipelineUrl *string `json:"pipeline_url,omitempty"`
 
@@ -1019,6 +1022,9 @@ type RegisterDagVersionParams struct {
 
 	// BuildCliVersion The version of the CLI that built and registered the version, at most 128 bytes, with no space, control or format character.
 	BuildCliVersion *string `form:"build_cli_version,omitempty" json:"build_cli_version,omitempty"`
+
+	// BuildDirty Whether the sources had uncommitted changes when the version was built, so the commit alone does not say what it holds: true or false (400 otherwise). A deploy does not revert past a version built dirty (ADR 0122).
+	BuildDirty *bool `form:"build_dirty,omitempty" json:"build_dirty,omitempty"`
 }
 
 // ListUsersParams defines parameters for ListUsers.
@@ -4438,6 +4444,18 @@ func NewRegisterDagVersionRequestWithBody(server string, dagId DagID, params *Re
 		if params.BuildCliVersion != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "build_cli_version", *params.BuildCliVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.BuildDirty != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "build_dirty", *params.BuildDirty, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
