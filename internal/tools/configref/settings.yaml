@@ -2307,6 +2307,7 @@ project:
   include_paths:
     notes: >-
       Files and directories copied into the image, relative to dexaflow.yaml.
+      Lite gives a task the same files beside `dag.py`.
   exclude_paths:
     notes: >-
       Paths left out of what `include_paths` copies.
