@@ -146,14 +146,14 @@ def slow() -> None:
     import time
 
     print("split e2e: slow started", flush=True)
-    for i in range(20):
+    for i in range(40):
         print(f"split e2e: slow tick {i}", flush=True)
         time.sleep(1)
     print("split e2e: slow done", flush=True)
 
 
 with DAG("splitdag", schedule=None, catchup=False, tags=["e2e", "split"]):
-    slow(transform(extract()))
+    transform(extract()) >> slow()
 PY
 cat > "$WORKDIR/$DAG_ID/Dockerfile" <<DOCKER
 FROM ${BASE_IMAGE}
@@ -282,8 +282,10 @@ follow_slow_on() {
   local api="$1" deadline state out ti try
   deadline=$(( $(date +%s) + 300 ))
   while :; do
+    # The task instance may not exist yet, or one request may fail: keep
+    # polling until the deadline instead of letting set -e end the script.
     ti="$(curl -fsS -H "Authorization: Bearer $TOKEN" \
-      "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow")"
+      "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow" 2>/dev/null || echo '{}')"
     state="$(echo "$ti" | jq -r '.state')"
     try="$(echo "$ti" | jq -r '.try_number')"
     [ "$state" = running ] && break
@@ -291,6 +293,19 @@ follow_slow_on() {
     [ "$(date +%s)" -gt "$deadline" ] && fail "slow never ran (state ${state})"
     sleep 1
   done
+  # A follow opened before the attempt has stored any line answers "no logs"
+  # and never tails, so wait for the first line before following.
+  local stored=""
+  until echo "$stored" | grep -q "split e2e: slow started"; do
+    [ "$(date +%s)" -gt "$deadline" ] && fail "slow never logged its first line"
+    sleep 1
+    stored="$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+      "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow/logs/${try}" 2>/dev/null || true)"
+  done
+  # The last line must still be ahead, or the follow would prove nothing.
+  if echo "$stored" | grep -q "split e2e: slow done"; then
+    fail "slow had finished before the follow opened: the live tail was not exercised"
+  fi
   out="$WORKDIR/slow-follow.log"
   curl -sS -N --max-time 90 -H "Authorization: Bearer $TOKEN" \
     "$api/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/slow/logs/${try}?follow=true" >"$out" 2>&1 || true
