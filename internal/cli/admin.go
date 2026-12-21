@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -46,11 +45,11 @@ type adminFlags struct {
 }
 
 // addAdminFlags registers the --server/--token flags with the deploy-style
-// precedence: the explicit flag, then the LEOFLOW_TOKEN env (as the token flag
-// default), then the persisted config written by `dexaflow auth login`.
+// precedence: the explicit flag, then DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then
+// the persisted config written by `dexaflow auth login` (pickTokenFor).
 func addAdminFlags(cmd *cobra.Command, f *adminFlags) {
 	cmd.Flags().StringVar(&f.serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&f.token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&f.token, "token", "", serverTokenFlagHelp)
 }
 
 // adminClient resolves the server/token precedence and builds a typed /api/v2

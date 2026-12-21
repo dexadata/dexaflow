@@ -22,7 +22,7 @@ func TestWarmPodSpecFuncCarriesSelfLifecycleCaps(t *testing.T) {
 	cfg.Auth.MaxAttemptCredentialLifetime = 24 * time.Hour
 
 	authn := auth.NewJWTAuthenticator(nil, "secret", time.Hour)
-	spec, err := warmPodSpecFunc(cfg, authn, "cp:9000")(executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1"})
+	spec, err := warmPodSpecFunc(cfg, authn, "cp:9000", nil)(executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1"})
 	if err != nil {
 		t.Fatalf("warmPodSpecFunc: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestWarmPodSpecFuncCarriesReadOnlyRoot(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		cfg := &config.ServerConfig{}
 		cfg.Execution.WarmReadOnlyRootFilesystem = on
-		spec, err := warmPodSpecFunc(cfg, authn, "cp:9000")(executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1"})
+		spec, err := warmPodSpecFunc(cfg, authn, "cp:9000", nil)(executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1"})
 		if err != nil {
 			t.Fatalf("warmPodSpecFunc: %v", err)
 		}

@@ -4,7 +4,8 @@ A branch picks two tasks of the "work" group, one of which fails, and passes
 over the "idle" group, so the grid has a failed group and a skipped group to
 aggregate. The DAG has no schedule, so the trigger dialog must not offer a data
 interval for it. work.ok logs a warning and work.boom raises, for the log
-viewer's levels, sources and folded traceback.
+viewer's levels, sources and folded traceback. flaky fails its first try and
+passes its retry, for the Gantt's view of a retried task.
 
 After wrap_up, the "stage" group feeds the "stats" group, so the graph draws
 a group to group dependency through join nodes (#2848), and stage.probe is a
@@ -13,6 +14,7 @@ provider sensor, so the graph and the task instance name its class
 """
 
 import logging
+from datetime import timedelta
 
 from airflow.providers.standard.sensors.bash import BashSensor
 from airflow.sdk import DAG, TaskGroup, task
@@ -33,6 +35,13 @@ def ok():
 @task(retries=0)
 def boom():
     raise RuntimeError("expected failure for the UI parity check")
+
+
+@task(retries=1, retry_delay=timedelta(seconds=1))
+def flaky(ti=None):
+    if ti.try_number == 1:
+        raise RuntimeError("first try fails, the retry passes")
+    return "ok"
 
 
 @task
@@ -64,3 +73,4 @@ with DAG("ui_parity", schedule=None, catchup=False, tags=["e2e"]):
         tally.override(task_id="t1")()
         tally.override(task_id="t2")()
     picked >> [work, idle] >> wrap_up() >> stage >> stats
+    flaky()

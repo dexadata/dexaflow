@@ -2,7 +2,7 @@
 title: MCP server
 linkTitle: MCP
 weight: 25
-description: The Dexaflow MCP server — let an AI agent read, reason about, and diagnose your DAGs, runs, and logs over the Model Context Protocol.
+description: "The Dexaflow MCP server: let an AI agent read, monitor and diagnose your DAGs, runs and logs over the Model Context Protocol, and learn how to write DAGs that compile."
 cascade: { type: docs }
 menu:
   main:
@@ -16,9 +16,12 @@ about your DAGs, runs, task instances, and logs: *"which task failed in last
 night's `sales` run, and why?"*
 
 {{% pageinfo %}}
-The MCP server is **read-only** and carries **the caller's own token** — its blast
-radius equals your existing API rights. No tool triggers, clears, edits, or deletes
-anything. See [the security model](#security-the-blast-radius) below.
+The MCP server carries **the caller's own token**, so its blast radius equals your
+existing API rights. By default every tool only reads. The
+[run control tools](#run-control), which trigger, clear, pause and unpause, exist
+only when the operator turns them on. No tool writes, compiles or deploys a DAG:
+see [Authoring and deploying DAGs](#authoring-and-deploying-dags) and
+[the security model](#security-the-blast-radius).
 {{% /pageinfo %}}
 
 <div class="lf-cards">
@@ -32,7 +35,7 @@ anything. See [the security model](#security-the-blast-radius) below.
   <a class="lf-card" href="#tools">
     <span class="lf-card__icon"><i class="fa-solid fa-screwdriver-wrench"></i></span>
     <span class="lf-card__title">Tools</span>
-    <span class="lf-card__desc">High-value, read-only actions — list DAGs, diagnose a run in one call, search a task log.</span>
+    <span class="lf-card__desc">High-value reads: list DAGs and runs, show a DAG's status, diagnose a run in one call, search a task log.</span>
     <span class="lf-card__more">See the tools →</span>
   </a>
   <a class="lf-card" href="#resources">
@@ -57,9 +60,9 @@ Instead of clicking through the grid or chaining four API calls, you ask a quest
 in plain language and the agent walks the same read surface you would — safely,
 because it can only see what your token already authorizes.
 
-It is a **separate, read-only process**. It reaches the control plane only through
+It is a **separate process**. It reaches the control plane only through
 the Airflow-compatible `/api/v2` (via the typed [`pkg/client`](/reference/go/)),
-carrying **the caller's token**, and is never compiled into `leoflow-server`. It
+carrying **the caller's token**, and is never compiled into `dexaflow-server`. It
 holds no database, Redis, or Kubernetes access of its own. Built on the official
 [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk).
 
@@ -181,13 +184,18 @@ commit them).
 ## Tools
 
 Tools are the surface most MCP clients render first (ADR 0050 D7), so the server
-leads with a few high-value ones. All are **read-only**.
+leads with a few high-value ones. The tools below only read; the
+[run control tools](#run-control) that change state are registered only with
+`--run-control`.
 
 | Tool | What it does | Key inputs |
 |---|---|---|
-| `list_dags` | List registered DAGs with their paused state (compact). | `limit` (default 25, max 200), `tag` |
+| `list_dags` | List registered DAGs with their paused state, schedule, next run, import errors and tags (compact). | `limit` (default 25, max 200), `tag`, `paused` (`true` or `false`; omit for both) |
+| `get_dag` | One DAG's status in one call: paused or active, import errors, schedule and next run, owners, tags, concurrency limits, its latest run and the version new runs use. | `dag_id` |
+| `list_runs` | A DAG's runs, newest logical date first, with state, run type, start and end, duration, the DAG version each ran and its note. | `dag_id`, `state` (`queued`, `running`, `success` or `failed`), `limit` (default 25, max 100) |
+| `list_dag_versions` | A DAG's registered versions, newest first: label, who registered it and when, its image and spec hash, and which one is current. Tells whether a deploy reached the control plane, or a rollback happened. | `dag_id`, `limit` (default 25, max 200) |
 | `diagnose_run` | Diagnose one DAG run in a single call — its state, which task instances failed, a truncated tail of each failed task's log, the tasks each failure blocks downstream, and any dbt models involved. Replaces chaining list-runs → get-run → list-tasks → get-logs. | `dag_id`, `run_id`, `log_tail_lines` (default 40, max 200) |
-| `search_logs` | Search one task attempt's log for a case-insensitive substring, returning matching lines with line numbers instead of the whole log. | `dag_id`, `run_id`, `task_id`, `try_number` (default 1), `query`, `max_matches` (default 20, max 100) |
+| `search_logs` | Search a run's logs for a case-insensitive substring, returning matching lines with line numbers instead of the whole log. With `task_id` it searches that attempt; without it, every task instance of the run, and each match names its task. | `dag_id`, `run_id`, `query`, `task_id` (optional), `try_number` (default 1, with `task_id`), `max_matches` (default 20, max 100) |
 | `dbt_lineage` | For a dbt model of a DAG: the task that runs it, the models and sources it reads directly, and every model built from it downstream, from the manifest stored with the DAG version. | `dag_id`, `model`, `group` (for a DAG with several `dbt_groups`), `version_number` (default: the current version) |
 
 ### dbt
@@ -270,17 +278,20 @@ construction (untrusted content, ADR 0050 D10).
 | `dag://spec/{dag_id}` | The compiled `dag.json` artifact (the structured task graph). |
 | `health://control-plane` | Control-plane health: component status, executor capability, and version. |
 | `dexaflow://capabilities` | What this server offers: its version, its transport (`stdio` or `http`), which optional tool groups are on (`read`, `run_control`) and the name of every tool it serves, including tools added with [`pkg/mcp`](#adding-your-own-tools). Read it to adapt to a server without probing each tool. |
+| `dexaflow://authoring-guide` | How to write a `dag.py` and `dexaflow.yaml` that compile, check them with the CLI, and deploy them outside this server (markdown). See [Authoring and deploying DAGs](#authoring-and-deploying-dags). |
 
 ## Prompts
 
 Prompts are ready-made requests a client offers its user, often as a slash command.
-Both are **read-only**: they read the control plane with the caller's token to find
-the runs to look at, then ask the model to make the tool calls they name.
+None of them changes anything. The first two read the control plane with the
+caller's token to find the runs to look at, then ask the model to make the tool
+calls they name; `dag_authoring` reads nothing.
 
 | Prompt | What it asks for | Arguments |
 |---|---|---|
 | `diagnose_latest_failure` | Finds the most recent failed run (by end time) and asks the model to call `diagnose_run` on it, then `search_logs` if a log tail does not show the cause, and to explain the root cause and a fix. | `dag_id` (optional; omit to search every DAG) |
 | `pipeline_health_today` | Counts today's runs (since midnight UTC) by state, lists the failed ones, and asks the model to read `health://control-plane`, call `diagnose_run` on each failure, and summarize. | none |
+| `dag_authoring` | Asks the model to read `dexaflow://authoring-guide`, write the DAG's files, give the commands that check them, stop at the deploy command, and once you say it is deployed, confirm it with `list_dag_versions` and `get_dag`. | `description` (optional: what the pipeline does; omit to be asked) |
 
 The control plane has no cross-DAG run query, so without a `dag_id` the prompts
 read the first page of DAGs (up to 200) and a page of runs for each. When there are
@@ -292,6 +303,41 @@ which covers generated run ids such as `manual__2026-10-08T12:00:00+00:00`. Any
 other id (a run id with spaces or quotes, say, which whoever triggered the run
 chose) is withheld, even from links. The prompt then links the DAG and asks the
 model to get the ids from the user.
+
+## Authoring and deploying DAGs
+
+The server never writes, compiles or deploys a DAG, on any transport
+([ADR 0050](/project/adrs/0050-mcp-server/) D5 and D6,
+[ADR 0067](/project/adrs/0067-mcp-run-control-scopes-source-mode/) section 4).
+A model that reads logs and DAG text it did not write must not be able to ship
+code, so the deploy stays where review happens: the `dexaflow` CLI and your CI
+pipeline.
+
+What the server does is teach the path. The `dexaflow://authoring-guide`
+resource and the `dag_authoring` prompt give the model the rules a DAG must
+follow to compile, then the loop it hands to you, or runs itself when it has a
+shell in your workspace:
+
+1. **Write** `dags/<dag_id>/dag.py` and, when needed, `dexaflow.yaml`
+   ([DAG authoring](/author-dags/dag-authoring/)).
+2. **Check** with `dexaflow validate --parse` and `dexaflow compile`, and run
+   it locally with `dexaflow lite`.
+3. **Deploy** with `dexaflow deploy --yes`, by hand or from CI on merge
+   ([CI/CD & deploy](/operate/cicd-deploy/)).
+4. **Confirm and follow** it with this server: `list_dag_versions` shows the
+   new version is current, `get_dag` its schedule and next run, `list_runs`
+   and `diagnose_run` its runs. With run control on, `unpause_dag` and
+   `trigger_run` start it.
+
+A conversation that goes through the whole loop looks like this:
+
+> *"Write a DAG that loads yesterday's orders from GCS into BigQuery every day
+> at 03:00."* The model reads the guide, writes the two files and asks you to
+> run `dexaflow validate --parse dags/orders_daily`. After your CI deploys it:
+> *"Is it live?"* `list_dag_versions` shows version 1 current, `get_dag` shows
+> it paused with its next run at 03:00. The next morning: *"How did it go?"*
+> `list_runs` shows the run failed, and `diagnose_run` names the task, the
+> error in its log and what it blocked.
 
 ## Links into the UI
 
@@ -385,9 +431,11 @@ runnable program is the `ExampleAddTool` example in the
 
 ## Security: the blast radius
 
-{{% alert title="Read-only, and scoped to the caller's token" color="success" %}}
-The MVP exposes **reads only** — no tool triggers, clears, edits, or deletes
-anything. Because every `/api/v2` call carries **the caller's token** and the server
+{{% alert title="Reads by default, and scoped to the caller's token" color="success" %}}
+By default every tool **only reads**. The run control tools exist only with
+`--run-control`, and a clear of several task instances or an unpause that
+starts runs needs a plan the user approves. No tool writes, compiles or deploys
+a DAG. Because every `/api/v2` call carries **the caller's token** and the server
 holds no credentials of its own, a bug in tool code can only do what that token
 already authorizes: its blast radius equals your own API rights. Log and DAG-source
 reads are **sanitized and size-capped** by construction, treated as untrusted content

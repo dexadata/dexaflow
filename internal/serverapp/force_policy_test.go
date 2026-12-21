@@ -27,12 +27,15 @@ func TestForcePolicyInvalidFailsBoot(t *testing.T) {
 	}
 }
 
-func TestForcePolicyRefusesWarmPools(t *testing.T) {
+// TestForcePolicyCombinesWithWarmPools locks ADR 0063 Amendment A (#1479):
+// warm pods are built with the forced fields, so a policy and warm pools may
+// run together.
+func TestForcePolicyCombinesWithWarmPools(t *testing.T) {
 	cfg := policyConfig("force:\n  runtime_class_name: gvisor\n")
 	cfg.Execution.WarmPoolsEnabled = true
-	_, err := forcePolicy(cfg)
-	if err == nil || !strings.Contains(err.Error(), "execution.warm_pools_enabled") {
-		t.Fatalf("err = %v; warm pods would run outside the policy", err)
+	p, err := forcePolicy(cfg)
+	if err != nil || p == nil {
+		t.Fatalf("forcePolicy = %v, %v; want the policy, warm pods carry it", p, err)
 	}
 }
 

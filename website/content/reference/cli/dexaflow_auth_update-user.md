@@ -26,7 +26,7 @@ dexaflow auth update-user [flags]
       --password-stdin     read the new password from stdin instead of --password (avoids ps/shell-history exposure)
       --role stringArray   role the user ends up with (repeatable); replaces every role it has
       --server string      control plane base URL, over --target (default: the target in use, then server_url from the config file)
-      --token string       admin JWT bearer token (default: config token)
+      --token string       admin JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands

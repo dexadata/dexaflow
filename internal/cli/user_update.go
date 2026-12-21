@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/dexadata/dexaflow/internal/cli/httpclient"
@@ -72,7 +71,7 @@ func newUpdateUserCommand() *cobra.Command {
 	}
 	fl := cmd.Flags()
 	fl.StringVar(&f.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
-	fl.StringVar(&f.token, "token", os.Getenv("LEOFLOW_TOKEN"), "admin JWT bearer token (default: config token)")
+	fl.StringVar(&f.token, "token", "", "admin "+serverTokenFlagHelp)
 	fl.StringVar(&f.id, "id", "", "id of the user to change")
 	fl.StringVar(&f.email, "email", "", "email of the user to change, instead of --id")
 	fl.StringArrayVar(&f.roles, "role", nil, "role the user ends up with (repeatable); replaces every role it has")

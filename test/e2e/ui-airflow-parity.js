@@ -245,6 +245,26 @@ function paritySteps({ page, url, token }) {
       },
     },
     {
+      name: 'parity: Gantt shows a retried try as failed and the retry as success (#2851)',
+      run: async () => {
+        // Airflow archives a retried try as failed. Stored as up_for_retry, the
+        // SPA drew that try as live up to now, over the green bar of the retry.
+        const rid = await finishedRun();
+        await page.goto(`${url}/dags/${PARITY_DAG}/runs/${encodeURIComponent(rid)}`, { waitUntil: 'networkidle' });
+        const ganttRes = page.waitForResponse((r) => r.url().includes(`/ui/gantt/${PARITY_DAG}/`), { timeout: 8000 });
+        await page.getByRole('button', { name: /Show Gantt/i }).click({ timeout: 5000 });
+        const body = await (await ganttRes).json();
+        const tries = (body.task_instances || []).filter((t) => t.task_id === 'flaky')
+          .map((t) => `${t.try_number}:${t.state}`).join(',');
+        if (tries !== '1:failed,2:success') throw new Error(`flaky tries in the Gantt = "${tries}", want "1:failed,2:success"`);
+        const live = (body.task_instances || []).filter((t) => t.end_date && ['up_for_retry', 'running', 'queued', 'scheduled'].includes(t.state));
+        if (live.length) throw new Error(`ended tries reported in a live state: ${JSON.stringify(live)}`);
+        const api = await getJSON(`/api/v2/dags/${PARITY_DAG}/dagRuns/${encodeURIComponent(rid)}/taskInstances/flaky/tries`);
+        const apiTries = (api.task_instances || []).map((t) => `${t.try_number}:${t.state}`).join(',');
+        if (apiTries !== '1:failed,2:success') throw new Error(`flaky /tries = "${apiTries}", want "1:failed,2:success"`);
+      },
+    },
+    {
       name: 'parity: unscheduled DAG trigger dialog offers no data interval (#2757)',
       run: async () => {
         const dag = await getJSON(`/api/v2/dags/${PARITY_DAG}`);

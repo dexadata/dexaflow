@@ -19,7 +19,7 @@ dexaflow admin dags unpause [dag_id] [flags]
       --all             unpause every registered DAG
   -h, --help            help for unpause
       --server string   control plane base URL (default: config server_url)
-      --token string    JWT bearer token (default: config token)
+      --token string    JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands

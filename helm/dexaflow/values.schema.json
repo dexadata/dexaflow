@@ -529,7 +529,13 @@
           ],
           "pattern": "^(true|false)$"
         },
-        "pendingTimeoutSeconds": {}
+        "pendingTimeoutSeconds": {},
+        "policy": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
       },
       "additionalProperties": false
     },

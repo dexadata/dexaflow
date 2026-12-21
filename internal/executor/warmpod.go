@@ -146,6 +146,16 @@ type WarmPodSpec struct {
 	// warm-worker labels always win a collision (see mergeMetadata).
 	Labels      map[string]string
 	Annotations map[string]string
+
+	// RuntimeClassName, NodeSelector and Tolerations are the placement the
+	// operator's executor policy forces on every task pod (ADR 0063 Amendment
+	// A, #1479). A warm pod is built before any task is known, so it carries
+	// the forced placement itself; a task with placement of its own takes a
+	// dedicated pod. Tolerations use the Kubernetes JSON field names, as a
+	// DAG's do. Unset leaves each field unset, as before.
+	RuntimeClassName *string
+	NodeSelector     map[string]string
+	Tolerations      []map[string]any
 }
 
 // BuildWarmPod constructs the pod spec for one warm worker. It reuses BuildPod's
@@ -186,8 +196,11 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 			OwnerReferences: warmAnchorOwnerRefs(spec),
 		},
 		Spec: corev1.PodSpec{
-			RestartPolicy:   corev1.RestartPolicyNever,
-			SecurityContext: buildPodSecurityContext(spec.PodSecurity),
+			RestartPolicy:    corev1.RestartPolicyNever,
+			SecurityContext:  buildPodSecurityContext(spec.PodSecurity),
+			RuntimeClassName: spec.RuntimeClassName,
+			NodeSelector:     spec.NodeSelector,
+			Tolerations:      buildTolerations(spec.Tolerations),
 			// The warm agent authenticates to the control plane with its bootstrap
 			// token over gRPC and never calls the Kubernetes API, so a mounted
 			// ServiceAccount token is a credential handed to code for no reason.

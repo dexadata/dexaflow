@@ -1141,6 +1141,13 @@ spec:
                   key: oidcClientSecret
             {{- end }}
             {{- end }}
+            {{- if include "leoflow.policyOnlyConfigFile" .ctx }}
+            # executor.policy (ADR 0063, #1479) is read from the mounted config
+            # file, the only route a dotted node label key or a toleration list
+            # has. With single sign-on on, its block sets this variable instead.
+            - name: DEXAFLOW_CONFIG
+              value: {{ printf "%s/config.yaml" $oidcMountPath | quote }}
+            {{- end }}
             {{- if .ctx.Values.auth.iap.enabled }}
             # Identity-Aware Proxy sign-in (ADR 0120). Scalars on the env path;
             # the tenant pin map, when used, is in the mounted config file.

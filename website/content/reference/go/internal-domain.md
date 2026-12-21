@@ -30,6 +30,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [func IsOnceSchedule\(expr string\) bool](<#IsOnceSchedule>)
 - [func IsReservedMetadataKey\(key string\) bool](<#IsReservedMetadataKey>)
 - [func LegacyOperatorName\(stored string\) string](<#LegacyOperatorName>)
+- [func LiteDagDirName\(dagID string\) string](<#LiteDagDirName>)
 - [func Marked\(before, after DAGSpec\) \[\]string](<#Marked>)
 - [func MinScheduleInterval\(expr string\) \(time.Duration, bool\)](<#MinScheduleInterval>)
 - [func NewTenantSchemaCompiler\(\) \*jsonschema.Compiler](<#NewTenantSchemaCompiler>)
@@ -435,6 +436,12 @@ const ExecutionPolicyTenantFallback = "*"
 const IndexSecretID = "dexaflow_index_url"
 ```
 
+<a name="LiteProjectLink"></a>LiteProjectLink is the name of the symlink \`dexaflow lite\` keeps inside each DAG's venv directory \(\<venvs root\>/\<dag\_id\>/\), pointing at the DAG's project directory. The subprocess executor follows it to give a task the files beside dag.py \(helper modules, SQL, templates\) that a build would copy into the image, since Lite runs each task from a temporary directory that holds the version's dag.py.
+
+```go
+const LiteProjectLink = "dexaflow-project"
+```
+
 <a name="MaxMarkerRecursionDepth"></a>MaxMarkerRecursionDepth bounds recursion\_depth, so one clear never walks an unbounded chain of DAGs.
 
 ```go
@@ -738,6 +745,15 @@ func LegacyOperatorName(stored string) string
 ```
 
 LegacyOperatorName names the operator of a task instance recorded before task instances carried the class \(\#2847\), when only the task type was stored. A type that maps to one class without the rest of the spec gets that class; any other value is returned as it was stored.
+
+<a name="LiteDagDirName"></a>
+## func [LiteDagDirName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/lite_project.go#L19>)
+
+```go
+func LiteDagDirName(dagID string) string
+```
+
+LiteDagDirName makes a dag\_id safe to use as one path component of the per\-DAG directories of Lite \(its venv and project view, under \<venvs root\>/\<name\>/\). Letters, digits, '\_' and '\-' pass through; anything else becomes '\_'. An empty string maps to "\_" so it never names the parent directory. \`dexaflow lite\`, which writes those directories, and the subprocess executor, which reads them, both name them with it.
 
 <a name="Marked"></a>
 ## func [Marked](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L164>)

@@ -100,3 +100,28 @@ chain, so its forced fields apply to the result of every hook.
   minted and the pod is built, it does nothing on the Dexaflow side of a
   refusal, and it cannot tell the scheduler that an attempt will land on a
   node pool it chose.
+
+## Amendment A (2026-12-21): warm pods carry the policy, and it forces labels and annotations
+
+Issue #1479 asked for operator settings that shape warm worker pods the way
+task pods are shaped, so that NetworkPolicies, admission policies, a sandbox
+runtime and dedicated nodes cover both. This policy is that setting, and two
+changes make it so:
+
+1. **`force.labels` and `force.annotations`.** Merged over the task's own, the
+   policy's keys winning, validated like a hook's (a reserved `leoflow.io/` or
+   `dexaflow.io/` key, or a key or label value Kubernetes would refuse, fails
+   boot). This lifts the "left to a hook" note of Decision 1 for these two
+   fields only; restrict rules stay out.
+2. **Warm pods carry every forced field** (the runtime class, the service
+   account, the node selector, the tolerations, the labels and the
+   annotations), so Decision 4's refusal of a policy together with
+   `execution.warm_pools_enabled` is lifted. Warm placement is decided on the
+   task as the DAG and the admission hooks left it, before the policy: a task
+   that sets no placement or pod metadata of its own goes warm and runs exactly
+   as forced, and one that does takes a dedicated pod, as before.
+
+The chart exposes the policy as `executor.policy`, written into the config file
+it mounts. The register report is unchanged: it already judged warm eligibility
+on the task's own settings.
+
