@@ -170,6 +170,48 @@ func TestConnectionExplicitClearFullStack(t *testing.T) {
 	}
 }
 
+// TestConnectionEditFormKeepsPasswordFullStack replays the Airflow edit form
+// against the real Repository: the form opens the connection from GET and
+// PATCHes every field back with update_mask naming the one the user changed.
+// The stored password must survive both what the form sent before the read API
+// masked it (a blank password) and what it sends now (the mask).
+func TestConnectionEditFormKeepsPasswordFullStack(t *testing.T) {
+	srv, repo, ctx := tristateServer(t)
+	connID := fmt.Sprintf("api_form_%d", time.Now().UnixNano())
+	t.Cleanup(func() { _ = repo.DeleteConnection(ctx, "default", connID) })
+
+	create := fmt.Sprintf(`{"connection_id":%q,"conn_type":"http","host":"old.example","password":"PW-REAL"}`, connID)
+	if rec := authGet(srv, http.MethodPost, "/api/v2/connections", create); rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d (%s)", rec.Code, rec.Body.String())
+	}
+	rec := authGet(srv, http.MethodGet, "/api/v2/connections/"+connID, "")
+	var raw map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw["password"] != secretMask {
+		t.Errorf("GET password = %v, want the mask", raw["password"])
+	}
+	tenantUUID, err := repo.TenantUUID(ctx, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, pw := range []string{"", secretMask} {
+		host := fmt.Sprintf("edit%d.example", i)
+		body := fmt.Sprintf(`{"connection_id":%q,"conn_type":"http","host":%q,"login":"","password":%q,"description":""}`, connID, host, pw)
+		if rec := authGet(srv, http.MethodPatch, "/api/v2/connections/"+connID+"?update_mask=host", body); rec.Code != http.StatusOK {
+			t.Fatalf("patch = %d (%s)", rec.Code, rec.Body.String())
+		}
+		uris, err := repo.SecretConnectionURIs(ctx, tenantUUID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if uri := uris[connID]; !strings.Contains(uri, "PW-REAL") || !strings.Contains(uri, host) {
+			t.Errorf("form edit with password %q: delivered URI %q lost the password or the host edit", pw, uri)
+		}
+	}
+}
+
 // TestVariableMaskedRoundTripFullStack is the variable analog of the #874
 // lock: a GET of a sensitive-keyed variable masks the value, and writing it
 // straight back must not persist the mask over the real value.
