@@ -183,8 +183,8 @@ func TestBuildCommandLabelsEachProjectByItsOwnContent(t *testing.T) {
 		t.Errorf("both projects got tag %q; each label must follow its own content", a)
 	}
 	for _, tag := range []string{a, b} {
-		if !strings.HasPrefix(tag, "dev-") || len(tag) != len("dev-")+12 {
-			t.Errorf("tag %q, want dev-<12 hex> outside git", tag)
+		if !strings.HasPrefix(tag, "c-") || len(tag) != len("c-")+16 {
+			t.Errorf("tag %q, want c-<16 hex>", tag)
 		}
 	}
 }

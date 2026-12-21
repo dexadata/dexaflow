@@ -426,7 +426,7 @@ PY
   fi
 
   # Build and deploy must name the SAME image tag. The packer pushes
-  # $WP_DAG_VERSION and deploy defaults to `git describe`, so leaving it off the
+  # $WP_DAG_VERSION and deploy defaults to the content label, so leaving it off the
   # deploy makes the two derive the tag by different rules and the run dies on
   # "no such object" against an image that was never pushed. Checked by reading,
   # because finding out costs a cluster.
@@ -538,7 +538,7 @@ run_experiment() {
 
   # --dag-version is passed HERE TOO, and the two must agree.
   #
-  # deploy defaults it to `git describe`, so with --skip-build it recompiled
+  # deploy defaults it to its own label, so with --skip-build it recompiled
   # against a tag nobody had pushed and died on
   # "no such object: .../gcp-probe:15cb19f" while the image sitting in the
   # registry was gcp-probe:gcpexp1. Two steps deriving the same tag by different

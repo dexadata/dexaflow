@@ -2003,6 +2003,39 @@ Plan one anyway:
   from 17 to 18, on a new volume; its comment says how to carry the old data
   over.
 
+## Upgrading to 0.6.3: the default version label names the content only
+
+Without `--dag-version`, `dexaflow deploy` labeled a version
+`<git describe>-<hash>`; from 0.6.3 it is `c-<hash>`, a hash of what the DAG
+is built from alone
+([ADR 0122](/project/adrs/0122-content-only-default-label/)). The hash covers
+the CLI version as before, so the first deploy of each DAG with the 0.6.3 CLI
+gets a new label: one code layer push and one new version per DAG, even where
+nothing changed. Until that deploy, `dexaflow status` and `dexaflow sync` show
+every DAG as drift. After it, a commit that does not touch a DAG leaves its
+label alone, so `deploy --all` and `sync` stop registering a version of every
+DAG on every commit.
+
+Two behaviors follow:
+
+- **A revert is deployed without a build.** Content that equals an older
+  registered version makes that version current again, once its image is
+  found in the registry, when the current version is the newest one and the
+  checkout contains the commit of every version above the older one, none of
+  them built with uncommitted changes. A version made current by
+  `dexaflow rollback` stays current: a deploy does not undo a rollback. The
+  pipeline needs the history for the check (`fetch-depth: 0`, or
+  `GIT_DEPTH: "0"`); a shallow clone that lacks a commit or the history to it
+  is refused with a message saying to fetch it.
+- **Unpinned dependencies are not refreshed by unrelated commits.** Each
+  commit used to rebuild every image, which picked up new upstream releases of
+  a dependency written without a version. Pin dependencies, or deploy with
+  `--rebuild` to pick up a new release.
+
+A DAG deployed with an explicit `--dag-version` is not affected. Rolling the
+CLI back to 0.6.2 labels DAGs the old way again, which registers one new
+version per DAG once more.
+
 ## Upgrading to 0.6.3: a new install runs without Redis
 
 With `datastore` unset, the chart now picks the datastore the way the server

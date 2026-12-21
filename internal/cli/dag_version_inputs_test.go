@@ -171,8 +171,8 @@ func TestDefaultDAGVersionIgnoresInheritedGitEnv(t *testing.T) {
 	// another repository whatever cmd.Dir says.
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
 	t.Setenv("GIT_WORK_TREE", other)
-	if label := labelOf(t, dir); !strings.HasPrefix(label, "v1.0.0-") {
-		t.Errorf("label = %q, want the project's own v1.0.0", label)
+	if rev := readGitRevision(context.Background(), dir); rev.exactTag != "v1.0.0" {
+		t.Errorf("revision = %+v, want the project's own v1.0.0", rev)
 	}
 }
 
