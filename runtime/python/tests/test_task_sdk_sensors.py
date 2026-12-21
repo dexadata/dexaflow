@@ -30,8 +30,13 @@ def ready(table):
     return table == "orders"
 
 
+def ready_from_context(**context):
+    return context["task"].task_id == "wait_ctx"
+
+
 with DAG("sensors", schedule=None):
     PythonSensor(task_id="wait", python_callable=ready, op_kwargs={"table": "orders"})
+    PythonSensor(task_id="wait_ctx", python_callable=ready_from_context, mode="reschedule")
 
     @task.sensor(poke_interval=60, timeout=3600, mode="reschedule")
     def landed(path: str) -> PokeReturnValue:
@@ -65,6 +70,19 @@ def test_python_sensor_runs_its_callable(tmp_path, monkeypatch):
         "poke_interval": {"__dexaflow_type__": "timedelta", "seconds": 30.0},
     })
     # A sensor that is done returns None, so no return value is written.
+    assert not (tmp_path / "rv.json").exists()
+
+
+def test_python_sensor_whose_callable_takes_the_context(tmp_path, monkeypatch):
+    # PythonSensor.poke assigns op_kwargs, a template field, the whole context.
+    # Airflow runs a copy locked for execution, so that assignment does not walk
+    # the value for XComArgs; unlocked, the walk recursed through the context's
+    # own task until RecursionError, failing every such sensor on its first poke.
+    module = _dag_module(tmp_path, monkeypatch, "wait_ctx")
+    runner.run_operator(_PYTHON_SENSOR, {
+        "python_callable": _callable(module),
+        "mode": "reschedule",
+    })
     assert not (tmp_path / "rv.json").exists()
 
 
