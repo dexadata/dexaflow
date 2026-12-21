@@ -1,0 +1,833 @@
+{
+  "task_sdk": "1.3.1",
+  "cases": [
+    {
+      "name": "basic postgres",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db.internal",
+        "login": "user",
+        "password": "p@ss word",
+        "schema": "analytics",
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://user:p%40ss%20word@db.internal:5432/analytics",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db.internal",
+        "login": "user",
+        "password": "p@ss word",
+        "schema": "analytics",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "host only",
+      "conn": {
+        "conn_type": "http",
+        "host": "api.example.com",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://api.example.com",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "api.example.com",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "webhook url in host (google chat)",
+      "conn": {
+        "conn_type": "http",
+        "host": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://https://chat.googleapis.com%2Fv1%2Fspaces%2FAAA%2Fmessages%3Fkey%3Dk1%26token%3Dt1",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "webhook url in host, https type",
+      "conn": {
+        "conn_type": "https",
+        "host": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "https://https%3A%2F%2Fchat.googleapis.com%2Fv1%2Fspaces%2FAAA%2Fmessages%3Fkey%3Dk1%26token%3Dt1",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "https",
+        "host": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "webhook url in host (slack)",
+      "conn": {
+        "conn_type": "http",
+        "host": "https://hooks.slack.com/services/T000/B000/XXXX",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://https://hooks.slack.com%2Fservices%2FT000%2FB000%2FXXXX",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "https://hooks.slack.com/services/T000/B000/XXXX",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "webhook url in host with @ (teams)",
+      "conn": {
+        "conn_type": "http",
+        "host": "https://contoso.webhook.office.com/webhookb2/abc@def/IncomingWebhook/123/456",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://https://contoso.webhook.office.com%2Fwebhookb2%2Fabc%40def%2FIncomingWebhook%2F123%2F456",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "https://contoso.webhook.office.com/webhookb2/abc@def/IncomingWebhook/123/456",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "url host with port",
+      "conn": {
+        "conn_type": "http",
+        "host": "https://api.example.com",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": 8443,
+        "extra": null
+      },
+      "uri": "http://https://api.example.com:8443",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "https://api.example.com",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 8443,
+        "extra": null
+      }
+    },
+    {
+      "name": "url host whose protocol is the conn type",
+      "conn": {
+        "conn_type": "http",
+        "host": "http://api.example.com/v1",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://http%3A%2F%2Fapi.example.com%2Fv1",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "http://api.example.com/v1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "databricks url host",
+      "conn": {
+        "conn_type": "databricks",
+        "host": "https://adb-123.4.azuredatabricks.net",
+        "login": null,
+        "password": "dapi",
+        "schema": null,
+        "port": null,
+        "extra": "{\"http_path\": \"/sql/1.0/warehouses/abc\"}"
+      },
+      "uri": "databricks://https://:dapi@adb-123.4.azuredatabricks.net/?http_path=%2Fsql%2F1.0%2Fwarehouses%2Fabc",
+      "flat_extra": true,
+      "parsed": {
+        "conn_type": "databricks",
+        "host": "https://adb-123.4.azuredatabricks.net",
+        "login": "",
+        "password": "dapi",
+        "schema": "",
+        "port": null,
+        "extra": "{\"http_path\": \"/sql/1.0/warehouses/abc\"}"
+      }
+    },
+    {
+      "name": "host with a path",
+      "conn": {
+        "conn_type": "http",
+        "host": "api.example.com/v1/x",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://api.example.com%2Fv1%2Fx",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "api.example.com/v1/x",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "host with a colon",
+      "conn": {
+        "conn_type": "http",
+        "host": "h:1",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://h%3A1",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "h:1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "ipv6 host",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "::1",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://%3A%3A1:5432",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "::1",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "host with a space",
+      "conn": {
+        "conn_type": "http",
+        "host": "my host",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://my%20host",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "my host",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "host with a percent",
+      "conn": {
+        "conn_type": "http",
+        "host": "h%41st",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "http://h%2541st",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "http",
+        "host": "h%41st",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "uppercase host",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "DB.Example.COM",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://DB.Example.COM:5432",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db.example.com",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "reserved chars in credentials",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "us@r:/%+#",
+        "password": "p@:/%+# ?&=",
+        "schema": "app",
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://us%40r%3A%2F%25%2B%23:p%40%3A%2F%25%2B%23%20%3F%26%3D@db:5432/app",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "us@r:/%+#",
+        "password": "p@:/%+# ?&=",
+        "schema": "app",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "double slash password",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "h",
+        "login": "u",
+        "password": "a//b:c@d//e",
+        "schema": "db",
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://u:a%2F%2Fb%3Ac%40d%2F%2Fe@h:5432/db",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "h",
+        "login": "u",
+        "password": "a//b:c@d//e",
+        "schema": "db",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "unicode credentials",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "josé",
+        "password": "sénhä€",
+        "schema": "app",
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://jos%C3%A9:s%C3%A9nh%C3%A4%E2%82%AC@db:5432/app",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "josé",
+        "password": "sénhä€",
+        "schema": "app",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "password only",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": "pw",
+        "schema": null,
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://:pw@db:5432",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "",
+        "password": "pw",
+        "schema": "",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "login only",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "u",
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "postgres://u@db",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": "u",
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "schema with a slash",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "a/b",
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://db:5432/a%2Fb",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "a/b",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "schema with reserved chars",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "a?b#c%d e",
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://db:5432/a%3Fb%23c%25d%20e",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "a?b#c%d e",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "sqlite absolute path",
+      "conn": {
+        "conn_type": "sqlite",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": "/tmp/x.db",
+        "port": null,
+        "extra": null
+      },
+      "uri": "sqlite:///%2Ftmp%2Fx.db",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "sqlite",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "/tmp/x.db",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "sqlite relative path",
+      "conn": {
+        "conn_type": "sqlite",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": "local.db",
+        "port": null,
+        "extra": null
+      },
+      "uri": "sqlite:///local.db",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "sqlite",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "local.db",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "duckdb absolute path",
+      "conn": {
+        "conn_type": "duckdb",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": "/tmp/wh.duckdb",
+        "port": null,
+        "extra": null
+      },
+      "uri": "duckdb:///%2Ftmp%2Fwh.duckdb",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "duckdb",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "/tmp/wh.duckdb",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "nested extra",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": 5432,
+        "extra": "{\"a\": {\"b\": [1, 2]}, \"q\": \"x&y=z+w\", \"u\": \"\\u00e7\\u00e3o\"}"
+      },
+      "uri": "postgres://db:5432/?__extra__=%7B%22a%22%3A+%7B%22b%22%3A+%5B1%2C+2%5D%7D%2C+%22q%22%3A+%22x%26y%3Dz%2Bw%22%2C+%22u%22%3A+%22%5Cu00e7%5Cu00e3o%22%7D",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": "{\"a\": {\"b\": [1, 2]}, \"q\": \"x&y=z+w\", \"u\": \"\\u00e7\\u00e3o\"}"
+      }
+    },
+    {
+      "name": "flat extra",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": "{\"sslmode\": \"require\"}"
+      },
+      "uri": "postgres://db/?sslmode=require",
+      "flat_extra": true,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": "{\"sslmode\": \"require\"}"
+      }
+    },
+    {
+      "name": "flat extra with schema",
+      "conn": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "app",
+        "port": null,
+        "extra": "{\"x\": \"1\"}"
+      },
+      "uri": "postgres://db/app?x=1",
+      "flat_extra": true,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "db",
+        "login": null,
+        "password": null,
+        "schema": "app",
+        "port": null,
+        "extra": "{\"x\": \"1\"}"
+      }
+    },
+    {
+      "name": "gcp extra only",
+      "conn": {
+        "conn_type": "google_cloud_platform",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": "{\"keyfile_dict\": {\"type\": \"service_account\", \"private_key\": \"-----BEGIN KEY-----\\nAB+/=\\n\"}, \"project\": \"p\"}"
+      },
+      "uri": "google-cloud-platform:///?__extra__=%7B%22keyfile_dict%22%3A+%7B%22type%22%3A+%22service_account%22%2C+%22private_key%22%3A+%22-----BEGIN+KEY-----%5CnAB%2B%2F%3D%5Cn%22%7D%2C+%22project%22%3A+%22p%22%7D",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "google_cloud_platform",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": "{\"keyfile_dict\": {\"type\": \"service_account\", \"private_key\": \"-----BEGIN KEY-----\\nAB+/=\\n\"}, \"project\": \"p\"}"
+      }
+    },
+    {
+      "name": "aws flat extra only",
+      "conn": {
+        "conn_type": "aws",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": "{\"region_name\": \"us-east-1\", \"role_arn\": \"arn:aws:iam::1:role/r\"}"
+      },
+      "uri": "aws:///?region_name=us-east-1&role_arn=arn%3Aaws%3Aiam%3A%3A1%3Arole%2Fr",
+      "flat_extra": true,
+      "parsed": {
+        "conn_type": "aws",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": "{\"region_name\": \"us-east-1\", \"role_arn\": \"arn:aws:iam::1:role/r\"}"
+      }
+    },
+    {
+      "name": "underscore conn type",
+      "conn": {
+        "conn_type": "spark_sql",
+        "host": "spark",
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": 10000,
+        "extra": null
+      },
+      "uri": "spark-sql://spark:10000",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "spark_sql",
+        "host": "spark",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": 10000,
+        "extra": null
+      }
+    },
+    {
+      "name": "port without host",
+      "conn": {
+        "conn_type": "postgres",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://@:5432",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "",
+        "login": "",
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "port and login without host",
+      "conn": {
+        "conn_type": "postgres",
+        "host": null,
+        "login": "u",
+        "password": null,
+        "schema": null,
+        "port": 5432,
+        "extra": null
+      },
+      "uri": "postgres://u@:5432",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "",
+        "login": "u",
+        "password": null,
+        "schema": "",
+        "port": 5432,
+        "extra": null
+      }
+    },
+    {
+      "name": "schema without host",
+      "conn": {
+        "conn_type": "postgres",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": "app",
+        "port": null,
+        "extra": null
+      },
+      "uri": "postgres:///app",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "postgres",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "app",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "type only",
+      "conn": {
+        "conn_type": "fs",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": null
+      },
+      "uri": "fs://",
+      "flat_extra": false,
+      "parsed": {
+        "conn_type": "fs",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": null
+      }
+    },
+    {
+      "name": "extra url",
+      "conn": {
+        "conn_type": "http",
+        "host": null,
+        "login": null,
+        "password": null,
+        "schema": null,
+        "port": null,
+        "extra": "{\"webhook\": \"https://hooks.example.com//team?token=ab/cd+ef&x=1#frag\"}"
+      },
+      "uri": "http:///?webhook=https%3A%2F%2Fhooks.example.com%2F%2Fteam%3Ftoken%3Dab%2Fcd%2Bef%26x%3D1%23frag",
+      "flat_extra": true,
+      "parsed": {
+        "conn_type": "http",
+        "host": "",
+        "login": null,
+        "password": null,
+        "schema": "",
+        "port": null,
+        "extra": "{\"webhook\": \"https://hooks.example.com//team?token=ab/cd+ef&x=1#frag\"}"
+      }
+    }
+  ]
+}

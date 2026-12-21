@@ -137,6 +137,12 @@ func TestDbtLocationReadsTheManagedConnection(t *testing.T) {
 		{"snowflake airflow extra name", "snowflake", `snowflake://u:p@/PUBLIC?extra__snowflake__account=acct2`, dataset.Location{Adapter: "snowflake", Account: "acct2"}},
 		{"databricks host", "databricks", `databricks://token:x@dbc-1.cloud.databricks.com/default?http_path=/sql/1`, dataset.Location{Adapter: "databricks", Host: "dbc-1.cloud.databricks.com"}},
 		{"adapter from the scheme", "", `postgresql://u:p@db:5433/x`, dataset.Location{Adapter: "postgresql", Host: "db", Port: 5433}},
+		// The forms Airflow's get_uri writes, which the server delivers: a host
+		// with its own protocol, and an absolute schema with its slash encoded.
+		{"databricks https host", "databricks", `databricks://https://adb-1.2.azuredatabricks.net/?__extra__=%7B%22http_path%22%3A+%22%2Fsql%22%7D`, dataset.Location{Adapter: "databricks", Host: "adb-1.2.azuredatabricks.net"}},
+		{"duckdb absolute path", "duckdb", `duckdb:///%2Ftmp%2Fwh.duckdb`, dataset.Location{Adapter: "duckdb", Path: "/tmp/wh.duckdb"}},
+		{"duckdb older path form", "duckdb", `duckdb:///tmp/wh.duckdb`, dataset.Location{Adapter: "duckdb", Path: "/tmp/wh.duckdb"}},
+		{"postgres flat extra", "", `postgres://db.internal:5432/?sslmode=require`, dataset.Location{Adapter: "postgres", Host: "db.internal", Port: 5432}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

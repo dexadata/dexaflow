@@ -1926,6 +1926,41 @@ Nothing to change on upgrade
   an agent you start yourself is affected; set `false` (TLS) or `true`. The
   unset default becomes TLS in v1.0.0.
 
+## Upgrading to 0.6.3: connection URIs are written as Airflow writes them
+
+Nothing to change on upgrade
+([#2860](https://github.com/dexadata/dexaflow/issues/2860)). The `AIRFLOW_CONN_<ID>` value a task receives
+is now written byte for byte as Airflow's own `Connection.get_uri` writes it,
+so the Task SDK reads back every field. Before, a connection whose host is a
+whole URL (a Google Chat, Slack or Teams webhook, a Databricks
+`https://adb-...` host), an IPv6 host or an absolute sqlite path was misread,
+and a task that looked up a webhook connection got "conn_id isn't defined".
+The value comes from the server, so the fix holds once the server runs 0.6.3,
+with no rebuild and no new compile.
+
+The URIs of connections Airflow already read correctly (a host name, a port,
+credentials, a schema, an extra) are unchanged. The ones that change:
+
+- a host that carries its own protocol keeps it in front, with the rest of the
+  host percent-encoded: `http://https://chat.googleapis.com%2Fv1%2F...`;
+- a schema is percent-encoded whole, so an absolute path is
+  `sqlite:///%2Ftmp%2Fdb.sqlite` and reads back with its slash;
+- a connection with an extra and no schema gets a `/` before the query, and
+  one with only a type is `fs://`.
+
+A bash task that reads `$AIRFLOW_CONN_<ID>` raw and splits it by hand sees the
+new form, the same one a real Airflow hands it; read the connection through a
+hook or `Connection.from_uri` instead. A dbt duckdb profile built by a DAG
+image of an earlier release reads an absolute path with two leading slashes,
+which names the same file; rebuild the image to drop it.
+
+`dexaflow lite` now also seeds a connection from an `AIRFLOW_CONN_<ID>` in
+Airflow's JSON form, and reads the URIs Airflow and Cloud Composer export
+for webhook hosts and flat extras (`postgres://db/?sslmode=require`) the way
+Airflow does. The `alerts:` block accepts a webhook connection whose URL is in
+its host and whose password is empty
+([alerting](/author-dags/alerting/#setting-up-the-connection)).
+
 ## Upgrading to 0.6.3: new branch operators need every replica on 0.6.3
 
 `BranchDateTimeOperator` and `BranchDayOfWeekOperator` compile to the new

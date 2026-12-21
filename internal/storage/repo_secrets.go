@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -180,8 +181,12 @@ func (r *Repository) SecretConnectionURIsScoped(ctx context.Context, tenantID st
 // tenant UUID: the decrypted password is the channel URL (the full webhook URL,
 // kept encrypted at rest), and an optional `headers` object in the connection's
 // extra becomes request headers (e.g. an Authorization header for an endpoint
-// whose token is not in the URL). An absent/empty URL is an error, a
-// misconfigured alert connection must fail loud. Never expose these in UI/API.
+// whose token is not in the URL). A connection with no password whose host is
+// a whole http(s) URL, the shape Cloud Composer and the Airflow provider docs
+// use for webhook connections, resolves to that host, so one connection serves
+// both the alerts: block and a Python callback. An absent/empty URL is an
+// error, a misconfigured alert connection must fail loud. Never expose these
+// in UI/API.
 func (r *Repository) AlertEndpoint(ctx context.Context, tenantID, connID string) (endpointURL string, headers map[string]string, err error) {
 	tid, err := parseUUID(tenantID)
 	if err != nil {
@@ -191,21 +196,42 @@ func (r *Repository) AlertEndpoint(ctx context.Context, tenantID, connID string)
 	if err != nil {
 		return "", nil, mapNotFound(err)
 	}
-	if row.Password == nil {
-		return "", nil, fmt.Errorf("connection %q has no secret to resolve", connID)
-	}
-	endpointURL, err = r.decryptExtra(row.Password)
+	endpointURL, err = r.alertURL(connID, row.Password, strOrEmpty(row.Host))
 	if err != nil {
-		return "", nil, fmt.Errorf("decrypting connection %q secret: %w", connID, err)
-	}
-	if endpointURL == "" {
-		return "", nil, fmt.Errorf("connection %q secret is empty", connID)
+		return "", nil, err
 	}
 	headers, err = r.alertHeaders(connID, row.Extra)
 	if err != nil {
 		return "", nil, err
 	}
 	return endpointURL, headers, nil
+}
+
+// alertURL is the alert endpoint of a connection: its decrypted password, or,
+// when the password is absent or empty, a host that is a whole http(s) URL.
+func (r *Repository) alertURL(connID string, password *string, host string) (string, error) {
+	if password != nil {
+		u, err := r.decryptExtra(password)
+		if err != nil {
+			return "", fmt.Errorf("decrypting connection %q secret: %w", connID, err)
+		}
+		if u != "" {
+			return u, nil
+		}
+	}
+	if isHTTPURL(host) {
+		return host, nil
+	}
+	if password == nil {
+		return "", fmt.Errorf("connection %q has no secret to resolve (put the webhook URL in its password, or the whole URL in its host)", connID)
+	}
+	return "", fmt.Errorf("connection %q secret is empty", connID)
+}
+
+// isHTTPURL reports whether s starts with an http or https scheme.
+func isHTTPURL(s string) bool {
+	l := strings.ToLower(s)
+	return strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://")
 }
 
 // alertHeaders decrypts a connection's extra and extracts its optional `headers`
