@@ -1,0 +1,117 @@
+# Chart contract for executor.policy (ADR 0063, #1479): the fields the
+# operator forces on every task pod and warm pod.
+#   1. Unset renders no config file and no DEXAFLOW_CONFIG.
+#   2. Set writes the policy into the mounted config file, the only route it
+#      has (node selector keys carry dots, tolerations are a list), and points
+#      DEXAFLOW_CONFIG at it, with or without single sign-on.
+suite: executor policy (ADR 0063)
+templates:
+  - deployment.yaml
+  - secret.yaml
+  - oidc-config.yaml
+release:
+  name: leoflow
+  namespace: leoflow
+set:
+  nameOverride: leoflow
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: jwt
+  agentTLS.enabled: true
+  agentTLS.serverCertSecret: leoflow-tls
+  agentTLS.caConfigMap: leoflow-ca
+tests:
+  - it: renders no config file while unset
+    template: oidc-config.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: sets no DEXAFLOW_CONFIG while unset
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_CONFIG}
+          any: true
+
+  - it: writes the policy into the config file
+    template: oidc-config.yaml
+    set:
+      executor.policy:
+        force:
+          runtime_class_name: gvisor
+          node_selector: {"cloud.google.com/gke-nodepool": tasks}
+          tolerations:
+            - {key: dedicated, operator: Equal, value: tasks, effect: NoSchedule}
+          labels: {team: data}
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'executor:\s+policy:\s+force:'
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'cloud\.google\.com/gke-nodepool: tasks'
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'runtime_class_name: gvisor'
+      - notMatchRegex:
+          path: data["config.yaml"]
+          pattern: 'auth:'
+
+  - it: mounts the file and names it without single sign-on
+    template: deployment.yaml
+    set:
+      executor.policy:
+        force:
+          runtime_class_name: gvisor
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_CONFIG, value: /etc/dexaflow/oidc/config.yaml}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: oidc-config, mountPath: /etc/dexaflow/oidc, readOnly: true}
+
+  - it: keeps one DEXAFLOW_CONFIG with single sign-on on
+    template: deployment.yaml
+    set:
+      executor.policy:
+        force:
+          runtime_class_name: gvisor
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenant: default
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_CONFIG, value: /etc/dexaflow/oidc/config.yaml}
+
+  - it: writes the auth maps and the policy together
+    template: oidc-config.yaml
+    set:
+      executor.policy:
+        force:
+          runtime_class_name: gvisor
+      auth.iap.enabled: true
+      auth.iap.audience: /projects/123/global/backendServices/456
+      auth.iap.tenantClaim: hd
+      auth.iap.tenantClaims: {"corp.example": "default"}
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'iap:\s+tenant_claims:'
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: 'executor:\s+policy:'
+
+  - it: refuses an extraEnv DEXAFLOW_CONFIG that would hide the policy
+    template: deployment.yaml
+    set:
+      executor.policy:
+        force:
+          runtime_class_name: gvisor
+      extraEnv:
+        - {name: DEXAFLOW_CONFIG, value: /elsewhere.yaml}
+    asserts:
+      - failedTemplate:
+          errorPattern: "while executor.policy is set"

@@ -59,16 +59,39 @@ func TestForcePolicyOverridesAnAdmissionHook(t *testing.T) {
 	}
 }
 
-func TestForcePolicyKeepsAttemptsOffWarmWorkers(t *testing.T) {
+// TestForcePolicyLetsAttemptsOnWarmWorkers locks ADR 0063 Amendment A
+// (#1479): warm pods are built with what the policy forces, so whether an
+// attempt may go warm is read on the task as the DAG and the hooks left it,
+// before the policy. A task with no placement of its own runs on a warm
+// worker that carries the forced runtime class.
+func TestForcePolicyLetsAttemptsOnWarmWorkers(t *testing.T) {
+	d, _, _, _ := admissionDispatcher(t, AdmissionOptions{})
+	placer := &fakePlacer{ok: true}
+	d.SetWarmPlacer(placer)
+	d.SetForcePolicy(mustForcePolicy(t, "force:\n  runtime_class_name: gvisor\n  labels:\n    team: data\n"))
+	if _, err := d.Dispatch(context.Background(), "run", "etl", "ver", pythonTask()); err != nil {
+		t.Fatal(err)
+	}
+	if placer.calls != 1 {
+		t.Fatalf("warm placements = %d, want 1: the warm pod carries the forced fields", placer.calls)
+	}
+}
+
+// TestForcePolicyKeepsTasksWithOwnPlacementOffWarmWorkers locks the other
+// half: a task that sets placement of its own still takes a dedicated pod,
+// since the warm pod carries only what the policy forces.
+func TestForcePolicyKeepsTasksWithOwnPlacementOffWarmWorkers(t *testing.T) {
 	d, exec, _, _ := admissionDispatcher(t, AdmissionOptions{})
 	placer := &fakePlacer{ok: true}
 	d.SetWarmPlacer(placer)
 	d.SetForcePolicy(mustForcePolicy(t, "force:\n  runtime_class_name: gvisor\n"))
-	if _, err := d.Dispatch(context.Background(), "run", "etl", "ver", pythonTask()); err != nil {
+	task := pythonTask()
+	task.Execution = &domain.Execution{NodeSelector: map[string]string{"pool": "big"}}
+	if _, err := d.Dispatch(context.Background(), "run", "etl", "ver", task); err != nil {
 		t.Fatal(err)
 	}
 	if placer.calls != 0 {
-		t.Fatal("a forced runtime class must not run on a warm worker, which does not have it")
+		t.Fatal("a task with its own node selector went to a warm worker")
 	}
 	if exec.req.TaskInstanceID == "" {
 		t.Fatal("the attempt never reached the dedicated pod path")
