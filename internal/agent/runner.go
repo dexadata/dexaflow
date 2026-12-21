@@ -350,17 +350,8 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 		slog.Warn("closing log stream", "error", cerr)
 	}
 
-	// Override the failure reason when the agent itself stopped the task: its
-	// timeout fired, or the control plane stopped answering (stopCause).
-	if msg, reason, stopped := r.stopCause(timeoutCtx, timeout); stopped {
-		return r.failWithReason(ctx, exitCode, msg, reason)
-	}
-	// Any other stop (a heartbeat terminate for mark failed or a clear, a pod
-	// deletion or Spot preemption cancelling ctx) is never a success. With the
-	// SIGTERM grace (#2854) a task can exit 0 when told to stop, and its
-	// outputs then describe interrupted work.
-	if runErr == nil && exitCode == 0 && timeoutCtx.Err() != nil {
-		return r.fail(ctx, exitCode, errStoppedBeforeFinish, "")
+	if stopped, err := r.failIfStopped(ctx, timeoutCtx, timeout, exitCode, runErr); stopped {
+		return err
 	}
 	// A reschedule-mode sensor poked not-ready, or the task skipped itself
 	// (#2347): it exits with rescheduleExitCode or skipExitCode AND leaves a file.
@@ -407,6 +398,23 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	// The outputs landed: a SUCCESS is kept if its report does not land.
 	r.holdable = true
 	return r.reportSuccess(ctx)
+}
+
+// failIfStopped fails the attempt when the agent stopped the task, and says
+// whether it did. Its own stops (the timeout, a lost control plane) carry
+// their reason (stopCause). Any other stop (a heartbeat terminate for mark
+// failed or a clear, a pod deletion or Spot preemption canceling ctx) is never
+// a success: with the SIGTERM grace (#2854) a task can exit 0 when told to
+// stop, and its outputs then describe interrupted work. Other failures are
+// left to the caller.
+func (r *Runner) failIfStopped(ctx, timeoutCtx context.Context, timeout time.Duration, exitCode int, runErr error) (bool, error) {
+	if msg, reason, stopped := r.stopCause(timeoutCtx, timeout); stopped {
+		return true, r.failWithReason(ctx, exitCode, msg, reason)
+	}
+	if runErr == nil && exitCode == 0 && timeoutCtx.Err() != nil {
+		return true, r.fail(ctx, exitCode, errStoppedBeforeFinish, "")
+	}
+	return false, nil
 }
 
 // errStoppedBeforeFinish fails an attempt that exited 0 after the agent told

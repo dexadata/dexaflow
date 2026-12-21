@@ -253,7 +253,9 @@ func (r execRunner) finishRun(cmd *exec.Cmd, err error) (int, error) {
 // signal where a tool needs it (dbt), and a group-wide SIGTERM would reach
 // those processes twice.
 func (r execRunner) runStoppingGracefully(ctx context.Context, argv, env []string, stdout, stderr io.Writer) (int, error) {
-	cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec // argv is derived from the validated task spec
+	// The stop is stopOnCancel's, so os/exec must not kill the process when
+	// ctx ends: it gets a context that is never canceled.
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), argv[0], argv[1:]...) //nolint:gosec // argv is derived from the validated task spec
 	cmd.Env = env
 	cmd.Dir = r.dir
 	cmd.Stdout = stdout
