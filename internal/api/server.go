@@ -254,7 +254,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	registerImportErrors(r, deps.Stores.ImportErrors)
 	registerDagTags(r, deps.Stores.Dags)
 	registerIDE(r, deps.UI.Workspace, deps.UI.MonacoDir, deps.UI.ExamplesFS)
-	registerUIStubs(r)
+	registerUIStubs(r, deps.Stores.Specs, deps.Stores.DagRuns)
 	registerAPIStubs(r)
 	registerAirflow33Unserved(r)
 	if deps.UI.SPA != nil {

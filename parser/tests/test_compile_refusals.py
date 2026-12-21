@@ -30,26 +30,23 @@ def _refusal(monkeypatch, tmp_path: Path, body: str) -> str:
 
 # ───────────── operators that need the Airflow metadata database ─────────────
 
-_METADATA_DB_OPERATORS = [
-    ("airflow.providers.standard.sensors.external_task", "ExternalTaskMarker",
-     "external_dag_id='down', external_task_id='t'", "#2340"),
-]
-
-
-@pytest.mark.parametrize("module,cls,args,issue", _METADATA_DB_OPERATORS)
-def test_metadata_database_operator_is_refused_at_compile(monkeypatch, tmp_path,
-                                                          module, cls, args, issue):
-    sep = ", " if args else ""
-    message = _refusal(monkeypatch, tmp_path, f"""
+def test_subclass_of_external_task_marker_is_refused(monkeypatch, tmp_path):
+    # The class itself compiles to a marker the clear follows (#2344); a
+    # subclass may override execute(), which the pod would never run.
+    message = _refusal(monkeypatch, tmp_path, """
         from airflow.sdk import DAG
-        from {module} import {cls}
+        from airflow.providers.standard.sensors.external_task import ExternalTaskMarker
+
+        class MarkWarehouse(ExternalTaskMarker):
+            pass
+
         with DAG("g"):
-            {cls}(task_id="t"{sep}{args})
+            MarkWarehouse(task_id="t", external_dag_id="down", external_task_id="t")
     """)
-    assert cls in message
+    assert "MarkWarehouse" in message
     assert "'t'" in message
     assert "metadata database" in message
-    assert issue in message
+    assert "#2344" in message
     assert "#operators-that-need-the-airflow-metadata-database" in message
 
 
@@ -87,9 +84,10 @@ def test_subclass_of_trigger_dag_run_is_refused(monkeypatch, tmp_path):
     assert "#2343" in message
 
 
-def test_branch_operator_subclass_without_branch_in_its_name_is_refused(monkeypatch, tmp_path):
+def test_branch_operator_subclass_without_choose_branch_is_refused(monkeypatch, tmp_path):
     # LatestOnlyOperator escaped the name check because it is a branch operator
-    # whose name does not say so; any BaseBranchOperator subclass can.
+    # whose name does not say so. A user's own BaseBranchOperator subclass now
+    # compiles (#2349), but only with a choose_branch to call.
     message = _refusal(monkeypatch, tmp_path, """
         from airflow.sdk import DAG
         from airflow.providers.standard.operators.branch import BaseBranchOperator
@@ -101,7 +99,7 @@ def test_branch_operator_subclass_without_branch_in_its_name_is_refused(monkeypa
             Chooser(task_id="choose")
     """)
     assert "Chooser" in message
-    assert "branching" in message
+    assert "choose_branch" in message
 
 
 def test_other_standard_sensors_still_compile(monkeypatch, tmp_path):

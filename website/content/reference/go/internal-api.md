@@ -48,8 +48,11 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type CIOIDCExchangeRecorder](<#CIOIDCExchangeRecorder>)
 - [type CIOIDCVerifier](<#CIOIDCVerifier>)
 - [type CLIDeviceStore](<#CLIDeviceStore>)
+- [type CalendarReader](<#CalendarReader>)
 - [type ConnectionStore](<#ConnectionStore>)
 - [type ConnectionTester](<#ConnectionTester>)
+- [type CrossDagDependencyReader](<#CrossDagDependencyReader>)
+- [type CrossRunTaskInstanceLister](<#CrossRunTaskInstanceLister>)
 - [type DagCallbackReader](<#DagCallbackReader>)
 - [type DagLatestRunsReader](<#DagLatestRunsReader>)
 - [type DagRepository](<#DagRepository>)
@@ -75,7 +78,10 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ImportErrorStore](<#ImportErrorStore>)
 - [type IssuerDeps](<#IssuerDeps>)
 - [type LivenessCheck](<#LivenessCheck>)
+- [type LocalScheduler](<#LocalScheduler>)
+  - [func LeaderAwareHeartbeat\(local LocalScheduler, shared Heartbeater, grace time.Duration\) LocalScheduler](<#LeaderAwareHeartbeat>)
 - [type LogReader](<#LogReader>)
+- [type MarkerRunFinder](<#MarkerRunFinder>)
 - [type Metrics](<#Metrics>)
 - [type OIDCSettings](<#OIDCSettings>)
 - [type OIDCUserStore](<#OIDCUserStore>)
@@ -98,6 +104,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type TaskInstanceRepository](<#TaskInstanceRepository>)
 - [type TaskPodSettings](<#TaskPodSettings>)
 - [type TaskSummaryReader](<#TaskSummaryReader>)
+- [type TenantDagRunLister](<#TenantDagRunLister>)
 - [type TokenRenewer](<#TokenRenewer>)
 - [type TokenStore](<#TokenStore>)
 - [type TrustedIssuer](<#TrustedIssuer>)
@@ -127,6 +134,12 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 
 ```go
 const DefaultUIAutoRefreshIntervalSeconds = 5
+```
+
+<a name="LeaderGrace"></a>LeaderGrace is how long a replica that does not lead keeps reporting the scheduler healthy after it last saw a leader, here or through the shared lock, so a normal failover \(followers retry every few seconds\) does not flash red. A process that just started counts its start as a sighting.
+
+```go
+const LeaderGrace = 30 * time.Second
 ```
 
 <a name="MaxDbtManifestBodyBytes"></a>MaxDbtManifestBodyBytes caps the request body of an upload: the compressed manifest, or the plain one when the client does not compress. It applies whatever server.max\_upload\_body\_bytes says, because the handler holds the body in memory until it is stored.
@@ -609,6 +622,17 @@ type CLIDeviceStore interface {
 }
 ```
 
+<a name="CalendarReader"></a>
+## type [CalendarReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_run_panels.go#L21-L23>)
+
+CalendarReader counts a DAG's runs by state and by "day" or "hour" of their logical date in UTC, oldest first.
+
+```go
+type CalendarReader interface {
+    DagRunCalendar(ctx context.Context, tenant, dagID, granularity string, rng domain.CalendarRange) ([]domain.CalendarBucket, error)
+}
+```
+
 <a name="ConnectionStore"></a>
 ## type [ConnectionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_connections.go#L76-L82>)
 
@@ -632,6 +656,28 @@ ConnectionTester checks whether a connection is well\-formed. The default implem
 ```go
 type ConnectionTester interface {
     Test(ctx context.Context, c domain.Connection) (ok bool, message string)
+}
+```
+
+<a name="CrossDagDependencyReader"></a>
+## type [CrossDagDependencyReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dependencies.go#L15-L17>)
+
+CrossDagDependencyReader lists the cross\-DAG tasks of a tenant \(ADR 0103, \#2344\), the source of the DAG dependencies view.
+
+```go
+type CrossDagDependencyReader interface {
+    CrossDagDependencies(ctx context.Context, tenant string) ([]domain.CrossDagDependency, error)
+}
+```
+
+<a name="CrossRunTaskInstanceLister"></a>
+## type [CrossRunTaskInstanceLister](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_run_panels.go#L34-L36>)
+
+CrossRunTaskInstanceLister lists one DAG's task instances across its runs, newest run first, with the total, for GET /api/v2/dags/\{dag\_id\}/dagRuns/\~/taskInstances.
+
+```go
+type CrossRunTaskInstanceLister interface {
+    ListDagTaskInstancesAcrossRuns(ctx context.Context, tenant, dagID string, filter domain.TaskInstanceFilter) ([]domain.RunTaskInstance, int, error)
 }
 ```
 
@@ -710,7 +756,7 @@ type DagRunRepository interface {
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L319-L321>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L348-L350>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -1053,6 +1099,28 @@ LivenessCheck is an opt\-in liveness condition: a non\-nil error fails /healthz 
 type LivenessCheck func() error
 ```
 
+<a name="LocalScheduler"></a>
+## type [LocalScheduler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/monitor_leader.go#L11-L15>)
+
+LocalScheduler is the in\-process scheduler as the monitor sees it: its own tick heartbeat, whether it leads, and its stall report for the liveness check.
+
+```go
+type LocalScheduler interface {
+    Heartbeater
+    IsLeading() bool
+    StalledFor(limit time.Duration) (bool, time.Time)
+}
+```
+
+<a name="LeaderAwareHeartbeat"></a>
+### func [LeaderAwareHeartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/api/monitor_leader.go#L38>)
+
+```go
+func LeaderAwareHeartbeat(local LocalScheduler, shared Heartbeater, grace time.Duration) LocalScheduler
+```
+
+LeaderAwareHeartbeat wraps the in\-process scheduler with shared, the cross\-process leadership probe, for the monitor and the liveness check.
+
 <a name="LogReader"></a>
 ## type [LogReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/logs.go#L23-L26>)
 
@@ -1062,6 +1130,17 @@ LogReader streams a task attempt's stored logs and, for running tasks, tails new
 type LogReader interface {
     ReadLogs(ctx context.Context, tenant, dagID, runID, taskID string, tryNumber int) (io.ReadCloser, error)
     Tail(ctx context.Context, tenant, dagID, runID, taskID string, tryNumber int) (<-chan string, func(), error)
+}
+```
+
+<a name="MarkerRunFinder"></a>
+## type [MarkerRunFinder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/clear_markers.go#L23-L25>)
+
+MarkerRunFinder lists the runs of a DAG at one logical date, in the tenant only: the runs a clear reaches through an ExternalTaskMarker.
+
+```go
+type MarkerRunFinder interface {
+    DagRunIDsAtLogicalDate(ctx context.Context, tenant, dagID string, logicalDate time.Time) ([]string, error)
 }
 ```
 
@@ -1491,6 +1570,17 @@ TaskSummaryReader fetches task instances across a set of runs of a DAG, the sour
 ```go
 type TaskSummaryReader interface {
     TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
+}
+```
+
+<a name="TenantDagRunLister"></a>
+## type [TenantDagRunLister](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_run_panels.go#L27-L29>)
+
+TenantDagRunLister lists the runs of every DAG of the tenant, newest first, with the total, for GET /api/v2/dags/\~/dagRuns.
+
+```go
+type TenantDagRunLister interface {
+    ListTenantDagRuns(ctx context.Context, tenant string, filter domain.DagRunFilter) ([]domain.DagRun, int, error)
 }
 ```
 

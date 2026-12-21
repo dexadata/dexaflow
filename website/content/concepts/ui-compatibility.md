@@ -148,9 +148,9 @@ backend, in three tiers:
 | **Core** | `GET /ui/grid/ti_summaries/{dag_id}` | per-run task-instance summaries, each with the run's `dag_version_number`: the 3.3 grid and graph open a task instance from a cell only when it is set, and fall back to the run-less task page (no Logs tab) when it is null |
 | Degrade | `GET /ui/dashboard/historical_metrics_data` | empty stats |
 | Degrade | `GET /ui/dashboard/dag_stats` | empty stats |
-| Degrade | `GET /ui/calendar/{dag_id}` | empty |
+| **Core** | `GET /ui/calendar/{dag_id}` | `CalendarTimeRangeCollectionResponse`: the DAG's runs counted by state per day (`granularity=daily`) or hour (`hourly`) of their logical date in UTC, within the `logical_date_*` bounds ([#1929](https://github.com/dexadata/dexaflow/issues/1929)). Planned future runs are not counted |
 | **Core** | `GET /ui/gantt/{dag_id}/{run_id}` | `GanttResponse`: every attempt of every task of the run (3.3 adds `scheduled_dttm`, `queued_dttm`) |
-| Degrade | `GET /ui/dependencies` | empty graph |
+| **Core** | `GET /ui/dependencies` | `BaseGraphResponse` (`nodes`, `edges`): the DAGs of the tenant tied by `ExternalTaskSensor` (`sensor:` nodes) and `TriggerDagRunOperator` (`trigger:` nodes), with Airflow's node ids; `node_id` narrows it to the part connected to that node (404 when nothing is), `dependency_type=data` is empty (no asset edges) ([#2344](https://github.com/dexadata/dexaflow/issues/2344)) |
 | Degrade | `GET /ui/backfills` | empty list |
 | Degrade | `GET /ui/next_run_assets/{dag_id}` | empty |
 | Degrade | `GET /ui/partitioned_dag_runs` | empty (`partitioned_dag_runs: []`, `total: 0`) |
@@ -163,6 +163,24 @@ backend, in three tiers:
 
 Logs, trigger, clear, and pause are served by the public `/api/v2/*` Dexaflow
 already exposes; the UI calls those directly.
+
+The `~` wildcard of the public API is served for the two lists the UI reads
+across runs ([#1929](https://github.com/dexadata/dexaflow/issues/1929)):
+`GET /api/v2/dags/~/dagRuns` lists the runs of every DAG of the caller's
+tenant, newest logical date first, for the Dag Runs page and the home view,
+with the per-DAG filters plus `dag_id_pattern` and `run_after_gte` /
+`run_after_lte` (a run's `run_after` is its logical date); and
+`GET /api/v2/dags/{dag_id}/dagRuns/~/taskInstances` lists a DAG's task
+instances over all its runs, newest run first, for the failed tasks of the DAG
+overview. Both page by offset. `GET /api/v2/dags/~/dagRuns/~/taskInstances`
+stays an empty list.
+
+The Jobs and Providers pages stay hidden: `/ui/auth/menus` does not advertise
+them, and `GET /api/v2/jobs` and `GET /api/v2/providers` answer empty lists.
+Dexaflow has no Airflow jobs table (the scheduler and the agents report
+through their own health and metrics, see the scheduler resilience page), and
+its providers are the connector catalog shown when a connection is created,
+not installed Python distributions with versions to list.
 
 The SPA has no field for a task instance's failure reason, so the log view carries
 it: when the control plane recorded why an attempt failed, that attempt's logs
@@ -299,8 +317,12 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
     - Login is `GET /api/v2/auth/login` → `_token` cookie (resolved above).
     - The home dashboard polls **`GET /api/v2/monitor/health`** to color the
       Scheduler/Metadatabase/Triggerer/DagProcessor widgets — implemented;
-      `metadatabase` is a real Postgres ping, the rest report healthy (the single
-      control plane subsumes those roles).
+      `metadatabase` is a real Postgres probe and `scheduler` a real heartbeat:
+      the leader's loop tick, and on any other replica whether some live
+      session holds the leadership lock (#2770). `triggerer` repeats the
+      scheduler status, and the badge says so ("Triggerer (via Scheduler)",
+      relabeled by `scripts/relabel-ui-health.py`). `dag_processor` is not
+      sent, so the UI hides that badge: DAGs are compiled at push.
     - Opening DAG properties fans out to public `/api/v2` list endpoints we don't
       implement (`dagTags`, `dagWarnings`, `importErrors`, `assets`,
       `assets/events`, `plugins`, `pools`, dag-run `hitlDetails`). They 404'd and

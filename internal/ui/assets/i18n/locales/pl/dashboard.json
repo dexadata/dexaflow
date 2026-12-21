@@ -38,7 +38,7 @@
     "metaDatabase": "Baza Danych Meta",
     "scheduler": "Planer zadań",
     "status": "Stan",
-    "triggerer": "Wyzwalacz",
+    "triggerer": "Wyzwalacz (Planer zadań)",
     "unhealthy": "Nieprawidłowy"
   },
   "history": "Historia",

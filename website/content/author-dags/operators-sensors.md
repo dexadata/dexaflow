@@ -434,6 +434,63 @@ with DAG("publish_daily", schedule="@daily", catchup=True,
 Only the class itself is supported: a subclass may override its decision,
 which nothing would run, so the compiler refuses it.
 
+### BranchDateTimeOperator and BranchDayOfWeekOperator, decided by the scheduler
+
+`BranchDateTimeOperator` from `airflow.providers.standard.operators.datetime`
+and `BranchDayOfWeekOperator` from `airflow.providers.standard.operators.weekday`
+compile to a `time_branch` task that the scheduler decides itself: no pod
+starts and no code of yours runs
+([#2349](https://github.com/dexadata/dexaflow/issues/2349)). Once its upstream
+tasks are done, it succeeds at once, follows `follow_task_ids_if_true` or
+`follow_task_ids_if_false`, and skips its other direct downstream tasks, as
+Airflow's operators do:
+
+| Operator | True when |
+| --- | --- |
+| `BranchDateTimeOperator` | the reference time is between `target_lower` and `target_upper`, both included; a bound left `None` is open |
+| `BranchDayOfWeekOperator` | the reference day is one of `week_day` (a day's name, a `WeekDay`, or a set of them) |
+
+The reference is the time the scheduler decides, or the run's logical date
+with `use_task_logical_date=True`. The rules follow Airflow's:
+
+- A `datetime.time` bound is read on the reference's UTC date, in the DAG's
+  timezone (its `start_date`'s). An upper bound earlier than the lower one
+  is on the next day, so `time(22, 0)` to `time(2, 0)` spans midnight.
+- A naive `datetime.datetime` bound is in the DAG's timezone. Both bounds must
+  be times or both datetimes, since Airflow cannot compare one with the
+  other; the compiler refuses a mix.
+- `BranchDayOfWeekOperator` reads the current day in the DAG's timezone, and a
+  logical date's day in UTC.
+- A follow list may name a task group: it follows the group's root tasks.
+
+The arguments must be literals: a templated bound or task id is refused at
+compile. Clearing a skipped child alone keeps it skipped, because the
+decision applies again; clear the branch task too to decide again.
+
+```python
+from datetime import datetime, time
+
+from airflow.providers.standard.operators.datetime import BranchDateTimeOperator
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.providers.standard.operators.weekday import BranchDayOfWeekOperator
+from airflow.providers.standard.utils.weekday import WeekDay
+from airflow.sdk import DAG
+
+with DAG("office_hours", schedule="@hourly", start_date=datetime(2026, 1, 1)):
+    hours = BranchDateTimeOperator(
+        task_id="office_hours", target_lower=time(9, 0), target_upper=time(18, 0),
+        follow_task_ids_if_true="notify", follow_task_ids_if_false="queue")
+    weekend = BranchDayOfWeekOperator(
+        task_id="weekend", week_day={WeekDay.SATURDAY, WeekDay.SUNDAY},
+        use_task_logical_date=True,
+        follow_task_ids_if_true="rest", follow_task_ids_if_false="office_hours")
+    weekend >> [EmptyOperator(task_id="rest"), hours]
+    hours >> [EmptyOperator(task_id="notify"), EmptyOperator(task_id="queue")]
+```
+
+Only the classes themselves are supported: a subclass may override its
+decision, which nothing would run, so the compiler refuses it.
+
 ### Time sensors, waited by the scheduler
 
 The standard time sensors compile to a `time_wait` task that the scheduler
@@ -486,11 +543,13 @@ Capabilities that need scheduler/control-plane work are rejected loudly rather
 than half-running:
 
 - **Dynamic task mapping** — [#376](https://github.com/dexadata/dexaflow/issues/376).
-- **Branch operators other than `@task.branch`, `BranchPythonOperator`,
-  `@task.short_circuit` and `ShortCircuitOperator`**, which are supported from
-  0.6.1 ([DAG authoring](/author-dags/dag-authoring/)): planned in
-  [#2349](https://github.com/dexadata/dexaflow/issues/2349)
-  ([ADR 0064](/project/adrs/0064-branching-and-skip/)).
+- **Subclasses of the branch operators Airflow ships** (`BranchPythonOperator`,
+  `ShortCircuitOperator`, `BranchSQLOperator`, `BranchDateTimeOperator`,
+  `BranchDayOfWeekOperator`, `LatestOnlyOperator`) and
+  `BranchPythonVirtualenvOperator` / `BranchExternalPythonOperator`. Your own
+  `BaseBranchOperator` subclass and `BranchSQLOperator` are supported from
+  0.6.3 ([DAG authoring](/author-dags/dag-authoring/),
+  [ADR 0064](/project/adrs/0064-branching-and-skip/)).
 
 ### Waiting on another DAG: `ExternalTaskSensor`
 
@@ -609,6 +668,47 @@ kick = TriggerDagRunOperator(
 )
 ```
 
+### Clearing across DAGs (ExternalTaskMarker)
+
+`ExternalTaskMarker` does nothing when it runs: it compiles to a task that runs
+`true`, like `EmptyOperator`. What it changes is the clear. When a clear (the
+task instance Clear action, the run's Clear action, or
+`POST /api/v2/dags/{dag_id}/clearTaskInstances`) resets the marker, it also
+resets `external_task_id` and every task downstream of it in each run of
+`external_dag_id` at the same logical date, in the same tenant. A marker in that
+DAG is followed the same way. The dry run lists every task instance the clear
+reaches, the other DAGs' included.
+
+```python
+from airflow.providers.standard.sensors.external_task import ExternalTaskMarker
+
+mark = ExternalTaskMarker(
+    task_id="mark_reports",
+    external_dag_id="reports",
+    external_task_id="wait_for_ingest",   # usually the ExternalTaskSensor waiting on this DAG
+)
+```
+
+- The other DAG's runs are found by the logical date of the run being cleared.
+  `logical_date` (or `execution_date`) may only be left at its default, the
+  run's own logical date; any other value is refused at compile.
+- Only a marker the clear itself resets is followed, as in Airflow. With
+  `only_failed` (the default of the task instance clear) a marker that
+  succeeded is not reset, so nothing in the other DAG is either. In the other
+  DAG `only_failed` applies too.
+- `recursion_depth` (default 10, from 2 to 100) bounds how many DAGs deep the
+  clear goes, counted from the first marker it follows. A clear that would go
+  deeper is refused with nothing written, which is how a cycle of markers
+  shows up. A run is reached at most once per clear; one clear reaches at
+  most 500 runs, and at most 100 runs of one DAG at one logical date.
+- The other DAGs' runs keep their own version: `run_on_latest_version` applies
+  to the DAG the clear was sent for.
+- A DAG or task the marker names that does not exist in the tenant is passed
+  over.
+- Each task instance reset in another DAG is recorded in the audit log under
+  its own DAG. The clear writes the DAG it was sent for first, then each DAG
+  a marker reaches: if a later write fails, the earlier ones stay.
+
 ### Operators that need the Airflow metadata database
 
 A few standard operators do their work by reading or writing Airflow's metadata
@@ -619,23 +719,21 @@ failed on their first attempt, with the error in the last column:
 
 | Operator | What it needs | Error a task saw before 0.5.10 |
 | --- | --- | --- |
-| `ExternalTaskMarker` | the same cross-DAG lookup | `the task instance has no attribute 'get_ti_count'` |
+| A subclass of `ExternalTaskMarker` | the same cross-DAG lookup, through its own `execute` | `the task instance has no attribute 'get_ti_count'` |
 | A subclass of `TriggerDagRunOperator` | a new run of another DAG, through its own `execute` | `DagRunTriggerException` |
 | A subclass of `LatestOnlyOperator` | the DAG's run history, through its own decision | `Operator <Task(LatestOnlyOperator): ...> has not been assigned to a Dag yet` |
 
 `LatestOnlyOperator` itself is supported from 0.6.1; see
 [LatestOnlyOperator, answered by the scheduler](#latestonlyoperator-answered-by-the-scheduler).
-Every other `BaseBranchOperator` subclass is a branch operator whatever its
-name: the compiler refuses it with the branching message.
+A subclass of another branch operator Airflow ships is a branch operator
+whatever its name: the compiler refuses it with the branching message. Your
+own direct subclass of `BaseBranchOperator` is supported from 0.6.3; see
+[DAG authoring](/author-dags/dag-authoring/).
 
 `TriggerDagRunOperator` itself is supported from 0.6.3; see
 [Triggering another DAG](#triggering-another-dag-triggerdagrunoperator).
-`ExternalTaskMarker` is planned the same way
-([ADR 0103](/project/adrs/0103-cross-dag-dependencies-in-the-scheduler/),
-[#2344](https://github.com/dexadata/dexaflow/issues/2344)).
-Until then, run the dependent work in the same DAG, or wait on the upstream DAG's output (a file, a table, an
-API) with a sensor that checks it, such as `S3KeySensor` or `SqlSensor` with
-`mode="reschedule"`.
+`ExternalTaskMarker` itself is supported from 0.6.3; see
+[Clearing across DAGs](#clearing-across-dags-externaltaskmarker).
 
 **Reschedule-mode sensors *are* supported.** Set `mode="reschedule"` and the
 scheduler persists the next-poke time, frees the pod between pokes, and

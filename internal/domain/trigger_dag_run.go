@@ -169,3 +169,12 @@ func (s *TriggerDagRunSpec) validateStates() error {
 	}
 	return nil
 }
+
+// CrossDagDependency is one task that ties its DAG to another (ADR 0103): an
+// external_wait on OtherDagID, or a trigger_dag_run of OtherDagID.
+type CrossDagDependency struct {
+	DagID      string
+	TaskID     string
+	Type       TaskType
+	OtherDagID string
+}

@@ -37,16 +37,19 @@ func TestMonitorHealthAllComponentsHealthy(t *testing.T) {
 		Triggerer struct {
 			Status string `json:"status"`
 		} `json:"triggerer"`
-		DagProcessor struct {
-			Status string `json:"status"`
-		} `json:"dag_processor"`
+		DagProcessor *struct{} `json:"dag_processor"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &h); err != nil {
 		t.Fatal(err)
 	}
 	if h.Metadatabase.Status != "healthy" || h.Scheduler.Status != "healthy" ||
-		h.Triggerer.Status != "healthy" || h.DagProcessor.Status != "healthy" {
+		h.Triggerer.Status != "healthy" {
 		t.Errorf("all components should be healthy, got %s", rec.Body.String())
+	}
+	// Dexaflow has no DAG processor: the field is left out so the UI hides
+	// its badge (#2770).
+	if h.DagProcessor != nil {
+		t.Errorf("dag_processor should be omitted, got %s", rec.Body.String())
 	}
 	if h.Scheduler.Heartbeat == "" {
 		t.Errorf("scheduler heartbeat should be set")
@@ -70,9 +73,9 @@ func TestMonitorHealthReflectsSchedulerHeartbeat(t *testing.T) {
 		return h
 	}
 
-	// A stalled scheduler turns scheduler/triggerer/dag_processor unhealthy.
+	// A stalled scheduler turns scheduler and triggerer unhealthy.
 	stalled := serve(fakeHeartbeater{healthy: false, last: last})
-	for _, comp := range []string{"scheduler", "triggerer", "dag_processor"} {
+	for _, comp := range []string{"scheduler", "triggerer"} {
 		if stalled[comp]["status"] != "unhealthy" {
 			t.Errorf("%s status = %q, want unhealthy", comp, stalled[comp]["status"])
 		}

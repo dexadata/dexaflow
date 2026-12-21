@@ -14,7 +14,7 @@
     "metaDatabase": "メタデータベース",
     "scheduler": "スケジューラ",
     "status": "状態",
-    "triggerer": "Triggerer",
+    "triggerer": "Triggerer (スケジューラ)",
     "unhealthy": "異常"
   },
   "history": "履歴",

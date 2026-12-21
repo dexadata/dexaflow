@@ -35,11 +35,22 @@ func zeroTaskInstanceStateCount() gin.H {
 }
 
 // registerUIStubs mounts graceful empty responses for unimplemented /ui screens.
-func registerUIStubs(r gin.IRouter) {
-	r.GET("/ui/dependencies", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"edges": []any{}, "nodes": []any{}})
-	})
-	r.GET("/ui/calendar/:dag_id", emptyCollection("dag_runs"))
+func registerUIStubs(r gin.IRouter, specs DagSpecReader, runs DagRunRepository) {
+	// The DAG dependencies view, from the cross-DAG tasks when the store can
+	// list them (ADR 0103, #2344), empty otherwise.
+	if reader, ok := specs.(CrossDagDependencyReader); ok && reader != nil {
+		r.GET("/ui/dependencies", dependenciesHandler(reader))
+	} else {
+		r.GET("/ui/dependencies", func(c *gin.Context) {
+			c.JSON(http.StatusOK, gin.H{"edges": []any{}, "nodes": []any{}})
+		})
+	}
+	// The calendar is served from runs when the run store counts them (#1929).
+	if cal, ok := runs.(CalendarReader); ok {
+		r.GET("/ui/calendar/:dag_id", RequirePermission("read", "dag_run"), calendarHandler(cal))
+	} else {
+		r.GET("/ui/calendar/:dag_id", emptyCollection("dag_runs"))
+	}
 	r.GET("/ui/backfills", emptyCollection("backfills"))
 	r.GET("/ui/teams", emptyCollection("teams"))
 	r.GET("/ui/connections/hook_meta", connectionHookMetaHandler())

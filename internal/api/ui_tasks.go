@@ -94,6 +94,9 @@ func classRef(t domain.TaskSpec) classRefDTO {
 	case domain.TaskTypePython:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.python"), ClassName: operatorName(t)}
 	case domain.TaskTypeBash:
+		if t.ExternalTaskMarker != nil {
+			return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskMarker"}
+		}
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.bash"), ClassName: "BashOperator"}
 	case domain.TaskTypeExternalWait:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.sensors.external_task"), ClassName: "ExternalTaskSensor"}
@@ -101,6 +104,10 @@ func classRef(t domain.TaskSpec) classRefDTO {
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.trigger_dagrun"), ClassName: "TriggerDagRunOperator"}
 	case domain.TaskTypeLatestOnly:
 		return classRefDTO{ModulePath: strPtr("airflow.providers.standard.operators.latest_only"), ClassName: "LatestOnlyOperator"}
+	case domain.TaskTypeTimeBranch:
+		if module, class, ok := timeBranchClass(t); ok {
+			return classRefDTO{ModulePath: strPtr(module), ClassName: class}
+		}
 	case domain.TaskTypeTimeWait:
 		if module, class, ok := timeSensorClass(t); ok {
 			return classRefDTO{ModulePath: strPtr(module), ClassName: class}
@@ -134,6 +141,9 @@ func operatorName(t domain.TaskSpec) string {
 		}
 		return "PythonOperator"
 	case domain.TaskTypeBash:
+		if t.ExternalTaskMarker != nil {
+			return "ExternalTaskMarker"
+		}
 		return "BashOperator"
 	case domain.TaskTypeExternalWait:
 		return "ExternalTaskSensor"
@@ -141,6 +151,10 @@ func operatorName(t domain.TaskSpec) string {
 		return "TriggerDagRunOperator"
 	case domain.TaskTypeLatestOnly:
 		return "LatestOnlyOperator"
+	case domain.TaskTypeTimeBranch:
+		if _, class, ok := timeBranchClass(t); ok {
+			return class
+		}
 	case domain.TaskTypeTimeWait:
 		if _, class, ok := timeSensorClass(t); ok {
 			return class
@@ -165,6 +179,21 @@ func timeSensorClass(t domain.TaskSpec) (module, class string, ok bool) {
 		return "airflow.providers.standard.sensors.time", "TimeSensor", true
 	case domain.TimeWaitDateTime:
 		return "airflow.providers.standard.sensors.date_time", "DateTimeSensor", true
+	}
+	return "", "", false
+}
+
+// timeBranchClass is the Airflow operator a time_branch task came from
+// (#2349), for the UI's operator column.
+func timeBranchClass(t domain.TaskSpec) (module, class string, ok bool) {
+	if t.Type != domain.TaskTypeTimeBranch || t.TimeBranch == nil {
+		return "", "", false
+	}
+	switch t.TimeBranch.Kind {
+	case domain.TimeBranchDateTime:
+		return "airflow.providers.standard.operators.datetime", "BranchDateTimeOperator", true
+	case domain.TimeBranchDayOfWeek:
+		return "airflow.providers.standard.operators.weekday", "BranchDayOfWeekOperator", true
 	}
 	return "", "", false
 }

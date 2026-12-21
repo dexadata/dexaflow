@@ -14,8 +14,8 @@ type PlannedTransition struct {
 	TaskID string
 	To     domain.TaskState
 	// Decision is set on the success of a task the scheduler settles itself
-	// with a branch decision, a latest_only task (#2348). The decision is
-	// written with the success in one guarded write.
+	// with a branch decision, a latest_only (#2348) or time_branch (#2349)
+	// task. The decision is written with the success in one guarded write.
 	Decision *domain.BranchDecision
 }
 
@@ -46,11 +46,11 @@ type PoolWait struct {
 
 // undispatchedScheduled plans a scheduled task of a type the scheduler settles
 // itself. A replica of an older release may have scheduled it during a rolling
-// upgrade: a latest_only task is settled here (#2348) and a time_wait task
-// waits here (#2345), neither is dispatched.
+// upgrade: a latest_only (#2348) or time_branch (#2349) task is settled here
+// and a time_wait task waits here (#2345), none is dispatched.
 func undispatchedScheduled(run RunState, g *TaskGraph, s int, t domain.TaskSpec) (PlannedTransition, bool) {
-	if t.Type == domain.TaskTypeLatestOnly {
-		return settleLatestOnlyTransition(run, g, s, t.TaskID), true
+	if settled, ok := settleDecidedTransition(run, g, s); ok {
+		return settled, true
 	}
 	if t.Type == domain.TaskTypeTimeWait {
 		return PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateDeferred}, true

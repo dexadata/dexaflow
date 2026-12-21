@@ -19,8 +19,9 @@ You do **not** get table lineage. OpenMetadata's REST-based Airflow connector
 returns no lineage by construction: its `yield_pipeline_lineage_details` returns
 an empty list with no setting that changes it. Table lineage from OM's Airflow
 connector exists only on the path that reads Airflow's metadata database
-directly, and Dexaflow has no such database. Table lineage for Dexaflow comes from
-OpenLineage emission, tracked in
+directly, and Dexaflow has no such database. Dexaflow can send its run and task events to OpenMetadata's OpenLineage
+endpoint ([Sending OpenLineage events](/operate/openlineage/)); table lineage
+from those events needs datasets, the next step of
 [ADR 0059](/project/adrs/0059-openlineage-emission/).
 
 You also do not get the schedule. On the v2 API OpenMetadata reads a pipeline's

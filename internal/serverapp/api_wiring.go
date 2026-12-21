@@ -654,3 +654,10 @@ func listStores(repo *storage.Repository, reads *storage.ReadRouted) apiLists {
 	}
 	return apiLists{reads, reads, reads, reads, reads, reads, reads}
 }
+
+// The clear follows ExternalTaskMarker tasks only through a store that lists
+// runs by logical date (#2344); both API run stores must.
+var (
+	_ api.MarkerRunFinder = (*storage.Repository)(nil)
+	_ api.MarkerRunFinder = (*storage.ReadRouted)(nil)
+)

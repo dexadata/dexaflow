@@ -83,6 +83,8 @@ func TestOperatorName(t *testing.T) {
 		{domain.TaskSpec{Type: domain.TaskTypeBash}, "BashOperator"},
 		{domain.TaskSpec{Type: domain.TaskTypeExternalWait}, "ExternalTaskSensor"},
 		{domain.TaskSpec{Type: domain.TaskTypeLatestOnly}, "LatestOnlyOperator"},
+		// #2344: the marker is a bash task the UI names by its Airflow class.
+		{domain.TaskSpec{Type: domain.TaskTypeBash, ExternalTaskMarker: &domain.ExternalTaskMarkerSpec{ExternalDagID: "d", ExternalTaskID: "t"}}, "ExternalTaskMarker"},
 		{domain.TaskSpec{Type: domain.TaskType("custom")}, "custom"}, // unknown -> passthrough
 		// ADR 0064 D5: the task details panel names the branch operator, as Airflow does.
 		{domain.TaskSpec{Type: domain.TaskTypePython, Branch: &domain.BranchSpec{Kind: domain.BranchKindBranch}}, "BranchPythonOperator"},
@@ -96,6 +98,12 @@ func TestOperatorName(t *testing.T) {
 			ref := classRef(tc.task)
 			if ref.ClassName != tc.want || ref.ModulePath == nil || *ref.ModulePath != "airflow.providers.standard.operators.latest_only" {
 				t.Errorf("classRef(%+v) = %v %q, want %q in the standard latest_only module", tc.task, ref.ModulePath, ref.ClassName, tc.want)
+			}
+		}
+		if tc.task.ExternalTaskMarker != nil {
+			ref := classRef(tc.task)
+			if ref.ClassName != tc.want || ref.ModulePath == nil || *ref.ModulePath != "airflow.providers.standard.sensors.external_task" {
+				t.Errorf("classRef(%+v) = %v %q, want %q in the external_task module", tc.task, ref.ModulePath, ref.ClassName, tc.want)
 			}
 		}
 		if tc.task.Type == domain.TaskTypePython {
@@ -129,5 +137,27 @@ func TestTimeWaitNamesItsSensor(t *testing.T) {
 	bare := domain.TaskSpec{Type: domain.TaskTypeTimeWait}
 	if got := operatorName(bare); got != "time_wait" {
 		t.Errorf("a time_wait with no spec: operatorName = %q", got)
+	}
+}
+
+// A time_branch names the branch operator it was compiled from, in its
+// standard provider module (#2349).
+func TestTimeBranchNamesItsOperator(t *testing.T) {
+	cases := map[domain.TimeBranchKind][2]string{
+		domain.TimeBranchDateTime:  {"airflow.providers.standard.operators.datetime", "BranchDateTimeOperator"},
+		domain.TimeBranchDayOfWeek: {"airflow.providers.standard.operators.weekday", "BranchDayOfWeekOperator"},
+	}
+	for kind, want := range cases {
+		task := domain.TaskSpec{Type: domain.TaskTypeTimeBranch, TimeBranch: &domain.TimeBranchSpec{Kind: kind}}
+		if got := operatorName(task); got != want[1] {
+			t.Errorf("%s: operatorName = %q, want %q", kind, got, want[1])
+		}
+		ref := classRef(task)
+		if ref.ClassName != want[1] || ref.ModulePath == nil || *ref.ModulePath != want[0] {
+			t.Errorf("%s: classRef = %v %q, want %s.%s", kind, ref.ModulePath, ref.ClassName, want[0], want[1])
+		}
+	}
+	if got := operatorName(domain.TaskSpec{Type: domain.TaskTypeTimeBranch}); got != "time_branch" {
+		t.Errorf("a time_branch with no spec: operatorName = %q", got)
 	}
 }
