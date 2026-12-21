@@ -139,28 +139,6 @@ func TestDefaultDAGVersionHashesAManifestOutsideTheProject(t *testing.T) {
 	}
 }
 
-func TestDockerignoreMatcher(t *testing.T) {
-	t.Parallel()
-	m := parseDockerignore([]byte("# comment\n\n/build\n*.tmp\n**/cache\ndocs/*.md\n!docs/README.md\n"))
-	cases := map[string]bool{
-		"build":          true,
-		"build/out/x":    true,
-		"a.tmp":          true,
-		"sub/a.tmp":      false,
-		"x/y/cache/z":    true,
-		"cache":          true,
-		"docs/a.md":      true,
-		"docs/README.md": false,
-		"docs/sub/a.md":  false,
-		"src/main.py":    false,
-	}
-	for p, want := range cases {
-		if got := m.excluded(p); got != want {
-			t.Errorf("excluded(%q) = %v, want %v", p, got, want)
-		}
-	}
-}
-
 func TestDefaultDAGVersionIgnoresARelativeOutputPath(t *testing.T) {
 	dir := versionProject(t, "")
 	writeProjectFile(t, dir, "Dockerfile", "FROM scratch\nCOPY . /app\n")
@@ -263,49 +241,6 @@ func TestDefaultDAGVersionHashesDockerignoreOnlyWithAProjectDockerfile(t *testin
 	writeProjectFile(t, dir, ".dockerignore", "notes\ntmp/\n")
 	if got := labelOf(t, dir); got != before {
 		t.Errorf("with the generated Dockerfile a .dockerignore edit moved the label: %q -> %q", before, got)
-	}
-}
-
-func TestDockerignoreReincludeDescendsOnlyWhereItCan(t *testing.T) {
-	t.Parallel()
-	m := parseDockerignore([]byte("notes\nbuild\n!notes/keep.md\n"))
-	if !m.mayReinclude("notes") {
-		t.Error("notes holds a re-included file; the walk must descend")
-	}
-	if m.mayReinclude("build") {
-		t.Error("nothing under build is re-included; the walk must skip it")
-	}
-	if !parseDockerignore([]byte("data\n!*/keep.txt\n")).mayReinclude("data") {
-		t.Error("!*/keep.txt reaches data/keep.txt")
-	}
-	// A negation naming the directory itself brings back nothing beneath it.
-	if parseDockerignore([]byte("data\n!data/keep\n")).mayReinclude("data/keep") {
-		t.Error("!data/keep names the directory, not anything under it")
-	}
-	if parseDockerignore([]byte("data\n!*/keep.txt\n")).mayReinclude("data/sub") {
-		t.Error("!*/keep.txt cannot reach under data/sub")
-	}
-	if !parseDockerignore([]byte("x\n!**/keep\n")).mayReinclude("x") {
-		t.Error("a ** negation can match anywhere")
-	}
-}
-
-func TestDockerignoreClassNeverMatchesASlash(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		pattern, path string
-		want          bool
-	}{
-		{"a[/]b", "a/b", false},
-		{"a[^x]b", "a/b", false},
-		{"a[!x]b", "a/b", false},
-		{"a[^x]b", "acb", true},
-		{"a[bc]d", "abd", true},
-	}
-	for _, c := range cases {
-		if got := parseDockerignore([]byte(c.pattern + "\n")).excluded(c.path); got != c.want {
-			t.Errorf("%q excludes %q = %v, want %v", c.pattern, c.path, got, c.want)
-		}
 	}
 }
 

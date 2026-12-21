@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
 
@@ -75,7 +76,7 @@ func newCreateUserCommand() *cobra.Command {
 // admin bearer, and returns the created user. It mirrors requestToken's use of
 // the generated client (ADR 0050 D8) rather than hand-rolling HTTP.
 func createUser(ctx context.Context, serverURL, token, email, password string, roles []string) (apiclient.User, error) {
-	c, err := cliAPIClient(serverURL, token)
+	c, err := httpclient.NewAPI(serverURL, token)
 	if err != nil {
 		return apiclient.User{}, err
 	}
@@ -157,7 +158,7 @@ func newCreateTokenCommand() *cobra.Command {
 // via the shared typed /api/v2 client (ADR 0050 D8). No token is presented to
 // obtain a token, so New is called with an empty bearer.
 func requestToken(ctx context.Context, serverURL, username, password string) (string, error) {
-	c, err := cliAPIClient(serverURL, "")
+	c, err := httpclient.NewAPI(serverURL, "")
 	if err != nil {
 		return "", err
 	}

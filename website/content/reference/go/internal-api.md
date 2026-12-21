@@ -851,7 +851,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L389>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L405>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -860,7 +860,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L276-L335>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L292-L351>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -1466,7 +1466,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L339-L378>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L355-L394>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1644,7 +1644,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L231-L272>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L231-L288>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1667,6 +1667,22 @@ type UIDeps struct {
     // compute an ETag, so the browser can revalidate them and get a 304. False
     // (the default) keeps no-store on every UI route.
     ETagRevalidation bool
+    // HidePausedDagsByDefault, RequireConfirmationDagChange and DefaultWrap
+    // are the /ui/config switches of the same names (#1930), false by default.
+    HidePausedDagsByDefault      bool
+    RequireConfirmationDagChange bool
+    DefaultWrap                  bool
+    // DashboardAlert is the JSON array of {text, category} banners the home
+    // page shows (Airflow's dashboard_alert), validated at boot. Nil serves [].
+    DashboardAlert json.RawMessage
+    // RerunWithLatestVersion is /ui/config's rerun_with_latest_version. Nil
+    // leaves it out, so each dialog keeps the UI's own default.
+    RerunWithLatestVersion *bool
+    // ExternalLogName and ExternalLogURL are ui.external_log_name and
+    // ui.external_log_url (#1930): with a URL template, the log view shows a
+    // button that opens the attempt's logs in another system.
+    ExternalLogName string
+    ExternalLogURL  string
     // GridSummaries shares the grid's ti_summaries across polls for
     // ui.grid_cache_ttl (#2737); nil reads the database on every poll.
     GridSummaries GridSummaryCache

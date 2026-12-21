@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/dexadata/dexaflow/internal/cli/atomicfile"
 )
 
 // configLockName is the lock file every command that reads or rewrites
@@ -51,7 +53,7 @@ func lockConfigDir(dir string, mode configLockMode, wait bool) (func(), error) {
 		_ = f.Close() //nolint:errcheck // the chmod error is the one worth reporting
 		return nil, fmt.Errorf("restricting %s: %w", path, cerr)
 	}
-	preserveOwner(filepath.Join(dir, "config.yaml"), path)
+	atomicfile.PreserveOwner(filepath.Join(dir, "config.yaml"), path)
 	return flockFile(f, mode, wait)
 }
 

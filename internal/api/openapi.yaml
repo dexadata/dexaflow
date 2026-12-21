@@ -1499,6 +1499,45 @@ paths:
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 
+  /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/externalLogUrl/{try_number}:
+    parameters:
+      - $ref: "#/components/parameters/DagID"
+      - $ref: "#/components/parameters/DagRunID"
+      - $ref: "#/components/parameters/TaskID"
+      - name: try_number
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+      - name: map_index
+        in: query
+        schema: { type: integer, default: -1 }
+    get:
+      summary: Get the address of an attempt's logs in an external system
+      description: >-
+        Fills ui.external_log_url with the attempt's ids, each escaped as one
+        URL value (#1930). The UI calls it from the log view when /ui/config
+        has show_external_log_redirect. 404 when no template is configured.
+        Needs read on task instances.
+      operationId: getExternalLogUrl
+      tags: [Task Instances]
+      responses:
+        "200":
+          description: The address
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: { type: string }
+        "400":
+          description: try_number or map_index is not a valid number
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/callbacks:
     parameters:
       - $ref: "#/components/parameters/DagID"

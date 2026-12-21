@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
 
@@ -70,7 +71,7 @@ func headlessSession(getenv func(string) string, goos string) (headless bool, wh
 // Dexaflow token. It gives up after timeout or when the sign-in expires,
 // whichever comes first.
 func deviceLogin(ctx context.Context, out io.Writer, serverURL string, timeout time.Duration) (string, error) {
-	c, err := cliBareAPIClient(serverURL, 30*time.Second)
+	c, err := httpclient.NewBareAPI(serverURL, 30*time.Second)
 	if err != nil {
 		return "", fmt.Errorf("building the client for %s: %w", serverURL, err)
 	}

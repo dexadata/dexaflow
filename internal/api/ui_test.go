@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestUIConfigInstanceNameConfigurable(t *testing.T) {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/ui/config", http.NoBody)
-		uiConfigHandler(in, 30, nil)(c)
+		uiConfigHandler(UIDeps{InstanceName: in, AutoRefreshIntervalSeconds: 30})(c)
 		var cfg map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
 			t.Fatalf("unmarshal: %v", err)
@@ -78,7 +79,7 @@ func TestUIConfigAutoRefreshIntervalConfigurable(t *testing.T) {
 			rec := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/ui/config", http.NoBody)
-			uiConfigHandler("Dexaflow", tc.in, nil)(c)
+			uiConfigHandler(UIDeps{InstanceName: "Dexaflow", AutoRefreshIntervalSeconds: tc.in})(c)
 			var cfg map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
 				t.Fatalf("unmarshal: %v", err)
@@ -165,7 +166,7 @@ func TestAuthorizedMenuItemsFiltersByPermission(t *testing.T) {
 	// Admin short-circuits every permission check, so it sees the full advertised
 	// menu — the Lite bootstrap admin's view is unchanged.
 	admin := &auth.User{Roles: []string{"admin"}}
-	if got := authorizedMenuItems(admin); !reflect.DeepEqual(got, supportedMenuItems) {
+	if got := authorizedMenuItems(admin, true); !reflect.DeepEqual(got, supportedMenuItems) {
 		t.Errorf("admin menu = %v, want the full set %v", got, supportedMenuItems)
 	}
 
@@ -178,12 +179,12 @@ func TestAuthorizedMenuItemsFiltersByPermission(t *testing.T) {
 		{Action: "read", Resource: "connection"},
 	}}
 	wantViewer := []string{"Dags", "Variables", "Connections", "Docs"}
-	if got := authorizedMenuItems(viewer); !reflect.DeepEqual(got, wantViewer) {
+	if got := authorizedMenuItems(viewer, true); !reflect.DeepEqual(got, wantViewer) {
 		t.Errorf("viewer menu = %v, want %v", got, wantViewer)
 	}
 
 	// A principal with no permissions still sees the baseline-visible items only.
-	if got := authorizedMenuItems(&auth.User{}); !reflect.DeepEqual(got, []string{"Docs"}) {
+	if got := authorizedMenuItems(&auth.User{}, true); !reflect.DeepEqual(got, []string{"Docs"}) {
 		t.Errorf("no-permission menu = %v, want [Docs]", got)
 	}
 }
@@ -433,7 +434,7 @@ func TestUIConfigServesConfiguredTheme(t *testing.T) {
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/ui/config", http.NoBody)
 
-			uiConfigHandler("Leoflow", 30, tc.theme)(c)
+			uiConfigHandler(UIDeps{InstanceName: "Leoflow", AutoRefreshIntervalSeconds: 30, Theme: tc.theme})(c)
 
 			var cfg map[string]json.RawMessage
 			if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
@@ -441,6 +442,62 @@ func TestUIConfigServesConfiguredTheme(t *testing.T) {
 			}
 			if string(cfg["theme"]) != tc.want {
 				t.Errorf("theme = %s, want %s", cfg["theme"], tc.want)
+			}
+		})
+	}
+}
+
+// Pools is advertised only where the server backs it (#1930): the cluster
+// edition with a pool store, to a caller who may read pools.
+func TestPoolsMenuNeedsRealPools(t *testing.T) {
+	admin := &auth.User{Roles: []string{"admin"}}
+	if got := authorizedMenuItems(admin, false); slices.Contains(got, "Pools") {
+		t.Errorf("menu without pools = %v, want no Pools", got)
+	}
+	reader := &auth.User{Roles: []string{"viewer"}, Permissions: []auth.Permission{{Action: "read", Resource: "pool"}}}
+	if got := authorizedMenuItems(reader, true); !reflect.DeepEqual(got, []string{"Pools", "Docs"}) {
+		t.Errorf("pool reader menu = %v, want [Pools Docs]", got)
+	}
+}
+
+// The #1930 switches reach /ui/config, and rerun_with_latest_version is left
+// out unless set, so the UI keeps each dialog's own default.
+func TestUIConfigServesTheOperatorSwitches(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	yes := false
+	for name, tc := range map[string]struct {
+		ui   UIDeps
+		want map[string]string
+	}{
+		"defaults": {UIDeps{}, map[string]string{
+			"hide_paused_dags_by_default": "false", "require_confirmation_dag_change": "false",
+			"default_wrap": "false", "dashboard_alert": "[]", "show_external_log_redirect": "false",
+			"external_log_name": "null", "rerun_with_latest_version": "",
+		}},
+		"set": {UIDeps{
+			HidePausedDagsByDefault: true, RequireConfirmationDagChange: true, DefaultWrap: true,
+			DashboardAlert:         json.RawMessage(`[{"text":"Freeze on Friday","category":"warning"}]`),
+			RerunWithLatestVersion: &yes, ExternalLogURL: "https://logs.example/{dag_id}", ExternalLogName: "Kibana",
+		}, map[string]string{
+			"hide_paused_dags_by_default": "true", "require_confirmation_dag_change": "true",
+			"default_wrap": "true", "dashboard_alert": `[{"text":"Freeze on Friday","category":"warning"}]`,
+			"show_external_log_redirect": "true", "external_log_name": `"Kibana"`,
+			"rerun_with_latest_version": "false",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/ui/config", http.NoBody)
+			uiConfigHandler(tc.ui)(c)
+			var cfg map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range tc.want {
+				if got := string(cfg[key]); got != want {
+					t.Errorf("%s = %s, want %s", key, got, want)
+				}
 			}
 		})
 	}

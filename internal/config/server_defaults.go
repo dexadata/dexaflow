@@ -311,6 +311,13 @@ var serverDefaults = map[string]any{
 	"ui.dashboard_cache_ttl":             "2s", // #2359
 	"ui.grid_cache_ttl":                  "1s", // #2737
 	"ui.plugins_dir":                     "",
+	"ui.hide_paused_dags_by_default":     false, // #1930
+	"ui.require_confirmation_dag_change": false,
+	"ui.default_wrap":                    false,
+	"ui.dashboard_alert":                 "",
+	"ui.rerun_with_latest_version":       "",
+	"ui.external_log_url":                "",
+	"ui.external_log_name":               "",
 	// Must appear here even though the zero value is meaningful (the handler
 	// falls back to api.DefaultUIAutoRefreshIntervalSeconds when ≤ 0): viper's
 	// AutomaticEnv only binds env vars for keys it has seen via SetDefault or
