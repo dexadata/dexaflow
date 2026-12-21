@@ -177,23 +177,27 @@ func (d resolvedDist) line() string {
 
 // compile resolves requirements for one wheel platform tag (x86_64-
 // manylinux_2_36) and Python version, wheels only, with every distribution
-// of the base pinned as a constraint, and returns the resolution sorted by
-// name.
+// of the base pinned as a constraint (none when constraints is empty), and
+// returns the resolution sorted by name.
 func (u *uvTool) compile(ctx context.Context, tag, python string, constraints, requirements []string) ([]resolvedDist, error) {
 	dir, err := os.MkdirTemp("", "dexaflow-uv-")
 	if err != nil {
 		return nil, fmt.Errorf("making the directory of the resolution: %w", err)
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // best-effort cleanup of a temporary directory
-	files := map[string][]string{"base-constraints.txt": constraints, "requirements.in": requirements}
+	files := map[string][]string{"requirements.in": requirements}
+	args := []string{"pip", "compile", "--no-config", "--quiet", "--python-platform", tag, "--python-version", python,
+		"--only-binary", ":all:", "--generate-hashes", "--no-header", "--no-annotate"}
+	if len(constraints) > 0 {
+		files["base-constraints.txt"] = constraints
+		args = append(args, "-c", "base-constraints.txt")
+	}
 	for name, lines := range files {
 		if werr := os.WriteFile(filepath.Join(dir, name), []byte(strings.Join(lines, "\n")+"\n"), 0o600); werr != nil {
 			return nil, fmt.Errorf("writing %s: %w", name, werr)
 		}
 	}
-	if _, rerr := u.run(ctx, dir, "pip", "compile", "--no-config", "--quiet", "--python-platform", tag, "--python-version", python,
-		"--only-binary", ":all:", "--generate-hashes", "--no-header", "--no-annotate",
-		"-c", "base-constraints.txt", "-o", "resolved.txt", "requirements.in"); rerr != nil {
+	if _, rerr := u.run(ctx, dir, append(args, "-o", "resolved.txt", "requirements.in")...); rerr != nil {
 		return nil, rerr
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "resolved.txt")) //nolint:gosec // G304: the file uv wrote in our directory.
