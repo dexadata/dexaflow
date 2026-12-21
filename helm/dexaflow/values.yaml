@@ -226,6 +226,8 @@ executor:
   # -- Seconds a task pod may stay unschedulable (a `node_selector` no node matches, a missing toleration, a request larger than any node, a volume that never binds) before the task is failed with `unschedulable:` and the pod deleted (#1609). Counted from when the pod became unschedulable; leave room for a cluster autoscaler. Null (default): 900 under the `cluster` profile, off under `legacy`. 0 turns it off: such a pod waits for a node, holding its pool slot.
   # @default -- `null` (900 under the `cluster` profile)
   pendingTimeoutSeconds: null
+  # -- Pod fields the operator forces on every task pod and every warm pod (`executor.policy`, ADR 0063): `force.runtime_class_name`, `force.service_account`, `force.node_selector` and `force.labels` and `force.annotations` (merged over the task's, the policy's keys winning), and `force.tolerations` (appended to the task's). A DAG and an admission hook cannot undo them; what a DAG may set at all is `executor.defaults.executionAllowlist`. Warm pods carry the same fields, so a task that sets no placement of its own runs on a warm worker exactly as on a dedicated pod, and one that does takes a dedicated pod (#1479). Written into the mounted server config file, the only route a dotted node label key or a toleration list has. An unknown key, a reserved `leoflow.io/` or `dexaflow.io/` key, or a value Kubernetes would refuse fails boot. Empty (default) forces nothing. Example: `{force: {runtime_class_name: gvisor, node_selector: {pool: tasks}, labels: {team: data}}}`.
+  policy: {}
 
 # -- Ports the Dexaflow server listens on. http: API + UI, metrics: Prometheus
 # /metrics, grpc: agent ↔ control plane channel (task pods dial back here).

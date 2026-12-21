@@ -1896,3 +1896,13 @@ created stay. Upgrade every replica before deploying a DAG that uses the
 operator: an older version does not know the `trigger_dag_run` task type. If
 the migration is interrupted, follow the 073 row of
 [An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 0.6.3: warm pods carry the executor policy
+
+Nothing to change on upgrade
+([#1479](https://github.com/dexadata/dexaflow/issues/1479)). A server with
+`executor.policy` used to refuse to boot with warm pools on; it now starts, and
+every warm pod carries what the policy forces. If you kept warm pools off for
+that reason, or sandboxed warm workers with a mutating admission policy, you
+can move the fields into `executor.policy` (chart value `executor.policy`) and
+turn warm pools on. The policy may also force `labels` and `annotations`.

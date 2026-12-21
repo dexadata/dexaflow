@@ -734,12 +734,18 @@ Enable is gated on all of the above passing **and** the two security flips
 
 Warm pools can run under GKE Sandbox (`runtimeClassName: gvisor`), with two things to know: how warm workers get the gVisor runtime class at all, and what GKE Sandbox stamps on a pod if you also run your own admission policy on the task namespace.
 
-**Dexaflow does not put warm workers in the sandbox.** A dedicated task pod takes `runtimeClassName`, node selector, tolerations and affinity from its DAG's `execution` settings. A warm worker is created before any task is known, from the operator's settings only, and gets none of them. The dispatcher also does not keep a task that pins `runtime_class_name` off warm workers: a size-1 task of a DAG that asks for `gvisor` can run on a warm worker that is a plain `runc` pod on an ordinary node, with no error or warning. Until that is fixed, run warm pools on GKE Sandbox only with a mutating admission policy on the task namespace that sets, on every pod:
+**Put warm workers in the sandbox with the executor policy.** A dedicated task pod takes `runtimeClassName`, node selector, tolerations and affinity from its DAG's `execution` settings. A warm worker is created before any task is known, so it cannot take a DAG's settings, and a task that sets any of them takes a dedicated pod instead. What a warm worker does carry is the operator's [executor policy](/operate/placement-allowlist/#forcing-pod-fields) (`executor.policy` in the chart, ADR 0063 Amendment A): force the runtime class and the sandbox toleration there and every task pod, warm or dedicated, runs in the sandbox whatever its DAG declares:
 
-- `spec.runtimeClassName: gvisor`;
-- the toleration for the sandbox node taint, `sandbox.gke.io/runtime=gvisor:NoSchedule`, unless the RuntimeClass's own `scheduling` already adds it.
+```yaml
+executor:
+  policy:
+    force:
+      runtime_class_name: gvisor
+      tolerations:
+        - {key: sandbox.gke.io/runtime, operator: Equal, value: gvisor, effect: NoSchedule}
+```
 
-Then every task pod, warm or dedicated, runs in the sandbox whatever its DAG declares. Without such a policy, do not rely on `runtime_class_name` for isolation while warm pools are on.
+Leave the toleration out when the RuntimeClass's own `scheduling` already adds it. Before 0.6.3 the policy and warm pools could not be combined, and a mutating admission policy on the task namespace was the only way to sandbox warm workers; it still works.
 
 **GKE Sandbox edits gVisor pods at admission, before any ValidatingAdmissionPolicy of yours sees them:**
 
@@ -775,7 +781,7 @@ Short values have a cost: an idle worker exits after `workerIdleTtl` and is repl
 Fakes cannot show admission, the token exchange or placement on a real cluster, so run this check once on each cluster where you enable warm pools, and again after a cluster, GKE or policy upgrade. [`test/gcp/`](https://github.com/dexadata/dexaflow/tree/main/test/gcp) provisions a throwaway GKE cluster for this (`provision.sh`, then `teardown.sh`), and `warm-pool-ab.sh` measures warm against dedicated latency on it. Those scripts do not set up GKE Sandbox or any admission policy: for the sandbox checks, add a sandbox node pool and your own policies to that cluster first.
 
 1. **Workers are admitted and start.** Give a DAG `min_idle_workers: 1` (or set `minIdleWorkers`) and wait one reconcile. `kubectl -n <task namespace> get pods -l leoflow.io/warm-worker=true -o wide` lists a Running `leoflow-warm-<dag_version>-…` pod on the node pool you expect. If none appears, look for `creating warm worker` ERROR lines in the server log: the apiserver's refusal is in them.
-2. **Workers run in the sandbox.** On GKE Sandbox, `kubectl -n <task namespace> get pods -l leoflow.io/warm-worker=true -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName,NODE:.spec.nodeName` shows `gvisor` for every warm worker, on a sandbox node. An empty runtime column means your mutating policy did not apply and the worker runs on `runc`: stop here and fix the policy before turning warm pools on for sandboxed DAGs.
+2. **Workers run in the sandbox.** On GKE Sandbox, `kubectl -n <task namespace> get pods -l leoflow.io/warm-worker=true -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName,NODE:.spec.nodeName` shows `gvisor` for every warm worker, on a sandbox node. An empty runtime column means neither the executor policy nor a mutating policy applied and the worker runs on `runc`: stop here and fix the policy before turning warm pools on for sandboxed DAGs.
 3. **Workers register with a worker-scoped credential.** The server logs `exchanged projected token for a WORKER-scoped agent JWT` and then `warm worker registered` for the pod.
 4. **Attempts run on the warm worker.** Trigger a run whose task prints its container's UTS hostname, which Kubernetes sets to the pod name: `cat /proc/sys/kernel/hostname`. The task log must show a `leoflow-warm-<that dag_version>-…` name, not a dedicated task pod's. A worker may recycle between your first look and the attempt, so match the DAG version, not one pod name.
 5. **Each worker serves its own tenant.** Its `leoflow.io/dag-version-id` label is a version the tenant's own session lists, and its `leoflow.io/tenant-id` label is that tenant's.

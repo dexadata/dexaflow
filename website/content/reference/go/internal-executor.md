@@ -308,7 +308,7 @@ func BuildPod(req Request) *corev1.Pod
 BuildPod constructs the pod spec for a task instance. It is pure \(modulo the random name suffix\) and unit\-tested independently of any cluster.
 
 <a name="BuildWarmPod"></a>
-## func [BuildWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L173>)
+## func [BuildWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L183>)
 
 ```go
 func BuildWarmPod(spec WarmPodSpec) *corev1.Pod
@@ -2237,7 +2237,7 @@ type WarmPodLister interface {
 ```
 
 <a name="WarmPodSpec"></a>
-## type [WarmPodSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L62-L149>)
+## type [WarmPodSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L62-L159>)
 
 WarmPodSpec is everything BuildWarmPod needs to build one long\-lived warm\-worker pod: which dag\_version pool it serves, the image \(the DAG's image — a warm worker runs the agent in warm mode and forks a child per attempt\), the control\-plane connection, and how its BOOTSTRAP credential reaches it \(the same transport a task pod uses\). It carries NO task instance: the per\-attempt token and task identity arrive in\-band over AwaitAssignment, never on this spec.
 
@@ -2329,6 +2329,16 @@ type WarmPodSpec struct {
     // warm-worker labels always win a collision (see mergeMetadata).
     Labels      map[string]string
     Annotations map[string]string
+
+    // RuntimeClassName, NodeSelector and Tolerations are the placement the
+    // operator's executor policy forces on every task pod (ADR 0063 Amendment
+    // A, #1479). A warm pod is built before any task is known, so it carries
+    // the forced placement itself; a task with placement of its own takes a
+    // dedicated pod. Tolerations use the Kubernetes JSON field names, as a
+    // DAG's do. Unset leaves each field unset, as before.
+    RuntimeClassName *string
+    NodeSelector     map[string]string
+    Tolerations      []map[string]any
 }
 ```
 

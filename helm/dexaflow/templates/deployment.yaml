@@ -477,6 +477,19 @@ CrashLoopBackOff.
 {{- end -}}
 {{- end -}}
 
+{{- /*
+executor.policy (ADR 0063, #1479) is read from the mounted config file: an
+extraEnv entry setting DEXAFLOW_CONFIG would repoint the server away from it
+and boot would force nothing on any pod.
+*/ -}}
+{{- if .Values.executor.policy -}}
+{{- range .Values.extraEnv -}}
+{{- if has .name (list "DEXAFLOW_CONFIG" "LEOFLOW_CONFIG") -}}
+{{- fail "extraEnv must not set DEXAFLOW_CONFIG (or LEOFLOW_CONFIG) while executor.policy is set: it repoints the server away from the mounted config file that carries the policy, so nothing would be forced on task and warm pods." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- if and .Values.database.readUrl .Values.database.existingSecret }}
 {{- fail "database.readUrl is ignored when database.existingSecret is set: the server reads the replica URL from that Secret. Put it in the Secret's databaseReadUrl key and leave database.readUrl empty. See #2331." -}}
 {{- end }}

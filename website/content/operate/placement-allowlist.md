@@ -220,6 +220,10 @@ executor:
 - `tolerations` are added after the task's own. Each takes `key`, `operator`
   (`Equal` or `Exists`), `value`, `effect` and, for `NoExecute`,
   `toleration_seconds`.
+- `labels` and `annotations` are merged over the task's own, the policy
+  winning on a key both set, so a NetworkPolicy or an admission policy can
+  select every task pod by one label. A reserved `leoflow.io/` or
+  `dexaflow.io/` key is refused.
 
 The policy runs after every [admission hook](/operate/admission-hooks/), so
 neither a DAG nor a hook can undo it. A field the policy sets is not the
@@ -229,11 +233,16 @@ set.
 
 The policy is read only from the server's YAML or JSON config file
 (`DEXAFLOW_CONFIG`), because node label keys carry dots and tolerations cannot
-travel as environment variables. The server refuses to boot on an unknown key,
-an invalid value, a policy in a config file of another format, or a policy
-together with [warm pools](/operate/warm-pools/): warm pods are not built at
-dispatch and would not carry the forced fields. Lite runs no pod and ignores
-the policy, with a warning at boot.
+travel as environment variables. With the chart, set `executor.policy` in your
+values: the chart writes it into the config file it mounts and points
+`DEXAFLOW_CONFIG` at it. The server refuses to boot on an unknown key, an
+invalid value, or a policy in a config file of another format. Lite runs no pod
+and ignores the policy, with a warning at boot.
+
+[Warm pods](/operate/warm-pools/) carry every forced field too (ADR 0063
+Amendment A, #1479). A task that sets no placement or pod metadata of its own
+runs on a warm worker exactly as it would on a dedicated pod; a task that does
+takes a dedicated pod.
 
 ## What an author sees
 

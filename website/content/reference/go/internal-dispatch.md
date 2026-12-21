@@ -47,6 +47,7 @@ Package dispatch launches pod\-path task instances: it resolves a task's executi
   - [func \(p \*ForcePolicy\) Apply\(task domain.TaskSpec\) \(domain.TaskSpec, bool\)](<#ForcePolicy.Apply>)
   - [func \(p \*ForcePolicy\) ServiceAccount\(\) string](<#ForcePolicy.ServiceAccount>)
   - [func \(p \*ForcePolicy\) Summary\(\) \[\]string](<#ForcePolicy.Summary>)
+  - [func \(p \*ForcePolicy\) WarmFields\(\) WarmFields](<#ForcePolicy.WarmFields>)
 - [type Inner](<#Inner>)
 - [type MetricsRecorder](<#MetricsRecorder>)
 - [type PlatformDefaults](<#PlatformDefaults>)
@@ -55,6 +56,7 @@ Package dispatch launches pod\-path task instances: it resolves a task's executi
 - [type RetrySink](<#RetrySink>)
 - [type TokenIssuer](<#TokenIssuer>)
 - [type UnitMisfitRecorder](<#UnitMisfitRecorder>)
+- [type WarmFields](<#WarmFields>)
 - [type WarmPlacer](<#WarmPlacer>)
 
 
@@ -374,7 +376,7 @@ func (d *Dispatcher) SetWarmPlacer(p WarmPlacer)
 SetWarmPlacer wires the warm\-worker placement seam \(ADR 0058 N1b1\-place\). With a placer set, Dispatch tries to place an admitted attempt on a free warm worker of its dag\_version and only falls back to a dedicated pod on a warm miss. Leave it unset \(nil\) — the default — to keep dedicated pod\-per\-task, today's behavior.
 
 <a name="Dispatcher.WarmPolicy"></a>
-### func \(\*Dispatcher\) [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L555>)
+### func \(\*Dispatcher\) [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L559>)
 
 ```go
 func (d *Dispatcher) WarmPolicy() domain.WarmPolicy
@@ -394,7 +396,7 @@ type FailureSink interface {
 ```
 
 <a name="ForcePolicy"></a>
-## type [ForcePolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L25-L30>)
+## type [ForcePolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L25-L32>)
 
 ForcePolicy is the operator's executor policy \(ADR 0063, executor.policy\): pod fields set on every task pod whatever the DAG says. It runs as the last admission step \(ADR 0100 §7\), after the operator's hooks, so neither a DAG nor a hook can undo it. What a DAG may set at all is the execution allowlist \(executor.defaults.execution\_allowlist\), not this policy.
 
@@ -407,7 +409,7 @@ type ForcePolicy struct {
 ```
 
 <a name="ParseForcePolicy"></a>
-### func [ParseForcePolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L56>)
+### func [ParseForcePolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L60>)
 
 ```go
 func ParseForcePolicy(doc []byte) (*ForcePolicy, error)
@@ -416,16 +418,16 @@ func ParseForcePolicy(doc []byte) (*ForcePolicy, error)
 ParseForcePolicy decodes and validates the executor.policy document. An empty document, or one that forces nothing, is no policy \(nil\).
 
 <a name="ForcePolicy.Apply"></a>
-### func \(\*ForcePolicy\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L151>)
+### func \(\*ForcePolicy\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L206>)
 
 ```go
 func (p *ForcePolicy) Apply(task domain.TaskSpec) (domain.TaskSpec, bool)
 ```
 
-Apply returns task with the forced fields set, and whether anything was forced. The runtime class and the service account replace the task's, the node selector is merged over the task's \(the policy's keys win\), and the tolerations are appended. Neither the task's maps nor the policy's are shared with the result.
+Apply returns task with the forced fields set, and whether anything was forced. The runtime class and the service account replace the task's, the node selector is merged over the task's \(the policy's keys win\), and the tolerations are appended; labels and annotations are merged over the task's, the policy's keys winning \(\#1479\). Neither the task's maps nor the policy's are shared with the result.
 
 <a name="ForcePolicy.ServiceAccount"></a>
-### func \(\*ForcePolicy\) [ServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L118>)
+### func \(\*ForcePolicy\) [ServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L131>)
 
 ```go
 func (p *ForcePolicy) ServiceAccount() string
@@ -434,13 +436,22 @@ func (p *ForcePolicy) ServiceAccount() string
 ServiceAccount is the service account the policy forces, "" for none.
 
 <a name="ForcePolicy.Summary"></a>
-### func \(\*ForcePolicy\) [Summary](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L126>)
+### func \(\*ForcePolicy\) [Summary](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L139>)
 
 ```go
 func (p *ForcePolicy) Summary() []string
 ```
 
 Summary lists the fields the policy forces, for the boot log.
+
+<a name="ForcePolicy.WarmFields"></a>
+### func \(\*ForcePolicy\) [WarmFields](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L186>)
+
+```go
+func (p *ForcePolicy) WarmFields() WarmFields
+```
+
+WarmFields returns what the policy forces, for a warm pod. A nil policy forces nothing. None of the policy's maps is shared with the result.
 
 <a name="Inner"></a>
 ## type [Inner](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L40-L42>)
@@ -584,6 +595,27 @@ UnitMisfitRecorder counts a task that does not fit the resource unit but is let 
 ```go
 type UnitMisfitRecorder interface {
     RecordUnitMisfit(stage string)
+}
+```
+
+<a name="WarmFields"></a>
+## type [WarmFields](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/force_policy.go#L170-L182>)
+
+WarmFields is what the policy forces, in the shape a warm pod is built from \(ADR 0063 Amendment A, \#1479\). A warm pod is created before any task is known, so it carries the forced fields themselves; a task that sets placement or pod metadata of its own takes a dedicated pod, so a task on a warm worker runs with exactly what the policy forces.
+
+```go
+type WarmFields struct {
+    // RuntimeClassName is the forced runtime class, "" for none.
+    RuntimeClassName string
+    // ServiceAccount is the forced service account, "" for none.
+    ServiceAccount string
+    // NodeSelector, Labels and Annotations are the forced maps.
+    NodeSelector map[string]string
+    Labels       map[string]string
+    Annotations  map[string]string
+    // Tolerations are the forced tolerations, with the Kubernetes JSON field
+    // names a DAG's tolerations use.
+    Tolerations []map[string]any
 }
 ```
 
