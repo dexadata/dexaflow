@@ -5765,6 +5765,7 @@ tenacity==9.1.4 \
     --hash=sha256:6095a360c919085f28c6527de529e76a06ad89b23659fa881ae0649b867a9d55 \
     --hash=sha256:adb31d4c263f2bd041081ab33b498309a57c77f9acf2db65aadf0898179cf93a
     # via
+    #   -r runtime/data/requirements.in
     #   apache-airflow-core
     #   apache-airflow-providers-google
     #   apache-airflow-task-sdk

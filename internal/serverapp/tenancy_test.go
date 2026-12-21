@@ -102,3 +102,51 @@ func TestNoteTenancy(t *testing.T) {
 		})
 	}
 }
+
+// Under one tenant, the settings that only steer several tenants do nothing
+// the operator meant; the boot log names each one, and never fails the boot.
+func TestNoteTenancyNamesMultiTenantSettingsUnderOneTenant(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode    domain.TenancyMode
+		db      fakeTenantCounter
+		set     func(c *config.ServerConfig)
+		want    []string
+		wantNot []string
+	}{
+		"allowed tenants beyond default": {domain.TenancySingle, fakeTenantCounter{},
+			func(c *config.ServerConfig) { c.Auth.TrustedIssuer.AllowedTenants = []string{"default", "acme"} },
+			[]string{"auth.trusted_issuer.allowed_tenants", "acme"}, nil},
+		"host pattern": {domain.TenancySingle, fakeTenantCounter{},
+			func(c *config.ServerConfig) { c.Auth.TrustedIssuer.HostPattern = "{tenant}.example.com" },
+			[]string{"auth.trusted_issuer.host_pattern"}, nil},
+		"default and star only": {domain.TenancySingle, fakeTenantCounter{},
+			func(c *config.ServerConfig) { c.Auth.TrustedIssuer.AllowedTenants = []string{"default", "*"} },
+			nil, []string{"allowed_tenants"}},
+		"several tenants in the database": {domain.TenancySingle, fakeTenantCounter{several: true},
+			func(c *config.ServerConfig) { c.Auth.TrustedIssuer.HostPattern = "{tenant}.example.com" },
+			[]string{"tenancy.mode: multi"}, []string{"host_pattern"}},
+		"multi": {domain.TenancyMulti, fakeTenantCounter{},
+			func(c *config.ServerConfig) { c.Auth.TrustedIssuer.HostPattern = "{tenant}.example.com" },
+			nil, []string{"host_pattern"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			cfg := &config.ServerConfig{}
+			cfg.Tenancy.Mode = tc.mode
+			tc.set(cfg)
+
+			noteTenancy(context.Background(), tc.db, cfg, slog.New(slog.NewTextHandler(&buf, nil)))
+
+			for _, w := range tc.want {
+				if !strings.Contains(buf.String(), w) {
+					t.Errorf("logged %q, want it to contain %q", buf.String(), w)
+				}
+			}
+			for _, w := range tc.wantNot {
+				if strings.Contains(buf.String(), w) {
+					t.Errorf("logged %q, want no %q", buf.String(), w)
+				}
+			}
+		})
+	}
+}

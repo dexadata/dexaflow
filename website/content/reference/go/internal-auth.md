@@ -43,6 +43,16 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
 - [type AgentTokenRejection](<#AgentTokenRejection>)
   - [func \(r \*AgentTokenRejection\) Error\(\) string](<#AgentTokenRejection.Error>)
 - [type Authenticator](<#Authenticator>)
+- [type BreakGlassEntry](<#BreakGlassEntry>)
+  - [func ParseBreakGlassEntry\(raw string\) BreakGlassEntry](<#ParseBreakGlassEntry>)
+- [type BreakGlassList](<#BreakGlassList>)
+  - [func NewBreakGlassList\(raw \[\]string\) BreakGlassList](<#NewBreakGlassList>)
+  - [func \(l BreakGlassList\) Allows\(tenant, email string\) bool](<#BreakGlassList.Allows>)
+  - [func \(l BreakGlassList\) Entries\(\) \[\]BreakGlassEntry](<#BreakGlassList.Entries>)
+  - [func \(l BreakGlassList\) Len\(\) int](<#BreakGlassList.Len>)
+  - [func \(l BreakGlassList\) Lists\(email string\) bool](<#BreakGlassList.Lists>)
+  - [func \(l BreakGlassList\) Names\(tenant, email string\) bool](<#BreakGlassList.Names>)
+  - [func \(l BreakGlassList\) Unscoped\(\) \[\]string](<#BreakGlassList.Unscoped>)
 - [type CIIssuerFingerprints](<#CIIssuerFingerprints>)
 - [type CISession](<#CISession>)
 - [type CISessionAuthenticator](<#CISessionAuthenticator>)
@@ -627,6 +637,104 @@ Authenticator issues and validates authentication tokens. The MVP ships a JWT im
 ```go
 type Authenticator = authn.Authenticator
 ```
+
+<a name="BreakGlassEntry"></a>
+## type [BreakGlassEntry](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L9-L15>)
+
+BreakGlassEntry is one entry of a break\-glass allowlist \(auth.oidc.break\_glass\_emails, auth.iap.break\_glass\_emails\): the address whose local password login stays on while single sign\-on is on, and the tenant it is scoped to. An empty Tenant matches in every tenant.
+
+```go
+type BreakGlassEntry struct {
+    // Tenant is the tenant the entry admits the address in, or "" for every
+    // tenant (the form an entry had before #2690).
+    Tenant string
+    // Email is the address, lowercased and trimmed.
+    Email string
+}
+```
+
+<a name="ParseBreakGlassEntry"></a>
+### func [ParseBreakGlassEntry](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L21>)
+
+```go
+func ParseBreakGlassEntry(raw string) BreakGlassEntry
+```
+
+ParseBreakGlassEntry reads one allowlist entry. "tenant/address" scopes the address to that tenant \(\#2690\); a bare address keeps matching in every tenant, so an upgrade locks no break\-glass admin out. A slash after the address's @ belongs to the address.
+
+<a name="BreakGlassList"></a>
+## type [BreakGlassList](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L35-L37>)
+
+BreakGlassList is a parsed break\-glass allowlist.
+
+```go
+type BreakGlassList struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewBreakGlassList"></a>
+### func [NewBreakGlassList](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L40>)
+
+```go
+func NewBreakGlassList(raw []string) BreakGlassList
+```
+
+NewBreakGlassList parses every entry of raw, skipping empty ones.
+
+<a name="BreakGlassList.Allows"></a>
+### func \(BreakGlassList\) [Allows](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L52>)
+
+```go
+func (l BreakGlassList) Allows(tenant, email string) bool
+```
+
+Allows reports whether email may use the password login of tenant: an entry for that tenant, or a bare entry, names it.
+
+<a name="BreakGlassList.Entries"></a>
+### func \(BreakGlassList\) [Entries](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L86>)
+
+```go
+func (l BreakGlassList) Entries() []BreakGlassEntry
+```
+
+Entries returns the parsed entries, in the configured order.
+
+<a name="BreakGlassList.Len"></a>
+### func \(BreakGlassList\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L101>)
+
+```go
+func (l BreakGlassList) Len() int
+```
+
+Len is the number of entries.
+
+<a name="BreakGlassList.Lists"></a>
+### func \(BreakGlassList\) [Lists](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L75>)
+
+```go
+func (l BreakGlassList) Lists(email string) bool
+```
+
+Lists reports whether email is on the list in any tenant.
+
+<a name="BreakGlassList.Names"></a>
+### func \(BreakGlassList\) [Names](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L64>)
+
+```go
+func (l BreakGlassList) Names(tenant, email string) bool
+```
+
+Names reports whether an entry scoped to tenant itself names email; a bare entry does not count.
+
+<a name="BreakGlassList.Unscoped"></a>
+### func \(BreakGlassList\) [Unscoped](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L90>)
+
+```go
+func (l BreakGlassList) Unscoped() []string
+```
+
+Unscoped returns the addresses of the bare entries, which match in every tenant.
 
 <a name="CIIssuerFingerprints"></a>
 ## type [CIIssuerFingerprints](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L82-L84>)

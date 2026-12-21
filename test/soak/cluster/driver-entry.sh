@@ -2,7 +2,7 @@
 #
 # driver-entry.sh: the in-cluster half of the cluster soak.
 #
-# Runs in the soak-driver pod (image postgres:16, so psql is at hand), with the
+# Runs in the soak-driver pod (image postgres:18, so psql is at hand), with the
 # evidence volume at /evidence. soak-cluster.sh `up` copies the binaries into
 # /evidence/bin and, once everything is deployed, writes /evidence/run.env;
 # until then this waits.
@@ -181,7 +181,7 @@ spec:
   tolerations: [{operator: Exists}]
   containers:
     - name: clock
-      image: ${SOAK_PG_IMAGE:-postgres:16-bookworm}
+      image: ${SOAK_PG_IMAGE:-postgres:18-bookworm}
       securityContext: {privileged: true}
       resources:
         requests: {cpu: 10m, memory: 16Mi}

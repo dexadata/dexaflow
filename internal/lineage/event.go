@@ -48,10 +48,13 @@ type RunEvent struct {
 	Job       Job       `json:"job"`
 	Inputs    []Dataset `json:"inputs"`
 	Outputs   []Dataset `json:"outputs"`
+	// task names the task instance of a COMPLETE task event, whose datasets
+	// the emitter adds before sending; nil for every other event.
+	task *TaskRef
 }
 
-// Dataset is an input or output dataset of an event. The control plane
-// knows none for a task yet (ADR 0059 v1b), so the lists are empty.
+// Dataset is an input or output dataset of an event: those a task that
+// succeeded reported (ADR 0059 Amendment C). DAG events carry none.
 type Dataset struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
@@ -96,7 +99,9 @@ func (b builder) runEnded(run scheduler.RunState, state domain.DagRunState, at t
 		//exhaustive:ignore // only a task that ran has a run to end
 		switch run.States[t.TaskID] {
 		case domain.TaskStateSuccess:
-			out = append(out, b.taskEvent(run, t.TaskID, EventComplete, at))
+			ev := b.taskEvent(run, t.TaskID, EventComplete, at)
+			ev.task = &TaskRef{TenantID: run.TenantID, DagID: run.DagID, RunID: run.RunID, TaskID: t.TaskID}
+			out = append(out, ev)
 		case domain.TaskStateFailed:
 			failed = append(failed, t.TaskID)
 			out = append(out, b.taskEvent(run, t.TaskID, EventFail, at))

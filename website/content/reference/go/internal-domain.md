@@ -228,6 +228,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type UsageEvent](<#UsageEvent>)
 - [type UsagePage](<#UsagePage>)
 - [type User](<#User>)
+- [type UserChange](<#UserChange>)
 - [type Variable](<#Variable>)
 - [type VariablePatch](<#VariablePatch>)
 - [type WarmPolicy](<#WarmPolicy>)
@@ -3930,6 +3931,19 @@ type User struct {
     Roles     []string
     IsActive  bool
     CreatedAt time.Time
+}
+```
+
+<a name="UserChange"></a>
+## type [UserChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/user.go#L22-L26>)
+
+UserChange is what an admin changes on an account through PATCH /api/v2/users/\{user\_id\} \(\#2229\). A nil field stays as it is. Roles replaces the whole set \(an empty set removes every role\) and, like Password, applies to a local password account only.
+
+```go
+type UserChange struct {
+    IsActive *bool
+    Roles    *[]string
+    Password *string
 }
 ```
 

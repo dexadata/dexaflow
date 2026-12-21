@@ -295,7 +295,7 @@ if [ "$CMD" = sql-up ]; then
   [ -n "$nets" ] || die "no node external IPs found for $CLUSTER"
   log "Cloud SQL $SQL: smallest regional Enterprise, PITR on, 10 GB fixed, deleted at $at"
   pass="$(openssl rand -hex 24)"
-  G sql instances create "$SQL" --region "$REGION" --database-version POSTGRES_16 --edition enterprise \
+  G sql instances create "$SQL" --region "$REGION" --database-version POSTGRES_18 --edition enterprise \
     --tier db-custom-1-3840 --availability-type REGIONAL --storage-type SSD --storage-size 10 \
     --no-storage-auto-increase --backup-start-time 03:00 --enable-point-in-time-recovery \
     --ssl-mode ENCRYPTED_ONLY --authorized-networks "$nets" --no-deletion-protection \

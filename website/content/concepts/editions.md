@@ -119,6 +119,8 @@ major in `~/.dexaflow/pgdata/PG_VERSION`, and the Docker backend keeps the 16
 image on the `leoflow_pgdata` volume (18 uses a new `dexaflow_pgdata` volume).
 Nothing moves until you run `dexaflow lite postgres upgrade`; see
 [moving the datastore from PostgreSQL 16 to 18](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
+18 is the only version Dexaflow is tested on, so run the upgrade: an install
+left on 16 is [best effort](/reference/compatibility/).
 
 An install restored with `dexaflow lite restore` is pinned to the managed
 Postgres, where the restored data lives, so a plain `dexaflow lite` starts it

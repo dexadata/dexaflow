@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_lite_backup/
 title: "dexaflow lite backup"
 linkTitle: "lite backup"
-weight: 46
+weight: 47
 ---
 
 Snapshot the Lite install (workspace + datastore + config) into a portable archive.

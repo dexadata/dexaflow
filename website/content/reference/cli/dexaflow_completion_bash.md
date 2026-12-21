@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_completion_bash/
 title: "dexaflow completion bash"
 linkTitle: "completion bash"
-weight: 25
+weight: 26
 ---
 
 Generate the autocompletion script for bash

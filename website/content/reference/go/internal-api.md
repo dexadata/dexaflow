@@ -120,9 +120,9 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type UnitMisfitRecorder](<#UnitMisfitRecorder>)
 - [type UnpinnedImageRecorder](<#UnpinnedImageRecorder>)
 - [type UsageEventReader](<#UsageEventReader>)
-- [type UserActivator](<#UserActivator>)
 - [type UserAuditWriter](<#UserAuditWriter>)
 - [type UserStore](<#UserStore>)
+- [type UserUpdater](<#UserUpdater>)
 - [type VariableStore](<#VariableStore>)
 - [type WorkspaceFS](<#WorkspaceFS>)
 - [type XComReader](<#XComReader>)
@@ -1008,7 +1008,7 @@ type Heartbeater interface {
 ```
 
 <a name="IAPVerifier"></a>
-## type [IAPVerifier](<https://github.com/dexadata/dexaflow/blob/main/internal/api/iap.go#L63-L70>)
+## type [IAPVerifier](<https://github.com/dexadata/dexaflow/blob/main/internal/api/iap.go#L73-L80>)
 
 IAPVerifier verifies the signed assertion of Google Identity\-Aware Proxy. \*iap.Verifier implements it; the interface lives with its consumer.
 
@@ -1804,17 +1804,6 @@ type UsageEventReader interface {
 }
 ```
 
-<a name="UserActivator"></a>
-## type [UserActivator](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users_active.go#L21-L23>)
-
-UserActivator activates and deactivates accounts for the admin user API \(\#960\). The store records user.activate or user.deactivate with the change, in one transaction, with actorUserID as the acting admin. A user that is not in tenant is domain.ErrNotFound.
-
-```go
-type UserActivator interface {
-    SetUserActive(ctx context.Context, tenant, actorUserID, userID string, active bool) (domain.User, error)
-}
-```
-
 <a name="UserAuditWriter"></a>
 ## type [UserAuditWriter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users.go#L50-L52>)
 
@@ -1835,6 +1824,17 @@ UserStore creates control\-plane accounts for the admin create\-user API. The st
 type UserStore interface {
     CreateUser(ctx context.Context, tenant, email, password string, roles []string) (domain.User, error)
     ListUsers(ctx context.Context, tenant string, limit, offset int) ([]domain.User, int, error)
+}
+```
+
+<a name="UserUpdater"></a>
+## type [UserUpdater](<https://github.com/dexadata/dexaflow/blob/main/internal/api/users_active.go#L26-L28>)
+
+UserUpdater changes accounts for the admin user API \(\#960, \#2229\). The store applies the change and records an audit entry per changed part \(user.activate or user.deactivate, user.roles\_set, user.password\_set\) in one transaction, with actorUserID as the acting admin. A user that is not in tenant is domain.ErrNotFound, an unknown role domain.ErrValidation, and a role or password change on a single sign\-on user, or a change that leaves the tenant without an active admin, domain.ErrConflict.
+
+```go
+type UserUpdater interface {
+    UpdateUser(ctx context.Context, tenant, actorUserID, userID string, change domain.UserChange) (domain.User, error)
 }
 ```
 

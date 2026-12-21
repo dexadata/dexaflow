@@ -4,9 +4,10 @@ never fall back to Lite's embedded backends (embedded Postgres / in-process XCom
 + tailer — ADR 0026/0027). The server selects embedded backends when no Redis URL
 is set, so fail the install loudly with a clear message if Postgres or Redis is
 not configured, rather than letting a misconfigured Pro deploy run embedded.
-`datastore: postgres` (ADR 0117) is the explicit choice to run without Redis:
-XCom, the live tail and the sign-in counters then live in Postgres, and a
-Redis still set only serves XCom reads of the values pushed before the move.
+The datastore (ADR 0117, leoflow.datastore) is Postgres unless `datastore`
+says redis or a `redis.*` is set: XCom, the live tail and the sign-in counters
+then live in Postgres, and a Redis still set with `datastore: postgres` only
+serves XCom reads of the values pushed before the move.
 */}}
 {{- if and (not .Values.database.existingSecret) (not .Values.database.url) -}}
 {{- fail "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Lite-only)." -}}
@@ -15,8 +16,8 @@ Redis still set only serves XCom reads of the values pushed before the move.
 {{- if not (has $datastore (list "" "redis" "postgres")) -}}
 {{- fail (printf "datastore must be redis, postgres or empty, not %q (ADR 0117)." $datastore) -}}
 {{- end -}}
-{{- if and (ne $datastore "postgres") (not .Values.redis.existingSecret) (not .Values.redis.url) (not .Values.redis.sentinel.master) (not .Values.redis.cluster.addrs) -}}
-{{- fail "redis.url, redis.existingSecret, redis.sentinel.master or redis.cluster.addrs is required: the Pro edition needs an external Redis (the embedded XCom + log tailer is Lite-only). Set datastore: postgres to run on Postgres alone (ADR 0117)." -}}
+{{- if and (eq $datastore "redis") (not .Values.redis.existingSecret) (not .Values.redis.url) (not .Values.redis.sentinel.master) (not .Values.redis.cluster.addrs) -}}
+{{- fail "redis.url, redis.existingSecret, redis.sentinel.master or redis.cluster.addrs is required with datastore: redis (the embedded XCom + log tailer is Lite-only). Leave datastore unset or set it to postgres to run on Postgres alone (ADR 0117)." -}}
 {{- end -}}
 {{- if and .Values.redis.sentinel.master .Values.redis.cluster.addrs -}}
 {{- fail "redis.sentinel.master and redis.cluster.addrs are both set: a Redis is reached through Sentinel or as a Cluster, not both." -}}

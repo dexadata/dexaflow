@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_ci_init/
 title: "dexaflow ci init"
 linkTitle: "ci init"
-weight: 22
+weight: 23
 ---
 
 Write a pipeline that deploys the DAGs a push changed.
