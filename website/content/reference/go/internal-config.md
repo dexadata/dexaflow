@@ -500,7 +500,7 @@ type AgentSection struct {
 ```
 
 <a name="AlertsSection"></a>
-## type [AlertsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L130-L143>)
+## type [AlertsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L133-L146>)
 
 AlertsSection guards the destinations of native on\-failure alerts \(\#424\). An alert's URL and headers come from a tenant's connection, so on a shared engine a tenant could otherwise point one at the control plane's own network: loopback, a private service, or the cloud metadata endpoint.
 
@@ -1772,7 +1772,7 @@ type OTelSection struct {
 ```
 
 <a name="ObjectLogSection"></a>
-## type [ObjectLogSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L93-L124>)
+## type [ObjectLogSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L96-L127>)
 
 ObjectLogSection configures the object\-store log backend for both the "s3" and "gcs" providers. Auth is keyless\-first \(ADR 0035\): leave the credential fields empty to use the ambient chain, IRSA / instance profile for S3, GKE Workload Identity \(ADC\) for GCS. Static keys and credential files are a discouraged escape hatch for dev and clusters without an identity broker.
 
@@ -2338,13 +2338,13 @@ func (c *ServerConfig) PostgresDatastore() bool
 PostgresDatastore reports whether the server runs on the Postgres datastore: datastore set to postgres, or unset with no Redis configured.
 
 <a name="ServerConfig.PostgresTail"></a>
-### func \(\*ServerConfig\) [PostgresTail](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L74>)
+### func \(\*ServerConfig\) [PostgresTail](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L77>)
 
 ```go
 func (c *ServerConfig) PostgresTail() bool
 ```
 
-PostgresTail reports whether the live tail runs on Postgres LISTEN/NOTIFY: a Cluster server on the Postgres datastore \(ADR 0117, \#2733, \#2735\). Lite keeps the in\-process tailer.
+PostgresTail reports whether the live tail runs on Postgres LISTEN/NOTIFY: a server on the Postgres datastore that is the Cluster edition or is split into api and scheduler processes \(ADR 0117, \#2733, \#2735\). A split process cannot keep the tail in its own memory: the scheduler receives the lines and an api process serves the follower. A single process outside the Cluster edition, such as Lite, keeps the in\-process tailer.
 
 <a name="ServerConfig.RedisXComFallback"></a>
 ### func \(\*ServerConfig\) [RedisXComFallback](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L386>)
@@ -2370,7 +2370,7 @@ ResolveLegacyPaths keeps an install upgraded in place on the paths the leoflow d
 It returns one warning per path it kept, naming the setting to pin. Neither executor.task\_namespace nor database.url has such a fallback: a namespace or a database cannot be probed safely from here, so the upgrade notes ask an install that relies on the old defaults to pin them.
 
 <a name="ServerConfig.SharedTail"></a>
-### func \(\*ServerConfig\) [SharedTail](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L80>)
+### func \(\*ServerConfig\) [SharedTail](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L83>)
 
 ```go
 func (c *ServerConfig) SharedTail() bool
