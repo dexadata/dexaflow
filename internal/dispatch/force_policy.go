@@ -27,6 +27,8 @@ type ForcePolicy struct {
 	serviceAccount   string
 	nodeSelector     map[string]string
 	tolerations      []map[string]any
+	labels           map[string]string
+	annotations      map[string]string
 }
 
 // forcePolicyDoc is the YAML shape of executor.policy. Only force exists;
@@ -41,6 +43,8 @@ type forceRules struct {
 	ServiceAccount   string            `yaml:"service_account"`
 	NodeSelector     map[string]string `yaml:"node_selector"`
 	Tolerations      []forceToleration `yaml:"tolerations"`
+	Labels           map[string]string `yaml:"labels"`
+	Annotations      map[string]string `yaml:"annotations"`
 }
 
 type forceToleration struct {
@@ -71,7 +75,8 @@ func ParseForcePolicy(doc []byte) (*ForcePolicy, error) {
 		sortErrors(errs)
 		return nil, fmt.Errorf("executor.policy: %w", errors.Join(errs...))
 	}
-	if p.runtimeClassName == "" && p.serviceAccount == "" && len(p.nodeSelector) == 0 && len(p.tolerations) == 0 {
+	if p.runtimeClassName == "" && p.serviceAccount == "" && len(p.nodeSelector) == 0 && len(p.tolerations) == 0 &&
+		len(p.labels) == 0 && len(p.annotations) == 0 {
 		return nil, nil //nolint:nilnil // an empty force block is no policy
 	}
 	return p, nil
@@ -92,10 +97,18 @@ func buildForcePolicy(f *forceRules) (*ForcePolicy, []error) {
 	for _, err := range checkMetadata(admission.Changes{NodeSelector: f.NodeSelector}) {
 		errs = append(errs, fmt.Errorf("force.node_selector: %w", err))
 	}
+	for _, err := range checkMetadata(admission.Changes{Labels: f.Labels}) {
+		errs = append(errs, fmt.Errorf("force.labels: %w", err))
+	}
+	for _, err := range checkMetadata(admission.Changes{Annotations: f.Annotations}) {
+		errs = append(errs, fmt.Errorf("force.annotations: %w", err))
+	}
 	p := &ForcePolicy{
 		runtimeClassName: f.RuntimeClassName,
 		serviceAccount:   f.ServiceAccount,
 		nodeSelector:     maps.Clone(f.NodeSelector),
+		labels:           maps.Clone(f.Labels),
+		annotations:      maps.Clone(f.Annotations),
 	}
 	for i, t := range f.Tolerations {
 		at := admission.Toleration{Key: t.Key, Operator: t.Operator, Value: t.Value, Effect: t.Effect, TolerationSeconds: t.TolerationSeconds}
@@ -140,13 +153,55 @@ func (p *ForcePolicy) Summary() []string {
 	if len(p.tolerations) > 0 {
 		out = append(out, "tolerations")
 	}
+	if len(p.labels) > 0 {
+		out = append(out, "labels")
+	}
+	if len(p.annotations) > 0 {
+		out = append(out, "annotations")
+	}
 	return out
+}
+
+// WarmFields is what the policy forces, in the shape a warm pod is built
+// from (ADR 0063 Amendment A, #1479). A warm pod is created before any task
+// is known, so it carries the forced fields themselves; a task that sets
+// placement or pod metadata of its own takes a dedicated pod, so a task on a
+// warm worker runs with exactly what the policy forces.
+type WarmFields struct {
+	// RuntimeClassName is the forced runtime class, "" for none.
+	RuntimeClassName string
+	// ServiceAccount is the forced service account, "" for none.
+	ServiceAccount string
+	// NodeSelector, Labels and Annotations are the forced maps.
+	NodeSelector map[string]string
+	Labels       map[string]string
+	Annotations  map[string]string
+	// Tolerations are the forced tolerations, with the Kubernetes JSON field
+	// names a DAG's tolerations use.
+	Tolerations []map[string]any
+}
+
+// WarmFields returns what the policy forces, for a warm pod. A nil policy
+// forces nothing. None of the policy's maps is shared with the result.
+func (p *ForcePolicy) WarmFields() WarmFields {
+	if p == nil {
+		return WarmFields{}
+	}
+	return WarmFields{
+		RuntimeClassName: p.runtimeClassName,
+		ServiceAccount:   p.serviceAccount,
+		NodeSelector:     maps.Clone(p.nodeSelector),
+		Labels:           maps.Clone(p.labels),
+		Annotations:      maps.Clone(p.annotations),
+		Tolerations:      cloneTolerations(p.tolerations),
+	}
 }
 
 // Apply returns task with the forced fields set, and whether anything was
 // forced. The runtime class and the service account replace the task's, the
 // node selector is merged over the task's (the policy's keys win), and the
-// tolerations are appended. Neither the task's maps nor the policy's are
+// tolerations are appended; labels and annotations are merged over the
+// task's, the policy's keys winning (#1479). Neither the task's maps nor the policy's are
 // shared with the result.
 func (p *ForcePolicy) Apply(task domain.TaskSpec) (domain.TaskSpec, bool) {
 	if p == nil {
@@ -168,6 +223,8 @@ func (p *ForcePolicy) Apply(task domain.TaskSpec) (domain.TaskSpec, bool) {
 		e.ServiceAccount = p.serviceAccount
 	}
 	e.NodeSelector = mergeMap(e.NodeSelector, p.nodeSelector)
+	e.Labels = mergeMap(e.Labels, p.labels)
+	e.Annotations = mergeMap(e.Annotations, p.annotations)
 	for _, t := range p.tolerations {
 		e.Tolerations = append(e.Tolerations, maps.Clone(t))
 	}

@@ -25,7 +25,7 @@ dexaflow admin drain [flags]
       --poll-interval duration   how often to re-check for active runs (default 5s)
       --server string            control plane base URL (default: config server_url)
       --timeout duration         max time to wait for active runs to drain (default 10m0s)
-      --token string             JWT bearer token (default: config token)
+      --token string             JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
       --wait                     poll active runs until they drain (default true)
 ```
 

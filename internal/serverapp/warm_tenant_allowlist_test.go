@@ -17,7 +17,7 @@ func TestWarmPodSpecFuncRefusesAnImageTheTenantMayNotRun(t *testing.T) {
 	cfg.Executor.Defaults.ExecutionAllowlist.Tenants = map[string]domain.TenantExecutionAllowlist{
 		"team-a": {Images: []string{"reg/team-a/*"}},
 	}
-	build := warmPodSpecFunc(cfg, auth.NewJWTAuthenticator(nil, "secret", time.Hour), "cp:9000")
+	build := warmPodSpecFunc(cfg, auth.NewJWTAuthenticator(nil, "secret", time.Hour), "cp:9000", nil)
 	if _, err := build(executor.WarmTarget{DagVersionID: "dv", Image: "reg/team-b/dag:v1", TenantName: "team-a"}); err == nil {
 		t.Error("warm pod built for an image the tenant may not run")
 	}

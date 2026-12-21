@@ -368,11 +368,11 @@ func streamTaskLogs(ctx context.Context, w io.Writer, prefix, base, token, dagID
 }
 
 // addRunsFlags registers the --server/--token flags shared by the runs
-// subcommands. The token default carries LEOFLOW_TOKEN so that resolveServerToken
-// falls back to the persisted session only when neither flag nor env supplies one.
+// subcommands. resolveServerToken falls back to DEXAFLOW_TOKEN or LEOFLOW_TOKEN,
+// then to the persisted session, when the flag is not given.
 func addRunsFlags(cmd *cobra.Command, serverURL, token *string) {
 	cmd.Flags().StringVar(serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(token, "token", "", serverTokenFlagHelp)
 }
 
 // newAPIRequest builds a control-plane request with the shared bearer-token

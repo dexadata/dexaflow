@@ -842,3 +842,25 @@ func TestSyncAsksBeforeApplying(t *testing.T) {
 		t.Errorf("--output json at a prompt: err = %v, want exit 2 asking for --yes", err)
 	}
 }
+
+// TestSyncStopsWhenTheDeployDefaultsCannotBeRead: labels computed without
+// the cluster's deploy defaults are not the ones a deploy registers there,
+// so sync could skip a DAG as in sync, or roll one back with --rollback, to
+// an image the cluster did not choose. Sync stops and writes nothing; status
+// warns that its labels may differ from a deploy's.
+func TestSyncStopsWhenTheDeployDefaultsCannotBeRead(t *testing.T) {
+	f := newSyncFixture(t)
+	f.fake.st.defaults = `{"registry":"https://not-a-prefix","platforms":[],"base_image":""}`
+	out, _, err := f.sync(t, "--yes", "--rollback")
+	if exitCodeOf(err) != syncExitError || !strings.Contains(out, "deploy defaults of "+f.url) {
+		t.Fatalf("sync went on without the deploy defaults: err %v (exit %d)\n%s", err, exitCodeOf(err), out)
+	}
+	if w := f.fake.writesOf(); len(w) != 0 {
+		t.Errorf("sync wrote %v", w)
+	}
+	t.Chdir(f.root)
+	_, errOut, _ := run(t, "status", "--config", f.cfg)
+	if !strings.Contains(errOut, "may differ from what a deploy registers") {
+		t.Errorf("status does not warn that its labels may differ:\n%s", errOut)
+	}
+}

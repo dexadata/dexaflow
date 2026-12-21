@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -33,7 +32,8 @@ func newAuthCommand() *cobra.Command {
 // mint a user was the Lite bootstrap admin. Unlike create-token/login (which
 // exchange credentials for a token), this call is privileged, so it carries an
 // existing admin's bearer token, resolved with the same precedence as `deploy`:
-// --token, then LEOFLOW_TOKEN, then the session saved by `auth login`.
+// --token, then DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved by
+// `auth login`.
 func newCreateUserCommand() *cobra.Command {
 	var serverURL, token, email, password string
 	var passwordStdin bool
@@ -47,7 +47,7 @@ func newCreateUserCommand() *cobra.Command {
 			if rerr != nil {
 				return rerr
 			}
-			pw, perr := resolvePassword(cmd, password, passwordStdin)
+			pw, perr := resolvePassword(cmd, flagOrEnv(password, "PASSWORD"), passwordStdin)
 			if perr != nil {
 				return perr
 			}
@@ -64,9 +64,9 @@ func newCreateUserCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "admin JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", "admin "+serverTokenFlagHelp)
 	cmd.Flags().StringVar(&email, "email", "", "email of the user to create")
-	cmd.Flags().StringVar(&password, "password", os.Getenv("LEOFLOW_PASSWORD"), "password for the new user")
+	cmd.Flags().StringVar(&password, "password", "", "password for the new user (default: DEXAFLOW_PASSWORD or LEOFLOW_PASSWORD)")
 	cmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "read the password from stdin instead of --password (avoids ps/shell-history exposure)")
 	cmd.Flags().StringArrayVar(&roles, "role", nil, "existing role to grant (repeatable); empty grants none")
 	return cmd
@@ -119,6 +119,7 @@ func newCreateTokenCommand() *cobra.Command {
 		Short: "Obtain a session JWT, or with --scope create a long-lived API token.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			username, password = flagOrEnv(username, "USERNAME"), flagOrEnv(password, "PASSWORD")
 			apiReq, ferr := apiTokenFlags(scope, name, ttl)
 			if ferr != nil {
 				return ferr
@@ -144,8 +145,8 @@ func newCreateTokenCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
-	cmd.Flags().StringVar(&username, "username", os.Getenv("LEOFLOW_USERNAME"), "username")
-	cmd.Flags().StringVar(&password, "password", os.Getenv("LEOFLOW_PASSWORD"), "password")
+	cmd.Flags().StringVar(&username, "username", "", "username (default: DEXAFLOW_USERNAME or LEOFLOW_USERNAME)")
+	cmd.Flags().StringVar(&password, "password", "", passwordFlagHelp)
 	cmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "read the password from stdin instead of --password (avoids ps/shell-history exposure)")
 	cmd.Flags().StringVar(&scope, "scope", "", "create a long-lived API token with this scope instead of a session JWT: deploy (register versions, set the current version, read DAGs) or read")
 	cmd.Flags().StringVar(&name, "name", "", "name of the API token, unique among your live tokens (with --scope)")

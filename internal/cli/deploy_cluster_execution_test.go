@@ -204,11 +204,11 @@ func TestDeployReportsNothingTheClusterDoesNotAdvertise(t *testing.T) {
 	}
 }
 
-// TestUnusableClusterExecutionDefaultsAreIgnored: a task service account
-// that is no ServiceAccount name (such as one carrying control
-// characters), a negative warm pool count or an unusable remote builder
-// makes the whole answer unusable, with the usual warning.
-func TestUnusableClusterExecutionDefaultsAreIgnored(t *testing.T) {
+// TestUnusableClusterExecutionDefaultsStopTheDeploy: a task service account
+// that is no ServiceAccount name (such as one carrying control characters),
+// a negative warm pool count or an unusable remote builder makes the whole
+// answer unusable, and the deploy stops.
+func TestUnusableClusterExecutionDefaultsStopTheDeploy(t *testing.T) {
 	for name, body := range map[string]string{
 		"service account": clusterExecution("ghcr.io/acme", `bad\u001b[2J`, "null"),
 		"warm pools":      clusterExecution("ghcr.io/acme", "", `{"enabled":true,"min_idle_workers":-1,"max_pool_size":8}`),
@@ -218,12 +218,9 @@ func TestUnusableClusterExecutionDefaultsAreIgnored(t *testing.T) {
 			dir, stub, _ := clusterProject(t, "registry: {url: quay.io/me}\n")
 			srv := httptest.NewServer(&clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, body: body})
 			defer srv.Close()
-			out, errOut, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--plan", "--config", emptyConfig(t))
-			if err != nil {
-				t.Fatalf("deploy --plan: %v\n%s", err, out)
-			}
-			if !strings.Contains(errOut, "warning: ignoring the deploy defaults of "+srv.URL) {
-				t.Errorf("stderr does not warn:\n%s", errOut)
+			out, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--plan", "--config", emptyConfig(t))
+			if err == nil || !strings.Contains(err.Error(), "reading the deploy defaults of "+srv.URL) {
+				t.Fatalf("deploy --plan went on after an unusable answer: err %v\n%s", err, out)
 			}
 			if strings.Contains(out, "task SA:") || strings.Contains(out, "warm pool:") || strings.Contains(out, "(from the deploy defaults of") {
 				t.Errorf("an unusable answer was applied:\n%s", out)

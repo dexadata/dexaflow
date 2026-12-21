@@ -163,6 +163,23 @@ module for every import, which broke `requests` and the like
 prints a warning naming such a file, since `import email` reaches the standard
 library and not the file. A DAG file with such a name still runs.
 
+At run time a task has the files the DAG's image carries: `dag.py`, the
+`include_paths` entries and the dbt group projects when the compiler generates
+the Dockerfile, or whatever a project Dockerfile copies. A helper module, a SQL
+directory or a template that a task reads must be in `include_paths`
+(`include_paths: ["helpers", "sql"]`), or the task fails with
+`ModuleNotFoundError` or `FileNotFoundError` in the cluster. Lite gives each
+task the same files, read from the project directory as they are on disk, so
+a missing entry fails in Lite first; with a project Dockerfile, which Lite does
+not read, a Lite task sees the whole project. Task and DAG callbacks import
+the DAG again and see the same files.
+
+A Lite task with the subprocess executor also runs with the environment of
+the shell that started `dexaflow lite`, which a task pod does not have: a
+credential exported in that shell reaches the task in Lite only. Give tasks
+their credentials through connections, variables or `secrets:`, as in the
+cluster.
+
 The core `airflow.operators.*` operators, however, were **removed** from Airflow
 in 3.0 and relocated to `apache-airflow-providers-standard`. Importing one (e.g.
 `from airflow.operators.bash import BashOperator`) fails the compile with a
