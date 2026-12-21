@@ -119,9 +119,9 @@ most 4 CPU and 8Gi of task pods. The unit is a cluster feature; the
 
 ## Create and resize pools
 
-The Pools screen is at `/pools` under the UI address. The menu does not list it
-yet ([#1930](https://github.com/dexadata/dexaflow/issues/1930)), so open the
-address directly. Reading pools needs `read:pool`, which every built-in
+The Pools screen is at `/pools` under the UI address, and from 0.6.3 the Admin
+menu lists it in the cluster edition for anyone who may read pools
+([#1930](https://github.com/dexadata/dexaflow/issues/1930)). Reading pools needs `read:pool`, which every built-in
 role has; creating, resizing and deleting them needs `write:pool`, which
 `operator` and `admin` have.
 

@@ -1129,9 +1129,13 @@ func findTaskInstanceDTO(c *gin.Context, repo TaskInstanceRepository, runs DagRu
 // taskInstanceActionHandler dispatches the catch-all under
 // /taskInstances/{task_id}/* : "logs/{try}" streams the attempt's logs, while a
 // bare "{map_index}" returns the single task instance (TaskInstanceResponse).
-func taskInstanceActionHandler(tasks TaskInstanceRepository, logs LogReader, xcoms XComReader, runs DagRunRepository, versions DagVersionLister, specs DagSpecReader, ephemeralLogs bool) gin.HandlerFunc {
+func taskInstanceActionHandler(tasks TaskInstanceRepository, logs LogReader, xcoms XComReader, runs DagRunRepository, versions DagVersionLister, specs DagSpecReader, ephemeralLogs bool, externalLog string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		action := strings.Trim(c.Param("action"), "/")
+		if try, ok := strings.CutPrefix(action, "externalLogUrl/"); ok {
+			serveExternalLogURL(c, externalLog, try)
+			return
+		}
 		if rest, ok := strings.CutPrefix(action, "logs/"); ok {
 			try, err := strconv.Atoi(rest)
 			if err != nil {
@@ -1396,7 +1400,7 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 		// RedirectTrailingSlash disabled in server.go and both routes
 		// registered, every hit reaches the handler through the no-store
 		// middleware.
-		actionH := taskInstanceActionHandler(deps.Stores.Tasks, deps.Stores.Logs, deps.Stores.Xcoms, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.Stores.Specs, deps.Stores.EphemeralLogs)
+		actionH := taskInstanceActionHandler(deps.Stores.Tasks, deps.Stores.Logs, deps.Stores.Xcoms, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.Stores.Specs, deps.Stores.EphemeralLogs, deps.UI.ExternalLogURL)
 		r.GET("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id",
 			RequirePermission("read", "task_instance"), actionH)
 		r.GET("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/*action",
