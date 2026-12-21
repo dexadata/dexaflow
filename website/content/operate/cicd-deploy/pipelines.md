@@ -168,7 +168,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # --changed-since and the version label need the history
+          fetch-depth: 0 # --changed-since and the revert check need the history
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -270,7 +270,7 @@ dexaflow-deploy:
     entrypoint: [""] # GitLab runs the script in a shell
   resource_group: dexaflow-deploy
   variables:
-    GIT_DEPTH: "0" # --changed-since and the version label need the history
+    GIT_DEPTH: "0" # --changed-since and the revert check need the history
     DEXAFLOW_SUMMARY_FILE: $CI_PROJECT_DIR/dexaflow-deploy.md
     DEXAFLOW_REPORT_FILE: $CI_PROJECT_DIR/dexaflow-deploy.json
   rules:
@@ -387,12 +387,13 @@ options:
   logging: CLOUD_LOGGING_ONLY
 ```
 
-`gcloud builds submit` uploads the source without `.git`, so the version label
-starts from `dev` and the step deploys every DAG. When the source is a git
-clone, the step fetches its full history and tags first
-(`git fetch --unshallow --tags`). The label still carries the
-hash of each DAG's content, so a DAG that did not change registers nothing,
-and one that changed gets a new label.
+`gcloud builds submit` uploads the source without `.git`, so there is no base
+to compare with and the step deploys every DAG. The label is the hash of each
+DAG's content either way, so a DAG that did not change registers nothing, and
+one that changed gets a new label. When the source is a git clone, the step
+fetches its full history first (`git fetch --unshallow --tags`), which
+`--changed-since` and the revert check read; without git, content that matches
+an older version is refused rather than taken as a revert.
 
 {{% alert title="Restricted networks (Cloud Shell): run the build inside Cloud Build" color="success" %}}
 When the local Docker daemon can't reach Google's IPs (in Cloud Shell, for
