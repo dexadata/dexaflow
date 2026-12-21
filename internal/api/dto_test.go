@@ -179,11 +179,16 @@ func TestToTaskInstanceDTOReportsTryZeroForATaskThatNeverRan(t *testing.T) {
 		want int
 	}{
 		{"upstream_failed", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateUpstreamFailed}, 0},
-		{"skipped by the planner after a clear", domain.TaskInstance{TryNumber: 2, State: domain.TaskStateSkipped}, 0},
 		{"removed", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateRemoved}, 0},
 		{"skipped itself", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, ScheduledAt: &now, QueuedAt: &now}, 1},
 		{"failed", domain.TaskInstance{TryNumber: 3, State: domain.TaskStateFailed, ScheduledAt: &now}, 3},
 		{"not started yet", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateNone}, 1},
+		// A wait that soft-failed to skipped ran: the wait paths stamp a start
+		// but no scheduled or queued time.
+		{"soft-failed wait", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, StartedAt: &now}, 1},
+		// After a clear the row has earlier tries: it keeps its number, so the
+		// earlier tries stay reachable and no two attempts read try 0.
+		{"settled after a clear", domain.TaskInstance{TryNumber: 2, State: domain.TaskStateUpstreamFailed}, 2},
 	}
 	for _, c := range cases {
 		if got := toTaskInstanceDTO(c.ti).TryNumber; got != c.want {
