@@ -2389,6 +2389,17 @@ environment:
       Python runtime then writes each logging record and the task's error as
       one structured line, which the control plane stores with its level,
       logger, source and traceback for the log viewer.
+  - name: TASK_STOP_GRACE_SECONDS
+    group: task
+    default: "10"
+    description: >-
+      Read by the agent: the seconds a task it stops (pod deletion or
+      preemption, `execution_timeout`, mark failed, a clear) gets between
+      SIGTERM and the SIGKILL of its process group, so an operator's `on_kill`
+      can cancel its external job. The executor sets it on a task pod that
+      declares `termination_grace_period_seconds`, to that value less 20 s;
+      `0` kills at once; capped at 40
+      ([ADR 0122](/project/adrs/0122-a-stopped-task-gets-sigterm-and-a-grace/)).
   - name: CONTROL_PLANE_ADDR
     group: task
     description: >-
