@@ -1,8 +1,11 @@
 package storage
 
 import (
+	"context"
+	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/dexadata/dexaflow/internal/version"
@@ -74,4 +77,22 @@ func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
 func nameSessions(pc *pgxpool.Config) {
 	params := pc.ConnConfig.RuntimeParams
 	params["application_name"] = sessionApplicationName(params["application_name"])
+}
+
+// ConnectSession opens one connection to dsn named as a session of this
+// release (sessionApplicationName), for a tool of this release that holds a
+// session outside a pool, such as the key-migration lock `dexaflow lite`
+// keeps while it runs. Unnamed, such a session reads to the callback gate as
+// a replica of an older release and keeps DAG-level callbacks from running.
+func ConnectSession(ctx context.Context, dsn string) (*pgx.Conn, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parsing the database URL: %w", err)
+	}
+	cfg.RuntimeParams["application_name"] = sessionApplicationName(cfg.RuntimeParams["application_name"])
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to the database: %w", err)
+	}
+	return conn, nil
 }
