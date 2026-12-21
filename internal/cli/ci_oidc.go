@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
 
@@ -126,7 +127,7 @@ func offeredCIIssuer(ctx context.Context, warn io.Writer, serverURL, token, prov
 // fetchCIOIDCIssuers reads the CI OIDC issuers serverURL lists in its
 // deploy defaults for the tenant of token.
 func fetchCIOIDCIssuers(ctx context.Context, serverURL, token string) ([]apiclient.DeployCIOIDCIssuer, error) {
-	c, err := cliBareAPIClient(serverURL, 15*time.Second)
+	c, err := httpclient.NewBareAPI(serverURL, 15*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("building the client: %w", err)
 	}

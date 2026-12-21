@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 )
 
 // newRunsCommand groups the commands that trigger and inspect DAG runs.
@@ -339,7 +341,7 @@ func streamTaskLogs(ctx context.Context, w io.Writer, prefix, base, token, dagID
 	}
 	// No client timeout: a followed stream is intentionally long-lived, and an
 	// un-followed read completes as soon as the body is drained.
-	resp, err := cliHTTPClient(0).Do(req)
+	resp, err := httpclient.NewHTTP(0).Do(req)
 	if err != nil {
 		return fmt.Errorf("requesting %s: %w", url, err)
 	}
@@ -401,7 +403,7 @@ func apiRequest(ctx context.Context, method, url, token string, body []byte) (st
 	if err != nil {
 		return 0, nil, err
 	}
-	resp, err := cliHTTPClient(30 * time.Second).Do(req)
+	resp, err := httpclient.NewHTTP(30 * time.Second).Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("requesting %s: %w", url, err)
 	}

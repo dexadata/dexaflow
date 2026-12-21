@@ -1,4 +1,6 @@
-package cli
+// Package atomicfile writes the CLI's files that hold secrets at 0600 with an
+// atomic rename, so a reader sees the old file or the new one (ADR 0065).
+package atomicfile
 
 import (
 	"fmt"
@@ -7,7 +9,7 @@ import (
 	"syscall"
 )
 
-// writeFileAtomic writes a file that holds secrets, at 0600, without a window
+// Write writes a file that holds secrets, at 0600, without a window
 // where it is truncated or half written.
 //
 // os.WriteFile is wrong for this twice over. Its mode argument applies only when
@@ -20,40 +22,40 @@ import (
 // Write to a temp file in the same directory, chmod it explicitly, then rename:
 // rename within a directory is atomic, so a reader sees the old file or the new
 // one and never a partial.
-func writeFileAtomic(path string, data []byte) error {
-	return writeFileAtomicWith(path, data, atomicOpts{})
+func Write(path string, data []byte) error {
+	return WriteWith(path, data, Opts{})
 }
 
-// Stages of writeFileAtomicWith, reported to atomicOpts.hook as each completes.
+// Stages of WriteWith, reported to Opts.Hook as each completes.
 const (
-	atomicTempWritten = "temp-written" // the temp file is written, synced and closed
-	atomicRenamed     = "renamed"      // the temp file replaced the target
-	atomicDirSynced   = "dir-synced"   // the directory entry is durable
+	TempWritten = "temp-written" // the temp file is written, synced and closed
+	Renamed     = "renamed"      // the temp file replaced the target
+	DirSynced   = "dir-synced"   // the directory entry is durable
 )
 
-// atomicOpts adjusts writeFileAtomicWith.
-type atomicOpts struct {
-	// ownerFrom names the file whose owner the result takes, when it is not the
+// Opts adjusts WriteWith.
+type Opts struct {
+	// OwnerFrom names the file whose owner the result takes, when it is not the
 	// target itself: a NEW file (the pre-image of `migrate-key`) has no owner to
 	// preserve, and under sudo it would otherwise end up root-owned.
-	ownerFrom string
-	// hook is told each stage as it completes. The crash-injection tests stop
+	OwnerFrom string
+	// Hook is told each stage as it completes. The crash-injection tests stop
 	// the process there (ADR 0065 section 9).
-	hook func(stage string)
+	Hook func(stage string)
 }
 
-func (o atomicOpts) stage(s string) {
-	if o.hook != nil {
-		o.hook(s)
+func (o Opts) stage(s string) {
+	if o.Hook != nil {
+		o.Hook(s)
 	}
 }
 
-// writeFileAtomicWith is writeFileAtomic with options. After the rename it also
+// WriteWith is Write with options. After the rename it also
 // fsyncs the directory: the rename is atomic, but until the directory entry is
 // on disk a power loss can bring back the old file, and a command that just
 // recorded an encryption key there must not report it as written (ADR 0065
 // gap 3).
-func writeFileAtomicWith(path string, data []byte, opts atomicOpts) error {
+func WriteWith(path string, data []byte, opts Opts) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".tmp-"+filepath.Base(path)+"-*")
 	if err != nil {
@@ -91,25 +93,25 @@ func writeFileAtomicWith(path string, data []byte, opts atomicOpts) error {
 	// Best effort: chown fails for a non-root user changing owner, which is the
 	// normal case and where there is nothing to preserve anyway.
 	ownerRef := path
-	if opts.ownerFrom != "" {
-		ownerRef = opts.ownerFrom
+	if opts.OwnerFrom != "" {
+		ownerRef = opts.OwnerFrom
 	}
-	preserveOwner(ownerRef, tmpName)
-	opts.stage(atomicTempWritten)
+	PreserveOwner(ownerRef, tmpName)
+	opts.stage(TempWritten)
 
 	if rerr := os.Rename(tmpName, path); rerr != nil {
 		return fmt.Errorf("replacing %s: %w", path, rerr)
 	}
-	opts.stage(atomicRenamed)
-	if serr := syncDir(dir); serr != nil {
+	opts.stage(Renamed)
+	if serr := SyncDir(dir); serr != nil {
 		return fmt.Errorf("flushing the directory %s after replacing %s: %w", dir, filepath.Base(path), serr)
 	}
-	opts.stage(atomicDirSynced)
+	opts.stage(DirSynced)
 	return nil
 }
 
-// syncDir fsyncs a directory so a rename or unlink in it is durable.
-func syncDir(dir string) error {
+// SyncDir fsyncs a directory so a rename or unlink in it is durable.
+func SyncDir(dir string) error {
 	d, err := os.Open(dir) //nolint:gosec // the directory of a file this process just wrote
 	if err != nil {
 		return err
@@ -122,9 +124,9 @@ func syncDir(dir string) error {
 	return cerr
 }
 
-// preserveOwner gives tmp the uid/gid of an existing target, so replacing it by
+// PreserveOwner gives tmp the uid/gid of an existing target, so replacing it by
 // rename does not change who owns it.
-func preserveOwner(target, tmp string) {
+func PreserveOwner(target, tmp string) {
 	fi, err := os.Stat(target)
 	if err != nil {
 		return // no existing file: the new owner is the right owner

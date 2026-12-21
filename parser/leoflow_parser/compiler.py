@@ -68,6 +68,7 @@ def compile_dag(
                   for task in _ordered_tasks(dag)],
     }
     groups = _task_groups(dag)
+    _expand_time_branch_follows(spec["tasks"], groups)
     if groups:
         spec["task_groups"] = groups
     callbacks = _dag_callbacks(dag)
@@ -1040,6 +1041,189 @@ def _is_latest_only(task) -> bool:
     return f"{klass.__module__}.{klass.__qualname__}" == _LATEST_ONLY_CLASS
 
 
+# BranchDateTimeOperator and BranchDayOfWeekOperator compile to a time_branch
+# task the scheduler decides from the clock or the run's logical date, with no
+# pod (#2349). Only the standard provider's own classes: a subclass may
+# override choose_branch, which nothing would run, so it stays refused as any
+# other branch shape is.
+_TIME_BRANCHES = {
+    "airflow.providers.standard.operators.datetime.BranchDateTimeOperator": "datetime",
+    "airflow.providers.standard.operators.weekday.BranchDayOfWeekOperator": "day_of_week",
+}
+
+_WEEK_DAYS = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
+
+
+def _time_branch(task) -> str | None:
+    """The time_branch kind of the exact class, from the shim's capture of it or
+    the real class (the golden backend); None for any other task."""
+    klass = type(task)
+    captured = klass.__dict__.get("__leoflow_operator_class__")
+    name = captured if captured is not None else f"{klass.__module__}.{klass.__qualname__}"
+    return _TIME_BRANCHES.get(name)
+
+
+def _time_branch_spec(task, dag, kind: str) -> dict[str, Any]:
+    """Capture a time branch as JSON literals (#2349). Each argument must be a
+    literal the scheduler can read: a template would make it run the author's
+    code, so it is refused naming the argument."""
+    args = _sensor_args(task, dag)
+    where = f"{type(task).__name__} on task {task.task_id!r}"
+
+    def refuse(why: str):
+        raise ValueError(f"{where}: {why} (#2349).")
+
+    def arg(name: str):
+        return args[name] if name in args else getattr(task, name, None)
+
+    spec: dict[str, Any] = {
+        "kind": kind,
+        "follow_if_true": _follow_ids(
+            arg("follow_task_ids_if_true"), "follow_task_ids_if_true", refuse),
+        "follow_if_false": _follow_ids(
+            arg("follow_task_ids_if_false"), "follow_task_ids_if_false", refuse),
+    }
+    if kind == "datetime":
+        lower, upper = arg("target_lower"), arg("target_upper")
+        if lower is None and upper is None:
+            refuse("target_lower and target_upper are both None; set at least one")
+        shapes = set()
+        bounds = (("target_lower", "lower", lower), ("target_upper", "upper", upper))
+        for name, key, value in bounds:
+            if value is None:
+                continue
+            if isinstance(value, datetime):
+                spec[f"{key}_at"] = _branch_instant(value, dag)
+                shapes.add("datetime")
+            elif isinstance(value, time):
+                if value.tzinfo is not None:
+                    refuse(f"{name} is {value!r}; give a time without a tzinfo, which the "
+                           "DAG's timezone places")
+                spec[f"{key}_time"] = _time_text(value)
+                shapes.add("time")
+            else:
+                refuse(f"{name} is {value!r}; give a datetime.datetime or a datetime.time")
+        if len(shapes) > 1:
+            refuse("target_lower and target_upper mix a datetime and a time, which Airflow "
+                   "cannot compare")
+    else:
+        spec["week_days"] = _iso_week_days(arg("week_day"), refuse)
+    if arg("use_task_logical_date"):
+        spec["use_logical_date"] = True
+    zone = _start_date_zone(dag)
+    if zone:
+        spec["timezone"] = zone
+    return spec
+
+
+def _follow_ids(value, name: str, refuse) -> list[str]:
+    """A follow argument as a list of ids, as BaseBranchOperator reads it: one
+    id, or an iterable of ids. Task group ids are expanded once every task is
+    compiled (_expand_time_branch_follows)."""
+    if isinstance(value, str):
+        value = [value]
+    if value is None or isinstance(value, (bytes, dict)):
+        refuse(f"{name} is {value!r}; give a task id or a list of task ids")
+    try:
+        ids = list(value)
+    except TypeError:
+        refuse(f"{name} is {value!r}; give a task id or a list of task ids")
+    for item in ids:
+        if not isinstance(item, str) or _is_template(item):
+            refuse(f"{name} holds {item!r}; give literal task ids")
+    return ids
+
+
+def _time_text(value: time) -> str:
+    text = f"{value.hour:02d}:{value.minute:02d}:{value.second:02d}"
+    return f"{text}.{value.microsecond:06d}" if value.microsecond else text
+
+
+def _branch_instant(value: datetime, dag) -> str:
+    """A datetime bound in UTC RFC 3339. A naive one is in the DAG's timezone,
+    read as Airflow's make_aware does: fold=1, so a wall clock that happens
+    twice is its second occurrence, and one a daylight saving change skips
+    takes the offset before the change."""
+    if value.tzinfo is None:
+        zone = getattr(_start_date_value(dag), "tzinfo", None) or timezone.utc
+        aware = value.replace(tzinfo=zone, fold=1)
+        if aware.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != value:
+            aware = value.replace(tzinfo=zone, fold=0)
+        value = aware
+    value = value.astimezone(timezone.utc)
+    layout = "%Y-%m-%dT%H:%M:%S.%fZ" if value.microsecond else "%Y-%m-%dT%H:%M:%SZ"
+    return value.strftime(layout)
+
+
+def _iso_week_days(value, refuse) -> list[int]:
+    """week_day as sorted ISO weekdays, as WeekDay.validate_week_day reads it: a
+    day's full name in any case, a WeekDay, or an iterable of either."""
+    items = [value] if isinstance(value, (str, int)) else value
+    try:
+        items = list(items)
+    except TypeError:
+        refuse(f"week_day is {value!r}; give a day's name, a WeekDay, or a set of them")
+    days = set()
+    for item in items:
+        if isinstance(item, str) and item.upper() in _WEEK_DAYS:
+            days.add(_WEEK_DAYS.index(item.upper()) + 1)
+        elif isinstance(item, int) and not isinstance(item, bool) and type(item) is not int \
+                and 1 <= int(item) <= 7:
+            # A WeekDay member (an IntEnum); a bare int is refused, as Airflow does.
+            days.add(int(item))
+        else:
+            refuse(f"week_day holds {item!r}; give a day's full name or a WeekDay")
+    if not days:
+        refuse("week_day is empty")
+    return sorted(days)
+
+
+def _expand_time_branch_follows(tasks: list[dict[str, Any]], groups: list[dict[str, Any]]) -> None:
+    """Expand a task group id in a time branch's follow lists to the group's
+    root tasks, as Airflow's branch does, and refuse an id that is neither a
+    task nor a group of the DAG (Airflow fails the task on it at run time)."""
+    task_ids = {t["task_id"] for t in tasks}
+    group_ids = {g["group_id"] for g in groups}
+    for entry in tasks:
+        spec = entry.get("time_branch")
+        if spec is None:
+            continue
+        for key in ("follow_if_true", "follow_if_false"):
+            out: list[str] = []
+            for item in spec[key]:
+                if item in task_ids:
+                    found = [item]
+                elif item in group_ids:
+                    found = _group_roots(tasks, groups, item)
+                else:
+                    raise ValueError(
+                        f"time branch task {entry['task_id']!r}: {key} names {item!r}, which "
+                        "is neither a task nor a task group of the DAG (#2349).")
+                out.extend(i for i in found if i not in out)
+            spec[key] = out
+
+
+def _group_roots(tasks: list[dict[str, Any]], groups: list[dict[str, Any]],
+                 group_id: str) -> list[str]:
+    """TaskGroup.roots: the group's tasks, nested groups included, with no
+    upstream inside the group. Nesting follows each group's parent, not its id:
+    a group under one with prefix_group_id=False does not carry the prefix."""
+    parent = {g["group_id"]: g.get("parent") for g in groups}
+
+    def inside(gid: str) -> bool:
+        seen = set()
+        while gid and gid not in seen:
+            if gid == group_id:
+                return True
+            seen.add(gid)
+            gid = parent.get(gid) or ""
+        return False
+
+    members = {t["task_id"] for t in tasks if inside(t.get("task_group") or "")}
+    return sorted(t["task_id"] for t in tasks if t["task_id"] in members
+                  and not members.intersection(t.get("depends_on") or []))
+
+
 def _downgrade_deferrable(task, entry: dict[str, Any]) -> None:
     """compat.deferrable: synchronous (#2444): run a deferrable=True operator
     synchronously in its pod, and a sensor in mode="reschedule" so a long wait
@@ -1370,6 +1554,9 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         # pod running `true`, like EmptyOperator; the clear API reads the
         # marker. Not a metadata database operator for this class.
         task_type = "bash"
+    elif _time_branch(task):
+        # The scheduler decides it with no pod (#2349).
+        task_type = "time_branch"
     elif _is_trigger_dag_run(task):
         # The scheduler creates the run with no pod (ADR 0103, #2343), so
         # deferrable=True is honored as is and the metadata database refusal
@@ -1383,7 +1570,8 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         _reject_metadata_db_operator(task)
         _reject_unrunnable_operator(task)
         task_type = _operator_type(task)
-        _reject_provider_subclass(task)
+        if not _is_branch_subclass(task):
+            _reject_provider_subclass(task)
         downgrade = (synchronous_deferrable and task_type == "airflow_operator"
                      and _sets_deferrable(task))
         if not downgrade:
@@ -1414,7 +1602,7 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
             _check_literal_payload_size(task.task_id, "call_args", call_args)
             entry["call_args"] = call_args
         _apply_task_params(task, dag, entry)
-        branch_kind = _branch_kind(task)
+        branch_kind = _branch_kind(task) or ("branch" if _is_branch_subclass(task) else None)
         if branch_kind:
             entry["branch"] = _branch_entry(task, branch_kind)
     elif task_type == "bash":
@@ -1432,12 +1620,16 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
             entry["operator_args"] = operator_args
         if downgrade:
             _downgrade_deferrable(task, entry)
+        if _is_branch_operator_class(task):
+            entry["branch"] = {"kind": "branch"}
     elif task_type == "external_wait":
         entry["external_wait"] = _external_wait_spec(task, dag)
     elif task_type == "trigger_dag_run":
         entry["trigger_dag_run"] = _trigger_dag_run_spec(task, dag)
     elif task_type == "time_wait":
         entry["time_wait"] = _time_wait_spec(task, dag, *_time_sensor(task))
+    elif task_type == "time_branch":
+        entry["time_branch"] = _time_branch_spec(task, dag, _time_branch(task))
     _check_callbacks(task, task_type, entry, dag)
     if task_type == "airflow_operator" and entry.get(_ON_FAILURE_CALLBACK):
         # The callable cannot travel in operator_args, so the runtime imports
@@ -1445,6 +1637,10 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         entry["entrypoint"] = f"{Path(source).stem}:{task.task_id}"
     return entry
 
+
+# The task types the scheduler decides itself, which cannot fail and so never
+# run a failure callback.
+_SCHEDULER_DECIDED_TYPES = frozenset({"latest_only", "time_branch"})
 
 # _ON_FAILURE_CALLBACK is the one Airflow callback kwarg Dexaflow runs (#424); the
 # others stay a loud reject until wired.
@@ -1544,12 +1740,14 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
     own = _has_callback(task, _ON_FAILURE_CALLBACK)
     if not (own or inherited):
         return
-    if inherited and not own and (_is_empty_operator(task) or task_type == "latest_only"):
+    if inherited and not own and (_is_empty_operator(task)
+                                  or task_type in _SCHEDULER_DECIDED_TYPES):
         # An EmptyOperator does nothing and cannot fail (Airflow does not even
         # execute one), and neither can a latest_only the scheduler answers
-        # (#2348), so a failure callback it inherits would never run. It is
-        # not refused: default_args with a callback and an EmptyOperator is the
-        # common Airflow shape, and refusing it failed the whole DAG's compile.
+        # (#2348) or a time_branch (#2349), so a failure callback it inherits
+        # would never run. It is not refused: default_args with a callback and
+        # an EmptyOperator is the common Airflow shape, and refusing it failed
+        # the whole DAG's compile.
         return
     if _is_task_bash(task):
         # The runtime replaces its process with bash once the function returns
@@ -1561,9 +1759,9 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
             "run: the command replaces the Python process. Use a @task that runs the "
             "command with subprocess, an alerts: block in dexaflow.yaml, or a "
             "downstream @task with trigger_rule='one_failed'.")
-    if task_type == "latest_only":
+    if task_type in _SCHEDULER_DECIDED_TYPES:
         raise ValueError(
-            f"on_failure_callback on LatestOnlyOperator task {task.task_id!r} would never "
+            f"on_failure_callback on {type(task).__name__} task {task.task_id!r} would never "
             "run: Dexaflow answers that operator in the scheduler, where it cannot fail. "
             "Remove the callback.")
     if task_type in _CALLBACK_CAPABLE_TYPES:
@@ -1704,6 +1902,14 @@ def _operator_type(task) -> str:
     # choose_branch, which the runtime never calls.
     if _branch_kind(task):
         return "python"
+    # A user's own BaseBranchOperator subclass (#2349) is a branch python task
+    # too: the runtime builds it from the DAG module and calls choose_branch.
+    if _is_branch_subclass(task):
+        return "python"
+    # BranchSQLOperator (#2349) runs as the captured provider operator it is;
+    # the runtime reads the ids its execute chooses.
+    if _is_branch_operator_class(task):
+        return "airflow_operator"
     # Every other branch shape is refused BEFORE the substring catch-alls below
     # (#225): its class name carries "Python", so the legacy substring match
     # translated it to a plain python task, and every branch it meant to skip
@@ -1712,9 +1918,11 @@ def _operator_type(task) -> str:
     if "BaseBranchOperator" in _class_names(task)[1:]:
         name = f"{name} (a BaseBranchOperator)"
     for marker, feature in (
-        ("Branch", "this form of branching (only @task.branch, BranchPythonOperator, "
-                   "@task.short_circuit and ShortCircuitOperator themselves are; "
-                   "subclasses and the other branch operators are tracked in #2349)"),
+        ("Branch", "this form of branching (@task.branch, BranchPythonOperator, "
+                   "@task.short_circuit, ShortCircuitOperator, BranchDateTimeOperator, "
+                   "BranchDayOfWeekOperator, BranchSQLOperator and your own subclass of "
+                   "BaseBranchOperator are; a subclass of any other branch operator "
+                   "is not)"),
         ("ShortCircuit", "this form of short-circuit (only @task.short_circuit and "
                          "ShortCircuitOperator themselves are; a subclass is not)"),
         ("Virtualenv", "a per-task virtualenv (@task.virtualenv / "
@@ -1784,6 +1992,53 @@ def _branch_kind(task) -> str | None:
     if kind:
         return kind
     return _AIRFLOW_BRANCH_CLASSES.get(f"{klass.__module__}.{klass.__qualname__}")
+
+
+# The provider branch operators that run as a captured airflow_operator task
+# with a branch of kind branch (#2349), by exact class: a subclass would run as
+# its parent. internal/domain BranchOperatorClasses holds the same list.
+_BRANCH_OPERATOR_CLASSES = frozenset({
+    "airflow.providers.common.sql.operators.sql.BranchSQLOperator",
+})
+
+
+def _is_branch_operator_class(task) -> bool:
+    return type(task).__dict__.get("__leoflow_operator_class__") in _BRANCH_OPERATOR_CLASSES
+
+
+# The methods of Airflow's BaseBranchOperator a subclass must leave alone: the
+# runtime calls choose_branch and applies the decision itself, so an override of
+# any of these would never run.
+_BRANCH_FLOW_METHODS = ("execute", "do_branch", "skip_all_except")
+
+
+def _is_branch_subclass(task) -> bool:
+    """Report whether the task is a user's own subclass of BaseBranchOperator
+    (#2349): the nearest class Airflow defines in its MRO is BaseBranchOperator
+    itself. A subclass of another branch operator (BranchSQLOperator,
+    LatestOnlyOperator) is not. Raises when the subclass overrides how the
+    decision is applied, or does not implement choose_branch."""
+    mro = type(task).__mro__
+    nearest = next((i for i, klass in enumerate(mro)
+                    if klass.__module__.split(".")[0] == "airflow"), 0)
+    if nearest == 0 or mro[nearest].__name__ != "BaseBranchOperator":
+        return False
+    own = mro[:nearest]
+    name = type(task).__name__
+    overridden = [m for m in _BRANCH_FLOW_METHODS if any(m in vars(k) for k in own)]
+    if overridden:
+        raise ValueError(
+            f"operator {name} on task {task.task_id!r} overrides "
+            f"{', '.join(overridden)} of BaseBranchOperator. Dexaflow runs a "
+            "BaseBranchOperator subclass by calling its choose_branch and applies the "
+            "decision itself, so the override would never run. Put the logic in "
+            "choose_branch.")
+    if not any("choose_branch" in vars(k) for k in own):
+        raise ValueError(
+            f"operator {name} on task {task.task_id!r} subclasses BaseBranchOperator "
+            "but does not implement choose_branch(self, context), which returns the "
+            "task ids or task group ids to follow.")
+    return True
 
 
 def _branch_entry(task, kind: str) -> dict[str, Any]:
@@ -1941,6 +2196,9 @@ def _python_entrypoint(task, source: str) -> str:
     a function (a @task made by a task group helper, #2338) is no module
     attribute, so it gets the ``#nested`` mark and the runtime finds it
     through its task in the DAG instead of by name."""
+    if _is_branch_subclass(task):
+        # The runtime finds the operator through its task in the DAG (#2349).
+        return f"{Path(source).stem}:{task.task_id}#choose_branch"
     callable_obj = getattr(task, "python_callable", None)
     name = getattr(callable_obj, "__name__", task.task_id)
     nested = "<locals>" in getattr(callable_obj, "__qualname__", "")

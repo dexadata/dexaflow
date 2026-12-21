@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dexadata/dexaflow/internal/build"
+	"github.com/dexadata/dexaflow/internal/cli/atomicfile"
 	"github.com/dexadata/dexaflow/internal/connectors"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/version"
@@ -662,7 +663,7 @@ func writeCIFiles(w io.Writer, top string, files []ciFile, plan *ciPlan, force b
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			return fmt.Errorf("creating %s: %w", filepath.Dir(p), err)
 		}
-		if err := writeFileAtomic(p, f.content); err != nil {
+		if err := atomicfile.Write(p, f.content); err != nil {
 			return err
 		}
 		if err := os.Chmod(p, f.mode); err != nil { //nolint:gosec // the script must be executable, the pipeline readable

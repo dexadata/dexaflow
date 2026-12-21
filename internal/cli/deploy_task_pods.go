@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/dexadata/dexaflow/internal/cli/dockerfile"
 )
 
 // The task pod step of the preflight (#1889): two failures that otherwise
@@ -117,7 +119,7 @@ func checkDockerfileUser(out, warn io.Writer, path, name string, nonRoot *bool) 
 		return fmt.Errorf("reading %s: %w", name, err)
 	}
 	defer f.Close() //nolint:errcheck // read only
-	u, err := finalStageUser(f)
+	u, err := dockerfile.FinalStageUser(f)
 	if err != nil {
 		return err
 	}
@@ -125,40 +127,40 @@ func checkDockerfileUser(out, warn io.Writer, path, name string, nonRoot *bool) 
 		return noteUnknownNonRoot(warn, name, u)
 	}
 	var werr error
-	switch u.kind {
-	case userNonRoot:
-		_, werr = fmt.Fprintf(out, "preflight:  %s runs as USER %s, a numeric non-root id\n", name, u.value)
-	case userRoot:
+	switch u.Kind {
+	case dockerfile.NonRoot:
+		_, werr = fmt.Fprintf(out, "preflight:  %s runs as USER %s, a numeric non-root id\n", name, u.Value)
+	case dockerfile.Root:
 		return fmt.Errorf("preflight: %s runs as root (USER %s, line %d), and task pods on this server run as non-root: the kubelet would refuse to start them.\n"+
 			"  End the Dockerfile with a numeric non-root USER, such as:  %s\n"+
-			"  (or the cluster's operator sets taskPodSecurity.runAsNonRoot=false)", name, u.value, u.line, nonRootUserExample)
-	case userNamed:
+			"  (or the cluster's operator sets taskPodSecurity.runAsNonRoot=false)", name, u.Value, u.Line, nonRootUserExample)
+	case dockerfile.Named:
 		return fmt.Errorf("preflight: %s runs as a name (USER %s, line %d), and task pods on this server run as non-root: the kubelet cannot tell that a name is not root, so it would refuse to start them.\n"+
-			"  Use the numeric id instead, such as:  %s", name, u.value, u.line, nonRootUserExample)
-	case userUnset:
+			"  Use the numeric id instead, such as:  %s", name, u.Value, u.Line, nonRootUserExample)
+	case dockerfile.Unset:
 		_, werr = fmt.Fprintf(warn, "note: %s sets no USER in its final stage, so the base image decides; task pods on this server refuse one that runs as root. "+
 			"End it with a numeric non-root USER, such as %s\n", name, nonRootUserExample)
-	case userUnresolved:
+	case dockerfile.Unresolved:
 		_, werr = fmt.Fprintf(warn, "note: %s runs as USER %s (line %d), which only the build resolves; task pods on this server start only a numeric non-root id\n",
-			name, u.value, u.line)
+			name, u.Value, u.Line)
 	}
 	return werr
 }
 
 // noteUnknownNonRoot is the note on a Dockerfile that ends as root or a
 // name when the server did not say whether it runs task pods as non-root.
-func noteUnknownNonRoot(warn io.Writer, name string, u dockerfileUser) error {
+func noteUnknownNonRoot(warn io.Writer, name string, u dockerfile.User) error {
 	var what string
-	switch u.kind {
-	case userRoot:
+	switch u.Kind {
+	case dockerfile.Root:
 		what = "root"
-	case userNamed:
+	case dockerfile.Named:
 		what = "a name"
 	default:
 		return nil
 	}
 	_, err := fmt.Fprintf(warn, "note: %s runs as %s (USER %s, line %d); if the server runs task pods as non-root (the default), they will not start. "+
-		"End it with a numeric non-root USER, such as %s\n", name, what, u.value, u.line, nonRootUserExample)
+		"End it with a numeric non-root USER, such as %s\n", name, what, u.Value, u.Line, nonRootUserExample)
 	return err
 }
 

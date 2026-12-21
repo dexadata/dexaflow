@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/dexadata/dexaflow/internal/cli/atomicfile"
 	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -63,7 +64,7 @@ type migrateKeyRun struct {
 	newKey     func() (string, error)
 	crashAt    func(point string)
 	getenv     func(string) string
-	write      func(path string, data []byte, opts atomicOpts) error
+	write      func(path string, data []byte, opts atomicfile.Opts) error
 	// leave stops the datastores this run brought up. It runs before the
 	// config lock is released, so a `dexaflow lite` waiting on that lock never
 	// goes on against a cluster being stopped under it.
@@ -92,7 +93,7 @@ func (r *migrateKeyRun) defaults() {
 		r.getenv = os.Getenv
 	}
 	if r.write == nil {
-		r.write = writeFileAtomicWith
+		r.write = atomicfile.WriteWith
 	}
 }
 
@@ -409,6 +410,6 @@ func (r *migrateKeyRun) removePreRestore() {
 		r.say("  could not remove %s: %v", p, err)
 		return
 	}
-	_ = syncDir(r.stateDir) //nolint:errcheck // best effort; a surviving copy is harmless
+	_ = atomicfile.SyncDir(r.stateDir) //nolint:errcheck // best effort; a surviving copy is harmless
 	r.say("  removed %s (the config a restore replaced): every datastore was scanned and every stored secret opens under this install's key", p)
 }
