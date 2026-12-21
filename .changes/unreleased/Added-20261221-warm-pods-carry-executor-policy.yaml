@@ -1,0 +1,14 @@
+kind: Added
+body: |-
+  **Warm pods carry the executor policy, which can now force labels and
+  annotations, and the chart exposes it** (#1479, ADR 0063 Amendment A).
+  `executor.policy` and `execution.warm_pools_enabled` may now be set together:
+  every warm pod gets the forced runtime class, service account, node selector,
+  tolerations, labels and annotations, so a task that sets no placement of its
+  own runs on a warm worker exactly as on a dedicated pod (one that does takes
+  a dedicated pod, as before). `force.labels` and `force.annotations` are new,
+  merged over the task's with the policy winning, so a NetworkPolicy or an
+  admission policy can select every task pod, warm or dedicated, by one label.
+  The chart's new `executor.policy` value is written into the mounted server
+  config file.
+time: 2026-12-21T14:00:00.000000000+00:00

@@ -17,7 +17,7 @@ func TestWarmPodSpecFuncExchangeTransport(t *testing.T) {
 	cfg.Auth.AgentTokenTransport = config.AgentTokenTransportExchange
 	authn := auth.NewJWTAuthenticator(nil, "secret", time.Hour)
 
-	spec, err := warmPodSpecFunc(cfg, authn, "cp:9000")(executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1"})
+	spec, err := warmPodSpecFunc(cfg, authn, "cp:9000", nil)(executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1"})
 	if err != nil {
 		t.Fatalf("warmPodSpecFunc: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestWarmPodSpecFuncEnvVarFallbackIsWorkerScoped(t *testing.T) {
 	cfg.Execution.MaxWorkerLifetime = time.Hour
 	authn := auth.NewJWTAuthenticator(nil, "secret", time.Hour)
 
-	spec, err := warmPodSpecFunc(cfg, authn, "cp:9000")(executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1", TenantID: "acme"})
+	spec, err := warmPodSpecFunc(cfg, authn, "cp:9000", nil)(executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1", TenantID: "acme"})
 	if err != nil {
 		t.Fatalf("warmPodSpecFunc: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestWarmPodSpecFuncRefusesImageOutsideTheAllowlist(t *testing.T) {
 	cfg := &config.ServerConfig{}
 	cfg.Executor.Defaults.ExecutionAllowlist.Images = []string{"registry.example.com/team-a/*"}
 	authn := auth.NewJWTAuthenticator(nil, "secret", time.Hour)
-	build := warmPodSpecFunc(cfg, authn, "cp:9000")
+	build := warmPodSpecFunc(cfg, authn, "cp:9000", nil)
 
 	if _, err := build(executor.WarmTarget{DagVersionID: "dv-1", Image: "ghcr.io/someone/tool:latest"}); err == nil {
 		t.Fatal("warmPodSpecFunc built a warm pod for an image outside the allowlist")

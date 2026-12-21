@@ -1,8 +1,8 @@
 ---
-title: "ADR 0122: a stopped task gets SIGTERM and a grace before its process group is killed, so an operator's on_kill runs"
-linkTitle: "0122 · A stopped task gets SIGTERM and a grace"
-weight: 1220
-description: "ADR 0122: when the agent stops a task (pod deletion or preemption, execution_timeout, mark failed, a clear), it sends the task process SIGTERM and kills the whole process group only once a bounded grace has passed; the runtime answers SIGTERM by calling the operator's on_kill once, as Airflow's task runner does."
+title: "ADR 0123: a stopped task gets SIGTERM and a grace before its process group is killed, so an operator's on_kill runs"
+linkTitle: "0123 · A stopped task gets SIGTERM and a grace"
+weight: 1230
+description: "ADR 0123: when the agent stops a task (pod deletion or preemption, execution_timeout, mark failed, a clear), it sends the task process SIGTERM and kills the whole process group only once a bounded grace has passed; the runtime answers SIGTERM by calling the operator's on_kill once, as Airflow's task runner does."
 ---
 
 **Status:** Accepted (2026-12-21)

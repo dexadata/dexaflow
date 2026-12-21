@@ -84,7 +84,7 @@ func newConnectionsSetCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&f.serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&f.token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&f.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().StringVar(&f.connType, "conn-type", "", "connection type, e.g. postgres, http, aws (required)")
 	cmd.Flags().StringVar(&f.host, "host", "", "connection host")
 	cmd.Flags().StringVar(&f.login, "login", "", "connection login/username")
@@ -176,7 +176,7 @@ func newConnectionsListCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
 
@@ -199,7 +199,7 @@ func newConnectionsGetCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
 
@@ -223,7 +223,7 @@ func newConnectionsDeleteCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
 

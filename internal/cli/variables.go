@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"text/tabwriter"
 
@@ -69,7 +68,7 @@ func newVariablesSetCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().StringVar(&desc, "description", "", "human-readable description")
 	cmd.Flags().BoolVar(&valueStdin, "value-stdin", false, "read the value from stdin instead of the positional argument")
 	return cmd
@@ -124,7 +123,7 @@ func newVariablesListCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
 
@@ -147,7 +146,7 @@ func newVariablesGetCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
 
@@ -171,7 +170,7 @@ func newVariablesDeleteCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
 

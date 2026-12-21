@@ -15,12 +15,13 @@ Compares the DAG projects under <dir> with the DAGs registered on the target in 
 
   - in sync: the local content label is the current version; nothing is done.
   - drift or not deployed: the content label is not registered; the DAG is deployed exactly as `dexaflow deploy --all` deploys it (build or reuse the image, push, register). A new DAG is paused or not as the server decides for new DAGs; a redeploy never changes is_paused.
-  - behind: the content label is a registered version older than the current one, so the target runs something newer than this checkout (it was deployed from a newer commit). It is reported and left alone; with --rollback that older version is made current again, as `dexaflow rollback --to <label>` does, with nothing built and is_paused kept.
+  - revert: the content label is an older registered version, the current version is the newest one, and this checkout contains the commit of every version above the older one, none built with uncommitted changes (a git revert). That version is made current again with nothing built and is_paused kept, without --rollback, once its image is known to be in the registry and the current version is read again unchanged.
+  - behind: the content label is a registered version that is not current and not a revert: this checkout does not contain a newer version's commit, so the target may run something newer, or the current version was made current by a rollback, which sync does not undo on its own. It is reported and left alone; with --rollback that older version is made current again, as `dexaflow rollback --to <label>` does, with nothing built and is_paused kept.
   - not in workspace: the target holds a DAG no project under <dir> defines. It is reported, and with --prune it is paused (reversible with `dexaflow admin dags unpause`). Nothing is ever deleted. Every DAG the token can see on the target is a candidate: sync one folder per target.
 
 --prune applies nothing while a project cannot be read (a dexaflow.yaml that does not parse hides its dag_id), or when it would pause more DAGs than --max-prune; without a terminal it needs --yes.
 
-Targets, tokens and deploy defaults resolve as for a command run in <dir>: --server, --target, then the target selected for the workspace around <dir>, its default_target, then the config file. The labels are computed as deploy computes them (git describe, the content and the CLI version), so pass the --registry, --platform and --dockerfile a deploy is given.
+Targets, tokens and deploy defaults resolve as for a command run in <dir>: --server, --target, then the target selected for the workspace around <dir>, its default_target, then the config file. The labels are computed as deploy computes them (the content and the CLI version), so pass the --registry, --platform and --dockerfile a deploy is given.
 
 --dry-run builds, pushes, registers and changes nothing, so it can run as a CI check or an Argo CD hook.
 
@@ -44,7 +45,7 @@ dexaflow sync <dir> [flags]
       --registry string     image registry prefix to push to, over every other source (then DEXAFLOW_REGISTRY, dexaflow.yaml, the target, the workspace defaults, the config file, the cluster's deploy defaults)
       --rollback            make current again the older registered version a behind DAG's content equals (default: report it and leave it)
       --server string       control plane base URL, over --target (default: the target in use, then server_url from the config file)
-      --token string        JWT bearer token (default: DEXAFLOW_TOKEN, then the token saved for the server)
+      --token string        JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
   -y, --yes                 skip the confirmation prompt (for automation; required for --prune without a terminal)
 ```
 

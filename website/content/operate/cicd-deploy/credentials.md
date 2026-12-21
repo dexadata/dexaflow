@@ -413,7 +413,7 @@ deploy_dags:
     entrypoint: [""]                   # GitLab runs the script in a shell
   variables:
     DEXAFLOW_SERVER_URL: https://cluster.example.com
-    GIT_DEPTH: "0"                     # git describe needs history and tags
+    GIT_DEPTH: "0"                     # --changed-since and the revert check need the history
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
   script:

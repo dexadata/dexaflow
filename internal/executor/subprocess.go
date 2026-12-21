@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/dexadata/dexaflow/internal/domain"
 )
 
 // materializeWorkDir stages req.Source into a per-task-instance temp dir as a
@@ -20,10 +22,19 @@ import (
 // so the executor falls back to its configured global workdir — preserving the
 // Pro/K8s path where the source lives inside the container image.
 //
+// projectDir, when set, is the DAG's project view (resolveLiteProjectForDag):
+// every entry at its top level except dag.py is linked into the temp dir, so
+// the helper modules, SQL files and templates a build would ship beside
+// dag.py are where the task looks for them (the working directory, sys.path
+// and the directory of __file__), as they are in the image. dag.py stays the
+// version's source, never the file on disk. Links, not copies: the task sees
+// the project's files as they are on disk.
+//
 // The dir name embeds the task_instance_id so concurrent dispatches do not
 // collide and an operator inspecting /tmp can map a leftover dir back to its
-// run. Caller MUST defer cleanup() so dirs don't pile up across tasks.
-func materializeWorkDir(source, taskInstanceID string) (workDir string, cleanup func(), err error) {
+// run. Caller MUST defer cleanup() so dirs don't pile up across tasks; cleanup
+// removes the links, never what they point at.
+func materializeWorkDir(source, taskInstanceID, projectDir string) (workDir string, cleanup func(), err error) {
 	noop := func() {}
 	if source == "" {
 		return "", noop, nil
@@ -33,19 +44,61 @@ func materializeWorkDir(source, taskInstanceID string) (workDir string, cleanup 
 	if mkErr != nil {
 		return "", noop, fmt.Errorf("staging task workdir: %w", mkErr)
 	}
-	dagPath := filepath.Join(dir, "dag.py")
-	if werr := os.WriteFile(dagPath, []byte(source), 0o600); werr != nil {
-		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			slog.Warn("cleaning up partial workdir after write error", "dir", dir, "error", rmErr)
-		}
-		return "", noop, fmt.Errorf("writing materialized dag.py: %w", werr)
-	}
 	cleanup = func() {
 		if rmErr := os.RemoveAll(dir); rmErr != nil {
 			slog.Warn("removing task workdir", "dir", dir, "error", rmErr)
 		}
 	}
+	dagPath := filepath.Join(dir, "dag.py")
+	if werr := os.WriteFile(dagPath, []byte(source), 0o600); werr != nil {
+		cleanup()
+		return "", noop, fmt.Errorf("writing materialized dag.py: %w", werr)
+	}
+	if lerr := linkProjectFiles(dir, projectDir); lerr != nil {
+		cleanup()
+		return "", noop, lerr
+	}
 	return dir, cleanup, nil
+}
+
+// linkProjectFiles links every top-level entry of projectDir except dag.py
+// into dir. An empty projectDir links nothing.
+func linkProjectFiles(dir, projectDir string) error {
+	if projectDir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(projectDir)
+	if err != nil {
+		return fmt.Errorf("reading the DAG's project directory %s: %w", projectDir, err)
+	}
+	for _, e := range entries {
+		if e.Name() == "dag.py" {
+			continue
+		}
+		if lerr := os.Symlink(filepath.Join(projectDir, e.Name()), filepath.Join(dir, e.Name())); lerr != nil {
+			return fmt.Errorf("linking %s from the DAG's project into the task workdir: %w", e.Name(), lerr)
+		}
+	}
+	return nil
+}
+
+// resolveLiteProjectForDag returns the DAG's project view, the
+// domain.LiteProjectLink link `dexaflow lite` keeps in the DAG's venv
+// directory (<venvsRoot>/<dagID>/) to what a build of the project would ship
+// beside dag.py, and "" when either field is empty or the link does not lead
+// to a directory, so the task gets dag.py alone.
+func resolveLiteProjectForDag(venvsRoot, dagID string) string {
+	if venvsRoot == "" || dagID == "" {
+		return ""
+	}
+	view := filepath.Join(venvsRoot, domain.LiteDagDirName(dagID), domain.LiteProjectLink)
+	if info, err := os.Stat(view); err != nil || !info.IsDir() {
+		return ""
+	}
+	// The link's own path, not its target: `dexaflow lite` swaps the target on
+	// a reload and removes the old one, and a task in flight keeps finding its
+	// files through the link.
+	return view
 }
 
 // SubprocessExecutor runs the agent as a host subprocess with no isolation. It
@@ -95,7 +148,7 @@ func resolveLitePythonForDag(venvsRoot, dagID string) string {
 	if venvsRoot == "" || dagID == "" {
 		return ""
 	}
-	candidate := filepath.Join(venvsRoot, dagID, "bin", "python")
+	candidate := filepath.Join(venvsRoot, domain.LiteDagDirName(dagID), "bin", "python")
 	if _, err := os.Stat(candidate); err != nil {
 		return ""
 	}
@@ -202,7 +255,7 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	// "source is staged at the worker's CWD" contract — but without Docker.
 	// Empty source falls back to the configured global workdir for backwards
 	// compatibility with the scaffolded single-DAG Lite layout.
-	workDir, cleanupWorkDir, err := materializeWorkDir(req.Source, req.TaskInstanceID)
+	workDir, cleanupWorkDir, err := materializeWorkDir(req.Source, req.TaskInstanceID, resolveLiteProjectForDag(e.liteVenvsRoot, req.DagID))
 	if err != nil {
 		e.logger.Error("staging task workdir failed",
 			"task", req.TaskID, "task_instance_id", req.TaskInstanceID, "error", err)

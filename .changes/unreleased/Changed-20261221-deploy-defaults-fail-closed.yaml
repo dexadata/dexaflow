@@ -1,0 +1,16 @@
+kind: Changed
+body: |-
+  **A deploy stops when it cannot read the cluster's deploy defaults.** Any
+  answer to `GET /api/v2/deployDefaults` other than a usable object or a 404
+  (an error status, a timeout, a body or value no deploy could use) used to
+  print a warning and let the deploy go on with the local settings, so a
+  single failed read could build for the wrong platform or base image, skip
+  source mode or the remote builder, and register that image as current. The
+  deploy now stops before compiling and says why: at once for an unusable
+  answer (`--plan` included), and right after the preflight for a read that
+  got no answer from a server that then answers (`--plan` only warns). A
+  server from before the route (404) deploys as before. `dexaflow sync` stops
+  too (it could skip a DAG as in sync, or roll one back with `--rollback`, by
+  a label computed without the defaults); `status`, `build --push` and
+  `doctor` keep warning, since they register nothing.
+time: 2026-12-21T15:10:00.000000000+00:00

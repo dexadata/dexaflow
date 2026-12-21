@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -90,7 +89,7 @@ func newRollbackCommand() *cobra.Command {
 // command takes.
 func addServerFlags(cmd *cobra.Command, serverURL, token *string) {
 	cmd.Flags().StringVar(serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(token, "token", "", serverTokenFlagHelp)
 }
 
 // newAPIClient resolves the server and token the usual way and builds the
@@ -204,6 +203,7 @@ func buildInfoOf(b *apiclient.BuildInfo) *domain.BuildInfo {
 	out := domain.BuildInfo{
 		Commit: valueOf(b.Commit), Repo: valueOf(b.Repo), PipelineURL: valueOf(b.PipelineUrl),
 		Builder: valueOf(b.Builder), BaseImage: valueOf(b.BaseImage), CLIVersion: valueOf(b.CliVersion),
+		Dirty: valueOf(b.Dirty),
 	}.Sanitized()
 	if out.IsZero() {
 		return nil

@@ -2310,6 +2310,7 @@ project:
   include_paths:
     notes: >-
       Files and directories copied into the image, relative to dexaflow.yaml.
+      Lite gives a task the same files beside `dag.py`.
   exclude_paths:
     notes: >-
       Paths left out of what `include_paths` copies.
@@ -2399,7 +2400,7 @@ environment:
       can cancel its external job. The executor sets it on a task pod that
       declares `termination_grace_period_seconds`, to that value less 20 s;
       `0` kills at once; capped at 40
-      ([ADR 0122](/project/adrs/0122-a-stopped-task-gets-sigterm-and-a-grace/)).
+      ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)).
   - name: CONTROL_PLANE_ADDR
     group: task
     description: >-

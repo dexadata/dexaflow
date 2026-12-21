@@ -15,7 +15,7 @@ headline capability, not a reference footnote.
   <a class="lf-card lf-card--hero" href="/mcp/">
     <span class="lf-card__icon"><i class="fa-solid fa-robot"></i></span>
     <span class="lf-card__title">Go to the MCP server section</span>
-    <span class="lf-card__desc">Run it, the read-only Tools and Resources it exposes, how to wire a client, and the security model.</span>
+    <span class="lf-card__desc">Run it, the Tools, Resources and Prompts it exposes, how to wire a client, and the security model.</span>
     <span class="lf-card__more">Open MCP →</span>
   </a>
 </div>

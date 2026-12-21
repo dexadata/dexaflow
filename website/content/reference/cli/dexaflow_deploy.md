@@ -20,7 +20,7 @@ dexaflow deploy [path | dag_id] [flags]
       --all                    deploy every DAG project in the workspace
       --builder string         image build tool to shell out to (e.g. docker, podman, nerdctl) (default "docker")
       --changed-since string   with --all, deploy only the projects whose image or version label inputs differ between this git ref and the working tree (uncommitted files included); the others are skipped and listed
-      --dag-version string     DAG version label (default: git describe of the project directory, or dev outside git, plus a hash of the DAG's content)
+      --dag-version string     DAG version label (default: c- and a hash of the DAG's content, which git does not change)
       --dockerfile string      Dockerfile path relative to the DAG directory (default "Dockerfile")
       --follow                 follow the run: print task state changes and logs, the UI link, and exit with the run's result
       --force                  build, push and register even when the default content label is already deployed
@@ -35,7 +35,7 @@ dexaflow deploy [path | dag_id] [flags]
       --server string          control plane base URL, over --target (default: the target in use, then server_url from the config file)
       --skip-build             register the image already in the registry (no build or push; the digest is read from the registry) but still recompile dag.json from dexaflow.yaml/dag.py
       --timeout duration       with --follow, stop following after this long (e.g. 30m) and exit 3; the run keeps going (default: no limit)
-      --token string           JWT bearer token (default: config token)
+      --token string           JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
       --trigger                trigger a run immediately after registering
       --watch                  keep running after the deploy and redeploy each project when one of its files is saved, until Ctrl-C (asks once, applies --paused or --active to the first deploy only)
   -y, --yes                    skip the confirmation prompt (for automation)

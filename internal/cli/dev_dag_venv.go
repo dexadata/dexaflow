@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/dexadata/dexaflow/internal/domain"
 )
 
 // sanitizeDagIDForFs makes a dag_id safe to use as a single filesystem path
@@ -18,20 +20,7 @@ import (
 // (which would collapse into the parent dir). Used to derive the per-DAG venv
 // directory name from the user-controlled dag_id.
 func sanitizeDagIDForFs(id string) string {
-	if id == "" {
-		return "_"
-	}
-	var b strings.Builder
-	b.Grow(len(id))
-	for _, r := range id {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	return b.String()
+	return domain.LiteDagDirName(id)
 }
 
 // dagVenvDir returns the per-DAG venv directory under the Lite dev home —

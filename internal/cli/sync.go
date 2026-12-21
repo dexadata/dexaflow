@@ -64,8 +64,13 @@ const syncLong = "Compares the DAG projects under <dir> with the DAGs registered
 	"  - drift or not deployed: the content label is not registered; the DAG is deployed exactly as " +
 	"`dexaflow deploy --all` deploys it (build or reuse the image, push, register). A new DAG is paused " +
 	"or not as the server decides for new DAGs; a redeploy never changes is_paused.\n" +
-	"  - behind: the content label is a registered version older than the current one, so the target " +
-	"runs something newer than this checkout (it was deployed from a newer commit). It is reported and " +
+	"  - revert: the content label is an older registered version, the current version is the newest one, " +
+	"and this checkout contains the commit of every version above the older one, none built with uncommitted " +
+	"changes (a git revert). That version is made current again with nothing built and is_paused kept, " +
+	"without --rollback, once its image is known to be in the registry and the current version is read again unchanged.\n" +
+	"  - behind: the content label is a registered version that is not current and not a revert: this checkout " +
+	"does not contain a newer version's commit, so the target may run something newer, or the current version " +
+	"was made current by a rollback, which sync does not undo on its own. It is reported and " +
 	"left alone; with --rollback that older version is made current again, as `dexaflow rollback --to " +
 	"<label>` does, with nothing built and is_paused kept.\n" +
 	"  - not in workspace: the target holds a DAG no project under <dir> defines. It is reported, and " +
@@ -75,7 +80,7 @@ const syncLong = "Compares the DAG projects under <dir> with the DAGs registered
 	"its dag_id), or when it would pause more DAGs than --max-prune; without a terminal it needs --yes.\n\n" +
 	"Targets, tokens and deploy defaults resolve as for a command run in <dir>: --server, --target, " +
 	"then the target selected for the workspace around <dir>, its default_target, then the config file. " +
-	"The labels are computed as deploy computes them (git describe, the content and the CLI version), so " +
+	"The labels are computed as deploy computes them (the content and the CLI version), so " +
 	"pass the --registry, --platform and --dockerfile a deploy is given.\n\n" +
 	"--dry-run builds, pushes, registers and changes nothing, so it can run as a CI check or an " +
 	"Argo CD hook.\n\n" +
@@ -110,7 +115,7 @@ func newSyncCommandWith(prompts func(cmd *cobra.Command, serverURL string) bool)
 	cmd.Flags().BoolVarP(&o.yes, "yes", "y", false, "skip the confirmation prompt (for automation; required for --prune without a terminal)")
 	cmd.Flags().StringVar(&o.output, "output", outputText, "output format: text, or json for one JSON document on stdout (human lines go to stderr)")
 	cmd.Flags().StringVar(&o.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
-	cmd.Flags().StringVar(&o.token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: DEXAFLOW_TOKEN, then the token saved for the server)")
+	cmd.Flags().StringVar(&o.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().String("registry", "", deployRegistryFlagUsage)
 	cmd.Flags().StringVar(&o.builder, "builder", "docker", "image build tool to shell out to (e.g. docker, podman, nerdctl)")
 	cmd.Flags().StringVar(&o.dockerfile, "dockerfile", "Dockerfile", "Dockerfile path relative to the DAG directory")
@@ -241,7 +246,7 @@ func planSync(cmd *cobra.Command, rep *syncReport, token string, ws *WorkspaceSp
 		sp = append(sp, statusProject{dagID: p.DagID, dir: p.Path})
 	}
 	// No last run: sync does not show it, and a deploy token may not read runs.
-	dags, err := dagStatuses(cmd, rep.Server, token, sp, o.dockerfile, false)
+	dags, err := dagStatuses(cmd, rep.Server, token, sp, o.dockerfile, false, true)
 	if err != nil {
 		rep.Error = err.Error() + signInHint(err, rep.Target, rep.Server, token, false)
 		return
@@ -303,8 +308,13 @@ func pruneRefusal(rep *syncReport, ws *WorkspaceSpec, o syncOptions) string {
 	return ""
 }
 
+// syncReasonRevert is the reason of a rollback sync makes without
+// --rollback: the drift is a revert (ADR 0122).
+const syncReasonRevert = "revert"
+
 // syncDagOf is the action a project's status asks for. A behind DAG is
-// rolled back only with --rollback.
+// rolled back only with --rollback; drift that is a revert is made current
+// again without it, as deploy does.
 func syncDagOf(d dagStatus, rollback bool) syncDag {
 	s := syncDag{DagID: d.DagID, Path: d.Path, State: d.State, LocalVersion: d.LocalVersion,
 		CurrentVersion: d.CurrentVersion, MatchedVersion: d.MatchedVersion, IsPaused: d.IsPaused,
@@ -312,6 +322,9 @@ func syncDagOf(d dagStatus, rollback bool) syncDag {
 	switch d.State {
 	case stateDrift, stateNotDeployed:
 		s.Action = syncActionDeploy
+		if d.Revert {
+			s.Action, s.Reason, s.revertTarget = syncActionRollback, syncReasonRevert, d.revertTarget
+		}
 	case stateBehind:
 		if rollback {
 			s.Action = syncActionRollback
@@ -367,6 +380,12 @@ func applySync(cmd *cobra.Command, rep *syncReport, token string, projects []Pro
 			err = d.takeDeploy(results)
 		case syncActionRollback:
 			if err = cerr; err == nil {
+				err = d.checkRevertImage(cmd)
+			}
+			if err == nil && d.Reason == syncReasonRevert {
+				err = recheckCurrent(ctx, rep.Server, token, d.DagID, d.currentLabel())
+			}
+			if err == nil {
 				err = setCurrentVersion(ctx, out, cmd.ErrOrStderr(), c, d.DagID, d.rollbackTo())
 			}
 		case syncActionPause:
@@ -420,6 +439,31 @@ func (d *syncDag) takeDeploy(results map[string]deployResult) error {
 		return errors.New(r.Error)
 	}
 	return nil
+}
+
+// checkRevertImage checks, for a revert, that the older version's image is
+// still in the registry, read with the project's registry settings, as
+// deploy checks it. A rollback asked with --rollback is not checked, as
+// `dexaflow rollback` is not.
+func (d *syncDag) checkRevertImage(cmd *cobra.Command) error {
+	if d.Reason != syncReasonRevert {
+		return nil
+	}
+	ctx := cmdContext(cmd)
+	cfg, err := loadDeployProject(d.Path)
+	if err != nil {
+		cfg = nil
+	}
+	return checkRevertImage(ctx, registryFor(ctx, cfg), d.DagID, d.revertTarget)
+}
+
+// currentLabel is the label of the version current when sync planned d, ""
+// for none.
+func (d *syncDag) currentLabel() string {
+	if d.CurrentVersion == nil {
+		return ""
+	}
+	return d.CurrentVersion.Label
 }
 
 // rollbackTo is the version a rollback of d makes current: the older one
