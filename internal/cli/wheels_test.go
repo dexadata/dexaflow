@@ -31,7 +31,8 @@ import (
 // `pip compile` pins every requirement of
 // its last argument to the version it names, or to the content of the
 // version file (1.0 without one), or of the heldback file when it runs with
-// constraints, with a hash of the pin, and keeps a copy
+// constraints, with a hash of the pin (a failfree file fails it when it
+// runs without constraints), and keeps a copy
 // of its constraints in constraints.txt; a fail file makes
 // it fail with that file as its standard error. `pip install` lays out, for
 // each line of -r, a package, its dist-info with a RECORD, and a console
@@ -59,6 +60,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ "$sub" = compile ]; then
+  if [ -z "$con" ] && [ -f "$d/failfree" ]; then echo "error: no solution without the base" >&2; exit 1; fi
   : > "$out"
   while IFS= read -r line; do
     [ -z "$line" ] && continue
@@ -374,8 +376,16 @@ func TestADependencyTheBaseHoldsBackKeepsTheWholeBuild(t *testing.T) {
 		t.Errorf("uv calls = %q, want one resolution with the base's constraints and one without", calls)
 	}
 
-	if err := os.Remove(filepath.Join(uv, "heldback")); err != nil {
+	if err := os.WriteFile(filepath.Join(uv, "failfree"), nil, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if split, why = splitOf(t, d, dir); split == nil || split.Wheels == nil {
+		t.Errorf("split = %+v (%q), want the dependency layer when only the resolution without the base fails", split, why)
+	}
+	for _, f := range []string{"failfree", "heldback"} {
+		if err := os.Remove(filepath.Join(uv, f)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if split, why = splitOf(t, d, dir); split == nil || split.Wheels == nil {
 		t.Errorf("split = %+v (%q), want the dependency layer when the base holds nothing back", split, why)
