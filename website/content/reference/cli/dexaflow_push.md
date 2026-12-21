@@ -26,7 +26,7 @@ dexaflow push <dag.json> [flags]
       --image string     image to register instead of the one in dag.json; a tag is resolved to its digest, a <repository>@sha256:<digest> is used as given
       --project string   project directory whose dexaflow.yaml gives registry.auth_method (default: the dag.json's directory when it holds one, else the working directory)
       --server string    control plane base URL, over --target (default: the target in use, then server_url from the config file)
-      --token string     JWT bearer token (default: the session saved for the server)
+      --token string     JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands

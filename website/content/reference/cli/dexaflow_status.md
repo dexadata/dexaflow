@@ -34,7 +34,7 @@ dexaflow status [path | dag_id ...] [flags]
       --platform strings    image platform to build for, os/arch (repeatable or comma-separated), over build.platforms in dexaflow.yaml, the target and the workspace defaults (default linux/amd64)
       --registry string     the --registry a deploy is given, which is part of the content label (then DEXAFLOW_REGISTRY, dexaflow.yaml, the target, the workspace defaults, the config file, the cluster's deploy defaults)
       --server string       control plane base URL, over --target (default: the target in use, then server_url from the config file)
-      --token string        JWT bearer token (default: the token saved for the server)
+      --token string        JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands

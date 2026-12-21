@@ -35,7 +35,7 @@ dexaflow deploy [path | dag_id] [flags]
       --server string          control plane base URL, over --target (default: the target in use, then server_url from the config file)
       --skip-build             register the image already in the registry (no build or push; the digest is read from the registry) but still recompile dag.json from dexaflow.yaml/dag.py
       --timeout duration       with --follow, stop following after this long (e.g. 30m) and exit 3; the run keeps going (default: no limit)
-      --token string           JWT bearer token (default: config token)
+      --token string           JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
       --trigger                trigger a run immediately after registering
       --watch                  keep running after the deploy and redeploy each project when one of its files is saved, until Ctrl-C (asks once, applies --paused or --active to the first deploy only)
   -y, --yes                    skip the confirmation prompt (for automation)

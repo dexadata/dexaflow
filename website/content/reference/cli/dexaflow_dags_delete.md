@@ -25,7 +25,7 @@ dexaflow dags delete <dag_id> [flags]
       --deregister      remove the DAG artifact entirely, not just its run history
   -h, --help            help for delete
       --server string   control plane base URL (default: config server_url)
-      --token string    JWT bearer token (default: config token)
+      --token string    JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands

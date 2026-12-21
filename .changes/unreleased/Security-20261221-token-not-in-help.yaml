@@ -1,0 +1,11 @@
+kind: Security
+body: |-
+  **`--help` no longer prints the control plane token.** The `--token` flag of
+  `deploy`, `push`, `rollback`, `status`, `sync`, `runs`, `dags`, `variables`,
+  `connections`, `admin` and `auth create-user` took its default from
+  `LEOFLOW_TOKEN` (which `DEXAFLOW_TOKEN` is mirrored into), so `--help` showed
+  the token as `(default "...")`, and a CI step that printed the help wrote
+  it to the job log. The flag now has no default and the variables are read
+  when the command runs. With both variables set, `DEXAFLOW_TOKEN` now wins
+  over the legacy `LEOFLOW_TOKEN`, as for every other setting.
+time: 2026-12-21T15:00:00.000000000+00:00

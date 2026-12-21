@@ -21,7 +21,7 @@ dexaflow runs list [flags]
       --older-than duration   only runs whose start time is older than this (e.g. 2h)
       --server string         control plane base URL (default: config server_url)
       --state string          filter by run state: queued, running, success, or failed
-      --token string          JWT bearer token (default: config token)
+      --token string          JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands

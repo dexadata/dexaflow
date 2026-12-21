@@ -29,7 +29,7 @@ dexaflow runs trigger <dag_id> [flags]
   -h, --help               help for trigger
       --server string      control plane base URL (default: config server_url)
       --timeout duration   with --follow, stop following after this long (e.g. 30m) and exit 3; the run keeps going (default: no limit)
-      --token string       JWT bearer token (default: config token)
+      --token string       JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands
