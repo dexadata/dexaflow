@@ -1988,3 +1988,26 @@ To move an existing install off Redis, follow
 [Moving an install off Redis](/operate/datastore/#moving-an-install-off-redis); removing `redis.*` alone, without
 `datastore: postgres` first, drops the XCom read fallback for values pushed
 before the move.
+
+## Upgrading to 0.6.3: deleting a DAG refuses running work and says what it does
+
+Nothing to change on upgrade, but a script that deletes DAGs or runs may now
+get a refusal it did not get before:
+
+- `DELETE /api/v2/dags/{dag_id}` (the UI's trash action and
+  `dexaflow dags delete`, with or without `deregister`) and
+  `DELETE /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}` answer **409** while a
+  task instance of the DAG, or of the run, is running, as Airflow does. They
+  used to delete the rows anyway: the task was stopped at its next heartbeat
+  and its pool slot freed while it still ran. Wait for the task, or mark its
+  run failed, then retry.
+- `deregister` is read as a boolean (`true`, `1`, `True`, `false`, ...). Any
+  other value, a bare `?deregister` included, is a **400**; it used to clear
+  the history silently. The `Dexaflow-Dag-Delete` response header says which
+  of the two ran (`history-cleared` or `deregistered`).
+- Clearing a DAG's history or deregistering it also deletes the stored XCom
+  values of its runs, which used to stay until their TTL.
+- The UI's DAG trash action is labeled **Clear Dag history**, and its warning
+  says the DAG stays registered, that its schedule starts over (the latest slot
+  runs again, or with catchup the whole history) and how to remove a DAG
+  ([Removing a DAG](/author-dags/examples/#removing-a-dag-clear-vs-deregister)).

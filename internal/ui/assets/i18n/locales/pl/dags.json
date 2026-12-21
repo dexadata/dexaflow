@@ -2,8 +2,8 @@
   "assetSchedule": "Uaktualniono {{count}} z {{total}} zasobów",
   "dagActions": {
     "delete": {
-      "button": "Usuń Daga",
-      "warning": "Wszystkie metadane, włączając metadane Dagów, wykonań Dagów i zadań zostaną usunięte."
+      "button": "Wyczyść historię Daga",
+      "warning": "To usuwa wykonania, zadania i XComy Daga, a Dag pozostaje zarejestrowany. Jego harmonogram zaczyna się od nowa: ostatnie wykonanie uruchomi się ponownie, a z catchup cała historia. Aby usunąć Daga, usuń go ze źródła i uruchom dexaflow dags delete --deregister."
     }
   },
   "favoriteDag": "Ulubiony Dag",

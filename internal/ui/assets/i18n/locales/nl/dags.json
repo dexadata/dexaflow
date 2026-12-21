@@ -2,8 +2,8 @@
   "assetSchedule": "{{count}} van {{total}} assets geupdatet",
   "dagActions": {
     "delete": {
-      "button": "Verwijder Dag",
-      "warning": "Dit zal alle metadata gerelateerd aan de Dag verwijderen, inclusief Runs en Tasks."
+      "button": "Dag-geschiedenis wissen",
+      "warning": "Dit verwijdert de runs, taken en XComs van de Dag; de Dag blijft geregistreerd. Het schema begint opnieuw: de laatste run draait opnieuw, of met catchup de hele geschiedenis. Om de Dag te verwijderen, haal hem uit zijn bron en voer dexaflow dags delete --deregister uit."
     }
   },
   "favoriteDag": "Favoriete Dag",

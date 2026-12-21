@@ -2,8 +2,8 @@
   "assetSchedule": "{{count}} מתוך {{total}} נכסים עודכנו",
   "dagActions": {
     "delete": {
-      "button": "מחק Dag",
-      "warning": "זה ימחק את כל המטא-נתונים הקשורים ל-Dag, כולל ריצות ומשימות"
+      "button": "ניקוי היסטוריית Dag",
+      "warning": "פעולה זו מוחקת את הריצות, המשימות וה-XCom של ה-Dag ומשאירה אותו רשום. התזמון שלו מתחיל מחדש: הריצה האחרונה רצה שוב, או עם catchup כל ההיסטוריה. כדי להסיר את ה-Dag, הסירו אותו מהמקור והריצו dexaflow dags delete --deregister."
     }
   },
   "favoriteDag": "הוסף Dag למועדפים",

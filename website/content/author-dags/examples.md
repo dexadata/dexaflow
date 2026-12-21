@@ -54,22 +54,50 @@ distinct actions (ADR 0020).
 
 | Action | Effect |
 |---|---|
-| **Clear history** (UI trash · `dexaflow dags delete <id>`) | deletes runs/tasks; the **DAG stays registered** |
-| **Deregister** (`dexaflow dags delete <id> --deregister`) | removes the DAG artifact (DAG + versions) |
+| **Clear history** (UI "Clear Dag history" · `dexaflow dags delete <id>` · `DELETE /api/v2/dags/<id>`) | deletes runs, task instances and XCom; the **DAG stays registered** and its schedule starts over |
+| **Deregister** (`dexaflow dags delete <id> --deregister` · `DELETE /api/v2/dags/<id>?deregister=true`) | removes the DAG artifact (DAG + versions + history) |
 
-But deregister alone is **not permanent while the source exists** — it gets
-re-registered:
+Both answer **409** while a task of the DAG is running (as Airflow does): wait
+for it to finish, or mark its run failed, then retry. The `Dexaflow-Dag-Delete`
+response header says which of the two ran.
 
-- **Lite (`dexaflow lite`):** the watcher re-registers the DAG on the next reload.
-  To remove it for good, **delete the DAG's file** (or stop/point `dexaflow lite`
-  elsewhere).
-- **Cluster (CI deploy):** the next deploy that still includes the DAG
-  re-registers it as a new version. To remove it for good, **drop it from the
-  repo/CI**, then optionally deregister to clear what is registered now.
-- **Demo:** seeded once at boot with no watcher/CI re-registering, so a clear or
-  deregister sticks until you re-seed.
+### What a history clear does to the schedule
 
-In short: to truly remove a DAG, **remove its source** (file in Lite, repo in
-prod); `--deregister` just clears the current registration. (The embedded Airflow
-UI's trash maps to *clear history*; an explicit "Clear vs Deregister" dialog is
-planned for the custom UI — ADR 0018/0020.)
+The scheduler finds where to continue from the DAG's newest run, so with no
+runs left it starts the schedule over, on its next tick:
+
+- `catchup=False`: the **latest slot runs again**, even if it had succeeded.
+- `catchup=True` with a `start_date`: the **whole history is backfilled again**
+  from `start_date`, up to `max_active_runs` runs at a time.
+- `@once`: the DAG **runs again**.
+- A paused DAG does the same when it is unpaused.
+
+Clear the history of a scheduled DAG only when that is what you want; pause it
+first if you need time to decide.
+
+### How to remove a DAG
+
+A deregister alone is **not permanent while the source exists**: the next
+reload or deploy that still includes the DAG registers it again. Remove the
+source first:
+
+- **Lite (`dexaflow lite`):** delete the DAG's project folder. The watcher
+  deregisters the DAG on its next tick (and at the next start, if Lite was
+  stopped), history included.
+- **Cluster (CI deploy):** a deploy never removes a DAG, so a DAG dropped from
+  the repo keeps running on its last version. After the merge that removes it:
+  1. Pause it: `dexaflow sync <dir> --prune --dry-run`, then `--prune --yes`
+     (pauses every DAG of the target that the workspace no longer has; nothing
+     is deleted, `dexaflow admin dags unpause` undoes it), or
+     `dexaflow admin dags pause <id>` for one DAG.
+  2. Once none of its tasks runs, deregister it:
+     `dexaflow dags delete <id> --deregister`.
+
+  Deregistering before the source is gone only lasts until the next deploy
+  that includes the DAG, which registers it again, paused.
+- **Demo:** seeded once at boot with no watcher or CI re-registering, so a clear
+  or deregister sticks until you re-seed.
+
+The embedded Airflow UI's trash action maps to *clear history*, and is labeled
+so. Retiring DAGs whose source was removed, scoped to what each deploy
+manages, is planned.

@@ -748,6 +748,52 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "503":
           $ref: "#/components/responses/AuthUnavailable"
+    delete:
+      summary: Clear a DAG's run history, or deregister the DAG
+      description: >-
+        What the UI's delete action calls. By default it clears the DAG's run
+        history (its runs, task instances and XCom, stored values included)
+        and keeps the DAG and its versions registered (ADR 0020); the
+        scheduler then starts the DAG's schedule over, so the latest slot
+        runs again, or with catchup the whole history from start_date. With
+        deregister=true it removes the DAG and its versions too; the next
+        deploy or Lite reload of a source that still has the DAG registers it
+        again. The Dexaflow-Dag-Delete response header says which of the two
+        ran. Both modes answer 409 while a task instance of the DAG is
+        running, as Airflow does.
+      operationId: deleteDag
+      tags: [DAGs]
+      parameters:
+        - name: deregister
+          in: query
+          required: false
+          description: >-
+            true to remove the DAG and its versions instead of only clearing
+            its history. Read as a boolean (true, false, 1, 0); any other
+            value is a 400.
+          schema: { type: boolean, default: false }
+      responses:
+        "204":
+          description: The history was cleared, or the DAG deregistered
+          headers:
+            Dexaflow-Dag-Delete:
+              description: history-cleared or deregistered
+              schema:
+                type: string
+                enum: [history-cleared, deregistered]
+        "400":
+          description: deregister is not a boolean
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: A task instance of the DAG is still running
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
 
   /api/v2/dags/{dag_id}/dagVersions:
     parameters:
@@ -1317,6 +1363,23 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DAGRun" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+    delete:
+      summary: Delete a DAG run
+      description: >-
+        Removes the run with its task instances and XCom, stored values
+        included. Answers 409 while a task instance of the run is running.
+      operationId: deleteDagRun
+      tags: [DAG Runs]
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: A task instance of the run is still running
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 

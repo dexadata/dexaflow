@@ -154,6 +154,13 @@ type Querier interface {
 	// so the row can exist while no password can ever be verified against it.
 	CountLocalPasswordUser(ctx context.Context, arg CountLocalPasswordUserParams) (int64, error)
 	CountPools(ctx context.Context, tenantID pgtype.UUID) (int64, error)
+	// Task instances of the DAG that are executing now. A history clear or a
+	// deregister refuses while there is one, as Airflow's DAG delete does: the
+	// rows would go while the task keeps running until its next heartbeat.
+	CountRunningTaskInstancesOfDag(ctx context.Context, arg CountRunningTaskInstancesOfDagParams) (int64, error)
+	// Task instances of one run that are executing now; the run delete refuses
+	// while there is one, for the same reason.
+	CountRunningTaskInstancesOfRun(ctx context.Context, arg CountRunningTaskInstancesOfRunParams) (int64, error)
 	CountTaskInstanceStatesInWindow(ctx context.Context, arg CountTaskInstanceStatesInWindowParams) ([]CountTaskInstanceStatesInWindowRow, error)
 	CountTaskInstancesFiltered(ctx context.Context, arg CountTaskInstancesFilteredParams) (int64, error)
 	CountTenantDagRunsFiltered(ctx context.Context, arg CountTenantDagRunsFilteredParams) (int64, error)
@@ -310,6 +317,11 @@ type Querier interface {
 	// carries no try number, so rows left behind would serve the cleared attempt's
 	// values to the next attempt's downstream.
 	DeleteXComIndexForTasks(ctx context.Context, arg DeleteXComIndexForTasksParams) ([]string, error)
+	// Removes the XCom index rows of every run of a DAG and returns their backend
+	// keys, so a history clear or a deregister deletes the stored values too
+	// instead of leaving them until their TTL (#2360). The cascade from the runs
+	// would remove the rows but lose the keys.
+	DeleteXComIndexOfDag(ctx context.Context, arg DeleteXComIndexOfDagParams) ([]string, error)
 	// Removes the XCom index rows of one run a delete is removing and returns their
 	// backend keys, so the stored values go with the run instead of waiting out
 	// their TTL (#2360). The run's own delete would cascade the rows but lose the
@@ -1064,6 +1076,11 @@ type Querier interface {
 	// XCom indexed meanwhile waits on the run instead of escaping the key list
 	// (#2360).
 	LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error)
+	// Locks every run of a DAG that a history clear or a deregister removes, in
+	// the order retention and the run delete take them (runs, then their
+	// children), so the three never deadlock and an XCom indexed meanwhile waits
+	// on its run instead of escaping the key list (#2360).
+	LockDagRunsForDelete(ctx context.Context, arg LockDagRunsForDeleteParams) ([]pgtype.UUID, error)
 	// A tenant's runs that settled (success or failed) before the cutoff, oldest
 	// first, whose task instances are all settled and that no live staging volume
 	// still points at. "Settled" is the predicate the pod reconciler's settled-run
