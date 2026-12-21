@@ -27,6 +27,25 @@ An install whose database already holds a second tenant works as under `multi`
 whatever the setting says: its tenants keep running, and it can create more.
 Going back to `single` therefore does not remove or stop any tenant.
 
+## Settings that only matter with several tenants
+
+These settings steer how several tenants share one install. On a
+single-tenant install they do nothing you need, or nothing at all:
+
+| Setting | With one tenant |
+| --- | --- |
+| `auth.trusted_issuer.allowed_tenants` (Helm `auth.trustedIssuer.allowedTenants`) | List `default` only. Another name finds no tenant. |
+| `auth.trusted_issuer.host_pattern` (Helm `auth.trustedIssuer.hostPattern`) | Leave it empty: it binds each tenant's sessions to its own host. |
+| `auth.oidc.tenant_claims`, `auth.iap.tenant_claims` | Map every value to `default` (for IAP, `auth.iap.tenant: default` does the same). |
+| `server.pools_read_only` (Helm `config.poolsReadOnly`) | Keeps the tenant's own admins from editing pools; rarely wanted when the operator and the admins are the same people. |
+| `execution.maxWarmPodsPerTenant` | The cap of the whole install. |
+| The service API's tenant calls | Creating a second tenant is refused under `single`. |
+
+Under `tenancy.mode: single`, with one tenant in the database, the chart's
+install notes and the server's boot log name the first two when they are set
+for another tenant. Neither refuses to start, so one values file can serve
+both kinds of install.
+
 ## Creating tenants
 
 With `tenancy.mode: multi`, the platform operator creates tenants through the

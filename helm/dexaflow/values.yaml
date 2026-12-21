@@ -300,7 +300,7 @@ config:
     blockPrivateDestinations: null
     # -- CIDRs or single addresses exempted from `blockPrivateDestinations` (`scheduler.alerts.allowed_cidrs`), e.g. an on-premises chat server. Rendered as a comma-joined `DEXAFLOW_SCHEDULER_ALERTS_ALLOWED_CIDRS`. An invalid entry fails server startup.
     allowedCIDRs: []
-  # -- Make the tenant-facing pool API (`/api/v2/pools`) read-only (`server.pools_read_only`). Create, resize and delete answer 403 for every role, tenant `admin` included; list and get keep working. Turn it on when one engine serves many tenants and the platform operator sizes each tenant's pools, so no tenant can raise its own slot budget. It also makes a task naming a pool its tenant has not defined draw on `default_pool` instead of running unlimited. False (the default) renders nothing and keeps pools writable under `write:pool`.
+  # -- Mostly for multi-tenant installs. Make the tenant-facing pool API (`/api/v2/pools`) read-only (`server.pools_read_only`). Create, resize and delete answer 403 for every role, tenant `admin` included; list and get keep working. Turn it on when one engine serves many tenants and the platform operator sizes each tenant's pools, so no tenant can raise its own slot budget. It also makes a task naming a pool its tenant has not defined draw on `default_pool` instead of running unlimited. False (the default) renders nothing and keeps pools writable under `write:pool`.
   poolsReadOnly: false
   # -- Start a DAG paused when it is registered for the first time (`dags_are_paused_at_creation`, Airflow's setting of the same name), so its schedule creates no run until someone unpauses it. A DAG's own `is_paused_upon_creation` wins over it. Applies only on creation: a redeploy never pauses or unpauses an existing DAG. Set `false` to register new DAGs active, as releases before 0.5.4 did. Rendered as `DEXAFLOW_DAGS_ARE_PAUSED_AT_CREATION`.
   dagsArePausedAtCreation: true
@@ -441,7 +441,7 @@ auth:
     audience: ""
     # -- The string claim naming the Dexaflow tenant.
     tenantClaim: tenant_id
-    # -- Tenants the issuer may sign in to; `["*"]` allows every tenant. Required when `issuer` is set.
+    # -- Tenants the issuer may sign in to; `["*"]` allows every tenant. Required when `issuer` is set. A single-tenant install lists `default` only: under `tenancy.mode: single` another name finds no tenant, and the NOTES and the boot log say so.
     allowedTenants: []
     # -- Longest `exp - iat` a handoff token may have. `0` uses 120 seconds; at most 600.
     maxLifetimeSeconds: 0
@@ -451,7 +451,7 @@ auth:
     bearerAudiences: []
     # -- Longest `exp - iat` a bearer token may have. `0` uses 900 seconds; at most 3600.
     bearerMaxLifetimeSeconds: 0
-    # -- Binds every browser session to its tenant's host when each tenant is served on its own host, for example `{tenant}.example.com` (#1463). A handoff is then accepted only on the host of the token's tenant, and a session cookie only on the host of the session's tenant; the `Authorization` header is not bound. Behind an ingress that rewrites `Host`, list it in `config.trustedProxies` so its `X-Forwarded-Host` is used. Empty (the default) binds nothing.
+    # -- Multi-tenant installs only. Binds every browser session to its tenant's host when each tenant is served on its own host, for example `{tenant}.example.com` (#1463). A handoff is then accepted only on the host of the token's tenant, and a session cookie only on the host of the session's tenant; the `Authorization` header is not bound. Behind an ingress that rewrites `Host`, list it in `config.trustedProxies` so its `X-Forwarded-Host` is used. Empty (the default) binds nothing.
     hostPattern: ""
     # -- Makes the issuer the only way to deploy (#1773): registering a DAG version, its dry run, setting the current version and deleting a DAG then take only a bearer the issuer minted for this audience alone with the `dexaflow:deploy` scope, and a UI session, a password login, an API token or a bearer of another audience is refused with 403. Must differ from `audience` and every `bearerAudiences` entry, and needs `issuer` (the chart fails to render otherwise). Empty (the default) changes nothing.
     deployAudience: ""
@@ -639,7 +639,7 @@ execution:
   maxWorkerLifetime: 1h
   # -- How long an idle warm worker is kept before it is recycled (ADR 0058 D6). A Go duration string (`5m`, `90s`). This is also what drains the pool of a superseded dag_version after a deploy. Ignored while `warmPoolsEnabled` is false.
   workerIdleTtl: 5m
-  # -- Cap on the TOTAL warm pods one tenant may hold across ALL its dag_versions (ADR 0058 M4). Where `maxPoolSize` bounds one version, this bounds a tenant's aggregate footprint so one team cannot pin idle pods and starve neighbours on a shared cluster. Enforced by refusing to create new warm pods, never by deleting a busy worker. The idle floors of versions with an active run are created even above the cap, unless busy workers already hold the tenant's budget, in which case the missing workers are created on a later tick; prewarmed pools (ADR 0082) share what is left and are served after those floors, and a prewarmed pool whose share drops keeps its idle workers until `workerIdleTtl` retires them, so the tenant can exceed the cap by those workers for at most one `workerIdleTtl` after each drop. Ignored while `warmPoolsEnabled` is false.
+  # -- Cap on the TOTAL warm pods one tenant may hold across ALL its dag_versions (ADR 0058 M4). With one tenant it is the install's warm pod cap. Where `maxPoolSize` bounds one version, this bounds a tenant's aggregate footprint so one team cannot pin idle pods and starve neighbours on a shared cluster. Enforced by refusing to create new warm pods, never by deleting a busy worker. The idle floors of versions with an active run are created even above the cap, unless busy workers already hold the tenant's budget, in which case the missing workers are created on a later tick; prewarmed pools (ADR 0082) share what is left and are served after those floors, and a prewarmed pool whose share drops keeps its idle workers until `workerIdleTtl` retires them, so the tenant can exceed the cap by those workers for at most one `workerIdleTtl` after each drop. Ignored while `warmPoolsEnabled` is false.
   maxWarmPodsPerTenant: 100
   # -- Mount every warm worker's root filesystem read only, give each attempt its own `HOME` and XDG dirs inside the scratch the worker wipes between attempts, and empty the `/tmp` emptyDir and `/dev/shm` before each attempt and again as soon as it ends, so nothing one attempt writes reaches the next one on the same worker. Off by default because a task that writes outside `$HOME`, `$TMPDIR`, `/tmp` and `/dev/shm` fails with it on. Takes effect on warm pods created after it is turned on; running warm pods keep their spec until they recycle. Dedicated task pods are not affected. Ignored while `warmPoolsEnabled` is false.
   warmReadOnlyRootFilesystem: false
