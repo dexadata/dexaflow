@@ -78,6 +78,14 @@ type deployServer struct {
 	commits     map[string]string
 	images      map[string]string
 	currentPuts []string
+	// dirty lists the labels whose build_info says they were built from a
+	// checkout with uncommitted changes. swapAfterDetails, when set, makes
+	// swapTo current once that many /details reads were answered: another
+	// pipeline that registers between the deploy's check and its switch.
+	dirty            map[string]bool
+	swapAfterDetails int
+	swapTo           string
+	detailsReads     int
 }
 
 // detailsJSON is the details answer: the current label and the fields the
@@ -156,6 +164,10 @@ func (s *deployServer) serveRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/details") {
+		if s.swapAfterDetails > 0 && s.detailsReads == s.swapAfterDetails {
+			s.current = s.swapTo
+		}
+		s.detailsReads++
 		current := `"` + s.current + `"`
 		if s.nullCurrent {
 			current = "null"
@@ -175,7 +187,7 @@ func (s *deployServer) serveRead(w http.ResponseWriter, r *http.Request) {
 func (s *deployServer) versionJSON(i int, l string) string {
 	build := "null"
 	if c := s.commits[l]; c != "" {
-		build = fmt.Sprintf(`{"commit":%q}`, c)
+		build = fmt.Sprintf(`{"commit":%q,"dirty":%v}`, c, s.dirty[l])
 	}
 	return fmt.Sprintf(`{"bundle_version":%q,"version_number":%d,"is_current":%v,"image":%q,"build_info":%s}`,
 		l, i+1, l == s.current, s.images[l], build)

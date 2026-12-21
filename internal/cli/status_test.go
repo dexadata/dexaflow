@@ -36,6 +36,15 @@ type statusDagFake struct {
 	// its build_info and its pinned image; unset, the answer has none.
 	commits map[string]string
 	images  map[string]string
+	// dirty lists the labels whose build_info says they were built from a
+	// checkout with uncommitted changes.
+	dirty map[string]bool
+	// swapAfterDetails, when set, makes swapTo current once that many
+	// details reads were answered: another pipeline that switches the
+	// version between a check and the write that follows it.
+	swapAfterDetails int
+	swapTo           string
+	detailsReads     int
 	// pageCap, when set, is the most versions one page holds, whatever
 	// limit asks for, as Airflow's maximum_page_limit does; 0 serves every
 	// version on one page, ignoring limit and offset, as Dexaflow does.
@@ -108,6 +117,12 @@ func (s *statusServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *statusServer) serveDag(w http.ResponseWriter, r *http.Request, id, sub string, d *statusDagFake) {
 	switch sub {
 	case "details":
+		if d.swapAfterDetails > 0 && d.detailsReads == d.swapAfterDetails {
+			for i := range d.versions {
+				d.versions[i].current = d.versions[i].label == d.swapTo
+			}
+		}
+		d.detailsReads++
 		current := "null"
 		for _, v := range d.versions {
 			if v.current {
@@ -149,7 +164,7 @@ func (d *statusDagFake) versionsPage(id string, r *http.Request) string {
 			current = ""
 		}
 		if c := d.commits[v.label]; c != "" {
-			current += fmt.Sprintf(`,"build_info":{"commit":%q}`, c)
+			current += fmt.Sprintf(`,"build_info":{"commit":%q,"dirty":%v}`, c, d.dirty[v.label])
 		}
 		if img := d.images[v.label]; img != "" {
 			current += fmt.Sprintf(`,"image":%q`, img)

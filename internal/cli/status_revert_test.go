@@ -32,7 +32,7 @@ func TestStatusShowsARevertAsDrift(t *testing.T) {
 		t.Fatalf("exit %d (err %v), want 1\n%s", exitCodeOf(err), err, out)
 	}
 	line := lineOf(out, "older ")
-	for _, want := range []string{"drift", "a deploy makes " + f.labels["older"] + " current again"} {
+	for _, want := range []string{"drift", "a deploy makes " + f.labels["older"] + " current again if its image is still in the registry"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("older: %q does not say %q\n%s", line, want, out)
 		}
@@ -48,6 +48,10 @@ func TestStatusShowsARevertAsDrift(t *testing.T) {
 func TestSyncAppliesARevertWithoutRollback(t *testing.T) {
 	f := newSyncFixture(t)
 	f.revertWorkspace(t, func(head string) string { return head })
+	out, _, _ := f.sync(t, "--dry-run")
+	if l := lineOf(out, "older "); !strings.Contains(l, "make "+f.labels["older"]+" (#1) current again (revert) if its image is still in the registry") {
+		t.Errorf("dry run: older: %q\n%s", l, out)
+	}
 	out, _, err := f.sync(t, "--yes")
 	if exitCodeOf(err) != 0 {
 		t.Fatalf("exit %d (err %v), want 0\n%s", exitCodeOf(err), err, out)
@@ -89,6 +93,46 @@ func TestSyncRefusesARevertWhoseImageIsGone(t *testing.T) {
 	}
 	if hasWrite(f.fake.writesOf(), "older/currentVersion") {
 		t.Errorf("switched to an image the registry lost: %v", f.fake.writesOf())
+	}
+}
+
+// TestSyncDoesNotUndoARollback: the workspace holds v2's content and the
+// commit v1 was built from, but v1 is current by a rollback after v2: sync
+// leaves it behind, to undo only with --rollback.
+func TestSyncDoesNotUndoARollback(t *testing.T) {
+	f := newSyncFixture(t)
+	head := f.revertWorkspace(t, func(head string) string { return head })
+	d := f.fake.st.dags["older"]
+	d.versions = []statusVersionFake{{"v-base", 1, "2026-09-01T00:00:00Z", true}, {f.labels["older"], 2, "2026-09-05T10:00:00Z", false}}
+	d.commits = map[string]string{"v-base": head, f.labels["older"]: head}
+	out, _, err := f.sync(t, "--yes")
+	if exitCodeOf(err) != syncExitDrift {
+		t.Errorf("exit %d (err %v), want 1\n%s", exitCodeOf(err), err, out)
+	}
+	if l := lineOf(out, "older "); !strings.Contains(l, "behind") || !strings.Contains(l, "--rollback") {
+		t.Errorf("older: %q, want behind and --rollback\n%s", l, out)
+	}
+	if hasWrite(f.fake.writesOf(), "older/currentVersion") {
+		t.Errorf("sync undid a rollback: %v", f.fake.writesOf())
+	}
+}
+
+// TestSyncRevertStopsWhenTheCurrentChanges: the current version changes
+// between the plan and the switch, so the revert is not made over it.
+func TestSyncRevertStopsWhenTheCurrentChanges(t *testing.T) {
+	f := newSyncFixture(t)
+	f.revertWorkspace(t, func(head string) string { return head })
+	d := f.fake.st.dags["older"]
+	d.swapAfterDetails, d.swapTo = 1, f.labels["older"]
+	out, _, err := f.sync(t, "--yes")
+	if exitCodeOf(err) != syncExitError {
+		t.Errorf("exit %d (err %v), want 2\n%s", exitCodeOf(err), err, out)
+	}
+	if l := lineOf(out, "older "); !strings.Contains(l, "the current version of older changed from v-newer to "+f.labels["older"]) {
+		t.Errorf("older: %q\n%s", l, out)
+	}
+	if hasWrite(f.fake.writesOf(), "older/currentVersion") {
+		t.Errorf("switched over a current version that changed: %v", f.fake.writesOf())
 	}
 }
 

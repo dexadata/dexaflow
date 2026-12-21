@@ -180,6 +180,153 @@ func TestDeployRefusesARevertWhoseImageIsGone(t *testing.T) {
 			t.Errorf("error %q does not say %q", err, want)
 		}
 	}
+	if strings.Contains(err.Error(), "could not read the registry") {
+		t.Errorf("a missing image is not a registry failure: %q", err)
+	}
+	c.nothingDone(t)
+}
+
+// TestDeployRefusesARevertWhenTheRegistryCannotBeRead: the registry refuses
+// the read (401), which says nothing about whether the image is there, so
+// the revert is refused with the credentials to check, not as a missing
+// image.
+func TestDeployRefusesARevertWhenTheRegistryCannotBeRead(t *testing.T) {
+	c := newRevertCase(t, func(c *revertCase) string { return c.first })
+	c.reg.basicAuth = "u:p"
+	_, _, err := c.deploy(t)
+	if err == nil {
+		t.Fatal("a revert whose image cannot be read must be refused")
+	}
+	for _, want := range []string{"could not read the registry", "dexaflow registry login", "retry"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not say %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "not in the registry") {
+		t.Errorf("a registry failure is not a missing image: %q", err)
+	}
+	c.nothingDone(t)
+}
+
+// TestDeployDoesNotUndoARollback: deploy v1, deploy v2, rollback to v1, then
+// deploy at v2's commit. The content is v2's, an older registered version
+// by the server's answer, and the checkout contains v1's commit, but v2 is
+// numbered above the current v1: v1 is current by a rollback, which a
+// deploy does not undo.
+func TestDeployDoesNotUndoARollback(t *testing.T) {
+	c := newRevertCase(t, func(c *revertCase) string { return c.first })
+	c.fake.registered = []string{"LA", c.label}
+	c.fake.current = "LA"
+	c.fake.commits = map[string]string{"LA": c.first, c.label: c.later}
+	c.fake.images["LA"] = c.fake.images["LB"]
+	_, _, err := c.deploy(t)
+	if err == nil {
+		t.Fatal("a deploy must not undo a rollback")
+	}
+	for _, want := range []string{"version LA (#1) was made current by a rollback after " + c.label + " (#2)",
+		"a deploy does not undo it", "dexaflow rollback etl --to " + c.label} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not say %q", err, want)
+		}
+	}
+	c.nothingDone(t)
+}
+
+// TestDeployRefusesARevertWhenTheCurrentIsNotTheNewest: v1, v2 and v3 are
+// registered and v2 is current, so v3 was rolled back: the deploy of v1's
+// content does not decide past that rollback.
+func TestDeployRefusesARevertWhenTheCurrentIsNotTheNewest(t *testing.T) {
+	c := newRevertCase(t, func(c *revertCase) string { return c.first })
+	c.fake.registered = []string{c.label, "LB", "LC"}
+	c.fake.commits["LC"] = c.first
+	_, _, err := c.deploy(t)
+	if err == nil {
+		t.Fatal("a revert past a rollback must be refused")
+	}
+	for _, want := range []string{"version LB (#2) was made current by a rollback after LC (#3)", "a deploy does not undo it"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not say %q", err, want)
+		}
+	}
+	c.nothingDone(t)
+}
+
+// TestDeployRefusesARevertPastAVersionFromAnotherBranch: v3, current and
+// newest, was built from a commit this checkout contains, but v2, between
+// v1 and v3, was built from a commit on another branch. The checkout does
+// not contain every version above v1, so it is not taken as a revert.
+func TestDeployRefusesARevertPastAVersionFromAnotherBranch(t *testing.T) {
+	c := newRevertCase(t, func(c *revertCase) string { return c.first })
+	gitRun(t, c.dir, "checkout", "-q", "-b", "side")
+	gitRun(t, c.dir, "commit", "-q", "--allow-empty", "-m", "side")
+	side := gitOutput(context.Background(), c.dir, "rev-parse", "HEAD")
+	gitRun(t, c.dir, "checkout", "-q", "-")
+	c.fake.registered = []string{c.label, "LB", "LC"}
+	c.fake.current = "LC"
+	c.fake.commits = map[string]string{c.label: c.first, "LB": side, "LC": c.first}
+	c.fake.images["LC"] = c.fake.images["LB"]
+	_, _, err := c.deploy(t)
+	if err == nil {
+		t.Fatal("a checkout without every newer version's commit must be refused")
+	}
+	if want := "this checkout does not contain the commit " + side[:7] + " of version LB (#2)"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q does not say %q", err, want)
+	}
+	c.nothingDone(t)
+}
+
+// TestDeployRefusesARevertPastADirtyBuild: the current version was built
+// from a checkout with uncommitted changes, so its commit does not say what
+// it ran: a clean checkout of that commit is not taken as a revert.
+func TestDeployRefusesARevertPastADirtyBuild(t *testing.T) {
+	c := newRevertCase(t, func(c *revertCase) string { return c.first })
+	c.fake.dirty = map[string]bool{"LB": true}
+	_, _, err := c.deploy(t)
+	if err == nil {
+		t.Fatal("a revert past a dirty build must be refused")
+	}
+	if want := "version LB (#2) was built from a checkout with uncommitted changes"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q does not say %q", err, want)
+	}
+	c.nothingDone(t)
+}
+
+// TestDeployRevertStopsWhenTheCurrentChanges: another pipeline makes a
+// version current between the deploy's check and its switch, so the revert
+// is not made over it.
+func TestDeployRevertStopsWhenTheCurrentChanges(t *testing.T) {
+	c := newRevertCase(t, func(c *revertCase) string { return c.first })
+	c.fake.swapAfterDetails, c.fake.swapTo = 1, "LX"
+	_, _, err := c.deploy(t)
+	if err == nil {
+		t.Fatal("a revert over a current version that changed must stop")
+	}
+	if want := "the current version of etl changed from LB to LX"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q does not say %q", err, want)
+	}
+	c.nothingDone(t)
+}
+
+// TestDeployShallowBoundaryHintsToFetch: the shallow clone holds the
+// current version's commit (fetched by its tag) but not the history between
+// it and HEAD, so git cannot see the ancestry: the refusal says to fetch the
+// history, as when the commit is missing.
+func TestDeployShallowBoundaryHintsToFetch(t *testing.T) {
+	c := newRevertCase(t, func(c *revertCase) string { return c.first })
+	gitRun(t, c.dir, "tag", "built", c.first)
+	shallow := filepath.Join(t.TempDir(), "clone")
+	gitRun(t, c.dir, "clone", "-q", "--depth", "1", "file://"+c.dir, shallow)
+	gitRun(t, shallow, "fetch", "-q", "--depth", "1", "origin", "tag", "built")
+	c.dir = shallow
+	_, _, err := c.deploy(t)
+	if err == nil {
+		t.Fatal("a shallow clone cut between the commits must be refused")
+	}
+	for _, want := range []string{"does not contain the current version's commit " + c.first[:7], "fetch the history"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not say %q", err, want)
+		}
+	}
 	c.nothingDone(t)
 }
 
@@ -201,7 +348,7 @@ func TestDeployPlanShowsARevert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plan: %v\n%s", err, errOut)
 	}
-	for _, want := range []string{"build       no", "register    no", "make current " + c.label + " (#1)", "a revert"} {
+	for _, want := range []string{"build       no", "register    no", "current     make " + c.label + " (#1) current again", "a revert"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("plan does not say %q:\n%s", want, out)
 		}
