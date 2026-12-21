@@ -53,8 +53,8 @@ func TestTriggerAtMaxActiveRunsAnswersQueuedIntegration(t *testing.T) {
 	}
 	for _, id := range []string{"event_1", "event_2"} {
 		code, state, raw := trigger(id)
-		if code != http.StatusCreated || state != string(domain.DagRunStateQueued) {
-			t.Fatalf("trigger %s with max_active_runs=1 = %d state %q (%s), want 201 with the run queued", id, code, state, raw)
+		if code != http.StatusOK || state != string(domain.DagRunStateQueued) {
+			t.Fatalf("trigger %s with max_active_runs=1 = %d state %q (%s), want 200 with the run queued", id, code, state, raw)
 		}
 	}
 	if code, _, raw := trigger("event_3"); code != http.StatusForbidden {

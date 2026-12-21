@@ -166,3 +166,21 @@ func TestToTaskResponseReportsThePastFlags(t *testing.T) {
 		}
 	}
 }
+
+// triggered_by names what started the run, with Airflow's values (#2868): the
+// timetable for a scheduled run, a backfill, an asset event, and the REST API
+// for a manual trigger. It was always null.
+func TestToDagRunDTOReportsTriggeredBy(t *testing.T) {
+	for runType, want := range map[string]string{
+		"scheduled": "timetable", "backfill": "backfill", "dataset": "asset",
+		"asset_triggered": "asset", "manual": "rest_api",
+	} {
+		got := toDagRunDTO(domain.DagRun{DagID: "d", RunID: "r", RunType: runType}).TriggeredBy
+		if got == nil || *got != want {
+			t.Errorf("run_type %s: triggered_by = %v, want %s", runType, got, want)
+		}
+	}
+	if got := toDagRunDTO(domain.DagRun{RunType: "something_new"}).TriggeredBy; got != nil {
+		t.Errorf("an unknown run type reads triggered_by %q, want null", *got)
+	}
+}
