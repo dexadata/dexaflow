@@ -475,6 +475,12 @@ type RetentionSection struct {
 	// many days ago, oldest first in the order the service API serves them.
 	// Default 30; 0 keeps every event.
 	UsageEventsDays int `mapstructure:"usage_events_days"`
+	// TaskStateStoreDays is the default retention of a task state store key
+	// (ADR 0123), Airflow's [state_store] default_retention_days: a key set
+	// without its own retention expires this many days after it was written.
+	// Default 30; 0 never expires. The hourly cleanup deletes expired keys,
+	// whether or not the janitor's other classes are on.
+	TaskStateStoreDays int `mapstructure:"task_state_store_days"`
 	// DryRun only counts the rows a cycle would delete, logs the counts and
 	// exports them as gauges, and deletes nothing.
 	DryRun bool `mapstructure:"dry_run"`
@@ -526,6 +532,9 @@ func (r RetentionSection) ValidateWith(usageRecording bool) error {
 	}
 	if r.UsageEventsDays < 0 {
 		return fmt.Errorf("retention.usage_events_days must be >= 0 (got %d); 0 keeps every usage event", r.UsageEventsDays)
+	}
+	if r.TaskStateStoreDays < 0 {
+		return fmt.Errorf("retention.task_state_store_days must be >= 0 (got %d); 0 never expires a key", r.TaskStateStoreDays)
 	}
 	if !r.Active(usageRecording) {
 		return nil

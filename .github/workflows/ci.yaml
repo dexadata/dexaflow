@@ -1849,6 +1849,10 @@ jobs:
       # RuntimeTaskInstance (#1843): a pin bump that widens the gap fails here.
       - name: Task context contract
         run: python -m pytest runtime/python/tests/test_task_sdk_context_contract.py -q
+      # The Task SDK's ResumableJobMixin reattaches to its job on a retry
+      # through context["task_state_store"] (ADR 0123, #2854).
+      - name: Task state store contract
+        run: python -m pytest runtime/python/tests/test_task_state_store.py -q
       # A captured operator's on_failure_callback, read off its task in a real
       # dag.py (#484): the Airflow-free runtime job cannot import one.
       - name: Operator callback contract

@@ -216,12 +216,16 @@ type Server struct {
 	// without a trailing slash; GetTaskSpec builds each try's log_url from it
 	// (#2565). Empty sends no log_url. Set once after the listener starts, so
 	// it is read atomically.
-	publicURL            atomic.Pointer[string]
-	tailBudget           *tailBudget
-	secrets              SecretsStore
-	secretAudit          SecretScopeAuditor
-	emptyScopeWarned     emptyScopeWarnings
-	liveness             TaskLivenessChecker
+	publicURL        atomic.Pointer[string]
+	tailBudget       *tailBudget
+	secrets          SecretsStore
+	secretAudit      SecretScopeAuditor
+	emptyScopeWarned emptyScopeWarnings
+	liveness         TaskLivenessChecker
+	// taskState serves the task state store (ADR 0123); nil answers
+	// Unimplemented. taskStateRetention is the default expiry of a key.
+	taskState            TaskStateStore
+	taskStateRetention   time.Duration
 	livenessMode         string
 	livenessAudit        SecretLivenessAuditor
 	exchangeAudit        TokenExchangeAuditor

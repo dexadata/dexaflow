@@ -95,23 +95,12 @@ func registerAirflow33Unserved(r gin.IRouter) {
 	r.PUT("/api/v2/assets/:asset_id/state-store/:key", notAvailable(featureStateStore))
 	r.DELETE("/api/v2/assets/:asset_id/state-store/:key", notAvailable(featureStateStore))
 
-	ti := "/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store"
-	r.DELETE(ti, notAvailable(featureStateStore))
-	r.PUT(ti+"/:key", notAvailable(featureStateStore))
-	r.DELETE(ti+"/:key", notAvailable(featureStateStore))
+	// The task state store is the task's own memory (ADR 0123): the API reads
+	// and deletes it (registerTaskStateStore) but does not write it.
+	r.PUT(taskStateStorePath+"/:key", notAvailable(featureStateStore))
 
 	r.GET("/ui/partitioned_dag_runs", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"partitioned_dag_runs": []any{}, "total": 0})
 	})
 	r.GET("/ui/pending_partitioned_dag_run/:dag_id", notAvailable(featurePartitionRuns))
-}
-
-// serveTaskStateStore answers a task state store read from the task instance
-// catch-all: the list is empty, a single key is not available.
-func serveTaskStateStore(c *gin.Context, action string) {
-	if action == "state-store" {
-		apiEmptyCollection("task_state_store")(c)
-		return
-	}
-	abortNotAvailable(c, featureStateStore)
 }

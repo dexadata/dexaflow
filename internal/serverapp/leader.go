@@ -85,6 +85,9 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 	}
 	// The UI's public address prefixes each try's log_url (#2565).
 	agentSrv.SetPublicURL(cfg.Server.PublicURL)
+	// The task state store (ADR 0123): keys set without a retention expire
+	// after retention.task_state_store_days.
+	agentSrv.SetTaskStateStore(agentExec, time.Duration(cfg.Retention.TaskStateStoreDays)*24*time.Hour)
 	// Meter task tokens that predate the attempt_epoch claim (ADR 0051 amendment)
 	// and refused agent bearers by reason (#1125).
 	if metrics != nil {
@@ -109,7 +112,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 	}
 	// XCom-TTL and log-retention janitors are maintenance the scheduler owns; the
 	// api role runs no background writers.
-	startCleanup(ctx, storage.NewXComIndex(schedPG), logSink, cfg.Logs.Dir, logger)
+	startCleanup(ctx, storage.NewXComIndex(schedPG), storage.NewTaskStateRepo(schedPG), logSink, cfg.Logs.Dir, logger)
 
 	drain := func() {}
 	if cfg.Scheduler.Enabled {

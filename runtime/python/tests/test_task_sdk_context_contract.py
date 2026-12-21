@@ -46,7 +46,6 @@ CONTEXT_KEYS_NOT_PROVIDED = {
     "prev_end_date_success": "the previous successful run is not delivered",
     "reason": "only a DAG-level callback's context carries it (ADR 0113)",
     "task_reschedule_count": "the agent delivers the first reschedule time, not the count",
-    "task_state_store": "Dexaflow has no task state store",
     "test_mode": "the Task SDK itself does not set it",
 }
 
@@ -89,6 +88,8 @@ DAGRUN_ATTRIBUTES_NOT_PROVIDED = {
 
 # Every value the agent delivers, so the context is the fullest the runtime builds.
 _AGENT_ENV = {
+    # The agent offers the task state store on a socket (ADR 0123).
+    "DEXAFLOW_TASK_STATE_SOCKET": "/nonexistent/state.sock",
     "LEOFLOW_DAG_ID": "report",
     "LEOFLOW_TASK_ID": "build",
     "LEOFLOW_RUN_ID": "scheduled__2026-06-14T05:30:00+00:00",
@@ -279,7 +280,9 @@ def test_dag_callback_context_is_the_task_context_and_reason(tmp_path, monkeypat
     # A DAG-level callback answers a settled run, not a raised error, so like
     # Airflow it gets no "exception" (ADR 0113); a Task SDK that annotates the
     # key must not make it expected here.
-    expected = _sdk_context_keys() - (set(CONTEXT_KEYS_NOT_PROVIDED) - {"reason"}) - {"exception"}
+    # Nor a task state store: it belongs to a task instance (ADR 0123).
+    expected = (_sdk_context_keys() - (set(CONTEXT_KEYS_NOT_PROVIDED) - {"reason"})
+                - {"exception", "task_state_store"})
     assert set(context) == expected
     assert context["reason"] == "task_failure"
     assert context["ti"].task_id == "build" and context["ti"].state == "failed"

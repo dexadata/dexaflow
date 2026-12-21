@@ -484,7 +484,7 @@ func (r *Repository) clearInTx(ctx context.Context, q *queries.Queries, dag quer
 		return nil, err
 	}
 	cleared = append(cleared, restored...)
-	if err := r.deleteClearedXCom(ctx, q, run, cleared); err != nil {
+	if err := r.deleteClearedXComAndState(ctx, q, run, cleared); err != nil {
 		return nil, err
 	}
 	if opts.ResetDagRun {
@@ -537,12 +537,13 @@ func reopenRun(ctx context.Context, q *queries.Queries, dag queries.Dag, run que
 	return nil
 }
 
-// deleteClearedXCom removes the XCom of the cleared task instances: their index
+// deleteClearedXComAndState removes the XCom and the task state of the cleared
+// task instances. XCom: their index
 // rows inside the clear transaction, then their stored values. XCom carries no
 // try number, so without this the new attempt's downstream reads the previous
 // attempt's values for every key the new attempt does not overwrite (#1131).
 // Airflow likewise never lets an attempt see another attempt's XCom.
-func (r *Repository) deleteClearedXCom(ctx context.Context, q *queries.Queries, run queries.DagRun, taskIDs []string) error {
+func (r *Repository) deleteClearedXComAndState(ctx context.Context, q *queries.Queries, run queries.DagRun, taskIDs []string) error {
 	if len(taskIDs) == 0 {
 		return nil
 	}
@@ -554,6 +555,13 @@ func (r *Repository) deleteClearedXCom(ctx context.Context, q *queries.Queries, 
 	}
 	if err := deleteXComValues(ctx, r.xcomValues, keys); err != nil {
 		return fmt.Errorf("deleting the cleared tasks' xcom values: %w", err)
+	}
+	// A cleared task starts without the state its earlier tries kept, as on
+	// Airflow; a retry keeps it (ADR 0123).
+	if err := q.DeleteTaskStateForTasks(ctx, queries.DeleteTaskStateForTasksParams{
+		TenantID: run.TenantID, DagRunID: run.ID, TaskIds: taskIDs,
+	}); err != nil {
+		return fmt.Errorf("deleting the cleared tasks' state: %w", err)
 	}
 	return nil
 }
