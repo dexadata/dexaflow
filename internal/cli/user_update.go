@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
+
 	"github.com/spf13/cobra"
 
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
@@ -44,7 +46,7 @@ func newUpdateUserCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			c, err := cliAPIClient(server, token)
+			c, err := httpclient.NewAPI(server, token)
 			if err != nil {
 				return err
 			}
