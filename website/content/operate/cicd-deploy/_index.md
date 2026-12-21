@@ -86,8 +86,8 @@ same command into CI.
 Registry auth, RBAC scope, non-root images, private-registry pulls, and the
 `--dag-version`/`409` gotcha are exactly the errors CI hits first, since a
 runner has none of a laptop's ambient state (no `docker login`, no
-`dexaflow auth login` session, often a shallow clone with no tags for the
-default version label to start from). **[Deploy prerequisites & why shortcuts fail](/operate/deploy-prerequisites/)**
+`dexaflow auth login` session, often a shallow clone without the history
+`--changed-since` and the revert check read). **[Deploy prerequisites & why shortcuts fail](/operate/deploy-prerequisites/)**
 has the exact error and fix for each.
 {{% /alert %}}
 
@@ -318,10 +318,12 @@ The JSON document has one entry per DAG:
 `created` says a new version was registered and `dag_created` that it was
 the DAG's first. `status` is `registered` (a new version), `unchanged` (the server already had
 this exact content), `current` (the content label is the current version, so
-nothing was built), `skipped` (unchanged since the `--changed-since` ref, with
+nothing was built), `reverted` (the content label was an older version, made
+current again as a revert with nothing built), `skipped` (unchanged since the `--changed-since` ref, with
 `reason`), or `failed` (one DAG of `--all`, with `error`). With
 `--plan` it is `planned` or `refused`, and a `plan` object carries `build`,
-`push`, `register` and `reason`, and `source_mode: true` for a deploy in
+`push`, `register` and `reason`, `make_current` (the `label` and
+`version_number` a revert makes current again) when the deploy is a revert, and `source_mode: true` for a deploy in
 [source mode](/operate/source-mode/#deploying-in-source-mode). `links` and
 `checks` carry what the server added to the register's answer, when it added
 any ([Links and checks from the server](#links-and-checks-from-the-server)).
@@ -408,9 +410,8 @@ Two behaviours matter more than the loop itself:
   afterwards.
 
 With no `--dag-version` / `--sha` it derives them the same way `deploy` does,
-per project: the version label from `git describe` in the project's directory
-plus a hash of that project's content, and the short commit hash of that
-directory. (`deploy` has no `--sha` flag at all; it always derives the sha.)
+per project: the version label `c-<hash>` of that project's content, and the
+short commit hash of that directory. (`deploy` has no `--sha` flag at all; it always derives the sha.)
 
 Using it **as** your CI, in place of `deploy --all --changed-since`, is a
 deliberate trade: one job rebuilds everything on any change, so build time

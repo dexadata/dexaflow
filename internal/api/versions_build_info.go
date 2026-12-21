@@ -23,11 +23,16 @@ var buildInfoParams = []struct {
 	{"build_cli_version", func(b *domain.BuildInfo, v string) { b.CLIVersion = v }},
 }
 
+// buildDirtyParam is the query parameter that says the sources had
+// uncommitted changes: "true" or "false", anything else is refused.
+const buildDirtyParam = "build_dirty"
+
 // buildInfoQuery reads the optional build_* query parameters of a register:
 // nil when none is sent. Build info is metadata of the register, not part of
 // dag.json, so it never changes the spec, its hash or the version label. It
 // is the caller's claim, external input checked by domain.BuildInfo.Validate;
 // a parameter sent empty or breaking its rule is refused, named in the error.
+// build_dirty is a boolean, "true" or "false".
 func buildInfoQuery(c *gin.Context) (*domain.BuildInfo, error) {
 	var out domain.BuildInfo
 	sent := false
@@ -45,6 +50,16 @@ func buildInfoQuery(c *gin.Context) (*domain.BuildInfo, error) {
 			return nil, errors.New(p.name + ": " + fieldRule(err))
 		}
 		p.set(&out, raw)
+		sent = true
+	}
+	if raw, ok := c.GetQuery(buildDirtyParam); ok {
+		switch raw {
+		case "true":
+			out.Dirty = true
+		case "false":
+		default:
+			return nil, errors.New(buildDirtyParam + ` must be "true" or "false"`)
+		}
 		sent = true
 	}
 	if !sent {

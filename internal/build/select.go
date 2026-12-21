@@ -232,6 +232,13 @@ func unwrap(err error) error {
 	return err
 }
 
+// IsManifestNotFound reports whether err, from Registry.Resolve, says the
+// registry has no such manifest (404, MANIFEST_UNKNOWN or NAME_UNKNOWN), as
+// opposed to a registry that could not be read.
+func IsManifestNotFound(err error) bool {
+	return notFound(err)
+}
+
 // notFound reports whether err says the registry has no such manifest, as
 // opposed to a registry that could not be read.
 func notFound(err error) bool {
