@@ -1857,6 +1857,10 @@ jobs:
       # (#2480): the runtime must set the SDK's current context around both.
       - name: Current context contract
         run: python -m pytest runtime/python/tests/test_task_sdk_current_context.py -q
+      # An operator's execute() runs inside the SDK's ExecutorSafeguard, as the
+      # task runner starts it (#2853): no warning, nested-call guard satisfied.
+      - name: Executor safeguard contract
+        run: python -m pytest runtime/python/tests/test_task_sdk_executor_safeguard.py -q
       # PythonSensor, @task.sensor and TimeDeltaSensor with the args the compiler
       # writes (#2339): the callable read off the task, timedeltas rebuilt.
       - name: Sensor contract
