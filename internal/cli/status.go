@@ -362,6 +362,9 @@ func dagStatusOf(cmd *cobra.Command, p statusProject, remote remoteDag, cluster 
 		ds.State = stateInSync
 	case deployStale:
 		ds.State, ds.MatchedVersion = stateBehind, remote.version(label)
+		if c, v := judgeRevert(cmdContext(cmd), p.dir, remote.registered, label, current); v.ok {
+			ds.State, ds.Revert, ds.revertTarget = stateDrift, true, c.target
+		}
 	case deployUnknown:
 		ds.State = stateDrift
 		if current == "" {
@@ -394,7 +397,10 @@ type remoteDag struct {
 	currentLabel string
 	current      *statusVersion
 	versions     []statusVersion
-	lastRun      *statusRun
+	// registered is the versions as listed, with the image and commit a
+	// revert reads.
+	registered []registeredVersion
+	lastRun    *statusRun
 	// err is a read of this DAG that failed while the server answered.
 	err error
 }
@@ -483,7 +489,7 @@ func (rd remoteReader) read(ctx context.Context, dagID string) (remoteDag, error
 	if err != nil {
 		return remoteDag{}, err
 	}
-	r := remoteDag{found: true, paused: details.IsPaused, currentLabel: valueOf(details.BundleVersion)}
+	r := remoteDag{found: true, paused: details.IsPaused, currentLabel: valueOf(details.BundleVersion), registered: versions}
 	for _, v := range versions {
 		r.versions = append(r.versions, statusVersion{Label: v.Label, VersionNumber: v.Number, CreatedAt: v.CreatedAt})
 	}

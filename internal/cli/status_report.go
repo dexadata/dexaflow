@@ -62,9 +62,15 @@ type dagStatus struct {
 	// MatchedVersion is the older version the local content equals, for
 	// behind.
 	MatchedVersion *statusVersion `json:"matched_version,omitempty"`
-	IsPaused       *bool          `json:"is_paused"`
-	LastRun        *statusRun     `json:"last_run"`
-	Error          string         `json:"error,omitempty"`
+	// Revert marks drift whose local content equals MatchedVersion, in a
+	// checkout that contains the commit the current version was built
+	// from: a deploy makes that version current again (ADR 0121).
+	Revert   bool       `json:"revert,omitempty"`
+	IsPaused *bool      `json:"is_paused"`
+	LastRun  *statusRun `json:"last_run"`
+	Error    string     `json:"error,omitempty"`
+	// revertTarget is the version a revert makes current, with its image.
+	revertTarget registeredVersion
 }
 
 // statusVersion is a registered version of a DAG.
@@ -218,6 +224,10 @@ func (d dagStatus) describe() string {
 	case stateBehind:
 		return "behind: local equals " + d.LocalVersion
 	case stateDrift:
+		if d.Revert {
+			return "drift: local equals the older " + describeStatusVersion(d.LocalVersion, d.MatchedVersion) +
+				" (a revert); a deploy makes " + d.LocalVersion + " current again"
+		}
 		return "drift: local changes not deployed"
 	case stateNotDeployed:
 		return "not deployed"

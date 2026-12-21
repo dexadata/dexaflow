@@ -303,8 +303,13 @@ func pruneRefusal(rep *syncReport, ws *WorkspaceSpec, o syncOptions) string {
 	return ""
 }
 
+// syncReasonRevert is the reason of a rollback sync makes without
+// --rollback: the drift is a revert (ADR 0121).
+const syncReasonRevert = "revert"
+
 // syncDagOf is the action a project's status asks for. A behind DAG is
-// rolled back only with --rollback.
+// rolled back only with --rollback; drift that is a revert is made current
+// again without it, as deploy does.
 func syncDagOf(d dagStatus, rollback bool) syncDag {
 	s := syncDag{DagID: d.DagID, Path: d.Path, State: d.State, LocalVersion: d.LocalVersion,
 		CurrentVersion: d.CurrentVersion, MatchedVersion: d.MatchedVersion, IsPaused: d.IsPaused,
@@ -312,6 +317,9 @@ func syncDagOf(d dagStatus, rollback bool) syncDag {
 	switch d.State {
 	case stateDrift, stateNotDeployed:
 		s.Action = syncActionDeploy
+		if d.Revert {
+			s.Action, s.Reason, s.revertTarget = syncActionRollback, syncReasonRevert, d.revertTarget
+		}
 	case stateBehind:
 		if rollback {
 			s.Action = syncActionRollback
@@ -367,6 +375,9 @@ func applySync(cmd *cobra.Command, rep *syncReport, token string, projects []Pro
 			err = d.takeDeploy(results)
 		case syncActionRollback:
 			if err = cerr; err == nil {
+				err = d.checkRevertImage(cmd)
+			}
+			if err == nil {
 				err = setCurrentVersion(ctx, out, cmd.ErrOrStderr(), c, d.DagID, d.rollbackTo())
 			}
 		case syncActionPause:
@@ -420,6 +431,22 @@ func (d *syncDag) takeDeploy(results map[string]deployResult) error {
 		return errors.New(r.Error)
 	}
 	return nil
+}
+
+// checkRevertImage checks, for a revert, that the older version's image is
+// still in the registry, read with the project's registry settings, as
+// deploy checks it. A rollback asked with --rollback is not checked, as
+// `dexaflow rollback` is not.
+func (d *syncDag) checkRevertImage(cmd *cobra.Command) error {
+	if d.Reason != syncReasonRevert {
+		return nil
+	}
+	ctx := cmdContext(cmd)
+	cfg, err := loadDeployProject(d.Path)
+	if err != nil {
+		cfg = nil
+	}
+	return checkRevertImage(ctx, registryFor(ctx, cfg), d.DagID, d.revertTarget)
 }
 
 // rollbackTo is the version a rollback of d makes current: the older one

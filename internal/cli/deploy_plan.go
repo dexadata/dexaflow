@@ -26,11 +26,22 @@ type deployPlan struct {
 	// SourceMode says the deploy registers dag.py on the runtime image,
 	// with no build or push (#1772).
 	SourceMode bool `json:"source_mode,omitempty"`
+	// MakeCurrent is the older version a revert makes current again, with
+	// nothing built, pushed or registered (ADR 0121).
+	MakeCurrent *planMakeCurrent `json:"make_current,omitempty"`
+}
+
+// planMakeCurrent names the version a revert makes current again.
+type planMakeCurrent struct {
+	Label         string `json:"label"`
+	VersionNumber int    `json:"version_number"`
 }
 
 // planInput is what deploy --plan decides from: the resolved label and image,
 // where the label came from, and the flags that change what a deploy does.
 type planInput struct {
+	// dir is the project directory, whose checkout decides a revert.
+	dir              string
 	serverURL, token string
 	dagID, version   string
 	image            string
@@ -106,12 +117,15 @@ func planDeploy(ctx context.Context, warn io.Writer, in planInput) (deployResult
 	case dag.known && !dag.registered:
 		p.Reason = "not registered on the server: the deploy creates the DAG"
 	default:
-		state, current, cerr := checkDeployed(ctx, warn, in.serverURL, in.token, in.dagID, in.version)
+		check, cerr := inspectDeployed(ctx, warn, in.serverURL, in.token, in.dagID, in.version)
 		if cerr != nil {
 			return res, cerr
 		}
-		p.CurrentVersion = current
-		planFromState(&res, state, current, in)
+		p.CurrentVersion = check.current
+		planFromState(&res, check.state, check.current, in)
+		if check.state == deployStale {
+			planRevert(ctx, &res, check, in)
+		}
 	}
 	planReuse(ctx, p, in)
 	return res, nil
@@ -140,10 +154,8 @@ func planFromState(res *deployResult, state deployedState, current string, in pl
 		p.Build, p.Push, p.Register = false, false, false
 		p.Reason = fmt.Sprintf("up to date: %s is the current version; nothing to build, push or register", in.version)
 	case deployStale:
-		res.Status = deployStatusRefused
+		// planRevert says whether it is a revert or refused.
 		p.Build, p.Push, p.Register = false, false, false
-		p.Reason = fmt.Sprintf("refused: the content matches version %s, which is not the current version (%s); "+
-			"make it current with `dexaflow rollback %s --to %s`, or pass --dag-version <new-label>", in.version, current, in.dagID, in.version)
 	case deployUnknown:
 		if current == "" {
 			p.Reason = "the server has no current version to compare with (or could not be asked): the deploy " + planSteps(in, "builds, pushes and registers", "registers")
@@ -151,6 +163,27 @@ func planFromState(res *deployResult, state deployedState, current string, in pl
 		}
 		p.Reason = fmt.Sprintf("content changed: label %s is not registered, the current version is %s", in.version, current)
 	}
+}
+
+// planRevert fills the plan of a content label that is an older version:
+// a revert makes it current again, as the deploy would, once its image is
+// known to be in the registry; anything else is refused with the reason.
+func planRevert(ctx context.Context, res *deployResult, check deployCheck, in planInput) {
+	p := res.Plan
+	c, v := judgeRevert(ctx, in.dir, check.versions, in.version, check.current)
+	if !v.ok {
+		res.Status = deployStatusRefused
+		p.Reason = "refused: " + staleRefusal(in.dagID, in.version, check.current, v, false).Error()
+		return
+	}
+	if err := checkRevertImage(ctx, in.registry, in.dagID, c.target); err != nil {
+		res.Status = deployStatusRefused
+		p.Reason = "refused: " + err.Error()
+		return
+	}
+	p.MakeCurrent = &planMakeCurrent{Label: c.target.Label, VersionNumber: c.target.Number}
+	p.Reason = fmt.Sprintf("a revert: the content matches version %s (#%d), registered before, and checkout %s contains the current version's commit %s; "+
+		"the deploy makes it current again, with nothing to build, push or register", c.target.Label, c.target.Number, v.head, v.commit)
 }
 
 // planSteps returns built for a deploy that builds, pushes and registers,
@@ -217,6 +250,9 @@ func printPlan(out io.Writer, dir string, res deployResult, in planInput) error 
 	fmt.Fprintf(&b, "  build       %s\n", planStep(p.Build, skipWhy(p.Build, skip)))
 	fmt.Fprintf(&b, "  push        %s\n", planStep(p.Push, skipWhy(p.Push, skip)))
 	fmt.Fprintf(&b, "  register    %s\n", planStep(p.Register, ""))
+	if p.MakeCurrent != nil {
+		fmt.Fprintf(&b, "  make current %s (#%d), with no build or register\n", p.MakeCurrent.Label, p.MakeCurrent.VersionNumber)
+	}
 	fmt.Fprintf(&b, "  is_paused   %s\n", pausedPlan(res, in))
 	fmt.Fprintf(&b, "  why         %s\n", p.Reason)
 	_, err := io.WriteString(out, b.String())

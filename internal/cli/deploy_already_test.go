@@ -208,6 +208,7 @@ func (s *deployServer) serveCurrentVersion(w http.ResponseWriter, r *http.Reques
 		fromJSON = fmt.Sprintf(`{"bundle_version":%q,"version_number":%d}`, s.current, from+1)
 	}
 	s.current = req.Version
+	w.Header().Set("Content-Type", "application/json")
 	_, _ = fmt.Fprintf(w, `{"dag_id":"etl","changed":true,"from":%s,"to":{"bundle_version":%q,"version_number":%d}}`,
 		fromJSON, req.Version, to+1)
 }
