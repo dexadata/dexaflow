@@ -454,3 +454,27 @@ func TestDoctorChecksTheClusterRegistry(t *testing.T) {
 		t.Errorf("uploads=%d, doctor does not say %q:\n%s", reg.uploadCount(), want, out)
 	}
 }
+
+// TestAFailedDefaultsReadIsReadAgain: the cache keeps a usable answer for
+// the length of the command, but not a failure, so the next save of a
+// --watch (or the next DAG of --all) reads again rather than fail until
+// Ctrl-C.
+func TestAFailedDefaultsReadIsReadAgain(t *testing.T) {
+	fake := &clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, status: http.StatusInternalServerError}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	var c clusterDefaultsCache
+	if _, err := c.layer(t.Context(), srv.URL, "tok"); err == nil {
+		t.Fatal("a 500 gave no error")
+	}
+	fake.mu.Lock()
+	fake.status, fake.body = 0, clusterBody("ghcr.io/acme")
+	fake.mu.Unlock()
+	l, err := c.layer(t.Context(), srv.URL, "tok")
+	if err != nil || l == nil {
+		t.Fatalf("second read: layer %v, err %v; want the answer read again", l, err)
+	}
+	if _, err := c.layer(t.Context(), srv.URL, "tok"); err != nil || fake.asked != 2 {
+		t.Errorf("asked %d times (err %v), want the usable answer kept after 2 reads", fake.asked, err)
+	}
+}
