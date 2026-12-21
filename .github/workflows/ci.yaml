@@ -1857,6 +1857,10 @@ jobs:
       # (#2480): the runtime must set the SDK's current context around both.
       - name: Current context contract
         run: python -m pytest runtime/python/tests/test_task_sdk_current_context.py -q
+      # An operator's execute() runs inside the SDK's ExecutorSafeguard, as the
+      # task runner starts it (#2853): no warning, nested-call guard satisfied.
+      - name: Executor safeguard contract
+        run: python -m pytest runtime/python/tests/test_task_sdk_executor_safeguard.py -q
       # Records the SDK and providers log through structlog reach the task log
       # as events, with their level and source (#2852).
       - name: Structlog events contract

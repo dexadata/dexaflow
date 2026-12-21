@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import importlib
 import importlib.util
 import inspect
@@ -55,6 +56,25 @@ def _current_context(context: dict):
     except ImportError:
         return contextlib.nullcontext(context)
     return set_current_context(context)
+
+
+def _run_execute(op, context: dict):
+    """Run ``op.execute(context)`` as the Task SDK's task runner does (#2853).
+
+    The Task SDK wraps every operator's execute in ExecutorSafeguard, which
+    checks that the task runner started it: called bare it logs "execute cannot
+    be called outside of the Task Runner!", and an operator built with
+    allow_nested_operators=False raises instead of running. Like the runner,
+    set the safeguard's tracker to the operator in a copy of the current
+    contextvars context, so the change does not outlive the call. Without the
+    Task SDK there is no safeguard to satisfy."""
+    try:
+        from airflow.sdk.bases.operator import ExecutorSafeguard
+    except ImportError:
+        return op.execute(context)
+    ctx = contextvars.copy_context()
+    ctx.run(ExecutorSafeguard.tracker.set, op)
+    return ctx.run(op.execute, context)
 
 
 def _load_call_args() -> dict:
@@ -1250,7 +1270,7 @@ def run_operator(operator_class: str, args: dict) -> None:
     _lifecycle(f"executing {class_name}.execute()")
     try:
         with _current_context(context):
-            result = op.execute(context)
+            result = _run_execute(op, context)
     except Exception as exc:  # noqa: BLE001 — translate reschedule/deferral; re-raise the rest
         if _is_reschedule_exc(exc):
             _signal_reschedule(exc, class_name)  # writes the file + SystemExit, or raises
