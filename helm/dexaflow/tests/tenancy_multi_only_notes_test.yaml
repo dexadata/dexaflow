@@ -1,0 +1,46 @@
+suite: NOTES name multi-tenant settings set on a single-tenant install
+# Under tenancy.mode single the install has one tenant, so settings that only
+# steer several tenants do nothing. The NOTES say so; the render never fails.
+templates:
+  - NOTES.txt
+set:
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: jwt
+  auth.trustedIssuer.issuer: https://portal.example.com
+  auth.trustedIssuer.name: portal
+  auth.trustedIssuer.jwksUrl: https://portal.example.com/jwks
+  auth.trustedIssuer.audience: dexaflow
+  auth.trustedIssuer.allowedOrigins:
+    - https://portal.example.com
+tests:
+  - it: names allowed tenants other than default
+    set:
+      auth.trustedIssuer.allowedTenants: [default, acme]
+    asserts:
+      - matchRegexRaw:
+          pattern: "auth\\.trustedIssuer\\.allowedTenants lists acme"
+
+  - it: names a host pattern
+    set:
+      auth.trustedIssuer.allowedTenants: [default]
+      auth.trustedIssuer.hostPattern: "{tenant}.example.com"
+    asserts:
+      - matchRegexRaw:
+          pattern: "auth\\.trustedIssuer\\.hostPattern is set"
+
+  - it: stays quiet with default only
+    set:
+      auth.trustedIssuer.allowedTenants: [default, "*"]
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "tenancy\\.mode is single"
+
+  - it: stays quiet under multi
+    set:
+      tenancy.mode: multi
+      auth.trustedIssuer.allowedTenants: [acme]
+      auth.trustedIssuer.hostPattern: "{tenant}.example.com"
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "tenancy\\.mode is single"
