@@ -20,7 +20,7 @@ func TestWarmPodSpecFuncAppliesDefaultLimits(t *testing.T) {
 	target := executor.WarmTarget{DagVersionID: "dv-1", Image: "reg/dag:v1"}
 
 	cfg := &config.ServerConfig{}
-	spec, err := warmPodSpecFunc(cfg, authn, "cp:9000")(target)
+	spec, err := warmPodSpecFunc(cfg, authn, "cp:9000", nil)(target)
 	if err != nil {
 		t.Fatalf("warmPodSpecFunc: %v", err)
 	}
@@ -29,7 +29,7 @@ func TestWarmPodSpecFuncAppliesDefaultLimits(t *testing.T) {
 	}
 
 	cfg.Executor.Defaults.LimitsCPU, cfg.Executor.Defaults.LimitsMemory = "2", "4Gi"
-	spec, err = warmPodSpecFunc(cfg, authn, "cp:9000")(target)
+	spec, err = warmPodSpecFunc(cfg, authn, "cp:9000", nil)(target)
 	if err != nil {
 		t.Fatalf("warmPodSpecFunc: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestWarmPodSpecFuncAppliesDefaultLimits(t *testing.T) {
 
 	// A unit still sizes the warm pod: one unit, as requests and limits.
 	cfg.Executor.Unit.CPU, cfg.Executor.Unit.Memory = "250m", "512Mi"
-	spec, err = warmPodSpecFunc(cfg, authn, "cp:9000")(target)
+	spec, err = warmPodSpecFunc(cfg, authn, "cp:9000", nil)(target)
 	if err != nil {
 		t.Fatalf("warmPodSpecFunc: %v", err)
 	}

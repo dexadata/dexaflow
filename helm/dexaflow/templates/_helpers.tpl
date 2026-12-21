@@ -826,7 +826,16 @@ Whether the server reads the chart's partial config file: the OIDC maps, or the
 IAP tenant pin (ADR 0120), neither of which an env var can carry.
 */}}
 {{- define "leoflow.ssoConfigFile" -}}
-{{- if or .Values.auth.oidc.enabled .Values.auth.iap.enabled -}}true{{- end -}}
+{{- if or .Values.auth.oidc.enabled .Values.auth.iap.enabled .Values.executor.policy -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+leoflow.policyOnlyConfigFile: the server config file is mounted for
+executor.policy alone (ADR 0063, #1479), so no sign-in block sets
+DEXAFLOW_CONFIG and the policy's own env entry has to.
+*/}}
+{{- define "leoflow.policyOnlyConfigFile" -}}
+{{- if and .Values.executor.policy (not (or .Values.auth.oidc.enabled .Values.auth.iap.enabled)) -}}true{{- end -}}
 {{- end -}}
 
 {{- define "leoflow.oidcConfigMapName" -}}
