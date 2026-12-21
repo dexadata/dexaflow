@@ -79,8 +79,8 @@ func TestEmitterSendsATaskWhoseDatasetsCannotBeRead(t *testing.T) {
 	e.RunEnded(run, domain.DagRunStateSuccess, time.Now())
 	waitFor(t, s, 3)
 	stop()
-	if counts[ResultSent] != 3 {
-		t.Fatalf("counts = %v", counts)
+	if counts()[ResultSent] != 3 {
+		t.Fatalf("counts = %v", counts())
 	}
 }
 

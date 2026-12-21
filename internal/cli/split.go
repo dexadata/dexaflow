@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dexadata/dexaflow/internal/cli/dockerignore"
+
 	"github.com/dexadata/dexaflow/internal/build"
 	"github.com/dexadata/dexaflow/internal/connectors"
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -280,7 +282,7 @@ func codeLayerFiles(dir string, cfg *domain.LeoflowConfig, output string) ([]bui
 		if _, serr := os.Stat(filepath.Join(dir, n)); serr != nil {
 			return nil, fmt.Errorf("%s: the build copies it into the image: %w", filepath.Join(dir, n), serr)
 		}
-		if n != "." && w.ignore.excluded(filepath.ToSlash(n)) {
+		if n != "." && w.ignore.Excluded(filepath.ToSlash(n)) {
 			return nil, fmt.Errorf("%s is excluded by .dockerignore or exclude_paths, so the build cannot copy it into the image", n)
 		}
 		if werr := w.hashRoot(root); werr != nil {
@@ -327,8 +329,8 @@ func contextFiles(dir string, cfg *domain.LeoflowConfig, dockerfile string) ([]b
 			return rerr //nolint:wrapcheck // Rel of a path WalkDir found under dir
 		}
 		slash := filepath.ToSlash(rel)
-		if slash == generatedDockerfileName || ignore.excluded(slash) {
-			if d.IsDir() && !ignore.mayReinclude(slash) {
+		if slash == generatedDockerfileName || ignore.Excluded(slash) {
+			if d.IsDir() && !ignore.MayReinclude(slash) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -367,30 +369,30 @@ func contextEntry(files *[]build.LayerFile, file, slash string, d fs.DirEntry) e
 // BuildKit prefers to .dockerignore, merged with exclude_paths and the dbt
 // artifacts as ensureDockerignore merges .dockerignore; buildIgnore
 // otherwise.
-func contextIgnore(dir string, cfg *domain.LeoflowConfig, dockerfile string) (dockerignore, error) {
+func contextIgnore(dir string, cfg *domain.LeoflowConfig, dockerfile string) (dockerignore.Rules, error) {
 	data, err := os.ReadFile(dockerfile + dockerignoreName) //nolint:gosec // G304: the ignore file next to the build's Dockerfile.
 	if errors.Is(err, fs.ErrNotExist) || dockerfile == "" {
 		return buildIgnore(dir, cfg)
 	}
 	if err != nil {
-		return dockerignore{}, fmt.Errorf("reading %s: %w", dockerfile+dockerignoreName, err)
+		return dockerignore.Rules{}, fmt.Errorf("reading %s: %w", dockerfile+dockerignoreName, err)
 	}
 	merged, _ := mergeDockerignore(data, slices.Concat(cfg.ExcludePaths, dbtBuildArtifacts(cfg)))
-	return parseDockerignore(merged), nil
+	return dockerignore.Parse(merged), nil
 }
 
 // buildIgnore parses the .dockerignore the build reads: the project's own
 // file, without a block an interrupted build left, merged with exclude_paths
 // and dbtBuildArtifacts as ensureDockerignore merges them.
-func buildIgnore(dir string, cfg *domain.LeoflowConfig) (dockerignore, error) {
+func buildIgnore(dir string, cfg *domain.LeoflowConfig) (dockerignore.Rules, error) {
 	file := filepath.Join(dir, dockerignoreName)
 	data, err := os.ReadFile(file) //nolint:gosec // G304: the project's own .dockerignore.
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return dockerignore{}, fmt.Errorf("reading %s: %w", file, err)
+		return dockerignore.Rules{}, fmt.Errorf("reading %s: %w", file, err)
 	}
 	data, _ = stripLeoflowBlock(data)
 	merged, _ := mergeDockerignore(data, slices.Concat(cfg.ExcludePaths, dbtBuildArtifacts(cfg)))
-	return parseDockerignore(merged), nil
+	return dockerignore.Parse(merged), nil
 }
 
 // collect records one walked entry of the code layer: a directory, a

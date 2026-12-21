@@ -303,10 +303,10 @@ var plannerTransitions = [][2]domain.TaskState{
 	{domain.TaskStateNone, domain.TaskStateDeferred},
 	{domain.TaskStateNone, domain.TaskStateScheduled},
 	{domain.TaskStateNone, domain.TaskStateSkipped},
-	{domain.TaskStateNone, domain.TaskStateSuccess}, // a latest_only task, settled by the scheduler (#2348)
+	{domain.TaskStateNone, domain.TaskStateSuccess}, // a latest_only or time_branch task, settled by the scheduler (#2348, #2349)
 	{domain.TaskStateNone, domain.TaskStateUpstreamFailed},
 	{domain.TaskStateScheduled, domain.TaskStateQueued},
-	{domain.TaskStateScheduled, domain.TaskStateSuccess},  // a latest_only an older replica scheduled (#2348)
+	{domain.TaskStateScheduled, domain.TaskStateSuccess},  // a latest_only or time_branch an older replica scheduled
 	{domain.TaskStateScheduled, domain.TaskStateDeferred}, // a time_wait an older replica scheduled (#2345)
 	{domain.TaskStateUpForReschedule, domain.TaskStateNone},
 	{domain.TaskStateUpForRetry, domain.TaskStateNone},

@@ -24,7 +24,7 @@ func TestLeaseFencingWiring(t *testing.T) {
 	if url == "" {
 		t.Skip("DATABASE_URL must point at a Postgres for integration tests")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: url})
@@ -48,9 +48,7 @@ func TestLeaseFencingWiring(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer release()
-			if ok, err := lease.TryAcquire(ctx); err != nil || !ok {
-				t.Fatalf("acquire: ok=%v err=%v", ok, err)
-			}
+			acquireLease(ctx, t, lease)
 			defer lease.Release(ctx) //nolint:errcheck // cleanup
 
 			var app, tag string
@@ -71,5 +69,27 @@ func TestLeaseFencingWiring(t *testing.T) {
 				t.Fatalf("fencing off: dedicated=%v tag=%q, want the main pool untagged", schedPG != pg, tag)
 			}
 		})
+	}
+}
+
+// acquireLease takes the scheduler lease, waiting while another test holds
+// it: the integration packages run side by side on one database, and the
+// lease is one advisory lock id for all of them, so a scheduler or storage
+// test of another package may hold it for a moment.
+func acquireLease(ctx context.Context, t *testing.T, lease *storage.SchedulerLease) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		ok, err := lease.TryAcquire(ctx)
+		if err != nil {
+			t.Fatalf("acquire: %v", err)
+		}
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("acquire: another session held the scheduler lease for 20 s")
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

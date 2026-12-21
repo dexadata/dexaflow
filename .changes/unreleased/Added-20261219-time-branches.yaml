@@ -1,0 +1,3 @@
+kind: Added
+body: '**`BranchDateTimeOperator` and `BranchDayOfWeekOperator` are supported** (#2349): they compile to a `time_branch` task that the scheduler decides with no pod, following `follow_task_ids_if_true` or `follow_task_ids_if_false` as Airflow does, a task group id included. Time bounds are read in the DAG''s timezone, and `use_task_logical_date` decides on the run''s logical date. Register a DAG that uses them only once every replica runs 0.6.3. A subclass of either stays refused.'
+time: 2026-12-19T19:00:00.000000+00:00

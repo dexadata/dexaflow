@@ -56,12 +56,13 @@ func (d BranchDecision) Follows(taskID string) bool {
 // one, or for a latest_only task the implicit kind branch, since
 // LatestOnlyOperator is a BaseBranchOperator that follows all of its direct
 // children or none of them (#2348). ok is false for a task that is not a
-// branch.
+// branch. A time_branch task (#2349) is a branch the same way: it follows
+// one of its two lists.
 func BranchSpecOf(t TaskSpec) (spec BranchSpec, ok bool) {
 	if t.Branch != nil {
 		return *t.Branch, true
 	}
-	if t.Type == TaskTypeLatestOnly {
+	if t.Type == TaskTypeLatestOnly || t.Type == TaskTypeTimeBranch {
 		return BranchSpec{Kind: BranchKindBranch}, true
 	}
 	return BranchSpec{}, false

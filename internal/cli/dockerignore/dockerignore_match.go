@@ -1,4 +1,6 @@
-package cli
+// Package dockerignore reads a .dockerignore the way the Docker builder does,
+// for the CLI's build context walks.
+package dockerignore
 
 import (
 	"path"
@@ -6,14 +8,14 @@ import (
 	"strings"
 )
 
-// dockerignore is a .dockerignore read the way the builder reads it, enough
+// Rules is a .dockerignore read the way the builder reads it, enough
 // for the version label to leave out what never reaches the build context.
 // It follows the rules of Docker's pattern matcher (moby/patternmatcher, not a
 // dependency of this module): patterns are anchored at the context root after
 // path.Clean, `*` and `?` stop at a slash, `**` spans any number of
 // directories, a pattern that matches a directory excludes everything under
 // it, and the last matching line wins, so `!` re-includes.
-type dockerignore struct {
+type Rules struct {
 	rules     []ignoreRule
 	negations []string // the cleaned patterns of the `!` lines
 }
@@ -23,10 +25,10 @@ type ignoreRule struct {
 	negate bool
 }
 
-// parseDockerignore reads .dockerignore content. A line that is blank or a
+// Parse reads .dockerignore content. A line that is blank or a
 // comment is skipped; a pattern that does not compile matches nothing.
-func parseDockerignore(data []byte) dockerignore {
-	var d dockerignore
+func Parse(data []byte) Rules {
+	var d Rules
 	for _, line := range strings.Split(string(data), "\n") {
 		p := strings.TrimSpace(line)
 		if p == "" || strings.HasPrefix(p, "#") {
@@ -110,12 +112,12 @@ func regexpClassBody(s string) string {
 	return strings.ReplaceAll(s, "[", `\[`)
 }
 
-// mayReinclude reports whether a `!` line could bring back something under
+// MayReinclude reports whether a `!` line could bring back something under
 // the excluded directory dir, so the walk has to descend into it, as Docker's
 // walker does: the negation has more segments than dir and its leading
 // segments match dir's segment by segment (`!*/keep.txt` reaches data/), or a
 // `**` segment comes first, which can match anywhere.
-func (d dockerignore) mayReinclude(dir string) bool {
+func (d Rules) MayReinclude(dir string) bool {
 	dirSegs := strings.Split(dir, "/")
 	for _, p := range d.negations {
 		if negationReaches(strings.Split(p, "/"), dirSegs) {
@@ -140,10 +142,10 @@ func negationReaches(patSegs, dirSegs []string) bool {
 	return len(patSegs) > len(dirSegs)
 }
 
-// excluded reports whether the slash path relative to the context root stays
+// Excluded reports whether the slash path relative to the context root stays
 // out of the build context: the last rule matching the path or one of its
 // parent directories decides.
-func (d dockerignore) excluded(slash string) bool {
+func (d Rules) Excluded(slash string) bool {
 	out := false
 	for _, r := range d.rules {
 		if r.matchesOrParent(slash) {

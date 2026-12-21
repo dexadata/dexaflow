@@ -215,3 +215,95 @@ def test_short_circuit_option_on_a_branch_is_refused(monkeypatch, tmp_path):
                                  ignore_downstream_trigger_rules=False)
     """)
     assert "ignore_downstream_trigger_rules" in message
+
+
+# ───────────── BaseBranchOperator subclasses (#2349) ─────────────
+
+def test_base_branch_operator_subclass_compiles_to_a_branch_python_task(
+        monkeypatch, tmp_path, dag_schema):
+    spec = _compile(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG, task
+        from airflow.providers.standard.operators.branch import BaseBranchOperator
+
+        class Chooser(BaseBranchOperator):
+            template_fields = ("side",)
+
+            def __init__(self, side, **kwargs):
+                super().__init__(**kwargs)
+                self.side = side
+
+            def choose_branch(self, context):
+                return self.side
+
+        class Picky(Chooser):
+            pass
+
+        @task
+        def left(): ...
+        @task
+        def right(): ...
+        with DAG("g"):
+            Picky(task_id="pick", side="{{ params.side }}") >> [left(), right()]
+    """)
+    Draft202012Validator(dag_schema).validate(spec)
+    pick = _task(spec, "pick")
+    assert pick["type"] == "python"
+    assert pick["entrypoint"] == "dag:pick#choose_branch"
+    assert pick["branch"] == {"kind": "branch"}
+    assert "call_args" not in pick and "operator_class" not in pick
+
+
+@pytest.mark.parametrize("method", ["execute", "do_branch", "skip_all_except"])
+def test_base_branch_operator_subclass_overriding_the_flow_is_refused(
+        monkeypatch, tmp_path, method):
+    message = _refusal(monkeypatch, tmp_path, f"""
+        from airflow.sdk import DAG
+        from airflow.providers.standard.operators.branch import BaseBranchOperator
+
+        class Chooser(BaseBranchOperator):
+            def choose_branch(self, context):
+                return "a"
+            def {method}(self, *args, **kwargs):
+                return None
+
+        with DAG("g"):
+            Chooser(task_id="choose")
+    """)
+    assert f"overrides {method}" in message
+
+
+def test_subclass_of_a_provider_branch_operator_stays_refused(monkeypatch, tmp_path):
+    message = _refusal(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG
+        from airflow.providers.common.sql.operators.sql import BranchSQLOperator
+
+        class MyBranch(BranchSQLOperator):
+            pass
+
+        with DAG("g"):
+            MyBranch(task_id="b", sql="select 1", conn_id="c",
+                     follow_task_ids_if_true=["a"], follow_task_ids_if_false=["b"])
+    """)
+    assert "MyBranch" in message
+
+
+def test_branch_sql_operator_compiles_to_a_branch_operator_task(monkeypatch, tmp_path, dag_schema):
+    spec = _compile(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG, task
+        from airflow.providers.common.sql.operators.sql import BranchSQLOperator
+
+        @task
+        def a(): ...
+        @task
+        def b(): ...
+        with DAG("g"):
+            BranchSQLOperator(task_id="check", conn_id="wh", sql="select count(*) > 0 from t",
+                              follow_task_ids_if_true=["a"],
+                              follow_task_ids_if_false="b") >> [a(), b()]
+    """)
+    Draft202012Validator(dag_schema).validate(spec)
+    check = _task(spec, "check")
+    assert check["type"] == "airflow_operator"
+    assert check["operator_class"] == "airflow.providers.common.sql.operators.sql.BranchSQLOperator"
+    assert check["branch"] == {"kind": "branch"}
+    assert check["operator_args"]["follow_task_ids_if_true"] == ["a"]

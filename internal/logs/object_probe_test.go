@@ -303,3 +303,65 @@ func TestNewDurableSinkSegmentedChecksMissingKeyAnswer(t *testing.T) {
 		t.Errorf("the single layout probed the store %d times, want none", gets)
 	}
 }
+
+// staleListStore lists through listingStore but hides the keys in hidden, the
+// way a listing that lags a write would.
+type staleListStore struct {
+	*listingStore
+	hidden map[string]bool
+}
+
+func (s *staleListStore) List(ctx context.Context, prefix, delimiter string) ([]string, error) {
+	keys, err := s.listingStore.List(ctx, prefix, delimiter)
+	out := keys[:0]
+	for _, k := range keys {
+		if !s.hidden[k] {
+			out = append(out, k)
+		}
+	}
+	return out, err
+}
+
+// TestObjectSinkSegmentedOpenListsInsteadOfProbingEverySegment (#1620 M-26):
+// a store that lists is listed once and only the first missing segment is
+// probed, so reopening a long attempt no longer costs one GET per segment. A
+// listing that misses a segment only moves where probing starts.
+func TestObjectSinkSegmentedOpenListsInsteadOfProbingEverySegment(t *testing.T) {
+	store := &listingStore{trackingStore: newTrackingStore()}
+	ref := sampleRef()
+	sink := segmentedSink(store, nil)
+	for i := range 4 {
+		writeOne(t, sink, ref, fmt.Sprintf("stream %d", i))
+	}
+	store.gets, store.lists = map[string]int{}, 0
+	w, err := sink.Open(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.lists != 1 || len(store.gets) != 2 || store.gets[sink.segmentKey(ref, 0)] != 1 || store.gets[sink.segmentKey(ref, 4)] != 1 {
+		t.Errorf("Open listed %d times and probed %v, want one listing and probes of segments 0 and 4", store.lists, store.gets)
+	}
+	_ = w.Close()
+
+	// A new attempt, the usual case, costs the one probe of segment zero.
+	fresh := sampleRef()
+	fresh.TryNumber = 2
+	store.gets, store.lists = map[string]int{}, 0
+	if w, err = sink.Open(fresh); err != nil {
+		t.Fatal(err)
+	}
+	if store.lists != 0 || len(store.gets) != 1 {
+		t.Errorf("a new attempt listed %d times and probed %v, want only segment zero", store.lists, store.gets)
+	}
+	_ = w.Close()
+
+	stale := &staleListStore{listingStore: store, hidden: map[string]bool{
+		sink.segmentKey(ref, 3): true, sink.segmentKey(ref, 4): true,
+	}}
+	sink = segmentedSink(stale, nil)
+	writeOne(t, sink, ref, "after a stale listing")
+	got := messages(readAll(t, sink, ref))
+	if len(got) != 5 || got[4] != "after a stale listing" {
+		t.Fatalf("read back %v, want every stream kept and the new one last", got)
+	}
+}

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 )
 
 // deployedState is what the control plane already holds for a content label.
@@ -194,7 +196,7 @@ func getOnce(ctx context.Context, u, token string) (status int, body []byte, err
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := cliHTTPClient(15 * time.Second).Do(req)
+	resp, err := httpclient.NewHTTP(15 * time.Second).Do(req)
 	if err != nil {
 		return 0, nil, err
 	}

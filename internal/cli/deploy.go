@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dexadata/dexaflow/internal/build"
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -1197,7 +1198,7 @@ func triggerDeployRun(ctx context.Context, out io.Writer, serverURL, token, dagI
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := cliHTTPClient(30 * time.Second).Do(req)
+	resp, err := httpclient.NewHTTP(30 * time.Second).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("triggering run for %q: %w", dagID, err)
 	}
