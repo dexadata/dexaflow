@@ -78,6 +78,7 @@ func TestBranchRefusals(t *testing.T) {
 		"ignore rules on a branch":   {TaskTypePython, BranchSpec{Kind: BranchKindBranch, IgnoreDownstreamTriggerRules: &yes}, "ignore_downstream_trigger_rules"},
 		"branch on a bash task":      {TaskTypeBash, BranchSpec{Kind: BranchKindBranch}, "python"},
 		"branch on an operator task": {TaskTypeAirflowOperator, BranchSpec{Kind: BranchKindShortCircuit}, "python"},
+		"branch on PythonOperator":   {TaskTypeAirflowOperator, BranchSpec{Kind: BranchKindBranch}, "BranchSQLOperator"},
 	} {
 		spec := branchSpec(tc.typ, tc.b)
 		err := spec.Validate()
@@ -95,6 +96,20 @@ func branchSpec(typ TaskType, b BranchSpec) *DAGSpec {
 	return &DAGSpec{
 		SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1",
 		Tasks: []TaskSpec{task, {TaskID: "b", Type: TaskTypeBash, Entrypoint: "true", DependsOn: []string{"a"}}},
+	}
+}
+
+// BranchSQLOperator is an airflow_operator task that carries kind branch
+// (#2349); short_circuit stays python only.
+func TestBranchSQLOperatorCarriesABranch(t *testing.T) {
+	spec := branchSpec(TaskTypeAirflowOperator, BranchSpec{Kind: BranchKindBranch})
+	spec.Tasks[0].OperatorClass = "airflow.providers.common.sql.operators.sql.BranchSQLOperator"
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want nil", err)
+	}
+	spec.Tasks[0].Branch = &BranchSpec{Kind: BranchKindShortCircuit}
+	if err := spec.Validate(); err == nil {
+		t.Error("a short_circuit BranchSQLOperator was accepted")
 	}
 }
 
