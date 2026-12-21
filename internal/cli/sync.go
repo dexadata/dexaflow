@@ -64,11 +64,13 @@ const syncLong = "Compares the DAG projects under <dir> with the DAGs registered
 	"  - drift or not deployed: the content label is not registered; the DAG is deployed exactly as " +
 	"`dexaflow deploy --all` deploys it (build or reuse the image, push, register). A new DAG is paused " +
 	"or not as the server decides for new DAGs; a redeploy never changes is_paused.\n" +
-	"  - revert: the content label is an older registered version and this checkout contains the commit " +
-	"the current version was built from (a git revert). That version is made current again with nothing " +
-	"built and is_paused kept, without --rollback, once its image is known to be in the registry.\n" +
-	"  - behind: the content label is a registered version older than the current one, and this checkout " +
-	"does not contain the current version's commit, so the target may run something newer. It is reported and " +
+	"  - revert: the content label is an older registered version, the current version is the newest one, " +
+	"and this checkout contains the commit of every version above the older one, none built with uncommitted " +
+	"changes (a git revert). That version is made current again with nothing built and is_paused kept, " +
+	"without --rollback, once its image is known to be in the registry and the current version is read again unchanged.\n" +
+	"  - behind: the content label is a registered version that is not current and not a revert: this checkout " +
+	"does not contain a newer version's commit, so the target may run something newer, or the current version " +
+	"was made current by a rollback, which sync does not undo on its own. It is reported and " +
 	"left alone; with --rollback that older version is made current again, as `dexaflow rollback --to " +
 	"<label>` does, with nothing built and is_paused kept.\n" +
 	"  - not in workspace: the target holds a DAG no project under <dir> defines. It is reported, and " +
