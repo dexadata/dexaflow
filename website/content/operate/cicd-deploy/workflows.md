@@ -196,9 +196,17 @@ Two things that look like a rollback are not:
 - Retagging an image in the registry changes nothing: a version registered by
   `deploy` names its image by digest.
 
-`dexaflow deploy` of code that matches a version registered earlier (after a
-`git revert`, for example) stops before building and suggests the
-`dexaflow rollback <dag_id> --to <label>` command for that version.
+`dexaflow deploy` of code that matches a version registered earlier makes
+that version current again when the checkout contains the commit of every
+version registered after it: a `git revert` pushed to the branch, for
+example. Nothing is built or registered, and the older version's image must
+still be in the registry. A version made current by `dexaflow rollback`
+stays current: when a newer version is registered above it, a deploy does not
+undo the rollback. A checkout that does not contain those commits (an older
+one, or a shallow clone without the history), or one past a version built
+with uncommitted changes, stops before building and suggests
+the `dexaflow rollback <dag_id> --to <label>` command for that version (see
+[the version label](/operate/deploy-prerequisites/#8-the-version-label-and-its-409)).
 
 ## Where a version was built
 
@@ -216,6 +224,7 @@ instance, run and DAG details answers leaves it out:
 | `builder` | The builder that produced the image, as the deploy prints it (`code-layer`, `local-daemon (docker)`, ...). Absent when the deploy built nothing: with `--skip-build`, and when it reused an image the registry already held for this content label. |
 | `base_image` | The base image of the generated Dockerfile, which carries the task agent. Absent when the project ships its own Dockerfile, and when the deploy built nothing (`--skip-build`, or a reused image). |
 | `cli_version` | The version of the CLI that built and registered the version. |
+| `dirty` | `true` when `git status --porcelain` lists uncommitted or untracked files in the project directory (the `dag.json` the deploy compiles there, `*.pyc`, `.venv/` and `venv/` aside), so the commit alone does not hold what was built; absent otherwise. A deploy does not [revert](#rolling-back) past a version built dirty. |
 
 What cannot be read is left out; a deploy never fails for it. `dexaflow promote`
 forwards the source version's `build_info` to the destination.
@@ -225,8 +234,8 @@ neither the spec, its hash nor the version label, so the same sources built by
 two pipelines still compile to one version. A version is immutable, so a
 re-push of content already registered creates nothing and keeps the build info
 of its first register. The CLI sends it as the `build_commit`, `build_repo`,
-`build_pipeline_url`, `build_builder`, `build_base_image` and
-`build_cli_version` query parameters of
+`build_pipeline_url`, `build_builder`, `build_base_image`,
+`build_cli_version` and `build_dirty` (`true` or `false`) query parameters of
 `POST /api/v2/dags/{dag_id}/versions`; another client can send them too. The
 server checks them as external input (a commit is 7 to 64 lower case hex
 characters, the two URLs are absolute `http` or `https` URLs of at most 2048
@@ -266,27 +275,31 @@ dry run: 3 change(s) would be made (2 deploy, 1 pause); 1 behind, left as is (pa
 | State | What it means | What sync does |
 |---|---|---|
 | `in sync` | The local content label is the current version. | Nothing. |
-| `drift` | The local content label is no registered version: the files changed, or the commit did (the label starts with `git describe`). | Deploys it. |
+| `drift` | The local content label is no registered version: the DAG's files, its resolved `dexaflow.yaml` or the CLI version changed. Or it is an older version, the current version is the newest, and the checkout contains the clean commit of every version above it: a revert. | Deploys it; a revert is made current again with nothing built (action `rollback`, reason `revert`), no `--rollback` needed, if its image is still in the registry. |
 | `not deployed` | The server does not know the DAG, or holds no current version of it. | Deploys it. |
-| `behind` | The local content label is a registered version older than the current one: the target was deployed from a newer commit than this checkout. | Reports it and leaves it. With `--rollback`, makes that version current again, as `dexaflow rollback --to <label>` does: nothing is built and `is_paused` is kept. |
+| `behind` | The local content label is a registered version that is not current and not a revert: the checkout does not contain the commit of a newer version (the target may run something newer than this checkout), or the current version was made current by a rollback. | Reports it and leaves it. With `--rollback`, makes that version current again, as `dexaflow rollback --to <label>` does: nothing is built and `is_paused` is kept. |
 | `not in workspace` | The target holds a DAG no project under `<dir>` defines. | Reports it; with `--prune`, pauses it. |
 | `error` | The project could not be read (its `dexaflow.yaml` does not parse, say) or its DAG could not be read. | Nothing; the exit code is 2. |
 
-A `git revert` does not make a DAG `behind`: the revert is a new commit, so
-`git describe` and the label change, and the DAG is `drift` and deployed again
-under the new label. A DAG is `behind` when the checkout itself is older than
-what was deployed, for example when Argo CD syncs an earlier revision.
+A `git revert` does not make a DAG `behind`: the content goes back to an
+older version's label, but the revert commit comes after the commit the
+current version was built from, so the DAG is `drift` (a revert) and sync makes
+the older version current again, after checking its image is still in the
+registry. A DAG is `behind` when the checkout itself is older than what was
+deployed, for example when Argo CD syncs an earlier revision; when a rollback
+is in effect, which sync does not undo without `--rollback`; or when it
+cannot tell: a shallow clone without a commit or its history, a version built
+with uncommitted changes, or a version that recorded no commit.
 
 The comparison is the one [`dexaflow status`](/operate/workspaces-and-targets/)
 makes, and the label is the one `dexaflow deploy` computes, so "in sync" means
 a deploy would build and register nothing. What goes into the label decides
 when sync agrees with the job that deployed:
 
-- **`git describe` of the project.** A new commit moves the label even for a
-  DAG whose files did not change: after each commit, `sync` deploys every DAG
-  once, as `deploy --all` would. Run anywhere else (a hook, a second clone),
-  sync must see the same history and tags as the job that deployed, or every
-  DAG reads as `drift`.
+- **The content only.** Git is not part of the label, so a commit that leaves
+  a DAG unchanged leaves it `in sync`, and a shallow clone labels it as a full
+  one does. Telling a revert from `behind` does need the commit the current
+  version recorded, so give sync the history (`fetch-depth: 0`).
 - **The CLI version.** Pin the same `dexaflow` version in CI and in the hook;
   after an upgrade every DAG reads as `drift` once.
 - **`--registry`, `--platform` and `--dockerfile`**, and the target's, the
@@ -464,8 +477,9 @@ spec:
 
 Notes on the hook:
 
-- **A full clone**, with history and tags, so the labels are the ones CI
-  computed; the CLI image pins the same `dexaflow` version as CI.
+- **A full clone**, with history, so sync can tell a revert from an older
+  revision; the CLI image pins the same `dexaflow` version as CI, so the
+  labels are the ones CI computed.
 - **`--rollback`**: syncing an earlier revision in Argo CD is a rollback, so
   the hook makes the older version current instead of stopping on `behind`.
 - **No builder in a pod.** Let CI build and push the images
