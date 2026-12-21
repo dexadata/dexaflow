@@ -77,7 +77,7 @@ func registerTaskStateStore(r gin.IRouter, store TaskStateStore) {
 	perm := RequireScopedPermission("write", "task_instance", auth.ScopeRun)
 	if store == nil {
 		r.DELETE(taskStateStorePath, perm, notAvailable(featureStateStore))
-		r.DELETE(taskStateStorePath+"/:key", perm, notAvailable(featureStateStore))
+		r.DELETE(taskStateStorePath+"/*key", perm, notAvailable(featureStateStore))
 		return
 	}
 	del := func(one bool) gin.HandlerFunc {
@@ -87,7 +87,12 @@ func registerTaskStateStore(r gin.IRouter, store TaskStateStore) {
 			}
 			var key *string
 			if one {
-				k := c.Param("key")
+				// A catch-all, as Airflow's {key:path}: a key may hold a slash.
+				k := strings.TrimPrefix(c.Param("key"), "/")
+				if k == "" {
+					AbortProblem(c, http.StatusNotFound, "not found", "task state store key not found")
+					return
+				}
 				key = &k
 			}
 			n, err := store.DeleteTaskState(c.Request.Context(), tenantOf(c), c.Param("dag_id"), c.Param("dag_run_id"), c.Param("task_id"), key)
@@ -103,5 +108,5 @@ func registerTaskStateStore(r gin.IRouter, store TaskStateStore) {
 		}
 	}
 	r.DELETE(taskStateStorePath, perm, del(false))
-	r.DELETE(taskStateStorePath+"/:key", perm, del(true))
+	r.DELETE(taskStateStorePath+"/*key", perm, del(true))
 }

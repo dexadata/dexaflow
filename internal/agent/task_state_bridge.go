@@ -61,6 +61,9 @@ type taskStateBridge struct {
 	dir    string
 	ln     net.Listener
 	wg     sync.WaitGroup
+	mu     sync.Mutex
+	conns  map[net.Conn]struct{}
+	closed bool
 }
 
 // startTaskStateBridge listens on a fresh socket for the attempt. It returns
@@ -82,7 +85,7 @@ func startTaskStateBridge(ctx context.Context, client agentv1.AgentServiceClient
 		slog.Warn("task state store unavailable: listening on its socket", "error", err)
 		return nil
 	}
-	b := &taskStateBridge{client: client, dir: dir, ln: ln}
+	b := &taskStateBridge{client: client, dir: dir, ln: ln, conns: map[net.Conn]struct{}{}}
 	b.wg.Add(1)
 	go func() { defer b.wg.Done(); b.serve(ctx) }()
 	return b
@@ -96,12 +99,20 @@ func (b *taskStateBridge) env() []string {
 	return []string{TaskStateSocketEnv + "=" + b.ln.Addr().String()}
 }
 
-// close stops the bridge and removes its socket. Requests in flight finish.
+// close stops the bridge and removes its socket. It closes every open
+// connection too: a process the task left behind (a setsid'd helper) must not
+// hold the attempt open by keeping one.
 func (b *taskStateBridge) close() {
 	if b == nil {
 		return
 	}
 	_ = b.ln.Close() //nolint:errcheck // closing is how serve stops
+	b.mu.Lock()
+	b.closed = true
+	for c := range b.conns {
+		_ = c.Close() //nolint:errcheck // ends that connection's handler
+	}
+	b.mu.Unlock()
 	b.wg.Wait()
 	_ = os.RemoveAll(b.dir) //nolint:errcheck // best-effort; a private temp dir
 }
@@ -112,8 +123,22 @@ func (b *taskStateBridge) serve(ctx context.Context) {
 		if err != nil {
 			return
 		}
+		b.mu.Lock()
+		if b.closed {
+			b.mu.Unlock()
+			_ = conn.Close() //nolint:errcheck // the attempt has ended
+			continue
+		}
+		b.conns[conn] = struct{}{}
 		b.wg.Add(1)
-		go func() { defer b.wg.Done(); b.handle(ctx, conn) }()
+		b.mu.Unlock()
+		go func() {
+			defer b.wg.Done()
+			b.handle(ctx, conn)
+			b.mu.Lock()
+			delete(b.conns, conn)
+			b.mu.Unlock()
+		}()
 	}
 }
 

@@ -223,9 +223,8 @@ type Server struct {
 	emptyScopeWarned emptyScopeWarnings
 	liveness         TaskLivenessChecker
 	// taskState serves the task state store (ADR 0123); nil answers
-	// Unimplemented. taskStateRetention is the default expiry of a key.
-	taskState            TaskStateStore
-	taskStateRetention   time.Duration
+	// Unimplemented. Set after the listener starts, so it is read atomically.
+	taskState            atomic.Pointer[taskStateConfig]
 	livenessMode         string
 	livenessAudit        SecretLivenessAuditor
 	exchangeAudit        TokenExchangeAuditor

@@ -27,6 +27,10 @@ const TaskStateMaxValueBytes = 65535
 // TaskStateMaxKeyLength caps a key, as the table's check does.
 const TaskStateMaxKeyLength = 512
 
+// MaxTaskStateRetention is the longest retention kept as such, about 100
+// years; a longer one never expires.
+const MaxTaskStateRetention = 100 * 365 * 24 * time.Hour
+
 // DefaultTaskStateRetention is Airflow's [state_store] default_retention_days.
 const DefaultTaskStateRetention = 30 * 24 * time.Hour
 
@@ -43,26 +47,33 @@ type TaskStateStore interface {
 // default expiry of a key set without one; zero never expires. Without it the
 // RPCs answer Unimplemented and the task sees no state store.
 func (s *Server) SetTaskStateStore(store TaskStateStore, retention time.Duration) {
-	s.taskState, s.taskStateRetention = store, max(retention, 0)
+	s.taskState.Store(&taskStateConfig{store: store, retention: max(retention, 0)})
+}
+
+// taskStateConfig is the wired store and the default retention of a key.
+type taskStateConfig struct {
+	store     TaskStateStore
+	retention time.Duration
 }
 
 // taskStateCaller authenticates a task state call: an attempt credential of a
 // task (not a DAG callback), with the store wired.
-func (s *Server) taskStateCaller(ctx context.Context) (*auth.AgentIdentity, error) {
+func (s *Server) taskStateCaller(ctx context.Context) (*auth.AgentIdentity, *taskStateConfig, error) {
 	id, err := s.identify(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if aerr := s.requireAttemptToken(id); aerr != nil {
-		return nil, aerr
+		return nil, nil, aerr
 	}
-	if s.taskState == nil {
-		return nil, status.Error(codes.Unimplemented, "the task state store is not served")
+	cfg := s.taskState.Load()
+	if cfg == nil {
+		return nil, nil, status.Error(codes.Unimplemented, "the task state store is not served")
 	}
 	if id.TaskID == domain.DagCallbackTaskID {
-		return nil, status.Error(codes.PermissionDenied, "the DAG callback has no task state store")
+		return nil, nil, status.Error(codes.PermissionDenied, "the DAG callback has no task state store")
 	}
-	return id, nil
+	return id, cfg, nil
 }
 
 func validTaskStateKey(key string) bool {
@@ -71,14 +82,14 @@ func validTaskStateKey(key string) bool {
 
 // GetTaskState reads one key of the caller's task instance.
 func (s *Server) GetTaskState(ctx context.Context, req *agentv1.GetTaskStateRequest) (*agentv1.GetTaskStateResponse, error) {
-	id, err := s.taskStateCaller(ctx)
+	id, cfg, err := s.taskStateCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !validTaskStateKey(req.GetKey()) {
 		return nil, status.Error(codes.InvalidArgument, "invalid task state key")
 	}
-	value, found, err := s.taskState.GetTaskState(ctx, *id, req.GetKey())
+	value, found, err := cfg.store.GetTaskState(ctx, *id, req.GetKey())
 	if err != nil {
 		return nil, internalStatus("reading task state", err, attemptAttrs(id)...)
 	}
@@ -88,7 +99,7 @@ func (s *Server) GetTaskState(ctx context.Context, req *agentv1.GetTaskStateRequ
 // SetTaskState writes one key of the caller's task instance, from its live
 // attempt only.
 func (s *Server) SetTaskState(ctx context.Context, req *agentv1.SetTaskStateRequest) (*agentv1.SetTaskStateResponse, error) {
-	id, err := s.taskStateCaller(ctx)
+	id, cfg, err := s.taskStateCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -108,8 +119,8 @@ func (s *Server) SetTaskState(ctx context.Context, req *agentv1.SetTaskStateRequ
 	if req.GetRetentionSeconds() < 0 {
 		return reject("invalid_retention")
 	}
-	expiresAt := s.taskStateExpiry(req)
-	switch serr := s.taskState.SetTaskState(ctx, *id, req.GetKey(), value, expiresAt); {
+	expiresAt := s.taskStateExpiry(req, cfg.retention)
+	switch serr := cfg.store.SetTaskState(ctx, *id, req.GetKey(), value, expiresAt); {
 	case errors.Is(serr, domain.ErrTaskStateNotLive):
 		return nil, status.Error(codes.PermissionDenied, "task instance is no longer live")
 	case errors.Is(serr, domain.ErrTaskStateFull):
@@ -121,15 +132,19 @@ func (s *Server) SetTaskState(ctx context.Context, req *agentv1.SetTaskStateRequ
 }
 
 // taskStateExpiry resolves a set's retention to its expiry, nil for never.
-func (s *Server) taskStateExpiry(req *agentv1.SetTaskStateRequest) *time.Time {
+// A retention past MaxTaskStateRetention is read as never: a Duration that
+// long overflows.
+func (s *Server) taskStateExpiry(req *agentv1.SetTaskStateRequest, retention time.Duration) *time.Time {
 	var d time.Duration
 	switch {
 	case req.GetNeverExpire():
 		return nil
+	case req.GetRetentionSeconds() > int64(MaxTaskStateRetention/time.Second):
+		return nil
 	case req.GetRetentionSeconds() > 0:
 		d = time.Duration(req.GetRetentionSeconds()) * time.Second
-	case s.taskStateRetention > 0:
-		d = s.taskStateRetention
+	case retention > 0:
+		d = retention
 	default:
 		return nil
 	}
@@ -139,14 +154,14 @@ func (s *Server) taskStateExpiry(req *agentv1.SetTaskStateRequest) *time.Time {
 
 // DeleteTaskState deletes one key of the caller's task instance.
 func (s *Server) DeleteTaskState(ctx context.Context, req *agentv1.DeleteTaskStateRequest) (*agentv1.DeleteTaskStateResponse, error) {
-	id, err := s.taskStateCaller(ctx)
+	id, cfg, err := s.taskStateCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !validTaskStateKey(req.GetKey()) {
 		return nil, status.Error(codes.InvalidArgument, "invalid task state key")
 	}
-	if err := s.taskStateWriteErr(s.taskState.DeleteTaskState(ctx, *id, req.GetKey()), id); err != nil {
+	if err := s.taskStateWriteErr(cfg.store.DeleteTaskState(ctx, *id, req.GetKey()), id); err != nil {
 		return nil, err
 	}
 	return &agentv1.DeleteTaskStateResponse{}, nil
@@ -154,11 +169,11 @@ func (s *Server) DeleteTaskState(ctx context.Context, req *agentv1.DeleteTaskSta
 
 // ClearTaskState deletes every key of the caller's task instance.
 func (s *Server) ClearTaskState(ctx context.Context, _ *agentv1.ClearTaskStateRequest) (*agentv1.ClearTaskStateResponse, error) {
-	id, err := s.taskStateCaller(ctx)
+	id, cfg, err := s.taskStateCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.taskStateWriteErr(s.taskState.ClearTaskState(ctx, *id), id); err != nil {
+	if err := s.taskStateWriteErr(cfg.store.ClearTaskState(ctx, *id), id); err != nil {
 		return nil, err
 	}
 	return &agentv1.ClearTaskStateResponse{}, nil
