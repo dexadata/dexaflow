@@ -25,16 +25,17 @@ import (
 	"github.com/dexadata/dexaflow/internal/version"
 )
 
-// noGitBase is the base of the default label for a project outside git.
-const noGitBase = "dev"
+// contentLabelPrefix starts every default label: it names content, not a
+// commit (ADR 0121).
+const contentLabelPrefix = "c-"
 
 // maxImageTag is the longest tag an OCI registry accepts.
 const maxImageTag = 128
 
 // contentHashLen is how many hex characters of the content hash the default
-// label carries: 48 bits, which makes two contents of one DAG sharing a
-// label vanishingly unlikely.
-const contentHashLen = 12
+// label carries: 64 bits, which makes two contents of one DAG sharing a
+// label vanishingly unlikely (and a clash is refused by the server with 409).
+const contentHashLen = 16
 
 // gitRevision is what git says about the commit a project directory is on.
 // Every field is empty when the directory is not in a git work tree.
@@ -84,49 +85,37 @@ func gitEnv(env []string) []string {
 }
 
 // defaultDAGVersion derives the version label used when --dag-version is not
-// given: `<git describe --tags --always>-<content hash>`, run in the project
-// directory, or `dev-<content hash>` outside git.
+// given: `c-<content hash>`, the same in every checkout of the same content
+// (ADR 0121).
 //
 // The server treats a re-registered identical spec as a no-op and refuses a
-// known label with different content (409). A label from git alone collided
-// on every edit of a dirty tree, on every deploy from a folder outside git
-// ("dev"), and across every DAG of a monorepo. The content hash makes a label
-// change exactly when what the DAG is built from changes; see contentHash for
-// what that covers. The base carries no --dirty mark: the hash already tells
-// an edited tree apart, and a mark would move the label when only an untracked
-// dag.json changed. The result is also a valid image tag, because
-// tag_strategy version tags the image with it.
+// known label with different content (409). The label used to start with
+// `git describe` of the project, so any commit in the repository gave every
+// DAG a new label (a rebuild and a new version per DAG per push), and a
+// shallow or tagless CI clone labeled the same content differently from a
+// laptop. Now it changes exactly when what the DAG is built from changes; see
+// contentHash for what that covers. Content that matches an older registered
+// version is a revert or an older checkout, which the deploy tells apart
+// with the commit each version recorded (decideRevert). The result is also a
+// valid image tag, because tag_strategy version tags the image with it.
 func defaultDAGVersion(ctx context.Context, dir string, cfg *domain.LeoflowConfig, dockerfile, output string) (string, error) {
 	return defaultDAGVersionOn(ctx, dir, cfg, dockerfile, output, "")
 }
 
 // defaultDAGVersionOn is defaultDAGVersion for a source mode deploy on
 // runtimeImage (contentHashOn); "" is a build, and gives the same label.
-func defaultDAGVersionOn(ctx context.Context, dir string, cfg *domain.LeoflowConfig, dockerfile, output, runtimeImage string) (string, error) {
+func defaultDAGVersionOn(_ context.Context, dir string, cfg *domain.LeoflowConfig, dockerfile, output, runtimeImage string) (string, error) {
 	sum, err := contentHashOn(dir, cfg, dockerfile, output, runtimeImage)
 	if err != nil {
 		return "", err
 	}
-	return composeDefaultLabel(gitOutput(ctx, dir, "describe", "--tags", "--always"), sum[:contentHashLen]), nil
-}
-
-// composeDefaultLabel joins a base and the short content hash into a valid
-// image tag, trimming the base so the hash always survives the length limit.
-func composeDefaultLabel(base, short string) string {
-	base = sanitizeImageTag(base)
-	if base == "" {
-		base = noGitBase
-	}
-	if room := maxImageTag - len(short) - 1; len(base) > room {
-		base = strings.TrimRight(base[:room], ".-")
-	}
-	return base + "-" + short
+	return contentLabelPrefix + sum[:contentHashLen], nil
 }
 
 // sanitizeImageTag maps s onto the OCI tag grammar [A-Za-z0-9_][A-Za-z0-9_.-]{0,127}:
 // every other character becomes '-', leading '.' and '-' are dropped, and the
-// result is cut at 128 characters. A git describe of a tag like release/v1 or
-// v1+build produced a reference no registry accepts. The mapping is not
+// result is cut at 128 characters. A git tag like release/v1 or v1+build
+// produced a reference no registry accepts. The mapping is not
 // one-to-one: with tag_strategy git_tag, the git tags release/v1 and
 // release-v1 both become the image tag release-v1.
 func sanitizeImageTag(s string) string {
