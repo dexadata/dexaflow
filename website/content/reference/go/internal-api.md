@@ -1008,7 +1008,7 @@ type Heartbeater interface {
 ```
 
 <a name="IAPVerifier"></a>
-## type [IAPVerifier](<https://github.com/dexadata/dexaflow/blob/main/internal/api/iap.go#L63-L70>)
+## type [IAPVerifier](<https://github.com/dexadata/dexaflow/blob/main/internal/api/iap.go#L73-L80>)
 
 IAPVerifier verifies the signed assertion of Google Identity\-Aware Proxy. \*iap.Verifier implements it; the interface lives with its consumer.
 

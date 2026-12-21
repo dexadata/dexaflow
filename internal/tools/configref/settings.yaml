@@ -963,7 +963,9 @@ settings:
       store then rejects it exactly like a wrong password, so the hatch does not
       open while you believe it will. A user provisioned through SSO does not count,
       it has no password. Create the local account before you need it, while an
-      admin session still exists.
+      admin session still exists. An entry `tenant/address` admits the address in
+      that tenant only; a bare address admits it in every tenant that holds it, and
+      on a `tenancy.mode: multi` install the server warns at boot about each bare one.
   auth.oidc.jit_provisioning:
     edition: Cluster
     description: >-
@@ -1083,7 +1085,8 @@ settings:
       locks everyone out**; the server warns at boot. A break-glass account never signs
       in through IAP, and with `require_assertion` its session in tenant `default` is
       accepted without an assertion, so it still works when IAP is what is broken. A list, set as a
-      comma-separated env var.
+      comma-separated env var. An entry `tenant/address` admits the address in that tenant
+      only, and its session there needs no assertion either.
   auth.iap.jit_provisioning:
     edition: Cluster
     description: >-
@@ -2368,8 +2371,10 @@ environment:
     group: task
     description: >-
       `false` makes the agent dial the control plane over TLS. Any other value,
-      or unset, dials in plaintext (the Lite loopback). Set to `false` when the
-      server has a gRPC certificate.
+      or unset, dials in plaintext. Set to `false` when the server has a gRPC
+      certificate. The Kubernetes executor sets `false` and Lite's subprocess
+      executor sets `true`; an agent started with it unset logs a warning,
+      because the unset default becomes TLS in v1.0.0.
   - name: AGENT_PARENT_PID
     group: task
     description: >-

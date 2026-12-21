@@ -496,14 +496,11 @@ func (d oidcDeps) linkByEmail(c *gin.Context, id *oidc.VerifiedIdentity, loginRo
 }
 
 // breakGlassAddress reports whether the address is in
-// auth.oidc.break_glass_emails, compared as the password gate compares it.
+// auth.oidc.break_glass_emails in any tenant, compared as the password gate
+// compares it. Any tenant on purpose: a link never takes over an address
+// listed as a break-glass account anywhere.
 func (d oidcDeps) breakGlassAddress(email string) bool {
-	for _, e := range d.cfg.BreakGlassEmails {
-		if normalizeEmail(e) == email {
-			return true
-		}
-	}
-	return false
+	return auth.NewBreakGlassList(d.cfg.BreakGlassEmails).Lists(email)
 }
 
 // jitProvision handles the no-matching-row case per D4: reject when JIT is off,
