@@ -9,7 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/config"
+	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/executor"
 	"github.com/dexadata/dexaflow/internal/observability"
 )
@@ -53,6 +55,7 @@ func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
 		oidcWarnings = append(oidcWarnings, oidcJITWarnings(cfg.Auth)...)
 		oidcWarnings = append(oidcWarnings, oidcBreakGlassWarnings(cfg.Auth)...)
 		oidcWarnings = append(oidcWarnings, iapWarnings(cfg.Auth)...)
+		oidcWarnings = append(oidcWarnings, breakGlassScopeWarnings(cfg)...)
 		// Not OIDC-specific, but API-side for the same reason: the process that
 		// serves the sign-in page and the callback is the one that sets the cookie.
 		oidcWarnings = append(oidcWarnings, sessionCookieWarnings(cfg.Auth)...)
@@ -358,9 +361,10 @@ func oidcNameWarnings(ctx context.Context, ck oidcNameChecker, c config.AuthSect
 // (the users_has_auth check permits it because the OIDC subject is the other
 // half), so the row can exist while no password can ever verify against it.
 //
-// The tenant is "default" and not a configured one: the login page sends no
-// tenant, and authTokenHandler defaults an empty one to "default", so that is
-// the only tenant a break-glass login can ever land in.
+// A bare address is checked in "default" and not a configured tenant: the
+// login page sends no tenant, and authTokenHandler defaults an empty one to
+// "default", so that is where a break-glass login lands. A "tenant/address"
+// entry (#2690) is checked in its own tenant.
 //
 // One working address is enough to get back in, so this warns only when NONE of
 // them does, and then names all of them.
@@ -370,12 +374,16 @@ func breakGlassAddressWarnings(ctx context.Context, ck oidcNameChecker, emails [
 		return nil // the empty case is oidcBreakGlassWarnings, with its own message
 	}
 	var failures []string
-	for _, raw := range emails {
-		email := strings.ToLower(strings.TrimSpace(raw))
-		if email == "" {
-			continue
+	for _, e := range auth.NewBreakGlassList(emails).Entries() {
+		// A "tenant/address" entry (#2690) is checked in its tenant; a bare
+		// one in the default tenant, the one the login page signs in to.
+		tenant, email := e.Tenant, e.Email
+		if tenant == "" {
+			tenant = breakGlassTenant
+		} else {
+			email = tenant + "/" + email
 		}
-		ok, err := ck.LocalPasswordUserExists(ctx, breakGlassTenant, email)
+		ok, err := ck.LocalPasswordUserExists(ctx, tenant, e.Email)
 		if err != nil {
 			return []configWarning{{
 				Msg: "could not check whether the addresses in " + key + " have a local password login: " + err.Error() +
@@ -650,4 +658,35 @@ func oidcClientSecretWarnings(c config.AuthSection) []configWarning {
 		Value:      "",
 		MissingKey: key,
 	}}
+}
+
+// breakGlassScopeWarnings reports, on a multi-tenant install, the bare
+// break-glass addresses, which admit a password login in every tenant that
+// holds the address (#2690). Scoping each as "tenant/address" admits it in
+// that tenant only. A single-tenant install has one tenant, so a bare entry
+// means the same there.
+func breakGlassScopeWarnings(cfg *config.ServerConfig) []configWarning {
+	if cfg.Tenancy.Mode != domain.TenancyMulti {
+		return nil
+	}
+	var out []configWarning
+	for _, l := range []struct {
+		key    string
+		emails []string
+	}{
+		{"auth.oidc.break_glass_emails", cfg.Auth.OIDC.BreakGlassEmails},
+		{"auth.iap.break_glass_emails", cfg.Auth.IAP.BreakGlassEmails},
+	} {
+		bare := auth.NewBreakGlassList(l.emails).Unscoped()
+		if len(bare) == 0 {
+			continue
+		}
+		out = append(out, configWarning{
+			Msg: l.key + " lists " + quotedList(bare) + " without a tenant, so each admits a password login in every tenant " +
+				"that holds the address. Write it as tenant/address to admit it in that tenant only",
+			Key:   l.key,
+			Value: strings.Join(bare, ","),
+		})
+	}
+	return out
 }

@@ -32,8 +32,9 @@ control plane, with no plugin in the task image. It is off by default
   the run it settles.
 - A run that a clear queues again sends a new `START` and end under the same
   run id.
-- `inputs` and `outputs` are empty: dataset lineage is the next step of
-  ADR 0059 (dbt models first).
+- A task's `COMPLETE` event carries the datasets of the dbt run it made
+  (see [dbt datasets](#dbt-datasets)). Every other event has empty `inputs`
+  and `outputs`.
 
 Events are queued and sent one at a time from a goroutine of the scheduler
 leader, so a catalog that is slow or down never delays a run. When the queue
@@ -41,6 +42,40 @@ leader, so a catalog that is slow or down never delays a run. When the queue
 counts them by `result`: `sent`, `failed` (the endpoint answered an error or
 could not be reached) and `dropped`. Events still queued when the leader stops
 get one `lineage.timeout` to go out. A failed event is not retried.
+
+## dbt datasets
+
+A dbt task that succeeds reports the tables and views its run read and wrote,
+and its `COMPLETE` event lists them as `inputs` and `outputs`.
+
+- They come from the run itself: after the task's process exits 0, the agent
+  reads `run_results.json` and `manifest.json` from the run's
+  `DBT_TARGET_PATH`. So the names carry the database and schema the task's
+  profile wrote to in the pod, not the ones of the machine that compiled the
+  DAG.
+- Outputs are the seeds, snapshots and models (not ephemeral ones) whose
+  result is `success`. Inputs are their parents, sources included, reached
+  through ephemeral models. A relation the same task wrote is an output only.
+  Tests add nothing.
+- The namespace comes from the task's managed connection (`dbt.connection` in
+  `dexaflow.yaml`): its host and port, its Snowflake account or its DuckDB
+  file, never a credential. Names follow the
+  [OpenLineage naming conventions](https://openlineage.io/docs/spec/naming)
+  for Postgres, Redshift, Trino, MySQL, Snowflake, BigQuery (namespace
+  `bigquery`, as the Airflow provider and `openlineage-dbt` write it),
+  Databricks and DuckDB. A dataset that cannot be named that way, such as one
+  of another adapter or of a project that brings its own `profiles.yml` (only
+  the adapter is known then), is left out rather than sent under a name no
+  catalog matches.
+- The agent stores the list as the task's `_lineage` XCom, next to
+  `_extra_links`, at most 1,000 inputs and 1,000 outputs, and the emitter
+  reads it when the run settles. It shows in the task's XCom tab. Reading it
+  is best effort: a dbt task never fails because of it.
+- A failed task's event carries no datasets, and nor does a task whose XCom
+  expired before the run settled. A retry that resumes a fused group with
+  `dbt retry` reports only the nodes that retry ran.
+- A task can write its own `_lineage` XCom through `xcom_push`. It then
+  claims datasets for its own events only, never for another task.
 
 ## Configuration
 
@@ -67,9 +102,11 @@ See [the configuration reference](/reference/configuration/#openlineage-lineage)
 - OpenMetadata's OpenLineage settings keep only `COMPLETE` events by default
   (`eventTypeFilter`). That is enough for the run and task ends above; widen
   it to see `START` and `FAIL`.
-- OpenMetadata attaches lineage to tables it already catalogues. Until
-  Dexaflow sends datasets, what it shows is the pipeline runs, not a lineage
-  graph.
+- OpenMetadata attaches lineage to tables it already catalogues, matching
+  the dataset namespace through `namespaceToServiceMapping`. Map each
+  warehouse namespace Dexaflow sends (for example
+  `postgres://warehouse:5432`) to the database service that catalogues it, or
+  the datasets of dbt tasks match nothing.
 
 ### Marquez
 

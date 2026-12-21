@@ -19,9 +19,12 @@ cache. The `datastore` setting (Helm `datastore`) picks where they live
 | **Services to run** | Postgres | Postgres and Redis ([Redis requirements](/operate/redis/)) |
 
 Unset, `datastore` means `redis` when `redis.*` is configured and `postgres`
-otherwise. The chart keeps refusing to render without Redis unless
-`datastore: postgres` is set, so an existing values file never changes
-profile on its own. Scheduling, dispatch, pools and leader election live in
+otherwise, in the server and in the chart. Since 0.6.3 a new install that
+sets no `redis.*` therefore runs on Postgres alone, and an install whose
+values already set `redis.url`, `redis.existingSecret`, `redis.sentinel` or
+`redis.cluster` keeps Redis on upgrade: an existing values file never changes
+profile on its own. Before 0.6.3 the chart refused to render without Redis
+unless `datastore: postgres` was set. Scheduling, dispatch, pools and leader election live in
 Postgres in both profiles.
 
 Lite always runs the Postgres profile, with the log tail in process

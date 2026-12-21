@@ -1,0 +1,16 @@
+kind: Security
+body: |-
+  **Break-glass entries can name their tenant, and a trusted issuer handoff is
+  accepted once across replicas** (#2690). An entry of
+  `auth.oidc.break_glass_emails` or `auth.iap.break_glass_emails` written as
+  `tenant/address` admits that address's password login in that tenant only; a
+  bare address keeps working as before, and a `tenancy.mode: multi` install
+  warns at boot about each bare one. A trusted issuer handoff token's `jti` is
+  now checked through the counter the API replicas already share for the
+  sign-in rate limits (Redis, or Postgres without it), so a token opens one
+  session across every replica instead of one per replica; when that counter
+  cannot be reached the sign-in answers 503 and the issuer mints a new token.
+  An agent started without `LEOFLOW_AGENT_INSECURE` logs that it dials in
+  plaintext, because that default becomes TLS in v1.0.0; Lite now sets the
+  value itself.
+time: 2026-12-21T13:30:00.000000000+00:00

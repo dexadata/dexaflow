@@ -3,6 +3,7 @@ package serverapp
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/config"
@@ -43,5 +44,29 @@ func noteTenancy(ctx context.Context, db tenantCounter, cfg *config.ServerConfig
 	case several:
 		logger.Info("the database holds several tenants, so this install keeps working as a multi-tenant one; set tenancy.mode: multi to say so explicitly",
 			"config_key", "tenancy.mode")
+	default:
+		warnMultiTenantSettings(cfg, logger)
+	}
+}
+
+// warnMultiTenantSettings names the settings that only steer several tenants
+// when the install has one: they do nothing the operator meant. A warning,
+// never a refusal, so a values file shared with a multi-tenant install still
+// boots.
+func warnMultiTenantSettings(cfg *config.ServerConfig, logger *slog.Logger) {
+	ti := cfg.Auth.TrustedIssuer
+	var others []string
+	for _, t := range ti.AllowedTenants {
+		if t != domain.DefaultTenant && t != "*" {
+			others = append(others, t)
+		}
+	}
+	if len(others) > 0 {
+		logger.Warn("auth.trusted_issuer.allowed_tenants lists tenants this single-tenant install does not have; a handoff for them finds no tenant. List default only, or set tenancy.mode: multi",
+			"config_key", "auth.trusted_issuer.allowed_tenants", "tenants", strings.Join(others, ","))
+	}
+	if ti.HostPattern != "" {
+		logger.Warn("auth.trusted_issuer.host_pattern binds each tenant's sessions to its own host, and this install has one tenant; leave it empty unless you serve several",
+			"config_key", "auth.trusted_issuer.host_pattern")
 	}
 }
