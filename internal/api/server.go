@@ -235,7 +235,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	registerResources(r, deps)
 	registerDbtManifests(r, deps)
 	registerDagCallbacks(r, deps)
-	registerUI(r, deps.Auth.TokenTTLSecs, deps.UI.InstanceName, deps.UI.AutoRefreshIntervalSeconds, deps.UI.Theme, deps.sessionCookie())
+	registerUI(r, deps.Auth.TokenTTLSecs, deps.UI, deps.servesPools(), deps.sessionCookie())
 	registerUIViews(r, deps)
 	registerUIStructure(r, deps.Stores.Specs)
 	registerUISummaries(r, deps.Stores.TaskSummary, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.Stores.Specs, deps.UI.ETagRevalidation, deps.UI.GridSummaries)
@@ -265,4 +265,10 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.NoRoute(uiNoRoute(deps.UI.SPA, deps.Auth.Authenticator, deps.Auth.DevNoAuth, deps.sessionCookie(), binding))
 
 	return r
+}
+
+// servesPools reports whether the server serves real pools (cluster edition
+// with a pool store, ADR 0053), which puts Pools in the UI menu (#1930).
+func (d Dependencies) servesPools() bool {
+	return d.Server.Pools && d.Stores.Pools != nil
 }

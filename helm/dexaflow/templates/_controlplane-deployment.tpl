@@ -218,6 +218,39 @@ spec:
               value: {{ .url | quote }}
             {{- end }}
             {{- end }}
+            {{- with .ctx.Values.ui }}
+            # The /ui/config switches (#1930). Each is rendered only when set,
+            # so the server's defaults decide otherwise.
+            {{- if eq (toString .hidePausedDagsByDefault) "true" }}
+            - name: DEXAFLOW_UI_HIDE_PAUSED_DAGS_BY_DEFAULT
+              value: "true"
+            {{- end }}
+            {{- if eq (toString .requireConfirmationDagChange) "true" }}
+            - name: DEXAFLOW_UI_REQUIRE_CONFIRMATION_DAG_CHANGE
+              value: "true"
+            {{- end }}
+            {{- if eq (toString .defaultWrap) "true" }}
+            - name: DEXAFLOW_UI_DEFAULT_WRAP
+              value: "true"
+            {{- end }}
+            {{- with .dashboardAlerts }}
+            - name: DEXAFLOW_UI_DASHBOARD_ALERT
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .rerunWithLatestVersion) }}
+            {{- /* A string is passed on too, so boot refuses anything but true or false. */}}
+            - name: DEXAFLOW_UI_RERUN_WITH_LATEST_VERSION
+              value: {{ toString .rerunWithLatestVersion | quote }}
+            {{- end }}
+            {{- with .externalLog }}
+            {{- if .url }}
+            - name: DEXAFLOW_UI_EXTERNAL_LOG_URL
+              value: {{ .url | quote }}
+            - name: DEXAFLOW_UI_EXTERNAL_LOG_NAME
+              value: {{ .name | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if and ((.ctx.Values.ui.plugins | default dict).volume) (ne .role "scheduler") }}
             # UI plugins (#1456), mounted below; only the pods that serve the
             # API list and serve them.

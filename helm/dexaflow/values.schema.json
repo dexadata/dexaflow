@@ -659,6 +659,64 @@
           },
           "additionalProperties": false
         },
+        "hidePausedDagsByDefault": {
+          "type": [
+            "boolean",
+            "string",
+            "null"
+          ],
+          "pattern": "^(true|false)$"
+        },
+        "requireConfirmationDagChange": {
+          "type": [
+            "boolean",
+            "string",
+            "null"
+          ],
+          "pattern": "^(true|false)$"
+        },
+        "defaultWrap": {
+          "type": [
+            "boolean",
+            "string",
+            "null"
+          ],
+          "pattern": "^(true|false)$"
+        },
+        "dashboardAlerts": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "rerunWithLatestVersion": {},
+        "externalLog": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "url": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "plugins": {
           "type": [
             "object",

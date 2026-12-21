@@ -257,6 +257,22 @@ ui:
     label: ""
     # -- Absolute `http://` or `https://` URL the home link opens. Empty (the default) shows no link and renders no variable. The server refuses to boot on a URL with another scheme or with a label missing.
     url: ""
+  # -- Hide paused DAGs in the DAG list until the user shows them (#1930).
+  hidePausedDagsByDefault: false
+  # -- Ask for confirmation before the UI pauses, unpauses or triggers a DAG.
+  requireConfirmationDagChange: false
+  # -- Wrap long log lines by default in the log view.
+  defaultWrap: false
+  # -- Banners on the UI home page, each `{text: ..., category: info|warning|error}`, rendered as JSON in `DEXAFLOW_UI_DASHBOARD_ALERT`. Empty (the default) shows none.
+  dashboardAlerts: []
+  # -- Default of the "run on the latest version" switch in the clear and backfill dialogs: `true` or `false`. Null (the default) keeps each dialog's own default.
+  # @default -- `null`
+  rerunWithLatestVersion: null
+  externalLog:
+    # -- URL template of an attempt's logs in another system (Kibana, Grafana, Datadog): the log view then shows a button that opens it. Placeholders `{dag_id}`, `{run_id}`, `{task_id}`, `{try_number}` and `{map_index}` are replaced, escaped. Must be an absolute http(s) URL. Empty (the default) shows no button.
+    url: ""
+    # -- Label of that button, such as `Kibana`.
+    name: ""
   plugins:
     # -- A Kubernetes volume source holding UI plugins (#1456), for example `configMap: {name: ui-plugins, items: [{key: plugin.yaml, path: run-notes/plugin.yaml}, {key: run-notes.js, path: run-notes/run-notes.js}]}`, a `persistentVolumeClaim` or an `image` volume. Each top-level directory is one plugin with a `plugin.yaml`. Mounted read-only at `/etc/dexaflow/ui-plugins` in the pods that serve the API (not the scheduler of a split install), and rendered as `DEXAFLOW_UI_PLUGINS_DIR`. Empty (the default) mounts nothing and serves no plugins besides the built-in one. See the UI plugins page of the docs.
     volume: {}

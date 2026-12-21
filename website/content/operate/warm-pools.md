@@ -51,6 +51,22 @@ justify it, and it will not weaken the isolation invariant.
 Warm pools help most when the **infrastructure** cold start is large relative to
 the work, and the same DAG version runs many attempts.
 
+**Recommendation.** Turn warm pools on when a cluster runs DAGs whose tasks
+take seconds and whose versions run many attempts between deploys. Keep pod per
+task when most DAGs run long tasks, deploy on every commit, or fall in the
+excluded cases below. Weigh the whole switch, not only the pool: warm pools
+require `auth.agentTokenTransport=exchange` and `auth.secretLivenessMode=enforce`
+([How to enable](#how-to-enable)), and those apply to **every** task pod,
+warm or not. The exchange adds a `TokenReview` round trip to each pod start,
+so a cluster where few attempts land on a warm pod pays that cost and gains
+little.
+
+No measured start latency is published yet. The method is
+`test/gcp/warm-pool-ab.sh`, which runs three arms on one cluster so the pool's
+effect is separated from the cost of its prerequisites: today's default, the
+prerequisites without the pool, and the prerequisites with the pool. Measure
+on your own cluster with your own images before relying on a number.
+
 **Good fits**
 
 - Short tasks (seconds) that would otherwise spend most of their wall clock in pod
