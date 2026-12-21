@@ -12,22 +12,16 @@ import "strings"
 // or a captured class with no module); class is then the best name there is,
 // the task type itself when nothing else is known.
 func (t TaskSpec) AirflowClass() (module, class string) {
-	if t.Type == TaskTypeAirflowOperator && t.OperatorClass != "" {
-		if i := strings.LastIndex(t.OperatorClass, "."); i > 0 {
-			return t.OperatorClass[:i], t.OperatorClass[i+1:]
-		}
-		return "", t.OperatorClass
-	}
 	switch t.Type {
-	case TaskTypePython:
-		const python = "airflow.providers.standard.operators.python"
-		switch {
-		case t.Branch != nil && t.Branch.Kind == BranchKindShortCircuit:
-			return python, "ShortCircuitOperator"
-		case t.Branch != nil:
-			return python, "BranchPythonOperator"
+	case TaskTypeAirflowOperator:
+		if t.OperatorClass != "" {
+			if i := strings.LastIndex(t.OperatorClass, "."); i > 0 {
+				return t.OperatorClass[:i], t.OperatorClass[i+1:]
+			}
+			return "", t.OperatorClass
 		}
-		return python, "PythonOperator"
+	case TaskTypePython:
+		return t.pythonClass()
 	case TaskTypeBash:
 		if t.ExternalTaskMarker != nil {
 			return "airflow.providers.standard.sensors.external_task", "ExternalTaskMarker"
@@ -40,30 +34,62 @@ func (t TaskSpec) AirflowClass() (module, class string) {
 	case TaskTypeLatestOnly:
 		return "airflow.providers.standard.operators.latest_only", "LatestOnlyOperator"
 	case TaskTypeTimeBranch:
-		if t.TimeBranch != nil {
-			switch t.TimeBranch.Kind {
-			case TimeBranchDateTime:
-				return "airflow.providers.standard.operators.datetime", "BranchDateTimeOperator"
-			case TimeBranchDayOfWeek:
-				return "airflow.providers.standard.operators.weekday", "BranchDayOfWeekOperator"
-			}
+		if module, class, ok := t.timeBranchClass(); ok {
+			return module, class
 		}
 	case TaskTypeTimeWait:
-		if t.TimeWait != nil {
-			switch t.TimeWait.Kind {
-			case TimeWaitDelta:
-				return "airflow.providers.standard.sensors.time_delta", "TimeDeltaSensor"
-			case TimeWaitFromStart:
-				return "airflow.providers.standard.sensors.time_delta", "WaitSensor"
-			case TimeWaitTimeOfDay:
-				return "airflow.providers.standard.sensors.time", "TimeSensor"
-			case TimeWaitDateTime:
-				return "airflow.providers.standard.sensors.date_time", "DateTimeSensor"
-			}
+		if module, class, ok := t.timeSensorClass(); ok {
+			return module, class
 		}
 	default:
 	}
 	return "", string(t.Type)
+}
+
+// pythonClass is the standard python operator a python task was compiled
+// from: a branch property names the branch operator (ADR 0064 D5).
+func (t TaskSpec) pythonClass() (module, class string) {
+	const python = "airflow.providers.standard.operators.python"
+	switch {
+	case t.Branch != nil && t.Branch.Kind == BranchKindShortCircuit:
+		return python, "ShortCircuitOperator"
+	case t.Branch != nil:
+		return python, "BranchPythonOperator"
+	}
+	return python, "PythonOperator"
+}
+
+// timeBranchClass is the operator a time_branch task came from (#2349).
+func (t TaskSpec) timeBranchClass() (module, class string, ok bool) {
+	if t.TimeBranch == nil {
+		return "", "", false
+	}
+	switch t.TimeBranch.Kind {
+	case TimeBranchDateTime:
+		return "airflow.providers.standard.operators.datetime", "BranchDateTimeOperator", true
+	case TimeBranchDayOfWeek:
+		return "airflow.providers.standard.operators.weekday", "BranchDayOfWeekOperator", true
+	}
+	return "", "", false
+}
+
+// timeSensorClass is the time sensor a time_wait task was compiled from
+// (ADR 0103 item 8, #2345).
+func (t TaskSpec) timeSensorClass() (module, class string, ok bool) {
+	if t.TimeWait == nil {
+		return "", "", false
+	}
+	switch t.TimeWait.Kind {
+	case TimeWaitDelta:
+		return "airflow.providers.standard.sensors.time_delta", "TimeDeltaSensor", true
+	case TimeWaitFromStart:
+		return "airflow.providers.standard.sensors.time_delta", "WaitSensor", true
+	case TimeWaitTimeOfDay:
+		return "airflow.providers.standard.sensors.time", "TimeSensor", true
+	case TimeWaitDateTime:
+		return "airflow.providers.standard.sensors.date_time", "DateTimeSensor", true
+	}
+	return "", "", false
 }
 
 // OperatorName is the short operator class the UI shows for a task, as

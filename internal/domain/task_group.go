@@ -30,16 +30,16 @@ func (d *DAGSpec) validateTaskGroups() error {
 		}
 	}
 	for _, g := range d.TaskGroups {
-		if err := groupNeighbours(g, groups, tasks); err != nil {
+		if err := groupNeighbors(g, groups, tasks); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// groupNeighbours refuses a group whose recorded neighbours (#2848) name a
+// groupNeighbors refuses a group whose recorded neighbors (#2848) name a
 // group or task the DAG does not declare.
-func groupNeighbours(g TaskGroupSpec, groups, tasks map[string]struct{}) error {
+func groupNeighbors(g TaskGroupSpec, groups, tasks map[string]struct{}) error {
 	for _, ids := range []struct {
 		field string
 		ids   []string

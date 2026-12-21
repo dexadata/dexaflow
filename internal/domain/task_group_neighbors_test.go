@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// A group's recorded neighbours must name declared groups and tasks (#2848).
-func TestValidateTaskGroupNeighbours(t *testing.T) {
+// A group's recorded neighbors must name declared groups and tasks (#2848).
+func TestValidateTaskGroupNeighbors(t *testing.T) {
 	base := func() DAGSpec {
 		return DAGSpec{
 			TaskGroups: []TaskGroupSpec{{GroupID: "a", DownstreamGroupIDs: []string{"b"}}, {GroupID: "b", UpstreamGroupIDs: []string{"a"}, UpstreamTaskIDs: []string{"a.x"}}},
@@ -15,7 +15,7 @@ func TestValidateTaskGroupNeighbours(t *testing.T) {
 	}
 	ok := base()
 	if err := ok.validateTaskGroups(); err != nil {
-		t.Fatalf("valid neighbours refused: %v", err)
+		t.Fatalf("valid neighbors refused: %v", err)
 	}
 	cases := map[string]func(*DAGSpec){
 		"upstream_group_ids":   func(d *DAGSpec) { d.TaskGroups[1].UpstreamGroupIDs = []string{"nope"} },

@@ -1934,7 +1934,7 @@ tasks, so the branch fails as if the id were unknown. A `BaseBranchOperator`
 subclass and `BranchSQLOperator` also need the agent and runtime of 0.6.3 in
 the DAG's image; rebuild it before deploying such a DAG.
 
-## Upgrading to 0.6.3: task groups record their neighbours
+## Upgrading to 0.6.3: task groups record their neighbors
 
 A 0.6.3 CLI writes, on each task group of `dag.json`, the groups and tasks
 wired straight to it (`upstream_group_ids`, `downstream_group_ids`,

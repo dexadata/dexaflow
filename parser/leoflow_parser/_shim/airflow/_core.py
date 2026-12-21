@@ -365,7 +365,7 @@ class TaskGroup(_DependencyMixin):
         self.ui_color = ui_color
         self.ui_fgcolor = ui_fgcolor
         self.children: list = []
-        # The group's neighbours, as Airflow's TaskGroup keeps them for the
+        # The group's neighbors, as Airflow's TaskGroup keeps them for the
         # graph's join nodes (#2848): the groups and tasks wired straight to
         # the group. Dependencies themselves stay on the tasks.
         self.upstream_group_ids: set = set()

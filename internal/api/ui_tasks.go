@@ -95,8 +95,6 @@ func classRef(t domain.TaskSpec) classRefDTO {
 	return classRefDTO{ModulePath: &module, ClassName: class}
 }
 
-func strPtr(s string) *string { return &s }
-
 // operatorName is the operator class the UI displays for a task: the class a
 // captured provider operator was written with, or the Airflow operator a
 // native type was compiled from (ADR 0064 D5, #2847).

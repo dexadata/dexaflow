@@ -269,7 +269,7 @@ type graphEdge struct{ source, target string }
 // dependencies between tasks, except that an edge into or out of a group
 // recorded on the group (group >> group, task >> group, group >> task) runs
 // through the group's join nodes instead of from every leaf to every root
-// (#2848). A DAG compiled before the groups recorded their neighbours keeps
+// (#2848). A DAG compiled before the groups recorded their neighbors keeps
 // its task to task edges.
 func graphEdges(spec domain.DAGSpec) []structureEdgeDTO {
 	sorted := topoSortTasks(spec.Tasks)
