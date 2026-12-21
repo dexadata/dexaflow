@@ -131,6 +131,7 @@ this page.
 - [ADR 0117: Redis is optional in the Cluster edition, and Postgres is the default datastore](/project/adrs/0117-redis-optional-in-the-cluster-edition/) (Accepted)
 - [ADR 0118: A minor's first candidate opens its release branch, and cluster validation is sized to the change](/project/adrs/0118-a-minor-rc-opens-its-release-branch/) (Accepted)
 - [ADR 0121: the runtime base is built from the Airflow constraints of its version, the UI bundle is pinned on its own, and a DAG's dependencies stay free unless the project opts in](/project/adrs/0121-runtime-from-airflow-constraints/) (Accepted)
+- [ADR 0122: the default DAG version label names the content only, and a revert makes the older version current again](/project/adrs/0122-content-only-default-label/) (Accepted)
 
 ## Template
 

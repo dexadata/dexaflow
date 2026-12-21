@@ -232,10 +232,12 @@ server returned 409: {"title":"conflict","status":409,"detail":"inserting versio
 hint: version "v1" of this DAG is already registered with different content, and versions are immutable.
 ```
 
-Without `--dag-version`, the label is derived from the DAG itself:
-`<git describe>-<hash>`, where `git describe --tags --always` runs in the
-**project directory** (outside git the base is `dev`), and the hash covers what
-the DAG is built from:
+Without `--dag-version`, the label is derived from the DAG's content alone:
+`c-<hash>`, 16 hex digits of a hash of what the DAG is built from. Git plays
+no part in it ([ADR 0122](/project/adrs/0122-content-only-default-label/)), so
+a commit that leaves the DAG unchanged keeps its label, and a laptop, a full CI
+clone and a shallow one give the same label for the same content. The hash
+covers:
 
 - the DAG source (`dag.py`, or the dbt project directories), the files under
   `include_paths`, and `dbt.manifest` when set, wherever it lives;
@@ -258,13 +260,20 @@ symlink found inside a copied directory counts as the path it points to, never
 followed. File times and modes never count. A file the label cannot read stops
 the compile with its name: add it to `exclude_paths`, or pass `--dag-version`.
 
-So editing code and deploying again, from a dirty tree or from a folder
+So editing code and deploying again, from a commit, a dirty tree or a folder
 outside git, gets a new label, and deploying unchanged content gets the same
-one. Every DAG of a monorepo gets its own. The label is also a valid image tag
-(characters a tag cannot carry become `-`), since `tag_strategy: version` tags
-the image with it. A release tagged `v1.2.3` is therefore pushed as
-`:v1.2.3-<hash>` under the default strategy; set `tag_strategy: git_tag` to
-tag the image with the git tag itself.
+one, whatever commit it is deployed from. Every DAG of a monorepo gets its own,
+and a commit that touches one DAG leaves the others' labels alone. The label is
+also a valid image tag, since `tag_strategy: version` tags the image with it.
+The commit a version was built from is still recorded, in its `build_info`,
+and printed by the deploy; set `tag_strategy: git_tag` or `git_sha` to tag the
+image with the git tag or the commit instead.
+
+A dependency that is not pinned (`pandas` rather than `pandas==2.2.3`) is part
+of the label only as written, so a new release of it upstream does not change
+the label, and an unrelated commit no longer rebuilds the image either. Pin
+dependencies, or pass a new `--dag-version` (or `--rebuild`) to pick up a new
+release.
 
 Before building, `dexaflow deploy` asks the control plane which version of
 the DAG is current (the `bundle_version` of `GET /api/v2/dags/{dag_id}/details`)
@@ -277,12 +286,40 @@ and which labels it has registered:
   digest under the same label, which the server refuses. Changes outside the
   hashed inputs (environment variables, Variables read at parse time) need a
   new `--dag-version`.
-- **The label is registered but another version is current**, for example
-  after reverting to code deployed earlier: deploy stops before building and
-  says so, naming the command that makes that version current again:
-  `dexaflow rollback <dag_id> --to <label>` (see
-  [Rolling back](/operate/cicd-deploy/workflows/#rolling-back)). To register the same
-  content as a new version instead, pass a new `--dag-version`.
+- **The label is registered but another version is current.** The content
+  went back to an older version's. Deploy asks whether this checkout is newer
+  or older than what runs. Each version recorded the commit it was built from
+  and whether that checkout had uncommitted changes, and
+  `git merge-base --is-ancestor <commit> HEAD` runs in the project directory.
+  - **A revert** (a `git revert`, or a change undone by hand) is when all of
+    these hold: the older version is numbered below the current one, the
+    current version is the newest registered one, no version above the older
+    one was built with uncommitted changes, and the checkout contains the
+    commit of every version above the older one. Deploy checks that the older
+    version's pinned image is still in the registry, reads the current
+    version again, then makes the older one current, with nothing
+    built, pushed or registered: `content matches version <label> (#N),
+    registered before; checkout <sha> contains the current version's commit
+    <sha>: making it current again (a revert), nothing to build`. `--paused`,
+    `--active` and `--trigger` apply as for an up-to-date deploy, and
+    `is_paused` is otherwise kept. Runs already created keep their version.
+  - **Otherwise** deploy stops before building and says why: the current
+    version was made current by a rollback (a deploy does not undo it), a
+    version above the older one was built with uncommitted changes, the
+    checkout does not contain a commit (it may be older than what runs), it is
+    a shallow clone without the commit or the history to it (fetch the
+    history: `git fetch --unshallow`, or `fetch-depth: 0`), the project is not
+    in git, or a version recorded no commit. The message names
+    `dexaflow rollback <dag_id> --to <label>` (see
+    [Rolling back](/operate/cicd-deploy/workflows/#rolling-back)). An image the
+    registry no longer holds is refused too, and so is one the registry does
+    not let the CLI read (check `dexaflow registry login`). If another
+    pipeline switched the current version meanwhile, the deploy stops. To
+    register the same content as a new version instead, pass a new
+    `--dag-version`.
+
+  `--force` skips this check, and `--plan` shows a revert as a `current`
+  step.
 - **The label is unknown**, the DAG has never been registered (`404`), or it
   has no current version: deploy builds and registers as usual, unless the
   registry already holds the image for this label, which it then registers
