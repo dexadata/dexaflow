@@ -241,7 +241,7 @@ def _run_branch_operator(module_name: str) -> None:
     builds it, so the subclass keeps every argument it was given. The returned
     ids, group ids included, become the branch decision, and the result is the
     task's return_value, as on Airflow."""
-    op = _task_from_dags(module_name)
+    op = _locked_for_execution(_task_from_dags(module_name))
     log_events.take_over()
     class_name = type(op).__name__
     context = _operator_context(task=op)
@@ -1201,6 +1201,17 @@ def _decode_operator_args(args: dict) -> dict:
     return {name: decode(value) for name, value in args.items()}
 
 
+def _locked_for_execution(op):
+    """The copy of op that Airflow's task runner executes
+    (``ti.task = ti.task.prepare_for_execution()``). Locked, an assignment to a
+    template field inside execute or poke (PythonSensor sets op_kwargs to the
+    whole context) skips BaseOperator's XComArg dependency walk, which on an
+    unlocked operator recursed through the context's own task. An operator
+    without the method is returned as it is."""
+    prepare = getattr(op, "prepare_for_execution", None)
+    return prepare() if callable(prepare) else op
+
+
 def _task_from_dag_module(module_name: str):
     """Import the DAG module and return this task (LEOFLOW_DAG_ID, LEOFLOW_TASK_ID)
     as dag.py declares it. Raises when the module has no such task."""
@@ -1230,6 +1241,7 @@ def run_operator(operator_class: str, args: dict) -> None:
     log_events.take_over()
     task_id = os.environ.get("LEOFLOW_TASK_ID", class_name)
     op = op_cls(task_id=task_id, **_merge_operator_xcom(_decode_operator_args(dict(args))))
+    op = _locked_for_execution(op)
     chosen = _capture_branch(op)
 
     context = _operator_context(task=op)
