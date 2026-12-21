@@ -1,9 +1,12 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -39,9 +42,53 @@ func explainConnBudget(err error, maxConns int32) error {
 		"Postgres has no free connection slots (SQLSTATE 53300). Each control-plane replica "+
 		"opens up to database.max_open_conns=%d connections (Helm database.maxOpenConns, "+
 		"env DEXAFLOW_DATABASE_MAX_OPEN_CONNS) + %d (health checks and the scheduler leader lock), "+
+		"plus database.scheduler_max_conns and database.agent_max_conns when they are set, "+
 		"and the total across every replica, rolling-update surge pod and the migration Job "+
 		"must fit the server's max_connections minus its reserved slots, and any CONNECTION LIMIT "+
 		"set on the database role or the database. Lower database.max_open_conns, run fewer "+
 		"replicas, or raise the limit that was hit (see #1088)",
 		err, maxConns, perPodExtraConns)
+}
+
+// processConnCeiling is how many connections one control-plane process may
+// hold at once: the main pool, the health and leader lock connections, and the
+// scheduler and agent pools when they are set (#1620 M-23). It does not know
+// lease fencing, whose scheduler pool takes 8 connections when
+// scheduler_max_conns is unset, so it is a lower bound there.
+func processConnCeiling(cfg DatabaseOptions, mainMax int32) int {
+	return int(mainMax) + perPodExtraConns + max(cfg.SchedulerMaxConns, 0) + max(cfg.AgentMaxConns, 0)
+}
+
+// availableConnSlots asks the server how many connections ordinary roles may
+// open: max_connections less the slots reserved for superusers and, from
+// Postgres 16, for pg_use_reserved_connections.
+const availableConnSlots = `SELECT current_setting('max_connections')::int
+	- current_setting('superuser_reserved_connections')::int
+	- coalesce(nullif(current_setting('reserved_connections', true), '')::int, 0)`
+
+// rowQuerier is the one method warnConnBudget needs from a pool.
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// warnConnBudget warns at boot when the pools of this process alone cannot
+// fit twice in the server's connection slots (#1620 M-23). The pool sizes are
+// separate settings and nothing ties them to the server's limit, so a
+// rolling update, which runs a second process next to each replica for a
+// while, is where an oversized sum first fails, with "remaining connection
+// slots are reserved". It only warns: replicas and other clients share the
+// limit in ways one process cannot see, and a failed lookup says nothing.
+func warnConnBudget(ctx context.Context, q rowQuerier, ceiling int, logger *slog.Logger) {
+	var slots int
+	if err := q.QueryRow(ctx, availableConnSlots).Scan(&slots); err != nil {
+		logger.Debug("reading the server's connection limit failed; skipping the pool size check", "error", err)
+		return
+	}
+	if 2*ceiling <= slots {
+		return
+	}
+	logger.Warn("the database pools of one process do not fit twice in the server's connection slots: "+
+		"a rolling update or a second replica can fail with SQLSTATE 53300. Lower database.max_open_conns, "+
+		"database.scheduler_max_conns or database.agent_max_conns, or raise max_connections",
+		"process_max_conns", ceiling, "server_slots", slots)
 }

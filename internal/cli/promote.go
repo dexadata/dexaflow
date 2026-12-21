@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dexadata/dexaflow/internal/build"
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/domain"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
@@ -303,7 +304,7 @@ type sourceVersion struct {
 // readSource picks the version on the source (--version, else the current
 // one) and reads its spec, refusing an image not pinned by digest.
 func (p *promoteRun) readSource(ctx context.Context) (sourceVersion, error) {
-	c, err := cliAPIClient(p.from.target.Server, p.from.token)
+	c, err := httpclient.NewAPI(p.from.target.Server, p.from.token)
 	if err != nil {
 		return sourceVersion{}, fmt.Errorf("building the API client: %w", err)
 	}
@@ -347,7 +348,7 @@ func pickPromoted(dagID, target string, versions []listedVersion, sel string) (l
 // version's (its dag_id, label and image), so nothing but that version is
 // ever promoted.
 func readVersionSpec(ctx context.Context, serverURL, token, dagID string, v listedVersion) ([]byte, error) {
-	c, err := cliBareAPIClient(serverURL, 30*time.Second)
+	c, err := httpclient.NewBareAPI(serverURL, 30*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("building the client: %w", err)
 	}

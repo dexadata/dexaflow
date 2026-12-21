@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
 
@@ -59,7 +60,7 @@ func adminClient(cmd *cobra.Command, f adminFlags) (client *apiclient.ClientWith
 	if rerr != nil {
 		return nil, "", rerr
 	}
-	c, nerr := cliAPIClient(serverURL, token)
+	c, nerr := httpclient.NewAPI(serverURL, token)
 	if nerr != nil {
 		return nil, "", nerr
 	}

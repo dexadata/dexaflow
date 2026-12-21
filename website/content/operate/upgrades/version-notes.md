@@ -1915,3 +1915,21 @@ Nothing to change on upgrade
   dials in plaintext. The Kubernetes executor and Lite set the value, so only
   an agent you start yourself is affected; set `false` (TLS) or `true`. The
   unset default becomes TLS in v1.0.0.
+
+## Upgrading to 0.6.3: new branch operators need every replica on 0.6.3
+
+`BranchDateTimeOperator` and `BranchDayOfWeekOperator` compile to the new
+`time_branch` task type, which the scheduler decides without a pod
+([#2349](https://github.com/dexadata/dexaflow/issues/2349)). Releases before
+0.6.3 do not know the type: their registration refuses it, and a scheduler of
+an older release that finds one already registered dispatches it as a task,
+which fails. So register a DAG that uses either operator only once every
+replica runs 0.6.3, and roll back below 0.6.3 only after such DAGs are removed
+or redeployed without them.
+
+The same holds for `BranchSQLOperator`, whose task carries a branch that a
+registration before 0.6.3 refuses, and for a branch that returns a task group
+id: a control plane before 0.6.3 does not send the agent the group's root
+tasks, so the branch fails as if the id were unknown. A `BaseBranchOperator`
+subclass and `BranchSQLOperator` also need the agent and runtime of 0.6.3 in
+the DAG's image; rebuild it before deploying such a DAG.

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	dexaflow "github.com/dexadata/dexaflow"
+	"github.com/dexadata/dexaflow/internal/cli/atomicfile"
 )
 
 // managedComposeName is the compose Lite materializes under ~/.dexaflow for a
@@ -46,7 +47,7 @@ func ensureManagedComposeIn(dir string, logf func(format string, args ...any)) (
 
 	cur, err := os.ReadFile(path) //nolint:gosec // path derived from the per-user Dexaflow home
 	if errors.Is(err, os.ErrNotExist) {
-		if wErr := writeFileAtomic(path, embed); wErr != nil {
+		if wErr := atomicfile.Write(path, embed); wErr != nil {
 			return "", fmt.Errorf("writing managed compose %s: %w", path, wErr)
 		}
 		recordComposeChecksum(marker, want)
@@ -65,7 +66,7 @@ func ensureManagedComposeIn(dir string, logf func(format string, args ...any)) (
 		}
 		_ = os.Remove(newPath) //nolint:errcheck // the operator merged it; the side copy is no longer needed
 	case len(recorded) > 0 && have == strings.TrimSpace(string(recorded)):
-		if wErr := writeFileAtomic(path, embed); wErr != nil {
+		if wErr := atomicfile.Write(path, embed); wErr != nil {
 			return "", fmt.Errorf("refreshing managed compose %s: %w", path, wErr)
 		}
 		recordComposeChecksum(marker, want)
@@ -74,7 +75,7 @@ func ensureManagedComposeIn(dir string, logf func(format string, args ...any)) (
 		if prev, _ := os.ReadFile(newPath); bytes.Equal(prev, embed) { //nolint:errcheck,gosec // absent means not warned yet
 			return path, nil
 		}
-		if wErr := writeFileAtomic(newPath, embed); wErr != nil {
+		if wErr := atomicfile.Write(newPath, embed); wErr != nil {
 			return "", fmt.Errorf("writing the new managed compose %s: %w", newPath, wErr)
 		}
 		logf("⚠ %s differs from the compose this dexaflow ships (it was edited, or written by an older dexaflow), so it was kept as is. "+

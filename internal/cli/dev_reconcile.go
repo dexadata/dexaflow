@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 )
 
 // devGetJSON does an authenticated GET against the running control plane and
@@ -25,7 +27,7 @@ func devGetJSON(serverURL, pathQuery, token string, out any) error {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := cliHTTPClient(10 * time.Second).Do(req)
+	resp, err := httpclient.NewHTTP(10 * time.Second).Do(req)
 	if err != nil {
 		return fmt.Errorf("GET %s: %w", pathQuery, err)
 	}
