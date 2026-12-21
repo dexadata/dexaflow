@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -173,4 +174,23 @@ func TestRunnerPassesTheStateSocketToTheTask(t *testing.T) {
 		}
 	}
 	t.Errorf("the task env has no %s: %v", TaskStateSocketEnv, cmd.env)
+}
+
+func TestTaskStateBridgeCloseDoesNotWaitOnAnIdleConnection(t *testing.T) {
+	// A helper the task left behind keeps a connection open; the attempt
+	// must still end.
+	b := startTaskStateBridge(context.Background(), newStateClient())
+	conn, err := net.Dial("unix", socketOf(t, b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ask(t, socketOf(t, b), `{"op":"get","key":"k"}`) // the bridge is serving
+	done := make(chan struct{})
+	go func() { b.close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("close waited on a connection the task left open")
+	}
 }

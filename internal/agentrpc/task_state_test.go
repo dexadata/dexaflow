@@ -122,6 +122,9 @@ func TestTaskStateRetention(t *testing.T) {
 	}{
 		{&agentv1.SetTaskStateRequest{Key: "never", Value: []byte("1"), NeverExpire: true}, nil},
 		{&agentv1.SetTaskStateRequest{Key: "hour", Value: []byte("1"), RetentionSeconds: 3600}, ptrTime(time.Date(2026, 12, 21, 13, 0, 0, 0, time.UTC))},
+		// timedelta(days=200000): a Duration that long overflows; it is kept
+		// as never, not wrapped into the past.
+		{&agentv1.SetTaskStateRequest{Key: "ages", Value: []byte("1"), RetentionSeconds: 200000 * 86400}, nil},
 	}
 	for _, c := range cases {
 		if _, err := srv.SetTaskState(ctx, c.req); err != nil {

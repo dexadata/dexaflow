@@ -25,7 +25,7 @@ var scopedWrites = map[string]string{
 	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/*action":           auth.ScopeRun,
 	"POST /api/v2/dags/:dag_id/clearTaskInstances":                                            auth.ScopeRun,
 	"DELETE /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store":      auth.ScopeRun,
-	"DELETE /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store/:key": auth.ScopeRun,
+	"DELETE /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store/*key": auth.ScopeRun,
 	"POST /api/v2/dags/:dag_id/dagRuns/:dag_run_id/clear":                                     auth.ScopeRun,
 	"POST /api/v2/dags/:dag_id/versions":                                                      auth.ScopeDeploy,
 	"POST /api/v2/dags/:dag_id/versions/dry_run":                                              auth.ScopeDeploy,

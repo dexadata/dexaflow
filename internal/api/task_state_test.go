@@ -82,6 +82,11 @@ func TestTaskStateStoreRoutes(t *testing.T) {
 		t.Errorf("delete one key = %d, deleted %v", w.Code, store.deleted)
 	}
 	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, base+"/jobs/bq", nil))
+	if w.Code != http.StatusNoContent || *store.deleted[len(store.deleted)-1] != "jobs/bq" {
+		t.Errorf("delete a key with a slash = %d, deleted %v", w.Code, store.deleted)
+	}
+	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, base+"/missing", nil))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("delete a missing key = %d", w.Code)
