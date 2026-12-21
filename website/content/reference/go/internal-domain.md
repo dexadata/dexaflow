@@ -60,6 +60,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type BuildSecret](<#BuildSecret>)
 - [type CIOIDCDefaults](<#CIOIDCDefaults>)
 - [type CIOIDCIssuer](<#CIOIDCIssuer>)
+- [type CalendarBucket](<#CalendarBucket>)
+- [type CalendarRange](<#CalendarRange>)
 - [type CallbacksConfig](<#CallbacksConfig>)
   - [func \(c \*CallbacksConfig\) Scope\(\) \(\*DagCallbackScope, error\)](<#CallbacksConfig.Scope>)
 - [type ClearOptions](<#ClearOptions>)
@@ -170,6 +172,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(u \*ResourceUnit\) WarmResources\(\) \*Resources](<#ResourceUnit.WarmResources>)
 - [type ResourceUnitConfig](<#ResourceUnitConfig>)
 - [type Resources](<#Resources>)
+- [type RunTaskInstance](<#RunTaskInstance>)
 - [type SafeError](<#SafeError>)
   - [func \(e \*SafeError\) ClientMessage\(\) string](<#SafeError.ClientMessage>)
   - [func \(e \*SafeError\) Error\(\) string](<#SafeError.Error>)
@@ -1105,6 +1108,30 @@ type CIOIDCIssuer struct {
 }
 ```
 
+<a name="CalendarBucket"></a>
+## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L276-L280>)
+
+CalendarBucket counts a DAG's runs in one state over one day or hour of their logical date, for the calendar tab \(\#1929\).
+
+```go
+type CalendarBucket struct {
+    Date  time.Time
+    State string
+    Count int
+}
+```
+
+<a name="CalendarRange"></a>
+## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L284-L286>)
+
+CalendarRange bounds the logical dates a calendar reads; a nil bound is open.
+
+```go
+type CalendarRange struct {
+    Gte, Gt, Lte, Lt *time.Time
+}
+```
+
 <a name="CallbacksConfig"></a>
 ## type [CallbacksConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L45-L50>)
 
@@ -1296,7 +1323,7 @@ type CrossDagDependency struct {
 ```
 
 <a name="CurrentVersionChange"></a>
-## type [CurrentVersionChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L130-L134>)
+## type [CurrentVersionChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L139-L143>)
 
 CurrentVersionChange is the outcome of making a version current: the version that was current before \(From\), the one that is current now \(To\), and whether anything changed \(false when To was already current\).
 
@@ -1590,7 +1617,7 @@ type DagFilter struct {
 ```
 
 <a name="DagPromotion"></a>
-## type [DagPromotion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L171-L174>)
+## type [DagPromotion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L180-L183>)
 
 DagPromotion names where a promoted version came from: the source target's name as the promoting CLI knows it, and the source control plane's URL \(empty when not sent\).
 
@@ -1602,7 +1629,7 @@ type DagPromotion struct {
 ```
 
 <a name="DagRegistered"></a>
-## type [DagRegistered](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L181-L188>)
+## type [DagRegistered](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L190-L197>)
 
 DagRegistered is the outcome of a register: whether a new version was created \(false when the content was already registered\), whether the register created the DAG itself \(its first version\), and the DAG's is\_paused afterwards. For a dry run each field is what the register would have done.
 
@@ -1618,7 +1645,7 @@ type DagRegistered struct {
 ```
 
 <a name="DagRegistration"></a>
-## type [DagRegistration](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L153-L166>)
+## type [DagRegistration](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L162-L175>)
 
 DagRegistration is one register of a compiled DAG version: the spec, its canonical hash, the registering user \(empty when none\) and an optional is\_paused for the DAG. IsPaused nil keeps Airflow's rule: a DAG the register creates starts paused per its is\_paused\_upon\_creation or the server's dags\_are\_paused\_at\_creation, and an existing DAG keeps its state. IsPaused set is the DAG's state after the register, created or not. DryRun runs every check and step of the register and then undoes it, so the outcome says what the register would do and nothing is written, audit included. PromotedFrom, when set, names the control plane the version was promoted from \(\`dexaflow promote\`\), recorded in the register's audit entry. BuildInfo, when set, is where the version was built, stored with the version the register creates and recorded in its audit entry; a register that creates no version \(the content is already registered\) changes no build info. RequireDigest is the deploy.require\_digest the register was admitted under \(\#1703\); while it is warn or enforce, the audit entry records it and whether the image is pinned by digest.
 
@@ -1640,7 +1667,7 @@ type DagRegistration struct {
 ```
 
 <a name="DagRun"></a>
-## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L191-L213>)
+## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L200-L222>)
 
 DagRun is an execution of a DAG, identified by dag\_id \+ run\_id.
 
@@ -1671,7 +1698,7 @@ type DagRun struct {
 ```
 
 <a name="DagRunFilter"></a>
-## type [DagRunFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L52-L63>)
+## type [DagRunFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L52-L68>)
 
 DagRunFilter specifies filtering options for listing DAG runs.
 
@@ -1685,8 +1712,13 @@ type DagRunFilter struct {
     StartDateLte       *time.Time
     EndDateGte         *time.Time
     EndDateLte         *time.Time
-    Limit              int
-    Offset             int
+    // DagIDPattern and the logical date bounds narrow the cross-DAG list
+    // (#1929); Dexaflow's run_after is the logical date.
+    DagIDPattern   string
+    LogicalDateGte *time.Time
+    LogicalDateLte *time.Time
+    Limit          int
+    Offset         int
 }
 ```
 
@@ -1733,7 +1765,7 @@ func (s DagRunState) Valid() bool
 Valid reports whether s is one of the dag\_run\_state values. A raw value the database cannot cast must be refused before the query, as the client's mistake, not a server fault \(\#2202\).
 
 <a name="DagSetCurrent"></a>
-## type [DagSetCurrent](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L116-L125>)
+## type [DagSetCurrent](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L125-L134>)
 
 DagSetCurrent is one request to make a registered version of DagID current again \(\#1702\): the version Selector names, on behalf of ActorUserID \(empty when none\), after Admit accepts its spec. RequireDigest is the deploy.require\_digest it was admitted under \(\#1703\); while it is warn or enforce, the audit entry records it and whether the image is pinned.
 
@@ -1765,7 +1797,7 @@ type DagStats struct {
 ```
 
 <a name="DagVersion"></a>
-## type [DagVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L77-L102>)
+## type [DagVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L86-L111>)
 
 DagVersion is a registered version of a DAG. VersionNumber is the 1\-based ordinal the UI uses \(the stored version label is free\-form\).
 
@@ -1799,7 +1831,7 @@ type DagVersion struct {
 ```
 
 <a name="DagVersionSelector"></a>
-## type [DagVersionSelector](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L106-L109>)
+## type [DagVersionSelector](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L115-L118>)
 
 DagVersionSelector names one registered version of a DAG, by its label \(Version\) or by its version\_number \(Number\). Exactly one is set.
 
@@ -2825,6 +2857,19 @@ type Resources struct {
 }
 ```
 
+<a name="RunTaskInstance"></a>
+## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L268-L272>)
+
+RunTaskInstance is a task instance listed across a DAG's runs \(\#1929\), with what its run adds: the run's logical date and the label of the version the run is pinned to.
+
+```go
+type RunTaskInstance struct {
+    TaskInstance
+    RunLogicalDate time.Time
+    RunVersion     string
+}
+```
+
 <a name="SafeError"></a>
 ## type [SafeError](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/safe_error.go#L29-L35>)
 
@@ -3040,7 +3085,7 @@ type TaskGroupSpec struct {
 ```
 
 <a name="TaskInstance"></a>
-## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L216-L254>)
+## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L225-L263>)
 
 TaskInstance is an execution of a task within a DagRun.
 
@@ -3087,7 +3132,7 @@ type TaskInstance struct {
 ```
 
 <a name="TaskInstanceFilter"></a>
-## type [TaskInstanceFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L66-L73>)
+## type [TaskInstanceFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L71-L82>)
 
 TaskInstanceFilter specifies filtering options for listing task instances.
 
@@ -3097,8 +3142,12 @@ type TaskInstanceFilter struct {
     TaskIDPattern       string
     TaskIDPrefixPattern string
     Pool                string
-    Limit               int
-    Offset              int
+    // LogicalDateGte and LogicalDateLte bound the run's logical date in the
+    // list across a DAG's runs (#1929).
+    LogicalDateGte *time.Time
+    LogicalDateLte *time.Time
+    Limit          int
+    Offset         int
 }
 ```
 

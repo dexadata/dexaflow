@@ -41,6 +41,14 @@ type Querier interface {
 	// outcome the worker re-sends on its stream is applied only under that
 	// identity, since warm_worker_id is a locator the worker reports itself.
 	BindWarmAttempt(ctx context.Context, arg BindWarmAttemptParams) (int64, error)
+	// UI panels that read across runs or across DAGs (#1929): the calendar tab,
+	// the cross-DAG run list (GET /api/v2/dags/~/dagRuns) and a DAG's task
+	// instances across runs (GET /api/v2/dags/{dag_id}/dagRuns/~/taskInstances).
+	// A DAG's runs counted by state and by day or hour of their logical date, in
+	// UTC, for the calendar tab, newest first so a cut keeps the recent part.
+	// The range bounds are optional; the DAG index on (dag_id, logical_date)
+	// serves it.
+	CalendarDagRuns(ctx context.Context, arg CalendarDagRunsParams) ([]CalendarDagRunsRow, error)
 	// Atomically claim one on-failure ATTEMPT for a run, returning the row iff this
 	// call won it. Replaces the old claim-then-send (#431), which set alerted_at
 	// before the send and so lost the page whenever the send failed.
@@ -101,6 +109,7 @@ type Querier interface {
 	CountDagRunsByDag(ctx context.Context, arg CountDagRunsByDagParams) (int64, error)
 	CountDagRunsByDagStates(ctx context.Context, arg CountDagRunsByDagStatesParams) (int64, error)
 	CountDagRunsFiltered(ctx context.Context, arg CountDagRunsFilteredParams) (int64, error)
+	CountDagTaskInstancesAcrossRuns(ctx context.Context, arg CountDagTaskInstancesAcrossRunsParams) (int64, error)
 	CountDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	// One index probe per DAG of the tenant for its newest run. DAGs without runs
 	// drop out of the CROSS JOIN, so they are not counted.
@@ -142,6 +151,7 @@ type Querier interface {
 	CountPools(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountTaskInstanceStatesInWindow(ctx context.Context, arg CountTaskInstanceStatesInWindowParams) ([]CountTaskInstanceStatesInWindowRow, error)
 	CountTaskInstancesFiltered(ctx context.Context, arg CountTaskInstancesFilteredParams) (int64, error)
+	CountTenantDagRunsFiltered(ctx context.Context, arg CountTenantDagRunsFilteredParams) (int64, error)
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	// How many of the user's roles make it an administrator, the way the
@@ -753,6 +763,10 @@ type Querier interface {
 	// See GetDagRunWithVersion. One join rather than a lookup per row.
 	ListDagRunsByDagWithVersion(ctx context.Context, arg ListDagRunsByDagWithVersionParams) ([]ListDagRunsByDagWithVersionRow, error)
 	ListDagRunsFiltered(ctx context.Context, arg ListDagRunsFilteredParams) ([]ListDagRunsFilteredRow, error)
+	// One DAG's task instances across its runs, newest run first, for the
+	// overview's failed tasks: the same state, task id and pool filters as the
+	// per-run list, plus the run's logical date range.
+	ListDagTaskInstancesAcrossRuns(ctx context.Context, arg ListDagTaskInstancesAcrossRunsParams) ([]ListDagTaskInstancesAcrossRunsRow, error)
 	// created_by is the registering user's id (empty when the register had no
 	// user), not their email: any reader of the DAG sees it. is_current marks the
 	// version new runs are created with. build_info is where the version was
@@ -946,6 +960,10 @@ type Querier interface {
 	// instance. The arrays run in parallel, one pair per entry, each run with its
 	// tenant. EXISTS stops at the first instance found.
 	ListTasksWithEarlierInstance(ctx context.Context, arg ListTasksWithEarlierInstanceParams) ([]ListTasksWithEarlierInstanceRow, error)
+	// The tenant's runs of every active DAG, newest logical date first, with the
+	// filters of the per-DAG list plus a DAG id pattern and a logical date range
+	// (Dexaflow's run_after is the logical date).
+	ListTenantDagRunsFiltered(ctx context.Context, arg ListTenantDagRunsFilteredParams) ([]ListTenantDagRunsFilteredRow, error)
 	ListTenantDagTags(ctx context.Context, arg ListTenantDagTagsParams) ([]string, error)
 	// Retention janitor (performance item D5). Every statement is tenant scoped and
 	// bounded; the janitor in internal/retention paces and caps them.

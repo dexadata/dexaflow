@@ -48,9 +48,11 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type CIOIDCExchangeRecorder](<#CIOIDCExchangeRecorder>)
 - [type CIOIDCVerifier](<#CIOIDCVerifier>)
 - [type CLIDeviceStore](<#CLIDeviceStore>)
+- [type CalendarReader](<#CalendarReader>)
 - [type ConnectionStore](<#ConnectionStore>)
 - [type ConnectionTester](<#ConnectionTester>)
 - [type CrossDagDependencyReader](<#CrossDagDependencyReader>)
+- [type CrossRunTaskInstanceLister](<#CrossRunTaskInstanceLister>)
 - [type DagCallbackReader](<#DagCallbackReader>)
 - [type DagLatestRunsReader](<#DagLatestRunsReader>)
 - [type DagRepository](<#DagRepository>)
@@ -102,6 +104,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type TaskInstanceRepository](<#TaskInstanceRepository>)
 - [type TaskPodSettings](<#TaskPodSettings>)
 - [type TaskSummaryReader](<#TaskSummaryReader>)
+- [type TenantDagRunLister](<#TenantDagRunLister>)
 - [type TokenRenewer](<#TokenRenewer>)
 - [type TokenStore](<#TokenStore>)
 - [type TrustedIssuer](<#TrustedIssuer>)
@@ -619,6 +622,17 @@ type CLIDeviceStore interface {
 }
 ```
 
+<a name="CalendarReader"></a>
+## type [CalendarReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_run_panels.go#L21-L23>)
+
+CalendarReader counts a DAG's runs by state and by "day" or "hour" of their logical date in UTC, oldest first.
+
+```go
+type CalendarReader interface {
+    DagRunCalendar(ctx context.Context, tenant, dagID, granularity string, rng domain.CalendarRange) ([]domain.CalendarBucket, error)
+}
+```
+
 <a name="ConnectionStore"></a>
 ## type [ConnectionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_connections.go#L76-L82>)
 
@@ -653,6 +667,17 @@ CrossDagDependencyReader lists the cross\-DAG tasks of a tenant \(ADR 0103, \#23
 ```go
 type CrossDagDependencyReader interface {
     CrossDagDependencies(ctx context.Context, tenant string) ([]domain.CrossDagDependency, error)
+}
+```
+
+<a name="CrossRunTaskInstanceLister"></a>
+## type [CrossRunTaskInstanceLister](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_run_panels.go#L34-L36>)
+
+CrossRunTaskInstanceLister lists one DAG's task instances across its runs, newest run first, with the total, for GET /api/v2/dags/\{dag\_id\}/dagRuns/\~/taskInstances.
+
+```go
+type CrossRunTaskInstanceLister interface {
+    ListDagTaskInstancesAcrossRuns(ctx context.Context, tenant, dagID string, filter domain.TaskInstanceFilter) ([]domain.RunTaskInstance, int, error)
 }
 ```
 
@@ -1545,6 +1570,17 @@ TaskSummaryReader fetches task instances across a set of runs of a DAG, the sour
 ```go
 type TaskSummaryReader interface {
     TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
+}
+```
+
+<a name="TenantDagRunLister"></a>
+## type [TenantDagRunLister](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_run_panels.go#L27-L29>)
+
+TenantDagRunLister lists the runs of every DAG of the tenant, newest first, with the total, for GET /api/v2/dags/\~/dagRuns.
+
+```go
+type TenantDagRunLister interface {
+    ListTenantDagRuns(ctx context.Context, tenant string, filter domain.DagRunFilter) ([]domain.DagRun, int, error)
 }
 ```
 
