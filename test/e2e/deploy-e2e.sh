@@ -624,4 +624,135 @@ echo "$TWO_STEP_IMG" | grep -q "@sha256:" \
   || fail "the two-step dag.json is not digest-pinned: $TWO_STEP_IMG"
 log "two-step registered image: $TWO_STEP_IMG"
 
-log "DEPLOY E2E passed (warm pools $WARM_POOLS): deploy, run, redeploy in flight and run again, and the two-step CI/CD path, all built, pushed, pinned and ran"
+# ---------------------------------------------------------------------------
+# The CONTENT LABEL and a revert (ADR 0121).
+#
+# The legs above pass --dag-version. This one uses the default label,
+# c-<content hash>, in a git repository: deploy v1, deploy v2, then an
+# unrelated commit must deploy nothing, and a `git revert` of v2 must make v1
+# current again with no build and no new version, while a run started on v2
+# before the revert keeps v2.
+REV_ID="deploydagrev"
+REV_REPO="$WORKDIR/revrepo"
+REV_DIR="$REV_REPO/dags/$REV_ID"
+log "Content label leg: scaffolding $REV_ID in a git repository"
+mkdir -p "$REV_DIR"
+# write_rev_dag CODE writes the DAG for code version CODE, its first task
+# holding the run open so the revert lands while a v2 run is in flight. The
+# stamp keeps this run's labels apart from a previous run's against the shared
+# dev database.
+write_rev_dag() {
+  cat > "$REV_DIR/dag.py" <<PY
+"""${REV_ID}: the content label and revert leg, code $1, run ${STAMP}."""
+from __future__ import annotations
+
+import time
+
+from airflow.sdk import DAG, task
+
+
+@task
+def hold() -> None:
+    print("E2E_CODE=$1 task=hold", flush=True)
+    time.sleep(${HOLD_SECONDS})
+
+
+@task
+def after() -> None:
+    print("E2E_CODE=$1 task=after", flush=True)
+
+
+with DAG("${REV_ID}", schedule="@daily", catchup=False, tags=["deploy-e2e"]):
+    hold() >> after()
+PY
+}
+write_rev_dag v1
+cat > "$REV_DIR/Dockerfile" <<DOCKER3
+FROM ${BASE_IMAGE}
+COPY dag.py /home/leoflow/dag.py
+ENV PYTHONPATH=/home/leoflow
+DOCKER3
+cat > "$REV_DIR/dexaflow.yaml" <<YAML
+dag_id: ${REV_ID}
+python_version: "${PY_VERSION}"
+build:
+  platforms:
+    - ${PLATFORM}
+registry:
+  url: ${REG_HOST}
+  image_name: ${REV_ID}
+YAML
+echo "notes" > "$REV_REPO/NOTES.md"
+rgit() { git -C "$REV_REPO" -c user.email=e2e@example.com -c user.name=e2e "$@"; }
+rgit init -q
+rgit add -A
+rgit commit -q -m "v1"
+
+# rev_deploy NAME deploys the leg's project with the default label and keeps
+# its JSON report in $WORKDIR/rev-NAME.json and its human output in .log.
+rev_deploy() {
+  if ! "$ROOT/bin/leoflow" deploy "$REV_DIR" --yes --config "$CFG" --output json \
+       > "$WORKDIR/rev-$1.json" 2> "$WORKDIR/rev-$1.log"; then
+    sed 's/^/    /' "$WORKDIR/rev-$1.log" >&2
+    fail "content label leg: deploy $1 failed (its output is above)"
+  fi
+}
+rev_versions() { api "/api/v2/dags/$REV_ID/dagVersions"; }
+rev_current() { rev_versions | jq -r '[.dag_versions[] | select(.is_current)][0] | "\(.bundle_version) \(.version_number)"'; }
+
+log "Content label leg: deploy v1 with the default label"
+rev_deploy v1
+REV_L1="$(jq -r '.dags[0].version' "$WORKDIR/rev-v1.json")"
+grep -Eq '^c-[0-9a-f]{16}$' <<<"$REV_L1" || fail "the default label is not c-<16 hex>: $REV_L1"
+unpause_dag "$API" "$REV_ID" "$TOKEN" || fail "unpausing $REV_ID failed"
+
+log "Content label leg: deploy v2"
+write_rev_dag v2
+rgit commit -q -am "v2"
+rev_deploy v2
+REV_L2="$(jq -r '.dags[0].version' "$WORKDIR/rev-v2.json")"
+[ "$REV_L2" != "$REV_L1" ] || fail "v2 content kept the v1 label $REV_L1"
+read -r cur_label REV_N2 <<<"$(rev_current)"
+[ "$cur_label" = "$REV_L2" ] || fail "v2 is not current after its deploy: $cur_label"
+REV_COUNT="$(rev_versions | jq '.dag_versions | length')"
+
+log "Content label leg: an unrelated commit deploys nothing"
+echo "more notes" >> "$REV_REPO/NOTES.md"
+rgit commit -q -am "docs only"
+rev_deploy unrelated
+jq -e --arg v "$REV_L2" '.dags[0].status == "current" and .dags[0].version == $v' "$WORKDIR/rev-unrelated.json" >/dev/null \
+  || fail "an unrelated commit did not read as already deployed: $(cat "$WORKDIR/rev-unrelated.json")"
+grep -q "already deployed as $REV_L2" "$WORKDIR/rev-unrelated.log" \
+  || fail "the unrelated commit's deploy did not say already deployed"
+[ "$(rev_versions | jq '.dag_versions | length')" = "$REV_COUNT" ] \
+  || fail "an unrelated commit registered a new version"
+
+log "Content label leg: start a run on v2, then git revert v2 and deploy"
+TRIG_SAVED="$DAG_ID"
+DAG_ID="$REV_ID"
+REV_RUN="$(trigger_run)"
+wait_task_running "$REV_RUN" hold
+rgit revert --no-edit HEAD~1 >/dev/null
+rev_deploy revert
+jq -e --arg v "$REV_L1" '.dags[0].status == "reverted" and .dags[0].version == $v' "$WORKDIR/rev-revert.json" >/dev/null \
+  || fail "the revert did not make $REV_L1 current again: $(cat "$WORKDIR/rev-revert.json")"
+grep -q "making it current again (a revert), nothing to build" "$WORKDIR/rev-revert.log" \
+  || fail "the revert's deploy did not say it made the older version current"
+if grep -qE "naming to|pushing|Pushed" "$WORKDIR/rev-revert.log"; then
+  fail "the revert built or pushed an image"
+fi
+[ "$(rev_versions | jq '.dag_versions | length')" = "$REV_COUNT" ] \
+  || fail "the revert registered a new version"
+read -r cur_label cur_number <<<"$(rev_current)"
+[ "$cur_label" = "$REV_L1" ] || fail "after the revert the current version is $cur_label, want $REV_L1"
+[ "$cur_number" -lt "$REV_N2" ] || fail "the revert's current version #$cur_number is not the older v1 (v2 is #$REV_N2)"
+
+log "Content label leg: the run started on v2 finishes on v2"
+wait_run_success "$REV_RUN"
+api "/api/v2/dags/$REV_ID/dagRuns/$REV_RUN/taskInstances" \
+  | jq -e --arg v "$REV_L2" '(.task_instances | length) == 2 and (.task_instances | all(.dag_version.bundle_version == $v))' >/dev/null \
+  || fail "the run started on v2 does not keep dag_version $REV_L2"
+DAG_ID="$TRIG_SAVED"
+log "Content label leg: an unrelated commit deployed nothing, the revert made v1 current with no build, and the v2 run kept v2"
+
+log "DEPLOY E2E passed (warm pools $WARM_POOLS): deploy, run, redeploy in flight and run again, the two-step CI/CD path, and the content label revert, all built, pushed, pinned and ran"
