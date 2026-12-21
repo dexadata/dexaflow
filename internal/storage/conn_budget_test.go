@@ -1,8 +1,12 @@
 package storage
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -104,5 +108,47 @@ func TestExplainConnBudgetLeavesOtherErrorsAlone(t *testing.T) {
 	}
 	if got := explainConnBudget(nil, 20); got != nil {
 		t.Errorf("nil must stay nil; got: %v", got)
+	}
+}
+
+// fakeSlots answers availableConnSlots with a fixed number, or an error.
+type fakeSlots struct {
+	slots int
+	err   error
+}
+
+func (f fakeSlots) QueryRow(context.Context, string, ...any) pgx.Row { return f }
+
+func (f fakeSlots) Scan(dest ...any) error {
+	if f.err != nil {
+		return f.err
+	}
+	*(dest[0].(*int)) = f.slots
+	return nil
+}
+
+// TestWarnConnBudget (#1620 M-23): the pools of one process are summed, the
+// scheduler and agent pools included, and boot warns when twice that does not
+// fit the server's slots; a failed lookup stays quiet.
+func TestWarnConnBudget(t *testing.T) {
+	ceiling := processConnCeiling(DatabaseOptions{SchedulerMaxConns: 10, AgentMaxConns: 5}, 25)
+	if want := 25 + perPodExtraConns + 15; ceiling != want {
+		t.Fatalf("ceiling = %d, want %d", ceiling, want)
+	}
+	for name, tc := range map[string]struct {
+		q    fakeSlots
+		warn bool
+	}{
+		"fits twice":     {fakeSlots{slots: 2 * ceiling}, false},
+		"fits only once": {fakeSlots{slots: 2*ceiling - 1}, true},
+		"lookup refused": {fakeSlots{err: errors.New("permission denied")}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			warnConnBudget(context.Background(), tc.q, ceiling, slog.New(slog.NewTextHandler(&buf, nil)))
+			if got := strings.Contains(buf.String(), "level=WARN"); got != tc.warn {
+				t.Errorf("warned = %v, want %v:\n%s", got, tc.warn, buf.String())
+			}
+		})
 	}
 }

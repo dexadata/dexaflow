@@ -1,0 +1,3 @@
+kind: Changed
+body: '**Smaller costs found by the performance audit** (#1620): reopening a log stream in the segmented object layout lists the attempt''s segments once instead of fetching every stored segment; the parsed DAG spec cache releases the current version of a DAG not read for an hour, so it no longer keeps one for every DAG ever read; and a control-plane process warns at boot when twice its database pools (`database.max_open_conns` plus `database.scheduler_max_conns` and `database.agent_max_conns`) do not fit the server''s connection slots.'
+time: 2026-12-19T22:00:00.000000+00:00

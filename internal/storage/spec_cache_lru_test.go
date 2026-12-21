@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -156,5 +157,50 @@ func TestSpecCacheReleasesVersionsTheTickStopsReading(t *testing.T) {
 	cache.mu.Unlock()
 	if n > 2 {
 		t.Errorf("cache holds %d unpinned versions after the tick dropped them, want at most 2", n)
+	}
+}
+
+// TestSpecCacheReleasesIdlePins (#1620): a DAG whose current version is not
+// read for pinIdle (deleted, or no longer served here) loses its pin, so the
+// version returns to the LRU and the pin map does not grow with every DAG
+// ever read.
+func TestSpecCacheReleasesIdlePins(t *testing.T) {
+	getter := &countingVersionGetter{spec: domain.DAGSpec{DagID: "d"}}
+	cache := newSpecCacheWithLimit(1)
+	clock := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	cache.now = func() time.Time { return clock }
+	ctx := context.Background()
+	gone, kept := versionUUID(0x10), versionUUID(0x20)
+
+	for _, k := range []struct {
+		dag string
+		id  pgtype.UUID
+	}{{"gone", gone}, {"kept", kept}} {
+		if _, _, err := cache.getCurrent(ctx, getter, dagKey(k.dag), k.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock = clock.Add(pinIdle / 2)
+	if _, _, err := cache.getCurrent(ctx, getter, dagKey("kept"), kept); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(pinIdle/2 + pinSweepEvery)
+	if _, _, err := cache.getCurrent(ctx, getter, dagKey("kept"), kept); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.current[dagKey("gone")]; ok {
+		t.Error("the idle DAG is still pinned")
+	}
+	if _, ok := cache.current[dagKey("kept")]; !ok {
+		t.Error("the DAG read within pinIdle lost its pin")
+	}
+	// The released version is an ordinary LRU entry now: it goes when others come.
+	mustGet(t, cache, getter, versionUUID(0x31), versionUUID(0x32))
+	mustGet(t, cache, getter, gone)
+	if getter.calls[gone] != 2 {
+		t.Errorf("released version fetched %d times, want 2 (unpinned, evicted)", getter.calls[gone])
+	}
+	if getter.calls[kept] != 1 {
+		t.Errorf("kept version fetched %d times, want 1 (still pinned)", getter.calls[kept])
 	}
 }

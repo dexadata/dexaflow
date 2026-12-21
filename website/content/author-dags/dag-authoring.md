@@ -479,6 +479,28 @@ Also supported:
   Airflow. The DAG's image needs the agent of 0.6.0 or later, which reports
   the decision; an older image fails the branch task with
   `branch_decision_missing` until it is rebuilt.
+- **More branch operators** (from 0.6.3,
+  [#2349](https://github.com/dexadata/dexaflow/issues/2349)):
+  - A branch may return a task group id, as in Airflow: it follows the
+    group's root tasks, the ones with no upstream inside the group.
+  - Your own subclass of `BaseBranchOperator` runs its `choose_branch(context)`
+    in the pod, after its template fields are rendered, and follows what it
+    returns. The class may live in the DAG file or in a module it imports. A
+    subclass that overrides `execute`, `do_branch` or `skip_all_except`, or
+    has no `choose_branch`, is refused at compile, since Dexaflow applies the
+    decision itself.
+  - `BranchSQLOperator` (from `airflow.providers.common.sql.operators.sql`)
+    runs its query in the pod as any provider operator and follows
+    `follow_task_ids_if_true` or `follow_task_ids_if_false`.
+  - `BranchDateTimeOperator` and `BranchDayOfWeekOperator` are decided by the
+    scheduler with no pod; see
+    [Operators and sensors](/author-dags/operators-sensors/#branchdatetimeoperator-and-branchdayofweekoperator-decided-by-the-scheduler).
+
+  These need the agent and runtime of 0.6.3 in the DAG's image; with an older
+  one a group id fails as an unknown task and the other two fail with
+  `branch_decision_missing`. A subclass of `BranchPythonOperator`,
+  `ShortCircuitOperator` or of a provider branch operator stays refused,
+  since its own overrides would not run.
 - **A task skipping itself** (from 0.6.1,
   [#2347](https://github.com/dexadata/dexaflow/issues/2347)): a task, or an
   operator's `execute`, that raises `AirflowSkipException` (or a subclass,
@@ -593,13 +615,14 @@ issue.
 
 **Control flow and structure**
 
-- **Other branch operators**: subclasses of `BranchPythonOperator` or
-  `ShortCircuitOperator`, `BaseBranchOperator` subclasses, `BranchSQLOperator`,
-  `BranchDateTimeOperator`, `BranchDayOfWeekOperator`,
-  `BranchPythonVirtualenvOperator`, `BranchExternalPythonOperator` and
-  branching to a task group id: refused, with a message naming the supported
-  spellings. Planned in
-  [#2349](https://github.com/dexadata/dexaflow/issues/2349).
+- **Other branch operators**: subclasses of `BranchPythonOperator`,
+  `ShortCircuitOperator` or of a provider branch operator such as
+  `BranchSQLOperator`, `BranchPythonVirtualenvOperator` and
+  `BranchExternalPythonOperator`: refused, with a message naming the
+  supported spellings. Your own `BaseBranchOperator` subclass,
+  `BranchSQLOperator`, `BranchDateTimeOperator`, `BranchDayOfWeekOperator`
+  and a task group id returned by a branch are supported from 0.6.3
+  ([#2349](https://github.com/dexadata/dexaflow/issues/2349)).
 - **Trigger rules** `one_done`, `all_skipped`, `all_done_min_one_success`
   and `all_done_setup_success`: refused.
 - **Dynamic task mapping** (`.expand` / `.partial`): refused. Static fan-in

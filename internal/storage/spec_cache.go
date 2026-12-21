@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -79,6 +80,13 @@ type specCache struct {
 	entries map[pgtype.UUID]*cachedSpec
 	lru     *list.List // unpinned entries, most recently used at the front.
 	current map[currentSpecKey]pgtype.UUID
+	// pinSeen is when each pin was last read through getCurrent. A pin not
+	// read for pinIdle (a deleted DAG, or one this process stopped serving)
+	// is released by the sweep in touch, so pins track the DAGs in use
+	// instead of every DAG ever read (#1620).
+	pinSeen   map[currentSpecKey]time.Time
+	lastSweep time.Time
+	now       func() time.Time
 	// tick is the scheduler tick generation, advanced by beginTick.
 	tick uint64
 }
@@ -106,8 +114,18 @@ func newSpecCacheWithLimit(maxEntries int) *specCache {
 		entries: make(map[pgtype.UUID]*cachedSpec),
 		lru:     list.New(),
 		current: make(map[currentSpecKey]pgtype.UUID),
+		pinSeen: make(map[currentSpecKey]time.Time),
+		now:     time.Now,
 	}
 }
+
+// pinIdle is how long a pin may go unread before the sweep releases it, and
+// pinSweepEvery how often the sweep runs. A released version returns to the
+// LRU, so a DAG read again later costs one query to pin it again.
+const (
+	pinIdle       = time.Hour
+	pinSweepEvery = time.Minute
+)
 
 // sharedSpecCache returns the Postgres-owned cache, or a fresh private one when
 // the handle was built without NewPostgres (e.g. a bare &Postgres{} in a test).
@@ -256,6 +274,9 @@ func (c *specCache) touch(e *cachedSpec, pin *currentSpecKey, inTick bool) {
 		e.tick = c.tick
 	}
 	if pin != nil {
+		now := c.now()
+		c.pinSeen[*pin] = now
+		c.sweepPins(now)
 		if prev, ok := c.current[*pin]; !ok || prev != e.id {
 			if ok {
 				c.unpin(prev)
@@ -270,6 +291,25 @@ func (c *specCache) touch(e *cachedSpec, pin *currentSpecKey, inTick bool) {
 	}
 	if e.elem != nil {
 		c.lru.MoveToFront(e.elem)
+	}
+}
+
+// sweepPins releases the pins not read for pinIdle, at most once per
+// pinSweepEvery. The caller holds c.mu.
+func (c *specCache) sweepPins(now time.Time) {
+	if now.Sub(c.lastSweep) < pinSweepEvery {
+		return
+	}
+	c.lastSweep = now
+	for key, seen := range c.pinSeen {
+		if now.Sub(seen) <= pinIdle {
+			continue
+		}
+		if id, ok := c.current[key]; ok {
+			c.unpin(id)
+			delete(c.current, key)
+		}
+		delete(c.pinSeen, key)
 	}
 }
 

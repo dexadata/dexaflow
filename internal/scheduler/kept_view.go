@@ -482,7 +482,7 @@ func taskLookAgain(run RunState, t domain.TaskSpec) (at time.Time, now bool) {
 	id := t.TaskID
 	switch run.States[id] { //nolint:exhaustive // the other states have no clock rule
 	case domain.TaskStateScheduled:
-		if t.Type == domain.TaskTypeLatestOnly || readyToDispatch(run, id) {
+		if t.Type == domain.TaskTypeLatestOnly || t.Type == domain.TaskTypeTimeBranch || readyToDispatch(run, id) {
 			return time.Time{}, true
 		}
 		return *run.NextDispatchAt[id], false

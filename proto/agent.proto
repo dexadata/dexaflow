@@ -127,6 +127,13 @@ message GetTaskSpecRequest {
     // The JWT in metadata already identifies the task; no payload needed.
 }
 
+// BranchGroup is a task group a branch may follow by its id (#2349): the
+// group's root tasks, as Airflow's TaskGroup.roots.
+message BranchGroup {
+    string group_id = 1;
+    repeated string root_task_ids = 2;
+}
+
 message TaskSpec {
     string tenant_id = 1;
     string dag_id = 2;
@@ -167,6 +174,7 @@ message TaskSpec {
     string dag_callback = 37;                         // Set only for a run's callback attempt (ADR 0113): "on_failure" or "on_success". The agent runs the runtime's --dag-callback mode with it on the DAG module (entrypoint) and stamps LEOFLOW_DAG_CALLBACK.
     string dag_callback_ti_json = 38;                 // For a callback attempt: the relevant task instance, JSON (task_id, map_index, try_number, max_tries, state, start_date, end_date). Stamped as LEOFLOW_DAG_CALLBACK_TI. Empty when the run has none: the context is then dag, run_id and reason only.
     string run_end_date = 39;                         // For a callback attempt: when the settled run ended, RFC3339. Stamped as LEOFLOW_RUN_END_DATE -> context dag_run.end_date.
+    repeated BranchGroup branch_groups = 40;          // For a branch task only: every task group of the DAG with its root tasks (#2349). A branch callable may return a group id, as in Airflow; the runtime follows the group's roots. Empty from a control plane that predates the field, or when the DAG has no group: a group id is then refused as unknown.
 }
 
 // BranchSpec is a branch task's dag.json `branch` property (ADR 0064 D3).

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -74,5 +75,32 @@ func TestTaskIDPatternAllowsGroupPrefix(t *testing.T) {
 		if err := groupedSpec(nil, TaskSpec{TaskID: id, Type: TaskTypeBash, Entrypoint: "true"}).Validate(); err == nil {
 			t.Errorf("task id %q: Validate() = nil, want a schema error", id)
 		}
+	}
+}
+
+// A group's roots are its tasks, nested groups included, with no upstream in
+// the group, as Airflow's TaskGroup.roots (#2349).
+func TestTaskGroupRoots(t *testing.T) {
+	d := DAGSpec{
+		TaskGroups: []TaskGroupSpec{{GroupID: "load"}, {GroupID: "load.inner", Parent: "load"}, {GroupID: "empty"}},
+		Tasks: []TaskSpec{
+			{TaskID: "gate"},
+			{TaskID: "load.a", TaskGroup: "load", DependsOn: []string{"gate"}},
+			{TaskID: "load.b", TaskGroup: "load", DependsOn: []string{"load.a"}},
+			{TaskID: "load.inner.c", TaskGroup: "load.inner", DependsOn: []string{"gate"}},
+			{TaskID: "load.inner.d", TaskGroup: "load.inner", DependsOn: []string{"load.a"}},
+		},
+	}
+	got := d.TaskGroupRoots()
+	want := map[string][]string{
+		"load":       {"load.a", "load.inner.c"},
+		"load.inner": {"load.inner.c", "load.inner.d"},
+		"empty":      {},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("roots = %v, want %v", got, want)
+	}
+	if (&DAGSpec{}).TaskGroupRoots() != nil {
+		t.Error("a DAG with no group has no roots map")
 	}
 }
