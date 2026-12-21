@@ -4,7 +4,7 @@ linkTitle: Home
 description: Run DAGs written with the Apache Airflow Task SDK on Kubernetes, one container image per DAG, with a Go control plane, the Apache Airflow UI and native map-reduce.
 ---
 
-{{% blocks/cover title="Dexaflow" subtitle="Your Apache Airflow DAGs, one container image each, on a Go control plane" image_anchor="top" height="med" color="primary" %}}
+{{% blocks/cover title="Dexaflow" subtitle="Built on the Apache Airflow Task SDK" image_anchor="top" height="med" color="primary" %}}
 A **Go control plane** with an Airflow-compatible UI and REST API, built to
 work alongside the Airflow ecosystem. Native map-reduce for ML/AI: fan-out +
 reduce as a list comprehension.
