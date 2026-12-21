@@ -91,7 +91,7 @@ func resolveLiteProjectForDag(venvsRoot, dagID string) string {
 	if venvsRoot == "" || dagID == "" {
 		return ""
 	}
-	view := filepath.Join(venvsRoot, dagID, domain.LiteProjectLink)
+	view := filepath.Join(venvsRoot, domain.LiteDagDirName(dagID), domain.LiteProjectLink)
 	if info, err := os.Stat(view); err != nil || !info.IsDir() {
 		return ""
 	}
@@ -148,7 +148,7 @@ func resolveLitePythonForDag(venvsRoot, dagID string) string {
 	if venvsRoot == "" || dagID == "" {
 		return ""
 	}
-	candidate := filepath.Join(venvsRoot, dagID, "bin", "python")
+	candidate := filepath.Join(venvsRoot, domain.LiteDagDirName(dagID), "bin", "python")
 	if _, err := os.Stat(candidate); err != nil {
 		return ""
 	}

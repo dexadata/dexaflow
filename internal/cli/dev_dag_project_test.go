@@ -62,7 +62,7 @@ func viewFiles(t *testing.T, home, dagID string) []string {
 
 var liteProjectFiles = []string{
 	"dag.py", "dexaflow.yaml", "helpers.py", "notes.txt",
-	"modules/__init__.py", "modules/util.py", "sql/q.sql", "sql/r.sql",
+	"modules/__init__.py", "modules/util.py", "modules-old/x.py", "sql/q.sql", "sql/r.sql",
 	"lib/tpl/a.j2", "lib/other.txt", "dbt/proj/dbt_project.yml",
 }
 
@@ -78,15 +78,32 @@ func TestLiteProjectViewFollowsTheBuild(t *testing.T) {
 	home := t.TempDir()
 	cfg := &domain.LeoflowConfig{
 		DagSource:    "dag.py",
-		IncludePaths: []string{".", "modules", "sql/q.sql", "lib/tp*"},
+		IncludePaths: []string{".", "modules", "modules-old", "modules/util.py", "sql/q.sql", "lib/tp*", "later"},
 		DbtGroups:    map[string]*domain.DbtConfig{"g": {Project: "dbt/proj"}},
 	}
 	if err := linkDagProject(home, "d", dir, cfg); err != nil {
 		t.Fatalf("linkDagProject: %v", err)
 	}
-	want := []string{"dbt/proj/dbt_project.yml", "lib/tpl/a.j2", "modules/__init__.py", "modules/util.py", "sql/q.sql"}
+	// A path inside another one listed (modules/util.py) changes nothing, and
+	// a pattern (lib/tp*) is left out, as the generated Dockerfile copies it
+	// to a path named by the pattern.
+	want := []string{"dbt/proj/dbt_project.yml", "modules-old/x.py", "modules/__init__.py", "modules/util.py", "sql/q.sql"}
 	if got := viewFiles(t, home, "d"); !slices.Equal(got, want) {
 		t.Errorf("project view = %v, want %v", got, want)
+	}
+
+	// A listed path created after a reload appears on the next one.
+	if err := os.MkdirAll(filepath.Join(dir, "later"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "later", "x.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkDagProject(home, "d", dir, cfg); err != nil {
+		t.Fatalf("linkDagProject (new path): %v", err)
+	}
+	if got := viewFiles(t, home, "d"); !slices.Contains(got, "later/x.txt") {
+		t.Errorf("project view = %v, want later/x.txt created since the last reload", got)
 	}
 
 	// A reload after include_paths changed shows the new set.
@@ -109,7 +126,7 @@ func TestLiteProjectViewFollowsTheBuild(t *testing.T) {
 	}
 	// Each reload leaves one view behind the link; the old ones are removed.
 	if views, err := os.ReadDir(filepath.Join(dagVenvDir(home, "d"), liteProjectViews)); err != nil || len(views) != 1 {
-		t.Errorf("views after three reloads = %v (err %v), want only the current one", views, err)
+		t.Errorf("views after four reloads = %v (err %v), want only the current one", views, err)
 	}
 }
 
@@ -139,7 +156,7 @@ func TestLiteProjectViewIsTheWholeProjectWhenTheBuildIsNotGenerated(t *testing.T
 		t.Skip("symlinks need privileges on Windows")
 	}
 	all := []string{"dbt/proj/dbt_project.yml", "dexaflow.yaml", "helpers.py", "lib/other.txt", "lib/tpl/a.j2",
-		"modules/__init__.py", "modules/util.py", "notes.txt", "sql/q.sql", "sql/r.sql"}
+		"modules-old/x.py", "modules/__init__.py", "modules/util.py", "notes.txt", "sql/q.sql", "sql/r.sql"}
 	for name, c := range map[string]struct {
 		cfg   *domain.LeoflowConfig
 		extra string

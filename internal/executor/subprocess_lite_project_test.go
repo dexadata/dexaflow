@@ -143,3 +143,30 @@ func TestSubprocessExecuteSeesProjectFiles(t *testing.T) {
 		t.Errorf("agent saw %q, want the version's dag.py and the project's sql/q.sql", got)
 	}
 }
+
+// TestLiteDagDirsMatchTheCLI: `dexaflow lite` names a DAG's directories with
+// domain.LiteDagDirName, so a dag_id with a character outside
+// [A-Za-z0-9_-] must find its venv and its project view under that name.
+func TestLiteDagDirsMatchTheCLI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	const dagID = "team.etl"
+	root := t.TempDir()
+	dir := filepath.Join(root, domain.LiteDagDirName(dagID))
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "python"), nil, 0o755); err != nil { //nolint:gosec // a stand-in interpreter
+		t.Fatal(err)
+	}
+	if err := os.Symlink(liteProject(t), filepath.Join(dir, domain.LiteProjectLink)); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveLitePythonForDag(root, dagID); got != filepath.Join(dir, "bin", "python") {
+		t.Errorf("resolveLitePythonForDag(%q) = %q, want the venv under %s", dagID, got, dir)
+	}
+	if got := resolveLiteProjectForDag(root, dagID); got != filepath.Join(dir, domain.LiteProjectLink) {
+		t.Errorf("resolveLiteProjectForDag(%q) = %q, want the view under %s", dagID, got, dir)
+	}
+}

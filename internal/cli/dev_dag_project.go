@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,9 +24,9 @@ import (
 // project whose dbt group is the project itself (COPY . of the generated
 // Dockerfile).
 //
-// The view is a symlink, swapped in one rename, to a directory named by what
-// it holds under liteProjectViews, so a task that starts during a reload
-// sees the old view or the new one, never none. The view lives in the venv
+// The view is a symlink, swapped in one rename, to a directory under
+// liteProjectViews built afresh on every reload, so a task that starts
+// during a reload sees the old view or the new one, never none. The view lives in the venv
 // directory so it goes away with the venv when the DAG is removed
 // (removeDagVenv).
 
@@ -52,7 +50,7 @@ func linkDagProject(home, dagID, projectPath string, cfg *domain.LeoflowConfig) 
 	}
 	target := abs
 	if !shipsWholeProject(abs, cfg) {
-		paths, perr := liteShippedPaths(abs, cfg)
+		paths, perr := liteShippedPaths(cfg)
 		if perr != nil {
 			return perr
 		}
@@ -73,8 +71,12 @@ func shipsWholeProject(dir string, cfg *domain.LeoflowConfig) bool {
 
 // liteShippedPaths lists, relative to dir, what the generated Dockerfile
 // copies besides the DAG source: the dbt group projects and the include_paths
-// entries, a pattern expanded against dir as the COPY expands it.
-func liteShippedPaths(dir string, cfg *domain.LeoflowConfig) ([]string, error) {
+// entries. A path under another one in the list is dropped, since the parent
+// already carries it. A pattern entry is left out: the generated Dockerfile
+// copies it to a destination named by the pattern itself
+// (COPY lib/*.sql /home/leoflow/lib/*.sql), not to the paths it matches, so a
+// task finds nothing at those paths in the image either.
+func liteShippedPaths(cfg *domain.LeoflowConfig) ([]string, error) {
 	groups := dbtGroupProjectDirs(cfg)
 	copied := map[string]bool{filepath.Base(cfg.DagSource): true}
 	for _, g := range groups {
@@ -88,33 +90,25 @@ func liteShippedPaths(dir string, cfg *domain.LeoflowConfig) ([]string, error) {
 	for _, p := range extra {
 		if !strings.ContainsAny(p, "*?[") {
 			paths = append(paths, p)
-			continue
-		}
-		matches, gerr := filepath.Glob(filepath.Join(dir, p))
-		if gerr != nil {
-			return nil, fmt.Errorf("include_paths %q: %w", p, gerr)
-		}
-		for _, m := range matches {
-			if rel, rerr := filepath.Rel(dir, m); rerr == nil {
-				paths = append(paths, rel)
-			}
 		}
 	}
 	slices.Sort(paths)
-	return slices.Compact(paths), nil
+	var kept []string
+	for _, p := range slices.Compact(paths) {
+		if !slices.ContainsFunc(kept, func(k string) bool { return strings.HasPrefix(p, k+string(filepath.Separator)) }) {
+			kept = append(kept, p)
+		}
+	}
+	return kept, nil
 }
 
-// writeProjectView builds, under the venv's liteProjectViews, a directory of
-// links to each of paths in dir (a nested path keeps its parent directories),
-// named by its content so an unchanged view is reused. A path that does not
-// exist is left out, as a task would not find it in an image either.
+// writeProjectView builds, under the venv's liteProjectViews, a new
+// directory of links to each of paths in dir (a nested path keeps its parent
+// directories). It is built again on every reload, so a path created since
+// the last one appears. A path that does not exist is left out, as a task
+// would not find it in an image either.
 func writeProjectView(venv, dir string, paths []string) (string, error) {
-	sum := sha256.Sum256([]byte(dir + "\x00" + strings.Join(paths, "\x00")))
-	view := filepath.Join(venv, liteProjectViews, hex.EncodeToString(sum[:8]))
-	if info, err := os.Stat(view); err == nil && info.IsDir() {
-		return view, nil
-	}
-	tmp, err := os.MkdirTemp(filepath.Join(venv, liteProjectViews), ".new-")
+	view, err := os.MkdirTemp(filepath.Join(venv, liteProjectViews), "view-")
 	if err != nil {
 		return "", fmt.Errorf("creating the project view of %s: %w", dir, err)
 	}
@@ -122,19 +116,15 @@ func writeProjectView(venv, dir string, paths []string) (string, error) {
 		if _, serr := os.Lstat(filepath.Join(dir, p)); serr != nil {
 			continue
 		}
-		link := filepath.Join(tmp, p)
+		link := filepath.Join(view, p)
 		if merr := os.MkdirAll(filepath.Dir(link), 0o750); merr != nil {
-			_ = os.RemoveAll(tmp) //nolint:errcheck // best-effort cleanup of the unused view
+			_ = os.RemoveAll(view) //nolint:errcheck // best-effort cleanup of the unused view
 			return "", fmt.Errorf("creating the project view of %s: %w", dir, merr)
 		}
 		if lerr := os.Symlink(filepath.Join(dir, p), link); lerr != nil {
-			_ = os.RemoveAll(tmp) //nolint:errcheck // best-effort cleanup of the unused view
+			_ = os.RemoveAll(view) //nolint:errcheck // best-effort cleanup of the unused view
 			return "", fmt.Errorf("linking %s into the project view: %w", p, lerr)
 		}
-	}
-	if err := os.Rename(tmp, view); err != nil {
-		_ = os.RemoveAll(tmp) //nolint:errcheck // best-effort cleanup of the unused view
-		return "", fmt.Errorf("creating the project view of %s: %w", dir, err)
 	}
 	return view, nil
 }
