@@ -145,3 +145,43 @@ func TestJWTModeOIDCRoutesAbsent(t *testing.T) {
 		}
 	}
 }
+
+// TestBreakGlassTenantEntryAdmitsOnlyItsTenant locks #2690: an entry
+// "tenant/address" lets that address use the password login of its tenant
+// only, so a break-glass admin of one tenant is not one in every tenant.
+func TestBreakGlassTenantEntryAdmitsOnlyItsTenant(t *testing.T) {
+	authn := emailPassAuthn{email: "admin@acme.example", pass: "right"}
+	audit := &fakeAuthAudit{}
+	srv := breakGlassServer([]string{"acme/admin@acme.example"}, authn, audit)
+
+	rec := do(srv, http.MethodPost, "/auth/token", `{"username":"admin@acme.example","password":"right","tenant":"acme"}`)
+	if rec.Code != http.StatusOK {
+		t.Errorf("login in the entry's tenant = %d, want 200", rec.Code)
+	}
+	rec = do(srv, http.MethodPost, "/auth/token", `{"username":"admin@acme.example","password":"right"}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("login in the default tenant = %d, want 401", rec.Code)
+	}
+}
+
+// TestBreakGlassBypassesIAPOnlyInItsTenant locks the IAP side of #2690: a
+// bare entry lets a session skip the IAP assertion in the default tenant only,
+// as before, and a "tenant/address" entry in its own tenant only.
+func TestBreakGlassBypassesIAPOnlyInItsTenant(t *testing.T) {
+	bg := newBreakGlass([]string{"ops@corp.example", "acme/admin@acme.example"}, nil, true)
+
+	cases := []struct {
+		tenant, email string
+		want          bool
+	}{
+		{"default", "ops@corp.example", true},
+		{"acme", "ops@corp.example", false},
+		{"acme", "admin@acme.example", true},
+		{"default", "admin@acme.example", false},
+	}
+	for _, c := range cases {
+		if got := bg.bypassesIAP(c.tenant, c.email); got != c.want {
+			t.Errorf("bypassesIAP(%q, %q) = %v, want %v", c.tenant, c.email, got, c.want)
+		}
+	}
+}

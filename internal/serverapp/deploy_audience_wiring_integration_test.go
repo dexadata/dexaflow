@@ -126,7 +126,7 @@ func TestDeployAudienceWiringAgainstPostgres(t *testing.T) {
 		Tracer:   noop.NewTracerProvider().Tracer("test"),
 	}
 	authn := auth.NewJWTAuthenticator(repo, cfg.Auth.JWT.Secret, time.Hour)
-	trusted := newTrustedIssuer(ctx, cfg)
+	trusted := newTrustedIssuer(ctx, cfg, nil)
 	apiSrv, buildErr := buildAPIServer(cfg, tel, authn, pg, repo, nil, nil, nil, nil, api.ExecutorInfo{}, nil, nil, apiExtras{issuer: trusted, issuerOrigins: cfg.Auth.TrustedIssuer.AllowedOrigins})
 	if buildErr != nil {
 		t.Fatalf("buildAPIServer: %v", buildErr)
