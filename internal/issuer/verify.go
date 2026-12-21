@@ -37,7 +37,26 @@ var (
 	// ErrReplayed is a token whose jti this server already accepted. A handoff
 	// token opens one session; a second post of the same token is a replay.
 	ErrReplayed = errors.New("issuer: token already used")
+	// ErrReplayCheck is a token whose jti could not be checked against the
+	// counter the replicas share (Config.SharedReplay). The handoff is
+	// refused: the issuer can mint a new token, and a replay cannot be told
+	// apart from a first use while the counter is unreachable. It wraps
+	// authn.ErrIssuerUnavailable, so the sign-in answers as a server-side
+	// outage (503), not as a refused token.
+	ErrReplayCheck = fmt.Errorf("issuer: replay check unavailable: %w", authn.ErrIssuerUnavailable)
 )
+
+// ReplayCounter is the counter every API replica reaches (Redis, or the
+// Postgres rate_limit_counters table without it), through which the replicas
+// share the used-jti set (#2690). Incr counts one use of key, expiring it
+// after ttl, and returns the count. auth.SharedCounter implements it.
+type ReplayCounter interface {
+	Incr(ctx context.Context, key string, ttl time.Duration) (int64, error)
+}
+
+// sharedReplayTimeout bounds one call to the shared counter, so a slow
+// counter costs a sign-in at most this long.
+const sharedReplayTimeout = 2 * time.Second
 
 // DefaultMaxLifetime bounds exp - iat when Config.MaxLifetime is zero. A
 // handoff is posted the moment it is minted, so two minutes is generous.
@@ -84,6 +103,11 @@ type Config struct {
 	// (Identity.DeployAudience).
 	// Empty means no deploy audience.
 	DeployAudience string
+	// SharedReplay, when set, is checked after the in-process used-jti set,
+	// so a handoff token is accepted once across every replica instead of
+	// once per replica (#2690). Nil keeps the check in process, which is
+	// enough for one replica (Lite).
+	SharedReplay ReplayCounter
 }
 
 // Identity is what a verified token says about the user. It is defined by
@@ -102,9 +126,8 @@ type Verifier struct {
 }
 
 // usedIDs remembers the jti of every accepted token until it expires, so each
-// token opens at most one session. It lives in this process: with several
-// replicas a token could be accepted once per replica, which is why the
-// lifetime is kept short.
+// token opens at most one session. It lives in this process; with several
+// replicas, Config.SharedReplay extends the rule across them.
 type usedIDs struct {
 	mu  sync.Mutex
 	exp map[string]time.Time
@@ -163,6 +186,10 @@ func New(_ context.Context, cfg Config) *Verifier {
 	return ver
 }
 
+// SharesReplay reports whether the used-jti check reaches the counter the
+// replicas share (Config.SharedReplay), not only this process.
+func (v *Verifier) SharesReplay() bool { return v.cfg.SharedReplay != nil }
+
 // Provider is the key this issuer's users are linked under (the users table's
 // oidc_provider). The "issuer:" prefix keeps it apart from OIDC provider names.
 func (v *Verifier) Provider() string { return "issuer:" + v.cfg.Name }
@@ -191,7 +218,32 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Identity, error) {
 	if !v.used.claim(jti, tok.Expiry, v.now()) {
 		return nil, fmt.Errorf("%w: jti %q", ErrReplayed, jti)
 	}
+	if err := v.claimShared(ctx, jti, tok.Expiry); err != nil {
+		return nil, err
+	}
 	return id, nil
+}
+
+// claimShared records jti in the counter the replicas share, when one is
+// configured, and refuses a jti another replica already accepted. The entry
+// lives until the token expires plus the clock skew a replica may have, so
+// no replica forgets it while the token is still valid. The key names the
+// issuer, so two issuers that reuse a jti format never refuse each other.
+func (v *Verifier) claimShared(ctx context.Context, jti string, exp time.Time) error {
+	if v.cfg.SharedReplay == nil {
+		return nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, sharedReplayTimeout)
+	defer cancel()
+	key := "issuer-jti\x00" + v.cfg.Name + "\x00" + jti
+	n, err := v.cfg.SharedReplay.Incr(cctx, key, exp.Sub(v.now())+clockSkew)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrReplayCheck, err)
+	}
+	if n > 1 {
+		return fmt.Errorf("%w: jti %q", ErrReplayed, jti)
+	}
+	return nil
 }
 
 // identity applies the checks a handoff and a bearer share to a token whose

@@ -104,6 +104,15 @@ func configureRunnerHooks(runner *agent.Runner) error {
 	return nil
 }
 
+// agentTransportFromEnv reads LEOFLOW_AGENT_INSECURE: "false" dials with TLS,
+// anything else without it. unset is true when the variable is unset or
+// empty, so the caller can say the plaintext default was not chosen: it
+// becomes TLS in v1.0.0 (#2690). The Kubernetes executor always sets it.
+func agentTransportFromEnv() (allowInsecure, unset bool) {
+	v := os.Getenv("LEOFLOW_AGENT_INSECURE")
+	return v != "false", v == ""
+}
+
 func run() int {
 	// Answer `--version`/`--help` before connecting, so an operator can query a
 	// deployed agent without a reachable control plane (#593). Without this,
@@ -121,7 +130,11 @@ func run() int {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 
 	addr := os.Getenv("LEOFLOW_CONTROL_PLANE_ADDR")
-	allowInsecure := os.Getenv("LEOFLOW_AGENT_INSECURE") != "false"
+	allowInsecure, unsetTransport := agentTransportFromEnv()
+	if unsetTransport {
+		slog.Warn("LEOFLOW_AGENT_INSECURE is unset, so the agent connects without TLS; " +
+			"set it to false for TLS or true to keep plaintext, because the default becomes TLS in v1.0.0")
+	}
 	caFile := os.Getenv("LEOFLOW_AGENT_TLS_CA") // PEM CA to verify the server cert (TLS)
 
 	// Bootstrap credential: under the exchange transport (ADR 0055 Fix #3) the

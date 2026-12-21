@@ -58,6 +58,16 @@ func registerIAPSignIn(r *gin.Engine, deps Dependencies, d *iapDeps, page *login
 // whose users the break-glass list names.
 const breakGlassTenant = "default"
 
+// bypassesIAP reports whether a session of email in tenant is a break-glass
+// session, which needs no IAP assertion: a bare entry counts in the default
+// tenant only, as before #2690, and a "tenant/address" entry in its tenant.
+func (b *breakGlass) bypassesIAP(tenant, email string) bool {
+	if tenant == breakGlassTenant && b.allows(tenant, email) {
+		return true
+	}
+	return b.list.Names(tenant, email)
+}
+
 // IAPVerifier verifies the signed assertion of Google Identity-Aware Proxy.
 // *iap.Verifier implements it; the interface lives with its consumer.
 type IAPVerifier interface {
@@ -99,7 +109,7 @@ func iapLoginHandler(d iapDeps) gin.HandlerFunc {
 			d.oidc.denyWithCause(c, auditIAPLoginFailure, "", "", "", iapReason(err), err)
 			return
 		}
-		if d.breakGlass != nil && d.breakGlass.allows(id.Email) {
+		if d.breakGlass != nil && d.breakGlass.lists(id.Email) {
 			d.oidc.deny(c, auditIAPLoginFailure, id.Tenant, "", id.Email, "break_glass_account")
 			return
 		}
@@ -198,9 +208,10 @@ func iapGate(d iapDeps) gin.HandlerFunc {
 			return
 		}
 		// A person's session, from the cookie or sent as a bearer. A
-		// break-glass account of the password login's tenant needs no
-		// assertion, so it still works when IAP is what is broken.
-		if bg != nil && user.TenantID == breakGlassTenant && bg.allows(user.Email) {
+		// break-glass account needs no assertion, so it still works when IAP
+		// is what is broken: a bare entry in the password login's default
+		// tenant, or an entry scoped to the session's own tenant (#2690).
+		if bg != nil && bg.bypassesIAP(user.TenantID, user.Email) {
 			c.Next()
 			return
 		}

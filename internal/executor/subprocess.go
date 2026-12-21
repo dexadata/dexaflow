@@ -139,14 +139,21 @@ func perDagVenvEnv(perDagPy, basePATH string) []string {
 	}
 }
 
-// agentEnv builds the environment injected into the agent process.
+// agentEnv builds the environment injected into the agent process. The
+// agent dials the server on loopback without TLS, and says so with
+// LEOFLOW_AGENT_INSECURE=true unless the server process was started with a
+// value of its own, which the agent inherits: the agent's own default becomes
+// TLS in v1.0.0 (#2690), and a Lite run must not depend on it.
 func agentEnv(req Request) []string {
-	env := make([]string, 0, 3+len(req.Env))
+	env := make([]string, 0, 4+len(req.Env))
 	env = append(env,
 		"LEOFLOW_CONTROL_PLANE_ADDR="+req.ControlPlaneAddr,
 		"LEOFLOW_AGENT_TOKEN="+req.AgentToken,
 		"LEOFLOW_TASK_INSTANCE_ID="+req.TaskInstanceID,
 	)
+	if os.Getenv("LEOFLOW_AGENT_INSECURE") == "" {
+		env = append(env, "LEOFLOW_AGENT_INSECURE=true")
+	}
 	for k, v := range req.Env {
 		env = append(env, k+"="+v)
 	}
