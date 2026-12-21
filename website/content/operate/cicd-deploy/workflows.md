@@ -224,7 +224,7 @@ instance, run and DAG details answers leaves it out:
 | `builder` | The builder that produced the image, as the deploy prints it (`code-layer`, `local-daemon (docker)`, ...). Absent when the deploy built nothing: with `--skip-build`, and when it reused an image the registry already held for this content label. |
 | `base_image` | The base image of the generated Dockerfile, which carries the task agent. Absent when the project ships its own Dockerfile, and when the deploy built nothing (`--skip-build`, or a reused image). |
 | `cli_version` | The version of the CLI that built and registered the version. |
-| `dirty` | `true` when `git status --porcelain` lists uncommitted or untracked files in the project directory (the `dag.json` the deploy compiles there aside), so the commit alone does not hold what was built; absent otherwise. A deploy does not [revert](#rolling-back) past a version built dirty. |
+| `dirty` | `true` when `git status --porcelain` lists uncommitted or untracked files in the project directory (the `dag.json` the deploy compiles there, `*.pyc`, `.venv/` and `venv/` aside), so the commit alone does not hold what was built; absent otherwise. A deploy does not [revert](#rolling-back) past a version built dirty. |
 
 What cannot be read is left out; a deploy never fails for it. `dexaflow promote`
 forwards the source version's `build_info` to the destination.

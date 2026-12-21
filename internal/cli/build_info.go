@@ -35,11 +35,23 @@ func collectBuildInfo(ctx context.Context, dir string, getenv func(string) strin
 
 // gitDirty reports whether the project at dir has uncommitted changes,
 // tracked or untracked and not ignored: its commit then does not say what a
-// deploy built, and a later deploy does not revert past it (ADR 0121). The
-// dag.json a deploy compiles into dir does not count. Outside git, or when
-// git fails, it is false: no commit is recorded either.
+// deploy built, and a later deploy does not revert past it (ADR 0121). What
+// a deploy or the parser leaves behind does not count: the dag.json compiled
+// into dir, and the Python bytecode and virtual environments the build
+// excludes by default.
+// Outside git, or when git fails, it is false: no commit is recorded either.
 func gitDirty(ctx context.Context, dir string) bool {
-	return gitOutput(ctx, dir, "status", "--porcelain", "--", ".", ":(exclude)"+filepath.Base(deployOutput(dir))) != ""
+	return gitOutput(ctx, dir, append([]string{"status", "--porcelain", "--", "."}, dirtyExcludes(dir)...)...) != ""
+}
+
+// dirtyExcludes are the pathspecs gitDirty leaves out.
+func dirtyExcludes(dir string) []string {
+	return []string{
+		":(exclude)" + filepath.Base(deployOutput(dir)),
+		":(exclude,glob)**/*.pyc",
+		":(exclude,glob).venv/**",
+		":(exclude,glob)venv/**",
+	}
 }
 
 // ciRepoURL is the repository URL the CI names, "" outside a known CI.

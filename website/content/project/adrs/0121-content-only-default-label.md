@@ -77,7 +77,7 @@ changed on every commit of the repository, so:
    or current by a rollback, still needs `--rollback`.
 6. **The build info records a dirty checkout.** The deploy runs
    `git status --porcelain` on the project directory (the `dag.json` it
-   compiles there aside) and sends `build_dirty=true` when anything is
+   compiles there, Python bytecode and virtual environments aside) and sends `build_dirty=true` when anything is
    uncommitted or untracked. The server keeps it as `build_info.dirty`.
 
 ## Alternatives considered
