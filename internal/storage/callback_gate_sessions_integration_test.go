@@ -144,3 +144,35 @@ func eventually(cond func() bool) bool {
 		}
 	}
 }
+
+// A session a tool of this release opens outside a pool (the key-migration
+// lock `dexaflow lite` holds while it runs) is named like the pools' sessions,
+// so it never keeps the callback gate closed: unnamed, it read as a replica
+// of an older release, and no DAG-level callback ever ran in Lite.
+func TestConnectSessionKeepsTheCallbackGateOpenIntegration(t *testing.T) {
+	dsn := gateRoleURL(t)
+	ctx := context.Background()
+	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: dsn})
+	if err != nil {
+		t.Fatalf("connect as the gate role: %v", err)
+	}
+	t.Cleanup(pg.Close)
+	reg := storage.NewControlPlaneReplicas(pg)
+	if _, err := pg.Pool.Exec(ctx, `DELETE FROM control_plane_replicas`); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Record(ctx, "pod-new", "v0.6.3", []string{storage.CapabilityDagCallbacks}); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := storage.ConnectSession(ctx, dsn)
+	if err != nil {
+		t.Fatalf("ConnectSession: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	if n, names, err := reg.SessionsLack(ctx, storage.CapabilityDagCallbacks); err != nil || n != 0 {
+		t.Errorf("SessionsLack = %d %v (err %v), want 0 with a ConnectSession session open", n, names, err)
+	}
+	if ok, err := reg.CallbacksEnabled(ctx); err != nil || !ok {
+		t.Errorf("CallbacksEnabled = %v (err %v), want open with a ConnectSession session open", ok, err)
+	}
+}

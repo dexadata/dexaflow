@@ -131,8 +131,9 @@ func buildWarmPodInformer(ctx context.Context, cs kubernetes.Interface, namespac
 //
 // The per-attempt token, the one that resolves secrets, arrives in-band over
 // AwaitAssignment and is exchange/liveness-gated upstream (N1b1/N1b2a).
-func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, controlAddr string) executor.WarmPodSpecFunc {
+func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, controlAddr string, policy *dispatch.ForcePolicy) executor.WarmPodSpecFunc {
 	defaults := platformDefaults(cfg.Executor.Defaults)
+	forced := policy.WarmFields()
 	warmResources := resourceUnit(cfg).WarmResources()
 	if warmResources == nil {
 		// Without a unit, the default task limits (#537) size the warm pod, so a
@@ -172,6 +173,7 @@ func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, con
 			// writes to the image survives into the next attempt on this worker.
 			ReadOnlyRootFilesystem: cfg.Execution.WarmReadOnlyRootFilesystem,
 		}
+		applyForcedWarmFields(&spec, forced)
 		if useExchange {
 			// Exchange transport: project an SA token, no plaintext bootstrap token.
 			// BuildWarmPod (identity nil) projects the token and stamps the warm-worker
@@ -257,4 +259,23 @@ func warmWorkersAbsent(cfg *config.ServerConfig, podDispatch bool) string {
 		return "pod dispatch is disabled on this server"
 	}
 	return ""
+}
+
+// applyForcedWarmFields puts what executor.policy forces on every task pod on
+// a warm pod spec (ADR 0063 Amendment A, #1479): the runtime class, the
+// service account, the node selector, the tolerations, the labels and the
+// annotations. Only a task with no placement of its own is placed on a warm
+// worker, so it runs exactly as forced, as on a dedicated pod.
+func applyForcedWarmFields(spec *executor.WarmPodSpec, f dispatch.WarmFields) {
+	if f.RuntimeClassName != "" {
+		rc := f.RuntimeClassName
+		spec.RuntimeClassName = &rc
+	}
+	if f.ServiceAccount != "" {
+		spec.ServiceAccount = f.ServiceAccount
+	}
+	spec.NodeSelector = f.NodeSelector
+	spec.Tolerations = f.Tolerations
+	spec.Labels = f.Labels
+	spec.Annotations = f.Annotations
 }

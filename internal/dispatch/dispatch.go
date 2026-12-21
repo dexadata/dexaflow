@@ -353,7 +353,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 	}
 	// The executor policy runs last (ADR 0100 §7). What it forces is not the
 	// author's choice, so the allowlist re-check reads the task's own
-	// settings, kept in authored, as it does for a hook's changes.
+	// settings, kept in authored, as it does for a hook's changes. Warm pods
+	// are built with the same forced fields (ADR 0063 Amendment A), so warm
+	// placement reads the task as it was before the policy: one with no
+	// placement of its own runs on a warm worker exactly as forced.
+	unforced := task
 	task, authored = d.applyForcePolicy(task, authored)
 	token, err := d.issuer.IssueAgentToken(auth.AgentIdentity{
 		TaskInstanceID: r.TaskInstanceID,
@@ -391,7 +395,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 	// metadata; and a size that fits a warm pod (one unit, ADR 0066 §3, or the
 	// default limits, #537). Any other attempt takes the dedicated path below.
 	version := domain.WarmVersion{Image: r.Image, HasSource: r.Source != "", Staging: r.Staging}
-	if d.placer != nil && d.WarmPolicy().DedicatedReason(version, task) == "" {
+	if d.placer != nil && d.WarmPolicy().DedicatedReason(version, unforced) == "" {
 		wa := &agentv1.WorkAssignment{
 			AssignmentId: uuid.NewString(),
 			AttemptToken: token,

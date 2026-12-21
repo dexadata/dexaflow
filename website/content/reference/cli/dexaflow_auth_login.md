@@ -26,12 +26,12 @@ dexaflow auth login [flags]
       --device                    sign in with single sign-on in a browser on another device, by a code (for SSH sessions and containers)
   -h, --help                      help for login
       --no-browser                with single sign-on, print the sign-in URL instead of opening a browser (implies --sso)
-      --password string           password
+      --password string           password (default: DEXAFLOW_PASSWORD or LEOFLOW_PASSWORD)
       --password-stdin            read the password from stdin instead of --password (avoids ps/shell-history exposure)
       --server string             control plane base URL, over --target (default: the target in use, then server_url from the config file)
       --sso                       sign in with the server's single sign-on in a browser (the default when the server offers it and no username or password is given)
       --timeout duration          how long to wait for the single sign-on approval (default 5m0s)
-      --username string           username (signs in with a password)
+      --username string           username, signs in with a password (default: DEXAFLOW_USERNAME or LEOFLOW_USERNAME)
 ```
 
 ### Options inherited from parent commands

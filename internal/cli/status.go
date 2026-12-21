@@ -64,7 +64,7 @@ func newStatusCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&o.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
-	cmd.Flags().StringVar(&o.token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: the token saved for the server)")
+	cmd.Flags().StringVar(&o.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().BoolVar(&o.allTargets, "all-targets", false, "report every target of the workspace, each with its own server and saved token")
 	cmd.Flags().StringVar(&o.output, "output", outputText, "output format: text, or json for one JSON document on stdout")
 	cmd.Flags().String("registry", "", "the --registry a deploy is given, which is part of the content label (then DEXAFLOW_REGISTRY, dexaflow.yaml, the target, the workspace defaults, the config file, the cluster's deploy defaults)")
@@ -269,7 +269,7 @@ func statusOfTarget(cmd *cobra.Command, name string, projects []statusProject, o
 			"name one with --target <name> or --server <url>, or add a target with `dexaflow target add <name> <url>`"
 		return t
 	}
-	dags, err := dagStatuses(cmd, choice.URL, token, projects, o.dockerfile, true)
+	dags, err := dagStatuses(cmd, choice.URL, token, projects, o.dockerfile, true, false)
 	if err != nil {
 		t.Error = err.Error() + signInHint(err, t.Target, choice.URL, token, o.allTargets)
 		return t
@@ -284,16 +284,26 @@ func statusOfTarget(cmd *cobra.Command, name string, projects []statusProject, o
 // (targetUnreadable); a DAG that could not be read is in state error.
 // lastRun also reads each DAG's last run, a read a deploy token is refused.
 // `dexaflow status` and `dexaflow sync` both decide with it.
-func dagStatuses(cmd *cobra.Command, serverURL, token string, projects []statusProject, dockerfile string, lastRun bool) ([]dagStatus, error) {
+//
+// The labels hash the cluster's deploy defaults. When they cannot be read,
+// strict (sync, which acts on the labels) is an error, since a label
+// computed without them could skip a DAG as in sync or roll one back to an
+// image the cluster did not choose; status warns and reports on.
+func dagStatuses(cmd *cobra.Command, serverURL, token string, projects []statusProject, dockerfile string, lastRun, strict bool) ([]dagStatus, error) {
 	ctx := cmdContext(cmd)
 	remote, err := readTargetState(ctx, serverURL, token, projects, lastRun)
 	if err != nil {
 		return nil, err
 	}
 	cluster, cerr := clusterLayer(ctx, serverURL, token)
+	if cerr != nil && strict {
+		return nil, fmt.Errorf("reading the deploy defaults of %s: %w\n"+
+			"  sync stops: without them it would compare and roll back by labels a deploy there does not register; "+
+			"retry, or fix deploy.defaults on the server", serverURL, cerr)
+	}
 	if cerr != nil {
-		//nolint:errcheck // advisory: a deploy ignores them the same way
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: ignoring the deploy defaults of %s: %v; a deploy ignores them too, so the labels are computed with the local settings only\n", serverURL, cerr)
+		//nolint:errcheck // advisory: status reports on with the local settings
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: cannot read the deploy defaults of %s: %v; the labels are computed with the local settings only and may differ from what a deploy registers (a deploy stops until they can be read)\n", serverURL, cerr)
 	}
 	out := make([]dagStatus, 0, len(projects))
 	for i, p := range projects {
@@ -362,6 +372,9 @@ func dagStatusOf(cmd *cobra.Command, p statusProject, remote remoteDag, cluster 
 		ds.State = stateInSync
 	case deployStale:
 		ds.State, ds.MatchedVersion = stateBehind, remote.version(label)
+		if c, v := judgeRevert(cmdContext(cmd), p.dir, remote.registered, label, current); v.ok {
+			ds.State, ds.Revert, ds.revertTarget = stateDrift, true, c.target
+		}
 	case deployUnknown:
 		ds.State = stateDrift
 		if current == "" {
@@ -394,7 +407,10 @@ type remoteDag struct {
 	currentLabel string
 	current      *statusVersion
 	versions     []statusVersion
-	lastRun      *statusRun
+	// registered is the versions as listed, with the image and commit a
+	// revert reads.
+	registered []registeredVersion
+	lastRun    *statusRun
 	// err is a read of this DAG that failed while the server answered.
 	err error
 }
@@ -483,7 +499,7 @@ func (rd remoteReader) read(ctx context.Context, dagID string) (remoteDag, error
 	if err != nil {
 		return remoteDag{}, err
 	}
-	r := remoteDag{found: true, paused: details.IsPaused, currentLabel: valueOf(details.BundleVersion)}
+	r := remoteDag{found: true, paused: details.IsPaused, currentLabel: valueOf(details.BundleVersion), registered: versions}
 	for _, v := range versions {
 		r.versions = append(r.versions, statusVersion{Label: v.Label, VersionNumber: v.Number, CreatedAt: v.CreatedAt})
 	}

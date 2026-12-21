@@ -208,6 +208,7 @@ type syncFixture struct {
 	cfg     string
 	builder string
 	labels  map[string]string
+	reg     *fakeOCIRegistry
 }
 
 func newSyncFixture(t *testing.T) *syncFixture {
@@ -217,6 +218,7 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	f.url = newSyncServer(t, f.fake)
 	f.root, f.dirs = statusWorkspace(t, []string{"dev=" + f.url}, "synced", "older", "edited", "fresh")
 	reg := newFakeOCIRegistry(t, singleManifest)
+	f.reg = reg
 	f.labels = map[string]string{}
 	for id, dir := range f.dirs {
 		writeProjectFile(t, dir, "dexaflow.yaml", "dag_id: "+id+"\nregistry:\n  url: "+reg.host+"/team\n  image_name: "+id+"\nbuild:\n  platforms: [linux/amd64]\n")
@@ -838,5 +840,27 @@ func TestSyncAsksBeforeApplying(t *testing.T) {
 	}
 	if _, _, err := runSyncInteractive(t, "y\n", append(args, "--output", "json")...); exitCodeOf(err) != syncExitError || !strings.Contains(err.Error(), "--yes") {
 		t.Errorf("--output json at a prompt: err = %v, want exit 2 asking for --yes", err)
+	}
+}
+
+// TestSyncStopsWhenTheDeployDefaultsCannotBeRead: labels computed without
+// the cluster's deploy defaults are not the ones a deploy registers there,
+// so sync could skip a DAG as in sync, or roll one back with --rollback, to
+// an image the cluster did not choose. Sync stops and writes nothing; status
+// warns that its labels may differ from a deploy's.
+func TestSyncStopsWhenTheDeployDefaultsCannotBeRead(t *testing.T) {
+	f := newSyncFixture(t)
+	f.fake.st.defaults = `{"registry":"https://not-a-prefix","platforms":[],"base_image":""}`
+	out, _, err := f.sync(t, "--yes", "--rollback")
+	if exitCodeOf(err) != syncExitError || !strings.Contains(out, "deploy defaults of "+f.url) {
+		t.Fatalf("sync went on without the deploy defaults: err %v (exit %d)\n%s", err, exitCodeOf(err), out)
+	}
+	if w := f.fake.writesOf(); len(w) != 0 {
+		t.Errorf("sync wrote %v", w)
+	}
+	t.Chdir(f.root)
+	_, errOut, _ := run(t, "status", "--config", f.cfg)
+	if !strings.Contains(errOut, "may differ from what a deploy registers") {
+		t.Errorf("status does not warn that its labels may differ:\n%s", errOut)
 	}
 }

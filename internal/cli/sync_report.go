@@ -78,6 +78,11 @@ type syncDag struct {
 	MatchedVersion *statusVersion `json:"matched_version,omitempty"`
 	IsPaused       *bool          `json:"is_paused"`
 	Action         string         `json:"action"`
+	// Reason is why a rollback is made without --rollback: revert, for
+	// drift that is a revert (ADR 0122).
+	Reason string `json:"reason,omitempty"`
+	// revertTarget is the version a revert makes current, with its image.
+	revertTarget registeredVersion
 	// Result is planned, applied or failed; "" when the action is none.
 	Result string `json:"result,omitempty"`
 	// Deploy is what the deploy of the DAG did.
@@ -313,6 +318,12 @@ func (d syncDag) actionWords(prune bool) string {
 		return "deploy " + d.LocalVersion
 	case syncActionRollback:
 		to := describeStatusVersion(d.LocalVersion, d.MatchedVersion)
+		if d.Reason == syncReasonRevert {
+			if applied {
+				return "made " + to + " current again (revert)"
+			}
+			return "make " + to + " current again (revert) if its image is still in the registry"
+		}
 		if applied {
 			return "rolled back to " + to
 		}

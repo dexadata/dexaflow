@@ -18,7 +18,7 @@ import (
 func TestMaterializeWorkDir_WritesSourceToTempDir(t *testing.T) {
 	source := "from airflow.sdk import DAG, task\n@task\ndef hello():\n    return 1\n"
 
-	dir, cleanup, err := materializeWorkDir(source, "ti-abc-123")
+	dir, cleanup, err := materializeWorkDir(source, "ti-abc-123", "")
 	if err != nil {
 		t.Fatalf("materializeWorkDir: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestMaterializeWorkDir_WritesSourceToTempDir(t *testing.T) {
 // nil-effect cleanup and an empty dir so the executor falls back to its
 // configured global workdir (unchanged for Pro).
 func TestMaterializeWorkDir_EmptySourceIsNoop(t *testing.T) {
-	dir, cleanup, err := materializeWorkDir("", "ti-xyz")
+	dir, cleanup, err := materializeWorkDir("", "ti-xyz", "")
 	if err != nil {
 		t.Fatalf("empty source must not error: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestMaterializeWorkDir_EmptySourceIsNoop(t *testing.T) {
 // not leak across tasks. The executor stages a `defer cleanup()` after Wait()
 // completes; this test confirms the cleanup actually does what it says.
 func TestMaterializeWorkDir_CleanupRemovesDir(t *testing.T) {
-	dir, cleanup, err := materializeWorkDir("x = 1\n", "ti-leak")
+	dir, cleanup, err := materializeWorkDir("x = 1\n", "ti-leak", "")
 	if err != nil {
 		t.Fatalf("materializeWorkDir: %v", err)
 	}

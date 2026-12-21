@@ -16,6 +16,18 @@ and the Streamable HTTP transport for Pro are live. The **authoring** half of
 the Phase 1 MVP (`scaffold_dag`/`validate_dag`, the `dag_authoring` prompt) and
 **Phase 4** (run control) described under "Prerequisites and phasing" below
 remain **not started**.
+
+> **Note (2026-12, #566).** Phase 4 shipped: [ADR 0067](/project/adrs/0067-mcp-run-control-scopes-source-mode/)
+> amended D7 and added `trigger_run`, `clear_task`, `pause_dag`, `unpause_dag`
+> and `apply_plan` behind `--run-control`. The same ADR kept D5 and D6 and
+> settled the authoring half: the server has no authoring or deploy tool on
+> any transport, so `scaffold_dag`, `validate_dag` and `open_dag_pr` are not
+> built here (#566 and #1476 are closed). Read-only help ships instead: the
+> `dexaflow://authoring-guide` resource and the `dag_authoring` prompt, which
+> leave the files to the author's workspace and the deploy to `dexaflow deploy`
+> or CI, next to the monitoring reads `list_runs`, `get_dag` and
+> `list_dag_versions`. See [MCP server](/mcp/#authoring-and-deploying-dags).
+
 **Date:** 2026-08-10
 **Relates:** ADR 0008 (JWT auth), ADR 0024 (DAG parsing structural shim → `dag.json`), ADR 0040 (Airflow operator execution), ADR 0041 (build/push/register deploy), ADR 0048 (no user code in the control plane), ADR 0049 (split API/scheduler roles), ADR 0019 (secret encryption at rest)
 **Issues:** #228 (per-tenant auth), #508 (tenant isolation is a caller convention, not a SQL predicate), #66 (restrict `MintUserToken`), #59 / #388 (least-privilege secret delivery), H4 / #537 (no token revocation)

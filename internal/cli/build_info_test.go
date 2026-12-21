@@ -68,6 +68,58 @@ func TestCollectBuildInfoFromGitAndGitHub(t *testing.T) {
 	}
 }
 
+// TestCollectBuildInfoMarksADirtyCheckout: a project with uncommitted
+// changes, tracked or untracked, is built from more than its commit, and the
+// build info says so; the compiled dag.json a deploy leaves, Python bytecode
+// and a virtual environment do not count, and a change outside the project
+// does not either.
+func TestCollectBuildInfoMarksADirtyCheckout(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir := filepath.Join(root, "etl")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gitInit(t, root, "https://github.com/acme/etl.git")
+	ctx, env := context.Background(), envOf(nil)
+	if got := collectBuildInfo(ctx, dir, env); got.Dirty {
+		t.Errorf("a clean checkout is dirty: %+v", got)
+	}
+	for name, path := range map[string]string{
+		"outside the project": filepath.Join(root, "notes.txt"), "the compiled spec": filepath.Join(dir, "dag.json"),
+		"bytecode": filepath.Join(dir, "lib", "__pycache__", "helpers.cpython-312.pyc"), "a stray pyc": filepath.Join(dir, "old.pyc"),
+		"a virtual environment": filepath.Join(dir, ".venv", "pyvenv.cfg"),
+		"a venv":                filepath.Join(dir, "venv", "pyvenv.cfg"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := collectBuildInfo(ctx, dir, env); got.Dirty {
+			t.Errorf("%s made the project dirty", name)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dag.py"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := collectBuildInfo(ctx, dir, env)
+	if !got.Dirty {
+		t.Errorf("an uncommitted file in the project is not dirty: %+v", got)
+	}
+	q := url.Values{}
+	addBuildInfo(q, &got)
+	if q.Get("build_dirty") != "true" {
+		t.Errorf("build_dirty = %q, want true", q.Get("build_dirty"))
+	}
+	q = url.Values{}
+	addBuildInfo(q, &domain.BuildInfo{Commit: "abc1234"})
+	if _, sent := q["build_dirty"]; sent {
+		t.Errorf("a clean build sent build_dirty: %v", q)
+	}
+}
+
 // TestCollectBuildInfoOutsideGit: outside git there is no commit, and the
 // repository and pipeline come from the CI's own variables.
 func TestCollectBuildInfoOutsideGit(t *testing.T) {

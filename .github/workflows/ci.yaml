@@ -1861,6 +1861,10 @@ jobs:
       # task runner starts it (#2853): no warning, nested-call guard satisfied.
       - name: Executor safeguard contract
         run: python -m pytest runtime/python/tests/test_task_sdk_executor_safeguard.py -q
+      # Records the SDK and providers log through structlog reach the task log
+      # as events, with their level and source (#2852).
+      - name: Structlog events contract
+        run: python -m pytest runtime/python/tests/test_task_sdk_structlog_events.py -q
       # PythonSensor, @task.sensor and TimeDeltaSensor with the args the compiler
       # writes (#2339): the callable read off the task, timedeltas rebuilt.
       - name: Sensor contract

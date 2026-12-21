@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -109,12 +110,12 @@ func newDeployCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&o.force, "force", false, "build, push and register even when the default content label is already deployed")
 	cmd.Flags().BoolVar(&o.rebuild, "rebuild", false, "build and push the image even when the registry already holds one for this content label, and build its dependency image again")
 	cmd.Flags().StringVar(&o.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
-	cmd.Flags().StringVar(&o.token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&o.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().String("registry", "", deployRegistryFlagUsage)
 	cmd.Flags().Bool(noSourceModeFlag, false, "build and push an image even when a target, the workspace defaults or the cluster set source_mode_image")
 	cmd.Flags().StringVar(&o.builder, "builder", "docker", "image build tool to shell out to (e.g. docker, podman, nerdctl)")
 	cmd.Flags().StringVar(&o.dockerfile, "dockerfile", "Dockerfile", "Dockerfile path relative to the DAG directory")
-	cmd.Flags().StringVar(&o.dagVersion, "dag-version", "", "DAG version label (default: git describe of the project directory, or dev outside git, plus a hash of the DAG's content)")
+	cmd.Flags().StringVar(&o.dagVersion, "dag-version", "", "DAG version label (default: c- and a hash of the DAG's content, which git does not change)")
 	cmd.Flags().BoolVar(&o.paused, "paused", false, "leave the DAG paused after this deploy, new or not (default: a new DAG follows is_paused_upon_creation, else the server's dags_are_paused_at_creation; a redeploy keeps is_paused)")
 	cmd.Flags().BoolVar(&o.active, "active", false, "leave the DAG active (unpaused) after this deploy, new or not")
 	cmd.MarkFlagsMutuallyExclusive("paused", "active")
@@ -674,7 +675,10 @@ func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 		}
 		return serr
 	}
-	cluster := o.cluster.layer(cmdContext(cmd), cmd.ErrOrStderr(), choice.URL, token)
+	cluster, unreached, cerr := deployClusterDefaults(cmd, o, choice.URL, token)
+	if cerr != nil {
+		return cerr
+	}
 	prov, perr := settleDeployConfig(cmd, dir, cfg, cluster)
 	if perr != nil {
 		return perr
@@ -702,8 +706,25 @@ func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 		return fmt.Errorf("deploy aborted")
 	}
 	d := &deployRun{cmd: cmd, dir: dir, o: o, cfg: cfg, serverURL: serverURL, token: token, cluster: cluster, settings: settings,
-		sourceMode: prov.sourceMode}
+		sourceMode: prov.sourceMode, clusterUnread: unreached}
 	return d.run()
+}
+
+// deployClusterDefaults reads the cluster's deploy defaults for a deploy to
+// serverURL (clusterDefaultsCache.layer). An unusable answer is an error; a
+// read that got no answer is warned about and returned as unreached, for
+// deployRun.checkServer to stop on once the server answers.
+func deployClusterDefaults(cmd *cobra.Command, o deployOptions, serverURL, token string) (*defaultsLayer, *clusterUnreached, error) {
+	cluster, err := o.cluster.layer(cmdContext(cmd), serverURL, token)
+	var unreached *clusterUnreached
+	if err != nil && !errors.As(err, &unreached) {
+		return nil, nil, err
+	}
+	if unreached != nil {
+		//nolint:errcheck // advisory: the deploy stops once the server answers the preflight
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", unreached)
+	}
+	return cluster, unreached, nil
 }
 
 // deployRun is one DAG's deploy once its config and server are resolved.
@@ -727,6 +748,10 @@ type deployRun struct {
 	// preflightWarnings is what the dry run of the register warned about,
 	// already printed.
 	preflightWarnings []string
+	// clusterUnread is set when the cluster's deploy defaults got no answer:
+	// the deploy stops as soon as the server answers the preflight, since it
+	// would otherwise build without them.
+	clusterUnread *clusterUnreached
 }
 
 // readStateBefore records, for --active, whether the DAG was paused before
@@ -773,12 +798,8 @@ func (d *deployRun) run() error {
 		return aerr
 	}
 	// Only a content label says anything about content; --force skips it.
-	if done, perr := preDeployCheck(ctx, d.cmd.ErrOrStderr(), out, d.serverURL, d.token, d.cfg.DagID, version,
-		origin == labelDefault && !d.o.force, d.o.watching != nil); done || perr != nil {
-		if perr != nil {
-			return perr
-		}
-		return d.alreadyCurrent(ctx, version)
+	if done, perr := d.preDeployCheck(ctx, version, origin == labelDefault && !d.o.force); done || perr != nil {
+		return perr
 	}
 	refused, rerr := d.checkRegistry(ctx, image, co.reuse)
 	if rerr != nil {
@@ -906,6 +927,11 @@ func (d *deployRun) checkServer(ctx context.Context) (serverAccess, error) {
 	if err != nil {
 		return serverAccess{}, err
 	}
+	if d.clusterUnread != nil {
+		// The server answers now but did not answer for its deploy
+		// defaults: building without them is what this guards against.
+		return serverAccess{}, d.clusterUnread
+	}
 	_, werr := fmt.Fprintf(d.cmd.OutOrStdout(), "preflight:  control plane %s answers, the token may deploy\n", d.serverURL)
 	return access, werr
 }
@@ -989,7 +1015,7 @@ func reusableImage(image, version string, origin labelOrigin) bool {
 
 // plan says what a deploy of this DAG would do, and records it.
 func (d *deployRun) plan(ctx context.Context, version, image string, origin labelOrigin) error {
-	in := planInput{serverURL: d.serverURL, token: d.token, dagID: d.cfg.DagID, version: version, image: image,
+	in := planInput{dir: d.dir, serverURL: d.serverURL, token: d.token, dagID: d.cfg.DagID, version: version, image: image,
 		origin: origin, skipBuild: d.o.skipBuild, sourceMode: d.sourceMode.on(), force: d.o.force, paused: d.o.pausedOverride(),
 		reuse: d.mayReuse(image, version, origin), platforms: buildPlatforms(d.cfg), registry: registryFor(ctx, d.cfg)}
 	res, err := planDeploy(ctx, d.cmd.ErrOrStderr(), in)
@@ -1005,12 +1031,18 @@ func (d *deployRun) plan(ctx context.Context, version, image string, origin labe
 // the Airflow PATCH, then the summary and --trigger run as for a register.
 func (d *deployRun) alreadyCurrent(ctx context.Context, version string) error {
 	d.readStateBefore(ctx)
+	return d.applyPausedAndFinish(ctx, deployResult{DagID: d.cfg.DagID, Status: deployStatusCurrent, Version: version})
+}
+
+// applyPausedAndFinish applies --paused or --active with the Airflow PATCH,
+// for a deploy that registered nothing to carry it, then finishes with res.
+func (d *deployRun) applyPausedAndFinish(ctx context.Context, res deployResult) error {
 	if p := d.o.pausedOverride(); p != nil {
 		if err := patchDagPausedRaw(ctx, d.serverURL, d.token, d.cfg.DagID, *p); err != nil {
 			return err
 		}
 	}
-	return d.finish(ctx, deployResult{DagID: d.cfg.DagID, Status: deployStatusCurrent, Version: version})
+	return d.finish(ctx, res)
 }
 
 // finish prints what happens next, records the result and runs --trigger.
@@ -1027,38 +1059,90 @@ func (d *deployRun) finish(ctx context.Context, res deployResult) error {
 	return nil
 }
 
-// preDeployCheck runs checkDeployed for a content label (when enabled) and
-// acts on it: done when the label is already the current version (nothing is
-// built, pushed or registered; the caller finishes the deploy), an error when
-// the label is an older version or the check was refused for authentication.
-// watching (deploy --watch, which refuses --dag-version) leaves the
-// --dag-version way out of that error.
-func preDeployCheck(ctx context.Context, warn, out io.Writer, serverURL, token, dagID, version string, enabled, watching bool) (done bool, err error) {
+// preDeployCheck runs the content check (when enabled) and acts on it
+// (ADR 0122). A label that is already the current version finishes the
+// deploy with nothing built, pushed or registered (alreadyCurrent). A label
+// that is an older version is a revert when judgeRevert says so (the
+// current version is the newest, and this checkout contains the clean
+// commit of every version above the older one): that version is made
+// current again (makeCurrentAgain). Any other older version is refused,
+// with the reason; under deploy --watch, which refuses --dag-version, the
+// --dag-version way out is left out. done is true when the deploy finished.
+func (d *deployRun) preDeployCheck(ctx context.Context, version string, enabled bool) (done bool, err error) {
 	if !enabled {
 		return false, nil
 	}
-	state, current, err := checkDeployed(ctx, warn, serverURL, token, dagID, version)
+	dagID := d.cfg.DagID
+	check, err := inspectDeployed(ctx, d.cmd.ErrOrStderr(), d.serverURL, d.token, dagID, version)
 	if err != nil {
 		return false, err
 	}
-	switch state {
+	switch check.state {
 	case deployCurrent:
-		_, werr := fmt.Fprintf(out, "%s already deployed as %s (the current version): nothing to build, push or register.\n"+
+		if _, werr := fmt.Fprintf(d.cmd.OutOrStdout(), "%s already deployed as %s (the current version): nothing to build, push or register.\n"+
 			"Changes outside the hashed inputs (environment variables, Variables read at parse time) need a new --dag-version; --force skips this check.\n",
-			dagID, version)
-		return true, werr
-	case deployStale:
-		if watching {
-			return false, fmt.Errorf("%s content matches version %s, which is not the current version (%s). "+
-				"To make it current again, run `dexaflow rollback %s --to %s`; the watch then sees this content as deployed",
-				dagID, version, current, dagID, version)
+			dagID, version); werr != nil {
+			return true, werr
 		}
-		return false, fmt.Errorf("%s content matches version %s, which is not the current version (%s). "+
-			"To make it current again, run `dexaflow rollback %s --to %s`; to register this content again as a new version, pass --dag-version <new-label>",
-			dagID, version, current, dagID, version)
+		return true, d.alreadyCurrent(ctx, version)
+	case deployStale:
+		c, verdict := judgeRevert(ctx, d.dir, check.versions, version, check.current)
+		if verdict.ok {
+			return true, d.makeCurrentAgain(ctx, c, verdict)
+		}
+		return false, staleRefusal(dagID, version, check.current, verdict, d.o.watching != nil)
 	case deployUnknown:
 	}
 	return false, nil
+}
+
+// staleRefusal is the error of a deploy whose content label is an older
+// version that is not a revert: why, and how to make it current or register
+// it again.
+func staleRefusal(dagID, version, current string, v revertVerdict, watching bool) error {
+	why := ""
+	if v.reason != "" {
+		why = ", and is not taken as a revert: " + v.reason
+	}
+	if v.hint != "" {
+		why += ". To decide it as a revert, " + v.hint
+	}
+	if watching {
+		return fmt.Errorf("%s content matches version %s, which is not the current version (%s)%s. "+
+			"To make it current again, run `dexaflow rollback %s --to %s`; the watch then sees this content as deployed",
+			dagID, version, current, why, dagID, version)
+	}
+	return fmt.Errorf("%s content matches version %s, which is not the current version (%s)%s. "+
+		"To make it current again, run `dexaflow rollback %s --to %s`; to register this content again as a new version, pass --dag-version <new-label>",
+		dagID, version, current, why, dagID, version)
+}
+
+// makeCurrentAgain finishes a revert: the older version c.target is made
+// current again, with nothing built, pushed or registered, once its pinned
+// image is known to be in the registry and the current version is read
+// again, unchanged (recheckCurrent). Then --paused or --active, the
+// summary and --trigger run as for content that is already current.
+func (d *deployRun) makeCurrentAgain(ctx context.Context, c revertCandidate, v revertVerdict) error {
+	dagID, out := d.cfg.DagID, d.cmd.OutOrStdout()
+	if err := checkRevertImage(ctx, registryFor(ctx, d.cfg), dagID, c.target); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(out, "%s content matches version %s (#%d), registered before; checkout %s contains the current version's commit %s: "+
+		"making it current again (a revert), nothing to build\n", dagID, c.target.Label, c.target.Number, v.head, v.commit); err != nil {
+		return err
+	}
+	d.readStateBefore(ctx)
+	client, err := httpclient.NewAPI(d.serverURL, d.token)
+	if err != nil {
+		return fmt.Errorf("building the API client: %w", err)
+	}
+	if err := recheckCurrent(ctx, d.serverURL, d.token, dagID, c.running.Label); err != nil {
+		return err
+	}
+	if err := setCurrentVersion(ctx, out, d.cmd.ErrOrStderr(), client, dagID, listedVersion{number: c.target.Number, label: c.target.Label}); err != nil {
+		return err
+	}
+	return d.applyPausedAndFinish(ctx, deployResult{DagID: dagID, Status: deployStatusReverted, Version: c.target.Label})
 }
 
 // registerRequest is what registerDeployedDAG registers: the compiled

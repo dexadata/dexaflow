@@ -305,15 +305,27 @@ that a `min_idle_workers` the project sets keeps no worker warm.
 
 A server from before this endpoint answers 404, and the deploy then resolves
 exactly as it did before, without a message. Any other failure to read the
-defaults (an error status, an answer that is not usable) prints a warning and
-the deploy goes on with the local settings only.
+defaults stops the deploy before anything is compiled or built: going on with
+the local settings would build for a platform, a base image or a builder the
+cluster did not choose, and register that image as current. An answer that
+is not usable (an error status, a body or a value no deploy could use) stops
+it at once, `--plan` included, and so does a timeout once the answer has
+started. A read that gets no answer at all (the server unreachable, a
+timeout before it answers) warns, and the deploy stops right after the
+preflight if the server answers that; `--plan`, which builds nothing, goes on
+with the local settings. `--all` and `--watch` read again for the next DAG or
+the next save. Retry, or fix `deploy.defaults` on the server. `dexaflow sync`
+stops the same way, since it compares and rolls back by these labels;
+`dexaflow status` warns that its labels may differ from a deploy's.
 
 `build --push` reads them too, from the server a deploy would go to (the
-target in use, `DEXAFLOW_SERVER_URL` or `server_url`), the same way, because
+target in use, `DEXAFLOW_SERVER_URL` or `server_url`), because
 the content label hashes the resolved platforms and base image: an image it
 pushes then carries the label `deploy --skip-build` to that server looks up.
-With no server configured it uses the local sources alone. `compile` and a
-`build` without `--push` never ask a server, so on a cluster that advertises
+A failure to read them only warns there, since `build --push` registers
+nothing; the build then uses the local sources alone, as it does with no
+server configured. `compile` and a `build` without `--push` never ask a
+server, so on a cluster that advertises
 platforms or a base image their label can differ from the deploy's. A deploy
 sent with another `--server` or `--target` than the one `build --push` used
 can resolve other cluster defaults, and then looks up another label.
@@ -353,7 +365,7 @@ does. For each DAG it reports:
 
 | Column | What it is |
 |---|---|
-| STATUS | `in sync`: the local content label is the version new runs use, so a deploy would build and register nothing. `behind: local equals <label>`: the local content is an older registered version; `dexaflow rollback <dag_id> --to <label>` makes it current again. `drift: local changes not deployed`: the local content is no registered version; a deploy registers it. `not deployed`: the server does not know the DAG (or holds no current version of it). |
+| STATUS | `in sync`: the local content label is the version new runs use, so a deploy would build and register nothing. `behind: local equals <label>`: the local content is a registered version that is not current and not a revert (this checkout does not contain the commit of a newer version, so it may be older than what runs, or the current version was made current by a rollback); `dexaflow rollback <dag_id> --to <label>` makes it current again. `drift: local changes not deployed`: the local content is no registered version; a deploy registers it. `drift: local equals the older <label> (#N) (a revert)`: the local content is an older version, the current version is the newest, and the checkout contains the clean commit of every version above it, so a deploy (or `sync`) makes that version current again without a build if its image is still in the registry. `not deployed`: the server does not know the DAG (or holds no current version of it). |
 | CURRENT VERSION | The label and number of the version new runs use. |
 | REGISTERED | When that version was registered. |
 | PAUSED | The DAG's `is_paused`. |
@@ -363,9 +375,11 @@ The local label is computed by the same code as `dexaflow deploy`, with the
 target's, the workspace's and the cluster's deploy defaults, so `status` and
 `deploy` cannot disagree. Two consequences follow from what the label
 covers. A DAG deployed with an explicit `--dag-version` shows as drift,
-since only a content label says anything about content. And the label starts
-with `git describe` of the project, so a new commit moves it even when the
-DAG's files did not change, exactly as it does for a deploy. A deploy given
+since only a content label says anything about content. And the label
+depends on content only, so a commit that does not touch the DAG leaves it in
+sync. Telling `behind` from a revert needs the commit the current version
+recorded in the clone, so a shallow clone may show `behind` where a full one
+shows a revert. A deploy given
 `--registry`, `--platform` or `--dockerfile` labels with them; pass the same
 flags to `status` (or set `DEXAFLOW_REGISTRY`), since they are part of the
 label.

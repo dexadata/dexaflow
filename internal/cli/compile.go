@@ -130,7 +130,7 @@ func newCompileCommand() *cobra.Command {
 	cmd.Flags().StringVar(&o.image, "image", "", "container image reference for the DAG")
 	cmd.Flags().String("registry", "", registryFlagUsage)
 	cmd.Flags().StringVar(&o.parserCmd, "parser-cmd", "", "override the parser command (default from config)")
-	cmd.Flags().StringVar(&o.dagVersion, "dag-version", "", "DAG version label (default: git describe of the project directory, or dev outside git, plus a hash of the DAG's content)")
+	cmd.Flags().StringVar(&o.dagVersion, "dag-version", "", "DAG version label (default: c- and a hash of the DAG's content, which git does not change)")
 	cmd.Flags().BoolVar(&o.build, "build", false, "build the DAG container image (requires --image)")
 	cmd.Flags().BoolVar(&o.push, "push", false, "push the built image to its registry and write its digest into dag.json (requires --build)")
 	cmd.Flags().BoolVar(&o.rebuild, "rebuild", false, "build the dependency image again even when the registry holds one for its key (with --push)")

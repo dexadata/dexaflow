@@ -329,7 +329,7 @@ func setupK8sDispatch(ctx context.Context, cfg *config.ServerConfig, sched *sche
 	var warmLister executor.WarmPodLister
 	var warmPods *executor.KubernetesWarmPods
 	if cfg.Execution.WarmPoolsEnabled {
-		warmPods = newWarmPodClient(mcs, cfg, warmPodSpecFunc(cfg, authn, controlAddr))
+		warmPods = newWarmPodClient(mcs, cfg, warmPodSpecFunc(cfg, authn, controlAddr, policy))
 		warmLister = warmPods
 	}
 	// The execution reaper (#120/#128/#202/#527) fails stuck runs and TIs; it

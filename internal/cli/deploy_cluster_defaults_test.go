@@ -3,6 +3,7 @@ package cli
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -190,10 +191,12 @@ func TestDeployToAServerWithoutClusterDefaults(t *testing.T) {
 	}
 }
 
-// TestUnusableClusterDefaultsAreIgnoredWithAWarning: an error answer or a
-// value no deploy could use is not applied; the deploy warns and goes on
-// with its local settings.
-func TestUnusableClusterDefaultsAreIgnoredWithAWarning(t *testing.T) {
+// TestUnusableClusterDefaultsStopTheDeploy: an error answer or a value no
+// deploy could use stops the deploy before anything is built. Going on with
+// the local settings built for a platform, a base image or a builder the
+// cluster did not choose, and registered that image as current, after a
+// single failed read.
+func TestUnusableClusterDefaultsStopTheDeploy(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		body   string
@@ -206,21 +209,85 @@ func TestUnusableClusterDefaultsAreIgnoredWithAWarning(t *testing.T) {
 		{name: "invalid platform", body: `{"registry":"","platforms":["x86"],"base_image":""}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir, stub, _ := clusterProject(t, "registry: {url: quay.io/me}\n")
-			fake := &clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, body: tc.body, status: tc.status}
-			srv := httptest.NewServer(fake)
-			defer srv.Close()
-			out, errOut, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--plan", "--config", emptyConfig(t))
-			if err != nil {
-				t.Fatalf("deploy --plan: %v\n%s", err, out)
-			}
-			if !strings.Contains(errOut, "warning: ignoring the deploy defaults of "+srv.URL) {
-				t.Errorf("stderr does not warn:\n%s", errOut)
-			}
-			if strings.Contains(out, "(from the deploy defaults of") {
-				t.Errorf("an unusable answer was applied:\n%s", out)
+			for _, mode := range [][]string{{"--plan"}, {"--yes"}} {
+				dir, stub, builderLog := clusterProject(t, "registry: {url: quay.io/me}\n")
+				fake := &clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, body: tc.body, status: tc.status}
+				srv := httptest.NewServer(fake)
+				args := append([]string{"deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--config", emptyConfig(t)}, mode...)
+				out, _, err := run(t, args...)
+				srv.Close()
+				if err == nil {
+					t.Fatalf("deploy %v went on after an unusable deployDefaults answer:\n%s", mode, out)
+				}
+				if !strings.Contains(err.Error(), "deploy defaults of "+srv.URL) {
+					t.Errorf("deploy %v: error does not name the deploy defaults: %v", mode, err)
+				}
+				if b, rerr := os.ReadFile(builderLog); rerr == nil && len(b) > 0 {
+					t.Errorf("deploy %v ran the builder before stopping:\n%s", mode, b)
+				}
 			}
 		})
+	}
+}
+
+// droppedDefaults answers every request as next does, except the deploy
+// defaults, whose connection it closes with no answer: one failed read of a
+// server that answers the rest of the deploy.
+type droppedDefaults struct{ next http.Handler }
+
+func (d droppedDefaults) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/v2/deployDefaults" {
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hj.Hijack(); err == nil {
+				_ = conn.Close()
+				return
+			}
+		}
+		panic(http.ErrAbortHandler)
+	}
+	d.next.ServeHTTP(w, r)
+}
+
+// TestUnansweredClusterDefaultsStopTheDeployAfterThePreflight: a read of the
+// deploy defaults that gets no answer, from a server that then answers the
+// preflight, stops the deploy before the compile and the build. --plan,
+// which builds nothing, warns and plans with the local settings.
+func TestUnansweredClusterDefaultsStopTheDeployAfterThePreflight(t *testing.T) {
+	dir, stub, builderLog := clusterProject(t, "registry: {url: quay.io/me}\n")
+	fake := &deployServer{status: http.StatusNotFound}
+	srv := httptest.NewServer(droppedDefaults{next: fake})
+	defer srv.Close()
+	out, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--yes", "--config", emptyConfig(t))
+	if err == nil || !strings.Contains(err.Error(), "reading the deploy defaults of "+srv.URL) {
+		t.Fatalf("deploy went on after an unanswered deployDefaults read: err %v\n%s", err, out)
+	}
+	if b, rerr := os.ReadFile(builderLog); rerr == nil && len(b) > 0 {
+		t.Errorf("the builder ran:\n%s", b)
+	}
+	if compiled(dir) || fake.registers != 0 {
+		t.Errorf("compiled=%v registers=%d, want nothing done", compiled(dir), fake.registers)
+	}
+	_, errOut, perr := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--plan", "--config", emptyConfig(t))
+	if perr != nil {
+		t.Fatalf("deploy --plan: %v", perr)
+	}
+	if !strings.Contains(errOut, "warning: reading the deploy defaults of "+srv.URL) {
+		t.Errorf("--plan does not warn:\n%s", errOut)
+	}
+}
+
+// TestBuildPushStillWarnsOnUnusableClusterDefaults: `build --push` registers
+// nothing, so it keeps warning and building with the local settings.
+func TestBuildPushStillWarnsOnUnusableClusterDefaults(t *testing.T) {
+	var warn strings.Builder
+	fake := &clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, status: http.StatusInternalServerError}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	if l := readClusterLayer(t.Context(), &warn, srv.URL, "tok"); l != nil {
+		t.Fatalf("an error answer gave a layer: %+v", l)
+	}
+	if !strings.Contains(warn.String(), "warning: ignoring the deploy defaults of "+srv.URL) {
+		t.Errorf("no warning:\n%s", warn.String())
 	}
 }
 
@@ -385,5 +452,29 @@ func TestDoctorChecksTheClusterRegistry(t *testing.T) {
 	out := doctorAgainst(t, srv.URL, "tok")
 	if want := "registry      " + reg.host + "/team/etl accepts a push"; !strings.Contains(out, want) || reg.uploadCount() != 1 {
 		t.Errorf("uploads=%d, doctor does not say %q:\n%s", reg.uploadCount(), want, out)
+	}
+}
+
+// TestAFailedDefaultsReadIsReadAgain: the cache keeps a usable answer for
+// the length of the command, but not a failure, so the next save of a
+// --watch (or the next DAG of --all) reads again rather than fail until
+// Ctrl-C.
+func TestAFailedDefaultsReadIsReadAgain(t *testing.T) {
+	fake := &clusterServer{deployServer: &deployServer{status: http.StatusNotFound}, status: http.StatusInternalServerError}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	var c clusterDefaultsCache
+	if _, err := c.layer(t.Context(), srv.URL, "tok"); err == nil {
+		t.Fatal("a 500 gave no error")
+	}
+	fake.mu.Lock()
+	fake.status, fake.body = 0, clusterBody("ghcr.io/acme")
+	fake.mu.Unlock()
+	l, err := c.layer(t.Context(), srv.URL, "tok")
+	if err != nil || l == nil {
+		t.Fatalf("second read: layer %v, err %v; want the answer read again", l, err)
+	}
+	if _, err := c.layer(t.Context(), srv.URL, "tok"); err != nil || fake.asked != 2 {
+		t.Errorf("asked %d times (err %v), want the usable answer kept after 2 reads", fake.asked, err)
 	}
 }

@@ -3303,7 +3303,8 @@ SELECT
     h.node_name,
     h.note,
     ti.pool,
-    ti.pool_slots
+    ti.pool_slots,
+    h.archived_at::timestamptz AS archived_at
 FROM task_instance_history h
 JOIN task_instances ti ON ti.id = h.task_instance_id
 WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2 AND ti.task_id = $3
@@ -3328,7 +3329,8 @@ SELECT
     ti.node_name,
     ti.note,
     ti.pool,
-    ti.pool_slots
+    ti.pool_slots,
+    NULL::timestamptz AS archived_at
 FROM task_instances ti
 WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2 AND ti.task_id = $3
 ORDER BY try_number
@@ -3360,6 +3362,7 @@ type ListTaskInstanceAttemptsRow struct {
 	Note            *string            `json:"note"`
 	Pool            *string            `json:"pool"`
 	PoolSlots       int32              `json:"pool_slots"`
+	ArchivedAt      pgtype.Timestamptz `json:"archived_at"`
 }
 
 // Returns every attempt for (run, task), oldest first. UNIONs the current
@@ -3373,6 +3376,9 @@ type ListTaskInstanceAttemptsRow struct {
 // get them via the JOIN. pool and pool_slots are the current TI's too: history
 // does not record them, so every attempt reports the pool the task is charged
 // to now (#1589).
+// archived_at is set on history rows only (NULL on the current row): the
+// repository reads an archived try that did not finish as failed, as Airflow's
+// TaskInstanceHistory.record_ti archives it (#2851).
 func (q *Queries) ListTaskInstanceAttempts(ctx context.Context, arg ListTaskInstanceAttemptsParams) ([]ListTaskInstanceAttemptsRow, error) {
 	rows, err := q.db.Query(ctx, listTaskInstanceAttempts, arg.TenantID, arg.DagRunID, arg.TaskID)
 	if err != nil {
@@ -3402,6 +3408,7 @@ func (q *Queries) ListTaskInstanceAttempts(ctx context.Context, arg ListTaskInst
 			&i.Note,
 			&i.Pool,
 			&i.PoolSlots,
+			&i.ArchivedAt,
 		); err != nil {
 			return nil, err
 		}

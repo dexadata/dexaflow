@@ -23,7 +23,7 @@ dexaflow rollback <dag_id> [flags]
   -h, --help            help for rollback
       --server string   control plane base URL (default: config server_url)
       --to string       version to make current: matched first as a label, then as a version number (default: the one before the current version)
-      --token string    JWT bearer token (default: config token)
+      --token string    JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands

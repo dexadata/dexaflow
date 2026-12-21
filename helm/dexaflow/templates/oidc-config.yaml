@@ -22,6 +22,11 @@ Keys are quoted on render because they are user-supplied and dotted by nature: a
 `hd` value is always a domain, and an IdP group name may be dotted too. The
 server's own regression test for #826 feeds it exactly this shape.
 
+It also carries executor.policy (ADR 0063, #1479) when that value is set,
+with or without single sign-on: node selector keys carry dots and tolerations
+are a list, so the policy has no env route either. The name keeps "oidc" so an
+upgrade does not replace the ConfigMap under a running release.
+
 Not a helm hook, unlike secret.yaml: the migration Job has no use for OIDC config,
 so this only has to exist before the Deployment's pods start, which the normal
 manifest ordering already guarantees.
@@ -39,6 +44,7 @@ data:
     # Rendered by the leoflow chart. Partial on purpose: every other server
     # setting arrives as a DEXAFLOW_* environment variable, which outranks this
     # file. Edit helm values, not this ConfigMap, a `helm upgrade` replaces it.
+    {{- if or .Values.auth.oidc.enabled .Values.auth.iap.enabled }}
     auth:
       {{- if .Values.auth.iap.enabled }}
       iap:
@@ -59,4 +65,10 @@ data:
           {{- end }}
         {{- end }}
       {{- end }}
+    {{- end }}
+    {{- with .Values.executor.policy }}
+    executor:
+      policy:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
 {{- end -}}
