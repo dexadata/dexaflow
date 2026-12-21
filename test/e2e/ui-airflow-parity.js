@@ -4,7 +4,9 @@
 // and #2754 for the task logs).
 //
 // A side by side run of the same DAGs on Dexaflow and on Airflow 3.3.2 found
-// the grid and graph flattening task groups, notes typed in the UI dropped,
+// the grid and graph flattening task groups (and, #2847 and #2848, naming the
+// task type instead of the operator class and drawing a group dependency as
+// every task to every task), notes typed in the UI dropped,
 // the public DAG routes answering an older DAG shape, an unscheduled DAG
 // reported as scheduled (so the Trigger dialog offered it a data interval) and
 // next_dagrun_* always null. These steps keep each of those fixed.
@@ -70,6 +72,24 @@ function paritySteps({ page, url, token }) {
     throw new Error(`the ${PARITY_DAG} run did not finish in 3 minutes`);
   };
 
+  // openExpandedGraph opens the fixture DAG's graph view with every task
+  // group expanded; backToGrid leaves the DAG page on the grid view again, the
+  // view the other steps expect (the UI remembers the last one).
+  const openExpandedGraph = async () => {
+    await page.goto(`${url}/dags/${PARITY_DAG}`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /show graph/i }).first().click({ timeout: 8000 })
+      .catch(() => { throw new Error('the DAG page has no "Show Graph" button'); });
+    const expand = page.getByRole('button', { name: /expand all task groups/i }).first();
+    await expand.waitFor({ timeout: 8000 })
+      .catch(() => { throw new Error('the graph view has no "Expand all task groups" button'); });
+    // The UI remembers open groups per DAG and disables the button once every
+    // group is open.
+    if (await expand.isEnabled()) await expand.click();
+  };
+  const backToGrid = async () => {
+    await page.getByRole('button', { name: /show grid/i }).first().click({ timeout: 8000 }).catch(() => {});
+  };
+
   return [
     {
       name: 'parity: grid summaries aggregate each task group (#2753)',
@@ -98,7 +118,8 @@ function paritySteps({ page, url, token }) {
         if (grid.some((n) => n.id === 'work.ok')) throw new Error('work.ok is also at the top level of the grid');
         const graph = await getJSON(`/ui/structure/structure_data?dag_id=${PARITY_DAG}`);
         const gwork = graph.nodes.find((n) => n.id === 'work');
-        if (!gwork || (gwork.children || []).length !== 2 || gwork.tooltip !== 'the branch picks both') {
+        const gworkTasks = (gwork?.children || []).filter((c) => c.type !== 'join');
+        if (!gwork || gworkTasks.length !== 2 || gwork.tooltip !== 'the branch picks both') {
           throw new Error(`graph work node = ${JSON.stringify(gwork)}`);
         }
         // The grid shows the group by its own name, and no task by its full id.
@@ -108,6 +129,64 @@ function paritySteps({ page, url, token }) {
         if (await page.getByText('work.ok', { exact: true }).count()) {
           throw new Error('the grid shows the flat task id work.ok');
         }
+      },
+    },
+    {
+      name: 'parity: graph nodes name the operator class (#2847)',
+      run: async () => {
+        const graph = await getJSON(`/ui/structure/structure_data?dag_id=${PARITY_DAG}`);
+        const nodes = {};
+        const walk = (ns) => ns.forEach((n) => { nodes[n.id] = n; walk(n.children || []); });
+        walk(graph.nodes);
+        const want = { 'stage.probe': 'BashSensor', route: 'BranchPythonOperator', 'stats.t1': 'PythonOperator' };
+        for (const [id, op] of Object.entries(want)) {
+          if (nodes[id]?.operator !== op) throw new Error(`graph node ${id} operator = ${JSON.stringify(nodes[id]?.operator)}, want ${op}`);
+        }
+        const rid = await finishedRun();
+        const ti = await getJSON(`/api/v2/dags/${PARITY_DAG}/dagRuns/${encodeURIComponent(rid)}/taskInstances/stage.probe`);
+        if (ti.operator !== 'BashSensor' || ti.operator_name !== 'BashSensor') {
+          throw new Error(`stage.probe task instance operator = ${ti.operator} / ${ti.operator_name}, want BashSensor`);
+        }
+        // The graph view draws the class under the task name.
+        await openExpandedGraph();
+        const probe = page.locator('.react-flow__node[data-id="stage.probe"]');
+        await probe.waitFor({ timeout: 8000 }).catch(() => { throw new Error('the graph draws no stage.probe node'); });
+        const text = await probe.innerText();
+        if (!text.includes('BashSensor') || text.includes('airflow_operator')) {
+          throw new Error(`the stage.probe graph node reads "${text}", want BashSensor`);
+        }
+        await backToGrid();
+      },
+    },
+    {
+      name: 'parity: group dependencies run through join nodes (#2848)',
+      run: async () => {
+        const graph = await getJSON(`/ui/structure/structure_data?dag_id=${PARITY_DAG}`);
+        const edges = new Set(graph.edges.map((e) => `${e.source_id}->${e.target_id}`));
+        // The edges Airflow 3.3.2 serves for this DAG around stage >> stats.
+        for (const e of [
+          'wrap_up->stage.upstream_join_id',
+          'stage.upstream_join_id->stage.probe', 'stage.upstream_join_id->stage.copy',
+          'stage.probe->stage.downstream_join_id', 'stage.copy->stage.downstream_join_id',
+          'stage.downstream_join_id->stats.upstream_join_id',
+          'stats.upstream_join_id->stats.t1', 'stats.upstream_join_id->stats.t2',
+          'route->work.upstream_join_id', 'work.downstream_join_id->wrap_up',
+        ]) {
+          if (!edges.has(e)) throw new Error(`structure_data has no edge ${e}: ${[...edges].join(', ')}`);
+        }
+        for (const e of edges) {
+          if (/^stage\.(probe|copy)->stats\./.test(e)) throw new Error(`structure_data still has the task edge ${e}`);
+        }
+        const stage = graph.nodes.find((n) => n.id === 'stage');
+        const joins = (stage?.children || []).filter((c) => c.type === 'join').map((c) => c.id).sort().join(',');
+        if (joins !== 'stage.downstream_join_id,stage.upstream_join_id') throw new Error(`stage join nodes = "${joins}"`);
+        // With the groups expanded the graph draws the join nodes.
+        await openExpandedGraph();
+        for (const id of ['stage.downstream_join_id', 'stats.upstream_join_id']) {
+          await page.locator(`.react-flow__node[data-id="${id}"]`).waitFor({ timeout: 8000 })
+            .catch(() => { throw new Error(`the graph draws no ${id} node`); });
+        }
+        await backToGrid();
       },
     },
     {
