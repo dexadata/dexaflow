@@ -6,7 +6,7 @@
 </h1>
 
 <p align="center">
-  <strong>A fast, container-native workflow orchestrator, compatible with the Apache Airflow UI &amp; REST API.</strong>
+  <strong>An open source (Apache 2.0), container-native workflow orchestrator, compatible with the Apache Airflow UI &amp; REST API.</strong>
 </p>
 
 <p align="center">

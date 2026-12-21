@@ -12,8 +12,8 @@ type: docs
 menu: { main: { weight: 5 } }
 ---
 
-Apache Airflow defined how data teams describe workflows, and Dexaflow builds on
-that work. It keeps what engineers know (the Apache Airflow UI, the vocabulary,
+Apache Airflow defined how data teams describe workflows, and Dexaflow, an open
+source project under the Apache License 2.0, builds on that work. It keeps what engineers know (the Apache Airflow UI, the vocabulary,
 the TaskFlow authoring, the pod-per-task model) and changes how a DAG is
 packaged and run: a **Go control plane** and **one container image per DAG**.
 
