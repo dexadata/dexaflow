@@ -282,3 +282,9 @@ func saveSession(cmd *cobra.Command, server, token string) error {
 		return nil
 	})
 }
+
+// serverTokenFlagHelp is the help of --token on the commands that call a
+// control plane. The flag has no default on purpose: a default read from the
+// environment would print the token in --help, and would make the legacy
+// LEOFLOW_TOKEN beat DEXAFLOW_TOKEN. pickTokenFor reads the variables.
+const serverTokenFlagHelp = "JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)"

@@ -59,7 +59,7 @@ func newDagsDbtManifestCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
-	cmd.Flags().StringVar(&token, "token", os.Getenv("LEOFLOW_TOKEN"), "JWT bearer token (default: config token)")
+	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().StringVar(&version, "version", "", "DAG version (default: the current one)")
 	cmd.Flags().StringVar(&group, "group", "", "dbt_group whose manifest to export, when the DAG embeds several")
 	cmd.Flags().StringVarP(&output, "output", "o", "", "file to write (default: stdout)")

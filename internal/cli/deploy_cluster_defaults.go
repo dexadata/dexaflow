@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -25,24 +26,65 @@ type clusterDefaultsCache struct {
 }
 
 // layer returns the cluster's defaults as the last layer of a deploy to
-// serverURL, nil when it advertises none. Read failures warn on warn and
-// return nil: the deploy goes on with its local settings, as before the
-// route existed.
-func (c *clusterDefaultsCache) layer(ctx context.Context, warn io.Writer, serverURL, token string) *defaultsLayer {
+// serverURL, nil when it advertises none (an older server answers 404).
+//
+// An answer the deploy cannot use (an error status, a body or a value no
+// deploy could use) is an error that stops the deploy: going on with the
+// local settings built for a platform, base image, source mode or builder
+// the cluster did not choose, and registered the result as current. No
+// answer at all (the server unreachable, a timeout) is a *clusterUnreached:
+// the deploy settles its local config without the layer, so the local
+// checks and the reachability check report first, and stops right after
+// the server answers the preflight (deployRun.checkServer).
+func (c *clusterDefaultsCache) layer(ctx context.Context, serverURL, token string) (*defaultsLayer, error) {
 	if c == nil {
-		return readClusterLayer(ctx, warn, serverURL, token)
+		return deployClusterLayer(ctx, serverURL, token)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if l, ok := c.layers[serverURL]; ok {
-		return l
+		return l, nil
 	}
-	l := readClusterLayer(ctx, warn, serverURL, token)
+	l, err := deployClusterLayer(ctx, serverURL, token)
+	if err != nil {
+		// Not kept: the next deploy of the command (the next DAG of --all,
+		// the next save of --watch) reads again, so a read that failed once
+		// does not stop a watch until Ctrl-C.
+		return nil, err
+	}
 	if c.layers == nil {
 		c.layers = map[string]*defaultsLayer{}
 	}
 	c.layers[serverURL] = l
-	return l
+	return l, nil
+}
+
+// clusterUnreached is a read of the deploy defaults that got no answer from
+// the server.
+type clusterUnreached struct{ err error }
+
+// Error implements error.
+func (e *clusterUnreached) Error() string { return e.err.Error() }
+
+// Unwrap returns the read error.
+func (e *clusterUnreached) Unwrap() error { return e.err }
+
+// deployClusterLayer is clusterLayer for a deploy, with an error that says
+// why the deploy stops and what to do; a read that got no answer is a
+// *clusterUnreached around it.
+func deployClusterLayer(ctx context.Context, serverURL, token string) (*defaultsLayer, error) {
+	l, err := clusterLayer(ctx, serverURL, token)
+	if err == nil {
+		return l, nil
+	}
+	stop := fmt.Errorf("reading the deploy defaults of %s: %w\n"+
+		"  the deploy stops rather than build with settings the cluster did not choose (platforms, base image, "+
+		"source mode, remote builder); retry, or fix deploy.defaults on the server (dexaflow doctor shows them)", serverURL, err)
+	var uerr *url.Error
+	if errors.As(err, &uerr) {
+		return nil, &clusterUnreached{err: stop}
+	}
+	return nil, stop
 }
 
 // buildClusterLayer is the cluster layer of `build --push`: the deploy
@@ -61,6 +103,8 @@ func buildClusterLayer(cmd *cobra.Command) *defaultsLayer {
 
 // readClusterLayer reads and checks the server's deploy defaults
 // (clusterLayer), warning on warn and returning nil when they are unusable.
+// It is for the commands that register nothing (`build --push`, doctor); a
+// deploy stops instead (clusterDefaultsCache.layer).
 func readClusterLayer(ctx context.Context, warn io.Writer, serverURL, token string) *defaultsLayer {
 	l, err := clusterLayer(ctx, serverURL, token)
 	if err != nil {
@@ -73,7 +117,7 @@ func readClusterLayer(ctx context.Context, warn io.Writer, serverURL, token stri
 
 // clusterLayer reads and checks the server's deploy defaults as the last
 // layer of a deploy to serverURL: nil when it advertises none, an error when
-// what it advertises cannot be used (a deploy then ignores it).
+// what it advertises cannot be used (a deploy then stops).
 func clusterLayer(ctx context.Context, serverURL, token string) (*defaultsLayer, error) {
 	d, found, err := fetchClusterDefaults(ctx, serverURL, token)
 	if err != nil {
