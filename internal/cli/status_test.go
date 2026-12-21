@@ -32,6 +32,10 @@ type statusDagFake struct {
 	// noIsCurrent leaves is_current out of the versions, as Airflow does;
 	// the details still name the current label.
 	noIsCurrent bool
+	// commits and images are, by label, the commit each version recorded in
+	// its build_info and its pinned image; unset, the answer has none.
+	commits map[string]string
+	images  map[string]string
 	// pageCap, when set, is the most versions one page holds, whatever
 	// limit asks for, as Airflow's maximum_page_limit does; 0 serves every
 	// version on one page, ignoring limit and offset, as Dexaflow does.
@@ -143,6 +147,12 @@ func (d *statusDagFake) versionsPage(id string, r *http.Request) string {
 		current := fmt.Sprintf(`,"is_current":%v`, v.current)
 		if d.noIsCurrent {
 			current = ""
+		}
+		if c := d.commits[v.label]; c != "" {
+			current += fmt.Sprintf(`,"build_info":{"commit":%q}`, c)
+		}
+		if img := d.images[v.label]; img != "" {
+			current += fmt.Sprintf(`,"image":%q`, img)
 		}
 		parts = append(parts, fmt.Sprintf(`{"dag_id":%q,"bundle_version":%q,"version_number":%d,"created_at":%q%s}`,
 			id, v.label, v.number, v.created, current))

@@ -208,6 +208,7 @@ type syncFixture struct {
 	cfg     string
 	builder string
 	labels  map[string]string
+	reg     *fakeOCIRegistry
 }
 
 func newSyncFixture(t *testing.T) *syncFixture {
@@ -217,6 +218,7 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	f.url = newSyncServer(t, f.fake)
 	f.root, f.dirs = statusWorkspace(t, []string{"dev=" + f.url}, "synced", "older", "edited", "fresh")
 	reg := newFakeOCIRegistry(t, singleManifest)
+	f.reg = reg
 	f.labels = map[string]string{}
 	for id, dir := range f.dirs {
 		writeProjectFile(t, dir, "dexaflow.yaml", "dag_id: "+id+"\nregistry:\n  url: "+reg.host+"/team\n  image_name: "+id+"\nbuild:\n  platforms: [linux/amd64]\n")

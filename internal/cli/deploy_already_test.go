@@ -72,6 +72,12 @@ type deployServer struct {
 	// taskPods, when set, is the task_pods object of an accepted dry run
 	// (#1889); unset, the answer has none, as an older server's.
 	taskPods string
+	// commits and images are what each label's version recorded: the
+	// commit of its build_info and its pinned image. currentPuts are the
+	// labels each PUT currentVersion made current.
+	commits     map[string]string
+	images      map[string]string
+	currentPuts []string
 }
 
 // detailsJSON is the details answer: the current label and the fields the
@@ -123,6 +129,8 @@ func (s *deployServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.patches = append(s.patches, string(b))
 		s.paused = strings.Contains(string(b), "true")
 		_, _ = fmt.Fprintf(w, `{"dag_id":"etl","is_paused":%v}`, s.paused)
+	case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/currentVersion"):
+		s.serveCurrentVersion(w, r)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/dagRuns"):
 		s.triggers++
 		if s.failTrigger {
@@ -156,10 +164,52 @@ func (s *deployServer) serveRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := make([]string, 0, len(s.registered))
-	for _, l := range s.registered {
-		parts = append(parts, `{"bundle_version":"`+l+`"}`)
+	for i, l := range s.registered {
+		parts = append(parts, s.versionJSON(i, l))
 	}
 	_, _ = io.WriteString(w, `{"dag_versions":[`+strings.Join(parts, ",")+`]}`)
+}
+
+// versionJSON is the dagVersions entry of the i-th registered label l: its
+// number, whether it is current, its image and the commit it recorded.
+func (s *deployServer) versionJSON(i int, l string) string {
+	build := "null"
+	if c := s.commits[l]; c != "" {
+		build = fmt.Sprintf(`{"commit":%q}`, c)
+	}
+	return fmt.Sprintf(`{"bundle_version":%q,"version_number":%d,"is_current":%v,"image":%q,"build_info":%s}`,
+		l, i+1, l == s.current, s.images[l], build)
+}
+
+// serveCurrentVersion answers PUT currentVersion as the server does, and
+// records the label made current.
+func (s *deployServer) serveCurrentVersion(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Version string `json:"version"`
+	}
+	b, _ := io.ReadAll(r.Body)
+	_ = json.Unmarshal(b, &req)
+	from, to := -1, -1
+	for i, l := range s.registered {
+		if l == s.current {
+			from = i
+		}
+		if l == req.Version {
+			to = i
+		}
+	}
+	if to < 0 {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	s.currentPuts = append(s.currentPuts, req.Version)
+	fromJSON := "null"
+	if from >= 0 {
+		fromJSON = fmt.Sprintf(`{"bundle_version":%q,"version_number":%d}`, s.current, from+1)
+	}
+	s.current = req.Version
+	_, _ = fmt.Fprintf(w, `{"dag_id":"etl","changed":true,"from":%s,"to":{"bundle_version":%q,"version_number":%d}}`,
+		fromJSON, req.Version, to+1)
 }
 
 // serveRegister answers a register with 201 and the fields the deploy reads,
