@@ -101,7 +101,10 @@ func acquireLiteKeyBoot(ctx context.Context, cmd *cobra.Command, out io.Writer, 
 // lockAndReadKeys takes the key-migration lock shared on its own session in
 // the Lite database, then reads the keys from cfgPath strictly.
 func lockAndReadKeys(ctx context.Context, cfgPath string) (*liteKeyLock, liteKeyConfig, error) {
-	conn, err := pgx.Connect(ctx, devDSNs().database)
+	// The session lives as long as Lite does, so it carries this release's
+	// session name: unnamed, the callback gate takes it for a replica of an
+	// older release and no DAG-level callback ever runs (ADR 0113).
+	conn, err := storage.ConnectSession(ctx, devDSNs().database)
 	if err != nil {
 		return nil, liteKeyConfig{}, fmt.Errorf("connecting to the Lite database to take the key-migration lock: %w", err)
 	}

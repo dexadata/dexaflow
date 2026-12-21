@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**DAG-level callbacks run in Lite** (#2838): the database session `dexaflow lite` keeps for the key-migration lock carried no release name, so the callback gate took it for a control plane of an older release and never opened; a DAG''s `on_failure_callback` and `on_success_callback` never ran in Lite.'
+time: 2026-12-21T15:40:00.000000+00:00

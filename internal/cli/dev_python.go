@@ -46,6 +46,12 @@ func ensureWorkspaceDagVenvs(ctx context.Context, cmd *cobra.Command, ws *Worksp
 		if verr != nil {
 			return "", fmt.Errorf("provisioning venv for project %q: %w", p.Path, verr)
 		}
+		// Tasks run from a temp dir holding the version's dag.py; the link
+		// brings the rest of the project along (modules, SQL, templates).
+		// Without it a task still runs, with dag.py alone, so a failure warns.
+		if lerr := linkDagProject(home, dagID, p.Path, p.Config); lerr != nil {
+			devPrintf(cmd.ErrOrStderr(), "warning: %v; tasks of %q see dag.py alone, not the other files of %s\n", lerr, dagID, p.Path)
+		}
 		if bootPy == "" {
 			bootPy = py
 		}

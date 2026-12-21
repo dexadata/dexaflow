@@ -15,6 +15,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func AttachRedisObservability\(ctx context.Context, r \*Redis, m RedisMetrics, interval time.Duration\) func\(\)](<#AttachRedisObservability>)
+- [func ConnectSession\(ctx context.Context, dsn string\) \(\*pgx.Conn, error\)](<#ConnectSession>)
 - [func HoldsKeyMigrationLock\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#HoldsKeyMigrationLock>)
 - [func IsStaleLeaderTerm\(err error\) bool](<#IsStaleLeaderTerm>)
 - [func KeyMigrationLockHeld\(ctx context.Context, q RowQueryer\) \(bool, error\)](<#KeyMigrationLockHeld>)
@@ -569,6 +570,15 @@ func AttachRedisObservability(ctx context.Context, r *Redis, m RedisMetrics, int
 AttachRedisObservability registers the metrics hook and starts a goroutine that scrapes the pool stats every interval. The returned function cancels the scraper goroutine; the caller defers it \(typically the datastore cleanup chain\). Lite \(Redis nil\) is a no\-op.
 
 The scraper is a closure so the "last seen cumulative timeouts" counter \(used to compute per\-scrape DELTAS for the Prometheus counter, since go\-redis exposes Timeouts as a cumulative value\) is goroutine\-local — no shared mutable state.
+
+<a name="ConnectSession"></a>
+## func [ConnectSession](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/application_name.go#L87>)
+
+```go
+func ConnectSession(ctx context.Context, dsn string) (*pgx.Conn, error)
+```
+
+ConnectSession opens one connection to dsn named as a session of this release \(sessionApplicationName\), for a tool of this release that holds a session outside a pool, such as the key\-migration lock \`dexaflow lite\` keeps while it runs. Unnamed, such a session reads to the callback gate as a replica of an older release and keeps DAG\-level callbacks from running.
 
 <a name="HoldsKeyMigrationLock"></a>
 ## func [HoldsKeyMigrationLock](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keylock.go#L53>)
