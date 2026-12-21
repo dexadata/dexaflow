@@ -251,7 +251,7 @@ func printPlan(out io.Writer, dir string, res deployResult, in planInput) error 
 	fmt.Fprintf(&b, "  push        %s\n", planStep(p.Push, skipWhy(p.Push, skip)))
 	fmt.Fprintf(&b, "  register    %s\n", planStep(p.Register, ""))
 	if p.MakeCurrent != nil {
-		fmt.Fprintf(&b, "  make current %s (#%d), with no build or register\n", p.MakeCurrent.Label, p.MakeCurrent.VersionNumber)
+		fmt.Fprintf(&b, "  current     make %s (#%d) current again, with no build or register\n", p.MakeCurrent.Label, p.MakeCurrent.VersionNumber)
 	}
 	fmt.Fprintf(&b, "  is_paused   %s\n", pausedPlan(res, in))
 	fmt.Fprintf(&b, "  why         %s\n", p.Reason)

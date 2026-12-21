@@ -14,7 +14,9 @@ import (
 // repository of the sources, the CI pipeline run, the builder that produced
 // the image, the base image it was built from and the version of the CLI
 // that built and registered it. The base image carries the task agent, so it
-// also names the agent version. Every field is optional.
+// also names the agent version. Dirty is set when the project had
+// uncommitted changes, tracked or untracked, so the commit alone does not
+// say what was built (ADR 0121). Every field is optional.
 //
 // It is metadata of the register, not part of dag.json: the same sources
 // built by another pipeline compile to the same dag.json, the same content
@@ -28,6 +30,7 @@ type BuildInfo struct {
 	Builder     string `json:"builder,omitempty"`
 	BaseImage   string `json:"base_image,omitempty"`
 	CLIVersion  string `json:"cli_version,omitempty"`
+	Dirty       bool   `json:"dirty,omitempty"`
 }
 
 // The bounds of each BuildInfo field, in bytes.

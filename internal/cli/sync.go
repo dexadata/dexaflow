@@ -380,6 +380,9 @@ func applySync(cmd *cobra.Command, rep *syncReport, token string, projects []Pro
 			if err = cerr; err == nil {
 				err = d.checkRevertImage(cmd)
 			}
+			if err == nil && d.Reason == syncReasonRevert {
+				err = recheckCurrent(ctx, rep.Server, token, d.DagID, d.currentLabel())
+			}
 			if err == nil {
 				err = setCurrentVersion(ctx, out, cmd.ErrOrStderr(), c, d.DagID, d.rollbackTo())
 			}
@@ -450,6 +453,15 @@ func (d *syncDag) checkRevertImage(cmd *cobra.Command) error {
 		cfg = nil
 	}
 	return checkRevertImage(ctx, registryFor(ctx, cfg), d.DagID, d.revertTarget)
+}
+
+// currentLabel is the label of the version current when sync planned d, ""
+// for none.
+func (d *syncDag) currentLabel() string {
+	if d.CurrentVersion == nil {
+		return ""
+	}
+	return d.CurrentVersion.Label
 }
 
 // rollbackTo is the version a rollback of d makes current: the older one

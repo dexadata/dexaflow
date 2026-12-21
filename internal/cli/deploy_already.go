@@ -108,9 +108,12 @@ type registeredVersion struct {
 	BuildInfo registeredBuild `json:"build_info"`
 }
 
-// registeredBuild is the part of a version's build_info a revert reads.
+// registeredBuild is the part of a version's build_info a revert reads: the
+// commit, and whether the checkout it was built from had uncommitted
+// changes.
 type registeredBuild struct {
 	Commit string `json:"commit"`
+	Dirty  bool   `json:"dirty"`
 }
 
 // versionsPageSize is the page size listRegisteredVersions asks for.

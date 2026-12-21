@@ -322,7 +322,7 @@ func (d syncDag) actionWords(prune bool) string {
 			if applied {
 				return "made " + to + " current again (revert)"
 			}
-			return "make " + to + " current again (revert)"
+			return "make " + to + " current again (revert) if its image is still in the registry"
 		}
 		if applied {
 			return "rolled back to " + to

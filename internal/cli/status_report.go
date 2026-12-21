@@ -226,7 +226,7 @@ func (d dagStatus) describe() string {
 	case stateDrift:
 		if d.Revert {
 			return "drift: local equals the older " + describeStatusVersion(d.LocalVersion, d.MatchedVersion) +
-				" (a revert); a deploy makes " + d.LocalVersion + " current again"
+				" (a revert); a deploy makes " + d.LocalVersion + " current again if its image is still in the registry"
 		}
 		return "drift: local changes not deployed"
 	case stateNotDeployed:

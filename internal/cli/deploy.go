@@ -1032,9 +1032,10 @@ func (d *deployRun) finish(ctx context.Context, res deployResult) error {
 // preDeployCheck runs the content check (when enabled) and acts on it
 // (ADR 0121). A label that is already the current version finishes the
 // deploy with nothing built, pushed or registered (alreadyCurrent). A label
-// that is an older version is a revert when this checkout contains the
-// commit the current version was built from (decideRevert): that version is
-// made current again (makeCurrentAgain). Any other older version is refused,
+// that is an older version is a revert when judgeRevert says so (the
+// current version is the newest, and this checkout contains the clean
+// commit of every version above the older one): that version is made
+// current again (makeCurrentAgain). Any other older version is refused,
 // with the reason; under deploy --watch, which refuses --dag-version, the
 // --dag-version way out is left out. done is true when the deploy finished.
 func (d *deployRun) preDeployCheck(ctx context.Context, version string, enabled bool) (done bool, err error) {
@@ -1088,7 +1089,8 @@ func staleRefusal(dagID, version, current string, v revertVerdict, watching bool
 
 // makeCurrentAgain finishes a revert: the older version c.target is made
 // current again, with nothing built, pushed or registered, once its pinned
-// image is known to be in the registry. Then --paused or --active, the
+// image is known to be in the registry and the current version is read
+// again, unchanged (recheckCurrent). Then --paused or --active, the
 // summary and --trigger run as for content that is already current.
 func (d *deployRun) makeCurrentAgain(ctx context.Context, c revertCandidate, v revertVerdict) error {
 	dagID, out := d.cfg.DagID, d.cmd.OutOrStdout()
@@ -1103,6 +1105,9 @@ func (d *deployRun) makeCurrentAgain(ctx context.Context, c revertCandidate, v r
 	client, err := httpclient.NewAPI(d.serverURL, d.token)
 	if err != nil {
 		return fmt.Errorf("building the API client: %w", err)
+	}
+	if err := recheckCurrent(ctx, d.serverURL, d.token, dagID, c.running.Label); err != nil {
+		return err
 	}
 	if err := setCurrentVersion(ctx, out, d.cmd.ErrOrStderr(), client, dagID, listedVersion{number: c.target.Number, label: c.target.Label}); err != nil {
 		return err
