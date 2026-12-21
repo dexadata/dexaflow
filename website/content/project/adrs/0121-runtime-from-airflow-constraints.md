@@ -5,7 +5,7 @@ weight: 1210
 description: "ADR 0121: the runtime base and Lite install the Task SDK under the official Airflow constraints of one declared Airflow version, the embedded UI bundle keeps its own pin checked against the server API, moving the runtime to another Airflow version is one documented step, and a DAG's own dependencies resolve freely unless dexaflow.yaml opts in to a constraints file."
 ---
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-21)
 **Date:** 2026-12-21
 **Relates:** ADR 0003 (DAG as image), ADR 0024 (the parser's structural shim), ADR 0078 (the dependency image from wheels), #2831
 
