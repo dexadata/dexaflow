@@ -4,10 +4,12 @@ A branch picks two tasks of the "work" group, one of which fails, and passes
 over the "idle" group, so the grid has a failed group and a skipped group to
 aggregate. The DAG has no schedule, so the trigger dialog must not offer a data
 interval for it. work.ok logs a warning and work.boom raises, for the log
-viewer's levels, sources and folded traceback.
+viewer's levels, sources and folded traceback. flaky fails its first try and
+passes its retry, for the Gantt's view of a retried task.
 """
 
 import logging
+from datetime import timedelta
 
 from airflow.sdk import DAG, TaskGroup, task
 
@@ -29,6 +31,13 @@ def boom():
     raise RuntimeError("expected failure for the UI parity check")
 
 
+@task(retries=1, retry_delay=timedelta(seconds=1))
+def flaky(ti=None):
+    if ti.try_number == 1:
+        raise RuntimeError("first try fails, the retry passes")
+    return "ok"
+
+
 @task
 def never():
     return "never"
@@ -47,3 +56,4 @@ with DAG("ui_parity", schedule=None, catchup=False, tags=["e2e"]):
     with TaskGroup("idle") as idle:
         never()
     picked >> [work, idle] >> wrap_up()
+    flaky()
