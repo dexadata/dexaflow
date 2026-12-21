@@ -2166,7 +2166,7 @@ func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error)
 NewServerRepository builds the control plane's Repository. Unlike NewRepository it refuses to build one whose missing options would silently change behavior: without an XCom backend a clear leaves the values of the cleared attempts behind, and without dags\_are\_paused\_at\_creation new DAGs start active where the server default pauses them, and without the tenancy mode any number of tenants can be created. The cipher, Variable encryption and external\-secret coverage stay optional, because running without each is a supported configuration the server already reports.
 
 <a name="Repository.AddFavorite"></a>
-### func \(\*Repository\) [AddFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L286>)
+### func \(\*Repository\) [AddFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L321>)
 
 ```go
 func (r *Repository) AddFavorite(ctx context.Context, tenant, userID, dagID string) error
@@ -2211,13 +2211,13 @@ func (r *Repository) BootstrapAdminHash(ctx context.Context, tenant, email, hash
 BootstrapAdminHash provisions the Lite admin from a precomputed bcrypt hash \(so the plaintext never reaches the control plane\). It RECONCILES: if the admin already exists, its password is reset to this hash. The Lite config \(admin\_password\_hash\) is the source of truth, so the password the setup printed always logs in, even against a pre\-existing or stale database, without anyone having to wipe Docker volumes. The only sanctioned way to change the password, \`reset\-password\`, also writes the config, so the two never drift. Every path also grants the admin role of the admin's own tenant, idempotently: a new admin is created and granted in one transaction, and an existing admin without the role \(left by a crash between the two steps in an older release, \#513\) gets it back. Returns true only when the admin was newly created \(false when an existing one was reconciled\). See internal/serverapp bootstrapAdmin.
 
 <a name="Repository.ClearDagHistory"></a>
-### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L317>)
+### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L354>)
 
 ```go
 func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) error
 ```
 
-ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\). Returns ErrNotFound when the DAG is absent.
+ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running.
 
 <a name="Repository.ClearImportError"></a>
 ### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L655>)
@@ -2229,7 +2229,7 @@ func (r *Repository) ClearImportError(ctx context.Context, tenant, filename stri
 ClearImportError removes any recorded error for a file \(a good re\-import\).
 
 <a name="Repository.ClearTaskInstances"></a>
-### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L423>)
+### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L454>)
 
 ```go
 func (r *Repository) ClearTaskInstances(ctx context.Context, tenant, dagID, runID string, taskIDs []string, onlyFailed bool, opts domain.ClearOptions) (int, error)
@@ -2271,7 +2271,7 @@ func (r *Repository) CreateCLIDeviceAuthorization(ctx context.Context, req auth.
 CreateCLIDeviceAuthorization starts a device sign\-in of the CLI \(ADR 0081\) that expires req.TTL from now on the database's clock and may be polled every req.Interval. It stores only the hashes and the requester's address. In one transaction serialized with every other start, it forgets sign\-ins that expired a while ago and refuses with auth.ErrDeviceSignInsFull when req.MaxLive are live, or auth.ErrDeviceSignInsFromRequester when the requester holds req.MaxLivePerRequester, so the caps hold exactly. A start that cannot take its turn within cliDeviceStartLockTimeout is auth.ErrDeviceStartsBusy. A user code hash already in use is domain.ErrConflict: the caller draws another.
 
 <a name="Repository.CreateDagRun"></a>
-### func \(\*Repository\) [CreateDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L238>)
+### func \(\*Repository\) [CreateDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L247>)
 
 ```go
 func (r *Repository) CreateDagRun(ctx context.Context, tenant, dagID string, run domain.DagRun) (domain.DagRun, error)
@@ -2383,22 +2383,22 @@ func (r *Repository) DeleteConnection(ctx context.Context, tenant, connID string
 DeleteConnection removes a connection, returning ErrNotFound when none matched.
 
 <a name="Repository.DeleteDag"></a>
-### func \(\*Repository\) [DeleteDag](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L146>)
+### func \(\*Repository\) [DeleteDag](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L148>)
 
 ```go
 func (r *Repository) DeleteDag(ctx context.Context, tenant, dagID string) error
 ```
 
-DeleteDag removes a DAG and \(via ON DELETE CASCADE\) its versions, runs, task instances, and XCom index rows. It returns ErrNotFound when no DAG matched.
+DeleteDag removes a DAG and \(via ON DELETE CASCADE\) its versions, runs, task instances, and XCom index rows, with the stored XCom values of its runs. It returns ErrNotFound when no DAG matched, and ErrConflict while a task instance of the DAG is running, as Airflow's DAG delete does.
 
 <a name="Repository.DeleteDagRun"></a>
-### func \(\*Repository\) [DeleteDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L192>)
+### func \(\*Repository\) [DeleteDagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L193>)
 
 ```go
 func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error
 ```
 
-DeleteDagRun removes one run \(and, by cascade, its task instances\) with its XCom: the index rows and the stored values, which would otherwise stay in Redis until their TTL \(\#2360\). The run row is locked first, as retention does, and the values go before the statement that locks the DAG row, under xcomDeleteTimeout, so a slow store holds as little as it can; a store that refuses the delete leaves the run in place for a retry. It returns domain.ErrNotFound when no run with that id exists for the DAG, so the API can answer 404 rather than a silent 204 for a bad id.
+DeleteDagRun removes one run \(and, by cascade, its task instances\) with its XCom: the index rows and the stored values, which would otherwise stay in Redis until their TTL \(\#2360\). The run row is locked first, as retention does, and the values go before the statement that locks the DAG row, under xcomDeleteTimeout, so a slow store holds as little as it can; a store that refuses the delete leaves the run in place for a retry. It returns domain.ErrNotFound when no run with that id exists for the DAG, so the API can answer 404 rather than a silent 204 for a bad id, and ErrConflict while a task instance of the run is running.
 
 <a name="Repository.DeleteExpiredCLIDeviceAuthorizations"></a>
 ### func \(\*Repository\) [DeleteExpiredCLIDeviceAuthorizations](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/cli_device.go#L218>)
@@ -2448,7 +2448,7 @@ EnsureTenant creates the tenant name with the built\-in roles, their permissions
 With WithSingleTenant, creating a second tenant is domain.ErrSingleTenant and changes nothing.
 
 <a name="Repository.FavoriteDagIDs"></a>
-### func \(\*Repository\) [FavoriteDagIDs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L302>)
+### func \(\*Repository\) [FavoriteDagIDs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L337>)
 
 ```go
 func (r *Repository) FavoriteDagIDs(ctx context.Context, tenant, userID string) (map[string]bool, error)
@@ -2713,7 +2713,7 @@ func (r *Repository) ListDagRunsWithFilter(ctx context.Context, tenant, dagID st
 ListDagRunsWithFilter returns a page of runs for a DAG matching the given filter criteria, and the matching total count.
 
 <a name="Repository.ListDagTags"></a>
-### func \(\*Repository\) [ListDagTags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L259>)
+### func \(\*Repository\) [ListDagTags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L294>)
 
 ```go
 func (r *Repository) ListDagTags(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (tags []string, total int, err error)
@@ -2749,7 +2749,7 @@ func (r *Repository) ListDags(ctx context.Context, tenant string, limit, offset 
 ListDags returns a page of DAGs for the tenant and the total count.
 
 <a name="Repository.ListDagsFiltered"></a>
-### func \(\*Repository\) [ListDagsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L171>)
+### func \(\*Repository\) [ListDagsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L206>)
 
 ```go
 func (r *Repository) ListDagsFiltered(ctx context.Context, tenant, runState string, paused *bool, limit, offset int) ([]domain.DAG, int, error)
@@ -2758,7 +2758,7 @@ func (r *Repository) ListDagsFiltered(ctx context.Context, tenant, runState stri
 ListDagsFiltered returns a page of active DAGs for the tenant, optionally filtered by paused state and/or latest\-run state, with the matching total. An empty runState or nil paused disables that filter.
 
 <a name="Repository.ListDagsWithFilter"></a>
-### func \(\*Repository\) [ListDagsWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L200>)
+### func \(\*Repository\) [ListDagsWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L235>)
 
 ```go
 func (r *Repository) ListDagsWithFilter(ctx context.Context, tenant string, filter domain.DagFilter) ([]domain.DAG, int, error)
@@ -2803,7 +2803,7 @@ func (r *Repository) ListPools(ctx context.Context, tenant string, limit, offset
 ListPools returns a page of the tenant's named pools and the total count.
 
 <a name="Repository.ListTaskInstanceAttempts"></a>
-### func \(\*Repository\) [ListTaskInstanceAttempts](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L289>)
+### func \(\*Repository\) [ListTaskInstanceAttempts](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L298>)
 
 ```go
 func (r *Repository) ListTaskInstanceAttempts(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskInstance, error)
@@ -2812,7 +2812,7 @@ func (r *Repository) ListTaskInstanceAttempts(ctx context.Context, tenant, dagID
 ListTaskInstanceAttempts returns every attempt for \(run, task\), oldest first, the current task\_instances row UNIONed with all archived task\_instance\_history rows. The UI's /tries endpoint needs this to render one navigable tab per attempt; without history, a cleared task shows only the latest attempt and the user cannot inspect prior failures \(Lima bug \#241\).
 
 <a name="Repository.ListTaskInstances"></a>
-### func \(\*Repository\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L334>)
+### func \(\*Repository\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L365>)
 
 ```go
 func (r *Repository) ListTaskInstances(ctx context.Context, tenant, dagID, runID string, _, _ int) ([]domain.TaskInstance, int, error)
@@ -2821,7 +2821,7 @@ func (r *Repository) ListTaskInstances(ctx context.Context, tenant, dagID, runID
 ListTaskInstances returns the task instances of a run.
 
 <a name="Repository.ListTaskInstancesWithFilter"></a>
-### func \(\*Repository\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L355>)
+### func \(\*Repository\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L386>)
 
 ```go
 func (r *Repository) ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) (tis []domain.TaskInstance, total int, err error)
@@ -3041,7 +3041,7 @@ func (r *Repository) RegisterDagVersionBy(ctx context.Context, tenant, actorUser
 RegisterDagVersionBy is RegisterDagVersion on behalf of the user actorUserID: the version's created\_by and its audit entry name that user. An actor that is not a user id \(empty, or Lite's dev principal\) leaves both without a user.
 
 <a name="Repository.RemoveFavorite"></a>
-### func \(\*Repository\) [RemoveFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L294>)
+### func \(\*Repository\) [RemoveFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L329>)
 
 ```go
 func (r *Repository) RemoveFavorite(ctx context.Context, tenant, userID, dagID string) error
@@ -3175,7 +3175,7 @@ func (r *Repository) SetCurrentDagVersionAs(ctx context.Context, tenant string, 
 SetCurrentDagVersionAs is SetCurrentDagVersion for req, whose RequireDigest, while warn or enforce, the audit entry records with whether the target's image is pinned by digest \(\#1703\).
 
 <a name="Repository.SetDagRunNote"></a>
-### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L686>)
+### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L717>)
 
 ```go
 func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
@@ -3184,7 +3184,7 @@ func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID str
 SetDagRunNote stores a user's note on a run, from the UI's note editor \(\#2755\); a nil note clears it.
 
 <a name="Repository.SetDagRunState"></a>
-### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L606>)
+### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L637>)
 
 ```go
 func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
@@ -3229,7 +3229,7 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 SetPool creates or updates a pool \(its slot cap and description\). The is\_default flag is not writable through this path: only the seed migration marks the implicit default pool.
 
 <a name="Repository.SetTaskInstanceNote"></a>
-### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L707>)
+### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L738>)
 
 ```go
 func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
@@ -3238,7 +3238,7 @@ func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, run
 SetTaskInstanceNote stores a user's note on a task instance, from the UI's note editor \(\#2755\): on the map index given, or on every map index of the task when mapIndex is nil. A nil note clears it. A task the run does not have is domain.ErrNotFound.
 
 <a name="Repository.SetTaskInstanceState"></a>
-### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L667>)
+### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L698>)
 
 ```go
 func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
@@ -3301,7 +3301,7 @@ func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.
 SuspendTenant suspends the tenant, or changes the mode or reason of its suspension \(\#2181\). From then on no new run is created for it, manual or scheduled; its DAGs keep their own paused flag. Under stop it also fails the tenant's queued and running task instances; the scheduler repeats that on every tick, so an attempt dispatched while this call ran is stopped too. An unknown tenant is ErrNotFound and a suspension the engine cannot apply is ErrValidation.
 
 <a name="Repository.TaskInstancesForRuns"></a>
-### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L735>)
+### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L766>)
 
 ```go
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
