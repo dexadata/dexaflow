@@ -906,7 +906,12 @@ UPDATE task_instances
 SET state = sqlc.arg(state)::task_state,
     scheduled_at = CASE WHEN sqlc.arg(state)::task_state = 'scheduled' AND scheduled_at IS NULL THEN now() ELSE scheduled_at END,
     queued_at = CASE WHEN sqlc.arg(state)::task_state = 'queued' AND queued_at IS NULL THEN now() ELSE queued_at END,
-    started_at = CASE WHEN sqlc.arg(state)::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END
+    started_at = CASE WHEN sqlc.arg(state)::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
+    -- A task settled without running (skipped, upstream_failed) records the
+    -- decision time as its end (#2867); the API shows it as start and end, as
+    -- Airflow stamps them. started_at stays null: a usage event reads it as
+    -- "never ran" (ADR 0096).
+    ended_at = CASE WHEN sqlc.arg(state)::task_state IN ('skipped', 'upstream_failed') AND started_at IS NULL THEN now() ELSE ended_at END
 WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = sqlc.arg(task_id);
 
 -- name: SetDagRunNoteByUser :execrows
@@ -958,7 +963,12 @@ UPDATE task_instances
 SET state = sqlc.arg(state)::task_state,
     scheduled_at = CASE WHEN sqlc.arg(state)::task_state = 'scheduled' AND scheduled_at IS NULL THEN now() ELSE scheduled_at END,
     queued_at = CASE WHEN sqlc.arg(state)::task_state = 'queued' AND queued_at IS NULL THEN now() ELSE queued_at END,
-    started_at = CASE WHEN sqlc.arg(state)::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END
+    started_at = CASE WHEN sqlc.arg(state)::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
+    -- A task settled without running (skipped, upstream_failed) records the
+    -- decision time as its end (#2867); the API shows it as start and end, as
+    -- Airflow stamps them. started_at stays null: a usage event reads it as
+    -- "never ran" (ADR 0096).
+    ended_at = CASE WHEN sqlc.arg(state)::task_state IN ('skipped', 'upstream_failed') AND started_at IS NULL THEN now() ELSE ended_at END
 WHERE dag_run_id = sqlc.arg(dag_run_id) AND task_id = ANY(sqlc.arg(task_ids)::text[])
   AND state = sqlc.arg(from_state)::task_state
 RETURNING task_id;

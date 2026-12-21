@@ -213,6 +213,7 @@ type taskInstanceCollectionDTO struct {
 }
 
 func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
+	ti = asAirflowShowsIt(ti)
 	var state *string
 	if ti.State != "" && ti.State != domain.TaskStateNone {
 		s := string(ti.State)
@@ -294,4 +295,28 @@ func renderedMapIndex(idx int) *string {
 	}
 	s := strconv.Itoa(idx)
 	return &s
+}
+
+// asAirflowShowsIt is ti as Airflow reports a task the scheduler settled
+// without running it (upstream_failed, skipped by a trigger rule, removed),
+// one that never reached scheduled or queued (#2867): try 0, and the decision
+// time, stored as its end, as both start and end with no duration. The row
+// keeps its own attempt number and a null start, which the attempt
+// bookkeeping and the usage events read (ADR 0096).
+func asAirflowShowsIt(ti domain.TaskInstance) domain.TaskInstance {
+	switch ti.State {
+	case domain.TaskStateUpstreamFailed, domain.TaskStateSkipped, domain.TaskStateRemoved:
+	default:
+		return ti
+	}
+	if ti.ScheduledAt != nil || ti.QueuedAt != nil {
+		return ti
+	}
+	ti.TryNumber = 0
+	if ti.StartedAt == nil && ti.EndedAt != nil {
+		ti.StartedAt = ti.EndedAt
+		zero := 0.0
+		ti.Duration = &zero
+	}
+	return ti
 }
