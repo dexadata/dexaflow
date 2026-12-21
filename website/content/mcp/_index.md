@@ -339,7 +339,7 @@ A conversation that goes through the whole loop looks like this:
 > `list_runs` shows the run failed, and `diagnose_run` names the task, the
 > error in its log and what it blocked.
 
-
+## Links into the UI
 
 With `--ui-base-url` set, results carry a `web_url` that opens the entity in the
 Dexaflow UI. Without it the field is absent.
