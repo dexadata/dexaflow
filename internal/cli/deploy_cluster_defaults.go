@@ -22,14 +22,7 @@ import (
 // every time.
 type clusterDefaultsCache struct {
 	mu     sync.Mutex
-	layers map[string]clusterRead
-}
-
-// clusterRead is one read of a server's deploy defaults: the layer, or the
-// error that stops every deploy to that server in the command.
-type clusterRead struct {
-	layer *defaultsLayer
-	err   error
+	layers map[string]*defaultsLayer
 }
 
 // layer returns the cluster's defaults as the last layer of a deploy to
@@ -49,15 +42,21 @@ func (c *clusterDefaultsCache) layer(ctx context.Context, serverURL, token strin
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if r, ok := c.layers[serverURL]; ok {
-		return r.layer, r.err
+	if l, ok := c.layers[serverURL]; ok {
+		return l, nil
 	}
 	l, err := deployClusterLayer(ctx, serverURL, token)
-	if c.layers == nil {
-		c.layers = map[string]clusterRead{}
+	if err != nil {
+		// Not kept: the next deploy of the command (the next DAG of --all,
+		// the next save of --watch) reads again, so a read that failed once
+		// does not stop a watch until Ctrl-C.
+		return nil, err
 	}
-	c.layers[serverURL] = clusterRead{layer: l, err: err}
-	return l, err
+	if c.layers == nil {
+		c.layers = map[string]*defaultsLayer{}
+	}
+	c.layers[serverURL] = l
+	return l, nil
 }
 
 // clusterUnreached is a read of the deploy defaults that got no answer from

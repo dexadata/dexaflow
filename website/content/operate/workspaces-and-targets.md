@@ -309,10 +309,14 @@ defaults stops the deploy before anything is compiled or built: going on with
 the local settings would build for a platform, a base image or a builder the
 cluster did not choose, and register that image as current. An answer that
 is not usable (an error status, a body or a value no deploy could use) stops
-it at once, `--plan` included. A read that gets no answer (the server
-unreachable, a timeout) warns, and the deploy stops right after the
+it at once, `--plan` included, and so does a timeout once the answer has
+started. A read that gets no answer at all (the server unreachable, a
+timeout before it answers) warns, and the deploy stops right after the
 preflight if the server answers that; `--plan`, which builds nothing, goes on
-with the local settings. Retry, or fix `deploy.defaults` on the server.
+with the local settings. `--all` and `--watch` read again for the next DAG or
+the next save. Retry, or fix `deploy.defaults` on the server. `dexaflow sync`
+stops the same way, since it compares and rolls back by these labels;
+`dexaflow status` warns that its labels may differ from a deploy's.
 
 `build --push` reads them too, from the server a deploy would go to (the
 target in use, `DEXAFLOW_SERVER_URL` or `server_url`), because
@@ -320,8 +324,8 @@ the content label hashes the resolved platforms and base image: an image it
 pushes then carries the label `deploy --skip-build` to that server looks up.
 A failure to read them only warns there, since `build --push` registers
 nothing; the build then uses the local sources alone, as it does with no
-server configured. `compile` and a
-`build` without `--push` never ask a server, so on a cluster that advertises
+server configured. `compile` and a `build` without `--push` never ask a
+server, so on a cluster that advertises
 platforms or a base image their label can differ from the deploy's. A deploy
 sent with another `--server` or `--target` than the one `build --push` used
 can resolve other cluster defaults, and then looks up another label.

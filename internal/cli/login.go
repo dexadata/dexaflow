@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/dexadata/dexaflow/internal/envcompat"
 	"golang.org/x/term"
 
 	"github.com/dexadata/dexaflow/internal/auth"
@@ -53,6 +55,7 @@ func newLoginCommand() *cobra.Command {
 			if _, werr := fmt.Fprintf(cmd.OutOrStdout(), "Logging in to %s (%s)\n", serverURL, choice.Source); werr != nil {
 				return werr
 			}
+			f.username, f.password = flagOrEnv(f.username, "USERNAME"), flagOrEnv(f.password, "PASSWORD")
 			token, err := obtainLoginToken(cmd, serverURL, f)
 			if err != nil {
 				return err
@@ -73,8 +76,8 @@ func newLoginCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
-	cmd.Flags().StringVar(&f.username, "username", os.Getenv("LEOFLOW_USERNAME"), "username (signs in with a password)")
-	cmd.Flags().StringVar(&f.password, "password", os.Getenv("LEOFLOW_PASSWORD"), "password")
+	cmd.Flags().StringVar(&f.username, "username", "", "username, signs in with a password (default: DEXAFLOW_USERNAME or LEOFLOW_USERNAME)")
+	cmd.Flags().StringVar(&f.password, "password", "", passwordFlagHelp)
 	cmd.Flags().BoolVar(&f.passwordStdin, "password-stdin", false, "read the password from stdin instead of --password (avoids ps/shell-history exposure)")
 	cmd.Flags().BoolVar(&f.sso, "sso", false, "sign in with the server's single sign-on in a browser (the default when the server offers it and no username or password is given)")
 	cmd.Flags().BoolVar(&f.noBrowser, "no-browser", false, "with single sign-on, print the sign-in URL instead of opening a browser (implies --sso)")
@@ -340,6 +343,22 @@ func readPasswordStdin(r io.Reader) (string, error) {
 // --password-stdin is a conflict — but an env-var default is not, so only a flag
 // the user actually set counts. When neither is given the value is returned empty
 // and the caller decides whether to prompt (interactive) or error (CI).
+// passwordFlagHelp is the help of --password. The flag has no default on
+// purpose: a default read from the environment would print the password in
+// --help. flagOrEnv reads the variables when the command runs.
+const passwordFlagHelp = "password (default: DEXAFLOW_PASSWORD or LEOFLOW_PASSWORD)"
+
+// flagOrEnv is a credential flag's value, else the DEXAFLOW_ variable named
+// by suffix, else its LEOFLOW_ name (envcompat.Lookup), read when the command
+// runs rather than as the flag's default so --help never prints it.
+func flagOrEnv(value, suffix string) string {
+	if value != "" {
+		return value
+	}
+	v, _ := envcompat.Lookup(suffix)
+	return v
+}
+
 func resolvePassword(cmd *cobra.Command, passwordFlag string, stdin bool) (string, error) {
 	if !stdin {
 		return passwordFlag, nil

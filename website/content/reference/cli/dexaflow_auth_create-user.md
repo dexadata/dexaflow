@@ -18,7 +18,7 @@ dexaflow auth create-user [flags]
 ```
       --email string       email of the user to create
   -h, --help               help for create-user
-      --password string    password for the new user
+      --password string    password for the new user (default: DEXAFLOW_PASSWORD or LEOFLOW_PASSWORD)
       --password-stdin     read the password from stdin instead of --password (avoids ps/shell-history exposure)
       --role stringArray   existing role to grant (repeatable); empty grants none
       --server string      control plane base URL, over --target (default: the target in use, then server_url from the config file)

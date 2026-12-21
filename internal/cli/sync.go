@@ -241,7 +241,7 @@ func planSync(cmd *cobra.Command, rep *syncReport, token string, ws *WorkspaceSp
 		sp = append(sp, statusProject{dagID: p.DagID, dir: p.Path})
 	}
 	// No last run: sync does not show it, and a deploy token may not read runs.
-	dags, err := dagStatuses(cmd, rep.Server, token, sp, o.dockerfile, false)
+	dags, err := dagStatuses(cmd, rep.Server, token, sp, o.dockerfile, false, true)
 	if err != nil {
 		rep.Error = err.Error() + signInHint(err, rep.Target, rep.Server, token, false)
 		return

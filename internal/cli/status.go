@@ -269,7 +269,7 @@ func statusOfTarget(cmd *cobra.Command, name string, projects []statusProject, o
 			"name one with --target <name> or --server <url>, or add a target with `dexaflow target add <name> <url>`"
 		return t
 	}
-	dags, err := dagStatuses(cmd, choice.URL, token, projects, o.dockerfile, true)
+	dags, err := dagStatuses(cmd, choice.URL, token, projects, o.dockerfile, true, false)
 	if err != nil {
 		t.Error = err.Error() + signInHint(err, t.Target, choice.URL, token, o.allTargets)
 		return t
@@ -284,16 +284,26 @@ func statusOfTarget(cmd *cobra.Command, name string, projects []statusProject, o
 // (targetUnreadable); a DAG that could not be read is in state error.
 // lastRun also reads each DAG's last run, a read a deploy token is refused.
 // `dexaflow status` and `dexaflow sync` both decide with it.
-func dagStatuses(cmd *cobra.Command, serverURL, token string, projects []statusProject, dockerfile string, lastRun bool) ([]dagStatus, error) {
+//
+// The labels hash the cluster's deploy defaults. When they cannot be read,
+// strict (sync, which acts on the labels) is an error, since a label
+// computed without them could skip a DAG as in sync or roll one back to an
+// image the cluster did not choose; status warns and reports on.
+func dagStatuses(cmd *cobra.Command, serverURL, token string, projects []statusProject, dockerfile string, lastRun, strict bool) ([]dagStatus, error) {
 	ctx := cmdContext(cmd)
 	remote, err := readTargetState(ctx, serverURL, token, projects, lastRun)
 	if err != nil {
 		return nil, err
 	}
 	cluster, cerr := clusterLayer(ctx, serverURL, token)
+	if cerr != nil && strict {
+		return nil, fmt.Errorf("reading the deploy defaults of %s: %w\n"+
+			"  sync stops: without them it would compare and roll back by labels a deploy there does not register; "+
+			"retry, or fix deploy.defaults on the server", serverURL, cerr)
+	}
 	if cerr != nil {
-		//nolint:errcheck // advisory: a deploy ignores them the same way
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: ignoring the deploy defaults of %s: %v; a deploy ignores them too, so the labels are computed with the local settings only\n", serverURL, cerr)
+		//nolint:errcheck // advisory: status reports on with the local settings
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: cannot read the deploy defaults of %s: %v; the labels are computed with the local settings only and may differ from what a deploy registers (a deploy stops until they can be read)\n", serverURL, cerr)
 	}
 	out := make([]dagStatus, 0, len(projects))
 	for i, p := range projects {

@@ -9,6 +9,8 @@ body: |-
   deploy now stops before compiling and says why: at once for an unusable
   answer (`--plan` included), and right after the preflight for a read that
   got no answer from a server that then answers (`--plan` only warns). A
-  server from before the route (404) deploys as before. `build --push` and
+  server from before the route (404) deploys as before. `dexaflow sync` stops
+  too (it could skip a DAG as in sync, or roll one back with `--rollback`, by
+  a label computed without the defaults); `status`, `build --push` and
   `doctor` keep warning, since they register nothing.
 time: 2026-12-21T15:10:00.000000000+00:00
