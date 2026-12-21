@@ -159,8 +159,9 @@ func checkSeveralExecutions(t *testing.T, dagID string, sink logs.Sink) {
 	if err != nil {
 		t.Fatalf("ListTaskInstanceAttempts: %v", err)
 	}
-	if len(attempts) != 2 || attempts[0].State != domain.TaskStateUpForRetry {
-		t.Fatalf("want try 1 (up_for_retry) and try 2, got %+v", attempts)
+	// The archived try reads as failed, as Airflow archives a retried try.
+	if len(attempts) != 2 || attempts[0].State != domain.TaskStateFailed {
+		t.Fatalf("want try 1 (failed) and try 2, got %+v", attempts)
 	}
 
 	f.setState(t, "scheduled")
