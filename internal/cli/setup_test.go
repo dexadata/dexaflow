@@ -275,3 +275,16 @@ func TestSetupWordmarkIsDexaflow(t *testing.T) {
 		t.Errorf("wordmark does not open with the figlet D of Dexaflow:\n%s", setupWordmark)
 	}
 }
+
+func TestWriteLiteConfigNeverWritesAnEmptyKey(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	lc := liteSettings{Workspace: "/w", Executor: "subprocess", AdminEmail: "a@b.c", Port: 8088}
+	if err := writeLiteConfig(home, "parser", lc, "$2a$12$hash", liteFileSecrets{jwtSecret: "j"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(home, "config.yaml"))
+	if strings.Contains(string(raw), "secret_key:") {
+		t.Errorf("wrote an empty secret_key, which blocks a later rotation from ever running:\n%s", raw)
+	}
+}

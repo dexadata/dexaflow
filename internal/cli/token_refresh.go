@@ -8,6 +8,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/config"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
@@ -112,7 +113,7 @@ func renewTokenWaiting(ctx context.Context, serverURL, token string, wait func(c
 // seconds from 0 to maxRenewRetryAfter it also returns that wait; on every
 // other outcome the wait is negative, meaning "do not retry".
 func renewOnce(ctx context.Context, serverURL, token string) (string, time.Duration, error) {
-	c, err := cliAPIClient(serverURL, token)
+	c, err := httpclient.NewAPI(serverURL, token)
 	if err != nil {
 		return "", -1, err
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/envcompat"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
@@ -53,7 +54,7 @@ func runCIToken(cmd *cobra.Command, serverFlag string) error {
 	if choice.Implicit {
 		return errors.New("no control plane to exchange the token with: set DEXAFLOW_SERVER_URL, a target, or --server")
 	}
-	c, err := cliBareAPIClient(choice.URL, 30*time.Second)
+	c, err := httpclient.NewBareAPI(choice.URL, 30*time.Second)
 	if err != nil {
 		return err
 	}

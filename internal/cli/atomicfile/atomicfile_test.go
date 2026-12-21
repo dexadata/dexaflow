@@ -1,4 +1,4 @@
-package cli
+package atomicfile
 
 import (
 	"os"
@@ -25,8 +25,8 @@ func TestWriteFileAtomicTightensAnExistingLooseFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := writeFileAtomic(path, []byte("secret_key: \"k\"\n")); err != nil {
-		t.Fatalf("writeFileAtomic: %v", err)
+	if err := Write(path, []byte("secret_key: \"k\"\n")); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
 
 	fi, err := os.Stat(path)
@@ -47,7 +47,7 @@ func TestWriteFileAtomicTightensAnExistingLooseFile(t *testing.T) {
 func TestWriteFileAtomicLeavesNoTempBehind(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if err := writeFileAtomic(filepath.Join(dir, "config.yaml"), []byte("x\n")); err != nil {
+	if err := Write(filepath.Join(dir, "config.yaml"), []byte("x\n")); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(dir)
@@ -66,19 +66,6 @@ func TestWriteFileAtomicLeavesNoTempBehind(t *testing.T) {
 
 // A rewrite must never record an empty key: that reads back as "configured and
 // empty" rather than "absent", and the real key is gone.
-func TestWriteLiteConfigNeverWritesAnEmptyKey(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	lc := liteSettings{Workspace: "/w", Executor: "subprocess", AdminEmail: "a@b.c", Port: 8088}
-	if err := writeLiteConfig(home, "parser", lc, "$2a$12$hash", liteFileSecrets{jwtSecret: "j"}); err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := os.ReadFile(filepath.Join(home, "config.yaml"))
-	if strings.Contains(string(raw), "secret_key:") {
-		t.Errorf("wrote an empty secret_key, which blocks a later rotation from ever running:\n%s", raw)
-	}
-}
-
 // A temp file plus rename creates a NEW inode, owned by whoever runs the
 // command, where os.WriteFile rewrote the same inode and kept its owner. The
 // installer prints `sudo dexaflow lite reset-password`, so a root-run rewrite of
@@ -103,8 +90,8 @@ func TestWriteFileAtomicKeepsTheOwner(t *testing.T) {
 		t.Skip("no syscall.Stat_t on this platform")
 	}
 
-	if werr := writeFileAtomic(path, []byte("new\n")); werr != nil {
-		t.Fatalf("writeFileAtomic: %v", werr)
+	if werr := Write(path, []byte("new\n")); werr != nil {
+		t.Fatalf("Write: %v", werr)
 	}
 
 	after, serr := os.Stat(path)
@@ -126,11 +113,11 @@ func TestWriteFileAtomicStagesInOrder(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
 	var stages []string
-	err := writeFileAtomicWith(path, []byte("x: 1\n"), atomicOpts{hook: func(s string) { stages = append(stages, s) }})
+	err := WriteWith(path, []byte("x: 1\n"), Opts{Hook: func(s string) { stages = append(stages, s) }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{atomicTempWritten, atomicRenamed, atomicDirSynced}
+	want := []string{TempWritten, Renamed, DirSynced}
 	if strings.Join(stages, ",") != strings.Join(want, ",") {
 		t.Errorf("stages %v, want %v", stages, want)
 	}
@@ -152,7 +139,7 @@ func TestWriteFileAtomicOwnerFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(dir, "config.yaml.pre-migrate-key")
-	if err := writeFileAtomicWith(dst, []byte("x\n"), atomicOpts{ownerFrom: src}); err != nil {
+	if err := WriteWith(dst, []byte("x\n"), Opts{OwnerFrom: src}); err != nil {
 		t.Fatal(err)
 	}
 	fi, _ := os.Stat(dst)

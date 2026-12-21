@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -280,7 +281,7 @@ func devImportErrorRequest(ctx context.Context, method, reqURL, token string, bo
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := cliHTTPClient(10 * time.Second).Do(req)
+	resp, err := httpclient.NewHTTP(10 * time.Second).Do(req)
 	if err != nil {
 		return fmt.Errorf("calling %s: %w", reqURL, err)
 	}

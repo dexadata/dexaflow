@@ -23,6 +23,7 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/dexadata/dexaflow/internal/cli/atomicfile"
 	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
 	"github.com/dexadata/dexaflow/migrations"
@@ -593,11 +594,11 @@ func TestMigrateKeyConfigWriteFailureTouchesNoRow(t *testing.T) {
 	state := newStateDir(t, legacyConfig)
 	xmins := rowVersions(t, dsn)
 	out, err := runMigrate(t, state, []string{dsn}, func(r *migrateKeyRun) {
-		r.write = func(path string, data []byte, opts atomicOpts) error {
+		r.write = func(path string, data []byte, opts atomicfile.Opts) error {
 			if filepath.Base(path) == "config.yaml" {
 				return syscall.ENOSPC
 			}
-			return writeFileAtomicWith(path, data, opts)
+			return atomicfile.WriteWith(path, data, opts)
 		}
 	})
 	if err == nil {

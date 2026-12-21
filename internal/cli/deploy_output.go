@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 )
 
 // The values of deploy --output.
@@ -230,7 +232,7 @@ func patchDagPausedRaw(ctx context.Context, serverURL, token, dagID string, paus
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := cliHTTPClient(30 * time.Second).Do(req)
+	resp, err := httpclient.NewHTTP(30 * time.Second).Do(req)
 	if err != nil {
 		return fmt.Errorf("setting is_paused of %s: %w", dagID, err)
 	}
