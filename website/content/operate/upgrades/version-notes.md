@@ -1933,3 +1933,33 @@ Plan one anyway:
 - **`make dev-up`** (contributors): `docker-compose.yml` moves its Postgres
   from 17 to 18, on a new volume; its comment says how to carry the old data
   over.
+
+## Upgrading to 0.6.3: the default version label names the content only
+
+Without `--dag-version`, `dexaflow deploy` labeled a version
+`<git describe>-<hash>`; from 0.6.3 it is `c-<hash>`, a hash of what the DAG
+is built from alone
+([ADR 0121](/project/adrs/0121-content-only-default-label/)). The hash covers
+the CLI version as before, so the first deploy of each DAG with the 0.6.3 CLI
+gets a new label: one code layer push and one new version per DAG, even where
+nothing changed. Until that deploy, `dexaflow status` and `dexaflow sync` show
+every DAG as drift. After it, a commit that does not touch a DAG leaves its
+label alone, so `deploy --all` and `sync` stop registering a version of every
+DAG on every commit.
+
+Two behaviors follow:
+
+- **A revert is deployed without a build.** Content that equals an older
+  registered version, in a checkout that contains the commit the current
+  version was built from, makes that version current again, once its image is
+  found in the registry. The pipeline needs the history for the check
+  (`fetch-depth: 0`, or `GIT_DEPTH: "0"`); a shallow clone that lacks the
+  commit is refused with a message saying to fetch it.
+- **Unpinned dependencies are not refreshed by unrelated commits.** Each
+  commit used to rebuild every image, which picked up new upstream releases of
+  a dependency written without a version. Pin dependencies, or deploy with
+  `--rebuild` to pick up a new release.
+
+A DAG deployed with an explicit `--dag-version` is not affected. Rolling the
+CLI back to 0.6.2 labels DAGs the old way again, which registers one new
+version per DAG once more.

@@ -130,6 +130,7 @@ this page.
 - [ADR 0116: a warm attempt's outcome survives a lost report](/project/adrs/0116-a-warm-attempt-outcome-survives-a-lost-report/) (Accepted)
 - [ADR 0117: Redis is optional in the Cluster edition, and Postgres is the default datastore](/project/adrs/0117-redis-optional-in-the-cluster-edition/) (Accepted)
 - [ADR 0118: A minor's first candidate opens its release branch, and cluster validation is sized to the change](/project/adrs/0118-a-minor-rc-opens-its-release-branch/) (Accepted)
+- [ADR 0121: the default DAG version label names the content only, and a revert makes the older version current again](/project/adrs/0121-content-only-default-label/) (Accepted)
 
 ## Template
 
