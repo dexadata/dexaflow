@@ -3,6 +3,7 @@
 package storage_test
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -967,5 +968,75 @@ func TestAWSConnectionURIShapeIntegration(t *testing.T) {
 	gotExtra := parsed.Query().Get("__extra__")
 	if gotExtra != rawExtra {
 		t.Errorf("__extra__ round-trip failed: got %q, want %q", gotExtra, rawExtra)
+	}
+}
+
+// TestAlertConnectionMustHoldAnHTTPURLIntegration pins the write-time check:
+// a connection an active DAG's alerts: block names must keep an http(s) URL,
+// so a typo fails at the write that makes it, not in the scheduler log when a
+// run fails. A connection created after the DAG (the Lite order) is accepted
+// at registration and checked when it is written; one that already exists
+// with no URL makes the registration fail.
+func TestAlertConnectionMustHoldAnHTTPURLIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 23)
+	}
+	cipher, err := secrets.NewAESGCM(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.Configure(storage.WithCipher(cipher))
+	suffix := time.Now().UnixNano()
+	connID := fmt.Sprintf("e2e_alertchk_%d", suffix)
+	t.Cleanup(func() { _ = repo.DeleteConnection(ctx, "default", connID) })
+	register := func(dagID string) error {
+		spec := domain.DAGSpec{
+			SchemaVersion: "1.0", DagID: dagID, DagVersion: "v1", Image: "img:v1",
+			Tasks:  []domain.TaskSpec{{TaskID: "a", Type: domain.TaskTypePython}},
+			Alerts: &domain.AlertsConfig{OnFailure: []domain.AlertRule{{Type: "google_chat", Conn: connID}}},
+		}
+		hash, herr := spec.CanonicalHash()
+		if herr != nil {
+			t.Fatal(herr)
+		}
+		_, rerr := repo.RegisterDagVersion(ctx, "default", spec, hash)
+		return rerr
+	}
+	dagID := fmt.Sprintf("alertchk_%d", suffix)
+	if err := register(dagID); err != nil {
+		t.Fatalf("registering before the connection exists must pass: %v", err)
+	}
+	bad := "not-a-url"
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: connID, ConnType: "http", Password: &bad}); !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), dagID) {
+		t.Fatalf("a non-URL password on an alert connection = %v, want a validation error naming %s", err, dagID)
+	}
+	good := "https://chat.googleapis.com/v1/spaces/A/messages?key=k&token=t"
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: connID, ConnType: "http", Password: &good}); err != nil {
+		t.Fatalf("an https password must be accepted: %v", err)
+	}
+	host := "chat.googleapis.com"
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: connID, ConnType: "http", Host: &host}); err != nil {
+		t.Fatalf("a patch that keeps the stored URL must be accepted: %v", err)
+	}
+	empty := ""
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: connID, ConnType: "http", Password: &empty}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("clearing the URL of an alert connection = %v, want a validation error", err)
+	}
+	ftp := "ftp://files.example.com/x"
+	other := fmt.Sprintf("e2e_alertchk_other_%d", suffix)
+	t.Cleanup(func() { _ = repo.DeleteConnection(ctx, "default", other) })
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: other, ConnType: "http", Password: &ftp}); err != nil {
+		t.Fatalf("a connection no alert names is written as before: %v", err)
+	}
+	spec := domain.DAGSpec{
+		SchemaVersion: "1.0", DagID: dagID + "_b", DagVersion: "v1", Image: "img:v1",
+		Tasks:  []domain.TaskSpec{{TaskID: "a", Type: domain.TaskTypePython}},
+		Alerts: &domain.AlertsConfig{OnFailure: []domain.AlertRule{{Type: "webhook", Conn: other}}},
+	}
+	hash, _ := spec.CanonicalHash()
+	if _, err := repo.RegisterDagVersion(ctx, "default", spec, hash); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("registering an alert on an existing non-http connection = %v, want a validation error", err)
 	}
 }
