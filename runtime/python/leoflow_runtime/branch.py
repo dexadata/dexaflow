@@ -17,6 +17,7 @@ BRANCH_KIND_ENV = "LEOFLOW_BRANCH_KIND"
 BRANCH_PATH_ENV = "LEOFLOW_BRANCH_PATH"
 BRANCH_TASK_IDS_ENV = "LEOFLOW_BRANCH_TASK_IDS"
 BRANCH_DOWNSTREAM_ENV = "LEOFLOW_BRANCH_DOWNSTREAM"
+BRANCH_GROUPS_ENV = "LEOFLOW_BRANCH_GROUPS"
 
 # The XCom key Airflow's SkipMixin pushes the decision under. Display only: the
 # XCom tab shows it as Airflow does, and nothing reads it back.
@@ -28,11 +29,13 @@ class BranchDecisionError(RuntimeError):
     takes a retry, as on Airflow."""
 
 
-def normalise(result, dag_task_ids: set[str]) -> list[str]:
+def normalise(result, dag_task_ids: set[str],
+              groups: dict[str, list[str]] | None = None) -> list[str]:
     """Normalise a branch callable's result with Airflow's rules: a ``str`` is
-    one id, an iterable of ``str`` is a set of ids, ``None`` is none. Anything
-    else, a member that is not a ``str`` or an id the DAG does not declare is
-    refused. The ids come back sorted."""
+    one id, an iterable of ``str`` is a set of ids, ``None`` is none. A task
+    group id stands for the group's root tasks (#2349), as Airflow expands it.
+    Anything else, a member that is not a ``str`` or an id the DAG does not
+    declare is refused. The ids come back sorted."""
     if isinstance(result, str):
         ids = {result}
     elif result is None:
@@ -48,6 +51,11 @@ def normalise(result, dag_task_ids: set[str]) -> list[str]:
         raise BranchDecisionError(
             "'branch_task_ids' must be either None, a task ID, or an Iterable of IDs, "
             f"but got {type(result).__name__!r}.")
+    if groups:
+        expanded = set()
+        for i in ids:
+            expanded.update(groups[i] if i in groups else (i,))
+        ids = expanded
     unknown = sorted(ids - dag_task_ids)
     if unknown:
         raise BranchDecisionError(
@@ -58,6 +66,11 @@ def normalise(result, dag_task_ids: set[str]) -> list[str]:
 def _ids(env: str) -> list[str]:
     raw = os.environ.get(env)
     return json.loads(raw) if raw else []
+
+
+def _groups() -> dict[str, list[str]]:
+    raw = os.environ.get(BRANCH_GROUPS_ENV)
+    return json.loads(raw) if raw else {}
 
 
 def record(result, pushed: dict, log) -> None:
@@ -76,7 +89,7 @@ def record(result, pushed: dict, log) -> None:
         if falsy and children:
             pushed[SKIPMIXIN_KEY] = {"skipped": children}
     elif kind == "branch":
-        follow = normalise(result, set(_ids(BRANCH_TASK_IDS_ENV)))
+        follow = normalise(result, set(_ids(BRANCH_TASK_IDS_ENV)), _groups())
         for task_id in follow:
             if task_id not in children:
                 log(f"branch chose {task_id!r}, which is not a direct downstream task: "

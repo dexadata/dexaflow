@@ -151,6 +151,10 @@ def run(entrypoint: str) -> None:
     if not sep or not module_name or not fn_name:
         raise ValueError(f"entrypoint must be 'module:callable', got {entrypoint!r}")
 
+    if fn_name.endswith(_CHOOSE_BRANCH):
+        _lifecycle(f"loading {entrypoint}")
+        _run_branch_operator(module_name)
+        return
     fn_name, nested = _split_nested(fn_name)
     _lifecycle(f"loading {entrypoint}")
     module = _import_task_module(module_name)
@@ -225,6 +229,47 @@ def run(entrypoint: str) -> None:
 
 
 _NESTED = "#nested"
+# _CHOOSE_BRANCH marks the task of a BaseBranchOperator subclass (#2349): the
+# runtime builds it from the DAG module and calls its choose_branch.
+_CHOOSE_BRANCH = "#choose_branch"
+
+
+def _run_branch_operator(module_name: str) -> None:
+    """Run a BaseBranchOperator subclass as Airflow's BaseBranchOperator.execute
+    does (#2349): render the task's template fields, call choose_branch(context)
+    and follow what it returns. The task comes from the DAG module, as dag.py
+    builds it, so the subclass keeps every argument it was given. The returned
+    ids, group ids included, become the branch decision, and the result is the
+    task's return_value, as on Airflow."""
+    op = _task_from_dags(module_name)
+    log_events.take_over()
+    class_name = type(op).__name__
+    context = _operator_context(task=op)
+    context["params"] = {**_task_params(op), **context["params"]}
+    on_failure_callback = _on_failure_from_task_object(op)
+    try:
+        _render_operator_fields(op, class_name, context)
+    except TemplateRenderError as exc:
+        _lifecycle(str(exc))
+        context["exception"] = exc
+        _maybe_fire_on_failure_callback(context, on_failure_callback, module_name)
+        raise
+    _lifecycle(f"executing {class_name}.choose_branch()")
+    try:
+        with _current_context(context):
+            result = op.choose_branch(context)
+    except Exception as exc:  # noqa: BLE001 (surface user errors to the log)
+        if _is_skip_exc(exc):
+            _signal_skip(exc, class_name)
+        _lifecycle(f"{class_name}.choose_branch raised {type(exc).__name__}: {exc}")
+        sys.stdout.flush()
+        sys.stderr.flush()
+        context["exception"] = exc
+        _maybe_fire_on_failure_callback(context, on_failure_callback, module_name)
+        raise
+    _write_return(result)
+    branch.record(result, context["ti"].pushed, _lifecycle)
+    _write_xcom_pushes(context["ti"].pushed)
 
 
 def _split_nested(fn_name: str) -> tuple[str, bool]:
@@ -1185,6 +1230,7 @@ def run_operator(operator_class: str, args: dict) -> None:
     log_events.take_over()
     task_id = os.environ.get("LEOFLOW_TASK_ID", class_name)
     op = op_cls(task_id=task_id, **_merge_operator_xcom(_decode_operator_args(dict(args))))
+    chosen = _capture_branch(op)
 
     context = _operator_context(task=op)
     # Task-level params= sit on op.params; Airflow renders {{ params.x }} against
@@ -1223,8 +1269,35 @@ def run_operator(operator_class: str, args: dict) -> None:
         _maybe_fire_on_failure_callback(context, _operator_failure_callback(op))
         raise
     _write_return(result)
+    if chosen is not None:
+        if not chosen:
+            raise branch.BranchDecisionError(
+                f"{class_name}.execute returned without choosing the tasks to follow")
+        branch.record(chosen[-1], context["ti"].pushed, _lifecycle)
     _write_extra_links(op, context["ti"].pushed)
     _write_xcom_pushes(context["ti"].pushed)
+
+
+def _capture_branch(op) -> list | None:
+    """For a branch provider operator (BranchSQLOperator, #2349), replace the
+    instance's skip_all_except and do_branch so the ids its execute chooses are
+    kept for the agent instead of skipping tasks through Airflow's metadata
+    database. Returns the list the chosen ids are appended to, or None for a
+    task that is not a branch."""
+    if os.environ.get(branch.BRANCH_KIND_ENV) != "branch":
+        return None
+    chosen: list = []
+
+    def skip_all_except(ti, branch_task_ids):
+        chosen.append(branch_task_ids)
+
+    def do_branch(context, branches_to_execute):
+        chosen.append(branches_to_execute)
+        return branches_to_execute
+
+    op.skip_all_except = skip_all_except
+    op.do_branch = do_branch
+    return chosen
 
 
 def _render_operator_fields(op, class_name: str, context: dict) -> None:

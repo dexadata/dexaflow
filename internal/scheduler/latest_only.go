@@ -11,17 +11,33 @@ import (
 // runTriggerManual is the dag_runs.trigger of a run started by hand.
 const runTriggerManual = "manual"
 
-// settleWithoutDispatch turns the scheduled of a latest_only task into its
-// verdict (#2348): the scheduler answers the question itself, so the task is
-// never dispatched. It succeeds at once with a branch decision that follows
-// every direct child when the run is the latest, and none of them otherwise,
-// which the branch filter then skips (ADR 0064 D2). Every other transition is
-// returned as is.
+// settleWithoutDispatch turns the scheduled of a task the scheduler decides
+// itself into its verdict: the task is never dispatched. A latest_only task
+// (#2348) succeeds at once with a branch decision that follows every direct
+// child when the run is the latest, and none of them otherwise; a time_branch
+// (#2349) follows one of its two lists. The branch filter then skips the
+// children left out (ADR 0064 D2). Every other transition is returned as is.
 func settleWithoutDispatch(run RunState, g *TaskGraph, s int, t PlannedTransition) PlannedTransition {
-	if t.To != domain.TaskStateScheduled || run.Tasks[s].Type != domain.TaskTypeLatestOnly {
+	if t.To != domain.TaskStateScheduled {
 		return t
 	}
-	return settleLatestOnlyTransition(run, g, s, t.TaskID)
+	if settled, ok := settleDecidedTransition(run, g, s); ok {
+		return settled
+	}
+	return t
+}
+
+// settleDecidedTransition is the success, with its decision, of the task in
+// slot s when the scheduler decides it itself: a latest_only (#2348) or a
+// time_branch (#2349). ok is false for any other type.
+func settleDecidedTransition(run RunState, g *TaskGraph, s int) (PlannedTransition, bool) {
+	switch run.Tasks[s].Type { //nolint:exhaustive // the other types are dispatched
+	case domain.TaskTypeLatestOnly:
+		return settleLatestOnlyTransition(run, g, s, run.Tasks[s].TaskID), true
+	case domain.TaskTypeTimeBranch:
+		return settleTimeBranchTransition(run, s), true
+	}
+	return PlannedTransition{}, false
 }
 
 // settleLatestOnlyTransition is the success, with its decision, of the
@@ -71,22 +87,65 @@ func isLatestRun(run RunState) bool {
 	return !run.Now.After(next)
 }
 
-// settleLatestOnly writes a latest_only task's success and decision (#2348).
-// A row that moved on since the tick's snapshot is left alone and counted as
-// superseded, as the batched transitions do.
+// settleLatestOnly writes the success and decision of a task the scheduler
+// decides itself, a latest_only (#2348) or a time_branch (#2349). A row that
+// moved on since the tick's snapshot is left alone and counted as superseded,
+// as the batched transitions do.
 func (s *Scheduler) settleLatestOnly(ctx context.Context, run RunState, t PlannedTransition) error {
+	kind := string(domain.TaskTypeLatestOnly)
+	for i := range run.Tasks {
+		if run.Tasks[i].TaskID == t.TaskID && run.Tasks[i].Type == domain.TaskTypeTimeBranch {
+			kind = string(domain.TaskTypeTimeBranch)
+			break
+		}
+	}
 	applied, err := s.store.SettleLatestOnly(ctx, run.RunID, t.TaskID, *t.Decision)
 	if err != nil {
-		return fmt.Errorf("settling latest_only %s: %w", t.TaskID, err)
+		return fmt.Errorf("settling %s %s: %w", kind, t.TaskID, err)
 	}
 	if s.recorder == nil {
 		return nil
 	}
 	if !applied {
-		s.recorder.RecordSchedulerDecision("latest_only_superseded")
+		s.recorder.RecordSchedulerDecision(kind + "_superseded")
 		return nil
 	}
-	s.recorder.RecordSchedulerDecision("latest_only")
+	s.recorder.RecordSchedulerDecision(kind)
 	s.recorder.RecordTaskTransition(string(run.States[t.TaskID]), string(domain.TaskStateSuccess), run.DagID)
 	return nil
+}
+
+// settleTimeBranchTransition is the success, with its decision, of the
+// time_branch task in slot s (#2349): the list its spec follows at the run's
+// reference instant. A spec that cannot be read (registration validates it,
+// so only a damaged row) follows nothing, which skips every direct child
+// rather than running both sides.
+func settleTimeBranchTransition(run RunState, s int) PlannedTransition {
+	t := run.Tasks[s]
+	decision := domain.BranchDecision{FollowTaskIDs: []string{}}
+	if t.TimeBranch != nil {
+		if follow, err := t.TimeBranch.Follow(timeBranchReference(run, t.TimeBranch)); err == nil {
+			decision.FollowTaskIDs = append(decision.FollowTaskIDs, follow...)
+		}
+	}
+	return PlannedTransition{TaskID: t.TaskID, To: domain.TaskStateSuccess, Decision: &decision}
+}
+
+// timeBranchReference is the instant a time_branch decides on: the run's
+// logical date for use_task_logical_date, its run_after (the queued time
+// here) when it has none, as Airflow falls back; otherwise the current time.
+// A zero Now (a test seam the planner uses elsewhere too) reads the clock.
+func timeBranchReference(run RunState, spec *domain.TimeBranchSpec) time.Time {
+	if spec.UseLogicalDate {
+		if logical, err := time.Parse(time.RFC3339Nano, run.LogicalDate); err == nil {
+			return logical
+		}
+		if !run.QueuedAt.IsZero() {
+			return run.QueuedAt
+		}
+	}
+	if run.Now.IsZero() {
+		return time.Now()
+	}
+	return run.Now
 }
