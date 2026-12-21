@@ -402,3 +402,40 @@ Choices made while building v1a, the lifecycle events:
 - **Delivery is best effort**: one goroutine on the scheduler leader sends a
   bounded queue (4,096); a full queue drops and counts
   (`dexaflow_lineage_events_total`); no retry, no persistence.
+
+
+## Amendment C (2026-12-21): dbt datasets come from the run in the pod (#760)
+
+The dbt provider of A3 reads the run, not the compile. D3 preferred stamping
+datasets into the task spec at compile time (option a). The manifest of a
+compile, though, is made by `dbt parse` with the author's profile, and the
+database and schema it names can differ from the ones the task's managed
+connection writes to in the pod. The catalog then misses silently, the failure
+A5 names. So v1b takes option (b), from the pod:
+
+- **The agent reads the artifacts of the attempt**: after the task's process
+  exits 0, `run_results.json` and `manifest.json` in the process's
+  `DBT_TARGET_PATH`, when the results were written during the attempt (a warm
+  worker keeps one target path). Outputs are the seeds, snapshots and
+  non-ephemeral models whose result is `success`; inputs are their parents,
+  sources included, through ephemeral models, minus what the same run wrote.
+  No runtime step is added to the task's command, so a DAG compiled before
+  this change, or an image whose runtime predates it, reports too.
+- **Where the warehouse lives** comes from the managed connection the
+  command's `--dbt-profile` step names: host and port, Snowflake account or
+  DuckDB file, never a credential.
+- **The report travels as the reserved `_lineage` XCom** of the task, next to
+  `_extra_links`: no proto field, no migration. The emitter reads it on its
+  sender goroutine when the run settles and adds it to the task's `COMPLETE`
+  event. A failed task reports nothing, and a read that fails sends the event
+  without datasets.
+- **The report carries structured parts** (`internal/lineage/dataset`), and
+  the single naming function of A5 runs on the control plane, so a fix to a
+  warehouse's naming applies to reports already stored.
+- **Bounds**: 1,000 inputs and 1,000 outputs per task, and the 256 KB bound of
+  every XCom.
+
+Left out: column lineage, datasets on `FAIL` events, the nodes an earlier
+attempt built when a retry resumes with `dbt retry`, and the connection
+provider of A3 (datasets a non-dbt task declares). A task may push its own
+`_lineage` XCom; it claims datasets for its own events only.
