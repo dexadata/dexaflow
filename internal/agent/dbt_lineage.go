@@ -19,9 +19,11 @@ import (
 )
 
 // maxDbtArtifactBytes bounds each dbt artifact the agent reads for lineage. A
-// manifest of several thousand models stays well under it; a larger file is
-// skipped, so a runaway project costs a log line, not the agent's memory.
-const maxDbtArtifactBytes = 128 << 20
+// manifest of several thousand models stays well under it, and the dbt
+// process that wrote it, gone by then, held far more of the same container's
+// memory. A larger file is skipped, so a runaway project costs a log line,
+// not the agent's memory.
+const maxDbtArtifactBytes = 64 << 20
 
 // dbtProfileFlag is the runtime step a dbt task with a managed connection
 // runs first (internal/dbt decorateCommands); the word after it is the
@@ -110,8 +112,9 @@ func dbtLineage(argv, env []string, since time.Time) (dataset.Report, bool, erro
 		return dataset.Report{}, false, err
 	}
 	// A warm worker keeps one target path across attempts: results older
-	// than this attempt belong to another one.
-	if info.ModTime().Before(since) {
+	// than this attempt belong to another one. The comparison is to the
+	// second, because some file systems keep no finer time.
+	if info.ModTime().Before(since.Truncate(time.Second)) {
 		return dataset.Report{}, false, nil
 	}
 	var results dbtRunResults

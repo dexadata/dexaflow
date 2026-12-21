@@ -435,5 +435,7 @@ A5 names. So v1b takes option (b), from the pod:
 - **Bounds**: 1,000 inputs and 1,000 outputs per task, and the 256 KB bound of
   every XCom.
 
-Left out: column lineage, datasets on `FAIL` events, and the connection
-provider of A3 (datasets a non-dbt task declares).
+Left out: column lineage, datasets on `FAIL` events, the nodes an earlier
+attempt built when a retry resumes with `dbt retry`, and the connection
+provider of A3 (datasets a non-dbt task declares). A task may push its own
+`_lineage` XCom; it claims datasets for its own events only.

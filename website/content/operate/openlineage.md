@@ -72,7 +72,10 @@ and its `COMPLETE` event lists them as `inputs` and `outputs`.
   reads it when the run settles. It shows in the task's XCom tab. Reading it
   is best effort: a dbt task never fails because of it.
 - A failed task's event carries no datasets, and nor does a task whose XCom
-  expired before the run settled.
+  expired before the run settled. A retry that resumes a fused group with
+  `dbt retry` reports only the nodes that retry ran.
+- A task can write its own `_lineage` XCom through `xcom_push`. It then
+  claims datasets for its own events only, never for another task.
 
 ## Configuration
 
