@@ -37,7 +37,7 @@ lines:
   - platform: PostgreSQL
     version: '18'
     status: Tested in CI
-    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests, E2E Lite), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) and every other workflow with a database; the version the [production profile](/operate/production-profile/) names"
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests, E2E Lite), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) and every other workflow with a database; the recommended version for a new install, the one Lite starts and the [production profile](/operate/production-profile/) points to"
   - platform: PostgreSQL
     version: '16'
     status: Tested in CI
