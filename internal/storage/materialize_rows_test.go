@@ -28,7 +28,7 @@ func TestTaskInstanceRowsCarryPoolSlots(t *testing.T) {
 		TenantID:  tenant,
 		DagRunID:  run,
 		TaskIds:   []string{"big", "unset", "zero"},
-		Operators: []string{"python", "bash", "python"},
+		Operators: []string{"PythonOperator", "BashOperator", "PythonOperator"}, // the class the UI shows (#2847)
 		MaxTries:  []int32{3, 1, 1},
 		Pools:     []string{"gpu", "", ""},
 		PoolSlots: []int32{4, 1, 1},

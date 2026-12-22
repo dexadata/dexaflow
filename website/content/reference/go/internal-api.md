@@ -757,7 +757,7 @@ type DagRunRepository interface {
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L348-L350>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L250-L252>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -768,7 +768,7 @@ type DagSourceReader interface {
 ```
 
 <a name="DagSpecReader"></a>
-## type [DagSpecReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_structure.go#L16-L18>)
+## type [DagSpecReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_structure.go#L15-L17>)
 
 DagSpecReader reads the parsed spec of a DAG's current version, the source of task topology for the grid and graph views.
 

@@ -235,6 +235,38 @@
         },
         "ui_fgcolor": {
           "type": "string"
+        },
+        "upstream_group_ids": {
+          "type": "array",
+          "description": "Groups wired straight upstream of this group (upstream >> group), as Airflow's TaskGroup records them, for the graph's join nodes (#2848). Display only: the dependencies run from the tasks' depends_on.",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "downstream_group_ids": {
+          "type": "array",
+          "description": "Groups wired straight downstream of this group (group >> downstream), for the graph's join nodes (#2848).",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "upstream_task_ids": {
+          "type": "array",
+          "description": "Tasks wired straight upstream of this group (task >> group), for the graph's join nodes (#2848).",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "downstream_task_ids": {
+          "type": "array",
+          "description": "Tasks wired straight downstream of this group (group >> task), for the graph's join nodes (#2848).",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
         }
       }
     },

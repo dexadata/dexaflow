@@ -498,7 +498,10 @@ func taskInstanceRows(tenantID, runID pgtype.UUID, tasks []domain.TaskSpec) quer
 	}
 	for i, t := range tasks {
 		rows.TaskIds[i] = t.TaskID
-		rows.Operators[i] = string(t.Type)
+		// The operator class the UI shows for the instance (#2847). Nothing
+		// decides on this column for a task's instance; only the run's
+		// callback row stores its kind there, and it does not come through here.
+		rows.Operators[i] = t.OperatorName()
 		rows.MaxTries[i] = 1
 		if t.Retries != nil {
 			rows.MaxTries[i] = toInt32(*t.Retries + 1)

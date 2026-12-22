@@ -4,7 +4,6 @@ import (
 	"container/heap"
 	"context"
 	"net/http"
-	"sort"
 
 	"github.com/gin-gonic/gin"
 
@@ -187,23 +186,9 @@ func structureDataHandler(specs DagSpecReader) gin.HandlerFunc {
 			handleRepoError(c, err)
 			return
 		}
-		sorted := topoSortTasks(spec.Tasks)
 		out := structureDataDTO{
 			Nodes: structureNodes(buildUITree(spec)),
-			Edges: make([]structureEdgeDTO, 0),
-		}
-		known := make(map[string]bool, len(sorted))
-		for _, t := range sorted {
-			known[t.TaskID] = true
-		}
-		for _, t := range sorted {
-			deps := append([]string(nil), t.DependsOn...)
-			sort.Strings(deps)
-			for _, dep := range deps {
-				if known[dep] {
-					out.Edges = append(out.Edges, structureEdgeDTO{SourceID: dep, TargetID: t.TaskID})
-				}
-			}
+			Edges: graphEdges(spec),
 		}
 		c.JSON(http.StatusOK, out)
 	}

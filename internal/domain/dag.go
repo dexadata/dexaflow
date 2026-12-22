@@ -217,6 +217,14 @@ type TaskGroupSpec struct {
 	Tooltip   string `json:"tooltip,omitempty"`
 	UIColor   string `json:"ui_color,omitempty"`
 	UIFgColor string `json:"ui_fgcolor,omitempty"`
+	// The groups and tasks wired straight to the group (group >> group,
+	// task >> group, group >> task), as Airflow's TaskGroup records them. The
+	// graph draws those edges through the group's join nodes (#2848). Display
+	// only: what runs after what is each task's DependsOn.
+	UpstreamGroupIDs   []string `json:"upstream_group_ids,omitempty"`
+	DownstreamGroupIDs []string `json:"downstream_group_ids,omitempty"`
+	UpstreamTaskIDs    []string `json:"upstream_task_ids,omitempty"`
+	DownstreamTaskIDs  []string `json:"downstream_task_ids,omitempty"`
 }
 
 // TaskSpec describes a single unit of work within a DAG.
