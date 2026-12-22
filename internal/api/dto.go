@@ -214,6 +214,7 @@ type taskInstanceCollectionDTO struct {
 }
 
 func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
+	ti = asAirflowShowsIt(ti)
 	var state *string
 	if ti.State != "" && ti.State != domain.TaskStateNone {
 		s := string(ti.State)
@@ -297,6 +298,34 @@ func renderedMapIndex(idx int) *string {
 	}
 	s := strconv.Itoa(idx)
 	return &s
+}
+
+// asAirflowShowsIt is ti as Airflow reports a task the scheduler settled
+// without running it (upstream_failed, skipped by a trigger rule, removed),
+// one that never started (#2867): the decision time, stored as its end, as
+// both start and end with no duration, and try 0 when it is the task's first
+// try. The row keeps its own attempt number and a null start, which the
+// attempt bookkeeping and the usage events read (ADR 0096).
+func asAirflowShowsIt(ti domain.TaskInstance) domain.TaskInstance {
+	switch ti.State {
+	case domain.TaskStateUpstreamFailed, domain.TaskStateSkipped, domain.TaskStateRemoved:
+	default:
+		return ti
+	}
+	if ti.ScheduledAt != nil || ti.QueuedAt != nil || ti.StartedAt != nil {
+		return ti // it ran (a wait stamps a start without scheduled or queued)
+	}
+	// Try 0 only for a first try: a row settled after a clear keeps its
+	// number, so its earlier tries stay reachable and no two attempts read 0.
+	if ti.TryNumber == 1 {
+		ti.TryNumber = 0
+	}
+	if ti.StartedAt == nil && ti.EndedAt != nil {
+		ti.StartedAt = ti.EndedAt
+		zero := 0.0
+		ti.Duration = &zero
+	}
+	return ti
 }
 
 // triggeredBy is Airflow's triggered_by for a run of runType (#2868). A manual

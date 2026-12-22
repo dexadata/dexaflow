@@ -955,7 +955,7 @@ type FavoriteStore interface {
 ```
 
 <a name="GridSummaries"></a>
-## type [GridSummaries](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L155-L158>)
+## type [GridSummaries](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L156-L159>)
 
 GridSummaries is the computed body of one ti\_summaries poll: the records in request order and their ETag. It is what a GridSummaryCache shares.
 
@@ -967,7 +967,7 @@ type GridSummaries struct {
 ```
 
 <a name="GridSummaryCache"></a>
-## type [GridSummaryCache](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L165>)
+## type [GridSummaryCache](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L166>)
 
 GridSummaryCache shares the computed ti\_summaries of one key across the polls of every open grid for a short TTL \(\#2737\): load runs once per key per TTL. The key already names the tenant, the DAG and the run set; the auth chain runs on every request before the cache is read. nil reads through.
 
@@ -1359,7 +1359,7 @@ type ResourceAuditWriter interface {
 ```
 
 <a name="RunVersionLabeler"></a>
-## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L308-L310>)
+## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L309-L311>)
 
 RunVersionLabeler reads the version label of many runs of one DAG in one query. The storage repository implements it; a DagRunRepository without it falls back to one GetDagRun per run.
 
