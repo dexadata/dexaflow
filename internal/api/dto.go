@@ -135,6 +135,7 @@ func toDagRunDTO(r domain.DagRun) dagRunDTO {
 		Note:              strPtrOrNil(r.Note),
 		DagVersions:       []any{},
 		Duration:          dur,
+		TriggeredBy:       triggeredBy(r.RunType),
 	}
 	if r.Version != "" {
 		// The SPA's clear dialog renders its "Run with latest bundle version"
@@ -218,7 +219,9 @@ func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
 		s := string(ti.State)
 		state = &s
 	}
-	op := strPtrOrNil(ti.Operator)
+	// Instances recorded before #2847 stored the task type; show the class
+	// the type stands for where there is one.
+	op := strPtrOrNil(domain.LegacyOperatorName(ti.Operator))
 	// Defaults so the task panel never shows blank fields for values every task
 	// has (Airflow shows queue "default", priority_weight, the run user).
 	queue := "default"
@@ -301,4 +304,24 @@ func renderedMapIndex(idx int) *string {
 // retries on top of the first try.
 func airflowMaxTries(budget int) int {
 	return max(budget-1, 0)
+}
+
+// triggeredBy is Airflow's triggered_by for a run of runType (#2868). A manual
+// run reads rest_api: the API does not record whether the request came from
+// the UI, the CLI or a TriggerDagRunOperator. An unknown type reads null.
+func triggeredBy(runType string) *string {
+	var v string
+	switch runType {
+	case "scheduled":
+		v = "timetable"
+	case "backfill":
+		v = "backfill"
+	case "dataset", "asset_triggered":
+		v = "asset"
+	case "manual":
+		v = "rest_api"
+	default:
+		return nil
+	}
+	return &v
 }

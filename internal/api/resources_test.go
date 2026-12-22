@@ -938,8 +938,10 @@ func TestDagRunsListAndCreate(t *testing.T) {
 		t.Errorf("list runs = %d", rec.Code)
 	}
 	rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/dagRuns", `{"dag_run_id":"manual__1"}`)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create run = %d, want 201 (%s)", rec.Code, rec.Body.String())
+	// Airflow 3.3 answers a trigger with 200, as the spec says (#2868); the
+	// generated client reads the run only from a 200.
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create run = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
 	var run dagRunDTO
 	if err := json.Unmarshal(rec.Body.Bytes(), &run); err != nil {
@@ -985,8 +987,8 @@ func TestDagRunsWildcardReturnsEmptyCollection(t *testing.T) {
 
 func TestDagRunCreateGeneratesRunID(t *testing.T) {
 	rec := authGet(authedServer(), http.MethodPost, "/api/v2/dags/etl/dagRuns", `{}`)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create run with empty body = %d, want 201 (%s)", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create run with empty body = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
 	var run dagRunDTO
 	if err := json.Unmarshal(rec.Body.Bytes(), &run); err != nil {

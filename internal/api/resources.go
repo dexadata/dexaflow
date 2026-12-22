@@ -883,7 +883,8 @@ func createDagRunHandler(repo DagRunRepository, specs DagSpecReader, audit Audit
 		}
 		// Audit the trigger (run-level: no task) with the acting user as owner.
 		recordTaskAudit(c, audit, "dagrun."+run.RunType+".trigger", created.RunID, "", 0)
-		c.JSON(http.StatusCreated, toDagRunDTO(created))
+		// 200, as Airflow 3.3 and the OpenAPI spec answer a trigger (#2868).
+		c.JSON(http.StatusOK, toDagRunDTO(created))
 	}
 }
 

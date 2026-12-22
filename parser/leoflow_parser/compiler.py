@@ -542,6 +542,9 @@ def _load_dags_airflow(source: str):
 # Airflow's TaskGroup defaults: a group that keeps them emits neither key.
 _GROUP_UI_DEFAULTS = {"ui_color": "CornflowerBlue", "ui_fgcolor": "#000"}
 
+_GROUP_NEIGHBORS = ("upstream_group_ids", "downstream_group_ids",
+                     "upstream_task_ids", "downstream_task_ids")
+
 
 def _group_id(group) -> str | None:
     """A group's full id, or None for Airflow's root group (no id)."""
@@ -569,6 +572,13 @@ def _task_groups(dag) -> list[dict[str, Any]]:
             value = getattr(group, key, default)
             if value and value != default:
                 entry[key] = str(value)
+        # The groups and tasks wired straight to the group, which the graph
+        # draws through the group's join nodes (#2848). Real Airflow keeps the
+        # same four sets; the root group's id is None and is left out.
+        for key in _GROUP_NEIGHBORS:
+            ids = sorted(str(i) for i in (getattr(group, key, None) or ()) if i)
+            if ids:
+                entry[key] = ids
         out.append(entry)
     return out
 

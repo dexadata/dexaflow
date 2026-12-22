@@ -229,3 +229,58 @@ func TestDagSourceReturnsPythonWhenCaptured(t *testing.T) {
 		t.Errorf("content leaked the compiled spec JSON instead of the Python source")
 	}
 }
+
+// The graph names each node's operator class, as Airflow does, not the
+// Dexaflow task type (#2847).
+func TestStructureDataNamesOperatorClass(t *testing.T) {
+	spec := domain.DAGSpec{
+		DagID:      "etl",
+		TaskGroups: []domain.TaskGroupSpec{{GroupID: "stage"}},
+		Tasks: []domain.TaskSpec{
+			{TaskID: "wait_for_upstream_dag", Type: domain.TaskTypeExternalWait},
+			{TaskID: "stage.load_snapshot", Type: domain.TaskTypeAirflowOperator, TaskGroup: "stage", DependsOn: []string{"wait_for_upstream_dag"},
+				OperatorClass: "airflow.providers.google.cloud.operators.bigquery.BigQueryInsertJobOperator"},
+			{TaskID: "notify", Type: domain.TaskTypePython, DependsOn: []string{"stage.load_snapshot"}},
+		},
+	}
+	rec := authGet(structureServer(&fakeSpecReader{spec: spec}), http.MethodGet, "/ui/structure/structure_data?dag_id=etl", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("structure_data = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var sd struct {
+		Nodes []struct {
+			ID       string  `json:"id"`
+			Operator *string `json:"operator"`
+			Children *[]struct {
+				ID       string  `json:"id"`
+				Operator *string `json:"operator"`
+			} `json:"children"`
+		} `json:"nodes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &sd); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, n := range sd.Nodes {
+		if n.Operator != nil {
+			got[n.ID] = *n.Operator
+		}
+		if n.Children != nil {
+			for _, k := range *n.Children {
+				if k.Operator != nil {
+					got[k.ID] = *k.Operator
+				}
+			}
+		}
+	}
+	want := map[string]string{
+		"wait_for_upstream_dag": "ExternalTaskSensor",
+		"stage.load_snapshot":   "BigQueryInsertJobOperator",
+		"notify":                "PythonOperator",
+	}
+	for id, op := range want {
+		if got[id] != op {
+			t.Errorf("node %s operator = %q, want %q (all: %v)", id, got[id], op, got)
+		}
+	}
+}
