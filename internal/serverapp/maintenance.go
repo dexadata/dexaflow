@@ -40,7 +40,7 @@ const logRetention = 30 * 24 * time.Hour
 const lowDiskWarnBytes = 1 << 30 // 1 GiB
 
 // operations are idempotent, so it is safe on every replica.
-func startCleanup(ctx context.Context, idx *storage.XComIndex, sink logs.Sink, dataDir string, logger *slog.Logger) {
+func startCleanup(ctx context.Context, idx *storage.XComIndex, taskState *storage.TaskStateRepo, sink logs.Sink, dataDir string, logger *slog.Logger) {
 	// Only a self-managing sink prunes: the disk sink deletes old files, while the
 	// object-store sink leaves retention to bucket lifecycle policy and does not
 	// implement logs.Pruner, so the janitor skips it.
@@ -56,6 +56,10 @@ func startCleanup(ctx context.Context, idx *storage.XComIndex, sink logs.Sink, d
 				gatedtick.SafeCycle("cleanup", logger, func() {
 					if err := idx.PurgeExpired(ctx); err != nil {
 						logger.Error("purging expired xcom index", "error", err)
+					}
+					// Task state keys past their retention (ADR 0124).
+					if err := taskState.PurgeExpired(ctx); err != nil {
+						logger.Error("purging expired task state", "error", err)
 					}
 					if canPrune {
 						if err := pruner.Prune(time.Now(), logRetention); err != nil {

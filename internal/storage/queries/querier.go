@@ -83,6 +83,8 @@ type Querier interface {
 	// The DAG's stored next due time goes with its runs (#2175), and the slots of
 	// the deleted runs are never recorded as missed (#2631).
 	ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error)
+	// Deletes every key for the live attempt the credential names.
+	ClearTaskStateIfLive(ctx context.Context, arg ClearTaskStateIfLiveParams) (int64, error)
 	// The reconciler confirms a provisional infra mark (ADR 0052 amendment, part
 	// 2): the attempt's pods show no SUCCESS record and no task container still
 	// running, so the guess stands and the planner may re-place. Guarded on the
@@ -276,6 +278,8 @@ type Querier interface {
 	// every minute, so the table holds only what is live or just expired (a CLI
 	// polling a just-expired sign-in still hears expired_token).
 	DeleteExpiredCLIDevices(ctx context.Context) (int64, error)
+	// The cleanup's sweep of keys past their retention.
+	DeleteExpiredTaskState(ctx context.Context) (int64, error)
 	// Deletes the oldest usage events in serving order, (xid, id), up to
 	// row_limit, stopping at the first one recorded at or after the cutoff, so the
 	// deleted rows are always a prefix of what the service API serves. Only
@@ -300,6 +304,14 @@ type Querier interface {
 	// whole even when it alone exceeds the limit, so a run larger than a batch is
 	// still deleted (the janitor sets it when the batch has its whole limit left).
 	DeleteTaskInstancesOfRuns(ctx context.Context, arg DeleteTaskInstancesOfRunsParams) (int64, error)
+	// Deletes one key of a task instance, or every key when key is NULL, for the
+	// REST API.
+	DeleteTaskStateByName(ctx context.Context, arg DeleteTaskStateByNameParams) (int64, error)
+	// Wipes the state of the task instances a clear is resetting, in the clear's
+	// transaction, as Airflow does (ADR 0124).
+	DeleteTaskStateForTasks(ctx context.Context, arg DeleteTaskStateForTasksParams) error
+	// Deletes one key for the live attempt the credential names.
+	DeleteTaskStateKeyIfLive(ctx context.Context, arg DeleteTaskStateKeyIfLiveParams) (int64, error)
 	DeleteTenantAuditLog(ctx context.Context, arg DeleteTenantAuditLogParams) (int64, error)
 	// Remove every role grant for a user: the delete half of the IdP-authoritative
 	// reconcile that sets the grants to exactly the group-mapped set on each login.
@@ -531,6 +543,9 @@ type Querier interface {
 	// alone (ADR 0092). The caller resolved the role in its tenant first
 	// (GetRoleByName), so the tenant predicate is on that lookup.
 	GetRolePermissionsByID(ctx context.Context, roleID pgtype.UUID) ([]GetRolePermissionsByIDRow, error)
+	// Reads one unexpired key of the task instance (dag_run_id, task_id) in the
+	// tenant. Any attempt of the task instance may read.
+	GetTaskState(ctx context.Context, arg GetTaskStateParams) (GetTaskStateRow, error)
 	GetTenantByName(ctx context.Context, name string) (GetTenantByNameRow, error)
 	// The suspension is read with the limits, so run creation learns both from
 	// the one row it already reads (#2181).
@@ -970,6 +985,9 @@ type Querier interface {
 	// grid and a clear's version decision see only the tasks the DAG declares.
 	ListTaskInstancesByRun(ctx context.Context, arg ListTaskInstancesByRunParams) ([]TaskInstance, error)
 	ListTaskInstancesFiltered(ctx context.Context, arg ListTaskInstancesFilteredParams) ([]TaskInstance, error)
+	// Every unexpired key of a task instance, for the REST API, by the names the
+	// API carries (tenant, DAG, run, task).
+	ListTaskState(ctx context.Context, arg ListTaskStateParams) ([]ListTaskStateRow, error)
 	// Which (run, task) pairs have an instance of the task in a run of the run's
 	// DAG with an earlier logical date (#2350): Airflow's _has_any_prior_tis,
 	// read by ignore_first_depends_on_past when the previous run has no
@@ -1636,6 +1654,12 @@ type Querier interface {
 	// user marks failed is neither re-placed nor overridden by a late SUCCESS
 	// record (ADR 0052 amendment).
 	SetTaskInstanceStateByUser(ctx context.Context, arg SetTaskInstanceStateByUserParams) error
+	// Writes one key for the attempt the credential names, only while that
+	// attempt is live: the predicate of IsTaskInstanceLive, so a reaped or
+	// superseded attempt cannot leave state for the next try (ADR 0051). A task
+	// instance holds at most max_keys live keys: a new key past it writes
+	// nothing. Zero rows means not live or full; the caller tells them apart.
+	SetTaskStateIfLive(ctx context.Context, arg SetTaskStateIfLiveParams) (int64, error)
 	// Writes the one row of usage_events_switch that the usage event trigger
 	// reads (ADR 0096 point 7). It reports a row only when the value moved, so
 	// the leader can log a change and stay quiet when it rewrites the same value.

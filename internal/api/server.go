@@ -257,6 +257,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	registerUIStubs(r, deps.Stores.Specs, deps.Stores.DagRuns)
 	registerAPIStubs(r)
 	registerAirflow33Unserved(r)
+	registerTaskStateStore(r, deps.Stores.TaskState)
 	if deps.UI.SPA != nil {
 		static := gin.WrapH(http.StripPrefix("/static", deps.UI.SPA.StaticHandler()))
 		r.GET("/static/*filepath", static)
