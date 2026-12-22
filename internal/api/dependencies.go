@@ -358,7 +358,10 @@ type StoreDeps struct {
 	Tasks    TaskInstanceRepository
 	Versions DagVersionRepository
 	Xcoms    XComReader
-	Logs     LogReader
+	// TaskState serves the task state store routes (ADR 0124); nil answers
+	// an empty list and leaves the rest unserved.
+	TaskState TaskStateStore
+	Logs      LogReader
 	// EphemeralLogs indicates that task logs reside on an ephemeral storage volume
 	// (such as an emptyDir PVC fallback) that is lost on pod restart. When true,
 	// missing logs for terminal task instances explain that logs did not survive

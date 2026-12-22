@@ -103,6 +103,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type StoreDeps](<#StoreDeps>)
 - [type TaskInstanceRepository](<#TaskInstanceRepository>)
 - [type TaskPodSettings](<#TaskPodSettings>)
+- [type TaskStateStore](<#TaskStateStore>)
 - [type TaskSummaryReader](<#TaskSummaryReader>)
 - [type TenantDagRunLister](<#TenantDagRunLister>)
 - [type TokenRenewer](<#TokenRenewer>)
@@ -851,7 +852,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L405>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L408>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -1466,7 +1467,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L355-L394>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L355-L397>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1477,7 +1478,10 @@ type StoreDeps struct {
     Tasks    TaskInstanceRepository
     Versions DagVersionRepository
     Xcoms    XComReader
-    Logs     LogReader
+    // TaskState serves the task state store routes (ADR 0124); nil answers
+    // an empty list and leaves the rest unserved.
+    TaskState TaskStateStore
+    Logs      LogReader
     // EphemeralLogs indicates that task logs reside on an ephemeral storage volume
     // (such as an emptyDir PVC fallback) that is lost on pod restart. When true,
     // missing logs for terminal task instances explain that logs did not survive
@@ -1559,6 +1563,18 @@ type TaskPodSettings struct {
     ServiceAccounts ServiceAccountReader
     // Unread says why ServiceAccounts is nil.
     Unread string
+}
+```
+
+<a name="TaskStateStore"></a>
+## type [TaskStateStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/task_state.go#L23-L26>)
+
+TaskStateStore reads and deletes a task instance's state by the names the API carries. storage.TaskStateRepo implements it.
+
+```go
+type TaskStateStore interface {
+    ListTaskState(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskStateEntry, error)
+    DeleteTaskState(ctx context.Context, tenant, dagID, runID, taskID string, key *string) (int64, error)
 }
 ```
 

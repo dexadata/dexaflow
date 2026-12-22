@@ -91,6 +91,24 @@ func (f *fakeClient) GetTaskSpec(context.Context, *agentv1.GetTaskSpecRequest, .
 	return f.spec, nil
 }
 
+// The task state RPCs (ADR 0124) answer Unimplemented, as an older control
+// plane does; stateClient in task_state_bridge_test.go serves them.
+func (f *fakeClient) GetTaskState(context.Context, *agentv1.GetTaskStateRequest, ...grpc.CallOption) (*agentv1.GetTaskStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "no task state store")
+}
+
+func (f *fakeClient) SetTaskState(context.Context, *agentv1.SetTaskStateRequest, ...grpc.CallOption) (*agentv1.SetTaskStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "no task state store")
+}
+
+func (f *fakeClient) DeleteTaskState(context.Context, *agentv1.DeleteTaskStateRequest, ...grpc.CallOption) (*agentv1.DeleteTaskStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "no task state store")
+}
+
+func (f *fakeClient) ClearTaskState(context.Context, *agentv1.ClearTaskStateRequest, ...grpc.CallOption) (*agentv1.ClearTaskStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "no task state store")
+}
+
 // AwaitAssignment satisfies the AgentServiceClient interface (warm-worker
 // transport, ADR 0058 N1b). No single-shot agent test drives it; the embedding
 // fakes (exchangeClient, registerErrClient, secretsErrClient) inherit this stub.

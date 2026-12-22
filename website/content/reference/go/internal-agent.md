@@ -71,6 +71,12 @@ const LogResumedHeaderKey = "dexaflow-log-resumed"
 const ParentPIDEnv = "DEXAFLOW_AGENT_PARENT_PID"
 ```
 
+<a name="TaskStateSocketEnv"></a>TaskStateSocketEnv names the socket the runtime sends its state requests to.
+
+```go
+const TaskStateSocketEnv = "DEXAFLOW_TASK_STATE_SOCKET"
+```
+
 ## Variables
 
 <a name="DefaultMaxFailedHeartbeats"></a>DefaultMaxFailedHeartbeats is how many heartbeats in a row may go unanswered before the agent stops its task \(Runner.MaxFailedHeartbeats, \#2430\): as many as span the attempt token TTL. By then the bearer has lapsed unrenewed, so the attempt can never report again, and the agent\-lost reaper failed it long before. A control plane outage shorter than that, a restart or a failover that the reapers' settling grace forgives, stops nothing.
