@@ -260,7 +260,7 @@ because the task pod has no data for them: `prev_data_interval_start_success`,
 `prev_end_date_success` (the previous successful run),
 `task_reschedule_count`, the asset keys (`inlets`, `outlets`, `inlet_events`,
 `outlet_events`, `triggering_asset_events`, `asset_state_store`),
-`task_state_store`, `expanded_ti_count`,
+`expanded_ti_count`,
 `map_index_template`, `partition_key`, `partition_date`, `reason` and
 `test_mode`. A template that names one renders it as an empty string (an
 empty quoted argument in a bash command). `dag_run` does not carry
@@ -271,6 +271,35 @@ Task SDK, so a Task SDK upgrade that adds a key or a field fails until it is
 provided or listed
 ([#1843](https://github.com/dexadata/dexaflow/issues/1843),
 [#2474](https://github.com/dexadata/dexaflow/issues/2474)).
+
+### The task state store
+
+`context["task_state_store"]` is Airflow 3.3's task state store: JSON values a
+task keeps across its retries, wiped when the task instance is cleared
+([ADR 0124](/project/adrs/0124-task-state-store/),
+[#2854](https://github.com/dexadata/dexaflow/issues/2854)). Operators built on
+the Task SDK's `ResumableJobMixin`, such as `BigQueryInsertJobOperator`, keep
+the id of the job they submitted there, and their next try reattaches to the
+job instead of submitting it again. A task can use it directly:
+
+```python
+from datetime import timedelta
+
+store = context["task_state_store"]
+job_id = store.get("job_id")
+if job_id is None:
+    job_id = submit()
+    store.set("job_id", job_id, retention=timedelta(days=1))
+```
+
+`get(key, default=None)`, `set(key, value, *, retention=None)`, `delete(key)`
+and `clear()` behave as in the Task SDK. A key set without `retention` expires
+after `retention.task_state_store_days` (30 days); `NEVER_EXPIRE` keeps it
+until a clear. A value is at most 64 KiB of JSON, `None` is refused, and a
+task instance holds at most 100 keys. Only the attempt that is running may
+write; a try that a retry or a clear superseded gets an error. A DAG-level
+callback has no state store. The API lists, reads and deletes the keys under
+`.../taskInstances/{task_id}/state-store`.
 
 `params` (#148) are layered as in Airflow: the DAG's declared param defaults,
 then the task's own `params=`, then the run's `conf`, each winning per key. The
