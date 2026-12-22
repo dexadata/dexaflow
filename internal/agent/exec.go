@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -52,6 +54,51 @@ type execRunner struct {
 	groupRecord string
 	// dir is the task's working directory; empty inherits the agent's.
 	dir string
+	// stopGrace is how long a stopped task has between SIGTERM and the
+	// group's SIGKILL (#2854); zero kills at once, as #943 did.
+	stopGrace time.Duration
+}
+
+// TaskStopGraceEnv names the seconds a stopped task is given between SIGTERM
+// and SIGKILL (#2854). The executor sets it on a task pod from the pod's
+// termination grace; it is accepted as LEOFLOW_TASK_STOP_GRACE_SECONDS too.
+const TaskStopGraceEnv = "DEXAFLOW_TASK_STOP_GRACE_SECONDS"
+
+// DefaultTaskStopGrace is the stop grace when TaskStopGraceEnv is unset: ten
+// of the default 30 second pod termination grace, which leaves the agent the
+// rest for its wait on the output pipes, the outcome record and one report.
+const DefaultTaskStopGrace = 10 * time.Second
+
+// MaxTaskStopGrace caps the stop grace, like the pod deadline caps the
+// shutdown tail it budgets (executor.maxDeadlineGraceTerm, 60 s): the grace,
+// the pipe wait and the report must fit inside it.
+const MaxTaskStopGrace = 40 * time.Second
+
+// TaskStopGraceFromEnv reads the stop grace from TaskStopGraceEnv: whole
+// seconds, negative read as zero, capped at MaxTaskStopGrace, and
+// DefaultTaskStopGrace when unset or not a number.
+func TaskStopGraceFromEnv() time.Duration {
+	v := strings.TrimSpace(os.Getenv(TaskStopGraceEnv))
+	if v == "" {
+		v = strings.TrimSpace(os.Getenv("LEOFLOW_TASK_STOP_GRACE_SECONDS"))
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return DefaultTaskStopGrace
+	}
+	d := time.Duration(max(n, 0)) * time.Second
+	return min(d, MaxTaskStopGrace)
+}
+
+// WithStopGrace returns c with grace between SIGTERM and SIGKILL when the agent
+// stops the task (#2854). A runner other than the exec runner is returned as
+// is.
+func WithStopGrace(c CommandRunner, grace time.Duration) CommandRunner {
+	if r, ok := c.(execRunner); ok {
+		r.stopGrace = max(grace, 0)
+		return r
+	}
+	return c
 }
 
 // InDir returns the runner with the task's working directory set to dir. A
@@ -82,7 +129,9 @@ func NewExecRunnerRecordingGroup(path string) CommandRunner {
 // start or wait on the process yields an error.
 //
 // The child leads its OWN process group and the context's cancel kills that
-// group, not just the child (#943). This is what makes execution_timeout apply
+// group, not just the child (#943). With a stop grace (WithStopGrace, #2854)
+// the cancel first sends the child SIGTERM and kills the group only once the
+// grace has passed; see runStoppingGracefully. This is what makes execution_timeout apply
 // to a task rather than to its first process. Two properties combine to defeat
 // the default otherwise: the default cancel signals the direct child alone, and
 // stdout here is a log writer rather than an *os.File, so the standard library
@@ -98,6 +147,9 @@ func NewExecRunnerRecordingGroup(path string) CommandRunner {
 func (r execRunner) Run(ctx context.Context, argv, env []string, stdout, stderr io.Writer) (int, error) {
 	if len(argv) == 0 {
 		return -1, errors.New("empty command")
+	}
+	if r.stopGrace > 0 {
+		return r.runStoppingGracefully(ctx, argv, env, stdout, stderr)
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // argv is derived from the validated task spec
 	cmd.Env = env
@@ -156,6 +208,12 @@ func (r execRunner) Run(ctx context.Context, argv, env []string, stdout, stderr 
 	//
 	// This kills one process group. A descendant that called setsid() escapes
 	// it, which is the same gap WaitDelay exists for above.
+	return r.finishRun(cmd, err)
+}
+
+// finishRun reaps what the task left in its group and turns Wait's answer into
+// Run's: the exit status, or an error when the process could not be waited on.
+func (r execRunner) finishRun(cmd *exec.Cmd, err error) (int, error) {
 	if cmd.Process != nil {
 		reapProcessGroup(cmd.Process)
 	}
@@ -181,6 +239,78 @@ func (r execRunner) Run(ctx context.Context, argv, env []string, stdout, stderr 
 		return -1, fmt.Errorf("running command: %w", err)
 	}
 	return 0, nil
+}
+
+// runStoppingGracefully is Run with a stop grace (#2854). It starts the task
+// like Run, in its own process group, but outside os/exec's context handling:
+// when ctx ends the task process alone gets SIGTERM, so the runtime can call
+// the operator's on_kill and cancel the job it started elsewhere, and the
+// whole group is SIGKILLed once the grace has passed. WaitDelay keeps its
+// meaning from Run: it bounds the wait for an output pipe that a descendant
+// outside the group still holds, counted from the task's exit.
+//
+// Only the task process gets SIGTERM, not the group: the runtime forwards the
+// signal where a tool needs it (dbt), and a group-wide SIGTERM would reach
+// those processes twice.
+func (r execRunner) runStoppingGracefully(ctx context.Context, argv, env []string, stdout, stderr io.Writer) (int, error) {
+	// The stop is stopOnCancel's, so os/exec must not kill the process when
+	// ctx ends: it gets a context that is never canceled.
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), argv[0], argv[1:]...) //nolint:gosec // argv is derived from the validated task spec
+	cmd.Env = env
+	cmd.Dir = r.dir
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = r.waitDelay
+
+	if err := cmd.Start(); err != nil {
+		return -1, fmt.Errorf("running command: %w", err)
+	}
+	if rerr := r.recordGroup(cmd.Process.Pid); rerr != nil {
+		_ = killProcessGroup(cmd.Process) //nolint:errcheck // best-effort: Wait below collects the exit either way
+		_ = cmd.Wait()                    //nolint:errcheck // the task was stopped on purpose; its exit status is noise
+		reapProcessGroup(cmd.Process)
+		return -1, fmt.Errorf("recording the task process group: %w", rerr)
+	}
+	exited := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		stopOnCancel(ctx, cmd.Process, r.stopGrace, exited)
+	}()
+	err := cmd.Wait()
+	close(exited)
+	<-stopped
+	return r.finishRun(cmd, err)
+}
+
+// stopOnCancel waits for ctx to end or the task to exit. When ctx ends first it
+// sends the task process SIGTERM, then SIGKILLs its group once grace has passed
+// unless the task exits before.
+func stopOnCancel(ctx context.Context, p *os.Process, grace time.Duration, exited <-chan struct{}) {
+	select {
+	case <-exited:
+		return
+	case <-ctx.Done():
+	}
+	if err := p.Signal(syscall.SIGTERM); err != nil {
+		_ = killProcessGroup(p) //nolint:errcheck // the task is gone or unreachable; finishRun reaps the group
+		return
+	}
+	// The leader's own exit ends the grace for the rest of the group: a shell
+	// or a TaskFlow task that does not forward SIGTERM leaves its children
+	// running, and they must not outlive it by the grace.
+	leaderGone := leaderExited(p.Pid)
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-exited:
+	case <-leaderGone:
+		_ = killProcessGroup(p) //nolint:errcheck // best-effort: Wait collects the exit either way
+	case <-timer.C:
+		slog.Warn("the task did not stop within its grace after SIGTERM; killing its process group", "grace", grace)
+		_ = killProcessGroup(p) //nolint:errcheck // best-effort: Wait collects the exit either way
+	}
 }
 
 // recordGroup writes the task's process group record when the runner has a
