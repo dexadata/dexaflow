@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+  **A PythonSensor whose callable takes the context no longer fails with
+  RecursionError.** The runtime now executes the copy of the operator that
+  Airflow's task runner executes (`prepare_for_execution`), so an operator that
+  assigns one of its template fields inside `execute` or `poke` works in poke
+  and reschedule mode, as on Airflow 3.3.2.
+time: 2026-12-21T22:20:00.000000000+00:00
