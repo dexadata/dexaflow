@@ -1849,6 +1849,10 @@ jobs:
       # RuntimeTaskInstance (#1843): a pin bump that widens the gap fails here.
       - name: Task context contract
         run: python -m pytest runtime/python/tests/test_task_sdk_context_contract.py -q
+      # The Task SDK's ResumableJobMixin reattaches to its job on a retry
+      # through context["task_state_store"] (ADR 0124, #2854).
+      - name: Task state store contract
+        run: python -m pytest runtime/python/tests/test_task_state_store.py -q
       # A captured operator's on_failure_callback, read off its task in a real
       # dag.py (#484): the Airflow-free runtime job cannot import one.
       - name: Operator callback contract
@@ -1857,6 +1861,10 @@ jobs:
       # (#2480): the runtime must set the SDK's current context around both.
       - name: Current context contract
         run: python -m pytest runtime/python/tests/test_task_sdk_current_context.py -q
+      # An operator's execute() runs inside the SDK's ExecutorSafeguard, as the
+      # task runner starts it (#2853): no warning, nested-call guard satisfied.
+      - name: Executor safeguard contract
+        run: python -m pytest runtime/python/tests/test_task_sdk_executor_safeguard.py -q
       # Records the SDK and providers log through structlog reach the task log
       # as events, with their level and source (#2852).
       - name: Structlog events contract

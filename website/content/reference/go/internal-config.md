@@ -1309,7 +1309,7 @@ func (e ExecutorSection) PendingTimeout() time.Duration
 PendingTimeout is PendingTimeoutSeconds as a duration; zero when unset.
 
 <a name="ExecutorSection.PodGC"></a>
-### func \(ExecutorSection\) [PodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L663>)
+### func \(ExecutorSection\) [PodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L676>)
 
 ```go
 func (e ExecutorSection) PodGC() (share float64, workers int)
@@ -2061,7 +2061,7 @@ func (r RequestRateSection) Budget() reqlimit.Budget
 Budget is the bucket as the limiter takes it.
 
 <a name="RetentionSection"></a>
-## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L466-L492>)
+## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L466-L498>)
 
 RetentionSection configures the leader\-only retention janitor, which deletes metadata rows past a per\-class age. Runs and the audit log are kept by default \(0 days\); the usage events keep 30 days, and they exist only once an operator turns their recording on. The pacing knobs keep each statement small and each cycle bounded.
 
@@ -2078,6 +2078,12 @@ type RetentionSection struct {
     // many days ago, oldest first in the order the service API serves them.
     // Default 30; 0 keeps every event.
     UsageEventsDays int `mapstructure:"usage_events_days"`
+    // TaskStateStoreDays is the default retention of a task state store key
+    // (ADR 0124), Airflow's [state_store] default_retention_days: a key set
+    // without its own retention expires this many days after it was written.
+    // Default 30; 0 never expires. The hourly cleanup deletes expired keys,
+    // whether or not the janitor's other classes are on.
+    TaskStateStoreDays int `mapstructure:"task_state_store_days"`
     // DryRun only counts the rows a cycle would delete, logs the counts and
     // exports them as gauges, and deletes nothing.
     DryRun bool `mapstructure:"dry_run"`
@@ -2096,7 +2102,7 @@ type RetentionSection struct {
 ```
 
 <a name="RetentionSection.Active"></a>
-### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L508>)
+### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L518>)
 
 ```go
 func (r RetentionSection) Active(usageRecording bool) bool
@@ -2105,7 +2111,7 @@ func (r RetentionSection) Active(usageRecording bool) bool
 Active reports whether the janitor has work: a run or audit class, or the usage events window while recording is on. With recording off the table only holds what an earlier recording left, pruned whenever the janitor runs for another class.
 
 <a name="RetentionSection.Enabled"></a>
-### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L500>)
+### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L510>)
 
 ```go
 func (r RetentionSection) Enabled() bool
@@ -2114,7 +2120,7 @@ func (r RetentionSection) Enabled() bool
 Enabled reports whether the runs or the audit log class is configured.
 
 <a name="RetentionSection.Validate"></a>
-### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L513>)
+### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L523>)
 
 ```go
 func (r RetentionSection) Validate() error
@@ -2123,7 +2129,7 @@ func (r RetentionSection) Validate() error
 Validate is ValidateWith for an install that does not record usage events.
 
 <a name="RetentionSection.ValidateWith"></a>
-### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L520>)
+### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L530>)
 
 ```go
 func (r RetentionSection) ValidateWith(usageRecording bool) error
@@ -2187,7 +2193,7 @@ type SchedulerSection struct {
 ```
 
 <a name="SchedulerSection.IncrementalTickMode"></a>
-### func \(SchedulerSection\) [IncrementalTickMode](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L686>)
+### func \(SchedulerSection\) [IncrementalTickMode](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L699>)
 
 ```go
 func (s SchedulerSection) IncrementalTickMode() string

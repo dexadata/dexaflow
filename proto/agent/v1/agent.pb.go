@@ -2700,6 +2700,376 @@ func (x *HeartbeatResponse) GetRenewedToken() string {
 	return ""
 }
 
+type GetTaskStateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTaskStateRequest) Reset() {
+	*x = GetTaskStateRequest{}
+	mi := &file_agent_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTaskStateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTaskStateRequest) ProtoMessage() {}
+
+func (x *GetTaskStateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTaskStateRequest.ProtoReflect.Descriptor instead.
+func (*GetTaskStateRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *GetTaskStateRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+type GetTaskStateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Found         bool                   `protobuf:"varint,1,opt,name=found,proto3" json:"found,omitempty"`
+	Value         []byte                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // JSON, when found
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTaskStateResponse) Reset() {
+	*x = GetTaskStateResponse{}
+	mi := &file_agent_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTaskStateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTaskStateResponse) ProtoMessage() {}
+
+func (x *GetTaskStateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTaskStateResponse.ProtoReflect.Descriptor instead.
+func (*GetTaskStateResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *GetTaskStateResponse) GetFound() bool {
+	if x != nil {
+		return x.Found
+	}
+	return false
+}
+
+func (x *GetTaskStateResponse) GetValue() []byte {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+type SetTaskStateRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Key   string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value []byte                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // JSON, never null
+	// Retention: unset uses the server default; never_expire keeps the key
+	// until the task instance is cleared; retention_seconds expires it after.
+	NeverExpire      bool  `protobuf:"varint,3,opt,name=never_expire,json=neverExpire,proto3" json:"never_expire,omitempty"`
+	RetentionSeconds int64 `protobuf:"varint,4,opt,name=retention_seconds,json=retentionSeconds,proto3" json:"retention_seconds,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SetTaskStateRequest) Reset() {
+	*x = SetTaskStateRequest{}
+	mi := &file_agent_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTaskStateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTaskStateRequest) ProtoMessage() {}
+
+func (x *SetTaskStateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTaskStateRequest.ProtoReflect.Descriptor instead.
+func (*SetTaskStateRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *SetTaskStateRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *SetTaskStateRequest) GetValue() []byte {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+func (x *SetTaskStateRequest) GetNeverExpire() bool {
+	if x != nil {
+		return x.NeverExpire
+	}
+	return false
+}
+
+func (x *SetTaskStateRequest) GetRetentionSeconds() int64 {
+	if x != nil {
+		return x.RetentionSeconds
+	}
+	return 0
+}
+
+type SetTaskStateResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Accepted        bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	RejectionReason string                 `protobuf:"bytes,2,opt,name=rejection_reason,json=rejectionReason,proto3" json:"rejection_reason,omitempty"` // value_too_large, too_many_keys, invalid_key, invalid_value
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SetTaskStateResponse) Reset() {
+	*x = SetTaskStateResponse{}
+	mi := &file_agent_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTaskStateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTaskStateResponse) ProtoMessage() {}
+
+func (x *SetTaskStateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTaskStateResponse.ProtoReflect.Descriptor instead.
+func (*SetTaskStateResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *SetTaskStateResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *SetTaskStateResponse) GetRejectionReason() string {
+	if x != nil {
+		return x.RejectionReason
+	}
+	return ""
+}
+
+type DeleteTaskStateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteTaskStateRequest) Reset() {
+	*x = DeleteTaskStateRequest{}
+	mi := &file_agent_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteTaskStateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteTaskStateRequest) ProtoMessage() {}
+
+func (x *DeleteTaskStateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteTaskStateRequest.ProtoReflect.Descriptor instead.
+func (*DeleteTaskStateRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *DeleteTaskStateRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+type DeleteTaskStateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteTaskStateResponse) Reset() {
+	*x = DeleteTaskStateResponse{}
+	mi := &file_agent_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteTaskStateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteTaskStateResponse) ProtoMessage() {}
+
+func (x *DeleteTaskStateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteTaskStateResponse.ProtoReflect.Descriptor instead.
+func (*DeleteTaskStateResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{41}
+}
+
+type ClearTaskStateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClearTaskStateRequest) Reset() {
+	*x = ClearTaskStateRequest{}
+	mi := &file_agent_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearTaskStateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearTaskStateRequest) ProtoMessage() {}
+
+func (x *ClearTaskStateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearTaskStateRequest.ProtoReflect.Descriptor instead.
+func (*ClearTaskStateRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{42}
+}
+
+type ClearTaskStateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClearTaskStateResponse) Reset() {
+	*x = ClearTaskStateResponse{}
+	mi := &file_agent_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearTaskStateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearTaskStateResponse) ProtoMessage() {}
+
+func (x *ClearTaskStateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearTaskStateResponse.ProtoReflect.Descriptor instead.
+func (*ClearTaskStateResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{43}
+}
+
 var File_agent_proto protoreflect.FileDescriptor
 
 const file_agent_proto_rawDesc = "" +
@@ -2921,7 +3291,25 @@ const file_agent_proto_rawDesc = "" +
 	"\x10should_terminate\x18\x01 \x01(\bR\x0fshouldTerminate\x12;\n" +
 	"\vserver_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\x12#\n" +
-	"\rrenewed_token\x18\x03 \x01(\tR\frenewedToken*w\n" +
+	"\rrenewed_token\x18\x03 \x01(\tR\frenewedToken\"'\n" +
+	"\x13GetTaskStateRequest\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"B\n" +
+	"\x14GetTaskStateResponse\x12\x14\n" +
+	"\x05found\x18\x01 \x01(\bR\x05found\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value\"\x8d\x01\n" +
+	"\x13SetTaskStateRequest\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value\x12!\n" +
+	"\fnever_expire\x18\x03 \x01(\bR\vneverExpire\x12+\n" +
+	"\x11retention_seconds\x18\x04 \x01(\x03R\x10retentionSeconds\"]\n" +
+	"\x14SetTaskStateResponse\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\x12)\n" +
+	"\x10rejection_reason\x18\x02 \x01(\tR\x0frejectionReason\"*\n" +
+	"\x16DeleteTaskStateRequest\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"\x19\n" +
+	"\x17DeleteTaskStateResponse\"\x17\n" +
+	"\x15ClearTaskStateRequest\"\x18\n" +
+	"\x16ClearTaskStateResponse*w\n" +
 	"\bLogLevel\x12\x19\n" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLOG_LEVEL_DEBUG\x10\x01\x12\x12\n" +
@@ -2939,7 +3327,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x1cOUTCOME_ACK_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18OUTCOME_ACK_KIND_APPLIED\x10\x01\x12\x1c\n" +
 	"\x18OUTCOME_ACK_KIND_DROPPED\x10\x02\x12 \n" +
-	"\x1cOUTCOME_ACK_KIND_NOT_SETTLED\x10\x032\x87\t\n" +
+	"\x1cOUTCOME_ACK_KIND_NOT_SETTLED\x10\x032\x92\f\n" +
 	"\fAgentService\x12`\n" +
 	"\rExchangeToken\x12&.leoflow.agent.v1.ExchangeTokenRequest\x1a'.leoflow.agent.v1.ExchangeTokenResponse\x12Q\n" +
 	"\bRegister\x12!.leoflow.agent.v1.RegisterRequest\x1a\".leoflow.agent.v1.RegisterResponse\x12O\n" +
@@ -2954,7 +3342,11 @@ const file_agent_proto_rawDesc = "" +
 	"\tHeartbeat\x12\".leoflow.agent.v1.HeartbeatRequest\x1a#.leoflow.agent.v1.HeartbeatResponse\x12]\n" +
 	"\fGetVariables\x12%.leoflow.agent.v1.GetVariablesRequest\x1a&.leoflow.agent.v1.GetVariablesResponse\x12c\n" +
 	"\x0eGetConnections\x12'.leoflow.agent.v1.GetConnectionsRequest\x1a(.leoflow.agent.v1.GetConnectionsResponse\x12X\n" +
-	"\x0fAwaitAssignment\x12\x1f.leoflow.agent.v1.WorkerMessage\x1a .leoflow.agent.v1.WorkAssignment(\x010\x01B5Z3github.com/dexadata/dexaflow/proto/agent/v1;agentv1b\x06proto3"
+	"\x0fAwaitAssignment\x12\x1f.leoflow.agent.v1.WorkerMessage\x1a .leoflow.agent.v1.WorkAssignment(\x010\x01\x12]\n" +
+	"\fGetTaskState\x12%.leoflow.agent.v1.GetTaskStateRequest\x1a&.leoflow.agent.v1.GetTaskStateResponse\x12]\n" +
+	"\fSetTaskState\x12%.leoflow.agent.v1.SetTaskStateRequest\x1a&.leoflow.agent.v1.SetTaskStateResponse\x12f\n" +
+	"\x0fDeleteTaskState\x12(.leoflow.agent.v1.DeleteTaskStateRequest\x1a).leoflow.agent.v1.DeleteTaskStateResponse\x12c\n" +
+	"\x0eClearTaskState\x12'.leoflow.agent.v1.ClearTaskStateRequest\x1a(.leoflow.agent.v1.ClearTaskStateResponseB5Z3github.com/dexadata/dexaflow/proto/agent/v1;agentv1b\x06proto3"
 
 var (
 	file_agent_proto_rawDescOnce sync.Once
@@ -2969,79 +3361,87 @@ func file_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
+var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_agent_proto_goTypes = []any{
-	(LogLevel)(0),                  // 0: leoflow.agent.v1.LogLevel
-	(TaskState)(0),                 // 1: leoflow.agent.v1.TaskState
-	(OutcomeAckKind)(0),            // 2: leoflow.agent.v1.OutcomeAckKind
-	(*GetVariablesRequest)(nil),    // 3: leoflow.agent.v1.GetVariablesRequest
-	(*GetVariablesResponse)(nil),   // 4: leoflow.agent.v1.GetVariablesResponse
-	(*GetConnectionsRequest)(nil),  // 5: leoflow.agent.v1.GetConnectionsRequest
-	(*GetConnectionsResponse)(nil), // 6: leoflow.agent.v1.GetConnectionsResponse
-	(*ExchangeTokenRequest)(nil),   // 7: leoflow.agent.v1.ExchangeTokenRequest
-	(*ExchangeTokenResponse)(nil),  // 8: leoflow.agent.v1.ExchangeTokenResponse
-	(*RegisterRequest)(nil),        // 9: leoflow.agent.v1.RegisterRequest
-	(*RegisterResponse)(nil),       // 10: leoflow.agent.v1.RegisterResponse
-	(*GetTaskSpecRequest)(nil),     // 11: leoflow.agent.v1.GetTaskSpecRequest
-	(*BranchGroup)(nil),            // 12: leoflow.agent.v1.BranchGroup
-	(*TaskSpec)(nil),               // 13: leoflow.agent.v1.TaskSpec
-	(*BranchSpec)(nil),             // 14: leoflow.agent.v1.BranchSpec
-	(*BranchDecision)(nil),         // 15: leoflow.agent.v1.BranchDecision
-	(*XComUpstreams)(nil),          // 16: leoflow.agent.v1.XComUpstreams
-	(*FetchXComRequest)(nil),       // 17: leoflow.agent.v1.FetchXComRequest
-	(*FetchXComResponse)(nil),      // 18: leoflow.agent.v1.FetchXComResponse
-	(*FetchXComBatchRequest)(nil),  // 19: leoflow.agent.v1.FetchXComBatchRequest
-	(*FetchXComBatchItem)(nil),     // 20: leoflow.agent.v1.FetchXComBatchItem
-	(*FetchXComBatchResponse)(nil), // 21: leoflow.agent.v1.FetchXComBatchResponse
-	(*PushXComRequest)(nil),        // 22: leoflow.agent.v1.PushXComRequest
-	(*PushXComResponse)(nil),       // 23: leoflow.agent.v1.PushXComResponse
-	(*LogLine)(nil),                // 24: leoflow.agent.v1.LogLine
-	(*LogBatch)(nil),               // 25: leoflow.agent.v1.LogBatch
-	(*LogAck)(nil),                 // 26: leoflow.agent.v1.LogAck
-	(*ReportStateRequest)(nil),     // 27: leoflow.agent.v1.ReportStateRequest
-	(*ReportStateResponse)(nil),    // 28: leoflow.agent.v1.ReportStateResponse
-	(*HeartbeatRequest)(nil),       // 29: leoflow.agent.v1.HeartbeatRequest
-	(*WorkAssignment)(nil),         // 30: leoflow.agent.v1.WorkAssignment
-	(*WorkerMessage)(nil),          // 31: leoflow.agent.v1.WorkerMessage
-	(*WorkerRegister)(nil),         // 32: leoflow.agent.v1.WorkerRegister
-	(*AttemptRef)(nil),             // 33: leoflow.agent.v1.AttemptRef
-	(*PendingOutcome)(nil),         // 34: leoflow.agent.v1.PendingOutcome
-	(*OutcomeAck)(nil),             // 35: leoflow.agent.v1.OutcomeAck
-	(*AssignmentAck)(nil),          // 36: leoflow.agent.v1.AssignmentAck
-	(*SlotFree)(nil),               // 37: leoflow.agent.v1.SlotFree
-	(*HeartbeatResponse)(nil),      // 38: leoflow.agent.v1.HeartbeatResponse
-	nil,                            // 39: leoflow.agent.v1.GetVariablesResponse.VariablesEntry
-	nil,                            // 40: leoflow.agent.v1.GetConnectionsResponse.ConnectionUrisEntry
-	nil,                            // 41: leoflow.agent.v1.RegisterRequest.EnvironmentEntry
-	nil,                            // 42: leoflow.agent.v1.TaskSpec.EnvironmentEntry
-	nil,                            // 43: leoflow.agent.v1.TaskSpec.XcomInputMappingEntry
-	nil,                            // 44: leoflow.agent.v1.HeartbeatRequest.CustomMetricsEntry
-	(*timestamppb.Timestamp)(nil),  // 45: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),        // 46: google.protobuf.Struct
+	(LogLevel)(0),                   // 0: leoflow.agent.v1.LogLevel
+	(TaskState)(0),                  // 1: leoflow.agent.v1.TaskState
+	(OutcomeAckKind)(0),             // 2: leoflow.agent.v1.OutcomeAckKind
+	(*GetVariablesRequest)(nil),     // 3: leoflow.agent.v1.GetVariablesRequest
+	(*GetVariablesResponse)(nil),    // 4: leoflow.agent.v1.GetVariablesResponse
+	(*GetConnectionsRequest)(nil),   // 5: leoflow.agent.v1.GetConnectionsRequest
+	(*GetConnectionsResponse)(nil),  // 6: leoflow.agent.v1.GetConnectionsResponse
+	(*ExchangeTokenRequest)(nil),    // 7: leoflow.agent.v1.ExchangeTokenRequest
+	(*ExchangeTokenResponse)(nil),   // 8: leoflow.agent.v1.ExchangeTokenResponse
+	(*RegisterRequest)(nil),         // 9: leoflow.agent.v1.RegisterRequest
+	(*RegisterResponse)(nil),        // 10: leoflow.agent.v1.RegisterResponse
+	(*GetTaskSpecRequest)(nil),      // 11: leoflow.agent.v1.GetTaskSpecRequest
+	(*BranchGroup)(nil),             // 12: leoflow.agent.v1.BranchGroup
+	(*TaskSpec)(nil),                // 13: leoflow.agent.v1.TaskSpec
+	(*BranchSpec)(nil),              // 14: leoflow.agent.v1.BranchSpec
+	(*BranchDecision)(nil),          // 15: leoflow.agent.v1.BranchDecision
+	(*XComUpstreams)(nil),           // 16: leoflow.agent.v1.XComUpstreams
+	(*FetchXComRequest)(nil),        // 17: leoflow.agent.v1.FetchXComRequest
+	(*FetchXComResponse)(nil),       // 18: leoflow.agent.v1.FetchXComResponse
+	(*FetchXComBatchRequest)(nil),   // 19: leoflow.agent.v1.FetchXComBatchRequest
+	(*FetchXComBatchItem)(nil),      // 20: leoflow.agent.v1.FetchXComBatchItem
+	(*FetchXComBatchResponse)(nil),  // 21: leoflow.agent.v1.FetchXComBatchResponse
+	(*PushXComRequest)(nil),         // 22: leoflow.agent.v1.PushXComRequest
+	(*PushXComResponse)(nil),        // 23: leoflow.agent.v1.PushXComResponse
+	(*LogLine)(nil),                 // 24: leoflow.agent.v1.LogLine
+	(*LogBatch)(nil),                // 25: leoflow.agent.v1.LogBatch
+	(*LogAck)(nil),                  // 26: leoflow.agent.v1.LogAck
+	(*ReportStateRequest)(nil),      // 27: leoflow.agent.v1.ReportStateRequest
+	(*ReportStateResponse)(nil),     // 28: leoflow.agent.v1.ReportStateResponse
+	(*HeartbeatRequest)(nil),        // 29: leoflow.agent.v1.HeartbeatRequest
+	(*WorkAssignment)(nil),          // 30: leoflow.agent.v1.WorkAssignment
+	(*WorkerMessage)(nil),           // 31: leoflow.agent.v1.WorkerMessage
+	(*WorkerRegister)(nil),          // 32: leoflow.agent.v1.WorkerRegister
+	(*AttemptRef)(nil),              // 33: leoflow.agent.v1.AttemptRef
+	(*PendingOutcome)(nil),          // 34: leoflow.agent.v1.PendingOutcome
+	(*OutcomeAck)(nil),              // 35: leoflow.agent.v1.OutcomeAck
+	(*AssignmentAck)(nil),           // 36: leoflow.agent.v1.AssignmentAck
+	(*SlotFree)(nil),                // 37: leoflow.agent.v1.SlotFree
+	(*HeartbeatResponse)(nil),       // 38: leoflow.agent.v1.HeartbeatResponse
+	(*GetTaskStateRequest)(nil),     // 39: leoflow.agent.v1.GetTaskStateRequest
+	(*GetTaskStateResponse)(nil),    // 40: leoflow.agent.v1.GetTaskStateResponse
+	(*SetTaskStateRequest)(nil),     // 41: leoflow.agent.v1.SetTaskStateRequest
+	(*SetTaskStateResponse)(nil),    // 42: leoflow.agent.v1.SetTaskStateResponse
+	(*DeleteTaskStateRequest)(nil),  // 43: leoflow.agent.v1.DeleteTaskStateRequest
+	(*DeleteTaskStateResponse)(nil), // 44: leoflow.agent.v1.DeleteTaskStateResponse
+	(*ClearTaskStateRequest)(nil),   // 45: leoflow.agent.v1.ClearTaskStateRequest
+	(*ClearTaskStateResponse)(nil),  // 46: leoflow.agent.v1.ClearTaskStateResponse
+	nil,                             // 47: leoflow.agent.v1.GetVariablesResponse.VariablesEntry
+	nil,                             // 48: leoflow.agent.v1.GetConnectionsResponse.ConnectionUrisEntry
+	nil,                             // 49: leoflow.agent.v1.RegisterRequest.EnvironmentEntry
+	nil,                             // 50: leoflow.agent.v1.TaskSpec.EnvironmentEntry
+	nil,                             // 51: leoflow.agent.v1.TaskSpec.XcomInputMappingEntry
+	nil,                             // 52: leoflow.agent.v1.HeartbeatRequest.CustomMetricsEntry
+	(*timestamppb.Timestamp)(nil),   // 53: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),         // 54: google.protobuf.Struct
 }
 var file_agent_proto_depIdxs = []int32{
-	39, // 0: leoflow.agent.v1.GetVariablesResponse.variables:type_name -> leoflow.agent.v1.GetVariablesResponse.VariablesEntry
-	40, // 1: leoflow.agent.v1.GetConnectionsResponse.connection_uris:type_name -> leoflow.agent.v1.GetConnectionsResponse.ConnectionUrisEntry
-	41, // 2: leoflow.agent.v1.RegisterRequest.environment:type_name -> leoflow.agent.v1.RegisterRequest.EnvironmentEntry
-	45, // 3: leoflow.agent.v1.RegisterResponse.server_time:type_name -> google.protobuf.Timestamp
-	42, // 4: leoflow.agent.v1.TaskSpec.environment:type_name -> leoflow.agent.v1.TaskSpec.EnvironmentEntry
-	43, // 5: leoflow.agent.v1.TaskSpec.xcom_input_mapping:type_name -> leoflow.agent.v1.TaskSpec.XcomInputMappingEntry
-	46, // 6: leoflow.agent.v1.TaskSpec.extra:type_name -> google.protobuf.Struct
+	47, // 0: leoflow.agent.v1.GetVariablesResponse.variables:type_name -> leoflow.agent.v1.GetVariablesResponse.VariablesEntry
+	48, // 1: leoflow.agent.v1.GetConnectionsResponse.connection_uris:type_name -> leoflow.agent.v1.GetConnectionsResponse.ConnectionUrisEntry
+	49, // 2: leoflow.agent.v1.RegisterRequest.environment:type_name -> leoflow.agent.v1.RegisterRequest.EnvironmentEntry
+	53, // 3: leoflow.agent.v1.RegisterResponse.server_time:type_name -> google.protobuf.Timestamp
+	50, // 4: leoflow.agent.v1.TaskSpec.environment:type_name -> leoflow.agent.v1.TaskSpec.EnvironmentEntry
+	51, // 5: leoflow.agent.v1.TaskSpec.xcom_input_mapping:type_name -> leoflow.agent.v1.TaskSpec.XcomInputMappingEntry
+	54, // 6: leoflow.agent.v1.TaskSpec.extra:type_name -> google.protobuf.Struct
 	14, // 7: leoflow.agent.v1.TaskSpec.branch:type_name -> leoflow.agent.v1.BranchSpec
 	12, // 8: leoflow.agent.v1.TaskSpec.branch_groups:type_name -> leoflow.agent.v1.BranchGroup
-	45, // 9: leoflow.agent.v1.FetchXComResponse.created_at:type_name -> google.protobuf.Timestamp
+	53, // 9: leoflow.agent.v1.FetchXComResponse.created_at:type_name -> google.protobuf.Timestamp
 	17, // 10: leoflow.agent.v1.FetchXComBatchRequest.items:type_name -> leoflow.agent.v1.FetchXComRequest
-	45, // 11: leoflow.agent.v1.FetchXComBatchItem.created_at:type_name -> google.protobuf.Timestamp
+	53, // 11: leoflow.agent.v1.FetchXComBatchItem.created_at:type_name -> google.protobuf.Timestamp
 	20, // 12: leoflow.agent.v1.FetchXComBatchResponse.items:type_name -> leoflow.agent.v1.FetchXComBatchItem
-	45, // 13: leoflow.agent.v1.LogLine.time:type_name -> google.protobuf.Timestamp
+	53, // 13: leoflow.agent.v1.LogLine.time:type_name -> google.protobuf.Timestamp
 	0,  // 14: leoflow.agent.v1.LogLine.level:type_name -> leoflow.agent.v1.LogLevel
 	24, // 15: leoflow.agent.v1.LogBatch.lines:type_name -> leoflow.agent.v1.LogLine
 	1,  // 16: leoflow.agent.v1.ReportStateRequest.state:type_name -> leoflow.agent.v1.TaskState
-	45, // 17: leoflow.agent.v1.ReportStateRequest.occurred_at:type_name -> google.protobuf.Timestamp
-	45, // 18: leoflow.agent.v1.ReportStateRequest.reschedule_at:type_name -> google.protobuf.Timestamp
+	53, // 17: leoflow.agent.v1.ReportStateRequest.occurred_at:type_name -> google.protobuf.Timestamp
+	53, // 18: leoflow.agent.v1.ReportStateRequest.reschedule_at:type_name -> google.protobuf.Timestamp
 	15, // 19: leoflow.agent.v1.ReportStateRequest.branch:type_name -> leoflow.agent.v1.BranchDecision
-	45, // 20: leoflow.agent.v1.HeartbeatRequest.sent_at:type_name -> google.protobuf.Timestamp
-	44, // 21: leoflow.agent.v1.HeartbeatRequest.custom_metrics:type_name -> leoflow.agent.v1.HeartbeatRequest.CustomMetricsEntry
+	53, // 20: leoflow.agent.v1.HeartbeatRequest.sent_at:type_name -> google.protobuf.Timestamp
+	52, // 21: leoflow.agent.v1.HeartbeatRequest.custom_metrics:type_name -> leoflow.agent.v1.HeartbeatRequest.CustomMetricsEntry
 	35, // 22: leoflow.agent.v1.WorkAssignment.outcome_acks:type_name -> leoflow.agent.v1.OutcomeAck
 	32, // 23: leoflow.agent.v1.WorkerMessage.register:type_name -> leoflow.agent.v1.WorkerRegister
 	36, // 24: leoflow.agent.v1.WorkerMessage.ack:type_name -> leoflow.agent.v1.AssignmentAck
@@ -3053,7 +3453,7 @@ var file_agent_proto_depIdxs = []int32{
 	15, // 30: leoflow.agent.v1.PendingOutcome.branch:type_name -> leoflow.agent.v1.BranchDecision
 	33, // 31: leoflow.agent.v1.OutcomeAck.attempt:type_name -> leoflow.agent.v1.AttemptRef
 	2,  // 32: leoflow.agent.v1.OutcomeAck.kind:type_name -> leoflow.agent.v1.OutcomeAckKind
-	45, // 33: leoflow.agent.v1.HeartbeatResponse.server_time:type_name -> google.protobuf.Timestamp
+	53, // 33: leoflow.agent.v1.HeartbeatResponse.server_time:type_name -> google.protobuf.Timestamp
 	16, // 34: leoflow.agent.v1.TaskSpec.XcomInputMappingEntry.value:type_name -> leoflow.agent.v1.XComUpstreams
 	7,  // 35: leoflow.agent.v1.AgentService.ExchangeToken:input_type -> leoflow.agent.v1.ExchangeTokenRequest
 	9,  // 36: leoflow.agent.v1.AgentService.Register:input_type -> leoflow.agent.v1.RegisterRequest
@@ -3068,21 +3468,29 @@ var file_agent_proto_depIdxs = []int32{
 	3,  // 45: leoflow.agent.v1.AgentService.GetVariables:input_type -> leoflow.agent.v1.GetVariablesRequest
 	5,  // 46: leoflow.agent.v1.AgentService.GetConnections:input_type -> leoflow.agent.v1.GetConnectionsRequest
 	31, // 47: leoflow.agent.v1.AgentService.AwaitAssignment:input_type -> leoflow.agent.v1.WorkerMessage
-	8,  // 48: leoflow.agent.v1.AgentService.ExchangeToken:output_type -> leoflow.agent.v1.ExchangeTokenResponse
-	10, // 49: leoflow.agent.v1.AgentService.Register:output_type -> leoflow.agent.v1.RegisterResponse
-	13, // 50: leoflow.agent.v1.AgentService.GetTaskSpec:output_type -> leoflow.agent.v1.TaskSpec
-	18, // 51: leoflow.agent.v1.AgentService.FetchXCom:output_type -> leoflow.agent.v1.FetchXComResponse
-	21, // 52: leoflow.agent.v1.AgentService.FetchXComBatch:output_type -> leoflow.agent.v1.FetchXComBatchResponse
-	23, // 53: leoflow.agent.v1.AgentService.PushXCom:output_type -> leoflow.agent.v1.PushXComResponse
-	26, // 54: leoflow.agent.v1.AgentService.StreamLogs:output_type -> leoflow.agent.v1.LogAck
-	26, // 55: leoflow.agent.v1.AgentService.StreamLogBatches:output_type -> leoflow.agent.v1.LogAck
-	28, // 56: leoflow.agent.v1.AgentService.ReportState:output_type -> leoflow.agent.v1.ReportStateResponse
-	38, // 57: leoflow.agent.v1.AgentService.Heartbeat:output_type -> leoflow.agent.v1.HeartbeatResponse
-	4,  // 58: leoflow.agent.v1.AgentService.GetVariables:output_type -> leoflow.agent.v1.GetVariablesResponse
-	6,  // 59: leoflow.agent.v1.AgentService.GetConnections:output_type -> leoflow.agent.v1.GetConnectionsResponse
-	30, // 60: leoflow.agent.v1.AgentService.AwaitAssignment:output_type -> leoflow.agent.v1.WorkAssignment
-	48, // [48:61] is the sub-list for method output_type
-	35, // [35:48] is the sub-list for method input_type
+	39, // 48: leoflow.agent.v1.AgentService.GetTaskState:input_type -> leoflow.agent.v1.GetTaskStateRequest
+	41, // 49: leoflow.agent.v1.AgentService.SetTaskState:input_type -> leoflow.agent.v1.SetTaskStateRequest
+	43, // 50: leoflow.agent.v1.AgentService.DeleteTaskState:input_type -> leoflow.agent.v1.DeleteTaskStateRequest
+	45, // 51: leoflow.agent.v1.AgentService.ClearTaskState:input_type -> leoflow.agent.v1.ClearTaskStateRequest
+	8,  // 52: leoflow.agent.v1.AgentService.ExchangeToken:output_type -> leoflow.agent.v1.ExchangeTokenResponse
+	10, // 53: leoflow.agent.v1.AgentService.Register:output_type -> leoflow.agent.v1.RegisterResponse
+	13, // 54: leoflow.agent.v1.AgentService.GetTaskSpec:output_type -> leoflow.agent.v1.TaskSpec
+	18, // 55: leoflow.agent.v1.AgentService.FetchXCom:output_type -> leoflow.agent.v1.FetchXComResponse
+	21, // 56: leoflow.agent.v1.AgentService.FetchXComBatch:output_type -> leoflow.agent.v1.FetchXComBatchResponse
+	23, // 57: leoflow.agent.v1.AgentService.PushXCom:output_type -> leoflow.agent.v1.PushXComResponse
+	26, // 58: leoflow.agent.v1.AgentService.StreamLogs:output_type -> leoflow.agent.v1.LogAck
+	26, // 59: leoflow.agent.v1.AgentService.StreamLogBatches:output_type -> leoflow.agent.v1.LogAck
+	28, // 60: leoflow.agent.v1.AgentService.ReportState:output_type -> leoflow.agent.v1.ReportStateResponse
+	38, // 61: leoflow.agent.v1.AgentService.Heartbeat:output_type -> leoflow.agent.v1.HeartbeatResponse
+	4,  // 62: leoflow.agent.v1.AgentService.GetVariables:output_type -> leoflow.agent.v1.GetVariablesResponse
+	6,  // 63: leoflow.agent.v1.AgentService.GetConnections:output_type -> leoflow.agent.v1.GetConnectionsResponse
+	30, // 64: leoflow.agent.v1.AgentService.AwaitAssignment:output_type -> leoflow.agent.v1.WorkAssignment
+	40, // 65: leoflow.agent.v1.AgentService.GetTaskState:output_type -> leoflow.agent.v1.GetTaskStateResponse
+	42, // 66: leoflow.agent.v1.AgentService.SetTaskState:output_type -> leoflow.agent.v1.SetTaskStateResponse
+	44, // 67: leoflow.agent.v1.AgentService.DeleteTaskState:output_type -> leoflow.agent.v1.DeleteTaskStateResponse
+	46, // 68: leoflow.agent.v1.AgentService.ClearTaskState:output_type -> leoflow.agent.v1.ClearTaskStateResponse
+	52, // [52:69] is the sub-list for method output_type
+	35, // [35:52] is the sub-list for method input_type
 	35, // [35:35] is the sub-list for extension type_name
 	35, // [35:35] is the sub-list for extension extendee
 	0,  // [0:35] is the sub-list for field type_name
@@ -3104,7 +3512,7 @@ func file_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_rawDesc), len(file_agent_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   42,
+			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

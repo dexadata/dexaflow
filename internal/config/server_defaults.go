@@ -427,14 +427,15 @@ var serverDefaults = map[string]any{
 	"usage.events.enabled": false,
 	// Retention (the leader-only janitor). Every class ships off: nothing is
 	// deleted until an operator sets a window. The pacing values apply once one is.
-	"retention.dag_runs_days":      0,
-	"retention.audit_log_days":     0,
-	"retention.usage_events_days":  30,
-	"retention.dry_run":            false,
-	"retention.interval":           "1h",
-	"retention.batch_size":         1000,
-	"retention.batch_pause":        "100ms",
-	"retention.max_rows_per_cycle": 100000,
+	"retention.dag_runs_days":         0,
+	"retention.audit_log_days":        0,
+	"retention.usage_events_days":     30,
+	"retention.task_state_store_days": 30,
+	"retention.dry_run":               false,
+	"retention.interval":              "1h",
+	"retention.batch_size":            1000,
+	"retention.batch_pause":           "100ms",
+	"retention.max_rows_per_cycle":    100000,
 	// #1952: read straight from the environment before, now bound under both
 	// prefixes. Empty and false keep that behavior: no bootstrap admin, and no
 	// secrets over a plaintext agent channel.

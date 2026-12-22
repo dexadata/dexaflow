@@ -461,6 +461,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			Tasks:          lists.Tasks,
 			Versions:       repo,
 			Xcoms:          xcomReader,
+			TaskState:      storage.NewTaskStateRepo(pg),
 			Logs:           storage.NewLogReader(pg, logSink, logTailer),
 			EphemeralLogs:  cfg.Logs.Backend == "disk" && !cfg.Logs.PersistenceEnabled,
 			Specs:          repo,
