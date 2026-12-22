@@ -60,7 +60,7 @@ The response carries the created run, including its `dag_run_id` and `state`:
 
 {{% alert title="A run of a paused DAG waits for the unpause" color="warning" %}}
 A DAG registered for the first time starts paused, as in Airflow. The trigger
-is still accepted (`201`, `state: queued`), but the run stays `queued` until
+is still accepted (`200`, `state: queued`), but the run stays `queued` until
 the DAG is unpaused: with the switch in the UI, `dexaflow admin dags unpause
 <dag_id>`, or `PATCH /api/v2/dags/{dag_id}` with `{"is_paused": false}`. A
 poll that never sees the run leave `queued` is the sign. See

@@ -138,7 +138,8 @@ func (h *handlers) triggerRun(ctx context.Context, req *mcpsdk.CallToolRequest, 
 	if err != nil {
 		return nil, controlOutput{}, fmt.Errorf("triggering %s: %w", in.DagID, err)
 	}
-	// The control plane answers 201; the spec says 200. Accept both.
+	// The control plane answers 200, as the spec says; a server before 0.6.3
+	// answered 201. Accept both.
 	if resp.StatusCode() != http.StatusOK && resp.StatusCode() != http.StatusCreated {
 		return nil, controlOutput{}, cpError("triggering "+in.DagID, resp.StatusCode(), resp.Body)
 	}

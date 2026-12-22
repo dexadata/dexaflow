@@ -135,6 +135,7 @@ func toDagRunDTO(r domain.DagRun) dagRunDTO {
 		Note:              strPtrOrNil(r.Note),
 		DagVersions:       []any{},
 		Duration:          dur,
+		TriggeredBy:       triggeredBy(r.RunType),
 	}
 	if r.Version != "" {
 		// The SPA's clear dialog renders its "Run with latest bundle version"
@@ -296,4 +297,24 @@ func renderedMapIndex(idx int) *string {
 	}
 	s := strconv.Itoa(idx)
 	return &s
+}
+
+// triggeredBy is Airflow's triggered_by for a run of runType (#2868). A manual
+// run reads rest_api: the API does not record whether the request came from
+// the UI, the CLI or a TriggerDagRunOperator. An unknown type reads null.
+func triggeredBy(runType string) *string {
+	var v string
+	switch runType {
+	case "scheduled":
+		v = "timetable"
+	case "backfill":
+		v = "backfill"
+	case "dataset", "asset_triggered":
+		v = "asset"
+	case "manual":
+		v = "rest_api"
+	default:
+		return nil
+	}
+	return &v
 }
