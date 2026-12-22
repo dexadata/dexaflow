@@ -306,11 +306,20 @@ def test_operator_context_missing_attribute_names_it(key, name):
 
 
 def test_standalone_ti_max_tries(monkeypatch):
+    # ti.max_tries is Airflow's: the retries on top of the first try, so
+    # "try_number <= max_tries" means a retry follows. The agent delivers the
+    # whole attempt budget (retries + 1); without it this try is the last.
     monkeypatch.setenv("LEOFLOW_TRY_NUMBER", "2")
     monkeypatch.setenv("LEOFLOW_MAX_TRIES", "4")
-    assert runner._operator_context()["ti"].max_tries == 4
+    ti = runner._operator_context()["ti"]
+    assert ti.max_tries == 3
+    assert ti.try_number <= ti.max_tries
+    monkeypatch.setenv("LEOFLOW_TRY_NUMBER", "4")
+    ti = runner._operator_context()["ti"]
+    assert not ti.try_number <= ti.max_tries
     monkeypatch.delenv("LEOFLOW_MAX_TRIES")
-    assert runner._operator_context()["ti"].max_tries == 2
+    monkeypatch.setenv("LEOFLOW_TRY_NUMBER", "2")
+    assert runner._operator_context()["ti"].max_tries == 1
 
 
 def test_run_bash_renders_the_new_context_keys(monkeypatch):

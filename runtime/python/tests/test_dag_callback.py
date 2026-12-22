@@ -85,7 +85,8 @@ def test_failure_callback_gets_the_relevant_task_instance(dag_module, monkeypatc
     assert context["reason"] == "task_failure"
     assert context["dag"] is sys.modules[dag_module].report
     assert context["task"] is sys.modules[dag_module].report.task_dict["load"]
-    assert ti.task_id == "load" and ti.try_number == 2 and ti.max_tries == 3
+    # The relevant task's budget is 3 tries: Airflow's max_tries is its 2 retries.
+    assert ti.task_id == "load" and ti.try_number == 2 and ti.max_tries == 2
     assert ti.state == "failed" and ti.map_index == -1
     assert ti.end_date.isoformat() == "2026-06-14T05:32:00+00:00"
     assert ti.duration == 60.0

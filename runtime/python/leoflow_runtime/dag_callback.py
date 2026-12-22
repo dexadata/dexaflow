@@ -37,7 +37,9 @@ class _CallbackTaskInstance(runner._StandaloneTaskInstance):
     def __init__(self, task, relevant: dict) -> None:
         super().__init__(task)
         self.map_index = _int(relevant.get("map_index"), -1)
-        self.max_tries = _int(relevant.get("max_tries"), self.try_number)
+        # The control plane sends the task's attempt budget; Airflow's
+        # max_tries is the retries on top of the first try.
+        self.max_tries = max(_int(relevant.get("max_tries"), self.try_number) - 1, 0)
         self.state = relevant.get("state") or self.state
         self.start_date = runner._parse_dt(relevant.get("start_date"))
         self.end_date = runner._parse_dt(relevant.get("end_date"))
