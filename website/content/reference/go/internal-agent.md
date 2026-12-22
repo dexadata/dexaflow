@@ -24,11 +24,13 @@ Package agent contains the worker\-side logic that runs inside the task containe
 - [func ReadTokenFile\(path string\) \(string, error\)](<#ReadTokenFile>)
 - [func ReportBootstrapFailure\(path string, stage BootstrapStage, err error\)](<#ReportBootstrapFailure>)
 - [func ResolverFromEnv\(getenv func\(string\) string\) \(secretsource.SecretResolver, secretsource.Backend, error\)](<#ResolverFromEnv>)
+- [func TaskStopGraceFromEnv\(\) time.Duration](<#TaskStopGraceFromEnv>)
 - [func XComEnvVar\(name string, value \[\]byte\) string](<#XComEnvVar>)
 - [type BootstrapStage](<#BootstrapStage>)
 - [type CommandRunner](<#CommandRunner>)
   - [func NewExecRunner\(\) CommandRunner](<#NewExecRunner>)
   - [func NewExecRunnerRecordingGroup\(path string\) CommandRunner](<#NewExecRunnerRecordingGroup>)
+  - [func WithStopGrace\(c CommandRunner, grace time.Duration\) CommandRunner](<#WithStopGrace>)
 - [type LogSink](<#LogSink>)
   - [func OpenLogSink\(ctx context.Context, client agentv1.AgentServiceClient\) \(LogSink, error\)](<#OpenLogSink>)
 - [type NoopLogSink](<#NoopLogSink>)
@@ -53,6 +55,12 @@ Package agent contains the worker\-side logic that runs inside the task containe
 const DefaultHeartbeatInterval = 15 * time.Second
 ```
 
+<a name="DefaultTaskStopGrace"></a>DefaultTaskStopGrace is the stop grace when TaskStopGraceEnv is unset: ten of the default 30 second pod termination grace, which leaves the agent the rest for its wait on the output pipes, the outcome record and one report.
+
+```go
+const DefaultTaskStopGrace = 10 * time.Second
+```
+
 <a name="LogResumeMetadataKey"></a>LogResumeMetadataKey is the request metadata key with which the agent asks the control plane to CONTINUE an attempt's stored log rather than start it: it is set on every StreamLogs stream the agent re\-opens after the previous one ended mid\-task \(\#912\). The control plane opens such a stream with the sink's Resume, which keeps what is already stored, and confirms it by sending the LogResumedHeaderKey response header. agentrpc mirrors both keys.
 
 ```go
@@ -65,6 +73,12 @@ const LogResumeMetadataKey = "dexaflow-log-resume"
 const LogResumedHeaderKey = "dexaflow-log-resumed"
 ```
 
+<a name="MaxTaskStopGrace"></a>MaxTaskStopGrace caps the stop grace, like the pod deadline caps the shutdown tail it budgets \(executor.maxDeadlineGraceTerm, 60 s\): the grace, the pipe wait and the report must fit inside it.
+
+```go
+const MaxTaskStopGrace = 40 * time.Second
+```
+
 <a name="ParentPIDEnv"></a>ParentPIDEnv names the pid of the server that started the agent. Lite's subprocess executor sets it so the agent can tell when that server is gone \(\#2630\); a pod never carries it.
 
 ```go
@@ -75,6 +89,12 @@ const ParentPIDEnv = "DEXAFLOW_AGENT_PARENT_PID"
 
 ```go
 const TaskStateSocketEnv = "DEXAFLOW_TASK_STATE_SOCKET"
+```
+
+<a name="TaskStopGraceEnv"></a>TaskStopGraceEnv names the seconds a stopped task is given between SIGTERM and SIGKILL \(\#2854\). The executor sets it on a task pod from the pod's termination grace; it is accepted as LEOFLOW\_TASK\_STOP\_GRACE\_SECONDS too.
+
+```go
+const TaskStopGraceEnv = "DEXAFLOW_TASK_STOP_GRACE_SECONDS"
 ```
 
 ## Variables
@@ -181,6 +201,15 @@ func ResolverFromEnv(getenv func(string) string) (secretsource.SecretResolver, s
 
 ResolverFromEnv builds the external\-secrets resolver \+ its routing Backend from the operator\-injected LEOFLOW\_SECRETS\_\* pod env \(operator\-only: the dispatch filter, \#828, keeps an author's task env from setting LEOFLOW\_ keys\). It returns a nil resolver when no backend is configured — the chain then stays vault\-only, byte\-identical to the pre\-0060 env\-export. A malformed config fails closed \(returned error\) rather than silently disabling external secrets.
 
+<a name="TaskStopGraceFromEnv"></a>
+## func [TaskStopGraceFromEnv](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L80>)
+
+```go
+func TaskStopGraceFromEnv() time.Duration
+```
+
+TaskStopGraceFromEnv reads the stop grace from TaskStopGraceEnv: whole seconds, negative read as zero, capped at MaxTaskStopGrace, and DefaultTaskStopGrace when unset or not a number.
+
 <a name="XComEnvVar"></a>
 ## func [XComEnvVar](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L138>)
 
@@ -224,7 +253,7 @@ type CommandRunner interface {
 ```
 
 <a name="NewExecRunner"></a>
-### func [NewExecRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L66>)
+### func [NewExecRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L113>)
 
 ```go
 func NewExecRunner() CommandRunner
@@ -233,13 +262,22 @@ func NewExecRunner() CommandRunner
 NewExecRunner returns a CommandRunner that executes tasks as child processes.
 
 <a name="NewExecRunnerRecordingGroup"></a>
-### func [NewExecRunnerRecordingGroup](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L76>)
+### func [NewExecRunnerRecordingGroup](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L123>)
 
 ```go
 func NewExecRunnerRecordingGroup(path string) CommandRunner
 ```
 
 NewExecRunnerRecordingGroup is NewExecRunner that also records each task's process group at path \(a procgroup.Record: this agent's pid, the group id and the group leader's start time\) as soon as the task starts. Lite hands the path to its agent: the task leads its own group, so an agent killed outright leaves the task running, and only this record lets the server see that orphan and stop it before the attempt is placed again \(\#916\). A task whose group cannot be recorded is stopped and the run fails, so no task runs that the server could not find. An empty path records nothing.
+
+<a name="WithStopGrace"></a>
+### func [WithStopGrace](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L96>)
+
+```go
+func WithStopGrace(c CommandRunner, grace time.Duration) CommandRunner
+```
+
+WithStopGrace returns c with grace between SIGTERM and SIGKILL when the agent stops the task \(\#2854\). A runner other than the exec runner is returned as is.
 
 <a name="LogSink"></a>
 ## type [LogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L44-L47>)

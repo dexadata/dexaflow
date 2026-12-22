@@ -372,6 +372,23 @@ shim's `pushed` dict and writes them to `DEXAFLOW_PUSHES_PATH`; the agent reads 
 file and publishes each as an individual XCom. This gives native tasks the same
 multi-key XCom that operators emit.
 
+### Stopping a task calls `on_kill`
+
+When a task is stopped while its operator runs (its pod is deleted or
+preempted, its `execution_timeout` fires, or it is marked failed or cleared),
+the operator's `on_kill` runs before the task ends, as on Airflow. An
+operator that started a job elsewhere uses it to cancel that job: a BigQuery
+or Dataproc job, a Databricks or EMR run, a dbt Cloud job, the pod of a
+KubernetesPodOperator. The agent sends the task SIGTERM and gives it a grace
+(10 s by default, the pod's `termination_grace_period_seconds` less 20 s when
+the DAG declares one) before it kills what is left
+([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/),
+[#2854](https://github.com/dexadata/dexaflow/issues/2854)). A task killed
+from outside without a SIGTERM (out of memory, a node lost) gets no
+`on_kill`. On a Spot node the preemption gives the pod about 15 s on GKE,
+so keep the default grace there rather than declaring a long termination
+grace.
+
 ### Extra-links (the "Open in BigQuery" buttons)
 
 Airflow operators expose `operator_extra_links` — the deep-link buttons in the UI

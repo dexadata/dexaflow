@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+  **A task the scheduler settles without running it reads as on Airflow**
+  (#2867). An `upstream_failed` task, or one skipped by a trigger rule, now
+  reports try 0 and carries the moment of that decision as its start and end,
+  with no duration. The grid shows its time and the Gantt its mark, and a clear
+  no longer counts tries for a task that never ran.
+time: 2026-12-21T22:45:00.000000000+00:00

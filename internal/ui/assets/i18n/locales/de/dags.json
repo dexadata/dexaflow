@@ -2,8 +2,8 @@
   "assetSchedule": "{{count}} von {{total}} Datensets (Assets) aktualisiert",
   "dagActions": {
     "delete": {
-      "button": "Dag löschen",
-      "warning": "Diese Aktion löscht alle Metadaten zu diesem Dag mit allen Läufen und Task Instanzen."
+      "button": "Dag-Verlauf löschen",
+      "warning": "Dies löscht die Läufe, Task-Instanzen und XComs des Dags; der Dag bleibt registriert. Sein Zeitplan beginnt von vorn: der letzte Lauf läuft erneut, mit catchup der gesamte Verlauf. Um den Dag zu entfernen, entferne ihn aus seiner Quelle und führe dexaflow dags delete --deregister aus."
     }
   },
   "favoriteDag": "Dag als Favorit hinzufügen",

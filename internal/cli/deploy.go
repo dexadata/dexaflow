@@ -449,8 +449,10 @@ func selectChanged(cmd *cobra.Command, ws *WorkspaceSpec, o deployOptions) ([]Pr
 		o.report.addMoved(m)
 	}
 	for _, r := range removed {
-		devPrintf(out, "==> %s (%s) %s. If its DAG should go, remove it with `dexaflow dags delete %s --deregister`\n",
-			r.Path, r.DagID, r.Reason, r.DagID)
+		devPrintf(out, "==> %s (%s) %s. Its DAG keeps running on its last version: to retire it, pause it "+
+			"(`dexaflow admin dags pause %s`, or `dexaflow sync <dir> --prune`), then, once none of its tasks runs, "+
+			"remove it with `dexaflow dags delete %s --deregister`\n",
+			r.Path, r.DagID, r.Reason, r.DagID, r.DagID)
 		o.report.addRemoved(r)
 	}
 	return keep, len(ws.Projects) - len(keep), nil

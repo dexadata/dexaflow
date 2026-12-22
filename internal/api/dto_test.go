@@ -187,6 +187,54 @@ func TestToTaskInstanceDTOReportsMaxTriesAsAirflow(t *testing.T) {
 	}
 }
 
+// A task the scheduler settles without running it (upstream_failed, skipped by
+// a trigger rule, removed) never had a try, so Airflow reports try_number 0
+// (#2867). A task that was scheduled or queued did run, whatever it ended as:
+// a task that skipped itself keeps its try.
+func TestToTaskInstanceDTOReportsTryZeroForATaskThatNeverRan(t *testing.T) {
+	now := time.Now()
+	cases := []struct {
+		name string
+		ti   domain.TaskInstance
+		want int
+	}{
+		{"upstream_failed", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateUpstreamFailed}, 0},
+		{"removed", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateRemoved}, 0},
+		{"skipped itself", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, ScheduledAt: &now, QueuedAt: &now}, 1},
+		{"failed", domain.TaskInstance{TryNumber: 3, State: domain.TaskStateFailed, ScheduledAt: &now}, 3},
+		{"not started yet", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateNone}, 1},
+		// A wait that soft-failed to skipped ran: the wait paths stamp a start
+		// but no scheduled or queued time.
+		{"soft-failed wait", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, StartedAt: &now}, 1},
+		// After a clear the row has earlier tries: it keeps its number, so the
+		// earlier tries stay reachable and no two attempts read try 0.
+		{"settled after a clear", domain.TaskInstance{TryNumber: 2, State: domain.TaskStateUpstreamFailed}, 2},
+	}
+	for _, c := range cases {
+		if got := toTaskInstanceDTO(c.ti).TryNumber; got != c.want {
+			t.Errorf("%s: try_number = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// The decision time of a task settled without running, stored as its end, is
+// its start and end with no duration, as Airflow stamps them (#2867).
+func TestToTaskInstanceDTOShowsTheDecisionTimeOfATaskThatNeverRan(t *testing.T) {
+	decided := time.Date(2026, 12, 21, 22, 3, 0, 0, time.UTC)
+	dto := toTaskInstanceDTO(domain.TaskInstance{TryNumber: 1, State: domain.TaskStateUpstreamFailed, EndedAt: &decided})
+	if dto.StartDate == nil || !dto.StartDate.Equal(decided) || dto.EndDate == nil || !dto.EndDate.Equal(decided) {
+		t.Errorf("start %v end %v, want both %v", dto.StartDate, dto.EndDate, decided)
+	}
+	if dto.Duration == nil || *dto.Duration != 0 {
+		t.Errorf("duration %v, want 0", dto.Duration)
+	}
+	ran := time.Date(2026, 12, 21, 22, 0, 0, 0, time.UTC)
+	self := toTaskInstanceDTO(domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, ScheduledAt: &ran, StartedAt: &ran, EndedAt: &decided})
+	if !self.StartDate.Equal(ran) {
+		t.Errorf("a task that skipped itself starts %v, want %v", self.StartDate, ran)
+	}
+}
+
 // triggered_by names what started the run, with Airflow's values (#2868): the
 // timetable for a scheduled run, a backfill, an asset event, and the REST API
 // for a manual trigger. It was always null.

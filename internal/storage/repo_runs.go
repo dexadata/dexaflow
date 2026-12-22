@@ -188,7 +188,8 @@ func (r *Repository) DagRunVersionLabels(ctx context.Context, tenant, dagID stri
 // xcomDeleteTimeout, so a slow store holds as little as it can; a store that
 // refuses the delete leaves the run in place for a retry. It returns
 // domain.ErrNotFound when no run with that id exists for the DAG, so the API
-// can answer 404 rather than a silent 204 for a bad id.
+// can answer 404 rather than a silent 204 for a bad id, and ErrConflict while
+// a task instance of the run is running.
 func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error {
 	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
@@ -203,6 +204,14 @@ func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID stri
 	run, err := qtx.LockDagRunForDelete(ctx, queries.LockDagRunForDeleteParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
 	if err != nil {
 		return mapNotFound(err)
+	}
+	running, err := qtx.CountRunningTaskInstancesOfRun(ctx, queries.CountRunningTaskInstancesOfRunParams{TenantID: dag.TenantID, DagRunID: run})
+	if err != nil {
+		return fmt.Errorf("counting the run's running task instances: %w", err)
+	}
+	if running > 0 {
+		return domain.Safef(domain.ErrConflict,
+			"%d task instance(s) of this run are still running; wait for them to finish or mark the run failed, then retry", running)
 	}
 	keys, err := qtx.DeleteXComIndexOfRun(ctx, queries.DeleteXComIndexOfRunParams{TenantID: dag.TenantID, DagRunID: run})
 	if err != nil {

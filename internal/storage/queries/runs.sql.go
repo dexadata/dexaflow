@@ -6478,7 +6478,12 @@ UPDATE task_instances
 SET state = $1::task_state,
     scheduled_at = CASE WHEN $1::task_state = 'scheduled' AND scheduled_at IS NULL THEN now() ELSE scheduled_at END,
     queued_at = CASE WHEN $1::task_state = 'queued' AND queued_at IS NULL THEN now() ELSE queued_at END,
-    started_at = CASE WHEN $1::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END
+    started_at = CASE WHEN $1::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
+    -- A task settled without running (skipped, upstream_failed) records the
+    -- decision time as its end (#2867); the API shows it as start and end, as
+    -- Airflow stamps them. started_at stays null: a usage event reads it as
+    -- "never ran" (ADR 0096).
+    ended_at = CASE WHEN $1::task_state IN ('skipped', 'upstream_failed') AND started_at IS NULL THEN now() ELSE ended_at END
 WHERE dag_run_id = $2 AND task_id = $3
 `
 
@@ -6502,7 +6507,12 @@ UPDATE task_instances
 SET state = $1::task_state,
     scheduled_at = CASE WHEN $1::task_state = 'scheduled' AND scheduled_at IS NULL THEN now() ELSE scheduled_at END,
     queued_at = CASE WHEN $1::task_state = 'queued' AND queued_at IS NULL THEN now() ELSE queued_at END,
-    started_at = CASE WHEN $1::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END
+    started_at = CASE WHEN $1::task_state = 'running' AND started_at IS NULL THEN now() ELSE started_at END,
+    -- A task settled without running (skipped, upstream_failed) records the
+    -- decision time as its end (#2867); the API shows it as start and end, as
+    -- Airflow stamps them. started_at stays null: a usage event reads it as
+    -- "never ran" (ADR 0096).
+    ended_at = CASE WHEN $1::task_state IN ('skipped', 'upstream_failed') AND started_at IS NULL THEN now() ELSE ended_at END
 WHERE dag_run_id = $2 AND task_id = ANY($3::text[])
   AND state = $4::task_state
 RETURNING task_id

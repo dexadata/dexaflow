@@ -564,7 +564,12 @@ func firstErr(errs ...error) error {
 func makeDeleteDag(mintToken func() string, uiURL, home string, logf func(format string, args ...any)) func(dagID string) error {
 	return func(dagID string) error {
 		reqURL := fmt.Sprintf("%s/api/v2/dags/%s?deregister=true", uiURL, url.PathEscape(dagID))
-		if err := devImportErrorRequest(context.Background(), http.MethodDelete, reqURL, mintToken(), nil); err != nil {
+		// A 404 means the DAG is already gone (deregistered by hand before
+		// its folder went), which is what the watcher wanted. A 409 (a task of
+		// the DAG still runs) fails, and the next tick retries.
+		var status devStatusError
+		if err := devImportErrorRequest(context.Background(), http.MethodDelete, reqURL, mintToken(), nil); err != nil &&
+			(!errors.As(err, &status) || status.code != http.StatusNotFound) {
 			return err
 		}
 		// Reclaim the per-DAG venv with the DAG (it carries the Airflow SDK). A

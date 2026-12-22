@@ -2,8 +2,8 @@
   "assetSchedule": "{{total}} varlıktan {{count}} tanesi güncellendi",
   "dagActions": {
     "delete": {
-      "button": "Dag'ı Sil",
-      "warning": "Bu işlem, Çalıştırmalar ve Görevler dahil olmak üzere Dag ile ilgili tüm meta verileri kaldıracaktır."
+      "button": "Dag geçmişini temizle",
+      "warning": "Bu işlem Dag'ın çalıştırmalarını, görevlerini ve XCom'larını siler, Dag kayıtlı kalır. Zamanlaması baştan başlar: son çalıştırma yeniden çalışır, catchup açıksa tüm geçmiş. Dag'ı kaldırmak için kaynağından çıkarın ve dexaflow dags delete --deregister çalıştırın."
     }
   },
   "favoriteDag": "Favori Dag",

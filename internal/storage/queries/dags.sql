@@ -180,6 +180,41 @@ WITH invalidate AS (
 )
 DELETE FROM dag_runs r WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id);
 
+-- name: LockDagRunsForDelete :many
+-- Locks every run of a DAG that a history clear or a deregister removes, in
+-- the order retention and the run delete take them (runs, then their
+-- children), so the three never deadlock and an XCom indexed meanwhile waits
+-- on its run instead of escaping the key list (#2360).
+SELECT id FROM dag_runs
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_id = sqlc.arg(dag_id)
+ORDER BY id
+FOR UPDATE;
+
+-- name: CountRunningTaskInstancesOfDag :one
+-- Task instances of the DAG that are executing now. A history clear or a
+-- deregister refuses while there is one, as Airflow's DAG delete does: the
+-- rows would go while the task keeps running until its next heartbeat.
+SELECT count(*) FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id
+WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id) AND ti.state = 'running';
+
+-- name: CountRunningTaskInstancesOfRun :one
+-- Task instances of one run that are executing now; the run delete refuses
+-- while there is one, for the same reason.
+SELECT count(*) FROM task_instances
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id) AND state = 'running';
+
+-- name: DeleteXComIndexOfDag :many
+-- Removes the XCom index rows of every run of a DAG and returns their backend
+-- keys, so a history clear or a deregister deletes the stored values too
+-- instead of leaving them until their TTL (#2360). The cascade from the runs
+-- would remove the rows but lose the keys.
+DELETE FROM xcom_index x
+USING dag_runs r
+WHERE x.dag_run_id = r.id AND x.tenant_id = sqlc.arg(tenant_id)
+  AND r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id)
+RETURNING x.redis_key;
+
 -- name: GetTenantUserID :one
 -- The id of a user of the tenant: no row when the user is gone or belongs to
 -- another tenant, so a stale token's subject records no creator.

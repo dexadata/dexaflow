@@ -10,8 +10,10 @@ import inspect
 import json
 import os
 import shlex
+import signal
 import socket
 import sys
+import threading
 import traceback
 from datetime import datetime, timedelta, timezone
 
@@ -56,6 +58,61 @@ def _current_context(context: dict):
     except ImportError:
         return contextlib.nullcontext(context)
     return set_current_context(context)
+
+
+class TaskTerminated(BaseException):
+    """The agent stopped the task with SIGTERM while its operator ran (#2854).
+
+    A BaseException, as Airflow's AirflowTaskTerminated is: the handler raises
+    it from whatever frame execute is in, and an ``except Exception`` in a
+    polling loop or a retry wrapper must not swallow the stop."""
+
+
+@contextlib.contextmanager
+def _on_kill_at_sigterm(op, class_name: str):
+    """While the operator's execute runs, answer SIGTERM as Airflow's task
+    runner does (#2854): call the operator's on_kill once, so a job it started
+    elsewhere (a BigQuery job, a Dataproc batch, a pod) is cancelled, then fail
+    the attempt with TaskTerminated. The agent sends SIGTERM when it stops the
+    task (pod deletion or preemption, execution_timeout, mark failed, a clear)
+    and kills the process group once its grace has passed.
+
+    Only the process that installed the handler acts on it: a child forked
+    from it (multiprocessing) inherits the handler and must not run on_kill
+    again. Outside the main thread no handler can be installed, and the task
+    keeps the default (immediate) end."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    pid = os.getpid()
+    fired = False
+
+    def _handler(signum, frame):
+        nonlocal fired
+        if os.getpid() != pid:
+            # A forked child (multiprocessing, os.fork) inherited this handler.
+            # It must end on SIGTERM as it would have without it, so that
+            # pool.terminate() and Process.terminate() still work.
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+        if fired:
+            return
+        fired = True
+        _lifecycle(f"received SIGTERM: stopping {class_name}, calling on_kill()")
+        on_kill = getattr(op, "on_kill", None)
+        if callable(on_kill):
+            try:
+                on_kill()
+            except Exception as exc:  # noqa: BLE001 (the attempt fails either way)
+                _lifecycle(f"on_kill() failed: {type(exc).__name__}: {exc}")
+        raise TaskTerminated(f"{class_name} was stopped by SIGTERM")
+
+    previous = signal.signal(signal.SIGTERM, _handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _run_execute(op, context: dict):
@@ -1287,8 +1344,14 @@ def run_operator(operator_class: str, args: dict) -> None:
 
     _lifecycle(f"executing {class_name}.execute()")
     try:
-        with _current_context(context):
+        with _current_context(context), _on_kill_at_sigterm(op, class_name):
             result = _run_execute(op, context)
+    except TaskTerminated as exc:
+        # Stopped by the agent (#2854): on_kill already ran. The attempt fails,
+        # and a terminal attempt still gets its on_failure_callback.
+        context["exception"] = exc
+        _maybe_fire_on_failure_callback(context, _operator_failure_callback(op))
+        raise
     except Exception as exc:  # noqa: BLE001 — translate reschedule/deferral; re-raise the rest
         if _is_reschedule_exc(exc):
             _signal_reschedule(exc, class_name)  # writes the file + SystemExit, or raises

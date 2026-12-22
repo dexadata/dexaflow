@@ -287,7 +287,15 @@ func devImportErrorRequest(ctx context.Context, method, reqURL, token string, bo
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // response body discarded
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("import error endpoint returned %d", resp.StatusCode)
+		return devStatusError{code: resp.StatusCode}
 	}
 	return nil
+}
+
+// devStatusError is a refusal from the control plane, with its status, so a
+// caller can tell a DAG that is already gone (404) from a real failure.
+type devStatusError struct{ code int }
+
+func (e devStatusError) Error() string {
+	return fmt.Sprintf("import error endpoint returned %d", e.code)
 }
