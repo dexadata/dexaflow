@@ -75,6 +75,16 @@ service AgentService {
     // returns FailedPrecondition when warm pools are off, so the transport is
     // inert by default.
     rpc AwaitAssignment (stream WorkerMessage) returns (stream WorkAssignment);
+
+    // The task state store (ADR 0124, #2854): JSON values the task keeps
+    // across its retries, scoped by the control plane to the task instance
+    // the credential names. Any attempt may read; only the live attempt may
+    // write. A control plane older than these answers Unimplemented, and the
+    // task then sees no state store.
+    rpc GetTaskState (GetTaskStateRequest) returns (GetTaskStateResponse);
+    rpc SetTaskState (SetTaskStateRequest) returns (SetTaskStateResponse);
+    rpc DeleteTaskState (DeleteTaskStateRequest) returns (DeleteTaskStateResponse);
+    rpc ClearTaskState (ClearTaskStateRequest) returns (ClearTaskStateResponse);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -461,3 +471,39 @@ message HeartbeatResponse {
     // attempt is superseded/past its lifetime ceiling). Never logged.
     string renewed_token = 3;
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// Task state store (ADR 0124)
+
+message GetTaskStateRequest {
+    string key = 1;
+}
+
+message GetTaskStateResponse {
+    bool found = 1;
+    bytes value = 2;                              // JSON, when found
+}
+
+message SetTaskStateRequest {
+    string key = 1;
+    bytes value = 2;                              // JSON, never null
+    // Retention: unset uses the server default; never_expire keeps the key
+    // until the task instance is cleared; retention_seconds expires it after.
+    bool never_expire = 3;
+    int64 retention_seconds = 4;
+}
+
+message SetTaskStateResponse {
+    bool accepted = 1;
+    string rejection_reason = 2;                  // value_too_large, too_many_keys, invalid_key, invalid_value
+}
+
+message DeleteTaskStateRequest {
+    string key = 1;
+}
+
+message DeleteTaskStateResponse {}
+
+message ClearTaskStateRequest {}
+
+message ClearTaskStateResponse {}

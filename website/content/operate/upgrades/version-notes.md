@@ -271,6 +271,7 @@ holds, then re-run.
 | 071 (`xcom_values`) | 71 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 70 |
 | 072 (`log_tail_followers`) | 72 | nothing: one statement, rolled back, so the table is not there yet | 71 |
 | 073 (`triggered_by`) | 73 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 72; retry when `dag_runs` is quiet |
+| 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1896,6 +1897,21 @@ created stay. Upgrade every replica before deploying a DAG that uses the
 operator: an older version does not know the `trigger_dag_run` task type. If
 the migration is interrupted, follow the 073 row of
 [An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 0.6.3: the task state store
+
+Migration `074_task_state_store` creates the `task_state_store` table in one
+short transaction; nothing is rewritten. It holds what a running task keeps
+across its retries through `context["task_state_store"]`, which resumable
+operators such as `BigQueryInsertJobOperator` use to reattach to their job
+instead of submitting it again
+([ADR 0124](/project/adrs/0124-task-state-store/),
+[#2854](https://github.com/dexadata/dexaflow/issues/2854)). 0.6.2 never reads
+it, so a rollback keeps working; the down migration drops the table, and the
+next retry of a task that had state there submits its job again. Upgrade
+every replica before relying on it: a task served by an older agent or
+server sees no state store, as before. If the migration is interrupted,
+follow the 074 row of [An interrupted migration](#an-interrupted-migration).
 
 ## Upgrading to 0.6.3: warm pods carry the executor policy
 
