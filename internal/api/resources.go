@@ -1129,7 +1129,7 @@ func findTaskInstanceDTO(c *gin.Context, repo TaskInstanceRepository, runs DagRu
 // taskInstanceActionHandler dispatches the catch-all under
 // /taskInstances/{task_id}/* : "logs/{try}" streams the attempt's logs, while a
 // bare "{map_index}" returns the single task instance (TaskInstanceResponse).
-func taskInstanceActionHandler(tasks TaskInstanceRepository, logs LogReader, xcoms XComReader, runs DagRunRepository, versions DagVersionLister, specs DagSpecReader, ephemeralLogs bool, externalLog string) gin.HandlerFunc {
+func taskInstanceActionHandler(tasks TaskInstanceRepository, logs LogReader, xcoms XComReader, runs DagRunRepository, versions DagVersionLister, specs DagSpecReader, ephemeralLogs bool, externalLog string, taskState TaskStateStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		action := strings.Trim(c.Param("action"), "/")
 		if try, ok := strings.CutPrefix(action, "externalLogUrl/"); ok {
@@ -1149,7 +1149,7 @@ func taskInstanceActionHandler(tasks TaskInstanceRepository, logs LogReader, xco
 			return
 		}
 		if taskStateStoreAction(action) {
-			serveTaskStateStore(c, action)
+			serveTaskStateStore(c, taskState, action)
 			return
 		}
 		if action == "links" {
@@ -1400,7 +1400,7 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 		// RedirectTrailingSlash disabled in server.go and both routes
 		// registered, every hit reaches the handler through the no-store
 		// middleware.
-		actionH := taskInstanceActionHandler(deps.Stores.Tasks, deps.Stores.Logs, deps.Stores.Xcoms, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.Stores.Specs, deps.Stores.EphemeralLogs, deps.UI.ExternalLogURL)
+		actionH := taskInstanceActionHandler(deps.Stores.Tasks, deps.Stores.Logs, deps.Stores.Xcoms, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.Stores.Specs, deps.Stores.EphemeralLogs, deps.UI.ExternalLogURL, deps.Stores.TaskState)
 		r.GET("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id",
 			RequirePermission("read", "task_instance"), actionH)
 		r.GET("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/*action",

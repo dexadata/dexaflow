@@ -464,6 +464,15 @@ type TaskInstanceHistory struct {
 	BranchDecision  []byte             `json:"branch_decision"`
 }
 
+type TaskStateStore struct {
+	TenantID       pgtype.UUID        `json:"tenant_id"`
+	TaskInstanceID pgtype.UUID        `json:"task_instance_id"`
+	Key            string             `json:"key"`
+	Value          []byte             `json:"value"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Tenant struct {
 	ID                         pgtype.UUID        `json:"id"`
 	Name                       string             `json:"name"`

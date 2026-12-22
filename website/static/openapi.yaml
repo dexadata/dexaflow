@@ -948,6 +948,15 @@ paths:
             The version of the CLI that built and registered the version, at
             most 128 bytes, with no space, control or format character.
           schema: { type: string, maxLength: 128 }
+        - name: build_dirty
+          in: query
+          required: false
+          description: >-
+            Whether the sources had uncommitted changes when the version was
+            built, so the commit alone does not say what it holds: true or
+            false (400 otherwise). A deploy does not revert past a version
+            built dirty (ADR 0122).
+          schema: { type: boolean }
       requestBody:
         required: true
         content:
@@ -1074,6 +1083,13 @@ paths:
             The build_cli_version the register would be sent, checked as the register
             checks it (400 otherwise).
           schema: { type: string, maxLength: 128 }
+        - name: build_dirty
+          in: query
+          required: false
+          description: >-
+            The build_dirty the register would be sent, checked as the register
+            checks it (400 otherwise).
+          schema: { type: boolean }
       requestBody:
         required: true
         content:
@@ -2419,6 +2435,7 @@ components:
         builder: { type: string, description: The builder that produced the image. }
         base_image: { type: string, description: The base image the DAG image was built from; it carries the task agent. }
         cli_version: { type: string, description: The version of the CLI that built and registered the version. }
+        dirty: { type: boolean, description: True when the sources had uncommitted changes when the version was built; absent otherwise. }
 
     DbtManifestInfo:
       type: object

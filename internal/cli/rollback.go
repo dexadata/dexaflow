@@ -203,6 +203,7 @@ func buildInfoOf(b *apiclient.BuildInfo) *domain.BuildInfo {
 	out := domain.BuildInfo{
 		Commit: valueOf(b.Commit), Repo: valueOf(b.Repo), PipelineURL: valueOf(b.PipelineUrl),
 		Builder: valueOf(b.Builder), BaseImage: valueOf(b.BaseImage), CLIVersion: valueOf(b.CliVersion),
+		Dirty: valueOf(b.Dirty),
 	}.Sanitized()
 	if out.IsZero() {
 		return nil

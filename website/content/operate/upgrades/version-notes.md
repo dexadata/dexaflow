@@ -271,6 +271,7 @@ holds, then re-run.
 | 071 (`xcom_values`) | 71 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 70 |
 | 072 (`log_tail_followers`) | 72 | nothing: one statement, rolled back, so the table is not there yet | 71 |
 | 073 (`triggered_by`) | 73 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 72; retry when `dag_runs` is quiet |
+| 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1897,6 +1898,21 @@ operator: an older version does not know the `trigger_dag_run` task type. If
 the migration is interrupted, follow the 073 row of
 [An interrupted migration](#an-interrupted-migration).
 
+## Upgrading to 0.6.3: the task state store
+
+Migration `074_task_state_store` creates the `task_state_store` table in one
+short transaction; nothing is rewritten. It holds what a running task keeps
+across its retries through `context["task_state_store"]`, which resumable
+operators such as `BigQueryInsertJobOperator` use to reattach to their job
+instead of submitting it again
+([ADR 0124](/project/adrs/0124-task-state-store/),
+[#2854](https://github.com/dexadata/dexaflow/issues/2854)). 0.6.2 never reads
+it, so a rollback keeps working; the down migration drops the table, and the
+next retry of a task that had state there submits its job again. Upgrade
+every replica before relying on it: a task served by an older agent or
+server sees no state store, as before. If the migration is interrupted,
+follow the 074 row of [An interrupted migration](#an-interrupted-migration).
+
 ## Upgrading to 0.6.3: warm pods carry the executor policy
 
 Nothing to change on upgrade
@@ -1962,6 +1978,39 @@ Plan one anyway:
 - **`make dev-up`** (contributors): `docker-compose.yml` moves its Postgres
   from 17 to 18, on a new volume; its comment says how to carry the old data
   over.
+
+## Upgrading to 0.6.3: the default version label names the content only
+
+Without `--dag-version`, `dexaflow deploy` labeled a version
+`<git describe>-<hash>`; from 0.6.3 it is `c-<hash>`, a hash of what the DAG
+is built from alone
+([ADR 0122](/project/adrs/0122-content-only-default-label/)). The hash covers
+the CLI version as before, so the first deploy of each DAG with the 0.6.3 CLI
+gets a new label: one code layer push and one new version per DAG, even where
+nothing changed. Until that deploy, `dexaflow status` and `dexaflow sync` show
+every DAG as drift. After it, a commit that does not touch a DAG leaves its
+label alone, so `deploy --all` and `sync` stop registering a version of every
+DAG on every commit.
+
+Two behaviors follow:
+
+- **A revert is deployed without a build.** Content that equals an older
+  registered version makes that version current again, once its image is
+  found in the registry, when the current version is the newest one and the
+  checkout contains the commit of every version above the older one, none of
+  them built with uncommitted changes. A version made current by
+  `dexaflow rollback` stays current: a deploy does not undo a rollback. The
+  pipeline needs the history for the check (`fetch-depth: 0`, or
+  `GIT_DEPTH: "0"`); a shallow clone that lacks a commit or the history to it
+  is refused with a message saying to fetch it.
+- **Unpinned dependencies are not refreshed by unrelated commits.** Each
+  commit used to rebuild every image, which picked up new upstream releases of
+  a dependency written without a version. Pin dependencies, or deploy with
+  `--rebuild` to pick up a new release.
+
+A DAG deployed with an explicit `--dag-version` is not affected. Rolling the
+CLI back to 0.6.2 labels DAGs the old way again, which registers one new
+version per DAG once more.
 
 ## Upgrading to 0.6.3: a new install runs without Redis
 
