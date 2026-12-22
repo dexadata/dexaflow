@@ -467,10 +467,12 @@ Known gaps the 3.3 UI exposes, none of them a crash:
     `PATCH .../dagRuns/{dag_run_id}/taskGroupInstances/{group_id}` and its
     `/dry_run`. Mark the task instances one at a time.
   - Clearing partitions: `POST /api/v2/dags/{dag_id}/clearPartitions`.
-  - The asset and task state stores: `/api/v2/assets/{asset_id}/state-store`
-    and `.../taskInstances/{task_id}/state-store`, each with `/{key}`. The two
-    list reads answer an empty collection; reading one key, writing
-    (`PUT`, `PATCH`) and deleting answer `501`.
+  - The asset state store, `/api/v2/assets/{asset_id}/state-store` and
+    `/{key}`: the list answers an empty collection, the rest `501`. Writing
+    the task state store through the API (`PUT`, `PATCH`
+    `.../taskInstances/{task_id}/state-store/{key}`) answers `501` too; its
+    list, key read and deletes are served
+    ([ADR 0124](/project/adrs/0124-task-state-store/)).
   - Partitioned runs: `GET /ui/partitioned_dag_runs` answers an empty list and
     `GET /ui/pending_partitioned_dag_run/{dag_id}` answers `501`.
   - Bulk actions on task instances (`PATCH .../dagRuns/{dag_run_id}/taskInstances`)

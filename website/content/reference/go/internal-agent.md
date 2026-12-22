@@ -85,6 +85,12 @@ const MaxTaskStopGrace = 40 * time.Second
 const ParentPIDEnv = "DEXAFLOW_AGENT_PARENT_PID"
 ```
 
+<a name="TaskStateSocketEnv"></a>TaskStateSocketEnv names the socket the runtime sends its state requests to.
+
+```go
+const TaskStateSocketEnv = "DEXAFLOW_TASK_STATE_SOCKET"
+```
+
 <a name="TaskStopGraceEnv"></a>TaskStopGraceEnv names the seconds a stopped task is given between SIGTERM and SIGKILL \(\#2854\). The executor sets it on a task pod from the pod's termination grace; it is accepted as LEOFLOW\_TASK\_STOP\_GRACE\_SECONDS too.
 
 ```go

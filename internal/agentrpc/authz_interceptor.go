@@ -45,6 +45,10 @@ var agentRPCPolicies = map[string]rpcPolicy{
 	agentv1.AgentService_GetVariables_FullMethodName:     attemptOnly,
 	agentv1.AgentService_GetConnections_FullMethodName:   attemptOnly,
 	agentv1.AgentService_AwaitAssignment_FullMethodName:  warmOnly,
+	agentv1.AgentService_GetTaskState_FullMethodName:     attemptOnly,
+	agentv1.AgentService_SetTaskState_FullMethodName:     attemptOnly,
+	agentv1.AgentService_DeleteTaskState_FullMethodName:  attemptOnly,
+	agentv1.AgentService_ClearTaskState_FullMethodName:   attemptOnly,
 }
 
 // identityKey carries the identity the interceptor authenticated.
