@@ -2,8 +2,8 @@
   "assetSchedule": "تم تحديث {{count}} من أصل {{total}}",
   "dagActions": {
     "delete": {
-      "button": "حذف الDag",
-      "warning": "سيؤدي هذا إلى إزالة جميع البيانات الوصفية المرتبطة بالDag، بما في ذلك التشغيلات والمهام."
+      "button": "مسح سجل الDag",
+      "warning": "سيؤدي هذا إلى حذف تشغيلات الDag ومهامه وXCom مع إبقاء الDag مسجلاً. يبدأ جدوله من جديد: يُعاد آخر تشغيل، أو مع catchup سجله بالكامل. لإزالة الDag، احذفه من مصدره ثم نفّذ dexaflow dags delete --deregister."
     }
   },
   "favoriteDag": "تفضيل الDag",

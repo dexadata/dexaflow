@@ -2,22 +2,41 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
+
+// dagDeleteHeader names, on a 204 from DELETE /api/v2/dags/{dag_id}, which of
+// the two operations ran: "history-cleared" or "deregistered". The Airflow UI
+// cannot tell them apart from the status, and a client can.
+const dagDeleteHeader = "Dexaflow-Dag-Delete"
 
 // deleteDagHandler implements DELETE /api/v2/dags/{dag_id}. By default (the UI
 // trash) it CLEARS the DAG's run history (deletes its runs, task instances, and
 // XCom while keeping the DAG registered), because a GitOps DAG does not reload on
 // its own, so destroying it would be surprising and lossy (ADR 0020). With
-// ?deregister=true it removes the DAG artifact entirely (cascade). Returns 204.
+// ?deregister=true it removes the DAG artifact entirely (cascade). The flag is
+// read as a boolean (true, 1, True, false, ...); any other value is a 400
+// rather than a silent clear. Both modes answer 409 while a task instance of
+// the DAG is running, as Airflow does. Returns 204 with dagDeleteHeader.
 func deleteDagHandler(repo DagRepository, audit AuditWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		dagID := c.Param("dag_id")
+		deregister := false
+		if raw, ok := c.GetQuery("deregister"); ok {
+			v, perr := strconv.ParseBool(raw)
+			if perr != nil {
+				AbortProblem(c, http.StatusBadRequest, "bad request",
+					"deregister must be true or false")
+				return
+			}
+			deregister = v
+		}
 		var err error
-		action := "dag.history.clear"
-		if c.Query("deregister") == "true" {
-			action = "dag.delete"
+		action, outcome := "dag.history.clear", "history-cleared"
+		if deregister {
+			action, outcome = "dag.delete", "deregistered"
 			err = repo.DeleteDag(c.Request.Context(), tenantOf(c), dagID)
 		} else {
 			err = repo.ClearDagHistory(c.Request.Context(), tenantOf(c), dagID)
@@ -27,13 +46,15 @@ func deleteDagHandler(repo DagRepository, audit AuditWriter) gin.HandlerFunc {
 			return
 		}
 		recordDagAudit(c, audit, action, "")
+		c.Header(dagDeleteHeader, outcome)
 		c.Status(http.StatusNoContent)
 	}
 }
 
 // deleteDagRunHandler implements DELETE /api/v2/dags/{dag_id}/dagRuns/{run_id},
 // mirroring Airflow: it removes a single run (task instances and XCom cascade)
-// and returns 204, or 404 when the run does not exist. The UI's "delete run"
+// and returns 204, 404 when the run does not exist, or 409 while one of its
+// task instances is running. The UI's "delete run"
 // action calls this; without the route it 404'd as "API route not found".
 func deleteDagRunHandler(repo DagRunRepository, audit AuditWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {

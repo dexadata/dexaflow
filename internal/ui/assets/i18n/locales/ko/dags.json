@@ -2,8 +2,8 @@
   "assetSchedule": "{{total}}개 에셋 중 {{count}}개 업데이트됨",
   "dagActions": {
     "delete": {
-      "button": "Dag 삭제",
-      "warning": "실행 및 태스크를 포함하여 Dag과(와) 관련된 모든 메타데이터가 제거됩니다."
+      "button": "Dag 기록 지우기",
+      "warning": "Dag의 실행, 태스크, XCom을 삭제하고 Dag은 등록된 상태로 유지합니다. 스케줄이 처음부터 다시 시작되어 마지막 실행이 다시 실행되며, catchup이 켜져 있으면 전체 기록이 다시 실행됩니다. Dag을 제거하려면 소스에서 제거한 뒤 dexaflow dags delete --deregister 을(를) 실행하세요."
     }
   },
   "favoriteDag": "Dag 즐겨찾기",

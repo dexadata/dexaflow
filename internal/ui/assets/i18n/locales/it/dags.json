@@ -2,8 +2,8 @@
   "assetSchedule": "{{count}} di {{total}} assets aggiornati",
   "dagActions": {
     "delete": {
-      "button": "Elimina Dag",
-      "warning": "Questo rimuoverà tutti i metadati relativi al Dag, compresi i Run e le Task."
+      "button": "Cancella cronologia del Dag",
+      "warning": "Questo elimina i run, le task e gli XCom del Dag e lo lascia registrato. La sua pianificazione riparte da capo: l'ultimo run viene rieseguito, o con catchup tutta la cronologia. Per rimuovere il Dag, toglilo dalla sua sorgente ed esegui dexaflow dags delete --deregister."
     }
   },
   "favoriteDag": "Dag Preferito",

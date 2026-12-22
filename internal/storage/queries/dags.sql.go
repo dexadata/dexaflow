@@ -150,6 +150,46 @@ func (q *Queries) CountDagsWithFilter(ctx context.Context, arg CountDagsWithFilt
 	return count, err
 }
 
+const countRunningTaskInstancesOfDag = `-- name: CountRunningTaskInstancesOfDag :one
+SELECT count(*) FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id
+WHERE r.tenant_id = $1 AND r.dag_id = $2 AND ti.state = 'running'
+`
+
+type CountRunningTaskInstancesOfDagParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagID    pgtype.UUID `json:"dag_id"`
+}
+
+// Task instances of the DAG that are executing now. A history clear or a
+// deregister refuses while there is one, as Airflow's DAG delete does: the
+// rows would go while the task keeps running until its next heartbeat.
+func (q *Queries) CountRunningTaskInstancesOfDag(ctx context.Context, arg CountRunningTaskInstancesOfDagParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countRunningTaskInstancesOfDag, arg.TenantID, arg.DagID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRunningTaskInstancesOfRun = `-- name: CountRunningTaskInstancesOfRun :one
+SELECT count(*) FROM task_instances
+WHERE tenant_id = $1 AND dag_run_id = $2 AND state = 'running'
+`
+
+type CountRunningTaskInstancesOfRunParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+}
+
+// Task instances of one run that are executing now; the run delete refuses
+// while there is one, for the same reason.
+func (q *Queries) CountRunningTaskInstancesOfRun(ctx context.Context, arg CountRunningTaskInstancesOfRunParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countRunningTaskInstancesOfRun, arg.TenantID, arg.DagRunID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countTenantDagTags = `-- name: CountTenantDagTags :one
 WITH distinct_tags AS (
     SELECT DISTINCT unnest(d.tags)::text AS name
@@ -238,6 +278,43 @@ func (q *Queries) DeleteDag(ctx context.Context, arg DeleteDagParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteXComIndexOfDag = `-- name: DeleteXComIndexOfDag :many
+DELETE FROM xcom_index x
+USING dag_runs r
+WHERE x.dag_run_id = r.id AND x.tenant_id = $1
+  AND r.tenant_id = $1 AND r.dag_id = $2
+RETURNING x.redis_key
+`
+
+type DeleteXComIndexOfDagParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagID    pgtype.UUID `json:"dag_id"`
+}
+
+// Removes the XCom index rows of every run of a DAG and returns their backend
+// keys, so a history clear or a deregister deletes the stored values too
+// instead of leaving them until their TTL (#2360). The cascade from the runs
+// would remove the rows but lose the keys.
+func (q *Queries) DeleteXComIndexOfDag(ctx context.Context, arg DeleteXComIndexOfDagParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteXComIndexOfDag, arg.TenantID, arg.DagID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var redis_key string
+		if err := rows.Scan(&redis_key); err != nil {
+			return nil, err
+		}
+		items = append(items, redis_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ensureDag = `-- name: EnsureDag :execrows
@@ -1103,6 +1180,42 @@ func (q *Queries) LockDagByDagID(ctx context.Context, arg LockDagByDagIDParams) 
 		&i.ScheduleTrackedSince,
 	)
 	return i, err
+}
+
+const lockDagRunsForDelete = `-- name: LockDagRunsForDelete :many
+SELECT id FROM dag_runs
+WHERE tenant_id = $1 AND dag_id = $2
+ORDER BY id
+FOR UPDATE
+`
+
+type LockDagRunsForDeleteParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagID    pgtype.UUID `json:"dag_id"`
+}
+
+// Locks every run of a DAG that a history clear or a deregister removes, in
+// the order retention and the run delete take them (runs, then their
+// children), so the three never deadlock and an XCom indexed meanwhile waits
+// on its run instead of escaping the key list (#2360).
+func (q *Queries) LockDagRunsForDelete(ctx context.Context, arg LockDagRunsForDeleteParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockDagRunsForDelete, arg.TenantID, arg.DagID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setCurrentDagVersion = `-- name: SetCurrentDagVersion :exec
