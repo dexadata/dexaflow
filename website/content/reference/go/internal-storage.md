@@ -43,9 +43,12 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func NewExecutionStore\(pg \*Postgres\) \*ExecutionStore](<#NewExecutionStore>)
   - [func \(s \*ExecutionStore\) ApplyWarmOutcome\(ctx context.Context, o agentrpc.WarmOutcome\) \(agentrpc.WarmOutcomeResult, error\)](<#ExecutionStore.ApplyWarmOutcome>)
   - [func \(s \*ExecutionStore\) BindWarmAttempt\(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod, workerIdentity string\) error](<#ExecutionStore.BindWarmAttempt>)
+  - [func \(s \*ExecutionStore\) ClearTaskState\(ctx context.Context, id auth.AgentIdentity\) error](<#ExecutionStore.ClearTaskState>)
+  - [func \(s \*ExecutionStore\) DeleteTaskState\(ctx context.Context, id auth.AgentIdentity, key string\) error](<#ExecutionStore.DeleteTaskState>)
   - [func \(s \*ExecutionStore\) FailPendingTask\(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string, infra bool\) \(execution.PendingSettle, error\)](<#ExecutionStore.FailPendingTask>)
   - [func \(s \*ExecutionStore\) FailTask\(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string\) error](<#ExecutionStore.FailTask>)
   - [func \(s \*ExecutionStore\) FailTaskInfra\(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string\) error](<#ExecutionStore.FailTaskInfra>)
+  - [func \(s \*ExecutionStore\) GetTaskState\(ctx context.Context, id auth.AgentIdentity, key string\) \(value \[\]byte, found bool, err error\)](<#ExecutionStore.GetTaskState>)
   - [func \(s \*ExecutionStore\) IsTaskInstanceLive\(ctx context.Context, id auth.AgentIdentity\) \(bool, error\)](<#ExecutionStore.IsTaskInstanceLive>)
   - [func \(s \*ExecutionStore\) OnPool\(pg \*Postgres\) \*ExecutionStore](<#ExecutionStore.OnPool>)
   - [func \(s \*ExecutionStore\) RecordHeartbeat\(ctx context.Context, id auth.AgentIdentity\) error](<#ExecutionStore.RecordHeartbeat>)
@@ -56,6 +59,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(s \*ExecutionStore\) RescheduleTask\(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, at time.Time\) error](<#ExecutionStore.RescheduleTask>)
   - [func \(s \*ExecutionStore\) ResolveTask\(ctx context.Context, runID, taskID string\) \(dispatch.Resolved, error\)](<#ExecutionStore.ResolveTask>)
   - [func \(s \*ExecutionStore\) SetQueueWaitObserver\(fn func\(tenant string, seconds float64\)\)](<#ExecutionStore.SetQueueWaitObserver>)
+  - [func \(s \*ExecutionStore\) SetTaskState\(ctx context.Context, id auth.AgentIdentity, key string, value \[\]byte, expiresAt \*time.Time\) error](<#ExecutionStore.SetTaskState>)
   - [func \(s \*ExecutionStore\) SettledRuns\(ctx context.Context, refs \[\]execution.RunRef\) \(map\[execution.RunRef\]bool, error\)](<#ExecutionStore.SettledRuns>)
   - [func \(s \*ExecutionStore\) SkipTaskIfActive\(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int\) \(bool, error\)](<#ExecutionStore.SkipTaskIfActive>)
   - [func \(s \*ExecutionStore\) SucceedBranchTaskIfActive\(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, decision domain.BranchDecision\) \(bool, error\)](<#ExecutionStore.SucceedBranchTaskIfActive>)
@@ -403,6 +407,11 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func SecretValuesNotUnder\(ctx context.Context, q RowQuerier, c secrets.Cipher\) \(\[\]SecretValue, error\)](<#SecretValuesNotUnder>)
 - [type ServerIdentity](<#ServerIdentity>)
   - [func \(a ServerIdentity\) Equal\(b ServerIdentity\) bool](<#ServerIdentity.Equal>)
+- [type TaskStateRepo](<#TaskStateRepo>)
+  - [func NewTaskStateRepo\(pg \*Postgres\) \*TaskStateRepo](<#NewTaskStateRepo>)
+  - [func \(r \*TaskStateRepo\) DeleteTaskState\(ctx context.Context, tenant, dagID, runID, taskID string, key \*string\) \(int64, error\)](<#TaskStateRepo.DeleteTaskState>)
+  - [func \(r \*TaskStateRepo\) ListTaskState\(ctx context.Context, tenant, dagID, runID, taskID string\) \(\[\]domain.TaskStateEntry, error\)](<#TaskStateRepo.ListTaskState>)
+  - [func \(r \*TaskStateRepo\) PurgeExpired\(ctx context.Context\) error](<#TaskStateRepo.PurgeExpired>)
 - [type TaskWaitStore](<#TaskWaitStore>)
   - [func NewTaskWaitStore\(pg \*Postgres\) \*TaskWaitStore](<#NewTaskWaitStore>)
   - [func \(s \*TaskWaitStore\) OldestWaiting\(ctx context.Context\) \(\[\]WaitingAge, error\)](<#TaskWaitStore.OldestWaiting>)
@@ -876,6 +885,24 @@ workerIdentity is the binding stream's authenticated identity \(the worker token
 
 N1d\-a2 deferral: warm\_worker\_id is intentionally NOT cleared when the attempt settles. The consuming reaper filters on state, so a lingering value on a terminal TI is harmless; a settle\-time clear is left to that increment.
 
+<a name="ExecutionStore.ClearTaskState"></a>
+### func \(\*ExecutionStore\) [ClearTaskState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L84>)
+
+```go
+func (s *ExecutionStore) ClearTaskState(ctx context.Context, id auth.AgentIdentity) error
+```
+
+ClearTaskState deletes every key for the live attempt the credential names.
+
+<a name="ExecutionStore.DeleteTaskState"></a>
+### func \(\*ExecutionStore\) [DeleteTaskState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L65>)
+
+```go
+func (s *ExecutionStore) DeleteTaskState(ctx context.Context, id auth.AgentIdentity, key string) error
+```
+
+DeleteTaskState deletes one key for the live attempt the credential names. A missing key is not an error.
+
 <a name="ExecutionStore.FailPendingTask"></a>
 ### func \(\*ExecutionStore\) [FailPendingTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L536>)
 
@@ -902,6 +929,15 @@ func (s *ExecutionStore) FailTaskInfra(ctx context.Context, taskInstanceID strin
 ```
 
 FailTaskInfra marks a task instance failed for an infrastructure reason by its ID \(last\_failure\_kind 'infra', confirmed\), guarded like FailTask, so the planner re\-places it on the infra budget instead of spending a task retry. It implements part of execution.OutcomeReporter for a pod the cluster stopped \(ADR 0051, \#1595\).
+
+<a name="ExecutionStore.GetTaskState"></a>
+### func \(\*ExecutionStore\) [GetTaskState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L22>)
+
+```go
+func (s *ExecutionStore) GetTaskState(ctx context.Context, id auth.AgentIdentity, key string) (value []byte, found bool, err error)
+```
+
+GetTaskState reads one unexpired key of the task instance the credential names. found is false when the key is absent or expired.
 
 <a name="ExecutionStore.IsTaskInstanceLive"></a>
 ### func \(\*ExecutionStore\) [IsTaskInstanceLive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L498>)
@@ -994,6 +1030,15 @@ func (s *ExecutionStore) SetQueueWaitObserver(fn func(tenant string, seconds flo
 ```
 
 SetQueueWaitObserver installs fn to receive, once per attempt, the seconds from queued\_at to the agent's first running report, with the tenant name. Call it before the store serves reports.
+
+<a name="ExecutionStore.SetTaskState"></a>
+### func \(\*ExecutionStore\) [SetTaskState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L39>)
+
+```go
+func (s *ExecutionStore) SetTaskState(ctx context.Context, id auth.AgentIdentity, key string, value []byte, expiresAt *time.Time) error
+```
+
+SetTaskState writes one key for the live attempt the credential names. expiresAt nil never expires.
 
 <a name="ExecutionStore.SettledRuns"></a>
 ### func \(\*ExecutionStore\) [SettledRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L883>)
@@ -2229,7 +2274,7 @@ func (r *Repository) ClearImportError(ctx context.Context, tenant, filename stri
 ClearImportError removes any recorded error for a file \(a good re\-import\).
 
 <a name="Repository.ClearTaskInstances"></a>
-### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L423>)
+### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L445>)
 
 ```go
 func (r *Repository) ClearTaskInstances(ctx context.Context, tenant, dagID, runID string, taskIDs []string, onlyFailed bool, opts domain.ClearOptions) (int, error)
@@ -2812,7 +2857,7 @@ func (r *Repository) ListTaskInstanceAttempts(ctx context.Context, tenant, dagID
 ListTaskInstanceAttempts returns every attempt for \(run, task\), oldest first, the current task\_instances row UNIONed with all archived task\_instance\_history rows. The UI's /tries endpoint needs this to render one navigable tab per attempt; without history, a cleared task shows only the latest attempt and the user cannot inspect prior failures \(Lima bug \#241\).
 
 <a name="Repository.ListTaskInstances"></a>
-### func \(\*Repository\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L334>)
+### func \(\*Repository\) [ListTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L356>)
 
 ```go
 func (r *Repository) ListTaskInstances(ctx context.Context, tenant, dagID, runID string, _, _ int) ([]domain.TaskInstance, int, error)
@@ -2821,7 +2866,7 @@ func (r *Repository) ListTaskInstances(ctx context.Context, tenant, dagID, runID
 ListTaskInstances returns the task instances of a run.
 
 <a name="Repository.ListTaskInstancesWithFilter"></a>
-### func \(\*Repository\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L355>)
+### func \(\*Repository\) [ListTaskInstancesWithFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L377>)
 
 ```go
 func (r *Repository) ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) (tis []domain.TaskInstance, total int, err error)
@@ -3175,7 +3220,7 @@ func (r *Repository) SetCurrentDagVersionAs(ctx context.Context, tenant string, 
 SetCurrentDagVersionAs is SetCurrentDagVersion for req, whose RequireDigest, while warn or enforce, the audit entry records with whether the target's image is pinned by digest \(\#1703\).
 
 <a name="Repository.SetDagRunNote"></a>
-### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L686>)
+### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L716>)
 
 ```go
 func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
@@ -3184,7 +3229,7 @@ func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID str
 SetDagRunNote stores a user's note on a run, from the UI's note editor \(\#2755\); a nil note clears it.
 
 <a name="Repository.SetDagRunState"></a>
-### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L606>)
+### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L636>)
 
 ```go
 func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
@@ -3229,7 +3274,7 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 SetPool creates or updates a pool \(its slot cap and description\). The is\_default flag is not writable through this path: only the seed migration marks the implicit default pool.
 
 <a name="Repository.SetTaskInstanceNote"></a>
-### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L707>)
+### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L737>)
 
 ```go
 func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
@@ -3238,7 +3283,7 @@ func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, run
 SetTaskInstanceNote stores a user's note on a task instance, from the UI's note editor \(\#2755\): on the map index given, or on every map index of the task when mapIndex is nil. A nil note clears it. A task the run does not have is domain.ErrNotFound.
 
 <a name="Repository.SetTaskInstanceState"></a>
-### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L667>)
+### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L697>)
 
 ```go
 func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
@@ -3301,7 +3346,7 @@ func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.
 SuspendTenant suspends the tenant, or changes the mode or reason of its suspension \(\#2181\). From then on no new run is created for it, manual or scheduled; its DAGs keep their own paused flag. Under stop it also fails the tenant's queued and running task instances; the scheduler repeats that on every tick, so an attempt dispatched while this call ran is stopped too. An unknown tenant is ErrNotFound and a suspension the engine cannot apply is ErrValidation.
 
 <a name="Repository.TaskInstancesForRuns"></a>
-### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L735>)
+### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L765>)
 
 ```go
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
@@ -4365,6 +4410,53 @@ func (a ServerIdentity) Equal(b ServerIdentity) bool
 ```
 
 Equal reports whether a and b name the same server in the same life.
+
+<a name="TaskStateRepo"></a>
+## type [TaskStateRepo](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L117-L119>)
+
+TaskStateRepo serves the task state store to the REST API, by the names the API carries, and purges expired keys.
+
+```go
+type TaskStateRepo struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewTaskStateRepo"></a>
+### func [NewTaskStateRepo](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L122>)
+
+```go
+func NewTaskStateRepo(pg *Postgres) *TaskStateRepo
+```
+
+NewTaskStateRepo builds a TaskStateRepo over the given Postgres connection.
+
+<a name="TaskStateRepo.DeleteTaskState"></a>
+### func \(\*TaskStateRepo\) [DeleteTaskState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L144>)
+
+```go
+func (r *TaskStateRepo) DeleteTaskState(ctx context.Context, tenant, dagID, runID, taskID string, key *string) (int64, error)
+```
+
+DeleteTaskState deletes one key of the task instance, or all of them when key is nil, and returns how many it deleted.
+
+<a name="TaskStateRepo.ListTaskState"></a>
+### func \(\*TaskStateRepo\) [ListTaskState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L125>)
+
+```go
+func (r *TaskStateRepo) ListTaskState(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskStateEntry, error)
+```
+
+ListTaskState returns every unexpired key of the task instance, by key.
+
+<a name="TaskStateRepo.PurgeExpired"></a>
+### func \(\*TaskStateRepo\) [PurgeExpired](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_state.go#L153>)
+
+```go
+func (r *TaskStateRepo) PurgeExpired(ctx context.Context) error
+```
+
+PurgeExpired deletes the keys past their retention, for the cleanup.
 
 <a name="TaskWaitStore"></a>
 ## type [TaskWaitStore](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_wait.go#L19-L21>)

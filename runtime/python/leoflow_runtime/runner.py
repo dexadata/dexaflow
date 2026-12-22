@@ -15,7 +15,7 @@ import sys
 import traceback
 from datetime import datetime, timedelta, timezone
 
-from leoflow_runtime import branch, log_events
+from leoflow_runtime import branch, log_events, task_state
 from leoflow_runtime._paths import USER_DIRS, user_module_file
 from leoflow_runtime.xcom import input_names as xcom_input_names
 from leoflow_runtime.xcom import read_raw as read_xcom_raw
@@ -863,6 +863,10 @@ def _operator_context(task=None, ti=None) -> dict:
     if var is not None:
         ctx["var"] = var
         ctx["conn"] = conn
+    # The task state store, when the agent offers one (ADR 0124).
+    state_store = task_state.from_env()
+    if state_store is not None:
+        ctx["task_state_store"] = state_store
     return ctx
 
 

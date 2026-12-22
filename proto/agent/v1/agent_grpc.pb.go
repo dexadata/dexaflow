@@ -36,6 +36,10 @@ const (
 	AgentService_GetVariables_FullMethodName     = "/leoflow.agent.v1.AgentService/GetVariables"
 	AgentService_GetConnections_FullMethodName   = "/leoflow.agent.v1.AgentService/GetConnections"
 	AgentService_AwaitAssignment_FullMethodName  = "/leoflow.agent.v1.AgentService/AwaitAssignment"
+	AgentService_GetTaskState_FullMethodName     = "/leoflow.agent.v1.AgentService/GetTaskState"
+	AgentService_SetTaskState_FullMethodName     = "/leoflow.agent.v1.AgentService/SetTaskState"
+	AgentService_DeleteTaskState_FullMethodName  = "/leoflow.agent.v1.AgentService/DeleteTaskState"
+	AgentService_ClearTaskState_FullMethodName   = "/leoflow.agent.v1.AgentService/ClearTaskState"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -94,6 +98,15 @@ type AgentServiceClient interface {
 	// returns FailedPrecondition when warm pools are off, so the transport is
 	// inert by default.
 	AwaitAssignment(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[WorkerMessage, WorkAssignment], error)
+	// The task state store (ADR 0124, #2854): JSON values the task keeps
+	// across its retries, scoped by the control plane to the task instance
+	// the credential names. Any attempt may read; only the live attempt may
+	// write. A control plane older than these answers Unimplemented, and the
+	// task then sees no state store.
+	GetTaskState(ctx context.Context, in *GetTaskStateRequest, opts ...grpc.CallOption) (*GetTaskStateResponse, error)
+	SetTaskState(ctx context.Context, in *SetTaskStateRequest, opts ...grpc.CallOption) (*SetTaskStateResponse, error)
+	DeleteTaskState(ctx context.Context, in *DeleteTaskStateRequest, opts ...grpc.CallOption) (*DeleteTaskStateResponse, error)
+	ClearTaskState(ctx context.Context, in *ClearTaskStateRequest, opts ...grpc.CallOption) (*ClearTaskStateResponse, error)
 }
 
 type agentServiceClient struct {
@@ -243,6 +256,46 @@ func (c *agentServiceClient) AwaitAssignment(ctx context.Context, opts ...grpc.C
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentService_AwaitAssignmentClient = grpc.BidiStreamingClient[WorkerMessage, WorkAssignment]
 
+func (c *agentServiceClient) GetTaskState(ctx context.Context, in *GetTaskStateRequest, opts ...grpc.CallOption) (*GetTaskStateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetTaskStateResponse)
+	err := c.cc.Invoke(ctx, AgentService_GetTaskState_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) SetTaskState(ctx context.Context, in *SetTaskStateRequest, opts ...grpc.CallOption) (*SetTaskStateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetTaskStateResponse)
+	err := c.cc.Invoke(ctx, AgentService_SetTaskState_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) DeleteTaskState(ctx context.Context, in *DeleteTaskStateRequest, opts ...grpc.CallOption) (*DeleteTaskStateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteTaskStateResponse)
+	err := c.cc.Invoke(ctx, AgentService_DeleteTaskState_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) ClearTaskState(ctx context.Context, in *ClearTaskStateRequest, opts ...grpc.CallOption) (*ClearTaskStateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ClearTaskStateResponse)
+	err := c.cc.Invoke(ctx, AgentService_ClearTaskState_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServiceServer is the server API for AgentService service.
 // All implementations must embed UnimplementedAgentServiceServer
 // for forward compatibility.
@@ -299,6 +352,15 @@ type AgentServiceServer interface {
 	// returns FailedPrecondition when warm pools are off, so the transport is
 	// inert by default.
 	AwaitAssignment(grpc.BidiStreamingServer[WorkerMessage, WorkAssignment]) error
+	// The task state store (ADR 0124, #2854): JSON values the task keeps
+	// across its retries, scoped by the control plane to the task instance
+	// the credential names. Any attempt may read; only the live attempt may
+	// write. A control plane older than these answers Unimplemented, and the
+	// task then sees no state store.
+	GetTaskState(context.Context, *GetTaskStateRequest) (*GetTaskStateResponse, error)
+	SetTaskState(context.Context, *SetTaskStateRequest) (*SetTaskStateResponse, error)
+	DeleteTaskState(context.Context, *DeleteTaskStateRequest) (*DeleteTaskStateResponse, error)
+	ClearTaskState(context.Context, *ClearTaskStateRequest) (*ClearTaskStateResponse, error)
 	mustEmbedUnimplementedAgentServiceServer()
 }
 
@@ -347,6 +409,18 @@ func (UnimplementedAgentServiceServer) GetConnections(context.Context, *GetConne
 }
 func (UnimplementedAgentServiceServer) AwaitAssignment(grpc.BidiStreamingServer[WorkerMessage, WorkAssignment]) error {
 	return status.Error(codes.Unimplemented, "method AwaitAssignment not implemented")
+}
+func (UnimplementedAgentServiceServer) GetTaskState(context.Context, *GetTaskStateRequest) (*GetTaskStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTaskState not implemented")
+}
+func (UnimplementedAgentServiceServer) SetTaskState(context.Context, *SetTaskStateRequest) (*SetTaskStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetTaskState not implemented")
+}
+func (UnimplementedAgentServiceServer) DeleteTaskState(context.Context, *DeleteTaskStateRequest) (*DeleteTaskStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteTaskState not implemented")
+}
+func (UnimplementedAgentServiceServer) ClearTaskState(context.Context, *ClearTaskStateRequest) (*ClearTaskStateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ClearTaskState not implemented")
 }
 func (UnimplementedAgentServiceServer) mustEmbedUnimplementedAgentServiceServer() {}
 func (UnimplementedAgentServiceServer) testEmbeddedByValue()                      {}
@@ -570,6 +644,78 @@ func _AgentService_AwaitAssignment_Handler(srv interface{}, stream grpc.ServerSt
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentService_AwaitAssignmentServer = grpc.BidiStreamingServer[WorkerMessage, WorkAssignment]
 
+func _AgentService_GetTaskState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTaskStateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).GetTaskState(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_GetTaskState_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).GetTaskState(ctx, req.(*GetTaskStateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_SetTaskState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetTaskStateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).SetTaskState(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_SetTaskState_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).SetTaskState(ctx, req.(*SetTaskStateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_DeleteTaskState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteTaskStateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).DeleteTaskState(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_DeleteTaskState_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).DeleteTaskState(ctx, req.(*DeleteTaskStateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_ClearTaskState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ClearTaskStateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).ClearTaskState(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_ClearTaskState_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).ClearTaskState(ctx, req.(*ClearTaskStateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentService_ServiceDesc is the grpc.ServiceDesc for AgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -616,6 +762,22 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetConnections",
 			Handler:    _AgentService_GetConnections_Handler,
+		},
+		{
+			MethodName: "GetTaskState",
+			Handler:    _AgentService_GetTaskState_Handler,
+		},
+		{
+			MethodName: "SetTaskState",
+			Handler:    _AgentService_SetTaskState_Handler,
+		},
+		{
+			MethodName: "DeleteTaskState",
+			Handler:    _AgentService_DeleteTaskState_Handler,
+		},
+		{
+			MethodName: "ClearTaskState",
+			Handler:    _AgentService_ClearTaskState_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -475,6 +475,12 @@ type RetentionSection struct {
 	// many days ago, oldest first in the order the service API serves them.
 	// Default 30; 0 keeps every event.
 	UsageEventsDays int `mapstructure:"usage_events_days"`
+	// TaskStateStoreDays is the default retention of a task state store key
+	// (ADR 0124), Airflow's [state_store] default_retention_days: a key set
+	// without its own retention expires this many days after it was written.
+	// Default 30; 0 never expires. The hourly cleanup deletes expired keys,
+	// whether or not the janitor's other classes are on.
+	TaskStateStoreDays int `mapstructure:"task_state_store_days"`
 	// DryRun only counts the rows a cycle would delete, logs the counts and
 	// exports them as gauges, and deletes nothing.
 	DryRun bool `mapstructure:"dry_run"`
@@ -490,6 +496,10 @@ type RetentionSection struct {
 	// rows were deleted; the rest waits for the next cycle. Default 100000.
 	MaxRowsPerCycle int `mapstructure:"max_rows_per_cycle"`
 }
+
+// maxTaskStateStoreDays bounds retention.task_state_store_days to a century,
+// well inside a time.Duration.
+const maxTaskStateStoreDays = 36500
 
 // maxRetentionBatchSize bounds retention.batch_size: a batch is meant to be
 // small, and a value in the hundreds of thousands is the unbounded DELETE the
@@ -526,6 +536,9 @@ func (r RetentionSection) ValidateWith(usageRecording bool) error {
 	}
 	if r.UsageEventsDays < 0 {
 		return fmt.Errorf("retention.usage_events_days must be >= 0 (got %d); 0 keeps every usage event", r.UsageEventsDays)
+	}
+	if r.TaskStateStoreDays < 0 || r.TaskStateStoreDays > maxTaskStateStoreDays {
+		return fmt.Errorf("retention.task_state_store_days must be between 0 and %d (got %d); 0 never expires a key", maxTaskStateStoreDays, r.TaskStateStoreDays)
 	}
 	if !r.Active(usageRecording) {
 		return nil
