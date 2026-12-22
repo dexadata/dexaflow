@@ -240,7 +240,7 @@ SELECT string_agg(concat_ws(' ', task_id, operator, state, COALESCE(pool, 'NULL'
 FROM task_instances WHERE dag_run_id = $1::uuid`, runID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if want := "big python none gpu 1 1 4, small bash none NULL 1 1 1"; got != want {
+	if want := "big PythonOperator none gpu 1 1 4, small BashOperator none NULL 1 1 1"; got != want {
 		t.Errorf("task instances = %q, want %q", got, want)
 	}
 }
