@@ -29,6 +29,33 @@ func (d *DAGSpec) validateTaskGroups() error {
 			return fmt.Errorf("task %q is in group %q, which is not declared in task_groups", t.TaskID, t.TaskGroup)
 		}
 	}
+	for _, g := range d.TaskGroups {
+		if err := groupNeighbors(g, groups, tasks); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// groupNeighbors refuses a group whose recorded neighbors (#2848) name a
+// group or task the DAG does not declare.
+func groupNeighbors(g TaskGroupSpec, groups, tasks map[string]struct{}) error {
+	for _, ids := range []struct {
+		field string
+		ids   []string
+		in    map[string]struct{}
+	}{
+		{"upstream_group_ids", g.UpstreamGroupIDs, groups},
+		{"downstream_group_ids", g.DownstreamGroupIDs, groups},
+		{"upstream_task_ids", g.UpstreamTaskIDs, tasks},
+		{"downstream_task_ids", g.DownstreamTaskIDs, tasks},
+	} {
+		for _, id := range ids.ids {
+			if _, ok := ids.in[id]; !ok {
+				return fmt.Errorf("task group %q lists %q in %s, which the DAG does not declare", g.GroupID, id, ids.field)
+			}
+		}
+	}
 	return nil
 }
 

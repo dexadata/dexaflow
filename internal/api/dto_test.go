@@ -50,8 +50,14 @@ func TestToTaskInstanceDTO(t *testing.T) {
 	if ti.State == nil || *ti.State != "running" {
 		t.Errorf("state = %v, want running", ti.State)
 	}
-	if ti.Operator == nil || *ti.Operator != "python" {
-		t.Errorf("operator = %v, want python", ti.Operator)
+	// A row recorded before #2847 holds the task type; the API serves the
+	// class it stands for.
+	if ti.Operator == nil || *ti.Operator != "PythonOperator" || ti.OperatorName == nil || *ti.OperatorName != "PythonOperator" {
+		t.Errorf("operator = %v / %v, want PythonOperator for a stored python type", ti.Operator, ti.OperatorName)
+	}
+	cur := toTaskInstanceDTO(domain.TaskInstance{DagID: "etl", RunID: "r1", TaskID: "load", Operator: "BigQueryInsertJobOperator"})
+	if cur.Operator == nil || *cur.Operator != "BigQueryInsertJobOperator" {
+		t.Errorf("operator = %v, want the stored class as it is", cur.Operator)
 	}
 	if ti.ID == "" || ti.Pool != "default_pool" {
 		t.Errorf("ti missing synthetic id / pool defaults: %+v", ti)
@@ -212,5 +218,23 @@ func TestToTaskInstanceDTOShowsTheDecisionTimeOfATaskThatNeverRan(t *testing.T) 
 	self := toTaskInstanceDTO(domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, ScheduledAt: &ran, StartedAt: &ran, EndedAt: &decided})
 	if !self.StartDate.Equal(ran) {
 		t.Errorf("a task that skipped itself starts %v, want %v", self.StartDate, ran)
+	}
+}
+
+// triggered_by names what started the run, with Airflow's values (#2868): the
+// timetable for a scheduled run, a backfill, an asset event, and the REST API
+// for a manual trigger. It was always null.
+func TestToDagRunDTOReportsTriggeredBy(t *testing.T) {
+	for runType, want := range map[string]string{
+		"scheduled": "timetable", "backfill": "backfill", "dataset": "asset",
+		"asset_triggered": "asset", "manual": "rest_api",
+	} {
+		got := toDagRunDTO(domain.DagRun{DagID: "d", RunID: "r", RunType: runType}).TriggeredBy
+		if got == nil || *got != want {
+			t.Errorf("run_type %s: triggered_by = %v, want %s", runType, got, want)
+		}
+	}
+	if got := toDagRunDTO(domain.DagRun{RunType: "something_new"}).TriggeredBy; got != nil {
+		t.Errorf("an unknown run type reads triggered_by %q, want null", *got)
 	}
 }

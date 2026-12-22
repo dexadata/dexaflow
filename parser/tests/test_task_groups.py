@@ -65,7 +65,12 @@ def test_task_group_prefixes_ids_and_wires_roots_and_leaves(monkeypatch, tmp_pat
     tasks = _tasks(spec)
     assert tasks["extract.a"]["task_group"] == "extract"
     assert "task_group" not in tasks["start"]
-    assert spec["task_groups"] == [{"group_id": "extract", "tooltip": "pull the sources"}]
+    # The group records the tasks wired straight to it, as Airflow's
+    # TaskGroup does, for the graph's join nodes (#2848).
+    assert spec["task_groups"] == [{
+        "group_id": "extract", "tooltip": "pull the sources",
+        "upstream_task_ids": ["start"], "downstream_task_ids": ["end"],
+    }]
 
 
 def test_group_to_group_edges_and_lists(monkeypatch, tmp_path, dag_schema):
@@ -114,9 +119,14 @@ def test_nested_groups_built_in_helper_functions(monkeypatch, tmp_path, dag_sche
     assert tasks["sales.load.copy"]["task_group"] == "sales.load"
     assert tasks["sales.check"]["task_group"] == "sales"
     assert tasks["stock.load.copy"]["depends_on"] == ["sales.check", "sales.load.copy"]
+    # sales >> stock records the group edge on both groups, and, as in
+    # Airflow, each sales leaf wired to stock as a task upstream of it (#2848).
     assert spec["task_groups"] == [
-        {"group_id": "sales"}, {"group_id": "sales.load", "parent": "sales"},
-        {"group_id": "stock"}, {"group_id": "stock.load", "parent": "stock"},
+        {"group_id": "sales", "downstream_group_ids": ["stock"]},
+        {"group_id": "sales.load", "parent": "sales"},
+        {"group_id": "stock", "upstream_group_ids": ["sales"],
+         "upstream_task_ids": ["sales.check", "sales.load.copy"]},
+        {"group_id": "stock.load", "parent": "stock"},
     ]
 
 

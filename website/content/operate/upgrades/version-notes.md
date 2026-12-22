@@ -1960,6 +1960,25 @@ tasks, so the branch fails as if the id were unknown. A `BaseBranchOperator`
 subclass and `BranchSQLOperator` also need the agent and runtime of 0.6.3 in
 the DAG's image; rebuild it before deploying such a DAG.
 
+## Upgrading to 0.6.3: task groups record their neighbors
+
+A 0.6.3 CLI writes, on each task group of `dag.json`, the groups and tasks
+wired straight to it (`upstream_group_ids`, `downstream_group_ids`,
+`upstream_task_ids`, `downstream_task_ids`), so the graph can draw those
+edges through the group's join nodes as Airflow does
+([#2848](https://github.com/dexadata/dexaflow/issues/2848)). The fields are
+display only, and a group nobody wires to carries none. A registration before
+0.6.3 refuses the unknown fields, so deploy a DAG compiled with a 0.6.3 CLI
+only once every replica runs 0.6.3, and before a rollback below 0.6.3
+redeploy such DAGs with the older CLI. A DAG registered before the upgrade
+keeps its task to task edges until it is redeployed.
+
+Task instances created from 0.6.3 on store the operator class in
+`operator` (`BigQueryInsertJobOperator`) instead of the task type
+([#2847](https://github.com/dexadata/dexaflow/issues/2847)). Nothing reads the
+column to decide anything, so a rollback keeps working; an older release shows
+the class for those rows too.
+
 ## Upgrading to 0.6.3: PostgreSQL 18 is the one tested version
 
 0.6.3 tests only on PostgreSQL 18. Up to 0.6.2 the integration tests also ran
