@@ -2319,7 +2319,14 @@ project:
   include_paths:
     notes: >-
       Files and directories copied into the image, relative to dexaflow.yaml.
-      Lite gives a task the same files beside `dag.py`.
+      Lite gives a task the same files beside `dag.py`. An entry may be a
+      pattern (`lib/*.sql`, `templates/*`): it is expanded against the
+      project, and each file or directory it matches is copied to its own
+      path, leaving out what `exclude_paths` and `.dockerignore` exclude. A
+      pattern that matches nothing fails the compile, and so does `**`, which
+      the build does not expand: list the directory instead. Modules beside
+      `dag.py` are not copied unless listed: `dexaflow compile` warns when
+      `dag.py` imports one that is not, naming the entry to add.
   exclude_paths:
     notes: >-
       Paths left out of what `include_paths` copies.
