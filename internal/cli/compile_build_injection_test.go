@@ -231,15 +231,19 @@ func TestFromRefusesWhitespaceEvenWithoutALineBreak(t *testing.T) {
 // include_paths entry.
 func TestGlobCharacterClassIsNotDisturbed(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
-	cfg.ApplyDefaults()
-	cfg.IncludePaths = []string{".", "data/[0-9]*.csv"}
+	dir := versionProject(t, "include_paths: [\".\", \"data/[0-9]*.csv\"]\n")
+	writeProjectFile(t, dir, "data/2026.csv", "a\n")
+	cfg, err := loadProjectConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	df, err := generatedDockerfile(cfg, "dag.py")
 	if err != nil {
-		t.Fatalf("a glob character class is a legal path: %v", err)
+		t.Fatalf("a glob character class is a legal pattern: %v", err)
 	}
-	if !strings.Contains(df, "COPY data/[0-9]*.csv /home/leoflow/data/[0-9]*.csv\n") {
-		t.Errorf("a glob path should keep the ordinary form:\n%s", df)
+	// The pattern is expanded to the files it matches (#2845).
+	if !strings.Contains(df, "COPY data/2026.csv /home/leoflow/data/2026.csv\n") {
+		t.Errorf("a glob path should copy its match:\n%s", df)
 	}
 }
 

@@ -387,10 +387,6 @@ func TestDeploySaysWhyTheBuildIsNotSplit(t *testing.T) {
 		"own Dockerfile": {func(t *testing.T, dir string) {
 			writeProjectFile(t, dir, "Dockerfile", "FROM scratch\n")
 		}, "fallback: the project ships its own Dockerfile"},
-		"pattern in include_paths": {func(t *testing.T, dir string) {
-			writeProjectFile(t, dir, "lib/a.py", "x\n")
-			editYAML(t, dir, "dependencies:", "include_paths: [\"lib/*.py\"]\ndependencies:")
-		}, `fallback: include_paths entry "lib/*.py" is a pattern`},
 		"public base": {func(t *testing.T, dir string) {
 			editYAML(t, dir, "base_image: ", "base_image: ghcr.io/x/y:1\n# was: ")
 		}, "fallback: the digest of the base image ghcr.io/x/y:1 could not be read"},

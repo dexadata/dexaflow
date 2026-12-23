@@ -72,10 +72,9 @@ func shipsWholeProject(dir string, cfg *domain.LeoflowConfig) bool {
 // liteShippedPaths lists, relative to dir, what the generated Dockerfile
 // copies besides the DAG source: the dbt group projects and the include_paths
 // entries. A path under another one in the list is dropped, since the parent
-// already carries it. A pattern entry is left out: the generated Dockerfile
-// copies it to a destination named by the pattern itself
-// (COPY lib/*.sql /home/leoflow/lib/*.sql), not to the paths it matches, so a
-// task finds nothing at those paths in the image either.
+// already carries it. A pattern entry arrives expanded to the paths it
+// matches (expandIncludePatterns, #2845), as the generated Dockerfile copies
+// them.
 func liteShippedPaths(cfg *domain.LeoflowConfig) ([]string, error) {
 	groups := dbtGroupProjectDirs(cfg)
 	copied := map[string]bool{filepath.Base(cfg.DagSource): true}
@@ -87,11 +86,7 @@ func liteShippedPaths(cfg *domain.LeoflowConfig) ([]string, error) {
 		return nil, err
 	}
 	paths := slices.Clone(groups)
-	for _, p := range extra {
-		if !strings.ContainsAny(p, "*?[") {
-			paths = append(paths, p)
-		}
-	}
+	paths = append(paths, extra...)
 	slices.Sort(paths)
 	var kept []string
 	for _, p := range slices.Compact(paths) {

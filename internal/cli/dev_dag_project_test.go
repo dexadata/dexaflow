@@ -81,13 +81,17 @@ func TestLiteProjectViewFollowsTheBuild(t *testing.T) {
 		IncludePaths: []string{".", "modules", "modules-old", "modules/util.py", "sql/q.sql", "lib/tp*", "later"},
 		DbtGroups:    map[string]*domain.DbtConfig{"g": {Project: "dbt/proj"}},
 	}
+	// Loading the config expands the pattern, as compile does (#2845).
+	if err := expandIncludePatterns(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
 	if err := linkDagProject(home, "d", dir, cfg); err != nil {
 		t.Fatalf("linkDagProject: %v", err)
 	}
 	// A path inside another one listed (modules/util.py) changes nothing, and
-	// a pattern (lib/tp*) is left out, as the generated Dockerfile copies it
-	// to a path named by the pattern.
-	want := []string{"dbt/proj/dbt_project.yml", "modules-old/x.py", "modules/__init__.py", "modules/util.py", "sql/q.sql"}
+	// a pattern (lib/tp*) gives the paths it matches, as the generated
+	// Dockerfile copies them.
+	want := []string{"dbt/proj/dbt_project.yml", "lib/tpl/a.j2", "modules-old/x.py", "modules/__init__.py", "modules/util.py", "sql/q.sql"}
 	if got := viewFiles(t, home, "d"); !slices.Equal(got, want) {
 		t.Errorf("project view = %v, want %v", got, want)
 	}

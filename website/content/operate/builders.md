@@ -173,7 +173,9 @@ line says why, when:
 - the digest of the base image cannot be read (no network or no credentials
   for its registry), or the registry of the DAG image answers the read of
   the dependency image with an error other than "unknown tag";
-- an `include_paths` entry is a pattern (`lib/*.py`);
+- an `include_paths` entry is a pattern that matches no file (a pattern that
+  matches is expanded to its files when the project is loaded, so the code
+  layer takes them);
 - the build is not pushed (`compile --build` without `--push`), or has no
   platform.
 
