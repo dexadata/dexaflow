@@ -1,3 +1,0 @@
-kind: Added
-body: '**`datastore: postgres` runs the Cluster edition without Redis** (#2735, ADR 0117): the new `datastore` setting (Helm `datastore`, `DEXAFLOW_DATASTORE`) is `redis`, `postgres`, or unset, which keeps choosing by whether `redis.*` is configured. With `postgres` the chart renders without Redis, XCom, the live tail and the sign-in rate limits live in Postgres and the dashboard cache in each replica''s memory. Set it with `redis.*` still configured to move an install off Redis: XCom reads fall back to Redis for the values pushed before, nothing else uses Redis, and Redis no longer counts toward `/readyz`; remove `redis.*` after one XCom TTL (7 days). New page: Datastore profiles.'
-time: 2026-12-15T04:00:00.000000+00:00

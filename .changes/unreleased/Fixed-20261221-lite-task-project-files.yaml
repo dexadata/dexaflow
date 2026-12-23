@@ -1,3 +1,0 @@
-kind: Fixed
-body: '**A Lite task sees the files its image would carry beside `dag.py`** (#2837): helper modules, SQL files and templates listed in `include_paths`, and the dbt group projects, or the whole project when the project ships its own Dockerfile. Before, a Lite task, and the callbacks that import the DAG again, got `dag.py` alone and failed with `ModuleNotFoundError` or `FileNotFoundError` on a DAG that ran in the cluster. A file left out of `include_paths` now fails in Lite too, as it does in the cluster. A DAG whose `dag_id` holds a character outside letters, digits, `_` and `-` also gets its own venv in Lite again instead of the first DAG''s.'
-time: 2026-12-21T15:40:00.000000+00:00

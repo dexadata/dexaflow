@@ -1,3 +1,0 @@
-kind: Added
-body: '**Your own `BaseBranchOperator` subclass and `BranchSQLOperator` are supported, and a branch may return a task group id** (#2349): the runtime calls the subclass''s `choose_branch` after rendering its template fields, `BranchSQLOperator` runs as a provider operator whose choice becomes the branch decision, and a group id follows the group''s root tasks, as in Airflow. These need the agent and runtime of 0.6.3 in the DAG''s image, and every replica on 0.6.3 before such a DAG is registered. A subclass that overrides `execute`, `do_branch` or `skip_all_except` is refused.'
-time: 2026-12-19T21:30:00.000000+00:00

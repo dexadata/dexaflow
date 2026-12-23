@@ -1,3 +1,0 @@
-kind: Fixed
-body: '**`dexaflow compile` warns about imports the image will not carry** (#2841): a `dag.py` that imported a module of the project not listed in `include_paths` (a `helpers.py` beside it, say) compiled, built and deployed, then failed in its pod with `ModuleNotFoundError`, since the parser runs where the file is. The compile now names each such module and the `include_paths` entry to add. A project with its own Dockerfile, or a dbt group at the project root, is left alone.'
-time: 2026-12-23T15:00:00.000000+00:00

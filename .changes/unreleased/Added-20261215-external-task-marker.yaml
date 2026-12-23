@@ -1,3 +1,0 @@
-kind: Added
-body: '**ExternalTaskMarker** (#2344): the marker compiles (it runs `true`), and clearing it, from the task instance clear or the run clear, also clears the task it names and its downstream in the other DAG''s runs at the same logical date, recursively up to `recursion_depth`. The dry run lists the other DAGs'' task instances too. A subclass stays refused.'
-time: 2026-12-15T15:00:00.000000+00:00

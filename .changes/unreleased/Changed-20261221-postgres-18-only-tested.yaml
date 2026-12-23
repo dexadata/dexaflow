@@ -1,3 +1,0 @@
-kind: Changed
-body: '**PostgreSQL 18 is the one tested version** (#2572): CI no longer runs the integration tests on PostgreSQL 16, and the compatibility page lists every major other than 18 as best effort. Nothing in the binary changes; move a Cluster datastore to 18 with your provider''s major version upgrade, and a Lite install still on 16 with `dexaflow lite postgres upgrade`. `make dev-up` now starts PostgreSQL 18 on a new volume.'
-time: 2026-12-21T13:00:00.000000+00:00

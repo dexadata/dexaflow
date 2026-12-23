@@ -1,3 +1,0 @@
-kind: Changed
-body: '**`pkg/client`: `ClientInterface` and `ClientWithResponsesInterface` gained `GetExternalLogUrl`** (#1930), for the new external log link endpoint. Go code that implements either interface itself (a fake in a test, for example) adds the method.'
-time: 2026-12-20T05:20:00.000000+00:00

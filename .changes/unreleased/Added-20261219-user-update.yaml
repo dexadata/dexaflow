@@ -1,3 +1,0 @@
-kind: Added
-body: '**Admins change a local user''s roles and password** (#2229): `PATCH /api/v2/users/{user_id}` now also takes `roles`, which replaces the user''s roles, and `password`, which sets a new one and ends the user''s sessions, next to `is_active`. Each part is audited (`user.roles_set`, `user.password_set`). Roles and passwords of a single sign-on or trusted issuer user come from the identity provider and are refused, and no change may leave a tenant without an active admin. `dexaflow auth update-user` does the same from the command line, naming the user by `--id` or `--email`.'
-time: 2026-12-19T17:30:00.000000+00:00

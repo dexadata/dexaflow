@@ -1,3 +1,0 @@
-kind: Added
-body: '**OpenLineage events of dbt tasks carry their datasets** (#760, ADR 0059 Amendment C): when `lineage.enabled` is on, a dbt task that succeeds reports the tables and views its run read and wrote, read by the agent from the run''s own `run_results.json` and `manifest.json`, so the names carry the database and schema the task wrote to. Namespaces follow the OpenLineage naming conventions for Postgres, Redshift, Trino, MySQL, Snowflake, BigQuery, Databricks and DuckDB, from the task''s managed connection. The list is stored as the task''s `_lineage` XCom.'
-time: 2026-12-21T14:00:00.000000+00:00

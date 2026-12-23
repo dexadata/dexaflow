@@ -1,3 +1,0 @@
-kind: Fixed
-body: '**The calendar tab, the Dag Runs page and the failed tasks of the DAG overview show data** (#1929): they were always empty. The calendar counts a DAG''s runs by state per day or hour of their logical date, `GET /api/v2/dags/~/dagRuns` lists the runs of every DAG of the tenant with the usual filters plus `dag_id_pattern` and a `run_after` range, and `GET /api/v2/dags/{dag_id}/dagRuns/~/taskInstances` lists a DAG''s task instances across its runs. The Jobs and Providers pages stay hidden; the UI compatibility page says why.'
-time: 2026-12-19T18:00:00.000000+00:00
