@@ -410,11 +410,11 @@ func bashScripts(dir string, cfg *domain.LeoflowConfig) []string {
 	//nolint:errcheck // an unreadable entry is skipped; the build reports it
 	_ = filepath.WalkDir(dir, func(file string, d fs.DirEntry, werr error) error {
 		if werr != nil {
-			return nil
+			return nil //nolint:nilerr // an unreadable entry is skipped; the build reports it
 		}
 		rel, rerr := filepath.Rel(dir, file)
 		if rerr != nil || rel == "." {
-			return nil
+			return nil //nolint:nilerr // the walk root, or a path outside it, is not a script
 		}
 		slash := filepath.ToSlash(rel)
 		if d.IsDir() {
