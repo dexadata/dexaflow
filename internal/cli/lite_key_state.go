@@ -75,7 +75,7 @@ func classifyKeyState(cfg liteKeyConfig, vals []storage.SecretValue) (keyState, 
 	}
 	st := keyState{legacy: cfg.secretKey == "", pending: cfg.secretKey != "" && len(cfg.previous) > 0}
 	for _, v := range vals {
-		if _, idx := secrets.OpenWith(recorded, v.Ciphertext); idx >= 0 {
+		if _, idx := secrets.OpenWithBound(recorded, v.Ciphertext, v.Binding()); idx >= 0 {
 			continue
 		}
 		if _, cerr := constant.Decrypt(v.Ciphertext); cerr == nil {

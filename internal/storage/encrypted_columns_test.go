@@ -30,7 +30,7 @@ var encryptingWritePaths = map[string][]string{
 // keyMachinery are functions that encrypt only to move existing ciphertext
 // between keys, over the registry itself.
 var keyMachinery = map[string]bool{
-	"encOrEmpty": true, "encPatch": true, "sealVariable": true, // helpers of the write paths above
+	"encOrEmpty": true, "encPatch": true, "sealVariable": true, "seal": true, // helpers of the write paths above
 	"convergeVariable": true, "reencryptVariables": true, // helpers of the variable sweeps
 	"reencryptOne": true, "ReencryptSecrets": true, // the Pro boot sweep
 	"MigrateSecretValues": true, "moveValue": true, // the Lite key migration
@@ -64,6 +64,10 @@ func TestEveryEncryptedColumnIsInTheRegistry(t *testing.T) {
 		}
 	}
 }
+
+// sealingCalls are the cipher calls that seal a value: v1 (Encrypt), v2
+// bound to its row (EncryptBound, #2808), and secrets.Seal, which picks one.
+var sealingCalls = map[string]bool{"Encrypt": true, "EncryptBound": true, "Seal": true}
 
 func contains(xs []string, x string) bool {
 	for _, v := range xs {
@@ -109,7 +113,7 @@ func encryptCallers(t *testing.T) []string {
 				}
 				switch f := ce.Fun.(type) {
 				case *ast.SelectorExpr:
-					if f.Sel.Name == "Encrypt" {
+					if sealingCalls[f.Sel.Name] {
 						direct[fn] = true
 					}
 					calls[fn][f.Sel.Name] = true

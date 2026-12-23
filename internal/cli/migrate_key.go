@@ -334,7 +334,7 @@ func (r *migrateKeyRun) preflight(ctx context.Context, cfg liteKeyConfig, dss []
 		for _, v := range vals {
 			pf.total++
 			pf.conns[d.name+"\x00"+v.Column.Table+"\x00"+v.RowID] = true
-			if _, idx := secrets.OpenWith(ciphers, v.Ciphertext); idx >= 0 {
+			if _, idx := secrets.OpenWithBound(ciphers, v.Ciphertext, v.Binding()); idx >= 0 {
 				pf.cands[idx].opened++
 			} else {
 				pf.unreadable = append(pf.unreadable, unreadableValue{datastore: d.name, value: v})

@@ -58,7 +58,7 @@ func assertAllOpenUnder(t *testing.T, conn *pgx.Conn, c secrets.Cipher, want map
 		t.Fatalf("found %d encrypted values, want %d", len(vals), len(want))
 	}
 	for _, v := range vals {
-		got, derr := c.Decrypt(v.Ciphertext)
+		got, derr := c.DecryptBound(v.Ciphertext, v.Binding())
 		if derr != nil {
 			t.Errorf("%s of %s does not open under the new key alone: %v", v.Column, v.Label, derr)
 			continue
@@ -114,6 +114,13 @@ func TestMigrateSecretValuesMovesEveryColumnOntoTheNewKey(t *testing.T) {
 		"connections.password/both_old": "pw-a", "connections.extra/both_old": `{"a":1}`,
 		"connections.password/mixed": "pw-b", "connections.extra/mixed": `{"b":2}`,
 	})
+	// The migration keeps each value's format: what was bound to its row
+	// stays bound (#2808).
+	for k, ct := range snapshotCiphertexts(t, conn) {
+		if !secrets.IsBound(ct) {
+			t.Errorf("%s left the migration as %q, want a v2 ciphertext", k, ct)
+		}
+	}
 
 	// A second pass has nothing to move and still verifies.
 	again, aerr := storage.MigrateSecretValues(ctx, conn, fresh, []secrets.Cipher{published}, storage.KeyMigrationHooks{})
@@ -159,6 +166,10 @@ type garbageSealer struct{ secrets.Cipher }
 
 func (garbageSealer) Encrypt(string) (string, error) {
 	return base64.StdEncoding.EncodeToString(make([]byte, 40)), nil
+}
+
+func (garbageSealer) EncryptBound(string, secrets.Binding) (string, error) {
+	return secrets.BoundPrefix + base64.StdEncoding.EncodeToString(make([]byte, 40)), nil
 }
 
 func TestMigrateSecretValuesRollsBackWhenVerificationFails(t *testing.T) {
