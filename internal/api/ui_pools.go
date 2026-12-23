@@ -176,8 +176,13 @@ func updatePoolHandler(store PoolStore, audit ResourceAuditWriter) gin.HandlerFu
 		}
 		// PATCH keeps the existing cap when slots is omitted; description is
 		// overwritten by whatever the body carries (Airflow's PATCH semantics).
+		// A field outside update_mask keeps its stored value.
+		m := updateMask(c)
 		pool := domain.Pool{Name: name, Slots: existing.Slots, Description: body.Description}
-		if body.Slots != nil {
+		if !m.allows("description") {
+			pool.Description = existing.Description
+		}
+		if body.Slots != nil && m.allows("slots") {
 			pool.Slots = *body.Slots
 		}
 		if err = store.SetPool(c.Request.Context(), tenantOf(c), pool); err != nil {
@@ -185,7 +190,7 @@ func updatePoolHandler(store PoolStore, audit ResourceAuditWriter) gin.HandlerFu
 			return
 		}
 		recordResourceAudit(c, audit, "pool.update", "pool", name, map[string]string{
-			"fields":         setFields(map[string]bool{"slots": body.Slots != nil, "description": true}),
+			"fields":         setFields(map[string]bool{"slots": body.Slots != nil && m.allows("slots"), "description": m.allows("description")}),
 			"slots":          strconv.Itoa(pool.Slots),
 			"previous_slots": strconv.Itoa(existing.Slots),
 		})

@@ -334,7 +334,8 @@ func (q *Queries) ListConnections(ctx context.Context, arg ListConnectionsParams
 }
 
 const listConnectionsFiltered = `-- name: ListConnectionsFiltered :many
-SELECT conn_id, conn_type, host, conn_schema, login, port, extra, description
+SELECT conn_id, conn_type, host, conn_schema, login, port, extra, description,
+       COALESCE(password, '') <> '' AS has_password
 FROM connections
 WHERE tenant_id = $1
   AND ($4::text IS NULL OR conn_id ILIKE '%' || $4 || '%')
@@ -360,6 +361,7 @@ type ListConnectionsFilteredRow struct {
 	Port        *int32  `json:"port"`
 	Extra       *string `json:"extra"`
 	Description *string `json:"description"`
+	HasPassword bool    `json:"has_password"`
 }
 
 func (q *Queries) ListConnectionsFiltered(ctx context.Context, arg ListConnectionsFilteredParams) ([]ListConnectionsFilteredRow, error) {
@@ -386,6 +388,7 @@ func (q *Queries) ListConnectionsFiltered(ctx context.Context, arg ListConnectio
 			&i.Port,
 			&i.Extra,
 			&i.Description,
+			&i.HasPassword,
 		); err != nil {
 			return nil, err
 		}

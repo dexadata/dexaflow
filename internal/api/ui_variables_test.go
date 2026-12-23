@@ -383,3 +383,20 @@ func TestListVariablesFilters(t *testing.T) {
 		}
 	})
 }
+
+// TestVariablePatchHonorsUpdateMask: the Airflow edit form PATCHes every field
+// back with update_mask naming the changed ones; a field outside the mask keeps
+// its stored value even when the body carries it.
+func TestVariablePatchHonorsUpdateMask(t *testing.T) {
+	store := &fakeVariableStore{vars: map[string]domain.Variable{
+		"region": {Key: "region", Value: "us-east", Description: "prod"},
+	}}
+	rec := authGet(variablesServer(store), http.MethodPatch, "/api/v2/variables/region?update_mask=description",
+		`{"key":"region","value":"","description":"primary"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if got := store.vars["region"]; got.Value != "us-east" || got.Description != "primary" {
+		t.Errorf("update_mask=description wrote %+v", got)
+	}
+}

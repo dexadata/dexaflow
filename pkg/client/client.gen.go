@@ -328,7 +328,7 @@ type ComponentHealth struct {
 	Status                      *string `json:"status,omitempty"`
 }
 
-// Connection An Airflow-style connection. The password is write-only and never returned; secret-bearing keys inside `extra` are masked server-side.
+// Connection An Airflow-style connection. The password is write-only: like Airflow, a stored password is returned as the mask `***` and a missing one as null, never the value. Secret-bearing keys inside `extra` are masked server-side.
 type Connection struct {
 	ConnType     string  `json:"conn_type"`
 	ConnectionId string  `json:"connection_id"`
@@ -339,11 +339,14 @@ type Connection struct {
 	ExtraUnreadable *bool   `json:"extra_unreadable,omitempty"`
 	Host            *string `json:"host,omitempty"`
 	Login           *string `json:"login,omitempty"`
-	Port            *int    `json:"port,omitempty"`
-	Schema          *string `json:"schema,omitempty"`
+
+	// Password The mask `***` when a password is stored, null otherwise.
+	Password *string `json:"password,omitempty"`
+	Port     *int    `json:"port,omitempty"`
+	Schema   *string `json:"schema,omitempty"`
 }
 
-// ConnectionBody Connection create/replace payload. connection_id is required on POST (taken from the path on PATCH). password and extra are write-only. Every optional field is tri-state: omit the key to preserve the stored value (a partial write never wipes a field it does not mention, so the unreadable password survives a `--host`-only edit), send an empty string to clear the field, or send a value to set it. A password equal to the mask `***`, and any key inside `extra` whose value is exactly `***`, is treated as "unchanged", so re-submitting a connection read back from GET (whose secrets are masked) never overwrites the real secret with the mask.
+// ConnectionBody Connection create/replace payload. connection_id is required on POST (taken from the path on PATCH). password and extra are write-only. Every optional field is tri-state: omit the key to preserve the stored value (a partial write never wipes a field it does not mention, so the unreadable password survives a `--host`-only edit), send an empty string to clear the field, or send a value to set it. A password equal to the mask `***`, and any key inside `extra` whose value is exactly `***`, is treated as "unchanged", so re-submitting a connection read back from GET (whose secrets are masked) never overwrites the real secret with the mask. On PATCH an empty password also keeps the stored one (the edit form sends a blank back for an untouched field); set the connection again with POST to clear it. PATCH honors the `update_mask` query parameter as Airflow does: a field the mask leaves out keeps its stored value.
 type ConnectionBody struct {
 	ConnType     string  `json:"conn_type"`
 	ConnectionId *string `json:"connection_id,omitempty"`

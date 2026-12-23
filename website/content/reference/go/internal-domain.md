@@ -1300,7 +1300,7 @@ type ConfigDefaults struct {
 ```
 
 <a name="Connection"></a>
-## type [Connection](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection.go#L6-L21>)
+## type [Connection](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection.go#L6-L24>)
 
 Connection is an Airflow\-style connection: credentials/endpoints for operators, managed from the Admin UI. Password and Extra are encrypted at rest \(ADR 0019\); Password is write\-only and never returned by the API.
 
@@ -1320,11 +1320,14 @@ type Connection struct {
     // Extra is empty then. Only listings set it; reading the connection alone
     // is an ErrValueUnreadable error (#1677).
     ExtraUnreadable bool
+    // HasPassword reports that a password is stored. Reads set it without
+    // decrypting the password, so the read API can show the mask for it.
+    HasPassword bool
 }
 ```
 
 <a name="ConnectionPatch"></a>
-## type [ConnectionPatch](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection.go#L36-L46>)
+## type [ConnectionPatch](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection.go#L39-L49>)
 
 ConnectionPatch is a tri\-state write to a Connection \(\#887\). Each nullable field is one of three states the write path must keep distinct:
 

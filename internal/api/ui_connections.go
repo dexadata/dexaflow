@@ -81,14 +81,17 @@ type ConnectionStore interface {
 	DeleteConnection(ctx context.Context, tenant, connID string) error
 }
 
-// connectionDTO is the Airflow 3.2.1 ConnectionResponse. The password is never
-// included — it is write-only.
+// connectionDTO is the Airflow 3.2.1 ConnectionResponse. The password is
+// write-only: like Airflow, a stored password is shown as the mask and a
+// connection without one as null, never the value. The edit form opens with
+// the mask and sends it back unchanged, which keeps the stored password.
 type connectionDTO struct {
 	ConnectionID string  `json:"connection_id"`
 	ConnType     string  `json:"conn_type"`
 	Description  *string `json:"description"`
 	Host         *string `json:"host"`
 	Login        *string `json:"login"`
+	Password     *string `json:"password"`
 	Schema       *string `json:"schema"`
 	Port         *int    `json:"port"`
 	Extra        *string `json:"extra"`
@@ -115,12 +118,17 @@ func toConnectionDTO(c domain.Connection) connectionDTO {
 	if c.ExtraUnreadable {
 		extra = nil
 	}
+	var password *string
+	if c.HasPassword || c.Password != "" {
+		password = strPtrOrNil(secretMask)
+	}
 	return connectionDTO{
 		ConnectionID:    c.ConnID,
 		ConnType:        c.ConnType,
 		Description:     strPtrOrNil(c.Description),
 		Host:            strPtrOrNil(c.Host),
 		Login:           strPtrOrNil(c.Login),
+		Password:        password,
 		Schema:          strPtrOrNil(c.Schema),
 		Port:            c.Port,
 		Extra:           extra,
@@ -152,6 +160,30 @@ func (b connectionBody) auditFields() map[string]string {
 		"login": b.Login != nil, "password": b.Password != nil, "schema": b.Schema != nil,
 		"port": b.Port != nil, "extra": b.Extra != nil,
 	})}
+}
+
+// applyUpdateMask drops every field the PATCH update_mask leaves out, so it
+// keeps its stored value, as Airflow does. The Airflow edit form sends all
+// fields and names the changed ones in the mask. conn_type outside the mask
+// keeps the stored type. An empty mask leaves the body as sent.
+func (b *connectionBody) applyUpdateMask(m fieldMask, stored domain.Connection) {
+	if len(m) == 0 {
+		return
+	}
+	if !m.allows("conn_type") {
+		b.ConnType = stored.ConnType
+	}
+	for field, value := range map[string]**string{
+		"description": &b.Description, "host": &b.Host, "login": &b.Login,
+		"password": &b.Password, "schema": &b.Schema, "extra": &b.Extra,
+	} {
+		if !m.allows(field) {
+			*value = nil
+		}
+	}
+	if !m.allows("port") {
+		b.Port = nil
+	}
 }
 
 // toDomain flattens the tri-state body to a plain domain.Connection (absent
@@ -413,9 +445,16 @@ func updateConnectionHandler(store ConnectionStore, audit ResourceAuditWriter) g
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
+		body.applyUpdateMask(updateMask(c), stored)
 		if body.ConnType == "" {
 			AbortProblem(c, http.StatusBadRequest, "bad request", "conn_type is required")
 			return
+		}
+		// An edit never writes a blank password: the form sends one back when
+		// the user did not touch the field, and saving it wiped the stored
+		// secret. Setting the connection again (POST) still clears it.
+		if body.Password != nil && *body.Password == "" {
+			body.Password = nil
 		}
 		// Merge the tri-state body over the stored connection so an omitted field
 		// preserves, an explicit "" clears, and a masked secret is left unchanged.

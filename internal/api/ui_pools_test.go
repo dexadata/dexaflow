@@ -418,3 +418,24 @@ func assertNullTeamName(t *testing.T, where string, pool map[string]json.RawMess
 		t.Errorf("%s: team_name = %s, want null", where, raw)
 	}
 }
+
+// TestPoolPatchHonorsUpdateMask: a PATCH limited by update_mask keeps the
+// fields outside it; before, a slots-only PATCH cleared the description.
+func TestPoolPatchHonorsUpdateMask(t *testing.T) {
+	store := &fakePoolStore{pools: map[string]domain.Pool{"etl": {Name: "etl", Slots: 5, Description: "batch"}}}
+	srv := poolServer(store, true)
+	rec := authGet(srv, http.MethodPatch, "/api/v2/pools/etl?update_mask=slots", `{"name":"etl","slots":9,"description":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if got := store.pools["etl"]; got.Slots != 9 || got.Description != "batch" {
+		t.Errorf("update_mask=slots wrote %+v", got)
+	}
+	rec = authGet(srv, http.MethodPatch, "/api/v2/pools/etl?update_mask=description", `{"name":"etl","slots":1,"description":"nightly"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if got := store.pools["etl"]; got.Slots != 9 || got.Description != "nightly" {
+		t.Errorf("update_mask=description wrote %+v", got)
+	}
+}

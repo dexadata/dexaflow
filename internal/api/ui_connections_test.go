@@ -140,14 +140,15 @@ func TestConnectionCRUDNeverReturnsPassword(t *testing.T) {
 	if store.conns["pg"].Password != "s3cr3t" {
 		t.Errorf("store should receive the password to encrypt, got %q", store.conns["pg"].Password)
 	}
-	if strings.Contains(rec.Body.String(), "s3cr3t") || strings.Contains(rec.Body.String(), "password") {
-		t.Errorf("response leaked the password: %s", rec.Body.String())
+	// The response shows the mask, as Airflow does, never the value.
+	if strings.Contains(rec.Body.String(), "s3cr3t") || !strings.Contains(rec.Body.String(), `"password":"***"`) {
+		t.Errorf("response should mask the password: %s", rec.Body.String())
 	}
 
 	// Get also never returns the password.
 	rec = authGet(srv, http.MethodGet, "/api/v2/connections/pg", "")
-	if strings.Contains(rec.Body.String(), "password") || strings.Contains(rec.Body.String(), "s3cr3t") {
-		t.Errorf("get leaked the password: %s", rec.Body.String())
+	if strings.Contains(rec.Body.String(), "s3cr3t") || !strings.Contains(rec.Body.String(), `"password":"***"`) {
+		t.Errorf("get should mask the password: %s", rec.Body.String())
 	}
 	var dto connectionDTO
 	if err := json.Unmarshal(rec.Body.Bytes(), &dto); err != nil {
@@ -305,7 +306,10 @@ func TestConnectionUpdateTriState(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit empty password clears it", func(t *testing.T) {
+	// An edit never wipes the password with a blank one (the edit form sends a
+	// blank back for an untouched field); setting the connection again (POST)
+	// is the way to clear it, see TestConnectionSetCanStillClearThePassword.
+	t.Run("empty password on an edit keeps it", func(t *testing.T) {
 		store := newStore()
 		srv := connServer(store)
 		rec := authGet(srv, http.MethodPatch, "/api/v2/connections/pg",
@@ -313,8 +317,8 @@ func TestConnectionUpdateTriState(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("patch = %d (%s)", rec.Code, rec.Body.String())
 		}
-		if got := store.conns["pg"]; got.Password != "" {
-			t.Errorf("explicit empty password did not clear: %q", got.Password)
+		if got := store.conns["pg"]; got.Password != "s3cr3t" {
+			t.Errorf("empty password on an edit cleared it: %q", got.Password)
 		}
 	})
 }

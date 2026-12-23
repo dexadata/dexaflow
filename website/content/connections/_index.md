@@ -128,6 +128,17 @@ When you press **Test** on a connection of a known type, the result line also
 reminds you to declare the provider (`connectors: [<type>]`) — a Connection in the
 UI carries credentials, but the DAG still has to install the hook to use them.
 
+### Editing a connection keeps its password
+
+The UI and the API never show a stored password: they show `***` in its place,
+as Airflow does, and `null` when the connection has none. Editing a connection
+in **Admin → Connections** keeps the stored password unless you type a new one:
+the form sends back `***`, or a blank field, and both keep it. The same holds
+for every field you did not change, because the form names the changed fields
+in `update_mask` and the server writes only those. To remove a password, set
+the connection again from the CLI with an empty one
+(`dexaflow connections set <id> --conn-type <type> --password ''`).
+
 ## Connectors by category
 
 Every documented connector grouped by domain — its `conn_type`, the provider package the `connectors:` sugar expands to, and its category. Click a name for the full recipe (URI shape, example DAG, how to test).

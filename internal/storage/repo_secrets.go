@@ -514,7 +514,7 @@ func (r *Repository) checkAlertConnectionWrite(ctx context.Context, tid pgtype.U
 }
 
 // GetConnection returns a connection with extra decrypted; the password is not
-// returned (write-only). Returns ErrNotFound when absent.
+// returned (write-only), only HasPassword. Returns ErrNotFound when absent.
 func (r *Repository) GetConnection(ctx context.Context, tenant, connID string) (domain.Connection, error) {
 	tid, err := r.tenantID(ctx, tenant)
 	if err != nil {
@@ -528,6 +528,7 @@ func (r *Repository) GetConnection(ctx context.Context, tenant, connID string) (
 		ConnID: row.ConnID, ConnType: row.ConnType, Host: strOrEmpty(row.Host),
 		Schema: strOrEmpty(row.ConnSchema), Login: strOrEmpty(row.Login),
 		Port: int32PtrToInt(row.Port), Description: strOrEmpty(row.Description),
+		HasPassword: strOrEmpty(row.Password) != "",
 	}, row.Extra)
 }
 
@@ -566,6 +567,7 @@ func (r *Repository) ListConnectionsFiltered(ctx context.Context, tenant, patter
 			ConnID: row.ConnID, ConnType: row.ConnType, Host: strOrEmpty(row.Host),
 			Schema: strOrEmpty(row.ConnSchema), Login: strOrEmpty(row.Login),
 			Port: int32PtrToInt(row.Port), Description: strOrEmpty(row.Description),
+			HasPassword: row.HasPassword,
 		}, row.Extra))
 	}
 	return out, int(cnt), nil

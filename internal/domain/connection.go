@@ -18,6 +18,9 @@ type Connection struct {
 	// Extra is empty then. Only listings set it; reading the connection alone
 	// is an ErrValueUnreadable error (#1677).
 	ExtraUnreadable bool
+	// HasPassword reports that a password is stored. Reads set it without
+	// decrypting the password, so the read API can show the mask for it.
+	HasPassword bool
 }
 
 // ConnectionPatch is a tri-state write to a Connection (#887). Each nullable
