@@ -2,8 +2,8 @@
   "assetSchedule": "{{count}} sur {{total}} assets mis à jour",
   "dagActions": {
     "delete": {
-      "button": "Supprimer le Dag",
-      "warning": "Cela supprimera toutes les métadonnées liées au Dag, y compris les exécutions et les tâches."
+      "button": "Effacer l'historique du Dag",
+      "warning": "Cela supprime les exécutions, les tâches et les XCom du Dag, qui reste enregistré. Sa planification repart de zéro : la dernière exécution est relancée, ou avec catchup tout son historique. Pour supprimer le Dag, retirez-le de sa source et lancez dexaflow dags delete --deregister."
     }
   },
   "favoriteDag": "Ajouter le Dag aux favoris",

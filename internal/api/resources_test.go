@@ -891,6 +891,52 @@ func TestDeleteDagDeregisterRemoves(t *testing.T) {
 	}
 }
 
+// Only the exact string "true" deregistered: "True", "1" or a bare
+// ?deregister fell back to a history clear and still answered 204, so a
+// caller asking to remove the DAG got a clear it did not ask for. The flag is
+// now read as a boolean, and anything else is a 400. The response says which
+// of the two ran.
+func TestDeleteDagReadsDeregisterAsABoolean(t *testing.T) {
+	for _, tc := range []struct {
+		query      string
+		code       int
+		deregister bool
+	}{
+		{"", http.StatusNoContent, false},
+		{"?deregister=false", http.StatusNoContent, false},
+		{"?deregister=true", http.StatusNoContent, true},
+		{"?deregister=True", http.StatusNoContent, true},
+		{"?deregister=1", http.StatusNoContent, true},
+		{"?deregister", http.StatusBadRequest, false},
+		{"?deregister=yes", http.StatusBadRequest, false},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			repo := &fakeDagRepo{dags: []domain.DAG{{DagID: "etl"}}}
+			rec := authGet(dagOnlyServer(repo), http.MethodDelete, "/api/v2/dags/etl"+tc.query, "")
+			if rec.Code != tc.code {
+				t.Fatalf("DELETE %s = %d (%s), want %d", tc.query, rec.Code, rec.Body.String(), tc.code)
+			}
+			removed := len(repo.dags) == 0
+			if removed != tc.deregister {
+				t.Errorf("DELETE %s removed the DAG = %v, want %v", tc.query, removed, tc.deregister)
+			}
+			if tc.code == http.StatusBadRequest && len(repo.cleared) != 0 {
+				t.Errorf("DELETE %s cleared the history although the flag was refused", tc.query)
+			}
+			if tc.code != http.StatusNoContent {
+				return
+			}
+			want := "history-cleared"
+			if tc.deregister {
+				want = "deregistered"
+			}
+			if got := rec.Header().Get("Dexaflow-Dag-Delete"); got != want {
+				t.Errorf("Dexaflow-Dag-Delete = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestListDags(t *testing.T) {
 	rec := authGet(authedServer(), http.MethodGet, "/api/v2/dags", "")
 	if rec.Code != http.StatusOK {
@@ -938,8 +984,10 @@ func TestDagRunsListAndCreate(t *testing.T) {
 		t.Errorf("list runs = %d", rec.Code)
 	}
 	rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/dagRuns", `{"dag_run_id":"manual__1"}`)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create run = %d, want 201 (%s)", rec.Code, rec.Body.String())
+	// Airflow 3.3 answers a trigger with 200, as the spec says (#2868); the
+	// generated client reads the run only from a 200.
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create run = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
 	var run dagRunDTO
 	if err := json.Unmarshal(rec.Body.Bytes(), &run); err != nil {
@@ -985,8 +1033,8 @@ func TestDagRunsWildcardReturnsEmptyCollection(t *testing.T) {
 
 func TestDagRunCreateGeneratesRunID(t *testing.T) {
 	rec := authGet(authedServer(), http.MethodPost, "/api/v2/dags/etl/dagRuns", `{}`)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create run with empty body = %d, want 201 (%s)", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create run with empty body = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
 	var run dagRunDTO
 	if err := json.Unmarshal(rec.Body.Bytes(), &run); err != nil {

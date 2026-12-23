@@ -29,6 +29,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [func IsDigestPinned\(image string\) bool](<#IsDigestPinned>)
 - [func IsOnceSchedule\(expr string\) bool](<#IsOnceSchedule>)
 - [func IsReservedMetadataKey\(key string\) bool](<#IsReservedMetadataKey>)
+- [func LegacyOperatorName\(stored string\) string](<#LegacyOperatorName>)
 - [func LiteDagDirName\(dagID string\) string](<#LiteDagDirName>)
 - [func Marked\(before, after DAGSpec\) \[\]string](<#Marked>)
 - [func MinScheduleInterval\(expr string\) \(time.Duration, bool\)](<#MinScheduleInterval>)
@@ -192,10 +193,13 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskInstance](<#TaskInstance>)
 - [type TaskInstanceFilter](<#TaskInstanceFilter>)
 - [type TaskSpec](<#TaskSpec>)
+  - [func \(t TaskSpec\) AirflowClass\(\) \(module, class string\)](<#TaskSpec.AirflowClass>)
   - [func \(t TaskSpec\) EffectivePoolSlots\(\) int](<#TaskSpec.EffectivePoolSlots>)
+  - [func \(t TaskSpec\) OperatorName\(\) string](<#TaskSpec.OperatorName>)
   - [func \(t TaskSpec\) WaitsOnPast\(\) bool](<#TaskSpec.WaitsOnPast>)
 - [type TaskState](<#TaskState>)
   - [func \(s TaskState\) IsTerminal\(\) bool](<#TaskState.IsTerminal>)
+- [type TaskStateEntry](<#TaskStateEntry>)
 - [type TaskType](<#TaskType>)
 - [type TenancyMode](<#TenancyMode>)
   - [func ParseTenancyMode\(s string\) \(TenancyMode, error\)](<#ParseTenancyMode>)
@@ -462,6 +466,12 @@ const MaxSuspensionReasonLength = 500
 const ReservedMetadataPrefix = "leoflow.io/"
 ```
 
+<a name="TaskStateMaxKeys"></a>TaskStateMaxKeys is how many live keys one task instance may hold.
+
+```go
+const TaskStateMaxKeys = 100
+```
+
 ## Variables
 
 <a name="ErrCyclicDAG"></a>
@@ -549,6 +559,18 @@ var ErrSecretUseDenied = errors.New("secret use denied")
 
 ```go
 var ErrSingleTenant = errors.New("single-tenant install")
+```
+
+<a name="ErrTaskStateFull"></a>ErrTaskStateFull is returned for a new key past TaskStateMaxKeys.
+
+```go
+var ErrTaskStateFull = errors.New("task instance holds the maximum number of state keys")
+```
+
+<a name="ErrTaskStateNotLive"></a>ErrTaskStateNotLive is returned for a task state write from an attempt that is no longer live: reaped, superseded by a retry or cleared \(ADR 0051\).
+
+```go
+var ErrTaskStateNotLive = errors.New("task instance is not live")
 ```
 
 <a name="ErrTenantSuspended"></a>ErrTenantSuspended is returned when a write would create work for a tenant the operator suspended through the service API. The API maps it to 409: the request is well formed, and it succeeds once the suspension is lifted.
@@ -725,13 +747,22 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L411>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L419>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
 ```
 
 IsReservedMetadataKey reports whether a label or annotation key falls under ReservedMetadataPrefix and therefore may only be set by Dexaflow itself.
+
+<a name="LegacyOperatorName"></a>
+## func [LegacyOperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L106>)
+
+```go
+func LegacyOperatorName(stored string) string
+```
+
+LegacyOperatorName names the operator of a task instance recorded before task instances carried the class \(\#2847\), when only the task type was stored. A type that maps to one class without the rest of the spec gets that class; any other value is returned as it was stored.
 
 <a name="LiteDagDirName"></a>
 ## func [LiteDagDirName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/lite_project.go#L19>)
@@ -1548,7 +1579,7 @@ func (d *DAGSpec) SecretReach(kind, policy string) SecretReach
 SecretReach is what this version's tasks receive of kind \(SecretKindVariables or SecretKindConnections\) under policy, mirroring the agent's delivery: off delivers the whole vault; permissive delivers it to a task that declares nothing of the kind, unless the version is marked declared\-only for it; enforce delivers only declared names. A task's own declaration wins over the DAG's, which it inherits when it declares none. The DAG\-level declaration counts as reached too: a privileged deploy declared it for the DAG, so a task may take it up later.
 
 <a name="DAGSpec.TaskGroupRoots"></a>
-### func \(\*DAGSpec\) [TaskGroupRoots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_group.go#L40>)
+### func \(\*DAGSpec\) [TaskGroupRoots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_group.go#L67>)
 
 ```go
 func (d *DAGSpec) TaskGroupRoots() map[string][]string
@@ -1557,7 +1588,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L433>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L441>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -2136,7 +2167,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L363-L400>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L371-L408>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2754,7 +2785,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L350-L358>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L358-L366>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2857,7 +2888,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L336-L346>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L344-L354>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3088,7 +3119,7 @@ type TaskConfig struct {
 ```
 
 <a name="TaskGroupSpec"></a>
-## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L214-L220>)
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L214-L228>)
 
 TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
 
@@ -3099,6 +3130,14 @@ type TaskGroupSpec struct {
     Tooltip   string `json:"tooltip,omitempty"`
     UIColor   string `json:"ui_color,omitempty"`
     UIFgColor string `json:"ui_fgcolor,omitempty"`
+    // The groups and tasks wired straight to the group (group >> group,
+    // task >> group, group >> task), as Airflow's TaskGroup records them. The
+    // graph draws those edges through the group's join nodes (#2848). Display
+    // only: what runs after what is each task's DependsOn.
+    UpstreamGroupIDs   []string `json:"upstream_group_ids,omitempty"`
+    DownstreamGroupIDs []string `json:"downstream_group_ids,omitempty"`
+    UpstreamTaskIDs    []string `json:"upstream_task_ids,omitempty"`
+    DownstreamTaskIDs  []string `json:"downstream_task_ids,omitempty"`
 }
 ```
 
@@ -3170,7 +3209,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L223-L333>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L231-L341>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3288,8 +3327,19 @@ type TaskSpec struct {
 }
 ```
 
+<a name="TaskSpec.AirflowClass"></a>
+### func \(TaskSpec\) [AirflowClass](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L14>)
+
+```go
+func (t TaskSpec) AirflowClass() (module, class string)
+```
+
+AirflowClass is the Airflow operator or sensor a task stands for, as the module that defines it and the short class name, the pair Airflow serves as a task's class\_ref and whose class it shows as the task's operator.
+
+A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
+
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L417>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L425>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3297,8 +3347,17 @@ func (t TaskSpec) EffectivePoolSlots() int
 
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
+<a name="TaskSpec.OperatorName"></a>
+### func \(TaskSpec\) [OperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L97>)
+
+```go
+func (t TaskSpec) OperatorName() string
+```
+
+OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
+
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L427>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L435>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -3364,6 +3423,20 @@ func (s TaskState) IsTerminal() bool
 ```
 
 IsTerminal reports whether the task state is final \(no further automatic transitions occur from it\).
+
+<a name="TaskStateEntry"></a>
+## type [TaskStateEntry](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_state.go#L21-L26>)
+
+TaskStateEntry is one key of a task instance's state, for the REST API.
+
+```go
+type TaskStateEntry struct {
+    Key       string
+    Value     []byte // JSON
+    UpdatedAt time.Time
+    ExpiresAt *time.Time
+}
+```
 
 <a name="TaskType"></a>
 ## type [TaskType](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L16>)

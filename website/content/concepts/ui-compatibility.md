@@ -404,7 +404,15 @@ these differences:
   each state among its task instances) and the state Airflow would show for
   it: the first of failed, upstream_failed, up_for_retry, up_for_reschedule,
   running, restarting, deferred, awaiting_input, queued, scheduled, none,
-  success, skipped and removed that one of them is in (#2753).
+  success, skipped and removed that one of them is in (#2753). A dependency
+  wired to a group (`stage >> stats`, `task >> group`, `group >> task`) runs
+  in the graph through the group's `upstream_join_id` and
+  `downstream_join_id` nodes, as in Airflow, instead of an edge from every
+  leaf to every root (#2848). A DAG gets them once it is redeployed with a
+  0.6.3 CLI.
+- **Operator names.** A graph node and a task instance's `operator` and
+  `operator_name` carry the operator class (`BigQueryInsertJobOperator`,
+  `ExternalTaskSensor`), not the Dexaflow task type (#2847).
 - **Notes.** `PATCH .../dagRuns/{dag_run_id}` with `{"note": ...}` and
   `PATCH .../taskInstances/{task_id}` with `{"note": ...}` store the note;
   `null` or an empty string clears it, and `update_mask` limits the write to
@@ -455,6 +463,13 @@ Known gaps the 3.3 UI exposes, none of them a crash:
     running](/author-dags/dag-authoring/#clearing-a-run-that-is-still-running)
     shows how to read the field and how to move the run once it has finished.
 - Deadline alerts and run duration stats answer empty.
+- Operator names follow the class a task was compiled to, so two shapes read
+  differently from Airflow (#2847): a TaskFlow task shows `PythonOperator`
+  (`BranchPythonOperator`, `ShortCircuitOperator` for `@task.branch` and
+  `@task.short_circuit`) where Airflow shows `@task`, `@task.branch` and so on,
+  and an `EmptyOperator` shows `BashOperator`, the task it runs as. `dag.json`
+  does not record how a task was written, and a field for it would be on every
+  DAG, which a server before the one that reads it would refuse.
 - The calls below are not served yet. Each one answers `501` with the detail
   "... is not available in Dexaflow yet", which the UI shows as an error toast,
   and a list read answers its empty collection, so no view breaks on them:
@@ -467,10 +482,12 @@ Known gaps the 3.3 UI exposes, none of them a crash:
     `PATCH .../dagRuns/{dag_run_id}/taskGroupInstances/{group_id}` and its
     `/dry_run`. Mark the task instances one at a time.
   - Clearing partitions: `POST /api/v2/dags/{dag_id}/clearPartitions`.
-  - The asset and task state stores: `/api/v2/assets/{asset_id}/state-store`
-    and `.../taskInstances/{task_id}/state-store`, each with `/{key}`. The two
-    list reads answer an empty collection; reading one key, writing
-    (`PUT`, `PATCH`) and deleting answer `501`.
+  - The asset state store, `/api/v2/assets/{asset_id}/state-store` and
+    `/{key}`: the list answers an empty collection, the rest `501`. Writing
+    the task state store through the API (`PUT`, `PATCH`
+    `.../taskInstances/{task_id}/state-store/{key}`) answers `501` too; its
+    list, key read and deletes are served
+    ([ADR 0124](/project/adrs/0124-task-state-store/)).
   - Partitioned runs: `GET /ui/partitioned_dag_runs` answers an empty list and
     `GET /ui/pending_partitioned_dag_run/{dag_id}` answers `501`.
   - Bulk actions on task instances (`PATCH .../dagRuns/{dag_run_id}/taskInstances`)

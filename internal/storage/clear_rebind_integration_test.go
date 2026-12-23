@@ -154,7 +154,7 @@ func TestClearRebindCreatesTheAddedTasksIntegration(t *testing.T) {
 		t.Errorf("run state = %q, want queued", got)
 	}
 	tis := f.tis(t)
-	want := tiRow{state: "none", try: 1, maxTries: 3, pool: "etl", poolSlots: 3, operator: "python"}
+	want := tiRow{state: "none", try: 1, maxTries: 3, pool: "etl", poolSlots: 3, operator: "PythonOperator"}
 	if got := tis["b"]; got != want {
 		t.Errorf("added task b = %+v, want %+v", got, want)
 	}

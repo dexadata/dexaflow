@@ -2,8 +2,8 @@
   "assetSchedule": "Actualitzats {{count}} de {{total}} Assets",
   "dagActions": {
     "delete": {
-      "button": "Eliminar Dag",
-      "warning": "Això eliminarà tota la metadada relacionada amb el Dag, incloent-hi Execucions i Tasques."
+      "button": "Esborrar l'historial del Dag",
+      "warning": "Això elimina les execucions, les tasques i els XCom del Dag i el manté registrat. La seva planificació torna a començar: l'última execució es repeteix, o amb catchup tot l'historial. Per eliminar el Dag, treu-lo de la seva font i executa dexaflow dags delete --deregister."
     }
   },
   "favoriteDag": "Dag favorit",

@@ -285,7 +285,8 @@ both. A callback that reads it declares it, in the task's `connections:` or
 the DAG's `callbacks:` block.
 
 **Only the terminal attempt fires it.** The callback runs only once retries are
-exhausted (`try_number >= max_tries`), matching Airflow. With `retries: 2` a
+exhausted (`try_number > max_tries`, where `max_tries` is the retries on
+top of the first try, as on Airflow), matching Airflow. With `retries: 2` a
 `fail → fail → success` run fires it **zero** times; a `fail × 3` run fires it
 **once**, on the last attempt. It's best-effort and anti-loop: a callback that
 raises never changes the task's own `failed` outcome and can't re-trigger

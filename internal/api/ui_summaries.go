@@ -105,8 +105,9 @@ func aggregateSummaries(tis []domain.TaskInstance) map[string]map[string]*taskAg
 			a.tryMax = ti.TryNumber
 			a.state = ti.State
 		}
-		a.minStart = earliest(a.minStart, ti.StartedAt)
-		a.maxEnd = latestOf(a.maxEnd, ti.EndedAt)
+		shown := asAirflowShowsIt(ti)
+		a.minStart = earliest(a.minStart, shown.StartedAt)
+		a.maxEnd = latestOf(a.maxEnd, shown.EndedAt)
 	}
 	return byRun
 }

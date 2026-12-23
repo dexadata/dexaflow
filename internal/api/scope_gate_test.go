@@ -18,17 +18,19 @@ import (
 // scope it needs (ADR 0067 section 1). A write missing here must be refused
 // to every scoped token.
 var scopedWrites = map[string]string{
-	"PATCH /api/v2/dags/:dag_id":                                                    auth.ScopeRun,
-	"POST /api/v2/dags/:dag_id/dagRuns":                                             auth.ScopeRun,
-	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id":                                auth.ScopeRun,
-	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id":         auth.ScopeRun,
-	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/*action": auth.ScopeRun,
-	"POST /api/v2/dags/:dag_id/clearTaskInstances":                                  auth.ScopeRun,
-	"POST /api/v2/dags/:dag_id/dagRuns/:dag_run_id/clear":                           auth.ScopeRun,
-	"POST /api/v2/dags/:dag_id/versions":                                            auth.ScopeDeploy,
-	"POST /api/v2/dags/:dag_id/versions/dry_run":                                    auth.ScopeDeploy,
-	"PUT /api/v2/dags/:dag_id/currentVersion":                                       auth.ScopeDeploy,
-	"PUT /api/v2/dags/:dag_id/versions/:version/dbtManifest":                        auth.ScopeDeploy,
+	"PATCH /api/v2/dags/:dag_id":                                                              auth.ScopeRun,
+	"POST /api/v2/dags/:dag_id/dagRuns":                                                       auth.ScopeRun,
+	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id":                                          auth.ScopeRun,
+	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id":                   auth.ScopeRun,
+	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/*action":           auth.ScopeRun,
+	"POST /api/v2/dags/:dag_id/clearTaskInstances":                                            auth.ScopeRun,
+	"DELETE /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store":      auth.ScopeRun,
+	"DELETE /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store/*key": auth.ScopeRun,
+	"POST /api/v2/dags/:dag_id/dagRuns/:dag_run_id/clear":                                     auth.ScopeRun,
+	"POST /api/v2/dags/:dag_id/versions":                                                      auth.ScopeDeploy,
+	"POST /api/v2/dags/:dag_id/versions/dry_run":                                              auth.ScopeDeploy,
+	"PUT /api/v2/dags/:dag_id/currentVersion":                                                 auth.ScopeDeploy,
+	"PUT /api/v2/dags/:dag_id/versions/:version/dbtManifest":                                  auth.ScopeDeploy,
 }
 
 // deployReads are the GET routes dexaflow:deploy opens besides dexaflow:read:

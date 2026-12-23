@@ -271,6 +271,7 @@ holds, then re-run.
 | 071 (`xcom_values`) | 71 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, so no table or partition is there yet | 70 |
 | 072 (`log_tail_followers`) | 72 | nothing: one statement, rolled back, so the table is not there yet | 71 |
 | 073 (`triggered_by`) | 73 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 72; retry when `dag_runs` is quiet |
+| 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1897,6 +1898,21 @@ operator: an older version does not know the `trigger_dag_run` task type. If
 the migration is interrupted, follow the 073 row of
 [An interrupted migration](#an-interrupted-migration).
 
+## Upgrading to 0.6.3: the task state store
+
+Migration `074_task_state_store` creates the `task_state_store` table in one
+short transaction; nothing is rewritten. It holds what a running task keeps
+across its retries through `context["task_state_store"]`, which resumable
+operators such as `BigQueryInsertJobOperator` use to reattach to their job
+instead of submitting it again
+([ADR 0124](/project/adrs/0124-task-state-store/),
+[#2854](https://github.com/dexadata/dexaflow/issues/2854)). 0.6.2 never reads
+it, so a rollback keeps working; the down migration drops the table, and the
+next retry of a task that had state there submits its job again. Upgrade
+every replica before relying on it: a task served by an older agent or
+server sees no state store, as before. If the migration is interrupted,
+follow the 074 row of [An interrupted migration](#an-interrupted-migration).
+
 ## Upgrading to 0.6.3: warm pods carry the executor policy
 
 Nothing to change on upgrade
@@ -1984,6 +2000,25 @@ tasks, so the branch fails as if the id were unknown. A `BaseBranchOperator`
 subclass and `BranchSQLOperator` also need the agent and runtime of 0.6.3 in
 the DAG's image; rebuild it before deploying such a DAG.
 
+## Upgrading to 0.6.3: task groups record their neighbors
+
+A 0.6.3 CLI writes, on each task group of `dag.json`, the groups and tasks
+wired straight to it (`upstream_group_ids`, `downstream_group_ids`,
+`upstream_task_ids`, `downstream_task_ids`), so the graph can draw those
+edges through the group's join nodes as Airflow does
+([#2848](https://github.com/dexadata/dexaflow/issues/2848)). The fields are
+display only, and a group nobody wires to carries none. A registration before
+0.6.3 refuses the unknown fields, so deploy a DAG compiled with a 0.6.3 CLI
+only once every replica runs 0.6.3, and before a rollback below 0.6.3
+redeploy such DAGs with the older CLI. A DAG registered before the upgrade
+keeps its task to task edges until it is redeployed.
+
+Task instances created from 0.6.3 on store the operator class in
+`operator` (`BigQueryInsertJobOperator`) instead of the task type
+([#2847](https://github.com/dexadata/dexaflow/issues/2847)). Nothing reads the
+column to decide anything, so a rollback keeps working; an older release shows
+the class for those rows too.
+
 ## Upgrading to 0.6.3: PostgreSQL 18 is the one tested version
 
 0.6.3 tests only on PostgreSQL 18. Up to 0.6.2 the integration tests also ran
@@ -2061,3 +2096,26 @@ To move an existing install off Redis, follow
 [Moving an install off Redis](/operate/datastore/#moving-an-install-off-redis); removing `redis.*` alone, without
 `datastore: postgres` first, drops the XCom read fallback for values pushed
 before the move.
+
+## Upgrading to 0.6.3: deleting a DAG refuses running work and says what it does
+
+Nothing to change on upgrade, but a script that deletes DAGs or runs may now
+get a refusal it did not get before:
+
+- `DELETE /api/v2/dags/{dag_id}` (the UI's trash action and
+  `dexaflow dags delete`, with or without `deregister`) and
+  `DELETE /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}` answer **409** while a
+  task instance of the DAG, or of the run, is running, as Airflow does. They
+  used to delete the rows anyway: the task was stopped at its next heartbeat
+  and its pool slot freed while it still ran. Wait for the task, or mark its
+  run failed, then retry.
+- `deregister` is read as a boolean (`true`, `1`, `True`, `false`, ...). Any
+  other value, a bare `?deregister` included, is a **400**; it used to clear
+  the history silently. The `Dexaflow-Dag-Delete` response header says which
+  of the two ran (`history-cleared` or `deregistered`).
+- Clearing a DAG's history or deregistering it also deletes the stored XCom
+  values of its runs, which used to stay until their TTL.
+- The UI's DAG trash action is labeled **Clear Dag history**, and its warning
+  says the DAG stays registered, that its schedule starts over (the latest slot
+  runs again, or with catchup the whole history) and how to remove a DAG
+  ([Removing a DAG](/author-dags/examples/#removing-a-dag-clear-vs-deregister)).

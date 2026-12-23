@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import importlib
 import importlib.util
 import inspect
 import json
 import os
 import shlex
+import signal
 import socket
 import sys
+import threading
 import traceback
 from datetime import datetime, timedelta, timezone
 
-from leoflow_runtime import branch, log_events
+from leoflow_runtime import branch, log_events, task_state
 from leoflow_runtime._paths import USER_DIRS, user_module_file
 from leoflow_runtime.xcom import input_names as xcom_input_names
 from leoflow_runtime.xcom import read_raw as read_xcom_raw
@@ -55,6 +58,80 @@ def _current_context(context: dict):
     except ImportError:
         return contextlib.nullcontext(context)
     return set_current_context(context)
+
+
+class TaskTerminated(BaseException):
+    """The agent stopped the task with SIGTERM while its operator ran (#2854).
+
+    A BaseException, as Airflow's AirflowTaskTerminated is: the handler raises
+    it from whatever frame execute is in, and an ``except Exception`` in a
+    polling loop or a retry wrapper must not swallow the stop."""
+
+
+@contextlib.contextmanager
+def _on_kill_at_sigterm(op, class_name: str):
+    """While the operator's execute runs, answer SIGTERM as Airflow's task
+    runner does (#2854): call the operator's on_kill once, so a job it started
+    elsewhere (a BigQuery job, a Dataproc batch, a pod) is cancelled, then fail
+    the attempt with TaskTerminated. The agent sends SIGTERM when it stops the
+    task (pod deletion or preemption, execution_timeout, mark failed, a clear)
+    and kills the process group once its grace has passed.
+
+    Only the process that installed the handler acts on it: a child forked
+    from it (multiprocessing) inherits the handler and must not run on_kill
+    again. Outside the main thread no handler can be installed, and the task
+    keeps the default (immediate) end."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    pid = os.getpid()
+    fired = False
+
+    def _handler(signum, frame):
+        nonlocal fired
+        if os.getpid() != pid:
+            # A forked child (multiprocessing, os.fork) inherited this handler.
+            # It must end on SIGTERM as it would have without it, so that
+            # pool.terminate() and Process.terminate() still work.
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+        if fired:
+            return
+        fired = True
+        _lifecycle(f"received SIGTERM: stopping {class_name}, calling on_kill()")
+        on_kill = getattr(op, "on_kill", None)
+        if callable(on_kill):
+            try:
+                on_kill()
+            except Exception as exc:  # noqa: BLE001 (the attempt fails either way)
+                _lifecycle(f"on_kill() failed: {type(exc).__name__}: {exc}")
+        raise TaskTerminated(f"{class_name} was stopped by SIGTERM")
+
+    previous = signal.signal(signal.SIGTERM, _handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _run_execute(op, context: dict):
+    """Run ``op.execute(context)`` as the Task SDK's task runner does (#2853).
+
+    The Task SDK wraps every operator's execute in ExecutorSafeguard, which
+    checks that the task runner started it: called bare it logs "execute cannot
+    be called outside of the Task Runner!", and an operator built with
+    allow_nested_operators=False raises instead of running. Like the runner,
+    set the safeguard's tracker to the operator in a copy of the current
+    contextvars context, so the change does not outlive the call. Without the
+    Task SDK there is no safeguard to satisfy."""
+    try:
+        from airflow.sdk.bases.operator import ExecutorSafeguard
+    except ImportError:
+        return op.execute(context)
+    ctx = contextvars.copy_context()
+    ctx.run(ExecutorSafeguard.tracker.set, op)
+    return ctx.run(op.execute, context)
 
 
 def _load_call_args() -> dict:
@@ -241,7 +318,7 @@ def _run_branch_operator(module_name: str) -> None:
     builds it, so the subclass keeps every argument it was given. The returned
     ids, group ids included, become the branch decision, and the result is the
     task's return_value, as on Airflow."""
-    op = _task_from_dags(module_name)
+    op = _locked_for_execution(_task_from_dags(module_name))
     log_events.take_over()
     class_name = type(op).__name__
     context = _operator_context(task=op)
@@ -688,9 +765,11 @@ class _StandaloneTaskInstance(_ContextObject):
         self.run_id = os.environ.get("LEOFLOW_RUN_ID", "")
         self.map_index = -1
         self.try_number = _env_int("LEOFLOW_TRY_NUMBER", 1)
-        # The attempt budget the agent delivers (retries + 1); without it this
-        # attempt is treated as the last, as the on_failure_callback gate does.
-        self.max_tries = _env_int("LEOFLOW_MAX_TRIES", self.try_number)
+        # Airflow's max_tries: the retries on top of the first try, so
+        # "try_number <= max_tries" means a retry follows. The agent delivers
+        # the whole attempt budget (retries + 1); without it this attempt is
+        # the last, as the on_failure_callback gate treats it.
+        self.max_tries = max(_env_int("LEOFLOW_MAX_TRIES", self.try_number) - 1, 0)
         self.task = task if task is not None else _StandaloneTask(self.task_id, self.dag_id)
         # What a failure callback commonly formats into its alert (#2565). The
         # log page URL comes from the control plane's public URL; without one it
@@ -843,6 +922,10 @@ def _operator_context(task=None, ti=None) -> dict:
     if var is not None:
         ctx["var"] = var
         ctx["conn"] = conn
+    # The task state store, when the agent offers one (ADR 0124).
+    state_store = task_state.from_env()
+    if state_store is not None:
+        ctx["task_state_store"] = state_store
     return ctx
 
 
@@ -1201,6 +1284,17 @@ def _decode_operator_args(args: dict) -> dict:
     return {name: decode(value) for name, value in args.items()}
 
 
+def _locked_for_execution(op):
+    """The copy of op that Airflow's task runner executes
+    (``ti.task = ti.task.prepare_for_execution()``). Locked, an assignment to a
+    template field inside execute or poke (PythonSensor sets op_kwargs to the
+    whole context) skips BaseOperator's XComArg dependency walk, which on an
+    unlocked operator recursed through the context's own task. An operator
+    without the method is returned as it is."""
+    prepare = getattr(op, "prepare_for_execution", None)
+    return prepare() if callable(prepare) else op
+
+
 def _task_from_dag_module(module_name: str):
     """Import the DAG module and return this task (LEOFLOW_DAG_ID, LEOFLOW_TASK_ID)
     as dag.py declares it. Raises when the module has no such task."""
@@ -1230,6 +1324,7 @@ def run_operator(operator_class: str, args: dict) -> None:
     log_events.take_over()
     task_id = os.environ.get("LEOFLOW_TASK_ID", class_name)
     op = op_cls(task_id=task_id, **_merge_operator_xcom(_decode_operator_args(dict(args))))
+    op = _locked_for_execution(op)
     chosen = _capture_branch(op)
 
     context = _operator_context(task=op)
@@ -1249,8 +1344,14 @@ def run_operator(operator_class: str, args: dict) -> None:
 
     _lifecycle(f"executing {class_name}.execute()")
     try:
-        with _current_context(context):
-            result = op.execute(context)
+        with _current_context(context), _on_kill_at_sigterm(op, class_name):
+            result = _run_execute(op, context)
+    except TaskTerminated as exc:
+        # Stopped by the agent (#2854): on_kill already ran. The attempt fails,
+        # and a terminal attempt still gets its on_failure_callback.
+        context["exception"] = exc
+        _maybe_fire_on_failure_callback(context, _operator_failure_callback(op))
+        raise
     except Exception as exc:  # noqa: BLE001 — translate reschedule/deferral; re-raise the rest
         if _is_reschedule_exc(exc):
             _signal_reschedule(exc, class_name)  # writes the file + SystemExit, or raises

@@ -34,6 +34,15 @@
                     <a class="variable" href="#XCOM_ENV_PREFIX">XCOM_ENV_PREFIX</a>
             </li>
             <li>
+                    <a class="variable" href="#XCOM_FILE_ENV_PREFIX">XCOM_FILE_ENV_PREFIX</a>
+            </li>
+            <li>
+                    <a class="function" href="#read_raw">read_raw</a>
+            </li>
+            <li>
+                    <a class="function" href="#input_names">input_names</a>
+            </li>
+            <li>
                     <a class="function" href="#xcom_pull">xcom_pull</a>
             </li>
     </ul>
@@ -71,6 +80,50 @@
     
 
                 </section>
+                <section id="XCOM_FILE_ENV_PREFIX">
+                    <div class="attr variable">
+            <span class="name">XCOM_FILE_ENV_PREFIX</span>        =
+<span class="default_value">&#39;LEOFLOW_XCOMFILE_&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#XCOM_FILE_ENV_PREFIX"></a>
+    
+    
+
+                </section>
+                <section id="read_raw">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read_raw</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">name</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#read_raw"></a>
+    
+            <div class="docstring"><p>Return the JSON text of the XCom input <code>name</code>, from its environment
+variable or its file, or None when the agent delivered neither.</p>
+</div>
+
+
+                </section>
+                <section id="input_names">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">input_names</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#input_names"></a>
+    
+            <div class="docstring"><p>Return the names (lower case) of every XCom input the agent delivered,
+in either form.</p>
+</div>
+
+
+                </section>
                 <section id="xcom_pull">
                     <div class="attr function">
             
@@ -83,8 +136,9 @@
     
             <div class="docstring"><p>Return the upstream XCom mapped to <code>name</code>, or <code>default</code> if absent.</p>
 
-<p>The agent injects each declared input as <code>LEOFLOW_XCOM_&lt;NAME&gt;=&lt;json&gt;</code>;
-the name is matched case-insensitively.</p>
+<p>The agent injects each declared input as <code>LEOFLOW_XCOM_&lt;NAME&gt;=&lt;json&gt;</code>, or
+as a file named by <code>LEOFLOW_XCOMFILE_&lt;NAME&gt;</code> when it is too large for the
+environment; the name is matched case-insensitively.</p>
 </div>
 
 

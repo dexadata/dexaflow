@@ -299,6 +299,10 @@ class BaseOperator(_DependencyMixin):
     def _link(self, others, downstream: bool):
         for other in _as_list(others):
             if isinstance(other, TaskGroup):
+                # Recorded on the group as Airflow does, so the graph can draw
+                # the edge through the group's join node (#2848).
+                side = other.upstream_task_ids if downstream else other.downstream_task_ids
+                side.add(self.task_id)
                 # x >> group wires x to the group's roots; x << group to its leaves.
                 for member in (other.roots() if downstream else other.leaves()):
                     self._link(member, downstream)
@@ -361,6 +365,13 @@ class TaskGroup(_DependencyMixin):
         self.ui_color = ui_color
         self.ui_fgcolor = ui_fgcolor
         self.children: list = []
+        # The group's neighbors, as Airflow's TaskGroup keeps them for the
+        # graph's join nodes (#2848): the groups and tasks wired straight to
+        # the group. Dependencies themselves stay on the tasks.
+        self.upstream_group_ids: set = set()
+        self.downstream_group_ids: set = set()
+        self.upstream_task_ids: set = set()
+        self.downstream_task_ids: set = set()
         parent_defaults = self.parent.default_args if self.parent else {}
         self.default_args = {**parent_defaults, **dict(default_args or {})}
         label = group_id
@@ -397,6 +408,14 @@ class TaskGroup(_DependencyMixin):
         return [t for t in tasks if not (t.downstream_task_ids & ids)]
 
     def _link(self, others, downstream: bool):
+        for other in _as_list(others):
+            if isinstance(other, TaskGroup):
+                up, down = (self, other) if downstream else (other, self)
+                up.downstream_group_ids.add(down.group_id)
+                down.upstream_group_ids.add(up.group_id)
+            elif not isinstance(other, Label):
+                op = _as_operator(other)
+                (self.downstream_task_ids if downstream else self.upstream_task_ids).add(op.task_id)
         # group >> x wires the group's leaves to x; group << x its roots.
         for member in (self.leaves() if downstream else self.roots()):
             member._link(others, downstream)

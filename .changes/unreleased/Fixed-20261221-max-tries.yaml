@@ -1,0 +1,9 @@
+kind: Fixed
+body: |-
+  **`max_tries` reads as on Airflow** (#2866). The REST API, the UI and
+  `ti.max_tries` in a task or callback reported the whole attempt budget
+  (`retries + 1`); they now report Airflow's value, the retries on top of the
+  first try (`try_number + retries` after a clear). Code that tests
+  `ti.try_number <= ti.max_tries` for "a retry follows" now gets the right
+  answer on the last try.
+time: 2026-12-21T22:30:00.000000000+00:00

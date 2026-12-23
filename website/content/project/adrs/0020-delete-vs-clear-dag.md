@@ -142,3 +142,37 @@ The 2026-05-24 amendment called the re-bind "the single mutability exception" to
 ADR 0003. The exception is now **opt-in**: by default a run keeps the version it
 was created with, and mutability happens only when a caller asks for it. That is
 a stronger position than the one this ADR originally took, and it is Airflow's.
+
+## Amendment (2026-12-21): both modes refuse running work, and the UI says what the trash does
+
+Decided by the project founder. The split above stands; this records what
+using it showed.
+
+- **The Context's "no auto-reload" no longer holds for Lite.** `dexaflow lite`
+  re-registers every project of its workspace on each reload, and deregisters
+  a DAG whose project folder is gone. In a cluster a deploy still never
+  removes a DAG.
+- **The trash told the user the opposite of what happened.** The embedded UI
+  said "Delete Dag", warned that all its metadata would go and reported it
+  deleted, then listed the DAG again. Airflow hides a deleted DAG until its file
+  is parsed again; Dexaflow keeps showing it. The bundled strings are now
+  relabeled "Clear Dag history" in every locale, with a warning that names the
+  schedule restart and the way to remove a DAG
+  (`scripts/relabel-ui-dag-delete.py`).
+- **Clearing the history restarts the schedule.** The scheduler continues from
+  the newest run, so with none left the latest slot runs again, a catchup DAG
+  backfills from `start_date` again, and `@once` runs again. This was
+  undocumented; the docs and the UI warning now say it. Keeping the schedule's
+  place across a clear is a separate, opt-in change.
+- **Both modes, and the run delete, answer 409 while a task instance is
+  running**, as Airflow's DAG delete does. Deleting the rows of a running task
+  stopped it only at its next heartbeat and freed its pool slot while it still
+  ran. A stuck run is marked failed first, then cleared.
+- **`deregister` is a boolean**, read with `strconv.ParseBool`; any other value
+  is a 400 instead of a silent clear, and the `Dexaflow-Dag-Delete` response
+  header names the operation that ran.
+- **The stored XCom values go with the runs**, as they already did for a run
+  delete, a task clear and retention (#2360).
+
+Retiring a DAG whose source was removed (a stale state that hides it and keeps
+its history, then a purge) is the next step and gets an ADR of its own.
