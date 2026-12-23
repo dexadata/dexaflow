@@ -6,11 +6,17 @@ aggregate. The DAG has no schedule, so the trigger dialog must not offer a data
 interval for it. work.ok logs a warning and work.boom raises, for the log
 viewer's levels, sources and folded traceback. flaky fails its first try and
 passes its retry, for the Gantt's view of a retried task.
+
+After wrap_up, the "stage" group feeds the "stats" group, so the graph draws
+a group to group dependency through join nodes (#2848), and stage.probe is a
+provider sensor, so the graph and the task instance name its class
+(#2847).
 """
 
 import logging
 from datetime import timedelta
 
+from airflow.providers.standard.sensors.bash import BashSensor
 from airflow.sdk import DAG, TaskGroup, task
 
 
@@ -48,6 +54,11 @@ def wrap_up():
     return "done"
 
 
+@task
+def tally():
+    return 1
+
+
 with DAG("ui_parity", schedule=None, catchup=False, tags=["e2e"]):
     picked = route()
     with TaskGroup("work", tooltip="the branch picks both") as work:
@@ -55,5 +66,11 @@ with DAG("ui_parity", schedule=None, catchup=False, tags=["e2e"]):
         boom()
     with TaskGroup("idle") as idle:
         never()
-    picked >> [work, idle] >> wrap_up()
+    with TaskGroup("stage") as stage:
+        BashSensor(task_id="probe", bash_command="true")
+        tally.override(task_id="copy")()
+    with TaskGroup("stats") as stats:
+        tally.override(task_id="t1")()
+        tally.override(task_id="t2")()
+    picked >> [work, idle] >> wrap_up() >> stage >> stats
     flaky()

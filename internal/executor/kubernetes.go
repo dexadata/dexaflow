@@ -384,12 +384,13 @@ const maxPodActiveDeadline = math.MaxInt32
 // once the agent's own clock fires it still has to stop the child, write the
 // durable outcome record and land one report RPC, and the kubelet must not
 // preempt that. But the tail is not proportional to the declared grace. The
-// agent does not pass the declaration on to the child: internal/agent/exec.go
-// SIGKILLs the child's whole process group immediately, whatever the DAG asked
-// for (#943). What is left after that kill is bounded by the agent too — its
+// agent gives the child a stop grace between SIGTERM and the SIGKILL of its
+// whole process group (#943, #2854): the declaration less stopGraceReserve,
+// capped at maxStopGrace (40 s), or the agent's 10 s default when the DAG
+// declares none. What is left after that kill is bounded by the agent too: its
 // execWaitDelay (10 s) caps the wait for an output pipe held open by a
-// descendant that escaped the group — so the worst tail is that delay plus one
-// record write and one RPC, and a minute covers it on any cluster.
+// descendant that escaped the group. So the worst tail is the stop grace plus
+// that delay plus one record write and one RPC, and a minute covers it.
 const maxDeadlineGraceTerm = 60
 
 // podDeadlineGraceTerm is the shutdown tail the pod deadline budgets for the
@@ -753,6 +754,30 @@ func mountStagingVolume(pod *corev1.Pod, req Request) {
 	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: stagingVolumeName, MountPath: stagingMountPath})
 }
 
+// stopGraceReserve is the part of a pod's termination grace the agent keeps
+// for itself when it stops a task: the wait for output pipes held by an escaped
+// descendant (agent execWaitDelay, 10 s), the durable outcome record and one
+// report RPC. The rest is the task's stop grace (#2854).
+const stopGraceReserve = 20
+
+// maxStopGrace caps the stop grace as agent.MaxTaskStopGrace does: with the
+// reserve it fits the shutdown tail the pod deadline budgets
+// (maxDeadlineGraceTerm).
+const maxStopGrace = maxDeadlineGraceTerm - stopGraceReserve
+
+// stopGraceEnv tells the agent how long a stopped task has between SIGTERM and
+// SIGKILL when the DAG declares its pod's termination grace: that grace less
+// stopGraceReserve, within [0, maxStopGrace]. A pod that declares none gets
+// the kubelet's default grace, which the agent's own default already fits.
+func stopGraceEnv(req Request) []corev1.EnvVar {
+	g := req.Execution.TerminationGracePeriodSeconds
+	if g == nil {
+		return nil
+	}
+	stop := min(max(*g-stopGraceReserve, 0), maxStopGrace)
+	return []corev1.EnvVar{{Name: "DEXAFLOW_TASK_STOP_GRACE_SECONDS", Value: strconv.FormatInt(stop, 10)}}
+}
+
 func podEnv(req Request) []corev1.EnvVar {
 	env := make([]corev1.EnvVar, 0, 4+len(req.Env))
 	env = append(env, corev1.EnvVar{Name: "LEOFLOW_CONTROL_PLANE_ADDR", Value: req.ControlPlaneAddr})
@@ -772,6 +797,7 @@ func podEnv(req Request) []corev1.EnvVar {
 	// The SecretKeyRef fallback and the env-var default leave these unset (the
 	// token is already in LEOFLOW_AGENT_TOKEN), so those pod specs are unchanged.
 	env = append(env, tok.pathEnv()...)
+	env = append(env, stopGraceEnv(req)...)
 	if req.StagingClaim != "" {
 		env = append(env, corev1.EnvVar{Name: "LEOFLOW_STAGING_DIR", Value: stagingMountPath})
 	}

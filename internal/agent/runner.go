@@ -342,7 +342,10 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	start := time.Now()
 	emitTaskStarted(r.Sink)
 	emitTaskBoot(r.Sink, argv, env)
-	exitCode, runErr := r.Cmd.Run(timeoutCtx, argv, env, stdout, stderr)
+	// The task state store (ADR 0124): the bridge lives for the attempt.
+	stateBridge := startTaskStateBridge(runCtx, r.Client)
+	exitCode, runErr := r.Cmd.Run(timeoutCtx, argv, append(env, stateBridge.env()...), stdout, stderr)
+	stateBridge.close()
 	stdout.flush()
 	stderr.flush()
 	emitTaskEnded(r.Sink, exitCode, runErr, time.Since(start))
@@ -350,10 +353,8 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 		slog.Warn("closing log stream", "error", cerr)
 	}
 
-	// Override the failure reason when the agent itself stopped the task: its
-	// timeout fired, or the control plane stopped answering (stopCause).
-	if msg, reason, stopped := r.stopCause(timeoutCtx, timeout); stopped {
-		return r.failWithReason(ctx, exitCode, msg, reason)
+	if stopped, err := r.failIfStopped(ctx, timeoutCtx, timeout, exitCode, runErr); stopped {
+		return err
 	}
 	// A reschedule-mode sensor poked not-ready, or the task skipped itself
 	// (#2347): it exits with rescheduleExitCode or skipExitCode AND leaves a file.
@@ -401,6 +402,27 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	r.holdable = true
 	return r.reportSuccess(ctx)
 }
+
+// failIfStopped fails the attempt when the agent stopped the task, and says
+// whether it did. Its own stops (the timeout, a lost control plane) carry
+// their reason (stopCause). Any other stop (a heartbeat terminate for mark
+// failed or a clear, a pod deletion or Spot preemption canceling ctx) is never
+// a success: with the SIGTERM grace (#2854) a task can exit 0 when told to
+// stop, and its outputs then describe interrupted work. Other failures are
+// left to the caller.
+func (r *Runner) failIfStopped(ctx, timeoutCtx context.Context, timeout time.Duration, exitCode int, runErr error) (bool, error) {
+	if msg, reason, stopped := r.stopCause(timeoutCtx, timeout); stopped {
+		return true, r.failWithReason(ctx, exitCode, msg, reason)
+	}
+	if runErr == nil && exitCode == 0 && timeoutCtx.Err() != nil {
+		return true, r.fail(ctx, exitCode, errStoppedBeforeFinish, "")
+	}
+	return false, nil
+}
+
+// errStoppedBeforeFinish fails an attempt that exited 0 after the agent told
+// it to stop (#2854).
+var errStoppedBeforeFinish = errors.New("the task was stopped before it finished; its exit 0 does not count as a success")
 
 // stopCause names why the agent itself stopped the task, when it did: its
 // execution_timeout fired (#194), or the control plane stopped answering its

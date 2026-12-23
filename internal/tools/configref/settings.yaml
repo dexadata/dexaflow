@@ -1866,6 +1866,15 @@ settings:
       API serves them, so a consumer that is down can catch up for this long. The
       janitor starts for it only while `usage.events.enabled` is on. `0` keeps every
       event.
+  retention.task_state_store_days:
+    edition: both
+    description: >-
+      Default retention of a key in the task state store
+      ([ADR 0124](/project/adrs/0124-task-state-store/)), Airflow's
+      `[state_store] default_retention_days`: a key a task sets without its own
+      `retention` expires this many days after it was written, and the hourly
+      cleanup deletes it. `0` never expires a key. A clear of the task instance
+      wipes its keys whatever their retention.
   retention.dry_run:
     edition: both
     description: >-
@@ -2383,6 +2392,13 @@ environment:
       Interpreter the agent runs Python tasks with. The Lite subprocess
       executor sets it to the DAG's virtual environment; task images leave it
       unset. Not passed on to the task.
+  - name: TASK_STATE_SOCKET
+    group: task
+    description: >-
+      Set by the agent on every task it runs, never by an operator: the Unix
+      socket the Python runtime sends `context["task_state_store"]` requests
+      to. The agent forwards each with the attempt's credential, which the
+      task never sees ([ADR 0124](/project/adrs/0124-task-state-store/)).
   - name: LOG_EVENTS
     group: task
     description: >-
@@ -2390,6 +2406,17 @@ environment:
       Python runtime then writes each logging record and the task's error as
       one structured line, which the control plane stores with its level,
       logger, source and traceback for the log viewer.
+  - name: TASK_STOP_GRACE_SECONDS
+    group: task
+    default: "10"
+    description: >-
+      Read by the agent: the seconds a task it stops (pod deletion or
+      preemption, `execution_timeout`, mark failed, a clear) gets between
+      SIGTERM and the SIGKILL of its process group, so an operator's `on_kill`
+      can cancel its external job. The executor sets it on a task pod that
+      declares `termination_grace_period_seconds`, to that value less 20 s;
+      `0` kills at once; capped at 40
+      ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)).
   - name: CONTROL_PLANE_ADDR
     group: task
     description: >-

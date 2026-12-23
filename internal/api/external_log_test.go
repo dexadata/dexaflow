@@ -14,7 +14,7 @@ func externalLogRouter(template string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/*action",
-		taskInstanceActionHandler(nil, nil, nil, nil, nil, nil, false, template))
+		taskInstanceActionHandler(nil, nil, nil, nil, nil, nil, false, template, nil))
 	return r
 }
 

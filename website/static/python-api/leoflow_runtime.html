@@ -57,8 +57,8 @@ leoflow_runtime    </h1>
                         <div class="docstring"><p>Dexaflow task runtime: the helper that runs inside every task container.</p>
 
 <p>It runs the user's Python callable, captures its return value as an XCom, and
-exposes upstream XCom inputs. The leoflow-agent invokes <code>python -m
-leoflow_runtime &lt;module:callable&gt;</code> and ships the captured return value back to
+exposes upstream XCom inputs. The leoflow-agent invokes ``python -m
+leoflow_runtime <module:callable>`` and ships the captured return value back to
 the control plane.</p>
 </div>
 
@@ -82,8 +82,8 @@ the control plane.</p>
 A None return writes nothing, so downstream tasks see no XCom.</p>
 
 <p>Emits three lifecycle lines so the UI's log panel is informative even when
-the user function is silent: <code>loading &lt;entrypoint&gt;</code>, <code>resolved kwargs:
-{...}</code> (when any), and <code>returned &lt;repr&gt;</code> (success) or no extra line on
+the user function is silent: <code>loading &lt;entrypoint&gt;</code>, ``resolved kwargs:
+{...}<code>(when any), and</code>returned <repr>`` (success) or no extra line on
 raise (the agent wraps the traceback). All three use <code>[dexaflow]</code> prefix
 via <code>_lifecycle()</code> so they are distinguishable from user <code>print()</code>.</p>
 </div>
@@ -102,8 +102,9 @@ via <code>_lifecycle()</code> so they are distinguishable from user <code>print(
     
             <div class="docstring"><p>Return the upstream XCom mapped to <code>name</code>, or <code>default</code> if absent.</p>
 
-<p>The agent injects each declared input as <code>LEOFLOW_XCOM_&lt;NAME&gt;=&lt;json&gt;</code>;
-the name is matched case-insensitively.</p>
+<p>The agent injects each declared input as <code>LEOFLOW_XCOM_&lt;NAME&gt;=&lt;json&gt;</code>, or
+as a file named by <code>LEOFLOW_XCOMFILE_&lt;NAME&gt;</code> when it is too large for the
+environment; the name is matched case-insensitively.</p>
 </div>
 
 

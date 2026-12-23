@@ -1,6 +1,10 @@
 package cli
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 // TestMakeDeleteDagRemintsToken: the deregister callback mints a FRESH token on
 // every call. A long-running Lite would otherwise reuse the one token it minted at
@@ -34,5 +38,34 @@ func TestMakeBootReconcileMintsToken(t *testing.T) {
 	_ = boot()
 	if calls != 1 {
 		t.Errorf("boot reconcile minted %d tokens, want 1 (fresh per boot, #407)", calls)
+	}
+}
+
+// TestMakeDeleteDagTreatsAnAlreadyGoneDagAsRemoved: when the user deregistered
+// a DAG by hand and then deleted its folder, the watcher's deregister got a 404
+// and counted it as a failure, so it retried on every save and logged an
+// error for a DAG that was already gone. A 404 now means the DAG is removed;
+// any other refusal (a 409 while a task runs) still fails, so the next tick
+// retries.
+func TestMakeDeleteDagTreatsAnAlreadyGoneDagAsRemoved(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status  int
+		wantErr bool
+	}{
+		{http.StatusNoContent, false},
+		{http.StatusNotFound, false},
+		{http.StatusConflict, true},
+		{http.StatusForbidden, true},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+		}))
+		del := makeDeleteDag(func() string { return "" }, srv.URL, t.TempDir(), func(string, ...any) {})
+		err := del("gone")
+		srv.Close()
+		if (err != nil) != tc.wantErr {
+			t.Errorf("deregister answered %d: err = %v, want error %v", tc.status, err, tc.wantErr)
+		}
 	}
 }

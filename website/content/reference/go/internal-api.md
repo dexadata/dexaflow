@@ -103,6 +103,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type StoreDeps](<#StoreDeps>)
 - [type TaskInstanceRepository](<#TaskInstanceRepository>)
 - [type TaskPodSettings](<#TaskPodSettings>)
+- [type TaskStateStore](<#TaskStateStore>)
 - [type TaskSummaryReader](<#TaskSummaryReader>)
 - [type TenantDagRunLister](<#TenantDagRunLister>)
 - [type TokenRenewer](<#TokenRenewer>)
@@ -756,7 +757,7 @@ type DagRunRepository interface {
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L348-L350>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L250-L252>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -767,7 +768,7 @@ type DagSourceReader interface {
 ```
 
 <a name="DagSpecReader"></a>
-## type [DagSpecReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_structure.go#L16-L18>)
+## type [DagSpecReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_structure.go#L15-L17>)
 
 DagSpecReader reads the parsed spec of a DAG's current version, the source of task topology for the grid and graph views.
 
@@ -851,7 +852,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L405>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L408>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -954,7 +955,7 @@ type FavoriteStore interface {
 ```
 
 <a name="GridSummaries"></a>
-## type [GridSummaries](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L155-L158>)
+## type [GridSummaries](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L156-L159>)
 
 GridSummaries is the computed body of one ti\_summaries poll: the records in request order and their ETag. It is what a GridSummaryCache shares.
 
@@ -966,7 +967,7 @@ type GridSummaries struct {
 ```
 
 <a name="GridSummaryCache"></a>
-## type [GridSummaryCache](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L165>)
+## type [GridSummaryCache](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L166>)
 
 GridSummaryCache shares the computed ti\_summaries of one key across the polls of every open grid for a short TTL \(\#2737\): load runs once per key per TTL. The key already names the tenant, the DAG and the run set; the auth chain runs on every request before the cache is read. nil reads through.
 
@@ -1358,7 +1359,7 @@ type ResourceAuditWriter interface {
 ```
 
 <a name="RunVersionLabeler"></a>
-## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L308-L310>)
+## type [RunVersionLabeler](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_summaries.go#L309-L311>)
 
 RunVersionLabeler reads the version label of many runs of one DAG in one query. The storage repository implements it; a DagRunRepository without it falls back to one GetDagRun per run.
 
@@ -1466,7 +1467,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L355-L394>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L355-L397>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1477,7 +1478,10 @@ type StoreDeps struct {
     Tasks    TaskInstanceRepository
     Versions DagVersionRepository
     Xcoms    XComReader
-    Logs     LogReader
+    // TaskState serves the task state store routes (ADR 0124); nil answers
+    // an empty list and leaves the rest unserved.
+    TaskState TaskStateStore
+    Logs      LogReader
     // EphemeralLogs indicates that task logs reside on an ephemeral storage volume
     // (such as an emptyDir PVC fallback) that is lost on pod restart. When true,
     // missing logs for terminal task instances explain that logs did not survive
@@ -1559,6 +1563,18 @@ type TaskPodSettings struct {
     ServiceAccounts ServiceAccountReader
     // Unread says why ServiceAccounts is nil.
     Unread string
+}
+```
+
+<a name="TaskStateStore"></a>
+## type [TaskStateStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/task_state.go#L23-L26>)
+
+TaskStateStore reads and deletes a task instance's state by the names the API carries. storage.TaskStateRepo implements it.
+
+```go
+type TaskStateStore interface {
+    ListTaskState(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskStateEntry, error)
+    DeleteTaskState(ctx context.Context, tenant, dagID, runID, taskID string, key *string) (int64, error)
 }
 ```
 

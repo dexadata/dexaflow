@@ -50,8 +50,14 @@ func TestToTaskInstanceDTO(t *testing.T) {
 	if ti.State == nil || *ti.State != "running" {
 		t.Errorf("state = %v, want running", ti.State)
 	}
-	if ti.Operator == nil || *ti.Operator != "python" {
-		t.Errorf("operator = %v, want python", ti.Operator)
+	// A row recorded before #2847 holds the task type; the API serves the
+	// class it stands for.
+	if ti.Operator == nil || *ti.Operator != "PythonOperator" || ti.OperatorName == nil || *ti.OperatorName != "PythonOperator" {
+		t.Errorf("operator = %v / %v, want PythonOperator for a stored python type", ti.Operator, ti.OperatorName)
+	}
+	cur := toTaskInstanceDTO(domain.TaskInstance{DagID: "etl", RunID: "r1", TaskID: "load", Operator: "BigQueryInsertJobOperator"})
+	if cur.Operator == nil || *cur.Operator != "BigQueryInsertJobOperator" {
+		t.Errorf("operator = %v, want the stored class as it is", cur.Operator)
 	}
 	if ti.ID == "" || ti.Pool != "default_pool" {
 		t.Errorf("ti missing synthetic id / pool defaults: %+v", ti)
@@ -164,5 +170,85 @@ func TestToTaskResponseReportsThePastFlags(t *testing.T) {
 			t.Errorf("%+v: depends_on_past=%v wait_for_downstream=%v, want %v %v",
 				c.task, got.DependsOnPast, got.WaitForDownstream, c.past, c.waitFor)
 		}
+	}
+}
+
+// Airflow's max_tries is the retries on top of the first try (task.retries, and
+// try_number + retries after a clear); a task instance stores its whole attempt
+// budget, one more. Reported as stored, a task with retries=2 read 3, and code
+// testing "try_number <= max_tries" for "a retry follows" was wrong on the last
+// try.
+func TestToTaskInstanceDTOReportsMaxTriesAsAirflow(t *testing.T) {
+	for _, c := range []struct{ budget, want int }{{3, 2}, {1, 0}, {6, 5}, {0, 0}} {
+		got := toTaskInstanceDTO(domain.TaskInstance{TaskID: "t", TryNumber: 1, MaxTries: c.budget}).MaxTries
+		if got != c.want {
+			t.Errorf("budget %d: max_tries = %d, want %d", c.budget, got, c.want)
+		}
+	}
+}
+
+// A task the scheduler settles without running it (upstream_failed, skipped by
+// a trigger rule, removed) never had a try, so Airflow reports try_number 0
+// (#2867). A task that was scheduled or queued did run, whatever it ended as:
+// a task that skipped itself keeps its try.
+func TestToTaskInstanceDTOReportsTryZeroForATaskThatNeverRan(t *testing.T) {
+	now := time.Now()
+	cases := []struct {
+		name string
+		ti   domain.TaskInstance
+		want int
+	}{
+		{"upstream_failed", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateUpstreamFailed}, 0},
+		{"removed", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateRemoved}, 0},
+		{"skipped itself", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, ScheduledAt: &now, QueuedAt: &now}, 1},
+		{"failed", domain.TaskInstance{TryNumber: 3, State: domain.TaskStateFailed, ScheduledAt: &now}, 3},
+		{"not started yet", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateNone}, 1},
+		// A wait that soft-failed to skipped ran: the wait paths stamp a start
+		// but no scheduled or queued time.
+		{"soft-failed wait", domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, StartedAt: &now}, 1},
+		// After a clear the row has earlier tries: it keeps its number, so the
+		// earlier tries stay reachable and no two attempts read try 0.
+		{"settled after a clear", domain.TaskInstance{TryNumber: 2, State: domain.TaskStateUpstreamFailed}, 2},
+	}
+	for _, c := range cases {
+		if got := toTaskInstanceDTO(c.ti).TryNumber; got != c.want {
+			t.Errorf("%s: try_number = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// The decision time of a task settled without running, stored as its end, is
+// its start and end with no duration, as Airflow stamps them (#2867).
+func TestToTaskInstanceDTOShowsTheDecisionTimeOfATaskThatNeverRan(t *testing.T) {
+	decided := time.Date(2026, 12, 21, 22, 3, 0, 0, time.UTC)
+	dto := toTaskInstanceDTO(domain.TaskInstance{TryNumber: 1, State: domain.TaskStateUpstreamFailed, EndedAt: &decided})
+	if dto.StartDate == nil || !dto.StartDate.Equal(decided) || dto.EndDate == nil || !dto.EndDate.Equal(decided) {
+		t.Errorf("start %v end %v, want both %v", dto.StartDate, dto.EndDate, decided)
+	}
+	if dto.Duration == nil || *dto.Duration != 0 {
+		t.Errorf("duration %v, want 0", dto.Duration)
+	}
+	ran := time.Date(2026, 12, 21, 22, 0, 0, 0, time.UTC)
+	self := toTaskInstanceDTO(domain.TaskInstance{TryNumber: 1, State: domain.TaskStateSkipped, ScheduledAt: &ran, StartedAt: &ran, EndedAt: &decided})
+	if !self.StartDate.Equal(ran) {
+		t.Errorf("a task that skipped itself starts %v, want %v", self.StartDate, ran)
+	}
+}
+
+// triggered_by names what started the run, with Airflow's values (#2868): the
+// timetable for a scheduled run, a backfill, an asset event, and the REST API
+// for a manual trigger. It was always null.
+func TestToDagRunDTOReportsTriggeredBy(t *testing.T) {
+	for runType, want := range map[string]string{
+		"scheduled": "timetable", "backfill": "backfill", "dataset": "asset",
+		"asset_triggered": "asset", "manual": "rest_api",
+	} {
+		got := toDagRunDTO(domain.DagRun{DagID: "d", RunID: "r", RunType: runType}).TriggeredBy
+		if got == nil || *got != want {
+			t.Errorf("run_type %s: triggered_by = %v, want %s", runType, got, want)
+		}
+	}
+	if got := toDagRunDTO(domain.DagRun{RunType: "something_new"}).TriggeredBy; got != nil {
+		t.Errorf("an unknown run type reads triggered_by %q, want null", *got)
 	}
 }

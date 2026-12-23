@@ -57,3 +57,21 @@ func TestRetentionUsageEventsWindowIsChecked(t *testing.T) {
 		t.Errorf("ValidateWith(false) with zero pacing = %v, want nil: an install that does not record starts no janitor", err)
 	}
 }
+
+// TestRetentionTaskStateStoreDays: the task state store keeps a key 30 days
+// by default (ADR 0124), and a window outside 0 to a century fails boot.
+func TestRetentionTaskStateStoreDays(t *testing.T) {
+	c, err := LoadServer("", nil)
+	if err != nil {
+		t.Fatalf("LoadServer: %v", err)
+	}
+	if c.Retention.TaskStateStoreDays != 30 {
+		t.Errorf("task_state_store_days = %d, want 30", c.Retention.TaskStateStoreDays)
+	}
+	for _, days := range []int{-1, maxTaskStateStoreDays + 1} {
+		r := RetentionSection{TaskStateStoreDays: days}
+		if err := r.Validate(); err == nil || !strings.Contains(err.Error(), "retention.task_state_store_days") {
+			t.Errorf("Validate() with %d days = %v, want an error naming retention.task_state_store_days", days, err)
+		}
+	}
+}

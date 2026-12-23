@@ -87,6 +87,22 @@ var rpcCallers = map[string]rpcCaller{
 		_, err := c.FetchXComBatch(ctx, &agentv1.FetchXComBatchRequest{})
 		return err
 	},
+	agentv1.AgentService_GetTaskState_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
+		_, err := c.GetTaskState(ctx, &agentv1.GetTaskStateRequest{Key: "k"})
+		return err
+	},
+	agentv1.AgentService_SetTaskState_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
+		_, err := c.SetTaskState(ctx, &agentv1.SetTaskStateRequest{Key: "k", Value: []byte("1")})
+		return err
+	},
+	agentv1.AgentService_DeleteTaskState_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
+		_, err := c.DeleteTaskState(ctx, &agentv1.DeleteTaskStateRequest{Key: "k"})
+		return err
+	},
+	agentv1.AgentService_ClearTaskState_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
+		_, err := c.ClearTaskState(ctx, &agentv1.ClearTaskStateRequest{})
+		return err
+	},
 	agentv1.AgentService_PushXCom_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
 		_, err := c.PushXCom(ctx, &agentv1.PushXComRequest{})
 		return err
@@ -157,6 +173,7 @@ func startPolicyServer(t *testing.T, interceptors bool) (agentv1.AgentServiceCli
 	srv.SetTokenExchange(&fakeReviewer{err: errors.New("token review refused")}, &fakeResolver{id: testIdentity()}, a, time.Hour, true)
 	srv.EnableWarmPools(nil)
 	srv.SetLogSink(&refSink{})
+	srv.SetTaskStateStore(newMemTaskState(), time.Hour)
 
 	lis := bufconn.Listen(1 << 20)
 	var opts []grpc.ServerOption

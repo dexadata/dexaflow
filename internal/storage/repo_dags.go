@@ -142,9 +142,11 @@ func (r *Repository) LatestRunsForDags(ctx context.Context, tenant string, dagID
 }
 
 // DeleteDag removes a DAG and (via ON DELETE CASCADE) its versions, runs, task
-// instances, and XCom index rows. It returns ErrNotFound when no DAG matched.
+// instances, and XCom index rows, with the stored XCom values of its runs. It
+// returns ErrNotFound when no DAG matched, and ErrConflict while a task
+// instance of the DAG is running, as Airflow's DAG delete does.
 func (r *Repository) DeleteDag(ctx context.Context, tenant, dagID string) error {
-	tid, err := r.tenantID(ctx, tenant)
+	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
 		return err
 	}
@@ -152,8 +154,11 @@ func (r *Repository) DeleteDag(ctx context.Context, tenant, dagID string) error 
 	// it runs without the API statement timeout.
 	var rows int64
 	err = withoutStatementTimeout(ctx, r.pool, r.q, func(q *queries.Queries) error {
+		if perr := r.prepareDagRemoval(ctx, q, dag); perr != nil {
+			return perr
+		}
 		var derr error
-		rows, derr = q.DeleteDag(ctx, queries.DeleteDagParams{TenantID: tid, DagID: dagID})
+		rows, derr = q.DeleteDag(ctx, queries.DeleteDagParams{TenantID: dag.TenantID, DagID: dagID})
 		return derr
 	})
 	if err != nil {
@@ -161,6 +166,36 @@ func (r *Repository) DeleteDag(ctx context.Context, tenant, dagID string) error 
 	}
 	if rows == 0 {
 		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// prepareDagRemoval runs inside the transaction of a history clear or a
+// deregister, before the delete. It locks the DAG's runs, refuses with
+// ErrConflict while one of their task instances is running (the rows would go
+// while the task keeps running until its next heartbeat, with its pool slot
+// already freed), and removes the runs' XCom index rows and stored values
+// (#2360), so a store that refuses the delete rolls the whole removal back.
+func (r *Repository) prepareDagRemoval(ctx context.Context, q *queries.Queries, dag queries.Dag) error {
+	if _, err := q.LockDagRunsForDelete(ctx, queries.LockDagRunsForDeleteParams{TenantID: dag.TenantID, DagID: dag.ID}); err != nil {
+		return fmt.Errorf("locking the dag's runs: %w", err)
+	}
+	running, err := q.CountRunningTaskInstancesOfDag(ctx, queries.CountRunningTaskInstancesOfDagParams{TenantID: dag.TenantID, DagID: dag.ID})
+	if err != nil {
+		return fmt.Errorf("counting the dag's running task instances: %w", err)
+	}
+	if running > 0 {
+		return domain.Safef(domain.ErrConflict,
+			"%d task instance(s) of this DAG are still running; wait for them to finish or mark their runs failed, then retry", running)
+	}
+	keys, err := q.DeleteXComIndexOfDag(ctx, queries.DeleteXComIndexOfDagParams{TenantID: dag.TenantID, DagID: dag.ID})
+	if err != nil {
+		return fmt.Errorf("deleting the dag's xcom index: %w", err)
+	}
+	vctx, cancel := context.WithTimeout(ctx, xcomDeleteTimeout)
+	defer cancel()
+	if err := deleteXComValues(vctx, r.xcomValues, keys); err != nil {
+		return fmt.Errorf("deleting the dag's xcom values: %w", err)
 	}
 	return nil
 }
@@ -313,7 +348,9 @@ func (r *Repository) FavoriteDagIDs(ctx context.Context, tenant, userID string) 
 
 // ClearDagHistory deletes a DAG's runs (cascading task instances and XCom index
 // rows) while keeping the DAG and its versions registered, the safe "clear"
-// the UI trash maps to (ADR 0020). Returns ErrNotFound when the DAG is absent.
+// the UI trash maps to (ADR 0020), and the stored XCom values of those runs.
+// Returns ErrNotFound when the DAG is absent, and ErrConflict while a task
+// instance of the DAG is running.
 func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) error {
 	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
@@ -322,6 +359,9 @@ func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) 
 	// Like DeleteDag, the cascade covers every run and task instance of the
 	// DAG, so it runs without the API statement timeout.
 	err = withoutStatementTimeout(ctx, r.pool, r.q, func(q *queries.Queries) error {
+		if perr := r.prepareDagRemoval(ctx, q, dag); perr != nil {
+			return perr
+		}
 		_, cerr := q.ClearDagRuns(ctx, queries.ClearDagRunsParams{TenantID: dag.TenantID, DagID: dag.ID})
 		return cerr
 	})

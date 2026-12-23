@@ -188,7 +188,8 @@ func (r *Repository) DagRunVersionLabels(ctx context.Context, tenant, dagID stri
 // xcomDeleteTimeout, so a slow store holds as little as it can; a store that
 // refuses the delete leaves the run in place for a retry. It returns
 // domain.ErrNotFound when no run with that id exists for the DAG, so the API
-// can answer 404 rather than a silent 204 for a bad id.
+// can answer 404 rather than a silent 204 for a bad id, and ErrConflict while
+// a task instance of the run is running.
 func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID string) error {
 	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
@@ -203,6 +204,14 @@ func (r *Repository) DeleteDagRun(ctx context.Context, tenant, dagID, runID stri
 	run, err := qtx.LockDagRunForDelete(ctx, queries.LockDagRunForDeleteParams{TenantID: dag.TenantID, DagID: dag.ID, RunID: runID})
 	if err != nil {
 		return mapNotFound(err)
+	}
+	running, err := qtx.CountRunningTaskInstancesOfRun(ctx, queries.CountRunningTaskInstancesOfRunParams{TenantID: dag.TenantID, DagRunID: run})
+	if err != nil {
+		return fmt.Errorf("counting the run's running task instances: %w", err)
+	}
+	if running > 0 {
+		return domain.Safef(domain.ErrConflict,
+			"%d task instance(s) of this run are still running; wait for them to finish or mark the run failed, then retry", running)
 	}
 	keys, err := qtx.DeleteXComIndexOfRun(ctx, queries.DeleteXComIndexOfRunParams{TenantID: dag.TenantID, DagRunID: run})
 	if err != nil {
@@ -506,7 +515,7 @@ func (r *Repository) clearInTx(ctx context.Context, q *queries.Queries, dag quer
 		return nil, err
 	}
 	cleared = append(cleared, restored...)
-	if err := r.deleteClearedXCom(ctx, q, run, cleared); err != nil {
+	if err := r.deleteClearedXComAndState(ctx, q, run, cleared); err != nil {
 		return nil, err
 	}
 	if opts.ResetDagRun {
@@ -559,12 +568,13 @@ func reopenRun(ctx context.Context, q *queries.Queries, dag queries.Dag, run que
 	return nil
 }
 
-// deleteClearedXCom removes the XCom of the cleared task instances: their index
+// deleteClearedXComAndState removes the XCom and the task state of the cleared
+// task instances. XCom: their index
 // rows inside the clear transaction, then their stored values. XCom carries no
 // try number, so without this the new attempt's downstream reads the previous
 // attempt's values for every key the new attempt does not overwrite (#1131).
 // Airflow likewise never lets an attempt see another attempt's XCom.
-func (r *Repository) deleteClearedXCom(ctx context.Context, q *queries.Queries, run queries.DagRun, taskIDs []string) error {
+func (r *Repository) deleteClearedXComAndState(ctx context.Context, q *queries.Queries, run queries.DagRun, taskIDs []string) error {
 	if len(taskIDs) == 0 {
 		return nil
 	}
@@ -576,6 +586,13 @@ func (r *Repository) deleteClearedXCom(ctx context.Context, q *queries.Queries, 
 	}
 	if err := deleteXComValues(ctx, r.xcomValues, keys); err != nil {
 		return fmt.Errorf("deleting the cleared tasks' xcom values: %w", err)
+	}
+	// A cleared task starts without the state its earlier tries kept, as on
+	// Airflow; a retry keeps it (ADR 0124).
+	if err := q.DeleteTaskStateForTasks(ctx, queries.DeleteTaskStateForTasksParams{
+		TenantID: run.TenantID, DagRunID: run.ID, TaskIds: taskIDs,
+	}); err != nil {
+		return fmt.Errorf("deleting the cleared tasks' state: %w", err)
 	}
 	return nil
 }

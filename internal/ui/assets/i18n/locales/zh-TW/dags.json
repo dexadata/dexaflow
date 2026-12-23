@@ -2,8 +2,8 @@
   "assetSchedule": "{{count}} / {{total}} 個資源事件已更新",
   "dagActions": {
     "delete": {
-      "button": "刪除 Dag",
-      "warning": "這將會刪除所有與此 Dag 相關的系統資料，包括 Dag 執行與任務。"
+      "button": "清除 Dag 歷史",
+      "warning": "這將刪除此 Dag 的執行、任務與 XCom，但 Dag 仍保持註冊。其排程會從頭開始：最近一次執行會再次執行，啟用 catchup 時會重跑全部歷史。要移除 Dag，請從其來源中刪除並執行 dexaflow dags delete --deregister。"
     }
   },
   "favoriteDag": "將 Dag 加入最愛",

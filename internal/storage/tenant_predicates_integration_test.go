@@ -291,3 +291,35 @@ func TestRepositoryRunReadsStayInTheCallersTenantIntegration(t *testing.T) {
 		t.Errorf("ListDagRuns as the owner = %d runs, total %d, %v; want 1", len(runs), total, err)
 	}
 }
+
+// TestDagRemovalQueriesNeedTheOwningTenantIntegration covers the queries a
+// history clear or a deregister runs before the delete (#508): as another
+// tenant, the DAG's internal id locks, counts and removes nothing.
+func TestDagRemovalQueriesNeedTheOwningTenantIntegration(t *testing.T) {
+	f, _, ctx := newTenantPredicateFixture(t)
+	if _, err := f.pg.Pool.Exec(ctx, `
+		INSERT INTO xcom_index (tenant_id, dag_run_id, task_id, key, redis_key, size_bytes, expires_at)
+		SELECT tenant_id, id, 't', 'k', 'xcom:tenant-predicate', 2, now() + interval '1 day'
+		FROM dag_runs WHERE tenant_id = $1 AND dag_id = $2`, f.owner, f.dagUUID); err != nil {
+		t.Fatalf("seed xcom: %v", err)
+	}
+	if ids, err := f.q.LockDagRunsForDelete(ctx, queries.LockDagRunsForDeleteParams{TenantID: f.other, DagID: f.dagUUID}); err != nil || len(ids) != 0 {
+		t.Errorf("LockDagRunsForDelete as another tenant = %v, %v; want none", ids, err)
+	}
+	if _, err := f.pg.Pool.Exec(ctx, `UPDATE task_instances SET state = 'running'
+		WHERE dag_run_id IN (SELECT id FROM dag_runs WHERE dag_id = $1)`, f.dagUUID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.q.CountRunningTaskInstancesOfDag(ctx, queries.CountRunningTaskInstancesOfDagParams{TenantID: f.other, DagID: f.dagUUID}); err != nil || n != 0 {
+		t.Errorf("CountRunningTaskInstancesOfDag as another tenant = %d, %v; want 0", n, err)
+	}
+	if n, err := f.q.CountRunningTaskInstancesOfDag(ctx, queries.CountRunningTaskInstancesOfDagParams{TenantID: f.owner, DagID: f.dagUUID}); err != nil || n == 0 {
+		t.Errorf("CountRunningTaskInstancesOfDag as the owner = %d, %v; want the running task", n, err)
+	}
+	if keys, err := f.q.DeleteXComIndexOfDag(ctx, queries.DeleteXComIndexOfDagParams{TenantID: f.other, DagID: f.dagUUID}); err != nil || len(keys) != 0 {
+		t.Errorf("DeleteXComIndexOfDag as another tenant = %v, %v; want none", keys, err)
+	}
+	if keys, err := f.q.DeleteXComIndexOfDag(ctx, queries.DeleteXComIndexOfDagParams{TenantID: f.owner, DagID: f.dagUUID}); err != nil || len(keys) != 2 {
+		t.Errorf("DeleteXComIndexOfDag as the owner = %v, %v; want the fixture's key and the seeded one", keys, err)
+	}
+}

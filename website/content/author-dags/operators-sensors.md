@@ -239,8 +239,9 @@ operator itself; on a `@task` or bash task, and for `dag` everywhere, the
 runtime holds no Airflow object, so `task` and `dag` carry their ids
 (`{{ task.task_id }}`, `{{ dag.dag_id }}`) and nothing else.
 
-`ti` carries, besides its ids, `try_number`, `max_tries` and the XCom
-methods: `log_url` (the UI page of this try's log, built from the control
+`ti` carries, besides its ids, `try_number`, `max_tries` (Airflow's value:
+the retries on top of the first try, so `try_number <= max_tries` means a
+retry follows) and the XCom methods: `log_url` (the UI page of this try's log, built from the control
 plane's [`server.public_url`](/reference/configuration/); an empty string when
 it is not set), `hostname` (the pod), `operator` (the operator's class name on
 an operator run), `start_date` (when the attempt started), and `state`,
@@ -259,7 +260,7 @@ because the task pod has no data for them: `prev_data_interval_start_success`,
 `prev_end_date_success` (the previous successful run),
 `task_reschedule_count`, the asset keys (`inlets`, `outlets`, `inlet_events`,
 `outlet_events`, `triggering_asset_events`, `asset_state_store`),
-`task_state_store`, `expanded_ti_count`,
+`expanded_ti_count`,
 `map_index_template`, `partition_key`, `partition_date`, `reason` and
 `test_mode`. A template that names one renders it as an empty string (an
 empty quoted argument in a bash command). `dag_run` does not carry
@@ -270,6 +271,35 @@ Task SDK, so a Task SDK upgrade that adds a key or a field fails until it is
 provided or listed
 ([#1843](https://github.com/dexadata/dexaflow/issues/1843),
 [#2474](https://github.com/dexadata/dexaflow/issues/2474)).
+
+### The task state store
+
+`context["task_state_store"]` is Airflow 3.3's task state store: JSON values a
+task keeps across its retries, wiped when the task instance is cleared
+([ADR 0124](/project/adrs/0124-task-state-store/),
+[#2854](https://github.com/dexadata/dexaflow/issues/2854)). Operators built on
+the Task SDK's `ResumableJobMixin`, such as `BigQueryInsertJobOperator`, keep
+the id of the job they submitted there, and their next try reattaches to the
+job instead of submitting it again. A task can use it directly:
+
+```python
+from datetime import timedelta
+
+store = context["task_state_store"]
+job_id = store.get("job_id")
+if job_id is None:
+    job_id = submit()
+    store.set("job_id", job_id, retention=timedelta(days=1))
+```
+
+`get(key, default=None)`, `set(key, value, *, retention=None)`, `delete(key)`
+and `clear()` behave as in the Task SDK. A key set without `retention` expires
+after `retention.task_state_store_days` (30 days); `NEVER_EXPIRE` keeps it
+until a clear. A value is at most 64 KiB of JSON, `None` is refused, and a
+task instance holds at most 100 keys. Only the attempt that is running may
+write; a try that a retry or a clear superseded gets an error. A DAG-level
+callback has no state store. The API lists, reads and deletes the keys under
+`.../taskInstances/{task_id}/state-store`.
 
 `params` (#148) are layered as in Airflow: the DAG's declared param defaults,
 then the task's own `params=`, then the run's `conf`, each winning per key. The
@@ -341,6 +371,23 @@ Beyond the single `return_value`, an operator (or a `@task` via `**context`) can
 shim's `pushed` dict and writes them to `DEXAFLOW_PUSHES_PATH`; the agent reads that
 file and publishes each as an individual XCom. This gives native tasks the same
 multi-key XCom that operators emit.
+
+### Stopping a task calls `on_kill`
+
+When a task is stopped while its operator runs (its pod is deleted or
+preempted, its `execution_timeout` fires, or it is marked failed or cleared),
+the operator's `on_kill` runs before the task ends, as on Airflow. An
+operator that started a job elsewhere uses it to cancel that job: a BigQuery
+or Dataproc job, a Databricks or EMR run, a dbt Cloud job, the pod of a
+KubernetesPodOperator. The agent sends the task SIGTERM and gives it a grace
+(10 s by default, the pod's `termination_grace_period_seconds` less 20 s when
+the DAG declares one) before it kills what is left
+([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/),
+[#2854](https://github.com/dexadata/dexaflow/issues/2854)). A task killed
+from outside without a SIGTERM (out of memory, a node lost) gets no
+`on_kill`. On a Spot node the preemption gives the pod about 15 s on GKE,
+so keep the default grace there rather than declaring a long termination
+grace.
 
 ### Extra-links (the "Open in BigQuery" buttons)
 

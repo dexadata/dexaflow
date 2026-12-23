@@ -60,9 +60,9 @@ func ganttHandler(tasks TaskInstanceRepository) gin.HandlerFunc {
 			for _, a := range attempts {
 				dto := toTaskInstanceDTO(a)
 				out.TaskInstances = append(out.TaskInstances, ganttTaskInstanceDTO{
-					TaskID: a.TaskID, TaskDisplayName: dto.TaskDisplayName, TryNumber: a.TryNumber,
+					TaskID: a.TaskID, TaskDisplayName: dto.TaskDisplayName, TryNumber: dto.TryNumber,
 					State: dto.State, ScheduledDttm: a.ScheduledAt, QueuedDttm: a.QueuedAt,
-					StartDate: a.StartedAt, EndDate: a.EndedAt, IsMapped: a.MapIndex >= 0,
+					StartDate: dto.StartDate, EndDate: dto.EndDate, IsMapped: a.MapIndex >= 0,
 				})
 			}
 		}

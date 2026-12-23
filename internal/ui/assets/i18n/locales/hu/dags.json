@@ -2,8 +2,8 @@
   "assetSchedule": "{{count}} / {{total}} adatkészlet frissítve",
   "dagActions": {
     "delete": {
-      "button": "Dag törlése",
-      "warning": "Ez eltávolít minden, a Daghoz kapcsolódó metaadatot, beleértve a futásokat és a feladatokat is."
+      "button": "Dag előzmények törlése",
+      "warning": "Ez törli a Dag futásait, feladatait és XCom-jait, a Dag regisztrálva marad. Az ütemezése elölről kezdődik: az utolsó futás újra lefut, catchup esetén a teljes előzmény. A Dag eltávolításához töröld a forrásából, és futtasd: dexaflow dags delete --deregister."
     }
   },
   "favoriteDag": "Kedvenc Dag",

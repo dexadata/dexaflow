@@ -135,6 +135,7 @@ func toDagRunDTO(r domain.DagRun) dagRunDTO {
 		Note:              strPtrOrNil(r.Note),
 		DagVersions:       []any{},
 		Duration:          dur,
+		TriggeredBy:       triggeredBy(r.RunType),
 	}
 	if r.Version != "" {
 		// The SPA's clear dialog renders its "Run with latest bundle version"
@@ -213,12 +214,15 @@ type taskInstanceCollectionDTO struct {
 }
 
 func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
+	ti = asAirflowShowsIt(ti)
 	var state *string
 	if ti.State != "" && ti.State != domain.TaskStateNone {
 		s := string(ti.State)
 		state = &s
 	}
-	op := strPtrOrNil(ti.Operator)
+	// Instances recorded before #2847 stored the task type; show the class
+	// the type stands for where there is one.
+	op := strPtrOrNil(domain.LegacyOperatorName(ti.Operator))
 	// Defaults so the task panel never shows blank fields for values every task
 	// has (Airflow shows queue "default", priority_weight, the run user).
 	queue := "default"
@@ -246,7 +250,7 @@ func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
 		Duration:         ti.Duration,
 		State:            state,
 		TryNumber:        ti.TryNumber,
-		MaxTries:         ti.MaxTries,
+		MaxTries:         airflowMaxTries(ti.MaxTries),
 		TaskDisplayName:  ti.TaskID,
 		DagDisplayName:   ti.DagID,
 		Hostname:         &hostname,
@@ -294,4 +298,59 @@ func renderedMapIndex(idx int) *string {
 	}
 	s := strconv.Itoa(idx)
 	return &s
+}
+
+// airflowMaxTries is a task instance's attempt budget (retries + 1, and
+// try_number + retries after a clear) as Airflow reports max_tries: the
+// retries on top of the first try.
+func airflowMaxTries(budget int) int {
+	return max(budget-1, 0)
+}
+
+// asAirflowShowsIt is ti as Airflow reports a task the scheduler settled
+// without running it (upstream_failed, skipped by a trigger rule, removed),
+// one that never started (#2867): the decision time, stored as its end, as
+// both start and end with no duration, and try 0 when it is the task's first
+// try. The row keeps its own attempt number and a null start, which the
+// attempt bookkeeping and the usage events read (ADR 0096).
+func asAirflowShowsIt(ti domain.TaskInstance) domain.TaskInstance {
+	switch ti.State {
+	case domain.TaskStateUpstreamFailed, domain.TaskStateSkipped, domain.TaskStateRemoved:
+	default:
+		return ti
+	}
+	if ti.ScheduledAt != nil || ti.QueuedAt != nil || ti.StartedAt != nil {
+		return ti // it ran (a wait stamps a start without scheduled or queued)
+	}
+	// Try 0 only for a first try: a row settled after a clear keeps its
+	// number, so its earlier tries stay reachable and no two attempts read 0.
+	if ti.TryNumber == 1 {
+		ti.TryNumber = 0
+	}
+	if ti.StartedAt == nil && ti.EndedAt != nil {
+		ti.StartedAt = ti.EndedAt
+		zero := 0.0
+		ti.Duration = &zero
+	}
+	return ti
+}
+
+// triggeredBy is Airflow's triggered_by for a run of runType (#2868). A manual
+// run reads rest_api: the API does not record whether the request came from
+// the UI, the CLI or a TriggerDagRunOperator. An unknown type reads null.
+func triggeredBy(runType string) *string {
+	var v string
+	switch runType {
+	case "scheduled":
+		v = "timetable"
+	case "backfill":
+		v = "backfill"
+	case "dataset", "asset_triggered":
+		v = "asset"
+	case "manual":
+		v = "rest_api"
+	default:
+		return nil
+	}
+	return &v
 }
