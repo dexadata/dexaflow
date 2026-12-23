@@ -204,6 +204,18 @@ func (q *Queries) ListTenantRolePermissions(ctx context.Context, name string) ([
 	return items, nil
 }
 
+const lockTenantDagCreation = `-- name: LockTenantDagCreation :exec
+SELECT pg_advisory_xact_lock(hashtextextended('dexaflow.max_dags:' || $1::uuid::text, 0))
+`
+
+// Serializes the registers that would create a DAG in a tenant with
+// max_dags, until their transactions end, so each one counts the DAGs the
+// one before it committed (#2830).
+func (q *Queries) LockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockTenantDagCreation, tenantID)
+	return err
+}
+
 const reserveTenantDailyRun = `-- name: ReserveTenantDailyRun :execrows
 UPDATE tenants
 SET runs_day_count = CASE WHEN runs_day = (now() AT TIME ZONE 'UTC')::date THEN runs_day_count + 1 ELSE 1 END,

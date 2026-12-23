@@ -1052,7 +1052,7 @@ func (d *deployRun) checkRegistry(ctx context.Context, image string, reuse bool)
 		return nil, nil
 	}
 	reg := registryFor(ctx, d.cfg)
-	if reuse && registryHolds(ctx, reg, image) {
+	if reuse && registryHolds(ctx, reg, image, buildPlatforms(d.cfg)) {
 		return nil, nil
 	}
 	err = checkRegistryPush(ctx, d.cmd.OutOrStdout(), d.cmd.ErrOrStderr(), reg, image, d.o.builder)
@@ -1278,6 +1278,11 @@ type registerAnswer struct {
 	SpecHash   string `json:"spec_hash"`
 	IsPaused   *bool  `json:"is_paused"`
 	DagCreated *bool  `json:"dag_created"`
+	// Current says whether the registered content is the DAG's current
+	// version, and CurrentVersion names that version (#2830); nil and ""
+	// from an older server.
+	Current        *bool  `json:"current"`
+	CurrentVersion string `json:"current_version"`
 	// Execution is where each task runs (#1707); nil from an older server.
 	Execution *executionSummary `json:"execution"`
 	// Warnings is what the register let through with a warning (#1703).
@@ -1311,6 +1316,28 @@ func warnPausedIgnored(w io.Writer, asked, got *bool) {
 	}
 	//nolint:errcheck // advisory: the register succeeded either way
 	fmt.Fprintf(w, "warning: the server did not confirm %s (is_paused); it may predate the parameter. Check the DAG's state, and set it with `dexaflow admin dags pause|unpause`.\n", flag)
+}
+
+// reportUnchanged reports a register answered 200: the server already had
+// this exact content as version, and registered nothing. Content an older
+// version holds is an error, since nothing that runs changed; a server that
+// does not say whether the version is current gets the warning that it may
+// not be. tail is printed after the line.
+func reportUnchanged(out io.Writer, dagID, version string, answer registerAnswer, tail string) error {
+	switch {
+	case answer.Current == nil:
+		_, err := fmt.Fprintf(out,
+			"warning: %s was already registered as version %s with this exact content; nothing new was registered, and it may not be the current version\n%s",
+			dagID, version, tail)
+		return err
+	case !*answer.Current:
+		return fmt.Errorf("%s content matches version %s, which is not the current version (%s): nothing new was registered and nothing that runs changed. "+
+			"To make it current again, run `dexaflow rollback %s --to %s`; to register this content again as a new version, pass --dag-version <new-label>",
+			dagID, version, answer.CurrentVersion, dagID, version)
+	}
+	_, err := fmt.Fprintf(out, "%s was already registered as version %s with this exact content, and it is the current version; nothing new was registered\n%s",
+		dagID, version, tail)
+	return err
 }
 
 // registerDeployedDAG re-pins the compiled dag.json to the pushed image's digest
@@ -1366,10 +1393,7 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 		// no version. Reached when the pre-check was skipped (--force) or could
 		// not be made, so the label may not be the current version.
 		res.Status = deployStatusUnchanged
-		_, werr := fmt.Fprintf(out,
-			"warning: %s was already registered as version %s with this exact content; nothing new was registered, and it may not be the current version\n%s%s",
-			spec.DagID, r.version, executionLines(answer.Execution), extras.lines())
-		return res, werr
+		return res, reportUnchanged(out, spec.DagID, r.version, answer, executionLines(answer.Execution)+extras.lines())
 	}
 	_, werr := fmt.Fprintf(out,
 		"Deployed %s -> %s\n  image %s\n  registered version %s\n%s%s", spec.DagID, r.serverURL, r.digestRef, r.version, executionLines(answer.Execution), extras.lines())

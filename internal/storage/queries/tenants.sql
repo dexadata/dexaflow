@@ -107,6 +107,12 @@ WHERE id = $1 AND suspended_at IS NOT NULL;
 -- name: CountTenantDags :one
 SELECT count(*) FROM dags WHERE tenant_id = $1;
 
+-- name: LockTenantDagCreation :exec
+-- Serializes the registers that would create a DAG in a tenant with
+-- max_dags, until their transactions end, so each one counts the DAGs the
+-- one before it committed (#2830).
+SELECT pg_advisory_xact_lock(hashtextextended('dexaflow.max_dags:' || sqlc.arg(tenant_id)::uuid::text, 0));
+
 -- name: ReserveTenantDailyRun :execrows
 -- Takes one of the tenant's runs for the current UTC day, resetting the count
 -- when the day has turned. Zero rows means the tenant has no daily cap or has

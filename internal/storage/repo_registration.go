@@ -162,6 +162,9 @@ func (r *Repository) RegisterDagVersionAs(ctx context.Context, tenant string, re
 	// Rollback after a successful commit is a no-op; on any early return (409,
 	// identical hash, failed write) it undoes everything this register wrote.
 	defer func() { _ = tx.Rollback(ctx) }() //nolint:errcheck // best-effort; the commit path returns the meaningful error
+	if herr := holdMaxDags(ctx, r.q.WithTx(tx), tid, spec.DagID); herr != nil {
+		return domain.DagRegistered{}, herr
+	}
 	got, err := registerDagVersionTx(ctx, r.q.WithTx(tx), tid, registration{
 		spec: spec, specHash: reg.SpecHash, specJSON: specJSON,
 		paused: paused, pausedOverride: reg.IsPaused != nil, actor: actorUUID(reg.ActorUserID),
@@ -221,7 +224,13 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 		}
 		out.IsPaused, out.wrote = reg.paused, true
 	}
-	if _, verr := qtx.GetDagVersionByHash(ctx, queries.GetDagVersionByHashParams{DagID: dag.ID, SpecHash: specHash, TenantID: tid}); verr == nil {
+	if existing, verr := qtx.GetDagVersionByHash(ctx, queries.GetDagVersionByHashParams{DagID: dag.ID, SpecHash: specHash, TenantID: tid}); verr == nil {
+		out.Current = existing.ID == dag.CurrentVersionID
+		label, lerr := currentLabel(ctx, qtx, tid, dag)
+		if lerr != nil {
+			return registerOutcome{}, lerr
+		}
+		out.CurrentVersion = label
 		return out, nil
 	} else if !errors.Is(verr, pgx.ErrNoRows) {
 		return registerOutcome{}, fmt.Errorf("checking existing version: %w", verr)
@@ -266,7 +275,20 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 		return registerOutcome{}, err
 	}
 	out.Created, out.wrote = true, true
+	out.Current, out.CurrentVersion = true, spec.DagVersion
 	return out, nil
+}
+
+// currentLabel is the label of dag's current version, "" when it has none.
+func currentLabel(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, dag queries.Dag) (string, error) {
+	if !dag.CurrentVersionID.Valid {
+		return "", nil
+	}
+	label, err := qtx.GetDagVersionLabel(ctx, queries.GetDagVersionLabelParams{ID: dag.CurrentVersionID, TenantID: tid})
+	if err != nil {
+		return "", fmt.Errorf("reading the current version: %w", err)
+	}
+	return label, nil
 }
 
 // setPausedByRegister sets is_paused of an existing DAG for a register that

@@ -533,6 +533,8 @@ type Querier interface {
 	// A version by id, only when its DAG belongs to the given tenant (#508).
 	// dag_versions has no tenant_id of its own; the tenant is its DAG's.
 	GetDagVersionInTenant(ctx context.Context, arg GetDagVersionInTenantParams) (DagVersion, error)
+	// The label of a version of a dag of the given tenant, by its id.
+	GetDagVersionLabel(ctx context.Context, arg GetDagVersionLabelParams) (string, error)
 	// Unscoped, like GetDagVersionByID: the spec cache's batch fill for a warm
 	// pool reconcile tick, which reads the versions of its own targets (#1707).
 	GetDagVersionsByIDs(ctx context.Context, ids []pgtype.UUID) ([]DagVersion, error)
@@ -1162,6 +1164,10 @@ type Querier interface {
 	// the run row the janitor holds, and waiting would deadlock; the janitor skips
 	// the batch and retries on a later cycle.
 	LockTaskInstancesOfRuns(ctx context.Context, arg LockTaskInstancesOfRunsParams) ([]LockTaskInstancesOfRunsRow, error)
+	// Serializes the registers that would create a DAG in a tenant with
+	// max_dags, until their transactions end, so each one counts the DAGs the
+	// one before it committed (#2830).
+	LockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) error
 	// Serializes the admin user changes of one tenant for the rest of the
 	// transaction (#2229), so two admins removing each other's admin role, or
 	// deactivating each other, at the same time cannot both pass the check that
