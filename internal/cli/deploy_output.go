@@ -49,17 +49,19 @@ type deployReport struct {
 
 // deployResult is what one DAG's deploy did, or with --plan would do.
 type deployResult struct {
-	DagID      string      `json:"dag_id"`
-	Status     string      `json:"status"`
-	Version    string      `json:"version,omitempty"`
-	Image      string      `json:"image,omitempty"`
-	Digest     string      `json:"digest,omitempty"`
-	SpecHash   string      `json:"spec_hash,omitempty"`
-	Created    bool        `json:"created"`
-	DagCreated bool        `json:"dag_created"`
-	IsPaused   *bool       `json:"is_paused,omitempty"`
-	Next       string      `json:"next,omitempty"`
-	Plan       *deployPlan `json:"plan,omitempty"`
+	DagID      string `json:"dag_id"`
+	Status     string `json:"status"`
+	Version    string `json:"version,omitempty"`
+	Image      string `json:"image,omitempty"`
+	Digest     string `json:"digest,omitempty"`
+	SpecHash   string `json:"spec_hash,omitempty"`
+	Created    bool   `json:"created"`
+	DagCreated bool   `json:"dag_created"`
+	IsPaused   *bool  `json:"is_paused,omitempty"`
+	Next       string `json:"next,omitempty"`
+	// UIURL is the DAG's page in the web UI (#2828).
+	UIURL string      `json:"ui_url,omitempty"`
+	Plan  *deployPlan `json:"plan,omitempty"`
 	// Execution is the server's report of where each task runs and what the
 	// version's warm pool does (#1707), absent from an older server.
 	Execution *executionSummary `json:"execution,omitempty"`
@@ -208,6 +210,10 @@ func deployServerChoice(cmd *cobra.Command, o deployOptions) (*serverChoice, str
 // recording it in res. wasPaused is the state before an --active deploy. A
 // server that cannot answer leaves the line out.
 func printNextStep(ctx context.Context, out io.Writer, serverURL, token string, res *deployResult, wasPaused bool) error {
+	res.UIURL = dagUIURL(serverURL, res.DagID)
+	if _, err := fmt.Fprintln(out, "ui:         "+res.UIURL); err != nil {
+		return err
+	}
 	state, ok := fetchDagState(ctx, serverURL, token, res.DagID)
 	if !ok {
 		return nil
@@ -217,6 +223,12 @@ func printNextStep(ctx context.Context, out io.Writer, serverURL, token string, 
 	res.Next = nextStepLine(state, dagHistory{created: res.DagCreated, wasPaused: wasPaused}, time.Now())
 	_, err := fmt.Fprintln(out, "next: "+res.Next)
 	return err
+}
+
+// dagUIURL is the DAG's page in the web UI, which the control plane serves
+// next to its API (as followTarget.uiRunURL for a run).
+func dagUIURL(serverURL, dagID string) string {
+	return strings.TrimRight(serverURL, "/") + "/dags/" + url.PathEscape(dagID)
 }
 
 // patchDagPausedRaw sets is_paused with the Airflow-compatible PATCH

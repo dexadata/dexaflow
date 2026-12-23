@@ -158,9 +158,11 @@ start active sets `is_paused_upon_creation=False`; see
 ### What a deploy says, and the flags that change it
 
 Every deploy prints the server it goes to (and the target that chose it)
-before it builds, and ends with a line saying what happens next:
+before it builds, and ends with the DAG's page in the UI (`ui_url` under
+`--output json`) and a line saying what happens next:
 
 ```text
+ui:         https://cluster.example.com/dags/etl
 next: etl is paused, so nothing runs until `dexaflow admin dags unpause etl`; unpausing creates 13 catchup runs since start_date 2026-10-01T00:00:00Z, then one run per tick; next tick 2026-10-14T00:00:00Z (UTC).
 ```
 
