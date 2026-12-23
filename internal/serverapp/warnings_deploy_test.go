@@ -44,6 +44,11 @@ func TestDeployWarningsNameAnUnboundedImagePrefix(t *testing.T) {
 	if len(ws) != 2 {
 		t.Errorf("warnings %v (keys %v), want two", msgs, keysOf(ws))
 	}
+	// deploy registers repo@sha256:..., so the advice ends an entry with @*,
+	// not with :*, which a deployed image never matches.
+	if len(ws) > 0 && (!strings.Contains(ws[0].Msg, "@*") || !strings.Contains(ws[0].Msg, "by digest") || strings.Contains(ws[0].Msg, ":* (")) {
+		t.Errorf("advice %q; want @* for what deploy registers, by digest", ws[0].Msg)
+	}
 }
 
 // deploy.defaults.registry outside execution_allowlist.images means every

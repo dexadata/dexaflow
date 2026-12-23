@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -104,4 +106,19 @@ func mustLoadConfig(t *testing.T, dir string) *domain.LeoflowConfig {
 		t.Fatal(err)
 	}
 	return cfg
+}
+
+// TestLeftoverGeneratedDockerfileIsNotTheProjectsOwn (#2822): with Lite's
+// Dockerfile left out, a build resolves to the generated Dockerfile's name;
+// one a crashed build left behind is not the project's own, so the label
+// does not hash it as such.
+func TestLeftoverGeneratedDockerfileIsNotTheProjectsOwn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, generatedDockerfileName), []byte("FROM img\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectDockerfile(dir, &domain.LeoflowConfig{}, generatedDockerfileName); got != "" {
+		t.Errorf("projectDockerfile = %q, want none for a leftover generated Dockerfile", got)
+	}
 }
