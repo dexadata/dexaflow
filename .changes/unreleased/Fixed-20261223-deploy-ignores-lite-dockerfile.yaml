@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**`dexaflow deploy` no longer builds the Dockerfile `dexaflow lite` left in a project** (#2822): the k3d mode of Lite writes a `Dockerfile` `FROM` its local `leoflow-base` image and keeps it for its next build. `deploy`, `build` and `compile --build` now recognize that file (Lite marks it on its first line, and older ones start `FROM leoflow-base:`), build with the generated Dockerfile instead with a note, and leave it out of the content label. Naming it in `build.dockerfile` still builds from it.'
+time: 2026-12-23T20:00:00.000000+00:00

@@ -66,7 +66,7 @@ func linkDagProject(home, dagID, projectPath string, cfg *domain.LeoflowConfig) 
 // what a project Dockerfile the build honors (projectDockerfile) copies,
 // which Lite does not read.
 func shipsWholeProject(dir string, cfg *domain.LeoflowConfig) bool {
-	return projectDockerfile(dir, cfg, "") != "" || slices.Contains(dbtGroupProjectDirs(cfg), ".")
+	return liteDockerfileName(dir, cfg, "") != "" || slices.Contains(dbtGroupProjectDirs(cfg), ".")
 }
 
 // liteShippedPaths lists, relative to dir, what the generated Dockerfile
