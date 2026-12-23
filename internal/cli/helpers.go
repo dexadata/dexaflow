@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -121,8 +122,10 @@ func loadProjectConfigLenient(dir string) (*domain.LeoflowConfig, error) {
 	if perr != nil {
 		return nil, fmt.Errorf("parsing %s: %w", p, perr)
 	}
+	// Discovery keeps the project's config when a pattern cannot be expanded;
+	// the compile refuses it with the reason.
 	if err := expandIncludePatterns(dir, cfg); err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
+		slog.Debug("include_paths left unexpanded", "project", dir, "err", err)
 	}
 	return cfg, nil
 }
@@ -137,6 +140,10 @@ func loadProjectConfigLenient(dir string) (*domain.LeoflowConfig, error) {
 // malformed, a ** the build would not read as Docker does, or matching
 // nothing) is kept as it is, so extraIncludePaths refuses it by name at
 // compile and a lenient load still returns the config.
+//
+// It returns an error, leaving cfg as it was, when the build's ignore rules
+// cannot be read or a match's own name carries a pattern character, which a
+// COPY line cannot name.
 func expandIncludePatterns(dir string, cfg *domain.LeoflowConfig) error {
 	if !slices.ContainsFunc(cfg.IncludePaths, isIncludePattern) {
 		return nil
@@ -163,6 +170,9 @@ func expandIncludePatterns(dir string, cfg *domain.LeoflowConfig) error {
 		if gerr != nil || len(kept) == 0 {
 			out = append(out, entry)
 			continue
+		}
+		if i := slices.IndexFunc(kept, isIncludePattern); i >= 0 {
+			return fmt.Errorf("include_paths %q matches %s, whose name Docker reads as a pattern; rename it or list its directory", entry, kept[i])
 		}
 		out = append(out, kept...)
 	}

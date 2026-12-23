@@ -283,7 +283,9 @@ def _record_project_imports(source_dir: str, source: str, names: set[str]) -> No
     loaded from, other than the DAG source itself."""
     folder = Path(source_dir).resolve()
     own = Path(source).resolve()
-    installed = _installed_roots()
+    # Only installed code inside the DAG folder (a .venv there) is left out;
+    # a prefix holding the folder (a project under /usr/local) is not.
+    installed = [r for r in _installed_roots() if r != folder and r.is_relative_to(folder)]
     found = set()
     for name in names:
         file = getattr(sys.modules.get(name), "__file__", None)

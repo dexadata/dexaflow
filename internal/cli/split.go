@@ -123,7 +123,7 @@ func splitBlocker(dir, dockerfile string, cfg *domain.LeoflowConfig) string {
 	}
 	for _, p := range cfg.IncludePaths {
 		if strings.ContainsAny(p, "*?[") {
-			return fmt.Sprintf("include_paths entry %q is a pattern, which the code layer does not expand", p)
+			return fmt.Sprintf("include_paths entry %q is a pattern that was not expanded to project files", p)
 		}
 	}
 	return ""

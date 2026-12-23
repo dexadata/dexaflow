@@ -72,7 +72,7 @@ func TestSplitBlockerNamesAnUnexpandedPattern(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := splitBlocker(dir, "Dockerfile", cfg); !strings.Contains(got, `"sql/*.sql" is a pattern`) {
+	if got := splitBlocker(dir, "Dockerfile", cfg); !strings.Contains(got, `"sql/*.sql" is a pattern that was not expanded`) {
 		t.Errorf("splitBlocker = %q", got)
 	}
 }
