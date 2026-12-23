@@ -134,3 +134,16 @@ func TestBuildCommandAirflowOperatorRequiresClass(t *testing.T) {
 		t.Fatal("expected an error for airflow_operator with no class, got nil")
 	}
 }
+
+// A command with only a Jinja statement ({% if %}) is a template too: a .sh
+// script read into the task (#2840) often has one without any {{ }}.
+func TestBuildCommandBashStatementRoutesThroughRuntime(t *testing.T) {
+	cmd := "{% if params.full %}full{% endif %}"
+	argv, err := BuildCommand("bash", cmd, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(argv) != 6 || argv[4] != "--bash" || argv[5] != cmd {
+		t.Errorf("argv = %v, want the runtime's --bash render", argv)
+	}
+}

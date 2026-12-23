@@ -370,6 +370,9 @@ func (w *contentWalker) roots(ownDockerfile string) []hashRootSpec {
 		names = []string{"."}
 	} else {
 		names = append([]string{filepath.Clean(w.cfg.DagSource)}, copiedRoots(w.cfg)...)
+		if !slices.Contains(names, ".") {
+			names = append(names, bashScripts(w.dir)...)
+		}
 		slices.Sort(names)
 		names = slices.Compact(names)
 		if slices.Contains(names, ".") {
@@ -392,6 +395,48 @@ func (w *contentWalker) roots(ownDockerfile string) []hashRootSpec {
 		roots = append(roots, hashRootSpec{name: filepath.FromSlash(w.manifest), pinned: true})
 	}
 	return roots
+}
+
+// bashScripts lists, relative to dir, the .sh and .bash files of the project
+// (#2840). The compile reads a BashOperator's bash_command that names one into
+// the task's command, so it is an input of the version label even when no
+// include_paths entry copies it, and even when the build excludes it: it
+// travels in dag.json, not the image. Every such file counts, not only the
+// ones a DAG names, since which one a DAG reads is known only after the parse;
+// an extra input costs at most a new version. Directories that hold installed
+// or generated code are not walked, and a symlink counts like the file it
+// names, as the compile follows it.
+func bashScripts(dir string) []string {
+	var out []string
+	//nolint:errcheck // an unreadable entry is skipped; the build reports it
+	_ = filepath.WalkDir(dir, func(file string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			return nil //nolint:nilerr // an unreadable entry is skipped; the build reports it
+		}
+		rel, rerr := filepath.Rel(dir, file)
+		if rerr != nil || rel == "." {
+			return nil //nolint:nilerr // the walk root, or a path outside it, is not a script
+		}
+		if d.IsDir() {
+			if scriptScanSkips[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		kind := d.Type()
+		if (kind.IsRegular() || kind&fs.ModeSymlink != 0) && (strings.HasSuffix(rel, ".sh") || strings.HasSuffix(rel, ".bash")) {
+			out = append(out, rel)
+		}
+		return nil
+	})
+	return out
+}
+
+// scriptScanSkips are the directories bashScripts does not walk: version
+// control, virtualenvs, package caches and bytecode, which hold no script a
+// DAG names.
+var scriptScanSkips = map[string]bool{
+	".git": true, ".venv": true, "venv": true, "node_modules": true, "__pycache__": true,
 }
 
 // projectDockerfile returns the project's own Dockerfile name when one exists

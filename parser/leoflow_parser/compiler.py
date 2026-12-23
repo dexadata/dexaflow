@@ -1616,13 +1616,14 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         if branch_kind:
             entry["branch"] = _branch_entry(task, branch_kind)
     elif task_type == "bash":
-        entry["entrypoint"] = _bash_command(task)
+        entry["entrypoint"] = _bash_script_file(task, Path(source).parent, _bash_command(task))
         _apply_task_params(task, dag, entry)
         if _is_external_task_marker(task):
             entry["external_task_marker"] = _external_task_marker_spec(task, dag)
     elif task_type == "airflow_operator":
         entry["operator_class"] = type(task).__leoflow_operator_class__
         xcom_input, operator_args = _split_operator_args(task, Path(source).stem)
+        _add_operator_default_args(task, dag, operator_args)
         if xcom_input:
             entry["xcom_input"] = xcom_input
         if operator_args:
@@ -1791,6 +1792,54 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
         "@task). For HTTP use HttpOperator (a provider operator, which runs it); "
         "otherwise use an alerts: block in dexaflow.yaml, or a downstream @task with "
         "trigger_rule='one_failed'.")
+
+
+# DAG default_args a captured operator does not get through operator_args
+# (#2850): the ones the compiler captures into dag.json itself (scheduling
+# attributes, the start date, params, callbacks) or refuses by name, and
+# deferrable, which _reject_deferrable and compat.deferrable read from the
+# task's own arguments only.
+_NOT_OPERATOR_DEFAULT_ARGS = frozenset(
+    _MAPPED_TASK_ARGS | _SCHEDULING_ATTR_NAMES | set(_UNHONORED_TASK_ARGS)
+    | set(_REFUSED_TASK_CALLBACKS) | {"deferrable", "task_group", "doc", "doc_md",
+                                     "doc_json", "doc_rst", "doc_yaml"})
+
+
+def _add_operator_default_args(task, dag, operator_args: dict[str, Any]) -> None:
+    """Carry the DAG's default_args to a captured operator as its own
+    ``default_args`` kwarg (#2850). Airflow applies them to every operator of the
+    DAG, keeping the ones its constructor accepts, so ``gcp_conn_id``,
+    ``location`` or ``owner`` set once in default_args configure every task.
+    A task group's default_args layer over the DAG's. The runtime passes the
+    kwarg on and Airflow filters it, as on Airflow; the operator's own
+    arguments, and default_args it passes itself, win. A value dag.json cannot
+    hold is named on stderr and left out."""
+    defaults = dict((getattr(dag, "default_args", None) or {}) if dag is not None else {})
+    # A task group's default_args (outer groups already folded in) sit between
+    # the DAG's and the task's own, as Airflow layers them.
+    group = getattr(task, "task_group", None)
+    defaults.update(getattr(group, "default_args", None) or {})
+    carried: dict[str, Any] = {}
+    for name, value in defaults.items():
+        if name in _NOT_OPERATOR_DEFAULT_ARGS:
+            if name == "deferrable" and value is True:
+                print(f"task {task.task_id!r}: deferrable=True in default_args is not "
+                      "applied; the operator runs synchronously in its pod. Set it on "
+                      "the task to have the compile handle it.", file=sys.stderr)
+            continue
+        encoded = None if _is_function(value) else _encode_operator_value(task, name, value)
+        if encoded is None or not _is_json_literal(encoded):
+            print(f"task {task.task_id!r}: the DAG's default_args {name!r} is a "
+                  f"{type(value).__name__}, which Dexaflow cannot carry in dag.json; "
+                  "the operator runs without it. Pass it on the task instead.",
+                  file=sys.stderr)
+            continue
+        carried[name] = encoded
+    own = operator_args.get("default_args")
+    if isinstance(own, dict):
+        carried.update(own)
+    if carried:
+        operator_args["default_args"] = carried
 
 
 def _split_operator_args(task, module: str) -> tuple[dict[str, list[str]], dict[str, Any]]:
@@ -2367,6 +2416,53 @@ def _bash_command(task) -> str:
     if _is_empty_operator(task) or _is_external_task_marker(task):
         return _EMPTY_COMMAND
     return getattr(task, "bash_command", "") or ""
+
+
+# BashOperator's template_ext: a bash_command ending in one of these names a
+# script file that Airflow reads and renders as the command (#2840).
+_BASH_TEMPLATE_EXT = (".sh", ".bash")
+
+
+def _bash_script_file(task, dag_folder: Path, command: str) -> str:
+    """Return the command a bash task runs: ``command`` itself, or, when it ends in
+    ``.sh`` or ``.bash``, the contents of that file (#2840). Airflow reads such a
+    command from the DAG folder and renders it as a template before running it;
+    reading it here versions the script with the DAG, and the runtime renders it
+    like any bash command. A trailing space keeps the path a plain command, as
+    on Airflow. A file that is missing, outside the DAG folder or too large to
+    pass to bash as one argument is refused, naming the task."""
+    if not command.endswith(_BASH_TEMPLATE_EXT):
+        return command
+    folder = dag_folder.resolve()
+    path = (folder / command).resolve()
+    where = f"bash_command {command!r} on task {task.task_id!r}"
+    if not path.is_relative_to(folder):
+        raise ValueError(f"{where} names a script outside the DAG folder; Airflow reads "
+                         "a .sh or .bash command from the DAG folder. Move the script "
+                         "next to dag.py, or add a space after the name to run it as a "
+                         "command.")
+    if not path.is_file():
+        raise ValueError(f"{where}: script file {command} not found next to dag.py. Airflow "
+                         "reads a .sh or .bash command from the DAG folder and renders it; "
+                         "add the file, or add a space after the name to run it as a "
+                         "command.")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{where}: the script is not UTF-8 text ({exc.reason}).") from exc
+    if "{%" in text and "{{" not in text:
+        # An agent older than 0.6.3 sends only a command with {{ to the
+        # runtime's render; one with statements alone would run them through
+        # bash unrendered. A bash comment carrying an expression routes it on
+        # every agent and renders to a comment.
+        text += "\n# {{ '' }}\n"
+    size = len(text.encode("utf-8"))
+    if size > _MAX_LITERAL_ARG_BYTES:
+        raise ValueError(f"{where}: the script is {size} bytes, over the "
+                         f"{_MAX_LITERAL_ARG_BYTES}-byte compile limit for a command "
+                         "passed to bash as one argument. Ship it with include_paths and "
+                         "run it with a space after the name.")
+    return text
 
 
 def _cron_trigger(dag):

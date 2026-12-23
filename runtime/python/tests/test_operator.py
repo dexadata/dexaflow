@@ -8,6 +8,7 @@ in CI where ``apache-airflow`` is intentionally absent.
 import importlib
 import itertools
 import json
+import os
 import sys
 import types
 
@@ -928,3 +929,61 @@ def test_decode_operator_args_refuses_a_missing_task(tmp_path, monkeypatch):
 def test_decode_operator_args_refuses_an_unknown_tag():
     with pytest.raises(RuntimeError, match="unknown operator argument type 'datetime'"):
         runner._decode_operator_args({"when": {"__dexaflow_type__": "datetime"}})
+
+
+_DAG_ID_OPERATOR_MODULE = '''
+class DagIdOperator:
+    template_fields = ()
+
+    def __init__(self, task_id, dag=None, **kwargs):
+        self.task_id = task_id
+        self.dag = dag
+        self.kwargs = kwargs
+
+    def render_template_fields(self, context):
+        pass
+
+    def execute(self, context):
+        return {"dag_id": getattr(self.dag, "dag_id", None), "kwargs": self.kwargs}
+'''
+
+
+def _run_dag_id_operator(tmp_path, monkeypatch, args) -> dict:
+    out = tmp_path / "rv.json"
+    monkeypatch.setenv("LEOFLOW_RETURN_VALUE_PATH", str(out))
+    monkeypatch.setenv("LEOFLOW_DAG_ID", "report")
+    name = f"dagidops_{next(_counter)}"
+    (tmp_path / f"{name}.py").write_text(_DAG_ID_OPERATOR_MODULE)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    runner.run_operator(f"{name}.DagIdOperator", args)
+    return json.loads(out.read_text())
+
+
+def test_run_operator_builds_the_operator_in_its_dag(tmp_path, monkeypatch):
+    # Airflow builds an operator inside its DAG, so self.dag_id is the DAG's id.
+    # Without one, Airflow falls back to adhoc_<owner>, which BigQuery job
+    # labels and ids carried (#2850).
+    created = []
+
+    class FakeDAG:
+        def __init__(self, dag_id, schedule=None, **kwargs):
+            self.dag_id = dag_id
+            created.append((dag_id, schedule, kwargs))
+
+    monkeypatch.setitem(sys.modules, "airflow.sdk", types.SimpleNamespace(DAG=FakeDAG))
+    written = _run_dag_id_operator(tmp_path, monkeypatch, {"bucket": "b"})
+    assert written == {"dag_id": "report", "kwargs": {"bucket": "b"}}
+    # Undefined names keep rendering empty, and template files resolve from
+    # the working directory.
+    import jinja2
+
+    assert created == [("report", None, {"template_undefined": jinja2.Undefined,
+                                         "template_searchpath": [os.getcwd()]})]
+
+
+def test_run_operator_without_airflow_passes_no_dag(tmp_path, monkeypatch):
+    # An image without Airflow (a test double here) gets no dag argument.
+    monkeypatch.setitem(sys.modules, "airflow.sdk", None)
+    monkeypatch.setitem(sys.modules, "airflow", None)
+    written = _run_dag_id_operator(tmp_path, monkeypatch, {})
+    assert written == {"dag_id": None, "kwargs": {}}
