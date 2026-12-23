@@ -17,7 +17,6 @@ import (
 // config, so no credential of the machine running the tests is used.
 func noDockerCredentials(t *testing.T) {
 	t.Helper()
-	dockerCredentialsFor(t, "")
 }
 
 // dockerCredentialsFor points the registry keychain at a docker config with
@@ -318,7 +317,7 @@ func TestDeployPreflightChecksTheRegistryPush(t *testing.T) {
 	for _, args := range [][]string{{"--skip-build"}, nil} {
 		t.Run(strings.Join(append([]string{"nothing to push"}, args...), " "), func(t *testing.T) {
 			noDockerCredentials(t)
-			reg := newFakeOCIRegistry(t, singleManifest)
+			reg := newFakeOCIRegistry(t, amd64Index)
 			reg.denyPush = true
 			dir, builder, _ := deployFixtureAt(t, reg.host+"/team")
 			out, _, err := deployDir(t, &deployServer{}, dir, builder, args...)
@@ -331,6 +330,27 @@ func TestDeployPreflightChecksTheRegistryPush(t *testing.T) {
 		})
 	}
 }
+
+// An image the registry holds under the content label but not for the
+// platform the deploy builds is built and pushed again, so its push is
+// checked (#2830): here the refusal stops the deploy before the build.
+func TestDeployPreflightChecksThePushOfAnImageMissingAPlatform(t *testing.T) {
+	dockerCredentialsFor(t, "")
+	reg := newFakeOCIRegistry(t, singleManifest)
+	reg.denyPush = true
+	dockerCredentialsFor(t, reg.host)
+	dir, builder, _ := deployFixtureAt(t, reg.host+"/team")
+	_, _, _ = deployDir(t, &deployServer{}, dir, builder) //nolint:errcheck // only whether the push was checked matters
+	if reg.uploadCount() == 0 {
+		t.Error("the push of an image that misses the deploy's platform was not checked")
+	}
+}
+
+// amd64Index is an image index holding one linux/amd64 image, the platform
+// a deploy builds by default.
+const amd64Index = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[` +
+	`{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","size":2,` +
+	`"platform":{"os":"linux","architecture":"amd64"}}]}`
 
 // TestDeployPreflightFailureInTheJSONReport: --output json reports a
 // preflight refusal as the DAG's failure, on stdout, and the human lines go
