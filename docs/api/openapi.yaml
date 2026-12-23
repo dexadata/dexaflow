@@ -2162,6 +2162,16 @@ components:
           minimum: 3600
           maximum: 31536000
           description: Lifetime of the token. Defaults to 7776000 (90 days).
+        dag_ids:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 250 }
+          description: >-
+            Limits a deploy token to the DAGs whose dag_id matches one of these
+            patterns (path.Match: * ? and [ranges]), such as team_a_*. The
+            deploy routes refuse any other DAG with 403. Only with the deploy
+            scope; a pattern that matches every DAG is refused. Leave it out
+            for no limit.
 
     APIToken:
       type: object
@@ -2175,6 +2185,10 @@ components:
         owner_email:
           type: string
           description: Email of the token's owner (in lists).
+        dag_ids:
+          type: array
+          items: { type: string }
+          description: The DAG limit of a deploy token; absent when it has none.
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         last_used_at:
@@ -2791,6 +2805,12 @@ components:
           type: array
           items: { type: string }
           description: The scopes the session is narrowed to.
+        dag_ids:
+          type: array
+          items: { type: string }
+          description: >-
+            The DAG limit of the matching rule: the session deploys only DAGs
+            matching these patterns. Absent when the rule has none.
 
     VersionInfo:
       type: object

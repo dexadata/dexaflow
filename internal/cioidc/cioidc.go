@@ -66,6 +66,9 @@ type Rule struct {
 	Role string `json:"role" yaml:"role"`
 	// Scopes narrow the principal (ADR 0067); empty means dexaflow:deploy.
 	Scopes []string `json:"scopes,omitempty" yaml:"scopes"`
+	// DagIDs limits the DAGs the principal may deploy to those matching
+	// these path.Match patterns (#2817); empty is every DAG its role allows.
+	DagIDs []string `json:"dag_ids,omitempty" yaml:"dag_ids"`
 }
 
 // Issuer is one trusted CI issuer.
@@ -100,6 +103,8 @@ type Identity struct {
 	// Role and Scopes are those of the rule that matched.
 	Role   string
 	Scopes []string
+	// DagIDs is the rule's DAG limit (Rule.DagIDs).
+	DagIDs []string
 	// Fingerprint identifies the entry's configuration (Verifier.Fingerprint).
 	Fingerprint string
 }

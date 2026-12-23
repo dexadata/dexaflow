@@ -214,6 +214,11 @@ or with `POST /api/v2/apiTokens` and
 `{"name": "github-my-dags", "scope": "deploy", "expires_in_seconds": 7776000}`.
 The owner's roles must allow what the scope does, or the create answers `403`.
 
+- **DAGs.** `--dag-ids 'team_a_*,report'` (`"dag_ids"` in the request)
+  limits a deploy token to the DAGs whose `dag_id` matches one of the
+  patterns. The deploy routes refuse any other DAG with `403`. See
+  [limiting a token to some DAGs](/operate/cicd-deploy/credentials/#credentials-for-the-control-plane).
+
 - **Lifetime.** 90 days by default, from one hour up to
   `auth.api_tokens.max_ttl` (90 days unless the operator changes it, at most
   365 days). A longer lifetime answers `400`. An expired token answers `401`.

@@ -106,6 +106,9 @@ func validateRule(at, provider string, r Rule) error {
 			return fmt.Errorf("%s.scopes: %q is not one of %s", at, s, strings.Join(scopes, ", "))
 		}
 	}
+	if err := auth.ValidateDagIDPatterns(r.DagIDs); err != nil {
+		return fmt.Errorf("%s.%w", at, err)
+	}
 	return nil
 }
 

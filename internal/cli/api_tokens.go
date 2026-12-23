@@ -22,6 +22,7 @@ import (
 type apiTokenRequest struct {
 	scope, name string
 	ttl         time.Duration // zero leaves the lifetime to the server (90 days at most)
+	dagIDs      []string      // the DAG limit of a deploy token; empty is none
 }
 
 // parseTokenTTL reads a token lifetime: a Go duration ("12h", "1h30m") or a
@@ -66,6 +67,19 @@ func apiTokenFlags(scope, name, ttl string) (*apiTokenRequest, error) {
 	return req, nil
 }
 
+// dagIDsFlag adds --dag-ids to req, the API token create-token asks for:
+// it limits what a token deploys, so it needs --scope deploy.
+func dagIDsFlag(req *apiTokenRequest, dagIDs []string) error {
+	if len(dagIDs) == 0 {
+		return nil
+	}
+	if req == nil || req.scope != "deploy" {
+		return errors.New("--dag-ids limits the DAGs a deploy token deploys and needs --scope deploy")
+	}
+	req.dagIDs = dagIDs
+	return nil
+}
+
 // createAPIToken asks the server for an API token with the bearer of a
 // signed-in user and returns it.
 func createAPIToken(ctx context.Context, serverURL, bearer string, req *apiTokenRequest) (*apiclient.CreatedAPIToken, error) {
@@ -77,6 +91,9 @@ func createAPIToken(ctx context.Context, serverURL, bearer string, req *apiToken
 	if req.ttl > 0 {
 		secs := int64(req.ttl / time.Second)
 		body.ExpiresInSeconds = &secs
+	}
+	if len(req.dagIDs) > 0 {
+		body.DagIds = &req.dagIDs
 	}
 	resp, err := c.CreateAPITokenWithResponse(ctx, body)
 	if err != nil {
@@ -121,8 +138,12 @@ func runCreateAPIToken(cmd *cobra.Command, serverFlag, tokenFlag, username, pass
 	if err != nil {
 		return err
 	}
-	if _, werr := fmt.Fprintf(cmd.ErrOrStderr(), "Created %s token %s (id %s, scopes %s), expires %s.\nStore it now: it is not shown again.\n",
-		req.scope, created.Name, created.Id, strings.Join(created.Scopes, " "), created.ExpiresAt.UTC().Format(time.RFC3339)); werr != nil {
+	limit := ""
+	if created.DagIds != nil && len(*created.DagIds) > 0 {
+		limit = ", DAGs " + strings.Join(*created.DagIds, " ")
+	}
+	if _, werr := fmt.Fprintf(cmd.ErrOrStderr(), "Created %s token %s (id %s, scopes %s%s), expires %s.\nStore it now: it is not shown again.\n",
+		req.scope, created.Name, created.Id, strings.Join(created.Scopes, " "), limit, created.ExpiresAt.UTC().Format(time.RFC3339)); werr != nil {
 		return werr
 	}
 	_, err = fmt.Fprintln(cmd.OutOrStdout(), created.Token)

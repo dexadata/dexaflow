@@ -88,6 +88,7 @@ the permission or scope it lacks. `auth_reason` says which:
 | `missing_scope` | 403 | A scoped token lacks the route's scope, named in the answer. | Mint a token with that scope. |
 | `scoped_token_route` | 403 | A scoped token called a route no scope opens. | Use a user's own token. |
 | `deploy_requires_issuer` | 403 | `auth.trusted_issuer.deploy_audience` is set and the caller is not a bearer of it. | Deploy from the trusted CI issuer. |
+| `dag_outside_credential` | 403 | The deploy token or CI session is limited to some DAGs (`dag_ids`) and the DAG is not one of them. The detail names the patterns and the DAG. | Deploy the DAG with a credential that covers it, or widen the token's `--dag-ids` or the CI rule's `dag_ids`. |
 | `no_principal` | 401 | A permission check ran on a route the authentication middleware did not cover. | Report it: it is a wiring fault. |
 
 ## Single sign-on
