@@ -1,0 +1,63 @@
+"""The compile warns when dag.py imports a module of the project that the
+generated Dockerfile does not copy (#2841). The parser runs in the project
+directory, where the module is, so the compile, the build and the deploy all
+passed and the task failed in its pod with ModuleNotFoundError. The image
+carries dag.py, the include_paths entries and the dbt group projects; a
+project with its own Dockerfile decides with its COPY lines, so it is left
+alone."""
+from __future__ import annotations
+
+import json
+import textwrap
+from pathlib import Path
+
+from leoflow_parser.compiler import compile_dag
+
+DAG = """
+    from airflow.sdk import DAG, task
+    from helpers import name
+    import mylib.util
+    @task
+    def a(): ...
+    with DAG(name()):
+        a()
+"""
+
+
+def _project(tmp_path: Path) -> Path:
+    (tmp_path / "helpers.py").write_text("def name():\n    return 'g'\n")
+    (tmp_path / "mylib").mkdir()
+    (tmp_path / "mylib" / "__init__.py").write_text("")
+    (tmp_path / "mylib" / "util.py").write_text("X = 1\n")
+    (tmp_path / "dag.py").write_text(textwrap.dedent(DAG))
+    return tmp_path
+
+
+def _compile(monkeypatch, tmp_path: Path, config: dict) -> None:
+    monkeypatch.setenv("LEOFLOW_PROJECT_CONFIG_JSON", json.dumps({"schema_version": "1.0", **config}))
+    compile_dag(str(tmp_path / "dag.py"), str(tmp_path / "ignored.json"), "img:v1")
+
+
+def test_imports_the_image_will_not_carry_are_named(monkeypatch, tmp_path, capsys):
+    _compile(monkeypatch, _project(tmp_path), {"include_paths": ["."]})
+    err = capsys.readouterr().err
+    assert "helpers.py" in err and "mylib" in err
+    assert "include_paths" in err
+    assert "ModuleNotFoundError" in err
+
+
+def test_imports_listed_in_include_paths_are_quiet(monkeypatch, tmp_path, capsys):
+    _compile(monkeypatch, _project(tmp_path), {"include_paths": [".", "helpers.py", "mylib"]})
+    assert "include_paths" not in capsys.readouterr().err
+
+
+def test_a_project_dockerfile_decides(monkeypatch, tmp_path, capsys):
+    project = _project(tmp_path)
+    (project / "Dockerfile").write_text("FROM scratch\nCOPY . /home/leoflow/\n")
+    _compile(monkeypatch, project, {})
+    assert "include_paths" not in capsys.readouterr().err
+
+
+def test_a_dbt_group_at_the_root_ships_everything(monkeypatch, tmp_path, capsys):
+    _compile(monkeypatch, _project(tmp_path), {"dbt_groups": {"g": {"project": "."}}})
+    assert "include_paths" not in capsys.readouterr().err
