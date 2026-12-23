@@ -380,6 +380,36 @@ self_test() {
 	_eq "$(printf '%s' "$op" | grep -A2 '^### Known issues' | tail -1)" "None known." "Known issues reads None known."
 	_eq "$(printf '%s' "$op" | grep -n '^### ' | tail -1 | cut -d: -f2)" "### Known issues" "Known issues closes the opening"
 
+
+	# Ships with (#2836): read from the pins of a fixture tree.
+	local sw="$tmp/ships"
+	mkdir -p "$sw/runtime" "$sw/.github/workflows" "$sw/website/data"
+	printf '%s\n' 'AIRFLOW_UI_VERSION ?= 3.3.2' > "$sw/Makefile"
+	printf '%s\n' 'ARG PYTHON_VERSION=3.11' 'ARG AIRFLOW_TASK_SDK_VERSION=1.3.1' > "$sw/runtime/Dockerfile"
+	printf '%s\n' 'jobs:' '  runtime:' '    strategy:' '      matrix:' '        python: ["3.11", "3.12", "3.13"]' \
+		'  data:' '    name: Publish dexaflow-runtime data (py3.11)' '  data12:' '    name: Publish dexaflow-runtime data (py3.12)' > "$sw/.github/workflows/release.yaml"
+	local ships; ships="$(ships_with "$sw")"
+	_eq "$(printf '%s' "$ships" | head -1)" "### Ships with" "the block has its heading"
+	_eq "$(printf '%s' "$ships" | grep -c 'UI bundle \[3.3.2\](https://airflow.apache.org/docs/apache-airflow/3.3.2/release_notes.html)')" "1" "the UI bundle links its Airflow release notes"
+	_eq "$(printf '%s' "$ships" | grep -c 'Task SDK \[1.3.1\](https://pypi.org/project/apache-airflow-task-sdk/1.3.1/), for Airflow core \[3.3.1\]')" "1" "the Task SDK links PyPI and names the Airflow core it follows"
+	_eq "$(printf '%s' "$ships" | grep -c 'Python 3.11, 3.12 and 3.13; the data variant for Python 3.11 and 3.12')" "1" "the Python lines of the images and of the data variant"
+	printf '%s\n' 'ARG AIRFLOW_VERSION=3.3.4' 'ARG AIRFLOW_TASK_SDK_VERSION=1.3.4' > "$sw/runtime/Dockerfile"
+	_eq "$(pin_core "$sw")" "3.3.4" "a declared AIRFLOW_VERSION is the Airflow core"
+	printf '%s\n' 'ARG AIRFLOW_TASK_SDK_VERSION=1.3.1' > "$sw/runtime/Dockerfile"
+	: > "$sw/Makefile"
+	_eq "$(ships_with "$sw" 2>/dev/null; echo "rc=$?")" "rc=1" "a pin that cannot be read fails instead of naming nothing"
+	printf '%s\n' 'AIRFLOW_UI_VERSION ?= 3.3.2' > "$sw/Makefile"
+	printf '%s\n' '# rows' 'releases:' '- release: "0.6.4"' '  ui_bundle: "old"' '- release: "0.6.3"' '  ui_bundle: "3.3.2"' > "$sw/website/data/releases.yaml"
+	add_ships_row "$sw" v0.6.5
+	_eq "$(sed -n 3p "$sw/website/data/releases.yaml")" '- release: "0.6.5"' "a new row goes first"
+	_eq "$(grep -c '^- release:' "$sw/website/data/releases.yaml")" "3" "the older rows stay"
+	add_ships_row "$sw" v0.6.4
+	_eq "$(grep -c 'release: "0.6.4"' "$sw/website/data/releases.yaml")" "1" "writing a row again replaces it"
+	_eq "$(grep -c 'ui_bundle: "old"' "$sw/website/data/releases.yaml")" "0" "the replaced row's fields are gone"
+	_eq "$(grep -A5 'release: "0.6.4"' "$sw/website/data/releases.yaml" | grep -c 'python: "3.11,3.12,3.13"')" "1" "the row lists the Python lines"
+	_eq "$(has_ships_row "$sw/website/data/releases.yaml" v0.6.5 && echo yes)" "yes" "the row is found by its tag"
+	_eq "$(has_ships_row "$sw/website/data/releases.yaml" v0.6.6 || echo no)" "no" "a release without a row has none"
+
 	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
 }
 
