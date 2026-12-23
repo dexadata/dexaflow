@@ -12,6 +12,7 @@ import (
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 
 	"github.com/dexadata/dexaflow/internal/cli/httpclient"
+	"github.com/dexadata/dexaflow/internal/connuri"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -55,14 +56,17 @@ func connectionsToSeed(declared []string, existing map[string]bool, lookup func(
 		// The stored id keeps the DAG's spelling; only the env lookup is
 		// upper-cased, because that is the convention for the variable name and
 		// not for the connection.
-		c, err := domain.ParseConnectionURI(id, uri)
+		f, err := connuri.Parse(id, uri)
 		if err != nil {
 			// Never the URI, and never the parser's echo of it: the value is a
 			// secret, the reason it was rejected is not.
 			skipped = append(skipped, fmt.Sprintf("%s (its AIRFLOW_CONN_%s is not a usable connection URI)", id, strings.ToUpper(id)))
 			continue
 		}
-		seed = append(seed, c)
+		seed = append(seed, domain.Connection{
+			ConnID: id, ConnType: f.ConnType, Host: f.Host, Login: f.Login,
+			Password: f.Password, Schema: f.Schema, Port: f.Port, Extra: f.Extra,
+		})
 	}
 	sort.Slice(seed, func(i, j int) bool { return seed[i].ConnID < seed[j].ConnID })
 	sort.Strings(skipped)

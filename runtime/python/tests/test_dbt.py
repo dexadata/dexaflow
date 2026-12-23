@@ -383,3 +383,27 @@ def test_write_dbt_profile_is_owner_only(tmp_path):
     )
     mode = stat.S_IMODE(os.stat(path).st_mode)
     assert mode == 0o600, f"profiles.yml mode = {oct(mode)}, want 0o600"
+
+
+def test_databricks_url_host_maps_to_a_bare_host():
+    # Airflow's documented Databricks host carries https://, and get_uri keeps
+    # that protocol in front of the encoded host. A plain urlsplit read the
+    # protocol as the host.
+    uri = ("databricks://https://:dapi@adb-1.2.azuredatabricks.net"
+           "/?__extra__=%7B%22http_path%22%3A+%22%2Fsql%2F1.0%22%7D")
+    out = dbt_profile_from_uri(uri)
+    assert out["host"] == "adb-1.2.azuredatabricks.net"
+    assert out["http_path"] == "/sql/1.0"
+    assert out["token"] == "dapi"
+
+
+def test_duckdb_encoded_absolute_path_keeps_one_slash():
+    # The control plane writes an absolute schema with its slash encoded, as
+    # Airflow's get_uri does; the profile must not grow a second slash.
+    assert dbt_profile_from_uri("duckdb:///%2Ftmp%2Fwh.duckdb")["path"] == "/tmp/wh.duckdb"
+
+
+def test_flat_query_extra_is_the_extra():
+    # Airflow writes a flat extra as plain query parameters.
+    out = dbt_profile_from_uri("postgres://u:p@db:5432/app?schema=raw&threads=8")
+    assert (out["schema"], out["threads"]) == ("raw", 8)

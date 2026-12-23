@@ -37,12 +37,12 @@ func TestAirflowConnURIGCP(t *testing.T) {
 	extra := `{"keyfile_dict":{"type":"service_account","client_email":"x@p.iam.gserviceaccount.com","private_key":"-----BEGIN PRIVATE KEY-----\nABC\nDEF\n-----END PRIVATE KEY-----\n","project_id":"p"},"project":"p"}`
 	got := airflowConnURI(domain.Connection{ConnID: "google_cloud_default", ConnType: "google_cloud_platform", Extra: extra})
 
-	// No host/login/password → the conn_type is the scheme and there is no
-	// authority component (no "//", no "@" userinfo). The client_email's "@" is
-	// percent-encoded inside __extra__, so a literal "@" must not appear.
-	// The scheme is hyphenated (RFC 3986 — `_` is illegal in a scheme); Airflow
-	// reverses `-`→`_` in from_uri, so google-cloud-platform → google_cloud_platform.
-	const prefix = "google-cloud-platform:?"
+	// No host/login/password: an empty authority and an empty path, then the
+	// query, which is what Airflow's get_uri writes (`google-cloud-platform:///?`).
+	// The client_email's "@" is percent-encoded inside __extra__, so a literal
+	// "@" must not appear. The scheme is hyphenated (`_` is illegal in a URI
+	// scheme); Airflow reverses `-` to `_` in from_uri.
+	const prefix = "google-cloud-platform:///?"
 	if !strings.HasPrefix(got, prefix) {
 		t.Fatalf("uri = %q, want %q prefix", got, prefix)
 	}
@@ -145,35 +145,64 @@ func TestAirflowConnURISchemeUnderscoreNormalized(t *testing.T) {
 }
 
 // TestAirflowConnURISQLitePath pins the sqlite contract: the Schema field
-// carries the database file path, and the builder must render the canonical
-// 3-slash form `sqlite:///<absolute path>` whether the operator typed the path
-// with or without a leading slash. A double-prepend bug here produces 4
-// slashes and breaks SQLAlchemy / `urlparse(...).path` parsing in user DAGs.
+// carries the database file path, and the builder renders the 3-slash form
+// `sqlite:///<absolute path>` whether the operator typed the path with or
+// without a leading slash, with the path's `/` left as written. Airflow's
+// get_uri would write `sqlite:///%2Fvar...`, which breaks the
+// urlparse(uri).path reading the sqlite guide documents (schemaPath).
 func TestAirflowConnURISQLitePath(t *testing.T) {
-	cases := []struct {
-		name   string
-		schema string
-		want   string
-	}{
-		{
-			name:   "absolute path with leading slash",
-			schema: "/var/lib/leoflow/warehouse.db",
-			want:   "sqlite:///var/lib/leoflow/warehouse.db",
-		},
-		{
-			name:   "relative path without leading slash",
-			schema: "var/lib/leoflow/warehouse.db",
-			want:   "sqlite:///var/lib/leoflow/warehouse.db",
-		},
+	for _, schema := range []string{"/var/lib/leoflow/warehouse.db", "var/lib/leoflow/warehouse.db"} {
+		got := airflowConnURI(domain.Connection{ConnID: "sqlite_target", ConnType: "sqlite", Schema: schema})
+		if want := "sqlite:///var/lib/leoflow/warehouse.db"; got != want {
+			t.Errorf("schema %q: uri = %q, want %q", schema, got, want)
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := airflowConnURI(domain.Connection{
-				ConnID: "sqlite_target", ConnType: "sqlite", Schema: tc.schema,
-			})
-			if got != tc.want {
-				t.Errorf("uri = %q, want %q", got, tc.want)
-			}
-		})
+}
+
+// TestAirflowConnURICommonShapesUnchanged pins the bytes delivered for the
+// connection shapes most installs use. Matching Airflow's get_uri changed the
+// URI only where the old one was misread (a URL in the host, a slash in the
+// host or schema, IPv6); a bash task that reads one of these raw must see
+// exactly what it saw before.
+func TestAirflowConnURICommonShapesUnchanged(t *testing.T) {
+	port, https := 5432, 443
+	for _, tc := range []struct {
+		c    domain.Connection
+		want string
+	}{
+		{domain.Connection{ConnType: "postgres", Host: "db.internal", Login: "app", Password: "s3cr3t", Port: &port, Schema: "analytics"},
+			"postgres://app:s3cr3t@db.internal:5432/analytics"},
+		{domain.Connection{ConnType: "postgres", Host: "db", Login: "u", Password: "p@ss:w/rd word", Port: &port, Schema: "app", Extra: `{"sslmode":"require"}`},
+			"postgres://u:p%40ss%3Aw%2Frd%20word@db:5432/app?__extra__=%7B%22sslmode%22%3A%22require%22%7D"},
+		{domain.Connection{ConnType: "mysql", Host: "mysql.local", Login: "u", Password: "p", Schema: "app"},
+			"mysql://u:p@mysql.local/app"},
+		{domain.Connection{ConnType: "http", Host: "api.example.com", Port: &https, Login: "etl", Password: "tok"},
+			"http://etl:tok@api.example.com:443"},
+		{domain.Connection{ConnType: "snowflake", Login: "u", Password: "p", Schema: "PUBLIC", Extra: `{"account":"xy12345"}`},
+			"snowflake://u:p@/PUBLIC?__extra__=%7B%22account%22%3A%22xy12345%22%7D"},
+		{domain.Connection{ConnType: "slack", Password: "https://hooks.slack.com/services/T/B/X"},
+			"slack://:https%3A%2F%2Fhooks.slack.com%2Fservices%2FT%2FB%2FX@"},
+	} {
+		if got := airflowConnURI(tc.c); got != tc.want {
+			t.Errorf("uri = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+// TestAirflowConnURIWebhookHost is the reported bug: an http connection whose
+// host is the whole webhook URL, the shape Cloud Composer and Airflow's own
+// docs use for Google Chat, Slack and Teams. The Go URL builder left `:` and
+// `&` raw, Airflow read the protocol as the host and the rest as a port, and
+// the task saw "conn_id isn't defined".
+func TestAirflowConnURIWebhookHost(t *testing.T) {
+	const host = "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1"
+	got := airflowConnURI(domain.Connection{ConnID: "chat", ConnType: "http", Host: host})
+	const want = "http://https://chat.googleapis.com%2Fv1%2Fspaces%2FAAA%2Fmessages%3Fkey%3Dk1%26token%3Dt1"
+	if got != want {
+		t.Fatalf("uri = %q, want Airflow's %q", got, want)
+	}
+	back, err := parseConnURI("chat", got)
+	if err != nil || back.Host != host || back.Port != nil {
+		t.Errorf("read back host=%q port=%v err=%v, want host %q and no port", back.Host, back.Port, err, host)
 	}
 }

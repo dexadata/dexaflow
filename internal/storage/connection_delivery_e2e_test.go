@@ -3,12 +3,14 @@
 package storage_test
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dexadata/dexaflow/internal/connuri"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
@@ -431,6 +433,99 @@ func TestHTTPConnectionURIShapeIntegration(t *testing.T) {
 	gotExtra := parsed.Query().Get("__extra__")
 	if gotExtra != rawExtra {
 		t.Errorf("__extra__ round-trip failed: got %q, want %q", gotExtra, rawExtra)
+	}
+}
+
+// TestWebhookHostConnectionURIIntegration is the chain of custody for an http
+// connection whose host is a whole webhook URL with a path and a query, the
+// shape Cloud Composer and the provider docs use for Google Chat, Slack and
+// Teams. The delivered AIRFLOW_CONN_<ID> must read back, through the parser
+// that follows Airflow's from_uri, as the same host and no port; before the fix
+// Airflow read `https` as the host and the rest as a port, and the task saw
+// "conn_id isn't defined".
+func TestWebhookHostConnectionURIIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 17)
+	}
+	cipher, err := secrets.NewAESGCM(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.Configure(storage.WithCipher(cipher))
+
+	const host = "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1"
+	connID := fmt.Sprintf("e2e_webhook_%d", time.Now().UnixNano())
+	if cerr := repo.SetConnection(ctx, "default", domain.Connection{ConnID: connID, ConnType: "http", Host: host}); cerr != nil {
+		t.Fatalf("SetConnection: %v", cerr)
+	}
+	t.Cleanup(func() { _ = repo.DeleteConnection(ctx, "default", connID) })
+
+	tenantUUID, err := repo.TenantUUID(ctx, "default")
+	if err != nil {
+		t.Fatalf("TenantUUID: %v", err)
+	}
+	uris, err := repo.SecretConnectionURIs(ctx, tenantUUID)
+	if err != nil {
+		t.Fatalf("SecretConnectionURIs: %v", err)
+	}
+	uri, present := uris[connID]
+	if !present {
+		t.Fatalf("URI for %q missing from delivery map; got keys = %v", connID, mapKeys(uris))
+	}
+	const want = "http://https://chat.googleapis.com%2Fv1%2Fspaces%2FAAA%2Fmessages%3Fkey%3Dk1%26token%3Dt1"
+	if uri != want {
+		t.Errorf("delivered %q, want Airflow's get_uri form %q", uri, want)
+	}
+	back, err := connuri.Parse(connID, uri)
+	if err != nil {
+		t.Fatalf("delivered URI does not parse: %v", err)
+	}
+	if back.Host != host || back.Port != nil || back.ConnType != "http" {
+		t.Errorf("read back type=%q host=%q port=%v, want http %q and no port", back.ConnType, back.Host, back.Port, host)
+	}
+}
+
+// TestAlertEndpointReadsAURLHostIntegration pins which field the alerts: block
+// reads: the password when it holds the URL (the documented shape), and the
+// host when the password is empty and the host is the whole URL (the shape a
+// Python callback reads through BaseHook, as in Cloud Composer).
+func TestAlertEndpointReadsAURLHostIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 19)
+	}
+	cipher, err := secrets.NewAESGCM(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.Configure(storage.WithCipher(cipher))
+	tenantUUID, err := repo.TenantUUID(ctx, "default")
+	if err != nil {
+		t.Fatalf("TenantUUID: %v", err)
+	}
+	const hostURL = "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1"
+	const passURL = "https://chat.googleapis.com/v1/spaces/BBB/messages?key=k2&token=t2"
+	for _, tc := range []struct {
+		name, host, password, want string
+	}{
+		{"url in host", hostURL, "", hostURL},
+		{"url in password wins", hostURL, passURL, passURL},
+		{"url in password only", "", passURL, passURL},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			connID := fmt.Sprintf("e2e_alert_%d", time.Now().UnixNano())
+			if cerr := repo.SetConnection(ctx, "default", domain.Connection{ConnID: connID, ConnType: "http", Host: tc.host, Password: tc.password}); cerr != nil {
+				t.Fatalf("SetConnection: %v", cerr)
+			}
+			t.Cleanup(func() { _ = repo.DeleteConnection(ctx, "default", connID) })
+			got, _, aerr := repo.AlertEndpoint(ctx, tenantUUID, connID)
+			if aerr != nil || got != tc.want {
+				t.Errorf("AlertEndpoint = %q, %v; want %q", got, aerr, tc.want)
+			}
+		})
 	}
 }
 
@@ -873,5 +968,75 @@ func TestAWSConnectionURIShapeIntegration(t *testing.T) {
 	gotExtra := parsed.Query().Get("__extra__")
 	if gotExtra != rawExtra {
 		t.Errorf("__extra__ round-trip failed: got %q, want %q", gotExtra, rawExtra)
+	}
+}
+
+// TestAlertConnectionMustHoldAnHTTPURLIntegration pins the write-time check:
+// a connection an active DAG's alerts: block names must keep an http(s) URL,
+// so a typo fails at the write that makes it, not in the scheduler log when a
+// run fails. A connection created after the DAG (the Lite order) is accepted
+// at registration and checked when it is written; one that already exists
+// with no URL makes the registration fail.
+func TestAlertConnectionMustHoldAnHTTPURLIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 23)
+	}
+	cipher, err := secrets.NewAESGCM(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.Configure(storage.WithCipher(cipher))
+	suffix := time.Now().UnixNano()
+	connID := fmt.Sprintf("e2e_alertchk_%d", suffix)
+	t.Cleanup(func() { _ = repo.DeleteConnection(ctx, "default", connID) })
+	register := func(dagID string) error {
+		spec := domain.DAGSpec{
+			SchemaVersion: "1.0", DagID: dagID, DagVersion: "v1", Image: "img:v1",
+			Tasks:  []domain.TaskSpec{{TaskID: "a", Type: domain.TaskTypePython}},
+			Alerts: &domain.AlertsConfig{OnFailure: []domain.AlertRule{{Type: "google_chat", Conn: connID}}},
+		}
+		hash, herr := spec.CanonicalHash()
+		if herr != nil {
+			t.Fatal(herr)
+		}
+		_, rerr := repo.RegisterDagVersion(ctx, "default", spec, hash)
+		return rerr
+	}
+	dagID := fmt.Sprintf("alertchk_%d", suffix)
+	if err := register(dagID); err != nil {
+		t.Fatalf("registering before the connection exists must pass: %v", err)
+	}
+	bad := "not-a-url"
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: connID, ConnType: "http", Password: &bad}); !errors.Is(err, domain.ErrValidation) || !strings.Contains(err.Error(), dagID) {
+		t.Fatalf("a non-URL password on an alert connection = %v, want a validation error naming %s", err, dagID)
+	}
+	good := "https://chat.googleapis.com/v1/spaces/A/messages?key=k&token=t"
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: connID, ConnType: "http", Password: &good}); err != nil {
+		t.Fatalf("an https password must be accepted: %v", err)
+	}
+	host := "chat.googleapis.com"
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: connID, ConnType: "http", Host: &host}); err != nil {
+		t.Fatalf("a patch that keeps the stored URL must be accepted: %v", err)
+	}
+	empty := ""
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: connID, ConnType: "http", Password: &empty}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("clearing the URL of an alert connection = %v, want a validation error", err)
+	}
+	ftp := "ftp://files.example.com/x"
+	other := fmt.Sprintf("e2e_alertchk_other_%d", suffix)
+	t.Cleanup(func() { _ = repo.DeleteConnection(ctx, "default", other) })
+	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{ConnID: other, ConnType: "http", Password: &ftp}); err != nil {
+		t.Fatalf("a connection no alert names is written as before: %v", err)
+	}
+	spec := domain.DAGSpec{
+		SchemaVersion: "1.0", DagID: dagID + "_b", DagVersion: "v1", Image: "img:v1",
+		Tasks:  []domain.TaskSpec{{TaskID: "a", Type: domain.TaskTypePython}},
+		Alerts: &domain.AlertsConfig{OnFailure: []domain.AlertRule{{Type: "webhook", Conn: other}}},
+	}
+	hash, _ := spec.CanonicalHash()
+	if _, err := repo.RegisterDagVersion(ctx, "default", spec, hash); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("registering an alert on an existing non-http connection = %v, want a validation error", err)
 	}
 }

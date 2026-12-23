@@ -11,22 +11,75 @@ from __future__ import annotations
 
 import json
 import os
-from urllib.parse import parse_qs, unquote, urlsplit
+from typing import NamedTuple
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+_EXTRA_KEY = "__extra__"
 
 
-def _uri_extra(query: str) -> dict:
-    """Merge direct query params and the ``__extra__`` JSON blob Dexaflow carries in
-    the URI into one dict."""
-    parsed = {k: v[0] for k, v in parse_qs(query).items()}
-    raw = parsed.pop("__extra__", None)
-    if raw:
+class _Conn(NamedTuple):
+    """The fields of an Airflow connection the profile mappers read."""
+
+    conn_type: str
+    hostname: str
+    port: int | None
+    login: str
+    password: str
+    schema: str
+    extra: dict
+
+
+def _netloc_host(parts) -> str:
+    # Airflow's _parse_netloc_to_hostname: a decoded host holding a `/` is read
+    # from the raw authority, case kept.
+    host = unquote(parts.hostname or "")
+    if "/" in host:
+        host = parts.netloc.rsplit("@", 1)[-1].split(":", 1)[0]
+        host = unquote(host)
+    return host
+
+
+def _parse_conn_uri(uri: str) -> _Conn:
+    """Read an ``AIRFLOW_CONN_<ID>`` URI the way Airflow's ``Connection.from_uri``
+    does, with the standard library only (the runtime may run without Airflow).
+
+    A host that carries its own protocol (``databricks://https://adb-...``) keeps
+    it, an absolute schema written with its slash encoded (``duckdb:///%2Ftmp``)
+    keeps its leading slash, and plain query parameters are the extra when there
+    is no ``__extra__``.
+    """
+    with_protocol = uri.count("://") == 2
+    scheme = urlsplit(uri).scheme
+    rest = uri.replace(f"{scheme}://", "" if with_protocol else "//")
+    parts = urlsplit(rest)
+    host = _netloc_host(parts)
+    if with_protocol and host:
+        host = f"{parts.scheme}://{host}"
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    extra: dict = {}
+    if _EXTRA_KEY in query:
         try:
-            extra = json.loads(raw)
-            if isinstance(extra, dict):
-                parsed.update(extra)
+            blob = json.loads(query.pop(_EXTRA_KEY))
+            if isinstance(blob, dict):
+                extra = blob
         except (TypeError, ValueError):
             pass
-    return parsed
+    else:
+        extra = query
+    return _Conn(
+        conn_type=scheme.lower().replace("-", "_"),
+        hostname=host,
+        port=parts.port,
+        login=unquote(parts.username or ""),
+        password=unquote(parts.password or ""),
+        schema=unquote(parts.path[1:]),
+        extra=extra,
+    )
+
+
+def _bare_host(host: str) -> str:
+    """The host without a ``proto://`` prefix, the form dbt profiles take."""
+    return host.split("://", 1)[1] if "://" in host else host
 
 
 def _eget(extra: dict, conn_type: str, key: str, default=None):
@@ -43,7 +96,7 @@ def _threads(extra: dict) -> int:
 
 def _postgres(parts, _ct, login, password, path, extra):
     return {
-        "type": "postgres", "host": parts.hostname or "", "port": parts.port or 5432,
+        "type": "postgres", "host": _bare_host(parts.hostname), "port": parts.port or 5432,
         "user": login, "password": password, "dbname": path,
         "schema": extra.get("schema", "public"), "threads": _threads(extra),
     }
@@ -120,7 +173,7 @@ def _databricks(parts, ct, _login, password, path, extra):
     if not http_path:
         raise ValueError("databricks connection needs `http_path` in its extra")
     profile = {
-        "type": "databricks", "host": parts.hostname or "", "http_path": http_path,
+        "type": "databricks", "host": _bare_host(parts.hostname), "http_path": http_path,
         "catalog": _eget(extra, ct, "catalog"),
         "schema": path or _eget(extra, ct, "schema"), "threads": _threads(extra),
     }
@@ -145,7 +198,9 @@ def _duckdb(_parts, ct, _login, _password, path, extra):
     # duckdb is an embedded, file-based warehouse — no host or credentials. The DB
     # file comes from the `path` extra or the URI path (empty means in-memory). Ideal
     # for zero-server local development.
-    db = _eget(extra, ct, "path") or (("/" + path) if path else ":memory:")
+    if path and not path.startswith("/"):
+        path = "/" + path
+    db = _eget(extra, ct, "path") or path or ":memory:"
     return {"type": "duckdb", "path": db, "threads": _threads(extra)}
 
 
@@ -166,20 +221,15 @@ def dbt_profile_from_uri(uri: str) -> dict:
     by connection type. Supports postgres, snowflake, bigquery
     (``google_cloud_platform``), databricks, and duckdb; any other type is a loud error.
     """
-    parts = urlsplit(uri)
-    conn_type = parts.scheme.lower().replace("-", "_")
+    conn = _parse_conn_uri(uri)
+    conn_type = conn.conn_type
     mapper = _MAPPERS.get(conn_type)
     if mapper is None:
         raise ValueError(
             f"unsupported dbt adapter for connection type {conn_type!r} "
             "(supported: postgres, snowflake, bigquery, databricks, duckdb)"
         )
-    extra = _uri_extra(parts.query)
-    return mapper(
-        parts, conn_type,
-        unquote(parts.username or ""), unquote(parts.password or ""),
-        unquote(parts.path.lstrip("/")), extra,
-    )
+    return mapper(conn, conn_type, conn.login, conn.password, conn.schema, conn.extra)
 
 
 def write_dbt_profile(

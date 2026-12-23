@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/dexadata/dexaflow/internal/connuri"
 	"github.com/dexadata/dexaflow/internal/lineage/dataset"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
@@ -216,23 +216,31 @@ func dbtLocation(adapter string, argv, env []string) dataset.Location {
 		return loc
 	}
 	raw := taskEnvValue(env, "AIRFLOW_CONN_"+strings.ToUpper(conn))
-	u, err := url.Parse(raw)
-	if raw == "" || err != nil {
+	if raw == "" {
+		return loc
+	}
+	// Read the connection the way Airflow does in the task: net/url refuses an
+	// encoded `/` in a host and reads a protocol inside the host as the host.
+	c, err := connuri.Parse(conn, raw)
+	if err != nil {
 		return loc
 	}
 	if loc.Adapter == "" {
-		loc.Adapter = strings.ReplaceAll(strings.ToLower(u.Scheme), "-", "_")
+		scheme, _, _ := strings.Cut(strings.TrimSpace(raw), ":")
+		loc.Adapter = strings.ReplaceAll(strings.ToLower(scheme), "-", "_")
 	}
-	extra := connExtra(u.Query())
+	extra := connExtra(c.Extra)
 	switch loc.Adapter {
 	case "snowflake":
 		loc.Account = firstNonEmpty(extra["account"], extra["extra__snowflake__account"])
 	case "duckdb":
-		loc.Path = firstNonEmpty(extra["path"], extra["extra__duckdb__path"], u.Path)
+		loc.Path = firstNonEmpty(extra["path"], extra["extra__duckdb__path"], duckdbSchemaPath(c.Schema))
 	default:
-		loc.Host = u.Hostname()
-		if p := u.Port(); p != "" {
-			_, _ = fmt.Sscanf(p, "%d", &loc.Port) //nolint:errcheck // a port that does not parse leaves the default
+		// dbt profiles name the host without a protocol (databricks reads
+		// `https://adb-...` in Airflow's form).
+		_, loc.Host, _ = cutProtocol(c.Host)
+		if c.Port != nil {
+			loc.Port = *c.Port
 		}
 	}
 	return loc
@@ -252,17 +260,13 @@ func dbtConnectionID(argv []string) string {
 	return ""
 }
 
-// connExtra merges a connection URI's query parameters with the JSON object
-// of its __extra__ parameter, the two places an Airflow URI carries extras.
-func connExtra(q url.Values) map[string]string {
+// connExtra is the string values of a connection's extra JSON object. The
+// parser already folded a URI's plain query parameters into it, the form
+// Airflow writes for a flat extra.
+func connExtra(raw string) map[string]string {
 	out := map[string]string{}
-	for k, v := range q {
-		if k != "__extra__" && len(v) > 0 {
-			out[k] = v[0]
-		}
-	}
 	var blob map[string]any
-	if err := json.Unmarshal([]byte(q.Get("__extra__")), &blob); err == nil {
+	if err := json.Unmarshal([]byte(raw), &blob); err == nil {
 		for k, v := range blob {
 			if s, ok := v.(string); ok {
 				out[k] = s
@@ -270,6 +274,23 @@ func connExtra(q url.Values) map[string]string {
 		}
 	}
 	return out
+}
+
+// duckdbSchemaPath is the database file a duckdb connection's schema names,
+// absolute as the runtime writes it into profiles.yml.
+func duckdbSchemaPath(schema string) string {
+	if schema == "" || strings.HasPrefix(schema, "/") {
+		return schema
+	}
+	return "/" + schema
+}
+
+// cutProtocol drops a `proto://` prefix from a connection host.
+func cutProtocol(host string) (proto, rest string, ok bool) {
+	if p, r, found := strings.Cut(host, "://"); found {
+		return p, r, true
+	}
+	return "", host, false
 }
 
 func firstNonEmpty(values ...string) string {
