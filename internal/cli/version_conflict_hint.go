@@ -33,6 +33,10 @@ func versionConflictHint(err error, label string, origin labelOrigin) error {
 	if err == nil || !strings.Contains(err.Error(), "server returned 409") {
 		return err
 	}
+	// A 409 about something else than the label (#2830).
+	if strings.Contains(err.Error(), "was deleted while this version was being registered") {
+		return err
+	}
 	var why string
 	switch origin {
 	case labelExplicit:

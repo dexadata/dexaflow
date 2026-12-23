@@ -248,7 +248,12 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 		// so the API answers 409 instead of 500 (#746, where it also leaked the
 		// raw 23505, which #961 closed for every code). Bump --dag-version to
 		// push new content.
-		return registerOutcome{}, fmt.Errorf("inserting version: %w", mapConflict(err))
+		if errors.Is(mapConflict(err), domain.ErrConflict) {
+			return registerOutcome{}, domain.Safef(domain.ErrConflict,
+				"version %q of dag %q is already registered with other content (another spec or image); versions are immutable, so register this content under a new label",
+				spec.DagVersion, spec.DagID)
+		}
+		return registerOutcome{}, fmt.Errorf("inserting version: %w", err)
 	}
 	meta.ID, meta.TenantID = dag.ID, tid
 	if err := qtx.UpdateDagMetadata(ctx, meta); err != nil {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1347,9 +1348,10 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 // trigger endpoint with a unique manual run id, and returns the run id the
 // server answers with (the one it was sent when the answer names none).
 func triggerDeployRun(ctx context.Context, out io.Writer, serverURL, token, dagID string) (string, error) {
-	runID := fmt.Sprintf("manual__%d", time.Now().UTC().Unix())
+	// Nanoseconds, so two triggers in one second do not collide (#2830).
+	runID := fmt.Sprintf("manual__%d", time.Now().UTC().UnixNano())
 	payload := []byte(fmt.Sprintf(`{"dag_run_id":%q}`, runID))
-	url := strings.TrimRight(serverURL, "/") + "/api/v2/dags/" + dagID + "/dagRuns"
+	url := strings.TrimRight(serverURL, "/") + "/api/v2/dags/" + neturl.PathEscape(dagID) + "/dagRuns"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("building trigger request: %w", err)
@@ -1371,7 +1373,7 @@ func triggerDeployRun(ctx context.Context, out io.Writer, serverURL, token, dagI
 		return "", fmt.Errorf("closing trigger response: %w", closeErr)
 	}
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		return "", fmt.Errorf("trigger returned %d: %s", resp.StatusCode, string(raw))
+		return "", fmt.Errorf("trigger returned %d: %s", resp.StatusCode, quotedBody(raw))
 	}
 	var answer struct {
 		DagRunID string `json:"dag_run_id"`

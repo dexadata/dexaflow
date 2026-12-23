@@ -264,7 +264,7 @@ func (p versionPost) query() string {
 
 // postVersion sends p and returns the answer's status, headers and body.
 func postVersion(ctx context.Context, p versionPost) (status int, header http.Header, body []byte, err error) {
-	u := strings.TrimRight(p.serverURL, "/") + "/api/v2/dags/" + p.dagID + "/versions"
+	u := strings.TrimRight(p.serverURL, "/") + "/api/v2/dags/" + url.PathEscape(p.dagID) + "/versions"
 	if p.dryRun {
 		// A route of its own: an older server answers it 404, never
 		// registering what a dry run sends.

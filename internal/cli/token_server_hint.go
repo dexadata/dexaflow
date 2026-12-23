@@ -28,7 +28,7 @@ type targetRecord struct {
 // apiStatusError is the one place a non-2xx from the control plane becomes an
 // error, so the 401 explanation lives here instead of at fifteen call sites.
 func apiStatusError(status int, body []byte) error {
-	err := fmt.Errorf("server returned %d: %s", status, string(body))
+	err := fmt.Errorf("server returned %d: %s", status, quotedBody(body))
 	err = tokenServerHint(err, resolvedTarget.server, resolvedTarget.configured, resolvedTarget.fromConfig)
 	return expiredSessionHint(err, resolvedTarget.server, resolvedTarget.expiredAt)
 }
@@ -95,4 +95,17 @@ func tokenServerHint(err error, effectiveServer, configServer string, tokenFromC
 // problem.
 func sameServer(a, b string) bool {
 	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
+}
+
+// maxQuotedBody is how much of a response body an error quotes.
+const maxQuotedBody = 2048
+
+// quotedBody is body as an error quotes it: whole up to maxQuotedBody bytes,
+// else cut there with the count of the bytes left out, so an error page of
+// megabytes does not flood a terminal or a CI log (#2830).
+func quotedBody(body []byte) string {
+	if len(body) <= maxQuotedBody {
+		return string(body)
+	}
+	return fmt.Sprintf("%s... (%d bytes more)", strings.ToValidUTF8(string(body[:maxQuotedBody]), ""), len(body)-maxQuotedBody)
 }

@@ -1,3 +1,0 @@
-kind: Changed
-body: '**Boot warns about deploy settings that refuse or admit more than they read as** (#2827, #2830): an `executor.defaults.execution_allowlist.images` entry that ends in `*` with no `/`, `:` or `@` before it (so `ghcr.io/acme*` also admits `ghcr.io/acme-evil/x`), global or per tenant; a `deploy.defaults.registry` no allowlist entry admits, which refuses every image pushed there at register; and `auth.ci_oidc.issuers` under `auth.trusted_issuer.deploy_audience`, which refuses every CI OIDC deploy.'
-time: 2026-12-23T20:30:00.000000+00:00
