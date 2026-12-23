@@ -42,6 +42,10 @@ func TestCallbackAttemptSpecIntegration(t *testing.T) {
 	if spec.MaxTries != 1 || spec.TimeoutSeconds != 30 || spec.RunState != "failed" || spec.RunEndDate == "" {
 		t.Fatalf("max_tries/timeout/run state/end = %d/%d/%q/%q; want 1/30/failed/set", spec.MaxTries, spec.TimeoutSeconds, spec.RunState, spec.RunEndDate)
 	}
+	// The callback's context run_id is the run's Airflow run_id (#2839).
+	if spec.AirflowRunID != f.runID {
+		t.Fatalf("AirflowRunID = %q; want the run's run_id %q", spec.AirflowRunID, f.runID)
+	}
 	if !slices.Equal(spec.XComAncestors, []string{"extract", "load"}) || len(spec.DependsOn) != 0 || spec.XComSchema != nil {
 		t.Fatalf("xcom ancestors/depends/schema = %v/%v/%v; want every task, none, none", spec.XComAncestors, spec.DependsOn, spec.XComSchema)
 	}

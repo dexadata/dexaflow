@@ -265,3 +265,20 @@ func TestRunContextEnvStampsTheDagVersion(t *testing.T) {
 		t.Errorf("an empty version was stamped: %v", env)
 	}
 }
+
+// The task context's run_id is the run's Airflow run_id, not the internal id
+// of the attempt (#2839). A control plane that predates the field sends none:
+// the internal id is all there is.
+func TestRunContextEnvStampsTheAirflowRunID(t *testing.T) {
+	const internal = "01a29930-7036-75d4-9ab3-7a44d02d0557"
+	env := runContextEnv(&agentv1.TaskSpec{DagId: "d", RunId: internal, AirflowRunId: "manual__2026-12-21T15:17:29+00:00"}, 0)
+	if !slices.Contains(env, "LEOFLOW_RUN_ID=manual__2026-12-21T15:17:29+00:00") {
+		t.Errorf("env = %v, want the Airflow run_id as LEOFLOW_RUN_ID", env)
+	}
+	if slices.Contains(env, "LEOFLOW_RUN_ID="+internal) {
+		t.Errorf("env = %v, the internal id was stamped too", env)
+	}
+	if env := runContextEnv(&agentv1.TaskSpec{DagId: "d", RunId: internal}, 0); !slices.Contains(env, "LEOFLOW_RUN_ID="+internal) {
+		t.Errorf("env = %v, want the internal id from an older control plane", env)
+	}
+}

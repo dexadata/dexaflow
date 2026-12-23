@@ -68,3 +68,30 @@ func TestTaskSpecCarriesTheRunStartRunAfterAndStateIntegration(t *testing.T) {
 		}
 	})
 }
+
+// The task's context run_id is the run's Airflow run_id, the value the API
+// returns as dag_run_id, not the internal id of the attempt identity (#2839).
+func TestTaskSpecCarriesTheAirflowRunIDIntegration(t *testing.T) {
+	_, repo, sched, exec, ctx := openExecPG(t)
+	tasks := []domain.TaskSpec{{TaskID: "load", Type: domain.TaskTypePython}}
+	dagID := fmt.Sprintf("run_id_%d", time.Now().UnixNano())
+	registerSpec(t, repo, ctx, dagID, tasks)
+	const runID = "manual__2026-12-21T15:17:29+00:00"
+	if _, err := repo.CreateDagRun(ctx, "default", dagID, domain.DagRun{
+		RunID: runID, State: domain.DagRunStateRunning, RunType: "manual",
+		LogicalDate: time.Date(2026, 12, 21, 15, 17, 29, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("CreateDagRun: %v", err)
+	}
+	runUUID := resolveRunUUID(t, sched, ctx, dagID)
+	if err := sched.MaterializeTasks(ctx, runUUID, tasks); err != nil {
+		t.Fatalf("MaterializeTasks: %v", err)
+	}
+	spec, err := exec.TaskSpec(ctx, auth.AgentIdentity{TenantID: defaultTenantID(), RunID: runUUID, TaskID: "load", TryNumber: 1})
+	if err != nil {
+		t.Fatalf("TaskSpec: %v", err)
+	}
+	if spec.AirflowRunID != runID {
+		t.Errorf("AirflowRunID = %q, want %q", spec.AirflowRunID, runID)
+	}
+}
