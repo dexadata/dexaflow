@@ -291,6 +291,22 @@ LAST_RUN="$(trigger ds_xcom)"
 wait_success ds_xcom "$LAST_RUN" produce consume
 pass "/readyz answers 200 and run $LAST_RUN passes its value with no Redis in the cluster"
 
+# A follow reads the attempt's stored log before it tails, so each replica must
+# see the same log volume. kind has no ReadWriteMany class: an NFS provisioner
+# gives one, as in pro-netpol-rwx.sh. With a per-pod emptyDir the replica that
+# did not receive the task's lines has no stored log and never starts a tail.
+log "shared ReadWriteMany log volume for the two replicas"
+helm repo add nfs-ganesha https://kubernetes-sigs.github.io/nfs-ganesha-server-and-external-provisioner/ >/dev/null 2>&1 || true
+helm repo update nfs-ganesha >/dev/null 2>&1 || true
+helm install nfs-prov nfs-ganesha/nfs-server-provisioner -n kube-system \
+  --set 'storageClass.name=nfs-rwx' --set 'storageClass.defaultClass=false' --set 'persistence.enabled=false' \
+  --wait --timeout 300s >"$WORKDIR/nfs.log" 2>&1 || { cat "$WORKDIR/nfs.log" >&2; fail "nfs-server-provisioner install failed"; }
+upgrade --set logs.persistence.enabled=true --set logs.persistence.accessMode=ReadWriteMany \
+  --set logs.persistence.storageClass=nfs-rwx --set logs.persistence.size=1Gi
+[ "$(kubectl -n "$NS" get pvc "$RELEASE-logs" -o jsonpath='{.status.phase} {.spec.accessModes[*]}')" = "Bound ReadWriteMany" ] \
+  || fail "the logs PVC is not a bound ReadWriteMany volume: $(kubectl -n "$NS" get pvc 2>&1)"
+pass "both replicas mount one ReadWriteMany log volume"
+
 log "following a running task's log on each replica shows its last line"
 SLOW_RUN="$(trigger ds_slow)"
 deadline=$(( $(date +%s) + 300 ))
