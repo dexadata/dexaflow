@@ -17,10 +17,14 @@ import (
 // secret writes as unavailable rather than storing plaintext.
 var ErrNoKey = errors.New("no encryption key configured")
 
-// Cipher encrypts and decrypts secret values.
+// Cipher encrypts and decrypts secret values. Encrypt and Decrypt are the v1
+// format, bound to no row; EncryptBound and DecryptBound bind the value to
+// where it is stored (Binding, #2808), and DecryptBound also opens v1.
 type Cipher interface {
 	Encrypt(plaintext string) (string, error)
 	Decrypt(ciphertext string) (string, error)
+	EncryptBound(plaintext string, b Binding) (string, error)
+	DecryptBound(ciphertext string, b Binding) (string, error)
 }
 
 // aesGCM is an AES-256-GCM Cipher. The stored form is
@@ -79,22 +83,13 @@ func (c *aesGCM) Encrypt(plaintext string) (string, error) {
 	return base64.StdEncoding.EncodeToString(sealed), nil
 }
 
-// Decrypt reverses Encrypt.
+// Decrypt reverses Encrypt. A v2 ciphertext is refused: it opens only with
+// its row (DecryptBound).
 func (c *aesGCM) Decrypt(ciphertext string) (string, error) {
-	raw, err := base64.StdEncoding.DecodeString(ciphertext)
-	if err != nil {
-		return "", fmt.Errorf("decoding ciphertext: %w", err)
+	if IsBound(ciphertext) {
+		return "", errBoundNeedsRow
 	}
-	ns := c.aead.NonceSize()
-	if len(raw) < ns {
-		return "", errors.New("ciphertext too short")
-	}
-	nonce, sealed := raw[:ns], raw[ns:]
-	plain, err := c.aead.Open(nil, nonce, sealed, nil)
-	if err != nil {
-		return "", fmt.Errorf("decrypting: %w", err)
-	}
-	return string(plain), nil
+	return c.open(ciphertext, nil)
 }
 
 // LooksLikeHalfEntropyHexKey reports whether a key is 32 characters of pure

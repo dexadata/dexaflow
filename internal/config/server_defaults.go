@@ -353,6 +353,7 @@ var serverDefaults = map[string]any{
 	"auth.session_cookie_name":     DefaultSessionCookieName,
 	"secret_key":                   "",
 	"secret_key_reencrypt_on_boot": true,
+	"secret_ciphertext_format":     "v2",
 	"secret_key_migration_lock":    false,
 	// Registered so DEXAFLOW_/LEOFLOW_VARIABLE_ENCRYPTION binds; off keeps the
 	// plaintext Variables every earlier release wrote and reads (#507).

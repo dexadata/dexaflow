@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage/queries"
@@ -57,7 +59,7 @@ func (r *Repository) HasCipher() bool { return r.cipher != nil }
 // rather than storing plaintext the operator asked to have encrypted (ADR
 // 0019). A value that itself starts with the tag is refused in every mode: it
 // would read back as ciphertext.
-func (r *Repository) sealVariable(plain string) (string, error) {
+func (r *Repository) sealVariable(plain string, b secrets.Binding) (string, error) {
 	if strings.HasPrefix(plain, VariableCiphertextPrefix) {
 		return "", domain.Safef(domain.ErrValidation, "a variable value cannot start with %q, which marks an encrypted value", VariableCiphertextPrefix)
 	}
@@ -67,7 +69,7 @@ func (r *Repository) sealVariable(plain string) (string, error) {
 	if r.cipher == nil {
 		return "", secrets.ErrNoKey
 	}
-	sealed, err := r.cipher.Encrypt(plain)
+	sealed, err := r.seal(plain, b)
 	if err != nil {
 		return "", fmt.Errorf("encrypting variable: %w", err)
 	}
@@ -78,7 +80,7 @@ func (r *Repository) sealVariable(plain string) (string, error) {
 // sealed. A legacy plaintext value is returned as is, in every mode. A sealed
 // value with no key, or one no configured key opens, is an error: returning
 // the ciphertext as the value would hand garbage to a task.
-func (r *Repository) openVariable(stored string) (plain string, sealed bool, err error) {
+func (r *Repository) openVariable(stored string, b secrets.Binding) (plain string, sealed bool, err error) {
 	ct, ok := strings.CutPrefix(stored, VariableCiphertextPrefix)
 	if !ok {
 		return stored, false, nil
@@ -86,7 +88,7 @@ func (r *Repository) openVariable(stored string) (plain string, sealed bool, err
 	if r.cipher == nil {
 		return "", true, fmt.Errorf("variable is encrypted: %w", secrets.ErrNoKey)
 	}
-	plain, err = r.cipher.Decrypt(ct)
+	plain, err = r.cipher.DecryptBound(ct, b)
 	if err != nil {
 		return "", true, fmt.Errorf("decrypting variable: %w", err)
 	}
@@ -97,8 +99,8 @@ func (r *Repository) openVariable(stored string) (plain string, sealed bool, err
 // sealed value no configured key opens is a domain.ErrValueUnreadable error
 // whose message names the variable and the way out; the underlying cause
 // stays in the wrap chain for the log.
-func (r *Repository) toVariable(key, stored string, desc *string) (domain.Variable, error) {
-	plain, sealed, err := r.openVariable(stored)
+func (r *Repository) toVariable(tid pgtype.UUID, key, stored string, desc *string) (domain.Variable, error) {
+	plain, sealed, err := r.openVariable(stored, varAt(tid, key))
 	if err != nil {
 		return domain.Variable{}, fmt.Errorf("%w: %w", domain.Safef(domain.ErrValueUnreadable,
 			"variable %q is encrypted with a secret key this server does not have; add that key back as a later secret key entry, or delete the variable and set it again", key), err)
@@ -110,8 +112,8 @@ func (r *Repository) toVariable(key, stored string, desc *string) (domain.Variab
 // opens does not fail the listing: the variable is returned marked Unreadable
 // with no value, and a warning is logged, the rule delivery to task pods
 // follows (deliverVariable).
-func (r *Repository) listVariable(key, stored string, desc *string) domain.Variable {
-	v, err := r.toVariable(key, stored, desc)
+func (r *Repository) listVariable(tid pgtype.UUID, key, stored string, desc *string) domain.Variable {
+	v, err := r.toVariable(tid, key, stored, desc)
 	if err != nil {
 		slog.Warn("listing variable without its value: decrypt failed (key rotated or wrong DEXAFLOW_SECRET_KEY?)",
 			"key", key, "error", err)
@@ -123,8 +125,8 @@ func (r *Repository) listVariable(key, stored string, desc *string) domain.Varia
 // deliverVariable opens a value for delivery to a task pod. One value no key
 // opens is skipped with a warning, the rule connections follow: the task that
 // needs it fails, every other task keeps its variables.
-func (r *Repository) deliverVariable(out map[string]string, key, stored string) {
-	plain, _, err := r.openVariable(stored)
+func (r *Repository) deliverVariable(out map[string]string, tid pgtype.UUID, key, stored string) {
+	plain, _, err := r.openVariable(stored, varAt(tid, key))
 	if err != nil {
 		slog.Warn("skipping variable: decrypt failed (key rotated or wrong DEXAFLOW_SECRET_KEY?)",
 			"key", key, "error", err)
@@ -170,7 +172,7 @@ func (r *Repository) ConvergeVariableEncryption(ctx context.Context) (VariableSw
 	}
 	var unreadable []error
 	for _, row := range rows {
-		next, cerr := r.convergeVariable(row.Value, sealing)
+		next, cerr := r.convergeVariable(row.Value, sealing, varAt(row.TenantID, row.Key))
 		if cerr != nil {
 			unreadable = append(unreadable, fmt.Errorf("variable %q: %w", row.Key, cerr))
 			continue
@@ -200,15 +202,15 @@ func (r *Repository) ConvergeVariableEncryption(ctx context.Context) (VariableSw
 // sweep. A plaintext row that starts with the tag cannot exist (writes refuse
 // it), so sealing never sees one; a decrypted value that does is left sealed,
 // since storing it would read back as ciphertext.
-func (r *Repository) convergeVariable(stored string, sealing bool) (string, error) {
+func (r *Repository) convergeVariable(stored string, sealing bool, b secrets.Binding) (string, error) {
 	if sealing {
-		sealed, err := r.cipher.Encrypt(stored)
+		sealed, err := r.seal(stored, b)
 		if err != nil {
 			return "", err
 		}
 		return VariableCiphertextPrefix + sealed, nil
 	}
-	plain, _, err := r.openVariable(stored)
+	plain, _, err := r.openVariable(stored, b)
 	if err != nil {
 		return "", err
 	}
@@ -232,7 +234,7 @@ func (r *Repository) reencryptVariables(ctx context.Context, stale secrets.Stale
 	var unreadable []error
 	for _, row := range rows {
 		ct := strings.TrimPrefix(row.Value, VariableCiphertextPrefix)
-		out, rewritten, rerr := reencryptOne(stale, &ct)
+		out, rewritten, rerr := reencryptOne(stale, r.ciphertextFormat(), &ct, varAt(row.TenantID, row.Key))
 		if rerr != nil {
 			unreadable = append(unreadable, fmt.Errorf("variable %q: %w", row.Key, rerr))
 			continue

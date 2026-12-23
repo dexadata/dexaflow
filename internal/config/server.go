@@ -61,6 +61,14 @@ type ServerConfig struct {
 	// records every key before touching a row and verifies before it commits
 	// (ADR 0065). Pro keeps the default.
 	SecretKeyReencryptOnBoot bool `mapstructure:"secret_key_reencrypt_on_boot"`
+	// SecretCiphertextFormat (DEXAFLOW_SECRET_CIPHERTEXT_FORMAT, default "v2")
+	// is the format secrets are written in (#2808): v2 binds each value to its
+	// table, column, tenant and row as AES-GCM additional data, so a value
+	// moved to another row does not decrypt; v1 binds nothing, as every
+	// earlier release wrote. With SecretKeyReencryptOnBoot the boot sweep
+	// rewrites stored values into this format, so setting v1 and starting
+	// once prepares a rollback below the release that reads v2.
+	SecretCiphertextFormat string `mapstructure:"secret_ciphertext_format"`
 	// SecretKeyMigrationLock (LEOFLOW_SECRET_KEY_MIGRATION_LOCK, default false)
 	// makes the server hold the key-migration advisory lock shared for its whole
 	// life, refuse to start while a migration holds it, and exit if it loses it.

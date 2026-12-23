@@ -78,7 +78,7 @@ func classifyKeyState(cfg liteKeyConfig, vals []storage.SecretValue) (keyState, 
 		if _, idx := secrets.OpenWithBound(recorded, v.Ciphertext, v.Binding()); idx >= 0 {
 			continue
 		}
-		if _, cerr := constant.Decrypt(v.Ciphertext); cerr == nil {
+		if _, cerr := constant.DecryptBound(v.Ciphertext, v.Binding()); cerr == nil {
 			st.stranded++
 		} else {
 			st.unreadable++

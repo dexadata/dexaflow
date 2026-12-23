@@ -574,6 +574,16 @@ settings:
       entry at startup ([Rotating the encryption key](#rotating-the-encryption-key)).
       `dexaflow lite` sets it to `false`: Lite moves keys only through [`dexaflow
       lite migrate-key`](/reference/cli/dexaflow_lite_migrate-key/).
+  secret_ciphertext_format:
+    edition: both
+    description: >-
+      The format secrets are written in. `v2` (the default) binds each encrypted
+      connection secret and Variable value to its table, column, tenant and row as
+      AES-GCM additional data, so a value copied to another row or tenant does not
+      decrypt there. `v1` binds nothing, as releases before 0.6.4 wrote. Both are
+      read. With `secret_key_reencrypt_on_boot` the startup sweep rewrites stored
+      values into this format: set `v1` and start once before rolling back below
+      0.6.4, which cannot read `v2`.
   secret_key_migration_lock:
     edition: both
     description: >-

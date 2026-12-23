@@ -310,7 +310,7 @@ func preImageStillNeeded(ctx context.Context, pre, current liteKeyConfig, dss []
 				return true
 			}
 			for _, v := range vals {
-				if _, derr := c.Decrypt(v.Ciphertext); derr == nil {
+				if _, derr := c.DecryptBound(v.Ciphertext, v.Binding()); derr == nil {
 					return true
 				}
 			}

@@ -345,6 +345,28 @@ of the datastore, back up `config.yaml` with it, and `dexaflow uninstall` warns
 before it removes the only copy.
 {{% /alert %}}
 
+### Secrets bound to their row
+
+Since 0.6.4 every encrypted connection secret and Variable value is written in
+the `v2` format: the ciphertext starts with `v2:` and carries its table, column,
+tenant and row (the `conn_id`, or the Variable key) as AES-GCM additional data.
+A value copied in the database to another connection, another column or another
+tenant no longer decrypts there, so someone who can write to the database but
+holds no key cannot move a credential to where another tenant's tasks read it.
+Such a value reads like one no configured key opens: the listing marks it, and
+delivery to a task pod skips it.
+
+Values written by earlier releases (`v1`, bound to nothing) keep working. With
+`secret_key_reencrypt_on_boot` (the default outside Lite) the startup sweep
+rewrites them as `v2` once, in the same pass as a key rotation; otherwise each
+is rewritten the next time it is saved. `dexaflow lite migrate-key` keeps the
+format of each value it moves.
+
+A release before 0.6.4 cannot read `v2` values. To roll back, set
+`DEXAFLOW_SECRET_CIPHERTEXT_FORMAT=v1` and start every replica once: the startup
+sweep rewrites the stored values as `v1` and logs how many it moved. Then roll
+the binary back.
+
 ### Encrypting Variables
 
 Connection secrets are always encrypted at rest. Variables are stored in
@@ -620,7 +642,7 @@ and recording its metadata in Postgres.
 
 ### Auth (`auth.*`)
 
-<!-- BEGIN GENERATED configref settings auth. !auth.oidc. !auth.iap. secret_key secret_key_reencrypt_on_boot secret_key_migration_lock variable_encryption -->
+<!-- BEGIN GENERATED configref settings auth. !auth.oidc. !auth.iap. secret_key secret_key_reencrypt_on_boot secret_ciphertext_format secret_key_migration_lock variable_encryption -->
 
 | Variable | Key | Type | Default | Edition | Purpose |
 |---|---|---|---|---|---|
@@ -659,6 +681,7 @@ and recording its metadata in Postgres.
 | `DEXAFLOW_AUTH_SESSION_COOKIE_NAME` | `auth.session_cookie_name` | string | `_token` | both | Name of the browser session cookie. Set it to a name starting with `__Host-` (for example `__Host-dexaflow`) on any deployment that serves several hosts under one parent domain, such as one host per tenant (`<tenant>.example.com`): a browser then accepts the cookie only when it is `Secure`, has `Path=/` and no `Domain`, so a page on a sibling host can no longer plant a session on this one (session fixation). The session cookie is always set that way, so the prefix needs nothing else. Boot fails on a name a browser would not accept, and on a `__Host-` or `__Secure-` name together with `DEXAFLOW_AUTH_SESSION_COOKIE_INSECURE`. Changing the name signs every browser out once: sessions under the old name are no longer read, and that cookie expires on its own. The bundled UI never reads the cookie from a script, so it works under any name. Helm: `auth.sessionCookieName`. |
 | `DEXAFLOW_SECRET_KEY` | `secret_key` | string | _(empty)_ | both | Key encrypting connection secrets at rest ([ADR 0019](/project/adrs/0019-secret-encryption-at-rest/)), and Variable values when `DEXAFLOW_VARIABLE_ENCRYPTION=on`. Raw 32 chars, 64-char hex, or base64. Empty disables connection writes. Accepts a **comma-separated list to rotate**: the first entry encrypts and decrypts, later entries only decrypt, and nothing is ever written under them. Same rule as Airflow's `fernet_key`. See [Rotating the encryption key](#rotating-the-encryption-key). |
 | `DEXAFLOW_SECRET_KEY_REENCRYPT_ON_BOOT` | `secret_key_reencrypt_on_boot` | bool | `true` | both | Re-encrypt stored connection secrets onto the first `DEXAFLOW_SECRET_KEY` entry at startup ([Rotating the encryption key](#rotating-the-encryption-key)). `dexaflow lite` sets it to `false`: Lite moves keys only through [`dexaflow lite migrate-key`](/reference/cli/dexaflow_lite_migrate-key/). |
+| `DEXAFLOW_SECRET_CIPHERTEXT_FORMAT` | `secret_ciphertext_format` | string | `v2` | both | The format secrets are written in. `v2` (the default) binds each encrypted connection secret and Variable value to its table, column, tenant and row as AES-GCM additional data, so a value copied to another row or tenant does not decrypt there. `v1` binds nothing, as releases before 0.6.4 wrote. Both are read. With `secret_key_reencrypt_on_boot` the startup sweep rewrites stored values into this format: set `v1` and start once before rolling back below 0.6.4, which cannot read `v2`. |
 | `DEXAFLOW_SECRET_KEY_MIGRATION_LOCK` | `secret_key_migration_lock` | bool | `false` | both | Hold the key-migration advisory lock for the server's lifetime: refuse to start while `dexaflow lite migrate-key` runs, and exit if the lock's database session is lost. `dexaflow lite` sets it to `true`; there is no reason to set it elsewhere. |
 | `DEXAFLOW_VARIABLE_ENCRYPTION` | `variable_encryption` | string | `off` | both | How Variable values are stored. `off` writes plaintext, as every earlier release did. `on` encrypts every Variable value with `DEXAFLOW_SECRET_KEY` (AES-256-GCM, the cipher connections use) and encrypts the stored plaintext rows at startup. `decrypt` writes plaintext and turns every encrypted row back into plaintext at startup, the step before rolling back to a release older than 0.5.4. `on` and `decrypt` refuse to start without a usable key. Every mode reads both forms. Config key `variable_encryption`. See [Encrypting Variables](#encrypting-variables). |
 

@@ -7,6 +7,8 @@ type StaleReader interface {
 	// DecryptStale decrypts and reports whether the value was read with a
 	// fallback key rather than the primary one.
 	DecryptStale(ciphertext string) (plaintext string, stale bool, err error)
+	// DecryptBoundStale is DecryptStale for a value stored at b.
+	DecryptBoundStale(ciphertext string, b Binding) (plaintext string, stale bool, err error)
 }
 
 // fallbackCipher writes with one key and reads with several.
@@ -75,6 +77,32 @@ func (c *fallbackCipher) DecryptStale(ciphertext string) (plaintext string, stal
 	}
 	// The primary's error is returned, not the last fallback's: the primary is
 	// the key the operator configured, so its failure is the one worth reading.
+	return "", false, perr
+}
+
+// EncryptBound seals for b with the primary key only.
+func (c *fallbackCipher) EncryptBound(plaintext string, b Binding) (string, error) {
+	return c.primary.EncryptBound(plaintext, b)
+}
+
+// DecryptBound is DecryptBoundStale without the stale report.
+func (c *fallbackCipher) DecryptBound(ciphertext string, b Binding) (string, error) {
+	plain, _, err := c.DecryptBoundStale(ciphertext, b)
+	return plain, err
+}
+
+// DecryptBoundStale tries the primary key, then each fallback, on a value
+// stored at b, and reports a hit on a fallback.
+func (c *fallbackCipher) DecryptBoundStale(ciphertext string, b Binding) (plaintext string, stale bool, err error) {
+	plain, perr := c.primary.DecryptBound(ciphertext, b)
+	if perr == nil {
+		return plain, false, nil
+	}
+	for _, f := range c.fallbacks {
+		if plain, ferr := f.DecryptBound(ciphertext, b); ferr == nil {
+			return plain, true, nil
+		}
+	}
 	return "", false, perr
 }
 

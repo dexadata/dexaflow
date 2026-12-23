@@ -7,6 +7,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/agent/secretsource"
 	"github.com/dexadata/dexaflow/internal/config"
+	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -28,6 +29,10 @@ func secretOptions(cfg *config.ServerConfig, logger *slog.Logger) ([]storage.Opt
 	if err != nil {
 		return nil, "", err
 	}
+	format, err := secrets.ParseFormat(cfg.SecretCiphertextFormat)
+	if err != nil {
+		return nil, "", err
+	}
 	if mode != storage.VariableEncryptionOff && cipher == nil {
 		return nil, "", fmt.Errorf("variable_encryption=%s requires a usable DEXAFLOW_SECRET_KEY (or LEOFLOW_SECRET_KEY); "+
 			"set the key, or set variable_encryption=off", mode)
@@ -36,7 +41,7 @@ func secretOptions(cfg *config.ServerConfig, logger *slog.Logger) ([]storage.Opt
 	if err != nil {
 		return nil, "", err
 	}
-	return append(coverage, storage.WithCipher(cipher), storage.WithVariableEncryption(mode)), mode, nil
+	return append(coverage, storage.WithCipher(cipher), storage.WithCiphertextFormat(format), storage.WithVariableEncryption(mode)), mode, nil
 }
 
 // convergeSecrets runs the boot sweeps over the stored secrets: the key

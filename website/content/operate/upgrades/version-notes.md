@@ -2182,3 +2182,24 @@ upgrade, since a 0.6.3 replica refuses the sessions that rule mints.
 token that carries a DAG limit before it drops the column, since an older
 release would treat it as unlimited; create those tokens again after the
 rollback, without the limit or with a narrower scope.
+
+## Upgrading to 0.6.4: secrets are bound to their row
+
+Nothing to change on upgrade. 0.6.4 writes encrypted connection secrets and
+Variable values in the `v2` format, bound to their table, column, tenant and
+row ([Secrets bound to their row](/reference/configuration/#secrets-bound-to-their-row)),
+and reads both `v2` and the `v1` values earlier releases wrote. On its first
+start the startup sweep rewrites every stored `v1` value as `v2`, unless
+`secret_key_reencrypt_on_boot` is off (Lite), where each value is rewritten
+the next time it is saved.
+
+Roll every replica forward before the sweep matters: a replica still on 0.6.3
+reads no `v2` value, so its tasks get no connections or encrypted Variables
+until it is upgraded.
+
+**Rolling back below 0.6.4.** 0.6.3 cannot read `v2` values. Set
+`DEXAFLOW_SECRET_CIPHERTEXT_FORMAT=v1` and start every replica on 0.6.4 once:
+the sweep rewrites the stored values as `v1` and logs how many it moved. Then
+roll the binary back. Lite, which runs no sweep, rewrites a value as `v1` only
+when it is saved, so save each connection and encrypted Variable again before
+rolling back.

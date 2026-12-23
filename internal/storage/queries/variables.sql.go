@@ -207,7 +207,7 @@ func (q *Queries) ListVariablesFiltered(ctx context.Context, arg ListVariablesFi
 }
 
 const listVariablesForEncryptionSweep = `-- name: ListVariablesForEncryptionSweep :many
-SELECT id, key, value FROM variables
+SELECT id, tenant_id, key, value FROM variables
 WHERE starts_with(value, $1::text) = $2::boolean
 ORDER BY id
 `
@@ -218,9 +218,10 @@ type ListVariablesForEncryptionSweepParams struct {
 }
 
 type ListVariablesForEncryptionSweepRow struct {
-	ID    pgtype.UUID `json:"id"`
-	Key   string      `json:"key"`
-	Value string      `json:"value"`
+	ID       pgtype.UUID `json:"id"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+	Key      string      `json:"key"`
+	Value    string      `json:"value"`
 }
 
 // Every variable across every tenant whose stored value does (sealed = true) or
@@ -236,7 +237,12 @@ func (q *Queries) ListVariablesForEncryptionSweep(ctx context.Context, arg ListV
 	items := []ListVariablesForEncryptionSweepRow{}
 	for rows.Next() {
 		var i ListVariablesForEncryptionSweepRow
-		if err := rows.Scan(&i.ID, &i.Key, &i.Value); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Key,
+			&i.Value,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

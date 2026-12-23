@@ -95,6 +95,18 @@ Encrypt sensitive connection fields at rest with **AES-256-GCM**, using a
   move them with the connection secrets. `variable_encryption: decrypt`
   restores plaintext before a rollback.
 
+  **Note (2026-12-23, #2808):** a ciphertext is now bound to where it is
+  stored. The `v2` format (`v2:` before the base64) seals each value with its
+  table, column, tenant UUID and row key (the `conn_id`, the Variable key) as
+  AES-GCM additional data, each part length-prefixed, so a value copied to
+  another row, column or tenant fails to open, as if no key opened it. Reads
+  accept `v1` (no additional data) and `v2`; writes produce `v2`, and the boot
+  sweep rewrites `v1` values with the key rotation. The natural key, not the
+  row id, is bound, because an upsert seals the value before the row exists.
+  `secret_ciphertext_format: v1` makes writes and the sweep go back to `v1`
+  before a rollback below the release that reads `v2`. A later release may
+  refuse `v1` once every supported release writes `v2`.
+
 ## Alternatives considered
 
 - **Plaintext + masking (as Variables):** rejected for connections — a `password`

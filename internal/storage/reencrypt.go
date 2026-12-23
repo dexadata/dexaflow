@@ -57,8 +57,8 @@ func (r *Repository) ReencryptSecrets(ctx context.Context) (ReencryptResult, err
 
 	var unreadable []error
 	for _, row := range rows {
-		pw, pwStale, pwErr := reencryptOne(stale, row.Password)
-		ex, exStale, exErr := reencryptOne(stale, row.Extra)
+		pw, pwStale, pwErr := reencryptOne(stale, r.ciphertextFormat(), row.Password, connAt(row.TenantID, row.ConnID, colPassword))
+		ex, exStale, exErr := reencryptOne(stale, r.ciphertextFormat(), row.Extra, connAt(row.TenantID, row.ConnID, colExtra))
 		// The two columns are independent ciphertexts. A password that can be
 		// migrated is migrated even when `extra` cannot be opened, and the other
 		// way round: coupling them means one unreadable column pins the whole
@@ -108,21 +108,22 @@ func (r *Repository) ReencryptSecrets(ctx context.Context) (ReencryptResult, err
 	return res, nil
 }
 
-// reencryptOne re-seals one column under the primary key when a previous key
-// opened it. A nil or empty column is passed through untouched: an absent
+// reencryptOne re-seals one column stored at b under the primary key, in
+// format f, when a previous key opened it or it is in the other format
+// (#2808). A nil or empty column is passed through untouched: an absent
 // secret is not a stale one.
-func reencryptOne(c secrets.StaleReader, enc *string) (sealed *string, rewritten bool, err error) {
+func reencryptOne(c secrets.StaleReader, f secrets.Format, enc *string, b secrets.Binding) (sealed *string, rewritten bool, err error) {
 	if enc == nil || *enc == "" {
 		return enc, false, nil
 	}
-	plain, stale, derr := c.DecryptStale(*enc)
+	plain, stale, derr := c.DecryptBoundStale(*enc, b)
 	if derr != nil {
 		return nil, false, derr
 	}
-	if !stale {
+	if !stale && !secrets.NeedsReseal(*enc, f) {
 		return enc, false, nil
 	}
-	out, serr := c.Encrypt(plain)
+	out, serr := secrets.Seal(c, f, plain, b)
 	if serr != nil {
 		return nil, false, serr
 	}
