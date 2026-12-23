@@ -18,6 +18,7 @@ type repoConfig struct {
 	varEncryption    VariableEncryption
 	extCoverage      externalSecretCoverage
 	pausedAtCreation *bool
+	clearKeeps       *bool
 	singleTenant     *bool
 	xcomValues       XComValueDeleter
 }
@@ -31,6 +32,7 @@ func (r *Repository) apply(c repoConfig) {
 	r.extCoverage = c.extCoverage
 	r.pausedAtCreation = c.pausedAtCreation != nil && *c.pausedAtCreation
 	r.singleTenant = c.singleTenant != nil && *c.singleTenant
+	r.clearKeepsSchedule = c.clearKeeps != nil && *c.clearKeeps
 	r.xcomValues = c.xcomValues
 }
 
@@ -69,6 +71,15 @@ func WithExternalSecretCoverage(c externalSecretCoverage) Option {
 // Without it, new DAGs are registered active.
 func WithDagsArePausedAtCreation(paused bool) Option {
 	return func(cfg *repoConfig) { cfg.pausedAtCreation = &paused }
+}
+
+// WithClearKeepsSchedule sets whether a DAG history clear keeps the
+// schedule's place by default (the server's dag_clear_keeps_schedule,
+// #2872): the scheduler then continues after the newest cleared run instead
+// of starting over. A request's reset_schedule overrides it. Without it, a
+// clear starts the schedule over, as before.
+func WithClearKeepsSchedule(keep bool) Option {
+	return func(cfg *repoConfig) { cfg.clearKeeps = &keep }
 }
 
 // WithSingleTenant sets whether EnsureTenant refuses to create a second tenant

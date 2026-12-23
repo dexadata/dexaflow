@@ -98,6 +98,12 @@ type ServerConfig struct {
 	// (#1705). `dexaflow lite` sets it to false, so a DAG run locally starts
 	// active as it always did.
 	DagsArePausedAtCreation bool `mapstructure:"dags_are_paused_at_creation"`
+	// DagClearKeepsSchedule (DEXAFLOW_DAG_CLEAR_KEEPS_SCHEDULE, default
+	// false) makes a DAG history clear keep the schedule's place (#2872): the
+	// scheduler continues after the newest cleared run instead of starting
+	// over, which reran the latest slot, or with catchup the whole history,
+	// and @once. A request's reset_schedule overrides it either way.
+	DagClearKeepsSchedule bool `mapstructure:"dag_clear_keeps_schedule"`
 }
 
 // ServerSection configures the HTTP, metrics, and agent gRPC listeners.

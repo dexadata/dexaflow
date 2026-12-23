@@ -19,7 +19,10 @@ const dagDeleteHeader = "Dexaflow-Dag-Delete"
 // ?deregister=true it removes the DAG artifact entirely (cascade). The flag is
 // read as a boolean (true, 1, True, false, ...); any other value is a 400
 // rather than a silent clear. Both modes answer 409 while a task instance of
-// the DAG is running, as Airflow does. Returns 204 with dagDeleteHeader.
+// the DAG is running, as Airflow does. reset_schedule (a boolean, #2872) says
+// whether a clear starts the schedule over (true) or keeps its place after
+// the newest cleared run (false); absent, dag_clear_keeps_schedule decides.
+// A deregister always starts over. Returns 204 with dagDeleteHeader.
 func deleteDagHandler(repo DagRepository, audit AuditWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		dagID := c.Param("dag_id")
@@ -33,13 +36,23 @@ func deleteDagHandler(repo DagRepository, audit AuditWriter) gin.HandlerFunc {
 			}
 			deregister = v
 		}
+		var resetSchedule *bool
+		if raw, ok := c.GetQuery("reset_schedule"); ok {
+			v, perr := strconv.ParseBool(raw)
+			if perr != nil {
+				AbortProblem(c, http.StatusBadRequest, "bad request",
+					"reset_schedule must be true or false")
+				return
+			}
+			resetSchedule = &v
+		}
 		var err error
 		action, outcome := "dag.history.clear", "history-cleared"
 		if deregister {
 			action, outcome = "dag.delete", "deregistered"
 			err = repo.DeleteDag(c.Request.Context(), tenantOf(c), dagID)
 		} else {
-			err = repo.ClearDagHistory(c.Request.Context(), tenantOf(c), dagID)
+			err = repo.ClearDagHistory(c.Request.Context(), tenantOf(c), dagID, resetSchedule)
 		}
 		if err != nil {
 			handleRepoError(c, err)

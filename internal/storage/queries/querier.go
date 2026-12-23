@@ -85,7 +85,11 @@ type Querier interface {
 	// when a new attempt of the same task reuses the run it created before.
 	ClaimTriggeredDagRun(ctx context.Context, arg ClaimTriggeredDagRunParams) error
 	// The DAG's stored next due time goes with its runs (#2175), and the slots of
-	// the deleted runs are never recorded as missed (#2631).
+	// the deleted runs are never recorded as missed (#2631). With keep_schedule
+	// the schedule keeps its place (#2872): last_scheduled_logical becomes the
+	// newest deleted logical date, or stays where an earlier clear left it;
+	// without it the schedule starts over. The subquery reads the runs as they
+	// were before the DELETE, as every part of one statement does.
 	ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error)
 	// Deletes every key for the live attempt the credential names.
 	ClearTaskStateIfLive(ctx context.Context, arg ClearTaskStateIfLiveParams) (int64, error)
@@ -940,7 +944,8 @@ type Querier interface {
 	// sweep's reap work.
 	ListRunningTasks(ctx context.Context, arg ListRunningTasksParams) ([]ListRunningTasksRow, error)
 	// Returns each cron-scheduled DAG with the bits the scheduler needs to decide
-	// both "is there a slot due?" (schedule + last_logical), "how many slots
+	// both "is there a slot due?" (schedule + last_logical, the newest run or,
+	// when later, where a history clear left the schedule, #2872), "how many slots
 	// should I backfill on this tick?" (catchup + start_date, see #129), and
 	// "may this DAG take another active run?" (max_active_runs, see #200). The
 	// owning tenant is returned because a dag_id is unique only within its tenant
