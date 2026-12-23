@@ -247,8 +247,10 @@ until its runs are done, or dispatch refuses them.
 
 ## What a source-mode DAG can and cannot do
 
-- **One file.** The task gets `dag.py` and nothing else: no sibling modules,
-  no `requirements.txt`, no data files.
+- **One file, unless packages are on.** The task gets `dag.py` and nothing
+  else: no sibling modules, no `requirements.txt`, no data files. With
+  [`packages`](#projects-of-several-files) on, `include_paths` can bring the
+  local modules and data files beside it, but never a `requirements.txt`.
 - **Only the runtime image's packages.** A DAG that imports anything else
   fails at import time.
 - **No `dexaflow.yaml` build steps.** There is no build, so nothing from the
@@ -357,9 +359,107 @@ example:
 - Vector: `del(.kubernetes.pod_annotations."leoflow.io/dag-source")` in a
   `remap` transform, or turn off pod annotation enrichment.
 
+With [packages](#projects-of-several-files) on, exclude
+`leoflow.io/dag-source-package` the same way.
+
 The control plane's own pod cache drops the annotation, so it does not hold
 the source of every task pod in memory.
 
 The annotation can be changed after the pod is created by anyone with `patch
 pods` in the task namespace, and the kubelet refreshes `dag.py` when it is.
 Keep `patch pods` there to the control plane.
+
+## Projects of several files
+
+A DAG that keeps helpers in local modules (`lib/transform.py`), reads SQL
+files next to `dag.py` or loads a small JSON file can run in source mode too,
+as a **source package**
+([ADR 0125](/project/adrs/0125-source-mode-packages/)). Everything it imports
+from outside the project must still be on the runtime image.
+
+`execution.source_mode.packages` (Helm: `execution.sourceMode.packages`,
+environment `DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES`, default `false`) turns
+it on. Turn it on only when `execution.source_mode.image` carries an agent
+from 0.6.4 or later: an older agent would start the task without the
+package's files. `GET /api/v2/deployDefaults` then answers
+`"source_mode_packages": true`, whether or not `deploy.defaults.source_mode`
+advertises the runtime image.
+
+`dexaflow deploy` in source mode reads that answer:
+
+- against a server that runs packages, a project whose DAG source sits at
+  the project root and lists `include_paths` travels as a package: the DAG
+  source and the `include_paths` entries, the same files a build copies into
+  the image (`exclude_paths` and the `.dockerignore` apply), at their paths
+  in the project. A local module that no entry covers is refused with the
+  fix, as a build would leave it out too. A project without `include_paths`
+  is still sent as a single file;
+- against a server that does not, or one from before 0.6.4, `include_paths`
+  and local modules are refused as before, and other files are only warned
+  about;
+- whatever the server, anything that needs a build (`dependencies`,
+  `requirements.txt`, `system_packages`, `base_image`, a `Dockerfile`, dbt)
+  is refused with the current message.
+
+```yaml
+# dexaflow.yaml
+dag_source: dag.py
+include_paths: [lib, sql]
+```
+
+The version label hashes the same files, so editing `lib/transform.py` makes
+a new version, and `deploy --watch` redeploys on it. The package is stored
+with the version and in the task pod's annotation, where whoever can read
+the DAG's code can read it: a deploy refuses a symbolic link and a file that
+looks like a credential (`.env`, `.env.*`, `credentials.json`, a `.ssh`
+directory and the other names the build warns about). Add it to
+`exclude_paths`, or to `allow_baked_files` to send it on purpose.
+
+The package is a gzip compressed tar, base64 encoded in the version's spec
+next to `source`, which stays the text of `dag.py`, so the Code view shows
+what runs. Its encoded size counts against the same 131072 byte cap: about
+96 KiB of gzip, which holds a few hundred KiB of Python and SQL. A deploy
+over the cap is refused with the size before anything is sent; add what the
+task does not need to `exclude_paths`, or build an image.
+
+The register checks the package, and the task pod's agent checks it again
+before it extracts:
+
+- regular files only: no symbolic or hard links, devices, FIFOs or
+  directory entries;
+- clean relative paths of ASCII letters, digits and `. _ - + = @ /`, at most
+  255 bytes each, with no `..`, no leading `/` and no two paths that differ
+  only by case;
+- at most 1000 files, 4 MiB for one file and 16 MiB in all once
+  decompressed, counted on the bytes read, not on what a header claims;
+- the package's SHA-256 matches the version's, and the package holds the
+  DAG source (its file name, `dag.py` in most projects) with exactly the
+  version's `source`.
+
+A server that predates packages refuses a version that carries one, since
+its schema has no such field.
+
+On the pod, the executor puts the package in the
+`leoflow.io/dag-source-package` annotation, projected as
+`/opt/leoflow/source/source-package.b64`, and its SHA-256 in the container's
+environment. The agent reads the file once, checks it against that
+SHA-256, which a later patch of the annotation cannot change, extracts it
+into a new directory under `$TMPDIR` (the writable `/tmp` mount when the root
+filesystem is read only) with files read only, and runs the task from there.
+The task's working directory is that directory and is first on `sys.path`,
+so `from lib.transform import clean` and `open("sql/orders.sql")` work as they
+do in a build. A package that fails a check fails the attempt before the task
+starts, with the reason "the agent could not check or extract the task's
+source package".
+
+Making a package version current again (a rollback) works while its image
+is the runtime image or one of `previous_images`. The local server of
+`dexaflow lite` runs tasks in the project directory and never advertises
+packages.
+
+Package versions always run on dedicated pods: warm workers do not receive
+packages, even with `warm_pools` on, and the register's execution report says
+`no warm pool for this version: source package`. Turning `packages` off
+later refuses the attempts of package versions at dispatch, with a message
+that names the setting.
+

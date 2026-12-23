@@ -20,6 +20,7 @@ Package agent contains the worker\-side logic that runs inside the task containe
 - [func ExchangeToken\(ctx context.Context, client agentv1.AgentServiceClient, tokens \*TokenSource\) error](<#ExchangeToken>)
 - [func NewReturnValuePath\(\) \(path string, cleanup func\(\) error, err error\)](<#NewReturnValuePath>)
 - [func ParentWatcherFromEnv\(getenv func\(string\) string\) func\(\) bool](<#ParentWatcherFromEnv>)
+- [func PrepareSourcePackage\(getenv func\(string\) string\) \(string, error\)](<#PrepareSourcePackage>)
 - [func ReadReturnValue\(path string\) \(value \[\]byte, ok bool, err error\)](<#ReadReturnValue>)
 - [func ReadTokenFile\(path string\) \(string, error\)](<#ReadTokenFile>)
 - [func ReportBootstrapFailure\(path string, stage BootstrapStage, err error\)](<#ReportBootstrapFailure>)
@@ -30,6 +31,7 @@ Package agent contains the worker\-side logic that runs inside the task containe
 - [type CommandRunner](<#CommandRunner>)
   - [func NewExecRunner\(\) CommandRunner](<#NewExecRunner>)
   - [func NewExecRunnerRecordingGroup\(path string\) CommandRunner](<#NewExecRunnerRecordingGroup>)
+  - [func RunInDir\(c CommandRunner, dir string\) CommandRunner](<#RunInDir>)
   - [func WithStopGrace\(c CommandRunner, grace time.Duration\) CommandRunner](<#WithStopGrace>)
 - [type LogSink](<#LogSink>)
   - [func OpenLogSink\(ctx context.Context, client agentv1.AgentServiceClient\) \(LogSink, error\)](<#OpenLogSink>)
@@ -48,6 +50,17 @@ Package agent contains the worker\-side logic that runs inside the task containe
 
 
 ## Constants
+
+<a name="SourcePackageEnv"></a>Environment the Kubernetes executor sets on a source\-mode pod whose version carries a source package \(ADR 0125\).
+
+```go
+const (
+    // SourcePackageEnv names the projected file holding the base64 package.
+    SourcePackageEnv = "DEXAFLOW_SOURCE_PACKAGE"
+    // SourcePackageSHA256Env is the hex SHA-256 the decoded package must have.
+    SourcePackageSHA256Env = "DEXAFLOW_SOURCE_PACKAGE_SHA256"
+)
+```
 
 <a name="DefaultHeartbeatInterval"></a>DefaultHeartbeatInterval is how often the in\-pod agent pings the control plane while a task runs. Token renewal rides this signal \(ADR 0055 Fix \#4\): every live heartbeat refreshes the bearer, so the per\-attempt token TTL is derived from this interval rather than set to a flat day.
 
@@ -124,7 +137,7 @@ func BuildCommand(operator, entrypoint, operatorClass string) ([]string, error)
 BuildCommand returns the argv to execute the user's task for the given operator. operatorClass is the dotted Airflow operator/sensor class, used only for airflow\_operator tasks \(ADR 0040\); it is ignored for the other operators.
 
 <a name="ClassifyBootstrapFailure"></a>
-## func [ClassifyBootstrapFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/bootstrap.go#L59>)
+## func [ClassifyBootstrapFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/bootstrap.go#L64>)
 
 ```go
 func ClassifyBootstrapFailure(stage BootstrapStage, err error) string
@@ -163,6 +176,17 @@ func ParentWatcherFromEnv(getenv func(string) string) func() bool
 
 ParentWatcherFromEnv returns a Runner.ParentGone for the pid named by ParentPIDEnv, or nil when it is unset, malformed, or not this process's parent at startup \(a wrapper between the server and the agent\).
 
+<a name="PrepareSourcePackage"></a>
+## func [PrepareSourcePackage](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/source_package.go#L31>)
+
+```go
+func PrepareSourcePackage(getenv func(string) string) (string, error)
+```
+
+PrepareSourcePackage extracts the task's source package \(ADR 0125\) into a new directory under the temporary directory and returns it, the directory the task must run from; "" with no error when the pod carries no package.
+
+It reads the projected file once, refuses one larger than the annotation cap, checks the decoded bytes against the digest in the environment, which a later patch of the pod's annotation cannot change, and extracts with sourcepkg.Extract, the checks the register ran. The task then runs from that copy, so a later refresh of the projected file reaches nothing.
+
 <a name="ReadReturnValue"></a>
 ## func [ReadReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L155>)
 
@@ -182,7 +206,7 @@ func ReadTokenFile(path string) (string, error)
 ReadTokenFile reads a projected token from path and trims surrounding whitespace \(the kubelet writes the token without a trailing newline, but trim defensively so the bearer matches exactly what the apiserver signed\).
 
 <a name="ReportBootstrapFailure"></a>
-## func [ReportBootstrapFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/bootstrap.go#L96>)
+## func [ReportBootstrapFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/bootstrap.go#L104>)
 
 ```go
 func ReportBootstrapFailure(path string, stage BootstrapStage, err error)
@@ -238,6 +262,9 @@ const (
     StageDial
     // StageExchange is trading the bootstrap token for a task-scoped credential.
     StageExchange
+    // StageSourcePackage is checking and extracting the task's source package
+    // (ADR 0125).
+    StageSourcePackage
 )
 ```
 
@@ -269,6 +296,15 @@ func NewExecRunnerRecordingGroup(path string) CommandRunner
 ```
 
 NewExecRunnerRecordingGroup is NewExecRunner that also records each task's process group at path \(a procgroup.Record: this agent's pid, the group id and the group leader's start time\) as soon as the task starts. Lite hands the path to its agent: the task leads its own group, so an agent killed outright leaves the task running, and only this record lets the server see that orphan and stop it before the attempt is placed again \(\#916\). A task whose group cannot be recorded is stopped and the run fails, so no task runs that the server could not find. An empty path records nothing.
+
+<a name="RunInDir"></a>
+### func [RunInDir](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/source_package.go#L71>)
+
+```go
+func RunInDir(c CommandRunner, dir string) CommandRunner
+```
+
+RunInDir returns c with the task's working directory set to dir, when c can run from a given directory \(the exec runner can\), and c unchanged otherwise or when dir is empty.
 
 <a name="WithStopGrace"></a>
 ### func [WithStopGrace](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L96>)

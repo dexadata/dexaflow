@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -86,12 +87,21 @@ func envSeconds(key string) time.Duration {
 // operator-injected LEOFLOW_SECRETS_* pod env and the durable-outcome chaos seam
 // (ADR 0052) onto the runner. A malformed secrets backend config is a hard error
 // (fail closed); with none configured the secret chain stays vault-only. The chaos
-// seam is dev-only.
-func configureRunnerHooks(runner *agent.Runner) error {
+// seam is dev-only. It also extracts the task's source package, when the pod
+// carries one (ADR 0125), and sets the runner to run the task from it.
+func configureRunnerHooks(runner *agent.Runner, terminationLog string) error {
 	resolver, backend, err := agent.ResolverFromEnv(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("external secrets backend config is invalid: %w", err)
 	}
+	// A source package (ADR 0125) is checked and extracted before the task
+	// starts; the task then runs from the extracted copy, so its local
+	// modules import and its data files read by relative path.
+	dir, ok := prepareSourcePackage(terminationLog)
+	if !ok {
+		return errors.New("the source package could not be prepared")
+	}
+	runner.Cmd = agent.RunInDir(runner.Cmd, dir)
 	runner.Resolver, runner.SecretBackend = resolver, backend
 	if want := os.Getenv("LEOFLOW_CHAOS_DIE_BEFORE_REPORT"); want != "" {
 		runner.BeforeReport = func(state agentv1.TaskState) {
@@ -257,7 +267,7 @@ func run() int {
 		// Fix #4); the per-RPC credential reads it on every subsequent call.
 		Token: tokens,
 	}
-	if herr := configureRunnerHooks(runner); herr != nil {
+	if herr := configureRunnerHooks(runner, terminationLog); herr != nil {
 		slog.Error("configuring runner", "error", herr)
 		return 1
 	}
@@ -382,4 +392,18 @@ func runWarm(ctx context.Context, streamClient agentv1.AgentServiceClient, strea
 		return 1
 	}
 	return 0
+}
+
+// prepareSourcePackage extracts the task's source package, when its pod
+// carries one (ADR 0125), and returns the directory the task runs from ("" for
+// none). A failure is logged and recorded on the termination message, and ok
+// is false: the agent exits before the task starts.
+func prepareSourcePackage(terminationLog string) (dir string, ok bool) {
+	dir, err := agent.PrepareSourcePackage(os.Getenv)
+	if err != nil {
+		slog.Error("preparing the source package", "error", err)
+		agent.ReportBootstrapFailure(terminationLog, agent.StageSourcePackage, err)
+		return "", false
+	}
+	return dir, true
 }

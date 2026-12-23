@@ -2699,6 +2699,14 @@ components:
             their own. It is the server's execution.source_mode.image, served
             only when deploy.defaults.source_mode is on; empty otherwise. Absent
             from servers that predate it.
+        source_mode_packages:
+          type: boolean
+          description: >-
+            True when the server runs source packages (ADR 0125): a source-mode
+            deploy may send the DAG source with the local modules and data files
+            beside it. It is the server's execution.source_mode.packages, served
+            whether or not deploy.defaults.source_mode is on. Absent from servers
+            that predate it, which run a source-mode version's dag.py alone.
         remote_builder:
           type: object
           nullable: true

@@ -823,7 +823,8 @@ func (s *ExecutionStore) ResolveTask(ctx context.Context, runID, taskID string) 
 		Staging:         spec.Staging,
 		// Lite materializes the source as dag.py; Pro ships it to the pod only in
 		// source mode (ADR 0067 §3) and otherwise ignores it.
-		Source: spec.Source,
+		Source:        spec.Source,
+		SourcePackage: spec.SourcePackage,
 	}, nil
 }
 

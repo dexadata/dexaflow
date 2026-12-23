@@ -176,6 +176,29 @@ type DAGSpec struct {
 	// Code tab can show the Python a human wrote (not the compiled spec). It is
 	// part of the artifact: changing it produces a new version.
 	Source string `json:"source,omitempty"`
+	// SourcePackage carries, in source mode, the DAG source with the local
+	// modules and data files beside it, so a project of several files runs on
+	// the runtime image with no build (ADR 0125). Source stays the DAG
+	// source's own text, which the Code view shows. Nil for a single file
+	// source and for every version that builds an image.
+	SourcePackage *SourcePackage `json:"source_package,omitempty"`
+}
+
+// SourcePackageFormat is the only SourcePackage.Format a server accepts: a
+// gzip compressed tar of regular files (ADR 0125).
+const SourcePackageFormat = "tar+gzip/v1"
+
+// SourcePackage is a source-mode version's project files (ADR 0125): Data is
+// the base64 (standard encoding) of a gzip compressed tar, and SHA256 the hex
+// SHA-256 of the decoded bytes. Entry is the DAG source's path in the
+// package, a .py file at its root whose content is the spec's Source. The
+// executor ships Data in a pod annotation, so MaxSourceModeBytes caps its
+// encoded length.
+type SourcePackage struct {
+	Format string `json:"format"`
+	Entry  string `json:"entry"`
+	SHA256 string `json:"sha256"`
+	Data   string `json:"data"`
 }
 
 // ParamSpec is one author-declared DAG-run parameter: a default value and the

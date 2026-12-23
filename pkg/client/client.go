@@ -109,6 +109,10 @@ type DeployDefaults struct {
 	// #1772). Empty when the cluster advertises none, or from a server
 	// that predates the field.
 	SourceModeImage string `json:"source_mode_image,omitempty"`
+	// SourceModePackages says the server runs source packages: a
+	// source-mode deploy may send the DAG source with the local modules and
+	// data files beside it. False from a server that predates the field.
+	SourceModePackages bool `json:"source_mode_packages,omitempty"`
 	// RemoteBuilder is the remote builder a deploy uses for builds no
 	// daemonless path covers, when nothing local names one (#1890). Nil when
 	// the cluster advertises none, or from a server that predates the field.

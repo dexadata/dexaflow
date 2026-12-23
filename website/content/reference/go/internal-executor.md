@@ -292,6 +292,18 @@ const SourceAnnotation = "leoflow.io/dag-source"
 const SourceMountPath = "/opt/leoflow/source"
 ```
 
+<a name="SourcePackageAnnotation"></a>SourcePackageAnnotation carries a source\-mode task's source package, base64 encoded \(ADR 0125\), in place of SourceAnnotation.
+
+```go
+const SourcePackageAnnotation = "leoflow.io/dag-source-package"
+```
+
+<a name="SourcePackageFile"></a>SourcePackageFile is the name the package is projected as under SourceMountPath, which the agent reads \(DEXAFLOW\_SOURCE\_PACKAGE\).
+
+```go
+const SourcePackageFile = "source-package.b64"
+```
+
 <a name="StartCredentialMargin"></a>StartCredentialMargin is how long before the attempt credential minted at dispatch runs out the dispatch\-lost reaper stops waiting for a Pending pod \(\#1126\). An agent that starts inside the margin still registers and reaches its first heartbeat, which renews the credential, before it lapses; a pod still Pending at the deadline is re\-placed instead. The resilience ladder checks it against the heartbeat and maintenance intervals.
 
 ```go

@@ -13,6 +13,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/sourcecheck"
 )
 
 // DagVersionRepository registers compiled DAG versions and chooses which one
@@ -170,7 +171,10 @@ type specAdmission struct {
 	// sourceModeImage changed still run on in source mode. A new version may
 	// not name one: it would keep the old runtime past the switch.
 	sourceModePrevious []string
-	policy             *domain.ExecutionPolicy
+	// sourcePackages is execution.source_mode.packages while source mode is
+	// on: a version may carry a source package (ADR 0125).
+	sourcePackages bool
+	policy         *domain.ExecutionPolicy
 	// secretScoping is auth.secret_scoping, which the secret-use gate reads.
 	secretScoping string
 }
@@ -209,6 +213,13 @@ func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, dry
 		warnings = append(warnings, digestWarning)
 	}
 	if err := domain.CheckSourceMode(a.sourceModeImage, spec); err != nil {
+		return nil, err
+	}
+	var previous []string
+	if stage != stageRegister {
+		previous = a.sourceModePrevious
+	}
+	if err := sourcecheck.CheckSpec(spec, a.sourceModeImage, a.sourcePackages, previous...); err != nil {
 		return nil, err
 	}
 	if stage == stageRegister && spec.Source != "" && slices.Contains(a.sourceModePrevious, spec.Image) {

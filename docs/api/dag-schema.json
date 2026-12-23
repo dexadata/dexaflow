@@ -208,6 +208,18 @@
     "source": {
       "type": "string",
       "description": "Original dag.py source, captured at compile time for the UI Code view."
+    },
+    "source_package": {
+      "type": "object",
+      "description": "Source mode only (ADR 0125): the DAG source with the local modules and data files beside it, a gzip compressed tar of regular files, base64 encoded. The server checks it at register and the task pod's agent extracts it before the task starts.",
+      "required": ["format", "entry", "sha256", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"type": "string", "const": "tar+gzip/v1"},
+        "entry": {"type": "string", "pattern": "^[A-Za-z0-9._+=@-]+\\.py$", "description": "The DAG source's file at the package root; its content is source."},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "description": "Hex SHA-256 of the decoded package bytes."},
+        "data": {"type": "string", "description": "The package, base64 (standard encoding)."}
+      }
     }
   },
   "$defs": {

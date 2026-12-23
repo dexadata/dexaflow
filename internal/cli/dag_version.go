@@ -303,6 +303,10 @@ type contentWalker struct {
 	files []build.LayerFile
 	// seen, when set, receives the path of every entry the walk keeps.
 	seen func(file string)
+	// named, in list mode, receives the project path (a slash path, as the
+	// build names it) of every entry the walk keeps that is not a
+	// directory, a symbolic link among them.
+	named func(slash string)
 	// list walks without reading: seen receives the path of every file the
 	// walk keeps, and nothing is hashed (labelInputFiles).
 	list bool
@@ -516,9 +520,7 @@ func (w *contentWalker) visit(r hashRootSpec, file, rel string, d fs.DirEntry) e
 		return nil
 	}
 	if w.list {
-		if !d.IsDir() {
-			w.seen(file)
-		}
+		w.listEntry(file, slash, d)
 		return nil
 	}
 	if w.seen != nil {
@@ -528,6 +530,20 @@ func (w *contentWalker) visit(r hashRootSpec, file, rel string, d fs.DirEntry) e
 		return w.collect(file, slash, d)
 	}
 	return w.hashEntry(file, slash, d)
+}
+
+// listEntry reports one kept entry of a list walk that is not a directory
+// to seen (its path) and named (its project path).
+func (w *contentWalker) listEntry(file, slash string, d fs.DirEntry) {
+	if d.IsDir() {
+		return
+	}
+	if w.seen != nil {
+		w.seen(file)
+	}
+	if w.named != nil {
+		w.named(slash)
+	}
 }
 
 // hashEntry hashes one walked entry: a symlink as its target, a regular file

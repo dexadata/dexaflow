@@ -105,6 +105,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
   - [func \(c \*ServerConfig\) RedisXComFallback\(\) bool](<#ServerConfig.RedisXComFallback>)
   - [func \(c \*ServerConfig\) ResolveLegacyPaths\(\) \[\]string](<#ServerConfig.ResolveLegacyPaths>)
   - [func \(c \*ServerConfig\) SharedTail\(\) bool](<#ServerConfig.SharedTail>)
+  - [func \(c \*ServerConfig\) SourcePackagesOn\(\) bool](<#ServerConfig.SourcePackagesOn>)
   - [func \(c \*ServerConfig\) Validate\(\) error](<#ServerConfig.Validate>)
 - [type ServerSection](<#ServerSection>)
   - [func \(s ServerSection\) EffectiveRole\(\) string](<#ServerSection.EffectiveRole>)
@@ -116,6 +117,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
   - [func CLISettings\(\) \[\]Setting](<#CLISettings>)
   - [func ServerSettings\(\) \[\]Setting](<#ServerSettings>)
 - [type SourceModeSection](<#SourceModeSection>)
+  - [func \(s SourceModeSection\) PackagesOn\(\) bool](<#SourceModeSection.PackagesOn>)
   - [func \(s SourceModeSection\) PreviousRuntimeImages\(\) \[\]string](<#SourceModeSection.PreviousRuntimeImages>)
   - [func \(s SourceModeSection\) RuntimeImage\(\) string](<#SourceModeSection.RuntimeImage>)
   - [func \(s SourceModeSection\) WarmPoolsOn\(\) bool](<#SourceModeSection.WarmPoolsOn>)
@@ -2384,6 +2386,15 @@ func (c *ServerConfig) SharedTail() bool
 
 SharedTail reports whether the live tail crosses processes, through Redis or Postgres, which makes on\_demand the default publish mode.
 
+<a name="ServerConfig.SourcePackagesOn"></a>
+### func \(\*ServerConfig\) [SourcePackagesOn](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L241>)
+
+```go
+func (c *ServerConfig) SourcePackagesOn() bool
+```
+
+SourcePackagesOn reports whether this server runs source packages: the packages setting is on \(PackagesOn\) and tasks run in pods. The subprocess executor of a local install runs the agent on the host, in the project directory, which never reads a package, so it neither advertises nor takes one \(ADR 0125\).
+
 <a name="ServerConfig.Validate"></a>
 ### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L687>)
 
@@ -2594,7 +2605,7 @@ func ServerSettings() []Setting
 ServerSettings lists every key of ServerConfig in struct order, with the defaults LoadServer applies.
 
 <a name="SourceModeSection"></a>
-## type [SourceModeSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L192-L216>)
+## type [SourceModeSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L196-L230>)
 
 SourceModeSection is execution.source\_mode \(ADR 0067 §3\).
 
@@ -2623,11 +2634,30 @@ type SourceModeSection struct {
     // dedicated pod. Bind via DEXAFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS
     // (legacy LEOFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS).
     WarmPools bool `mapstructure:"warm_pools"`
+    // Packages lets a source-mode version carry a source package, the DAG
+    // source with the local modules and data files beside it, which the
+    // agent of the task pod extracts before the task starts (ADR 0125).
+    // Default false: a version with a package is refused. Turn it on only
+    // when Image carries an agent from 0.6.4 or later; an older agent runs
+    // the task without the package's files. GET /api/v2/deployDefaults
+    // advertises it, so dexaflow deploy sends packages only to a server that
+    // runs them. Bind via DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES (legacy
+    // LEOFLOW_EXECUTION_SOURCE_MODE_PACKAGES).
+    Packages bool `mapstructure:"packages"`
 }
 ```
 
+<a name="SourceModeSection.PackagesOn"></a>
+### func \(SourceModeSection\) [PackagesOn](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L234>)
+
+```go
+func (s SourceModeSection) PackagesOn() bool
+```
+
+PackagesOn reports whether source\-mode versions may carry a source package: source mode is on and so is its packages setting.
+
 <a name="SourceModeSection.PreviousRuntimeImages"></a>
-### func \(SourceModeSection\) [PreviousRuntimeImages](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L233>)
+### func \(SourceModeSection\) [PreviousRuntimeImages](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L260>)
 
 ```go
 func (s SourceModeSection) PreviousRuntimeImages() []string
@@ -2636,7 +2666,7 @@ func (s SourceModeSection) PreviousRuntimeImages() []string
 PreviousRuntimeImages returns the previous runtime images when source mode is on, and nil when it is off.
 
 <a name="SourceModeSection.RuntimeImage"></a>
-### func \(SourceModeSection\) [RuntimeImage](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L224>)
+### func \(SourceModeSection\) [RuntimeImage](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L251>)
 
 ```go
 func (s SourceModeSection) RuntimeImage() string
@@ -2645,7 +2675,7 @@ func (s SourceModeSection) RuntimeImage() string
 RuntimeImage returns the runtime image when source mode is on, and "" when it is off, the form the dispatcher and the register check take.
 
 <a name="SourceModeSection.WarmPoolsOn"></a>
-### func \(SourceModeSection\) [WarmPoolsOn](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L220>)
+### func \(SourceModeSection\) [WarmPoolsOn](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_deploy.go#L247>)
 
 ```go
 func (s SourceModeSection) WarmPoolsOn() bool

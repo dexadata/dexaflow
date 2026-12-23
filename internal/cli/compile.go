@@ -103,6 +103,10 @@ type compileOptions struct {
 	// sourceMode marks deploy's compile in source mode (#1772): image is the
 	// runtime image, which is never built.
 	sourceMode bool
+	// sourcePackage marks a source mode compile whose project travels as a
+	// source package (ADR 0125): the parser then does not warn about local
+	// imports a build would leave out, since the package carries them.
+	sourcePackage bool
 }
 
 func newCompileCommand() *cobra.Command {
@@ -317,6 +321,7 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 		image:         image,
 		dagVersion:    o.dagVersion,
 		projectConfig: cfg,
+		sourcePackage: o.sourcePackage,
 	}); rerr != nil {
 		return rerr
 	}
@@ -935,6 +940,9 @@ type parserArgs struct {
 	// truth for the config schema; the parser carries zero third-party
 	// Python deps (ADR 0024 + alpha cleanup).
 	projectConfig *domain.LeoflowConfig
+	// sourcePackage sets parserSourcePackageEnv: the project travels as a
+	// source package (ADR 0125), so its local imports ship.
+	sourcePackage bool
 	// stdout receives the parser's own stdout. Nil means the command's stdout,
 	// which is what compile wants; validate --parse discards it, because the
 	// parser announces a scratch file the user never asked for.
@@ -944,6 +952,10 @@ type parserArgs struct {
 	// knows whether that run is the one to report.
 	stderr io.Writer
 }
+
+// parserSourcePackageEnv tells the parser the project travels as a source
+// package (ADR 0125), which carries the local modules dag.py imports.
+const parserSourcePackageEnv = "DEXAFLOW_SOURCE_PACKAGE_COMPILE"
 
 // parserConfigEnv is the env var that carries the resolved project config
 // (JSON) from the CLI to the Python parser. The parser refuses to read a
@@ -1037,6 +1049,9 @@ func runParser(cmd *cobra.Command, command string, a parserArgs) error {
 			return fmt.Errorf("marshaling project config for parser: %w", merr)
 		}
 		env = append(env, parserConfigEnv+"="+string(raw))
+	}
+	if a.sourcePackage {
+		env = append(env, parserSourcePackageEnv+"=1")
 	}
 	pc.Env = env
 	pc.Stdout = cmd.OutOrStdout()

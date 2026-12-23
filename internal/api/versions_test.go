@@ -14,6 +14,8 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/sourcecheck"
+	"github.com/dexadata/dexaflow/internal/sourcepkg"
 )
 
 type fakeVersionRepo struct {
@@ -327,6 +329,63 @@ func TestRegisterVersionChecksSourceMode(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			rec := authGet(server(tc.mode), http.MethodPost, "/api/v2/dags/etl/versions", spec(tc.image, tc.source))
+			if rec.Code != tc.want || !strings.Contains(rec.Body.String(), tc.wantBody) {
+				t.Errorf("register = %d %s, want %d mentioning %q", rec.Code, rec.Body.String(), tc.want, tc.wantBody)
+			}
+		})
+	}
+}
+
+// ADR 0125: a version with a source package registers only in source mode,
+// with packages on and a package that passes its checks; the register runs
+// the same checks the agent runs before it extracts.
+func TestRegisterVersionChecksSourcePackage(t *testing.T) {
+	const rt = "ghcr.io/dexadata/runtime@sha256:abc"
+	const source = "from lib import clean\n"
+	good, err := sourcepkg.Build([]sourcepkg.File{{Path: "dag.py", Data: []byte(source)}, {Path: "lib.py", Data: []byte("def clean(): pass\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsafe := sourcecheck.Encode("dag.py", []byte("not a tar"))
+	spec := func(image string, pkg *domain.SourcePackage) string {
+		b, err := json.Marshal(domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: image, Source: source, SourcePackage: pkg,
+			Tasks: []domain.TaskSpec{{TaskID: "a", Type: "python", Entrypoint: "dag:a"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	pkg := sourcecheck.Encode("dag.py", good)
+	server := func(mode string, packages bool) *gin.Engine {
+		return newTestServer(Dependencies{
+			Observability: ObservabilityDeps{Logger: discardLogger()},
+			Server:        ServerDeps{CORSOrigins: []string{"*"}},
+			Auth: AuthDeps{
+				Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+				RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+			},
+			Execution: ExecutionDeps{SourceModeImage: mode, SourcePackages: packages},
+			Stores:    StoreDeps{Versions: &fakeVersionRepo{created: true}},
+		})
+	}
+	cases := map[string]struct {
+		mode     string
+		packages bool
+		image    string
+		pkg      *domain.SourcePackage
+		want     int
+		wantBody string
+	}{
+		"packages on":        {rt, true, rt, pkg, http.StatusCreated, ""},
+		"packages off":       {rt, false, rt, pkg, http.StatusBadRequest, "execution.source_mode.packages is off"},
+		"source mode off":    {"", true, rt, pkg, http.StatusBadRequest, "only in source mode"},
+		"own image":          {rt, true, "img@sha256:own", pkg, http.StatusBadRequest, "only in source mode"},
+		"package not a tar":  {rt, true, rt, unsafe, http.StatusBadRequest, "not gzip"},
+		"single file source": {rt, false, rt, nil, http.StatusCreated, ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := authGet(server(tc.mode, tc.packages), http.MethodPost, "/api/v2/dags/etl/versions", spec(tc.image, tc.pkg))
 			if rec.Code != tc.want || !strings.Contains(rec.Body.String(), tc.wantBody) {
 				t.Errorf("register = %d %s, want %d mentioning %q", rec.Code, rec.Body.String(), tc.want, tc.wantBody)
 			}
