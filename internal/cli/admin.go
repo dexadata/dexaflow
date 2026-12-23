@@ -48,7 +48,7 @@ type adminFlags struct {
 // precedence: the explicit flag, then DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then
 // the persisted config written by `dexaflow auth login` (pickTokenFor).
 func addAdminFlags(cmd *cobra.Command, f *adminFlags) {
-	cmd.Flags().StringVar(&f.serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&f.serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&f.token, "token", "", serverTokenFlagHelp)
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dexadata/dexaflow/internal/build"
 	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/domain"
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
@@ -48,10 +50,17 @@ func newDagsVersionsCommand() *cobra.Command {
 	return cmd
 }
 
+// rollbackOptions are the flags of `dexaflow rollback`.
+type rollbackOptions struct {
+	serverURL, token, to string
+	yes, skipImageCheck  bool
+	output               string
+}
+
 // newRollbackCommand makes an earlier (or any registered) version of a DAG
 // current again through PUT /api/v2/dags/{dag_id}/currentVersion.
 func newRollbackCommand() *cobra.Command {
-	var serverURL, token, to string
+	var o rollbackOptions
 	cmd := &cobra.Command{
 		Use:   "rollback <dag_id>",
 		Short: "Make an earlier registered version of a DAG current again.",
@@ -60,35 +69,122 @@ func newRollbackCommand() *cobra.Command {
 			"label (bundle_version) or a version number from `dexaflow dags versions`, matched as a label first " +
 			"and then as a number. Runs that already " +
 			"exist keep the version they started with, and the DAG stays paused or unpaused as it is. " +
-			"Nothing is rebuilt: the version's pinned image is used as registered.",
-		Args: cobra.ExactArgs(1),
+			"Nothing is rebuilt: the version's pinned image is used as registered, so rollback first checks " +
+			"that the registry still holds it (--skip-image-check skips that). It prints the server it changes " +
+			"and, on a terminal, asks before a remote server is changed (--yes for automation).",
+		Example: "  dexaflow rollback etl\n  dexaflow rollback etl --to 3 --yes --output json",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dagID := args[0]
-			c, err := newAPIClient(cmd, serverURL, token)
-			if err != nil {
-				return err
-			}
-			ctx := cmdContext(cmd)
-			versions, err := listVersions(ctx, c, dagID)
-			if err != nil {
-				return err
-			}
-			target, err := rollbackTarget(dagID, versions, to)
-			if err != nil {
-				return err
-			}
-			return setCurrentVersion(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), c, dagID, target)
+			return runRollback(cmd, args[0], o)
 		},
 	}
-	addServerFlags(cmd, &serverURL, &token)
-	cmd.Flags().StringVar(&to, "to", "", "version to make current: matched first as a label, then as a version number (default: the one before the current version)")
+	addServerFlags(cmd, &o.serverURL, &o.token)
+	cmd.Flags().StringVar(&o.to, "to", "", "version to make current: matched first as a label, then as a version number (default: the one before the current version)")
+	cmd.Flags().BoolVarP(&o.yes, "yes", "y", false, "do not ask before changing a remote server's current version")
+	cmd.Flags().BoolVar(&o.skipImageCheck, "skip-image-check", false, "switch without checking that the registry still holds the version's pinned image")
+	cmd.Flags().StringVar(&o.output, "output", outputText, "output format: text, or json for one JSON document on stdout (human lines go to stderr)")
 	return cmd
+}
+
+// rollbackReport is the --output json document of a rollback.
+type rollbackReport struct {
+	DagID   string `json:"dag_id"`
+	Server  string `json:"server"`
+	Changed bool   `json:"changed"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to"`
+}
+
+// runRollback resolves the server and the target version, checks the
+// target's pinned image, asks on a terminal, and makes the version current.
+func runRollback(cmd *cobra.Command, dagID string, o rollbackOptions) error {
+	if o.output != outputText && o.output != outputJSON {
+		return fmt.Errorf("--output must be %s or %s, not %q", outputText, outputJSON, o.output)
+	}
+	human := cmd.OutOrStdout()
+	if o.output == outputJSON {
+		human = cmd.ErrOrStderr()
+	}
+	choice, token, err := resolveServerChoiceToken(cmd, o.serverURL, o.token)
+	if err != nil {
+		return err
+	}
+	if _, werr := fmt.Fprintf(human, "server:     %s (%s)\n", choice.URL, choice.Source); werr != nil {
+		return werr
+	}
+	c, err := httpclient.NewAPI(choice.URL, token)
+	if err != nil {
+		return fmt.Errorf("building the API client: %w", err)
+	}
+	ctx := cmdContext(cmd)
+	versions, err := listVersions(ctx, c, dagID)
+	if err != nil {
+		return err
+	}
+	target, err := rollbackTarget(dagID, versions, o.to)
+	if err != nil {
+		return err
+	}
+	if !target.current {
+		if cerr := checkRollbackImage(ctx, cmd.ErrOrStderr(), dagID, target, o.skipImageCheck); cerr != nil {
+			return cerr
+		}
+		if shouldConfirm(choice.URL, o.yes, cmdInteractive(cmd)) &&
+			!confirmPrompt(cmd.InOrStdin(), human, fmt.Sprintf("Make %s version %s (#%d) current on %s?", dagID, target.label, target.number, choice.URL)) {
+			return errors.New("rollback aborted")
+		}
+	}
+	change, err := setCurrentVersion(ctx, human, cmd.ErrOrStderr(), c, dagID, target)
+	if err != nil || o.output != outputJSON {
+		return err
+	}
+	return printRollbackReport(cmd.OutOrStdout(), dagID, choice.URL, change)
+}
+
+// printRollbackReport writes the --output json document of a rollback.
+func printRollbackReport(w io.Writer, dagID, serverURL string, change *apiclient.DagCurrentVersionChange) error {
+	report := rollbackReport{DagID: dagID, Server: serverURL, Changed: change.Changed, To: valueOf(change.To.BundleVersion)}
+	if change.From != nil {
+		report.From = valueOf(change.From.BundleVersion)
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(report)
+}
+
+// checkRollbackImage checks that the registry still holds the image target
+// pins (#2826): after retention or garbage collection a rollback would
+// succeed and every next run fail with ErrImagePull. A version with no
+// recorded image, or a registry the CLI cannot read (credentials), is a note
+// and the rollback goes on; an image the registry does not have stops it,
+// unless skip.
+func checkRollbackImage(ctx context.Context, warn io.Writer, dagID string, target listedVersion, skip bool) error {
+	if skip {
+		return nil
+	}
+	if target.image == "" {
+		_, err := fmt.Fprintf(warn, "note: %s version %s (#%d) recorded no image, so the registry was not checked\n", dagID, target.label, target.number)
+		return err
+	}
+	_, rerr := registryFor(ctx, nil).Resolve(ctx, target.image)
+	switch {
+	case rerr == nil:
+		return nil
+	case build.IsManifestNotFound(rerr):
+		return fmt.Errorf("%s version %s (#%d) pins %s, which is not in the registry (%w), so its runs would fail to pull it; "+
+			"deploy that content again as a new version, or pass --skip-image-check if the image is reachable another way",
+			dagID, target.label, target.number, target.image, rerr)
+	default:
+		_, err := fmt.Fprintf(warn, "note: could not check that the registry holds %s (%v); rolling back anyway. Check the credentials (dexaflow registry login)\n",
+			target.image, rerr)
+		return err
+	}
 }
 
 // addServerFlags adds the --server and --token flags every control-plane
 // command takes.
 func addServerFlags(cmd *cobra.Command, serverURL, token *string) {
-	cmd.Flags().StringVar(serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(token, "token", "", serverTokenFlagHelp)
 }
 
@@ -271,9 +367,9 @@ func findVersion(dagID string, versions []listedVersion, sel string) (listedVers
 	return listedVersion{}, fmt.Errorf("%s has no version %q; list them with `dexaflow dags versions %s`", dagID, sel, dagID)
 }
 
-// setCurrentVersion asks the control plane to make target current and prints
-// what changed.
-func setCurrentVersion(ctx context.Context, out, warn io.Writer, c *apiclient.ClientWithResponses, dagID string, target listedVersion) error {
+// setCurrentVersion asks the control plane to make target current, prints
+// what changed and returns the change.
+func setCurrentVersion(ctx context.Context, out, warn io.Writer, c *apiclient.ClientWithResponses, dagID string, target listedVersion) (*apiclient.DagCurrentVersionChange, error) {
 	label := target.label
 	body := apiclient.DagCurrentVersionRequest{Version: &label}
 	if label == "" {
@@ -282,13 +378,13 @@ func setCurrentVersion(ctx context.Context, out, warn io.Writer, c *apiclient.Cl
 	}
 	resp, err := c.SetDagCurrentVersionWithResponse(ctx, dagID, body)
 	if err != nil {
-		return fmt.Errorf("making version %d of %s current: %w", target.number, dagID, err)
+		return nil, fmt.Errorf("making version %d of %s current: %w", target.number, dagID, err)
 	}
 	if resp.StatusCode() != http.StatusOK {
-		return apiStatusError(resp.StatusCode(), resp.Body)
+		return nil, apiStatusError(resp.StatusCode(), resp.Body)
 	}
 	if resp.JSON200 == nil {
-		return errors.New("the control plane answered without a body")
+		return nil, errors.New("the control plane answered without a body")
 	}
 	change := resp.JSON200
 	if change.Warnings != nil {
@@ -297,7 +393,7 @@ func setCurrentVersion(ctx context.Context, out, warn io.Writer, c *apiclient.Cl
 	to := describeVersion(&change.To)
 	if !change.Changed {
 		_, werr := fmt.Fprintf(out, "%s already runs %s; nothing changed.\n", dagID, to)
-		return werr
+		return change, werr
 	}
 	from := "no version"
 	if change.From != nil {
@@ -306,7 +402,7 @@ func setCurrentVersion(ctx context.Context, out, warn io.Writer, c *apiclient.Cl
 	_, werr := fmt.Fprintf(out, "%s: current version changed from %s to %s.\n"+
 		"New runs use %s from the next scheduler tick; runs already created keep their version.\n",
 		dagID, from, to, to)
-	return werr
+	return change, werr
 }
 
 // describeVersion names a version as "label (#n)".

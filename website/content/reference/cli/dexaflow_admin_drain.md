@@ -23,7 +23,7 @@ dexaflow admin drain [flags]
   -h, --help                     help for drain
       --no-wait                  pause every DAG but do not wait for active runs
       --poll-interval duration   how often to re-check for active runs (default 5s)
-      --server string            control plane base URL (default: config server_url)
+      --server string            control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --timeout duration         max time to wait for active runs to drain (default 10m0s)
       --token string             JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
       --wait                     poll active runs until they drain (default true)

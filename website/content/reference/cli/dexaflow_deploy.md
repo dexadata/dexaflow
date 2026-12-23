@@ -23,17 +23,17 @@ dexaflow deploy [path | dag_id] [flags]
       --dag-version string     DAG version label (default: c- and a hash of the DAG's content, which git does not change)
       --dockerfile string      Dockerfile path relative to the DAG directory (default "Dockerfile")
       --follow                 follow the run: print task state changes and logs, the UI link, and exit with the run's result
-      --force                  build, push and register even when the default content label is already deployed
+      --force                  register even when the default content label is already deployed (skips the content check); an image the registry already holds for the label is still reused, add --rebuild to build it again
   -h, --help                   help for deploy
       --no-source-mode         build and push an image even when a target, the workspace defaults or the cluster set source_mode_image
       --output string          output format: text, or json for one JSON document on stdout (human lines go to stderr) (default "text")
       --paused                 leave the DAG paused after this deploy, new or not (default: a new DAG follows is_paused_upon_creation, else the server's dags_are_paused_at_creation; a redeploy keeps is_paused)
       --plan                   say per DAG what would be built, pushed and registered, and why, without doing any of it
       --platform strings       image platform to build for, os/arch (repeatable or comma-separated), over build.platforms in dexaflow.yaml, the target and the workspace defaults (default linux/amd64)
-      --rebuild                build and push the image even when the registry already holds one for this content label, and build its dependency image again
+      --rebuild                build and push the image even when the registry already holds one for this content label, and build its dependency image again (builds nothing when the label is already the current version: give a new --dag-version for that)
       --registry string        image registry prefix to push to, over every other source (then DEXAFLOW_REGISTRY, dexaflow.yaml, the target, the workspace defaults, the config file, the cluster's deploy defaults)
-      --server string          control plane base URL, over --target (default: the target in use, then server_url from the config file)
-      --skip-build             register the image already in the registry (no build or push; the digest is read from the registry) but still recompile dag.json from dexaflow.yaml/dag.py
+      --server string          control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
+      --skip-build             register the image already in the registry (no build or push; the digest is read from the registry once, for the dry run and the register) but still recompile dag.json from dexaflow.yaml/dag.py; refuses --rebuild, and --builder and --no-source-mode do nothing with it
       --timeout duration       with --follow, stop following after this long (e.g. 30m) and exit 3; the run keeps going (default: no limit)
       --token string           JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
       --trigger                trigger a run immediately after registering

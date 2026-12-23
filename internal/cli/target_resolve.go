@@ -287,4 +287,9 @@ func saveSession(cmd *cobra.Command, server, token string) error {
 // control plane. The flag has no default on purpose: a default read from the
 // environment would print the token in --help, and would make the legacy
 // LEOFLOW_TOKEN beat DEXAFLOW_TOKEN. pickTokenFor reads the variables.
+// serverFlagHelp is the help of the --server flag of every command that
+// resolves its server with resolveServer, in its precedence.
+const serverFlagHelp = "control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, " +
+	"then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)"
+
 const serverTokenFlagHelp = "JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)"

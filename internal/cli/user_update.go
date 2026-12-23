@@ -70,7 +70,7 @@ func newUpdateUserCommand() *cobra.Command {
 		},
 	}
 	fl := cmd.Flags()
-	fl.StringVar(&f.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	fl.StringVar(&f.serverURL, "server", "", serverFlagHelp)
 	fl.StringVar(&f.token, "token", "", "admin "+serverTokenFlagHelp)
 	fl.StringVar(&f.id, "id", "", "id of the user to change")
 	fl.StringVar(&f.email, "email", "", "email of the user to change, instead of --id")

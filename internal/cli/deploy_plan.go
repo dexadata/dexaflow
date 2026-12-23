@@ -272,3 +272,27 @@ func skipWhy(do bool, skip string) string {
 func planSummary(n int, dir string) string {
 	return "Planned " + strconv.Itoa(n) + " DAG(s) from " + dir + "; nothing was built, pushed or registered\n"
 }
+
+// planSkipBuildImage checks, for a plan of a --skip-build deploy, that the
+// registry holds the image the deploy would register (#2824): the deploy
+// pins that tag's digest, so an image the registry does not have makes the
+// plan refused, as the deploy would stop. A registry the plan cannot read is
+// a note.
+func planSkipBuildImage(ctx context.Context, warn io.Writer, res *deployResult, in planInput) error {
+	if !in.skipBuild || in.sourceMode || res.Status == deployStatusRefused || res.Plan == nil || !res.Plan.Register {
+		return nil
+	}
+	_, err := in.registry.Resolve(ctx, in.image)
+	switch {
+	case err == nil:
+		return nil
+	case build.IsManifestNotFound(err):
+		res.Status = deployStatusRefused
+		res.Plan.Register = false
+		res.Plan.Reason = fmt.Sprintf("refused: --skip-build registers %s, which is not in the registry (%v); build and push it first, or drop --skip-build", in.image, err)
+		return nil
+	default:
+		_, werr := fmt.Fprintf(warn, "note: could not check that the registry holds %s (%v); the deploy reads it again\n", in.image, err)
+		return werr
+	}
+}

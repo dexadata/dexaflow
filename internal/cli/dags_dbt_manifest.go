@@ -58,7 +58,7 @@ func newDagsDbtManifestCommand() *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().StringVar(&version, "version", "", "DAG version (default: the current one)")
 	cmd.Flags().StringVar(&group, "group", "", "dbt_group whose manifest to export, when the DAG embeds several")

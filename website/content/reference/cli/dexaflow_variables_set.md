@@ -22,7 +22,7 @@ dexaflow variables set <key> [value] [flags]
 ```
       --description string   human-readable description
   -h, --help                 help for set
-      --server string        control plane base URL (default: config server_url)
+      --server string        control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --token string         JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
       --value-stdin          read the value from stdin instead of the positional argument
 ```
