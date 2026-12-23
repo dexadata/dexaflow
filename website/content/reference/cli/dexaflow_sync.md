@@ -44,7 +44,7 @@ dexaflow sync <dir> [flags]
       --prune               pause the DAGs the target holds and the workspace does not (never deletes)
       --registry string     image registry prefix to push to, over every other source (then DEXAFLOW_REGISTRY, dexaflow.yaml, the target, the workspace defaults, the config file, the cluster's deploy defaults)
       --rollback            make current again the older registered version a behind DAG's content equals (default: report it and leave it)
-      --server string       control plane base URL, over --target (default: the target in use, then server_url from the config file)
+      --server string       control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --token string        JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
   -y, --yes                 skip the confirmation prompt (for automation; required for --prune without a terminal)
 ```

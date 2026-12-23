@@ -371,7 +371,7 @@ func streamTaskLogs(ctx context.Context, w io.Writer, prefix, base, token, dagID
 // subcommands. resolveServerToken falls back to DEXAFLOW_TOKEN or LEOFLOW_TOKEN,
 // then to the persisted session, when the flag is not given.
 func addRunsFlags(cmd *cobra.Command, serverURL, token *string) {
-	cmd.Flags().StringVar(serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(token, "token", "", serverTokenFlagHelp)
 }
 

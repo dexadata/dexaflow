@@ -58,7 +58,7 @@ func newDagsListCommand() *cobra.Command {
 			return printDagList(cmd.OutOrStdout(), resp.JSON200)
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
@@ -146,7 +146,7 @@ func newDagsDeleteCommand() *cobra.Command {
 			return werr
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().BoolVar(&deregister, "deregister", false, "remove the DAG artifact entirely, not just its run history")
 	cmd.Flags().BoolVar(&keepSchedule, "keep-schedule", false, "keep the schedule's place: it continues after the newest cleared run instead of starting over")

@@ -37,7 +37,7 @@ func newPushCommand() *cobra.Command {
 			return runPush(cmd, args[0], serverURL, token, pushImage{ref: image, project: project})
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().StringVar(&project, "project", "", "project directory whose dexaflow.yaml gives registry.auth_method (default: the dag.json's directory when it holds one, else the working directory)")
 	cmd.Flags().StringVar(&image, "image", "", "image to register instead of the one in dag.json; a tag is resolved to its digest, a <repository>@sha256:<digest> is used as given")

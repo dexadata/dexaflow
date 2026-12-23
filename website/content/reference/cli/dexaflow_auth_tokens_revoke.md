@@ -17,7 +17,7 @@ dexaflow auth tokens revoke <token-id> [flags]
 
 ```
   -h, --help                        help for revoke
-      --server string               control plane base URL, over --target (default: the target in use, then server_url from the config file)
+      --server string               control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --token dexaflow auth login   session JWT of a signed-in user; prefer leaving it out: the command reads DEXAFLOW_TOKEN, then the saved session from dexaflow auth login, and a value passed here shows in ps and shell history. An API token cannot manage tokens
 ```
 
