@@ -90,3 +90,17 @@ def test_task_default_args_win_over_the_dags(monkeypatch, tmp_path):
     """
     args = _compile(monkeypatch, tmp_path, source)["job"]["operator_args"]
     assert args["default_args"] == {"owner": "data", "location": "EU"}
+
+
+def test_task_group_default_args_sit_between_the_dags_and_the_tasks(monkeypatch, tmp_path):
+    # Airflow layers dag, then group (outer to inner), then the task's own.
+    source = """
+        from airflow.sdk import DAG, TaskGroup
+        from airflow.providers.google.cloud.operators.bigquery import BigQueryInsertJobOperator
+        with DAG("g", default_args={"gcp_conn_id": "dagconn", "owner": "data"}):
+            with TaskGroup("outer", default_args={"gcp_conn_id": "groupconn", "location": "US"}):
+                with TaskGroup("inner", default_args={"location": "EU"}):
+                    BigQueryInsertJobOperator(task_id="job", configuration={})
+    """
+    args = _compile(monkeypatch, tmp_path, source)["outer.inner.job"]["operator_args"]
+    assert args["default_args"] == {"gcp_conn_id": "groupconn", "owner": "data", "location": "EU"}
