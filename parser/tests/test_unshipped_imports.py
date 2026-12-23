@@ -82,3 +82,14 @@ def test_a_virtualenv_in_the_project_is_not_named(monkeypatch, tmp_path, capsys)
 def test_a_dag_source_spelled_with_dot_slash_is_checked(monkeypatch, tmp_path, capsys):
     _compile(monkeypatch, _project(tmp_path), {"dag_source": "./dag.py"})
     assert "helpers.py" in capsys.readouterr().err
+
+
+def test_a_project_under_the_interpreter_prefix_is_still_checked(monkeypatch, tmp_path, capsys):
+    # python:3.x images install under /usr/local; a project below it is not
+    # installed code.
+    project = tmp_path / "src" / "p"
+    project.mkdir(parents=True)
+    _project(project)
+    monkeypatch.setattr("sys.prefix", str(tmp_path))
+    _compile(monkeypatch, project, {})
+    assert "helpers.py" in capsys.readouterr().err

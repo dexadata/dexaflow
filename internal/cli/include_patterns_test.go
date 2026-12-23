@@ -120,3 +120,31 @@ func TestIncludePathsPatternRefusals(t *testing.T) {
 		})
 	}
 }
+
+// A match whose own name Docker reads as a pattern cannot be copied by name;
+// the compile says so instead of refusing an entry the user never wrote, and
+// a lenient load keeps the config.
+func TestIncludePathsPatternMatchNamedLikeAPattern(t *testing.T) {
+	dir := versionProject(t, "include_paths: [\"lib/*\"]\n")
+	writeProjectFile(t, dir, "lib/a[1].sql", "x\n")
+	if _, err := loadProjectConfig(dir); err == nil || !strings.Contains(err.Error(), "lib/a[1].sql") || !strings.Contains(err.Error(), "rename") {
+		t.Fatalf("err = %v, want a refusal naming the match", err)
+	}
+	if p, ok := projectAt(dir); !ok || p.DagID != "etl" {
+		t.Fatalf("discovery = %+v, want the project's own config", p)
+	}
+}
+
+// A .dockerignore that cannot be read fails a strict load, as the build reads
+// it too, but discovery keeps the project's config.
+func TestIncludePathsPatternUnreadableDockerignore(t *testing.T) {
+	dir := versionProject(t, "include_paths: [\"lib/*\"]\n")
+	writeProjectFile(t, dir, "lib/a.sql", "x\n")
+	writeProjectFile(t, dir, ".dockerignore/x", "")
+	if _, err := loadProjectConfig(dir); err == nil {
+		t.Fatal("a strict load read past an unreadable .dockerignore")
+	}
+	if p, ok := projectAt(dir); !ok || p.DagID != "etl" {
+		t.Fatalf("discovery = %+v, want the project's own config", p)
+	}
+}
