@@ -437,7 +437,13 @@ func deployProjects(cmd *cobra.Command, projects []Project, o deployOptions) []d
 		verb = "planning"
 	}
 	var failed []deployFailure
-	for _, p := range projects {
+	for i, p := range projects {
+		if cerr := cmdContext(cmd).Err(); cerr != nil {
+			// Ctrl-C (or a canceled pipeline): the rest is not started, and
+			// says so once, instead of each failing on the canceled context
+			// (#2830).
+			return append(failed, notStarted(errOut, projects[i:], cerr, o.report)...)
+		}
 		devPrintf(out, "==> %s %s (%s)\n", verb, p.DagID, p.Path)
 		if derr := runDeploy(cmd, p.Path, o); derr != nil {
 			failed = append(failed, deployFailure{dagID: p.DagID, err: derr})
@@ -445,6 +451,21 @@ func deployProjects(cmd *cobra.Command, projects []Project, o deployOptions) []d
 			devPrintf(errOut, "    FAILED %s: %v\n", p.DagID, derr)
 		}
 	}
+	return failed
+}
+
+// notStarted records the projects an interrupted deploy --all did not start,
+// each failing with cause, and says so once on errOut.
+func notStarted(errOut io.Writer, rest []Project, cause error, report *deployReport) []deployFailure {
+	ids := make([]string, len(rest))
+	failed := make([]deployFailure, len(rest))
+	for i, p := range rest {
+		ids[i] = p.DagID
+		err := fmt.Errorf("not started: the deploy was interrupted (%w)", cause)
+		failed[i] = deployFailure{dagID: p.DagID, err: err}
+		report.addFailure(p.DagID, err)
+	}
+	devPrintf(errOut, "interrupted: %d project(s) not started: %s\n", len(rest), strings.Join(ids, ", "))
 	return failed
 }
 
