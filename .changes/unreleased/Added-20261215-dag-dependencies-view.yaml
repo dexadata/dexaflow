@@ -1,3 +1,0 @@
-kind: Added
-body: '**DAG dependencies view** (#2344): the UI''s dependencies graph (`/ui/dependencies`) shows the DAGs of the tenant tied by `ExternalTaskSensor` and `TriggerDagRunOperator`, read from the current version of each active DAG, instead of an empty graph.'
-time: 2026-12-15T13:00:00.000000+00:00

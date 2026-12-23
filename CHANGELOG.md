@@ -6,6 +6,207 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Upgrade
+
+- **Every DAG gets a new version label once** (ADR 0122): the default `--dag-version` becomes `c-<content hash>`, so the first deploy after upgrading the CLI pushes one code layer and registers one new version per DAG, and `dexaflow status` and `dexaflow sync` show every DAG as drift until then. Nothing changes for a DAG deployed with an explicit `--dag-version`. See [Upgrading to 0.6.3: the default version label names the content only](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-063-the-default-version-label-names-the-content-only).
+
+### Added
+
+- **Sign-in rate limits shared through Postgres without Redis** (#2734): a Cluster server with no Redis configured counts the sign-in rate limits of every API replica in the `UNLOGGED` table `rate_limit_counters` (migration 070), so the configured limit holds across replicas; Redis installs are unchanged and Lite still counts in process.
+- **Live log tail on Postgres without Redis** (#2733): a Cluster server with no Redis configured streams the live tail over Postgres `LISTEN/NOTIFY`, so a follower on any API replica sees the lines an agent stream sends to any other. Each replica holds one listening connection of its own, batches are split under the 8,000 byte `NOTIFY` limit, and the on_demand probe reads the `UNLOGGED` table `log_tail_followers` (migration 070). `logs.tail.publish` defaults to `on_demand` there and `always` is refused, since every `NOTIFY` takes the commit lock. Lite keeps the in-process tail.
+- **`datastore: postgres` runs the Cluster edition without Redis** (#2735, ADR 0117): the new `datastore` setting (Helm `datastore`, `DEXAFLOW_DATASTORE`) is `redis`, `postgres`, or unset, which keeps choosing by whether `redis.*` is configured. With `postgres` the chart renders without Redis, XCom, the live tail and the sign-in rate limits live in Postgres and the dashboard cache in each replica's memory. Set it with `redis.*` still configured to move an install off Redis: XCom reads fall back to Redis for the values pushed before, nothing else uses Redis, and Redis no longer counts toward `/readyz`; remove `redis.*` after one XCom TTL (7 days). New page: Datastore profiles.
+- **Per-tenant and per-token API request limits** (#2739): `server.rate_limit.per_tenant`, `.per_token` and `.writes` (`rate` per second and `burst`) bound the authenticated `/api/` and `/ui/` requests of one tenant, one credential, and one tenant's writes; off by default. A request over a budget gets `429` with `Retry-After`, counted in `dexaflow_api_requests_limited_total`. A request spends from all its budgets or none, so a credential over its own budget leaves its tenant's budget to the others. With Redis configured every replica spends one shared set of token buckets (one Lua call per request); without it, or while Redis fails, each replica enforces `1/server.rate_limit.replicas` of each budget, with no database write. Sign-in and health routes are not limited.
+- **`TriggerDagRunOperator`** (#2343): the scheduler creates the run of `trigger_dag_id` in the same tenant itself, with no pod, with `conf`, `logical_date` (a literal, or the source run's own with `"{{ logical_date }}"`), `trigger_run_id`, `reset_dag_run`, `skip_when_already_exists` and `fail_when_dag_is_paused`, and with `wait_for_completion` waits in `deferred` until the run ends. Without `trigger_run_id` the run id is derived from the source run and task, so a retry or a scheduler failover never starts a second run. The operator was refused at compile before; a subclass still is. Upgrade every replica before deploying a DAG that uses it: an older version does not know the task type.
+- **DAG dependencies view** (#2344): the UI's dependencies graph (`/ui/dependencies`) shows the DAGs of the tenant tied by `ExternalTaskSensor` and `TriggerDagRunOperator`, read from the current version of each active DAG, instead of an empty graph.
+- **ExternalTaskMarker** (#2344): the marker compiles (it runs `true`), and clearing it, from the task instance clear or the run clear, also clears the task it names and its downstream in the other DAG's runs at the same logical date, recursively up to `recursion_depth`. The dry run lists the other DAGs' task instances too. A subclass stays refused.
+- **OpenLineage events** (#760, ADR 0059): with `lineage.enabled`, the scheduler posts a `START` and a `COMPLETE` or `FAIL` RunEvent for each DAG run, and a `COMPLETE` or `FAIL` for each task instance that ran, to `lineage.url` (OpenMetadata, Marquez or any OpenLineage HTTP endpoint). Sent from a queue off the tick, counted in `dexaflow_lineage_events_total`. Off by default; datasets come next.
+- **Admins change a local user's roles and password** (#2229): `PATCH /api/v2/users/{user_id}` now also takes `roles`, which replaces the user's roles, and `password`, which sets a new one and ends the user's sessions, next to `is_active`. Each part is audited (`user.roles_set`, `user.password_set`). Roles and passwords of a single sign-on or trusted issuer user come from the identity provider and are refused, and no change may leave a tenant without an active admin. `dexaflow auth update-user` does the same from the command line, naming the user by `--id` or `--email`.
+- **`BranchDateTimeOperator` and `BranchDayOfWeekOperator` are supported** (#2349): they compile to a `time_branch` task that the scheduler decides with no pod, following `follow_task_ids_if_true` or `follow_task_ids_if_false` as Airflow does, a task group id included. Time bounds are read in the DAG's timezone, and `use_task_logical_date` decides on the run's logical date. Register a DAG that uses them only once every replica runs 0.6.3. A subclass of either stays refused.
+- **The server can be served under a path prefix** (#1145). Set
+  `server.base_path` (Helm `config.basePath`), such as `/dexaflow`, to share a
+  host by path with other tools. The UI and the API answer under the prefix,
+  every redirect, cookie path and page link follows it, and `/healthz` and
+  `/readyz` still answer at the root for the probes. The chart refuses an
+  ingress path outside the prefix. `server.public_url`,
+  `auth.oidc.redirect_url` and the redirect URL registered at the identity
+  provider must include it. Empty (default) serves at the root as before.
+- **Your own `BaseBranchOperator` subclass and `BranchSQLOperator` are supported, and a branch may return a task group id** (#2349): the runtime calls the subclass's `choose_branch` after rendering its template fields, `BranchSQLOperator` runs as a provider operator whose choice becomes the branch decision, and a group id follows the group's root tasks, as in Airflow. These need the agent and runtime of 0.6.3 in the DAG's image, and every replica on 0.6.3 before such a DAG is registered. A subclass that overrides `execute`, `do_branch` or `skip_all_except` is refused.
+- **The UI's behavior switches are settings, and the Admin menu lists Pools in the cluster edition** (#1930): `ui.hide_paused_dags_by_default`, `ui.require_confirmation_dag_change`, `ui.default_wrap`, `ui.dashboard_alert` (home page banners), `ui.rerun_with_latest_version` and `ui.external_log_url` with `ui.external_log_name`, a button in the log view that opens the attempt's logs in another system such as Kibana or Grafana. Helm: `ui.hidePausedDagsByDefault`, `ui.requireConfirmationDagChange`, `ui.defaultWrap`, `ui.dashboardAlerts`, `ui.rerunWithLatestVersion` and `ui.externalLog`. Every default keeps the UI as it was. Pools shows in the menu for a user who may read pools when the server serves real pools.
+- **MCP monitoring reads and an authoring guide**: `dexaflow-mcp` gains `list_runs` (a DAG's runs newest first, filtered by state, with duration and the version each ran), `get_dag` (one DAG's schedule, next run, paused flag, import errors, latest run and current version in one call) and `list_dag_versions` (whether a deploy reached the control plane, or a rollback happened). `list_dags` now carries each DAG's schedule, next run, import errors and tags, and filters by `paused`. The `dexaflow://authoring-guide` resource and the `dag_authoring` prompt teach a model to write a `dag.py` and `dexaflow.yaml` that compile, check them with `dexaflow validate` and `dexaflow compile`, and hand the deploy to `dexaflow deploy` or CI: the server still never writes, compiles or deploys a DAG (ADR 0050 D5 and D6).
+- **Warm pods carry the executor policy, which can now force labels and
+  annotations, and the chart exposes it** (#1479, ADR 0063 Amendment A).
+  `executor.policy` and `execution.warm_pools_enabled` may now be set together:
+  every warm pod gets the forced runtime class, service account, node selector,
+  tolerations, labels and annotations, so a task that sets no placement of its
+  own runs on a warm worker exactly as on a dedicated pod (one that does takes
+  a dedicated pod, as before). `force.labels` and `force.annotations` are new,
+  merged over the task's with the policy winning, so a NetworkPolicy or an
+  admission policy can select every task pod, warm or dedicated, by one label.
+  The chart's new `executor.policy` value is written into the mounted server
+  config file.
+- **OpenLineage events of dbt tasks carry their datasets** (#760, ADR 0059 Amendment C): when `lineage.enabled` is on, a dbt task that succeeds reports the tables and views its run read and wrote, read by the agent from the run's own `run_results.json` and `manifest.json`, so the names carry the database and schema the task wrote to. Namespaces follow the OpenLineage naming conventions for Postgres, Redshift, Trino, MySQL, Snowflake, BigQuery, Databricks and DuckDB, from the task's managed connection. The list is stored as the task's `_lineage` XCom.
+- **The task state store: a resumable operator reattaches to its job on a retry instead of submitting it again** (#2854, [ADR 0124](https://dexaflow.dexadata.ai/project/adrs/0124-task-state-store/)): `context["task_state_store"]` is now provided, as on Airflow 3.3. Operators built on the Task SDK's `ResumableJobMixin`, such as `BigQueryInsertJobOperator`, logged "task_state_store not available, crash recovery is disabled" and every retry, after a Spot preemption for example, submitted and paid for the same job again. The values survive a task's retries, are wiped when it is cleared, expire after `retention.task_state_store_days` (30 days by default), and only the running attempt may write them. Migration 074 creates the table; a rollback drops it.
+
+### Changed
+
+- **XCom on Postgres is fit for the Cluster edition** (#2732): the Postgres XCom store (Lite, and a Cluster server without Redis) writes each value to `xcom_values` (migration 070), which carries the tenant with the row security policy of ADR 0104 on the table and each partition, is partitioned by expiry day so the sweep truncates a slot whose values all expired instead of deleting rows, and commits the value together with its index row, so a failed index write leaves no orphan value. Pushes of one key take turns, so a retried push never leaves two copies. Until a later contract step every value is also written to `xcom_store`, which the previous release reads, so a `helm rollback` keeps every value of the runs in flight; reads take the newest copy. A server with `database.row_level_security` keeps booting: the migration turns row security on for the new tables when it is on for `xcom_index`, and `dexaflow-migrate rls` skips a table the database does not have yet.
+- **Grid polls share one read** (#2737): the grid's task summaries of one DAG and run set are shared by every open grid for `ui.grid_cache_ttl` (default 1s), in the dashboard cache's store (Redis when configured, process memory otherwise), so fifty tabs on one DAG cost one read per TTL instead of fifty. The auth chain still runs on every poll and the key names the tenant. A browser that just wrote reads past the cache, so it sees its own change at once; other viewers see it about one TTL later. `0` turns it off. Counted in `dexaflow_aggregate_cache_lookups_total` with `kind="grid_summaries"`.
+- **The live log tail on Redis uses Streams instead of pub/sub** (#2738): each followed attempt has a stream of about its last 500 lines that expires 2 minutes after its last line, so a follower whose replica loses its Redis connection resumes where it stopped instead of missing the lines in between. Each replica reads all its followers with at most eight blocking reads on a Redis client of its own, so followers no longer take connections from XCom, and `logs.tail.publish: on_demand` checks for followers with one `ZCOUNT` that a Redis Cluster answers from one node. During a rolling upgrade from 0.6.2 or older, a follower on a replica of the other version may see no live lines until the rollout ends; the full log stays in the log sink.
+- **`pkg/client`: `PatchUserRequest.IsActive` is now a `*bool`**, and the type gained `Roles` and `Password` (#2229): a body may now change any of the three, so each is optional. Go code that built the request with `IsActive: false` sets a pointer instead.
+- **Every refused sign-in and request names its reason for the operator**
+  (#655). The request log line carries `auth_reason` (for example
+  `token_expired`, `token_user_inactive`, `api_token_revoked`,
+  `missing_permission`,
+  `unknown_user`, `wrong_password`), password and break-glass audit entries
+  carry the `reason` and `request_id`, and the OIDC and IAP denial log lines
+  carry the `request_id`. The client still hears only the generic answer, now
+  with the request id: in the `request_id` field of every error body, and as a
+  reference on the sign-in page a refused single sign-on lands on. An inbound
+  `X-Request-Id` that is not 1 to 128 letters, digits, `.`, `_`, `:` or `-` is
+  replaced. The reasons and what to change for each are on the new page
+  Operate > Auth refusals.
+- **A single sign-on session renews for 8 hours, not a day** (#2687). The
+  identity provider is asked only at sign-in, so a user disabled there kept
+  renewing until `auth.jwt.max_lifetime_seconds`. Tokens minted after an OIDC,
+  IAP, CLI device or trusted-issuer sign-in now carry an `sso` claim, and such
+  a session renews only up to the new `auth.jwt.sso_max_lifetime_seconds`
+  (default 28800, Helm `auth.ssoSessionMaxLifetimeSeconds`), or the general
+  ceiling when that is shorter. Users signed in with single sign-on sign in
+  again after 8 hours, also where `auth.jwt.max_lifetime_seconds` is 0; set
+  the new value to 0 to keep the old behavior. Password
+  sessions are unchanged, and sessions from before the upgrade keep the general
+  ceiling until they lapse.
+- **Smaller costs found by the performance audit** (#1620): reopening a log stream in the segmented object layout lists the attempt's segments once instead of fetching every stored segment; the parsed DAG spec cache releases the current version of a DAG not read for an hour, so it no longer keeps one for every DAG ever read; and a control-plane process warns at boot when twice its database pools (`database.max_open_conns` plus `database.scheduler_max_conns` and `database.agent_max_conns`) do not fit the server's connection slots.
+- **`pkg/client`: `ClientInterface` and `ClientWithResponsesInterface` gained `GetExternalLogUrl`** (#1930), for the new external log link endpoint. Go code that implements either interface itself (a fake in a test, for example) adds the method.
+- **The default version label names the content only, and a revert makes the older version current again** (ADR 0122): without `--dag-version`, the label is `c-` and 16 hex digits of the content hash, with no `git describe` in it, so a commit that leaves a DAG unchanged no longer rebuilds and re-registers it, and a shallow CI clone labels it as a laptop does with the same CLI version. When the content equals an older registered version, the current version is the newest one, and the checkout contains the clean commit of every version above the older one (a `git revert`), `dexaflow deploy` and `dexaflow sync` make that version current again with nothing built, after checking its image is still in the registry; `--plan` shows it as a `current` step and the JSON status is `reverted`. A rollback in effect is not undone. An older checkout, a shallow clone without the commit or its history, a version built with uncommitted changes (the new `build_info.dirty`) or one with no commit recorded is still refused, now with the reason, and the current version is read again right before the switch. Pin dependencies: an unrelated commit no longer rebuilds an image that would pick up a new release of an unpinned one.
+- **PostgreSQL 18 is the one tested version** (#2572): CI no longer runs the integration tests on PostgreSQL 16, and the compatibility page lists every major other than 18 as best effort. Nothing in the binary changes; move a Cluster datastore to 18 with your provider's major version upgrade, and a Lite install still on 16 with `dexaflow lite postgres upgrade`. `make dev-up` now starts PostgreSQL 18 on a new volume.
+- **A new Cluster install runs without Redis** (#2736, ADR 0117): with `datastore` unset and no `redis.*` set, the Helm chart now renders the Postgres datastore (XCom, the live tail and the sign-in counters in Postgres) instead of refusing to install. An install whose values set `redis.url`, `redis.existingSecret`, `redis.sentinel` or `redis.cluster` keeps Redis on upgrade, with the same rendered env. See the 0.6.3 upgrade notes.
+- **A single-tenant install names the multi-tenant settings it ignores** (#2762 follow-up): under `tenancy.mode: single` with one tenant, the chart's install notes and the server's boot log warn when `auth.trusted_issuer.allowed_tenants` lists a tenant other than `default` or `auth.trusted_issuer.host_pattern` is set. Nothing is refused. The Multitenancy page lists every setting that only matters with several tenants, and the chart values say which ones they are.
+- **A deploy stops when it cannot read the cluster's deploy defaults.** Any
+  answer to `GET /api/v2/deployDefaults` other than a usable object or a 404
+  (an error status, a timeout, a body or value no deploy could use) used to
+  print a warning and let the deploy go on with the local settings, so a
+  single failed read could build for the wrong platform or base image, skip
+  source mode or the remote builder, and register that image as current. The
+  deploy now stops before compiling and says why: at once for an unusable
+  answer (`--plan` included), and right after the preflight for a read that
+  got no answer from a server that then answers (`--plan` only warns). A
+  server from before the route (404) deploys as before. `dexaflow sync` stops
+  too (it could skip a DAG as in sync, or roll one back with `--rollback`, by
+  a label computed without the defaults); `status`, `build --push` and
+  `doctor` keep warning, since they register nothing.
+- **A stopped task now runs its operator's `on_kill`, so the job it started elsewhere is cancelled** (#2854, [ADR 0123](https://dexaflow.dexadata.ai/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)): the agent killed a stopped task at once, so a BigQuery or Dataproc job, a Databricks or EMR run, a dbt Cloud job or a KubernetesPodOperator pod kept running, and billing, after its pod was deleted or preempted, its `execution_timeout` fired, or it was marked failed or cleared. The agent now sends the task SIGTERM and kills its process group once a grace has passed (10 s by default, the pod's `termination_grace_period_seconds` less 20 s when the DAG declares one, `DEXAFLOW_TASK_STOP_GRACE_SECONDS`), and the runtime calls `on_kill` once, as on Airflow. Marking a running task failed or clearing it now cancels its external job too.
+- **`run_id` in the task context is the Airflow run_id** (#2839): `context["run_id"]`, `ti.run_id`, `dag_run.run_id` and `{{ run_id }}` in tasks, task callbacks and DAG callbacks hold the run's `run_id` (`manual__...`, `scheduled__...`), the value the API returns as `dag_run_id`, instead of the internal run id. A DAG that stored values built from `run_id` sees the new form from its first run with the 0.6.3 agent: on upgrade with the subprocess executor (Lite), once the DAG image is built on the 0.6.3 runtime base on Kubernetes. See [Upgrading to 0.6.3: run_id in the task context is the Airflow run_id](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-063-run_id-in-the-task-context-is-the-airflow-run_id).
+
+### Fixed
+
+- **The Scheduler health badge goes red when no replica leads** (#2770): a replica that runs the scheduler but does not lead reported it healthy on its own say, so an install where no replica held leadership showed green while nothing was scheduled. A follower now asks the database whether a live session holds the leadership lock, as the split `api` role already did, and reports the scheduler unhealthy once no leader was seen for 30 seconds, so a normal failover does not flash red. `/api/v2/monitor/health` no longer sends `dag_processor` (Dexaflow has none; the Home page drops that badge, and `dexaflow admin health` no longer lists it), and the Triggerer badge now reads "Triggerer (via Scheduler)", since it shows the scheduler status.
+- **A Lite agent no longer retries its reports for a day after the server is
+  gone** (#2630). The subprocess executor tells each agent which server started
+  it. Once that server has exited and no server has answered for ten minutes,
+  the agent stops retrying its report and exits; a server restarted within that
+  window still receives the report. The soak harness also stops the agents and
+  their tasks on teardown.
+- **The calendar tab, the Dag Runs page and the failed tasks of the DAG overview show data** (#1929): they were always empty. The calendar counts a DAG's runs by state per day or hour of their logical date, `GET /api/v2/dags/~/dagRuns` lists the runs of every DAG of the tenant with the usual filters plus `dag_id_pattern` and a `run_after` range, and `GET /api/v2/dags/{dag_id}/dagRuns/~/taskInstances` lists a DAG's task instances across its runs. The Jobs and Providers pages stay hidden; the UI compatibility page says why.
+- **A DAG image built without a daemon no longer installs a very old provider in silence** (#2831): the dependency layer resolves with every package of the runtime base pinned, and a dependency whose newer releases need another version of one of them fell back, with no error, to an old release (`connectors: [google]` installed `apache-airflow-providers-google` 6.0.0, a release for Airflow 2 that fails to import). A dependency not pinned to one version that the base holds back now keeps the whole build, where pip moves the package of the base, and the `builder:` line names the dependency and both versions. The runtime base also pins `tenacity` 9.1.4, under the cap of `google-genai`, so the Google connector stays on the faster path.
+- **A Lite task sees the files its image would carry beside `dag.py`** (#2837): helper modules, SQL files and templates listed in `include_paths`, and the dbt group projects, or the whole project when the project ships its own Dockerfile. Before, a Lite task, and the callbacks that import the DAG again, got `dag.py` alone and failed with `ModuleNotFoundError` or `FileNotFoundError` on a DAG that ran in the cluster. A file left out of `include_paths` now fails in Lite too, as it does in the cluster. A DAG whose `dag_id` holds a character outside letters, digits, `_` and `-` also gets its own venv in Lite again instead of the first DAG's.
+- **DAG-level callbacks run in Lite** (#2838): the database session `dexaflow lite` keeps for the key-migration lock carried no release name, so the callback gate took it for a control plane of an older release and never opened; a DAG's `on_failure_callback` and `on_success_callback` never ran in Lite.
+- On the Postgres datastore, a server split into `server.role: api` and `server.role: scheduler` processes outside the Cluster edition now runs the live log tail on Postgres, so following a running task's log from an api process shows its lines. Before, each process kept the tail in its own memory and the follow showed nothing.
+- **The graph and the task instance panel name the operator class, as Airflow
+  does** (#2847). A node showed the Dexaflow task type (`airflow_operator`,
+  `external_wait`) under its name; it now shows the class, such as
+  `BigQueryInsertJobOperator` or `ExternalTaskSensor`, and task instances carry
+  the same class in `operator` and `operator_name`. Task instances recorded
+  before the upgrade show the class where their type implies one; a captured
+  provider operator from those runs keeps showing `airflow_operator`.
+- **The Gantt view shows a task that failed and then passed its retry as one red try and one green try** (#2851): an earlier try was reported as `up_for_retry`, which the UI draws as still in progress up to the current time, so a yellow bar covered the successful retry while the grid showed success. An archived try that ended in a state that is not terminal now reads as `failed`, as on Airflow, in the Gantt and in the task's tries, also for runs recorded before the upgrade.
+- **The graph draws a dependency between task groups through join nodes, as
+  Airflow does** (#2848). `stage >> stats` showed an edge from every task of
+  `stage` to every task of `stats`; the graph now runs it through
+  `stage.downstream_join_id` and `stats.upstream_join_id`, and the same holds
+  for a task wired to a group or a group to a task. Each task group in
+  `dag.json` records the groups and tasks wired straight to it; a DAG gets the
+  join nodes once it is redeployed with a 0.6.3 CLI, and registering one needs
+  every replica on 0.6.3.
+- **An operator task no longer logs "execute cannot be called outside of the Task Runner!", and an operator built with `allow_nested_operators=False` runs instead of failing** (#2853): the runtime called `execute` without the Task SDK's `ExecutorSafeguard` tracker. It now runs `execute` the way the Task SDK's task runner does.
+- **Task logs keep the level and source of the records Airflow and its providers log through structlog** (#2852): they reached the log as plain INFO lines carrying a second timestamp, a warning only named its level in its text, and a message of several lines (such as the SQL a BigQuery operator logs) became one line each. Each is now one entry, as in the Airflow log viewer, with extra fields after the message as `key=value`.
+- **A connection whose host is a whole URL reaches the task intact** (#2860): the `AIRFLOW_CONN_<ID>` a task receives is now written byte for byte as Airflow's `Connection.get_uri` writes it. A webhook URL in the host (Google Chat, Slack, Teams), a Databricks `https://` host and an IPv6 host were misread by the Task SDK, and a webhook connection looked up from a callback failed with "conn_id isn't defined". Lite seeding, the dbt profile mapper and the dbt lineage reader now read a connection URI the way Airflow's `from_uri` does, Lite also accepts Airflow's JSON form, and the `alerts:` block takes a webhook connection whose URL is in its host when its password is empty. An alert connection must now hold an `http://` or `https://` URL: a deploy whose `alerts:` rule names an existing connection without one is refused, and so is a write that would leave an active DAG's alert connection without one.
+- **Editing a connection in the UI no longer wipes its password** (#2863). The read API returns a stored password as `***` (and `null` when there is none), as Airflow does, and connections, variables and pools PATCH honor `update_mask`, so a field the edit form did not change keeps its stored value. An empty password on an edit keeps the stored one; set the connection again (`dexaflow connections set <id> --conn-type <type> --password '`) to clear it. A pool PATCH limited to `slots` no longer clears the description.
+- **A PythonSensor whose callable takes the context no longer fails with
+  RecursionError.** The runtime now executes the copy of the operator that
+  Airflow's task runner executes (`prepare_for_execution`), so an operator that
+  assigns one of its template fields inside `execute` or `poke` works in poke
+  and reschedule mode, as on Airflow 3.3.2.
+- **`max_tries` reads as on Airflow** (#2866). The REST API, the UI and
+  `ti.max_tries` in a task or callback reported the whole attempt budget
+  (`retries + 1`); they now report Airflow's value, the retries on top of the
+  first try (`try_number + retries` after a clear). Code that tests
+  `ti.try_number <= ti.max_tries` for "a retry follows" now gets the right
+  answer on the last try.
+- **A task the scheduler settles without running it reads as on Airflow**
+  (#2867). An `upstream_failed` task, or one skipped by a trigger rule, now
+  reports try 0 and carries the moment of that decision as its start and end,
+  with no duration. The grid shows its time and the Gantt its mark, and a clear
+  no longer counts tries for a task that never ran.
+- **Deleting a DAG says what it does and refuses running work** (#2871): the UI's DAG trash action, which clears the run history and keeps the DAG registered (ADR 0020), is labeled "Clear Dag history" in every locale, with a warning that the schedule starts over and how to remove a DAG. `DELETE /api/v2/dags/{dag_id}` and `DELETE /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}` answer `409` while a task instance is running, as Airflow does, instead of deleting the rows under it; `deregister` is read as a boolean and any other value is a `400` instead of a silent clear; the `Dexaflow-Dag-Delete` header names the operation; clearing or deregistering deletes the runs' stored XCom values. Both routes are in the OpenAPI spec, and the docs say how to remove a DAG in Lite and in a cluster.
+- **A run reports what triggered it, and a trigger answers 200** (#2868). A
+  run's `triggered_by` reads as on Airflow (`timetable`, `backfill`, `asset`,
+  `rest_api`) instead of null. `POST /api/v2/dags/{dag_id}/dagRuns` answers
+  200, as Airflow 3.3 and the OpenAPI spec do, so the generated client reads
+  the new run. A script that checked for 201 should accept any 2xx.
+- **The runtime's coverage gate is green again** (#2852). Tests that need
+  neither Airflow nor structlog cover the structlog takeover, and the Go
+  reference pages match the Gantt fix of #2851.
+- **Provider operators run in their DAG, with its default_args** (#2850): a captured operator was built without a DAG, so `self.dag_id` read `adhoc_airflow` (BigQuery jobs were labeled `airflow-dag: adhoc_airflow` and their ids started `airflow_adhoc_airflow_`), and the DAG's `default_args` (`gcp_conn_id`, `location`, `owner`, ...) never reached it. The operator now carries the DAG id and gets the DAG's default_args, keeping the ones it accepts, with a task group's default_args layered over the DAG's, as on Airflow. A template field naming a file of the operator's template extension (a `.sql` query file) is now read from the DAG folder and rendered instead of failing. A DAG whose default_args name a connection or location its operators did not use before now runs with them.
+- **A `.sh` or `.bash` `bash_command` runs the script, rendered** (#2840): a `BashOperator` whose `bash_command` names a script file ran the path as a command, so it failed with `Permission denied` when the file was not executable and ran `{{ ds }}` unrendered when it was. As on Airflow, `dexaflow compile` now reads the script from the DAG folder into the task and it is rendered with the run context before it runs, in Lite and in the cluster. A missing script fails the compile, and every `.sh`/`.bash` file of the project is an input of the version label; a trailing space (`"run.sh "`) still runs the path as a command.
+- **`include_paths` patterns copy the files they match** (#2845): an entry such as `lib/*.sql` was written into the generated Dockerfile as its own destination (`COPY lib/*.sql /home/leoflow/lib/*.sql`), so one match landed at a path literally named `lib/*.sql`, several failed the build, and a matched directory had its contents copied instead of itself. A pattern is now expanded against the project and each match is copied to its own path, in the image, in Lite and in the version label. A match the build excludes (`.dockerignore`, `exclude_paths`) is left out, as Docker's wildcard leaves it out. A pattern that matches nothing, a malformed one and one with `**` fail the compile, naming it. A project whose pattern matched files gets a new version label once, since the label now covers those files.
+- **`dexaflow compile` warns about imports the image will not carry** (#2841): a `dag.py` that imported a module of the project not listed in `include_paths` (a `helpers.py` beside it, say) compiled, built and deployed, then failed in its pod with `ModuleNotFoundError`, since the parser runs where the file is. The compile now names each such module and the `include_paths` entry to add. A project with its own Dockerfile, or a dbt group at the project root, is left alone.
+
+### Security
+
+- **More sign-in and agent hardening** (#2690). User and agent tokens without
+  an expiry are refused; Dexaflow never mints one, so only a token signed
+  outside it is affected. An attempt that is no longer live can no longer
+  push XCom under `auth.secret_liveness_mode: enforce` (the default), and
+  `observe` records it. An agent token exchange whose pod resolves to an
+  attempt or a warm worker is now an `auth.token_exchange` audit entry. A
+  bootstrap admin password shorter than eight characters logs a warning at
+  boot.
+- **The token exchange checks a signature on the pod's identity** (#2688).
+  Under `auth.agent_token_transport: exchange`, the control plane signs the
+  name, signing time and identity of each task pod and warm pod it creates
+  with a key derived from `auth.jwt.secret`, and the exchange refuses a pod
+  whose signature does not verify, so a pod created or edited by anyone else
+  in the task namespace can no longer claim an identity of its own choosing
+  or reuse another pod's signature. An unsigned pod created before the
+  control plane process started is still accepted with a warning during an
+  upgrade (a warm pod only for its first 15 minutes); one created after it is
+  refused.
+- **Break-glass entries can name their tenant, and a trusted issuer handoff is
+  accepted once across replicas** (#2690). An entry of
+  `auth.oidc.break_glass_emails` or `auth.iap.break_glass_emails` written as
+  `tenant/address` admits that address's password login in that tenant only; a
+  bare address keeps working as before, and a `tenancy.mode: multi` install
+  warns at boot about each bare one. A trusted issuer handoff token's `jti` is
+  now checked through the counter the API replicas already share for the
+  sign-in rate limits (Redis, or Postgres without it), so a token opens one
+  session across every replica instead of one per replica; when that counter
+  cannot be reached the sign-in answers 503 and the issuer mints a new token.
+  An agent started without `LEOFLOW_AGENT_INSECURE` logs that it dials in
+  plaintext, because that default becomes TLS in v1.0.0; Lite now sets the
+  value itself.
+- **`--help` no longer prints the control plane token or a password.** The `--token` flag of
+  `deploy`, `push`, `rollback`, `status`, `sync`, `runs`, `dags`, `variables`,
+  `connections`, `admin` and `auth create-user` took its default from
+  `LEOFLOW_TOKEN` (which `DEXAFLOW_TOKEN` is mirrored into), so `--help` showed
+  the token as `(default "...")`, and a CI step that printed the help wrote
+  it to the job log. The flag now has no default and the variables are read
+  when the command runs. `--password` and `--username` of `auth login`,
+  `auth create-token` and `auth create-user` had the same defaults from
+  `LEOFLOW_PASSWORD` and `LEOFLOW_USERNAME` and are fixed the same way. With
+  both names set, the `DEXAFLOW_` one now wins over the legacy `LEOFLOW_`
+  one, as for every other setting.
+
 ## [0.6.2] - 2026-12-19
 
 ### Upgrade

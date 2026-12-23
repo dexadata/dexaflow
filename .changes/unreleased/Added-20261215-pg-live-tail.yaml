@@ -1,3 +1,0 @@
-kind: Added
-body: '**Live log tail on Postgres without Redis** (#2733): a Cluster server with no Redis configured streams the live tail over Postgres `LISTEN/NOTIFY`, so a follower on any API replica sees the lines an agent stream sends to any other. Each replica holds one listening connection of its own, batches are split under the 8,000 byte `NOTIFY` limit, and the on_demand probe reads the `UNLOGGED` table `log_tail_followers` (migration 070). `logs.tail.publish` defaults to `on_demand` there and `always` is refused, since every `NOTIFY` takes the commit lock. Lite keeps the in-process tail.'
-time: 2026-12-15T03:30:00.000000+00:00

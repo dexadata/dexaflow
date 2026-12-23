@@ -1,6 +1,0 @@
-kind: Fixed
-body: |-
-  **The runtime's coverage gate is green again** (#2852). Tests that need
-  neither Airflow nor structlog cover the structlog takeover, and the Go
-  reference pages match the Gantt fix of #2851.
-time: 2026-12-21T23:10:00.000000000+00:00
