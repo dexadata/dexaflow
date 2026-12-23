@@ -60,7 +60,7 @@ from airflow.sdk import DAG, task
 def train() -> None: ...
 
 with DAG("nightly", default_args={"pool": "warehouse"}):
-    load = BashOperator(task_id="load", bash_command="./load.sh")  # warehouse
+    load = BashOperator(task_id="load", bash_command="make load")  # warehouse
     load >> train()                                                  # gpu, 2 slots
 ```
 
