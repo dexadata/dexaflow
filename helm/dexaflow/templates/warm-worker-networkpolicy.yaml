@@ -1,0 +1,13 @@
+{{- /*
+Warm worker egress NetworkPolicy (ADR 0058). A warm worker runs the same
+untrusted task code as a dedicated task pod, attempt after attempt, but carries
+leoflow.io/warm-worker instead of the leoflow.io/run-id label the task policy
+selects on, so it needs its own policy with the identical body
+(_task-networkpolicy.tpl). Rendered whenever the task policy is, whether or not
+execution.warmPoolsEnabled is set, so warm pods are never created unconfined
+(warm pools can also be turned on through extraEnv) and a cluster with no warm
+pods only gains a policy that selects nothing.
+*/ -}}
+{{- if .Values.taskNetworkPolicy.enabled }}
+{{ include "leoflow.taskNetworkPolicy" (dict "ctx" . "suffix" "warm-workers" "selectorKey" "leoflow.io/warm-worker") }}
+{{- end }}
