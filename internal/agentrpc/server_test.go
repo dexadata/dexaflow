@@ -182,6 +182,7 @@ func TestGetTaskSpecMapsStoreData(t *testing.T) {
 		RunStartDate:        "2026-06-14T05:30:07Z",
 		RunAfter:            "2026-06-14T05:30:00Z",
 		RunState:            "running",
+		AirflowRunID:        "manual__2026-06-14T05:30:00+00:00",
 	}}
 	srv, a := newServer(store)
 
@@ -223,6 +224,11 @@ func TestGetTaskSpecMapsStoreData(t *testing.T) {
 	// The run's start, due time and state feed dag_run too (#2474).
 	if spec.GetRunStartDate() != "2026-06-14T05:30:07Z" || spec.GetRunAfter() != "2026-06-14T05:30:00Z" || spec.GetRunState() != "running" {
 		t.Errorf("run start/after/state = %q/%q/%q", spec.GetRunStartDate(), spec.GetRunAfter(), spec.GetRunState())
+	}
+	// The task context's run_id is the Airflow run_id; run_id stays the
+	// internal id the agent's identity uses (#2839).
+	if got := spec.GetAirflowRunId(); got != "manual__2026-06-14T05:30:00+00:00" {
+		t.Errorf("airflow run id = %q", got)
 	}
 }
 

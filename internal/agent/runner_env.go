@@ -372,6 +372,15 @@ func writeXComFile(dir, name string, value []byte) (string, error) {
 	return path, nil
 }
 
+// contextRunID is the run_id the task context shows: the run's Airflow run_id
+// (#2839), or the internal id from a control plane that predates the field.
+func contextRunID(spec *agentv1.TaskSpec) string {
+	if v := spec.GetAirflowRunId(); v != "" {
+		return v
+	}
+	return spec.GetRunId()
+}
+
 // runContextEnv renders the DagRun/task identity the runtime's standalone operator
 // context reads (_StandaloneTaskInstance / _operator_context, ADR 0040): without it
 // the context is blank in every executor, ti.task_id="", run_id="", try_number
@@ -387,7 +396,7 @@ func runContextEnv(spec *agentv1.TaskSpec, clockOffset time.Duration) []string {
 	if v := spec.GetTaskId(); v != "" {
 		env = append(env, "LEOFLOW_TASK_ID="+v)
 	}
-	if v := spec.GetRunId(); v != "" {
+	if v := contextRunID(spec); v != "" {
 		env = append(env, "LEOFLOW_RUN_ID="+v)
 	}
 	if v := spec.GetDagId(); v != "" {

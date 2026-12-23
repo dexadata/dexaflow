@@ -202,6 +202,7 @@ func (s *ExecutionStore) dagCallbackSpec(ctx context.Context, run queries.DagRun
 		RunAfter:            intervalEnd,
 		RunState:            string(run.State),
 		RunEndDate:          rfc3339OrEmpty(run.EndedAt),
+		AirflowRunID:        run.RunID,
 		MaxTries:            1,
 		DeclaredVariables:   declaredVariables(task, spec),
 		DeclaredConnections: declaredConnections(task, spec),

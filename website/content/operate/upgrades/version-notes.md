@@ -2071,6 +2071,33 @@ A DAG deployed with an explicit `--dag-version` is not affected. Rolling the
 CLI back to 0.6.2 labels DAGs the old way again, which registers one new
 version per DAG once more.
 
+## Upgrading to 0.6.3: run_id in the task context is the Airflow run_id
+
+`context["run_id"]`, `ti.run_id`, `dag_run.run_id` and `{{ run_id }}` in a
+task, a task callback and a DAG callback now hold the run's Airflow `run_id`
+(`manual__2026-12-21T15:17:29+00:00`, `scheduled__...`), the value
+`/api/v2/` returns as `dag_run_id` and the UI shows, as on Airflow. They used
+to hold the run's internal id, a UUID that the API and the UI do not know.
+
+A DAG that stored a value built from `run_id` (an object key, a path, a
+table partition) gets the new form from the first run on 0.6.3. Values written
+before keep the old form: a job that reads them back by `run_id` needs to read
+both, or to backfill once.
+
+The agent stamps the value, so when the change applies depends on where the
+agent comes from. On Kubernetes, warm pools included, it is the agent in the
+DAG image: a DAG image built before 0.6.3 keeps the internal id until it is
+built again on the 0.6.3 runtime base, and a project that pins `base_image`
+keeps it until that base carries the 0.6.3 agent. With the subprocess
+executor (Lite), the agent is the host's `dexaflow-agent`, so the change
+applies on upgrade. During a rolling upgrade, a new agent served by a replica
+still on 0.6.2 gets the internal id.
+
+The Airflow `run_id` is unique within a DAG, not across DAGs or tenants, and
+a deleted run can come back under the same `scheduled__<date>`. The internal
+id was unique everywhere, so a key built from `run_id` alone (an object key,
+a path) should add the `dag_id`.
+
 ## Upgrading to 0.6.3: a new install runs without Redis
 
 With `datastore` unset, the chart now picks the datastore the way the server
