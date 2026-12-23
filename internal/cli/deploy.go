@@ -130,14 +130,31 @@ func newDeployCommand() *cobra.Command {
 // runDeployTarget resolves what to deploy from the args and flags
 // (resolveDeployTarget) and deploys it.
 func runDeployTarget(cmd *cobra.Command, args []string, o deployOptions) error {
-	if err := checkDeployFollow(o); err != nil {
-		return err
-	}
-	dir, all, err := resolveDeployTarget(cmd, args, o)
+	dir, all, err := resolveDeployFollowTarget(cmd, args, o)
 	if err != nil {
 		return err
 	}
 	return deploySelection(cmd, dir, all, o)
+}
+
+// resolveDeployFollowTarget checks --follow and --timeout, resolves the
+// target (resolveDeployTarget), and checks --follow again against what was
+// resolved: a bare deploy at a workspace root deploys every DAG, as --all
+// does, so --follow is refused there too (#2821). Both checks run before
+// anything is deployed.
+func resolveDeployFollowTarget(cmd *cobra.Command, args []string, o deployOptions) (dir string, all bool, err error) {
+	if ferr := checkDeployFollow(o); ferr != nil {
+		return "", false, ferr
+	}
+	if dir, all, err = resolveDeployTarget(cmd, args, o); err != nil {
+		return "", false, err
+	}
+	resolved := o
+	resolved.all = all
+	if ferr := checkDeployFollow(resolved); ferr != nil {
+		return "", false, ferr
+	}
+	return dir, all, nil
 }
 
 // deploySelection deploys what resolveDeployTarget chose: the workspace when
@@ -367,27 +384,63 @@ func deployAll(cmd *cobra.Command, o deployOptions) error {
 	}
 	o.yes = true // confirmed once for the whole workspace; no per-project prompts
 	if failed := deployProjects(cmd, projects, o); len(failed) > 0 {
-		return fmt.Errorf("%d of %d deploys failed: %s",
-			len(failed), len(projects), strings.Join(failed, ", "))
+		return deployAllFailed(failed, len(projects))
 	}
 	return printDeployAllSummary(out, o, len(projects), skipped, wsDir)
 }
 
+// deployFailure is one failed deploy of deploy --all: the DAG and its error.
+type deployFailure struct {
+	dagID string
+	err   error
+}
+
+// deployAllError is the error of a deploy --all with failures. Its message
+// names the failed DAGs; it unwraps to each failure's error, so an exit code
+// a failure carries (exitCodeError) is the process exit code (#2821).
+type deployAllError struct {
+	failed []deployFailure
+	total  int
+}
+
+func (e *deployAllError) Error() string {
+	ids := make([]string, len(e.failed))
+	for i, f := range e.failed {
+		ids[i] = f.dagID
+	}
+	return fmt.Sprintf("%d of %d deploys failed: %s", len(e.failed), e.total, strings.Join(ids, ", "))
+}
+
+// Unwrap returns the error of each failed deploy, in order.
+func (e *deployAllError) Unwrap() []error {
+	errs := make([]error, len(e.failed))
+	for i, f := range e.failed {
+		errs[i] = f.err
+	}
+	return errs
+}
+
+// deployAllFailed returns the error of a deploy --all whose failed deploys
+// are failed, out of total.
+func deployAllFailed(failed []deployFailure, total int) error {
+	return &deployAllError{failed: failed, total: total}
+}
+
 // deployProjects deploys each project with runDeploy, in order and best
-// effort, as deploy --all does, and returns the dag_ids whose deploy failed;
-// each failure is also recorded in o.report. It prompts for nothing beyond
-// what runDeploy does with o.yes.
-func deployProjects(cmd *cobra.Command, projects []Project, o deployOptions) []string {
+// effort, as deploy --all does, and returns the deploys that failed; each
+// failure is also recorded in o.report. It prompts for nothing beyond what
+// runDeploy does with o.yes.
+func deployProjects(cmd *cobra.Command, projects []Project, o deployOptions) []deployFailure {
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 	verb := "deploying"
 	if o.plan {
 		verb = "planning"
 	}
-	var failed []string
+	var failed []deployFailure
 	for _, p := range projects {
 		devPrintf(out, "==> %s %s (%s)\n", verb, p.DagID, p.Path)
 		if derr := runDeploy(cmd, p.Path, o); derr != nil {
-			failed = append(failed, p.DagID)
+			failed = append(failed, deployFailure{dagID: p.DagID, err: derr})
 			o.report.addFailure(p.DagID, derr)
 			devPrintf(errOut, "    FAILED %s: %v\n", p.DagID, derr)
 		}
@@ -1055,7 +1108,7 @@ func (d *deployRun) finish(ctx context.Context, res deployResult) error {
 	}
 	d.o.report.add(res)
 	d.o.watching.deployed(d.dir, res.Version)
-	if trigger := deployTrigger(ctx, out, d.serverURL, d.token, d.o); trigger != nil {
+	if trigger := deployTrigger(ctx, out, d.serverURL, d.token, d.o, cmdInteractive(d.cmd)); trigger != nil {
 		return trigger(res.DagID)
 	}
 	return nil
