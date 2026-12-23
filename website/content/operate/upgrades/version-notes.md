@@ -2031,6 +2031,23 @@ A DAG deployed with an explicit `--dag-version` is not affected. Rolling the
 CLI back to 0.6.2 labels DAGs the old way again, which registers one new
 version per DAG once more.
 
+## Upgrading to 0.6.3: provider operators get the DAG's default_args
+
+A provider operator (any `airflow_operator` task) now runs inside its DAG and
+gets the DAG's and its task group's `default_args`, as on Airflow. Before,
+it ran with its own defaults: a `default_args={"gcp_conn_id": "warehouse",
+"location": "EU"}` reached `@task` code that read it, but every
+`BigQueryInsertJobOperator` of the DAG used `google_cloud_default` and its
+default location. Check the `default_args` of DAGs with provider operators
+before upgrading: a connection, project or location named there now applies
+to them. BigQuery jobs and other provider jobs also carry the real DAG id in
+their labels and ids instead of `adhoc_airflow`, so cost reports grouped by
+the `airflow-dag` label see the DAG from the first run on 0.6.3.
+
+Two bash changes come with it: a `bash_command` ending in `.sh` or `.bash`
+runs the script's contents, rendered, instead of the path, and every `.sh` and
+`.bash` file of the project is an input of the version label.
+
 ## Upgrading to 0.6.3: a new install runs without Redis
 
 With `datastore` unset, the chart now picks the datastore the way the server

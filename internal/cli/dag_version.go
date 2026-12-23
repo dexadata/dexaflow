@@ -370,6 +370,7 @@ func (w *contentWalker) roots(ownDockerfile string) []hashRootSpec {
 		names = []string{"."}
 	} else {
 		names = append([]string{filepath.Clean(w.cfg.DagSource)}, copiedRoots(w.cfg)...)
+		names = append(names, bashScripts(w.dir, w.cfg)...)
 		slices.Sort(names)
 		names = slices.Compact(names)
 		if slices.Contains(names, ".") {
@@ -392,6 +393,42 @@ func (w *contentWalker) roots(ownDockerfile string) []hashRootSpec {
 		roots = append(roots, hashRootSpec{name: filepath.FromSlash(w.manifest), pinned: true})
 	}
 	return roots
+}
+
+// bashScripts lists, relative to dir, the .sh and .bash files of the project
+// the build does not exclude (#2840). The compile reads a BashOperator's
+// bash_command that names one into the task's command, so it is an input of
+// the version label even when no include_paths entry copies it. Every such
+// file counts, not only the ones a DAG names: which one a DAG reads is known
+// only after the parse, and an extra input costs at most a new version.
+func bashScripts(dir string, cfg *domain.LeoflowConfig) []string {
+	ignore, err := buildIgnore(dir, cfg)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	//nolint:errcheck // an unreadable entry is skipped; the build reports it
+	_ = filepath.WalkDir(dir, func(file string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			return nil
+		}
+		rel, rerr := filepath.Rel(dir, file)
+		if rerr != nil || rel == "." {
+			return nil
+		}
+		slash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			if d.Name() == ".git" || ignore.Excluded(slash) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && (strings.HasSuffix(slash, ".sh") || strings.HasSuffix(slash, ".bash")) && !ignore.Excluded(slash) {
+			out = append(out, rel)
+		}
+		return nil
+	})
+	return out
 }
 
 // projectDockerfile returns the project's own Dockerfile name when one exists

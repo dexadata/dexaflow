@@ -391,7 +391,7 @@ executor**, native-first by type. Nothing is silently dropped or mistranslated.
 | Task type | Airflow operator | Where it runs | Notes |
 |---|---|---|---|
 | `python` | `@task` (TaskFlow) **or** `PythonOperator`, and `@task.bash` | agent in a pod (Cluster) / subprocess (Lite) | The general-purpose escape hatch: any provider library you `pip install` is callable from inside a `@task`. A `@task.bash` function runs in the pod and returns the command, which then runs with bash, as on Airflow. |
-| `bash` | `BashOperator`, and `EmptyOperator` | agent | Executes a shell command. A `bash_command` ending in `.sh` or `.bash` names a script in the DAG folder, as on Airflow: `dexaflow compile` reads it into the task, so it is versioned with the DAG and needs no execute permission, and it is rendered like any command (`{{ ds }}` in it becomes the date). A missing script fails the compile. Add a space after the name (`"scripts/run.sh "`) to run the path as a plain command instead; the file then has to reach the image through `include_paths`. An `EmptyOperator` compiles to a bash task that runs `true`: it costs one short pod and shows as a `BashOperator` in the UI. |
+| `bash` | `BashOperator`, and `EmptyOperator` | agent | Executes a shell command. A `bash_command` ending in `.sh` or `.bash` names a script in the DAG folder, as on Airflow: `dexaflow compile` reads it into the task, so it is versioned with the DAG and needs no execute permission, and it is rendered like any command (`{{ ds }}` in it becomes the date). A missing script fails the compile. Every `.sh` and `.bash` file of the project counts in the version label, so editing the script alone makes a new version (Lite reloads the DAG when `dag.py` changes, so save `dag.py` too there). As for any bash command, each interpolated value is shell-quoted (see below), so write `NAME={{ params.name }}`, not `NAME="{{ params.name }}"`. Add a space after the name (`"scripts/run.sh "`) to run the path as a plain command instead; the file then has to reach the image through `include_paths`. An `EmptyOperator` compiles to a bash task that runs `true`: it costs one short pod and shows as a `BashOperator` in the UI. |
 | ~~`http_api`~~ (removed) | — | — | **Removed (ADR 0047/0048, #512).** `HttpOperator` now compiles to `airflow_operator` and runs in a **pod**, like any other provider operator — declare `connectors: [http]`. The old inline path ran the request in the control-plane process (an SSRF surface) and is gone. |
 | `airflow_operator` | **any provider operator/sensor** (Snowflake, S3, Postgres, BigQuery, …) | agent in a pod | The generic executor (ADR 0040): the runtime imports the class, instantiates it with your args, and calls `execute()`. Declare the provider or compile fails. |
 
@@ -604,11 +604,14 @@ How it works, and the Phase-A limits:
   `default_args` reach the operator too, and Airflow keeps the ones its
   constructor accepts: `default_args={"gcp_conn_id": "warehouse", "location":
   "US", "owner": "data"}` configures every BigQuery task of the DAG, and an
-  argument the task passes itself wins. The ones Dexaflow captures itself
+  argument the task passes itself wins, and a task group's `default_args` sit
+  between the two, as in Airflow. The ones Dexaflow captures itself
   (retries, pools, the start date, params, callbacks) work as described on this
   page; `deferrable` counts only when the task sets it; a value `dag.json`
   cannot hold (an object, a callable) is named in the compile output and left
-  out.
+  out. A template field whose value ends in the operator's template extension
+  (BigQuery's `.sql`, for one) is read from the DAG folder and rendered, as
+  on Airflow; a name the context does not have renders as empty text.
 - The provider must be declared in `dexaflow.yaml` (`connectors:` or
   `dependencies:`). If it isn't, `dexaflow compile` fails and prints the exact line
   to add — no surprise `ModuleNotFoundError` in the pod.

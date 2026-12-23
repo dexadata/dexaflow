@@ -1810,13 +1810,22 @@ def _add_operator_default_args(task, dag, operator_args: dict[str, Any]) -> None
     ``default_args`` kwarg (#2850). Airflow applies them to every operator of the
     DAG, keeping the ones its constructor accepts, so ``gcp_conn_id``,
     ``location`` or ``owner`` set once in default_args configure every task.
-    The runtime passes the kwarg on and Airflow filters it, as on Airflow; the
-    operator's own arguments, and default_args it passes itself, win. A value
-    dag.json cannot hold is named on stderr and left out."""
-    dag_defaults = (getattr(dag, "default_args", None) or {}) if dag is not None else {}
+    A task group's default_args layer over the DAG's. The runtime passes the
+    kwarg on and Airflow filters it, as on Airflow; the operator's own
+    arguments, and default_args it passes itself, win. A value dag.json cannot
+    hold is named on stderr and left out."""
+    defaults = dict((getattr(dag, "default_args", None) or {}) if dag is not None else {})
+    # A task group's default_args (outer groups already folded in) sit between
+    # the DAG's and the task's own, as Airflow layers them.
+    group = getattr(task, "task_group", None)
+    defaults.update(getattr(group, "default_args", None) or {})
     carried: dict[str, Any] = {}
-    for name, value in dag_defaults.items():
+    for name, value in defaults.items():
         if name in _NOT_OPERATOR_DEFAULT_ARGS:
+            if name == "deferrable" and value is True:
+                print(f"task {task.task_id!r}: deferrable=True in default_args is not "
+                      "applied; the operator runs synchronously in its pod. Set it on "
+                      "the task to have the compile handle it.", file=sys.stderr)
             continue
         encoded = None if _is_function(value) else _encode_operator_value(task, name, value)
         if encoded is None or not _is_json_literal(encoded):
@@ -2437,7 +2446,10 @@ def _bash_script_file(task, dag_folder: Path, command: str) -> str:
                          "reads a .sh or .bash command from the DAG folder and renders it; "
                          "add the file, or add a space after the name to run it as a "
                          "command.")
-    text = path.read_text(encoding="utf-8")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{where}: the script is not UTF-8 text ({exc.reason}).") from exc
     size = len(text.encode("utf-8"))
     if size > _MAX_LITERAL_ARG_BYTES:
         raise ValueError(f"{where}: the script is {size} bytes, over the "

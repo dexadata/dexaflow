@@ -1316,7 +1316,10 @@ def _operator_dag():
     operator inside its DAG; one built without a DAG reads ``adhoc_<owner>`` as
     its dag_id, which provider operators write into job labels and job ids. The
     DAG carries the id only: the operator's default_args travel as its own
-    argument (the compiler captures them)."""
+    argument (the compiler captures them). Templates keep rendering as they
+    did without a DAG, an undefined name as empty text, and a template file
+    (a field ending in the operator's template_ext, such as .sql) is read from
+    the task's working directory, where the DAG folder is."""
     dag_id = os.environ.get("LEOFLOW_DAG_ID", "")
     if not dag_id:
         return None
@@ -1327,7 +1330,12 @@ def _operator_dag():
             from airflow import DAG
         except ImportError:
             return None
-    return DAG(dag_id=dag_id, schedule=None)
+    try:
+        from jinja2 import Undefined
+    except ImportError:
+        return None
+    return DAG(dag_id=dag_id, schedule=None, template_undefined=Undefined,
+               template_searchpath=[os.getcwd()])
 
 
 def run_operator(operator_class: str, args: dict) -> None:

@@ -965,14 +965,16 @@ def test_run_operator_builds_the_operator_in_its_dag(tmp_path, monkeypatch):
     created = []
 
     class FakeDAG:
-        def __init__(self, dag_id, schedule=None):
+        def __init__(self, dag_id, schedule=None, **kwargs):
             self.dag_id = dag_id
-            created.append((dag_id, schedule))
+            created.append((dag_id, schedule, sorted(kwargs)))
 
     monkeypatch.setitem(sys.modules, "airflow.sdk", types.SimpleNamespace(DAG=FakeDAG))
     written = _run_dag_id_operator(tmp_path, monkeypatch, {"bucket": "b"})
     assert written == {"dag_id": "report", "kwargs": {"bucket": "b"}}
-    assert created == [("report", None)]
+    # Undefined names keep rendering empty, and template files resolve from
+    # the working directory.
+    assert created == [("report", None, ["template_searchpath", "template_undefined"])]
 
 
 def test_run_operator_without_airflow_passes_no_dag(tmp_path, monkeypatch):
