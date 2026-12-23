@@ -337,7 +337,7 @@ func TestDeployPlatformFlagAndBuilderLine(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 
-	out, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "x", "--yes", "--force",
+	out, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "x", "--yes", "--force", "--rebuild",
 		"--builder", builder, "--platform", "linux/arm64")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s", err, out)
@@ -428,7 +428,7 @@ func TestDeployRefusesAPushMissingAPlatform(t *testing.T) {
 	fake := &deployServer{}
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
-	_, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "x", "--yes", "--force",
+	_, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "x", "--yes", "--force", "--rebuild",
 		"--builder", builder, "--platform", "linux/amd64,linux/arm64")
 	if err == nil || !strings.Contains(err.Error(), "missing linux/amd64,linux/arm64") {
 		t.Fatalf("err = %v, want the missing platforms named", err)

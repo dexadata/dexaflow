@@ -71,7 +71,7 @@ func TestDeployReadsTheCloudSession(t *testing.T) {
 	d := testDeps()
 	reg, dir, builder, _ := cloudRegistryProject(t, d, "")
 	fake := &deployServer{}
-	out, errOut, err := deployDirDeps(t, d, fake, dir, builder, "--force")
+	out, errOut, err := deployDirDeps(t, d, fake, dir, builder, "--force", "--rebuild")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s\n%s", err, out, errOut)
 	}
@@ -89,7 +89,7 @@ func TestDeployAuthMethodDockerConfigIgnoresTheCloud(t *testing.T) {
 	d := testDeps()
 	reg, dir, _, cloud := cloudRegistryProject(t, d, "  auth_method: docker_config\n")
 	builder, _ := argvBuilder(t) // named docker
-	_, errOut, err := deployDirDeps(t, d, &deployServer{}, dir, builder, "--force")
+	_, errOut, err := deployDirDeps(t, d, &deployServer{}, dir, builder, "--force", "--rebuild")
 	if err == nil {
 		t.Fatal("deploy reached a registry it holds no credential for")
 	}
@@ -103,7 +103,7 @@ func TestDeployAuthMethodDockerConfigIgnoresTheCloud(t *testing.T) {
 func TestDeployWarnsOfADeprecatedAuthMethod(t *testing.T) {
 	d := testDeps()
 	_, dir, builder, cloud := cloudRegistryProject(t, d, "  auth_method: iam\n")
-	out, errOut, err := deployDirDeps(t, d, &deployServer{}, dir, builder, "--force")
+	out, errOut, err := deployDirDeps(t, d, &deployServer{}, dir, builder, "--force", "--rebuild")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s\n%s", err, out, errOut)
 	}
@@ -246,7 +246,7 @@ func TestDeployIamReadsTheDockerConfig(t *testing.T) {
 	withCloudSession(t, d, reg.host, "oauth2accesstoken", "other")
 	dir, builder, _ := deployFixtureAt(t, reg.host+"/team")
 	writeProjectFile(t, dir, "dexaflow.yaml", "dag_id: etl\nregistry:\n  url: "+reg.host+"/team\n  image_name: etl\n  auth_method: iam\n")
-	out, errOut, err := deployDirDeps(t, d, &deployServer{}, dir, builder, "--force")
+	out, errOut, err := deployDirDeps(t, d, &deployServer{}, dir, builder, "--force", "--rebuild")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s\n%s", err, out, errOut)
 	}
@@ -267,7 +267,7 @@ func TestDeployStopsOnARefusedCloudSession(t *testing.T) {
 	dir, _, _ := deployFixtureAt(t, reg.host+"/team")
 	builder, log := argvBuilder(t)
 	fake := &deployServer{}
-	_, _, err := deployDirDeps(t, d, fake, dir, builder, "--force")
+	_, _, err := deployDirDeps(t, d, fake, dir, builder, "--force", "--rebuild")
 	if err == nil || !strings.Contains(err.Error(), "with the credential from the fake cloud session") {
 		t.Fatalf("err = %v, want the refusal of the cloud session's credential", err)
 	}

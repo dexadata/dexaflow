@@ -250,8 +250,8 @@ func (d droppedDefaults) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // TestUnansweredClusterDefaultsStopTheDeployAfterThePreflight: a read of the
 // deploy defaults that gets no answer, from a server that then answers the
-// preflight, stops the deploy before the compile and the build. --plan,
-// which builds nothing, warns and plans with the local settings.
+// preflight, stops the deploy before the compile and the build. --plan
+// runs the same preflight (#2824), so it fails on it too.
 func TestUnansweredClusterDefaultsStopTheDeployAfterThePreflight(t *testing.T) {
 	dir, stub, builderLog := clusterProject(t, "registry: {url: quay.io/me}\n")
 	fake := &deployServer{status: http.StatusNotFound}
@@ -267,12 +267,9 @@ func TestUnansweredClusterDefaultsStopTheDeployAfterThePreflight(t *testing.T) {
 	if compiled(dir) || fake.registers != 0 {
 		t.Errorf("compiled=%v registers=%d, want nothing done", compiled(dir), fake.registers)
 	}
-	_, errOut, perr := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--plan", "--config", emptyConfig(t))
-	if perr != nil {
-		t.Fatalf("deploy --plan: %v", perr)
-	}
-	if !strings.Contains(errOut, "warning: reading the deploy defaults of "+srv.URL) {
-		t.Errorf("--plan does not warn:\n%s", errOut)
+	_, _, perr := run(t, "deploy", dir, "--server", srv.URL, "--token", "tok", "--builder", stub, "--plan", "--config", emptyConfig(t))
+	if perr == nil || !strings.Contains(perr.Error(), "reading the deploy defaults of "+srv.URL) {
+		t.Errorf("deploy --plan: err = %v, want the unanswered deploy defaults the deploy stops on", perr)
 	}
 }
 
