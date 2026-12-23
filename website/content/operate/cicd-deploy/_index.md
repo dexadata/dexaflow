@@ -393,6 +393,16 @@ characters) and line and paragraph separators, so a server cannot drive the
 terminal or disguise a link. With `--output json`, the register's `links` and
 `checks` are fields of the DAG's entry, absent when the server sent none.
 
+#### Two pipelines deploying one DAG
+
+Two pipelines that deploy the same DAG from different commits can finish in
+either order. The register carries the version the deploy's check read as
+current (`expected_current_version`), and the server refuses it with `409`
+when another deploy made a version current in between, so the slower deploy
+never replaces the newer one. The error names the version that won; if your
+checkout is the newer one, deploy again, and the check then reads that
+version. `--force` skips the check and sends no expectation.
+
 #### How the server recognizes the CLI
 
 Every request the CLI sends to a control plane, from any command (each HTTP

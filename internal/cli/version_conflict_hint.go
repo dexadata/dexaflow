@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -49,4 +50,33 @@ func versionConflictHint(err error, label string, origin labelOrigin) error {
 			"      With the default label the sources are unchanged and the image was rebuilt to a new digest: the registered version already runs these sources."
 	}
 	return fmt.Errorf("%w\n"+conflictPreamble+"%s", err, label, why)
+}
+
+// currentVersionHeader is the header of the register's 409 that says another
+// deploy made a version current after this one read it (#2816); its value is
+// that version's label.
+const currentVersionHeader = "Dexaflow-Current-Version"
+
+// movedCurrentVersion returns the label current now when status and header
+// are the 409 of a register whose expected current version moved.
+func movedCurrentVersion(status int, header http.Header) (string, bool) {
+	if status != http.StatusConflict {
+		return "", false
+	}
+	values, ok := header[http.CanonicalHeaderKey(currentVersionHeader)]
+	if !ok || len(values) == 0 {
+		return "", false
+	}
+	return values[0], true
+}
+
+// overtakenError is the error of a deploy refused because another deploy
+// made current, between this one's check and its register, the version
+// labeled current: nothing was registered, and it says how to deploy again.
+func overtakenError(dagID, label, current string, cause error) error {
+	if current == "" {
+		current = "none"
+	}
+	return fmt.Errorf("%w\nhint: another deploy of %s made version %s current while this one built %s, so this deploy registered nothing and left that one current.\n"+
+		"      If this checkout is the newer one, deploy again: the check then reads %s as current. --force registers it without the check", cause, dagID, current, label, current)
 }

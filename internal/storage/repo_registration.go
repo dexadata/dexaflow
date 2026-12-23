@@ -166,7 +166,7 @@ func (r *Repository) RegisterDagVersionAs(ctx context.Context, tenant string, re
 		spec: spec, specHash: reg.SpecHash, specJSON: specJSON,
 		paused: paused, pausedOverride: reg.IsPaused != nil, actor: actorUUID(reg.ActorUserID),
 		promotedFrom: reg.PromotedFrom, buildInfo: reg.BuildInfo, requireDigest: reg.RequireDigest,
-		secretGate: reg.SecretGate,
+		secretGate: reg.SecretGate, expectedCurrent: reg.ExpectedCurrent,
 	})
 	if err != nil {
 		return domain.DagRegistered{}, err
@@ -203,6 +203,9 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 	dag, dagCreated, err := ensureAndLockDag(ctx, qtx, tid, reg.spec.DagID, meta, reg.paused)
 	if err != nil {
 		return registerOutcome{}, err
+	}
+	if cerr := reg.checkExpectedCurrent(ctx, qtx, tid, dag); cerr != nil {
+		return registerOutcome{}, cerr
 	}
 	// The secret-use gate reads the current version under the row lock, so
 	// two registers of one DAG cannot both widen it from the same base.
@@ -297,6 +300,32 @@ type registration struct {
 	buildInfo      *domain.BuildInfo
 	requireDigest  domain.DigestRequirement
 	secretGate     func(current *domain.DAGSpec, next *domain.DAGSpec) error
+	// expectedCurrent is the label the client read as current, nil for no
+	// check (#2816).
+	expectedCurrent *string
+}
+
+// checkExpectedCurrent refuses the register, under the DAG's row lock, when
+// the client named the version it read as current and another one is current
+// now (domain.CurrentVersionMovedError). The register's own version being
+// current is no move: it is this register sent again after its commit (a
+// retry whose answer was lost), which then answers as idempotent.
+func (reg *registration) checkExpectedCurrent(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, dag queries.Dag) error {
+	if reg.expectedCurrent == nil {
+		return nil
+	}
+	current := ""
+	if dag.CurrentVersionID.Valid {
+		row, err := qtx.GetDagVersionInTenant(ctx, queries.GetDagVersionInTenantParams{ID: dag.CurrentVersionID, TenantID: tid})
+		if err != nil {
+			return fmt.Errorf("loading current version: %w", mapNotFound(err))
+		}
+		current = row.Version
+	}
+	if current == *reg.expectedCurrent || (current != "" && current == reg.spec.DagVersion) {
+		return nil
+	}
+	return &domain.CurrentVersionMovedError{DagID: reg.spec.DagID, Current: current, Expected: *reg.expectedCurrent}
 }
 
 // applySecretGate runs the register's secret-use gate against the DAG's

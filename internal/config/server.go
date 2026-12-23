@@ -155,7 +155,8 @@ type ServerSection struct {
 	// MaxUploadBodyBytes caps the body of the routes that take a DAG's code or
 	// spec. 0 (the default) leaves them unlimited even when
 	// MaxRequestBodyBytes is set, so a cap sized for JSON calls cannot refuse
-	// a deploy.
+	// a deploy; the register and its dry run then read at most
+	// api.DefaultRegisterBodyBytes (32 MiB).
 	MaxUploadBodyBytes int64 `mapstructure:"max_upload_body_bytes"`
 	// ReadTimeout bounds reading a whole request, headers and body, on the API
 	// and metrics listeners: a slow client cannot hold a connection open by
