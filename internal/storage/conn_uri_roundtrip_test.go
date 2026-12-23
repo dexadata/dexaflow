@@ -4,10 +4,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dexadata/dexaflow/internal/connuri"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
 func intp(n int) *int { return &n }
+
+// parseConnURI reads a delivered URI back into a Connection, as Lite seeding
+// does.
+func parseConnURI(connID, uri string) (domain.Connection, error) {
+	f, err := connuri.Parse(connID, uri)
+	if err != nil {
+		return domain.Connection{}, err
+	}
+	return domain.Connection{
+		ConnID: connID, ConnType: f.ConnType, Host: f.Host, Login: f.Login,
+		Password: f.Password, Schema: f.Schema, Port: f.Port, Extra: f.Extra,
+	}, nil
+}
 
 // TestConnURIRoundTrip is the guard that makes seeding a connection from the
 // environment safe (#1103). Lite reads AIRFLOW_CONN_<ID> and stores it as a
@@ -17,9 +31,9 @@ func intp(n int) *int { return &n }
 // receives — and the failure surfaces inside the task, far from the cause.
 //
 // The property asserted is the one that matters: what a task RECEIVES is
-// unchanged. Comparing parsed structs instead would fail on representations
-// that are equivalent in the URI (Airflow's from_uri is lossy for an absolute
-// path, deliberately), so the round trip is anchored on the delivered form.
+// unchanged, so the round trip is anchored on the delivered form. The field by
+// field comparison against Airflow itself lives in internal/connuri
+// (golden_test.go).
 func TestConnURIRoundTrip(t *testing.T) {
 	for _, c := range []domain.Connection{
 		{ConnID: "pg", ConnType: "postgres", Host: "db.internal", Login: "app", Password: "s3cr3t", Port: intp(5432), Schema: "leoflow"},
@@ -38,15 +52,17 @@ func TestConnURIRoundTrip(t *testing.T) {
 		{ConnID: "weird", ConnType: "postgres", Host: "db", Login: "user@corp", Password: "p@ss:w/rd", Port: intp(5432)},
 		{ConnID: "sqlite", ConnType: "sqlite", Schema: "/tmp/leoflow.db"},
 		{ConnID: "relsqlite", ConnType: "sqlite", Schema: "local.db"},
-		// The degenerate form: a type and nothing else. The emitter produces
-		// `scheme:` with no `//`, so the parser's "missing //" refusal must not
-		// reject what we ourselves deliver.
+		// The degenerate form: a type and nothing else (`fs://`).
 		{ConnID: "typeonly", ConnType: "fs"},
 		{ConnID: "extraonly", ConnType: "fs", Extra: `{"path":"/data"}`},
+		// A URL in the host (webhooks, Databricks), a path in the host, IPv6.
+		{ConnID: "webhook", ConnType: "http", Host: "https://chat.googleapis.com/v1/spaces/A/messages?key=k&token=t"},
+		{ConnID: "hostpath", ConnType: "http", Host: "api.example.com/v1"},
+		{ConnID: "ipv6", ConnType: "postgres", Host: "::1", Port: intp(5432)},
 	} {
 		t.Run(c.ConnID, func(t *testing.T) {
 			delivered := airflowConnURI(c)
-			parsed, err := domain.ParseConnectionURI(c.ConnID, delivered)
+			parsed, err := parseConnURI(c.ConnID, delivered)
 			if err != nil {
 				t.Fatalf("parsing %q: %v", delivered, err)
 			}
@@ -57,11 +73,11 @@ func TestConnURIRoundTrip(t *testing.T) {
 	}
 }
 
-// TestParseConnectionURIRefusesUnusable pins the inputs that must NOT become a
+// TestConnURIParseRefusesUnusable pins the inputs that must NOT become a
 // stored connection. Storing a typed-less or empty connection would replace
 // "the connection is missing" — which registration reports clearly — with a
 // connection that exists and fails inside the task.
-func TestParseConnectionURIRefusesUnusable(t *testing.T) {
+func TestConnURIParseRefusesUnusable(t *testing.T) {
 	for _, tc := range []struct{ name, uri string }{
 		{"empty", ""},
 		{"blank", "   "},
@@ -69,25 +85,25 @@ func TestParseConnectionURIRefusesUnusable(t *testing.T) {
 		{"non-numeric port", "postgres://db:not-a-port/app"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := domain.ParseConnectionURI("x", tc.uri); err == nil {
-				t.Errorf("ParseConnectionURI(%q) = nil error, want a refusal", tc.uri)
+			if _, err := parseConnURI("x", tc.uri); err == nil {
+				t.Errorf("connuri.Parse(%q) = nil error, want a refusal", tc.uri)
 			}
 		})
 	}
 }
 
-// TestParseConnectionURIErrorsNeverEchoTheValue is a security property, not a
+// TestConnURIParseErrorsNeverEchoTheValue is a security property, not a
 // style preference: the input is a credential, and an error is the single most
 // likely thing to be logged, wrapped into another error, or printed to a
 // terminal someone screenshots.
-func TestParseConnectionURIErrorsNeverEchoTheValue(t *testing.T) {
+func TestConnURIParseErrorsNeverEchoTheValue(t *testing.T) {
 	const secret = "hunter2"
 	for _, uri := range []string{
 		"postgres://user:" + secret + "@h:5432/db\x7f",
 		"h:5432/db?p=" + secret,
 		"postgres://db:" + secret + "/app",
 	} {
-		_, err := domain.ParseConnectionURI("c", uri)
+		_, err := parseConnURI("c", uri)
 		if err == nil {
 			continue // parsed fine; nothing to leak
 		}

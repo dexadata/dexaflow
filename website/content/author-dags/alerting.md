@@ -66,8 +66,40 @@ Three guarantees hold by design:
 
 ## Setting up the connection
 
-The endpoint URL is stored as the connection's **secret** (so it's encrypted at
-rest). Create the connection once, then reference it by id from any DAG.
+An alert channel is an ordinary managed connection: there is no separate
+kind of connection for alerts. Create it once, in any of three ways, then
+reference it by id from any DAG:
+
+- **The UI:** **Admin → Connections**, add a connection of type `http` (or
+  `slack`) and paste the webhook URL in **Password**.
+- **The CLI:** `printf %s "$WEBHOOK_URL" | dexaflow connections set gchat_oncall --conn-type http --password-stdin`
+  (`--target prod` for a cluster; see
+  [`dexaflow connections set`](/reference/cli/dexaflow_connections_set/)).
+- **The API:** `POST /api/v2/connections`, as the tabs below show.
+
+The URL goes in **Password** so it is encrypted at rest and never shown back.
+A connection that already
+keeps the whole URL in its **Host** and leaves the password empty, the shape
+Cloud Composer and the Airflow provider docs use for webhook connections,
+works too: the `alerts:` block falls back to a host that starts with
+`http://` or `https://`. When both are set, the password wins.
+
+{{% alert title="A URL in the host is not a secret" color="warning" %}}
+The host is stored in clear and shown to everyone who can read connections,
+in the UI and in `GET /api/v2/connections`, as in Airflow. A webhook URL
+carries the token that lets anyone post to the channel, so prefer the
+password. Keep the URL in the host only for a connection that must also
+serve Airflow code reading `.host`, and treat its readers as holders of
+the token.
+{{% /alert %}}
+
+**The URL is checked before a run needs it.** Only an `http://` or
+`https://` URL is accepted. A deploy whose `alerts:` rule names an existing
+connection without one is refused, and so is a write that would leave the
+connection of an active DAG's alert without one; both errors name the DAG
+and the connection, never the URL. A connection created after the DAG is
+checked when it is written. A send that still finds no URL (the connection
+was deleted, say) is logged by the scheduler and retried, as before.
 
 {{< tabpane text=true >}}
 {{% tab header="Slack" %}}
@@ -140,8 +172,9 @@ in the connection's `extra`, for example
 {{< /tabpane >}}
 
 > The webhook URL goes in `password` on purpose: Dexaflow encrypts it at rest and
-> hands it straight to the sender at failure time. `host`/`login`/`schema` are
-> ignored for alert connections.
+> hands it straight to the sender at failure time. `login`, `schema` and `port`
+> are ignored for alert connections, and `host` is read only when the password
+> is empty.
 
 ## The message
 
@@ -245,6 +278,11 @@ How it differs from the `alerts:` block:
 | Runs where | control plane (Go) | the task's **pod** (your Python) |
 | Fires when | the run reaches `failed` | that task's **final** attempt fails |
 | Needs a pod | no | yes (it's your task's pod) |
+| Reads the connection | the server, in Go: `password`, or a URL `host` when the password is empty | your code, through Airflow (`BaseHook.get_connection`), from the `AIRFLOW_CONN_<ID>` the task receives: any field |
+
+Both read the same managed connection, so one webhook connection can serve
+both. A callback that reads it declares it, in the task's `connections:` or
+the DAG's `callbacks:` block.
 
 **Only the terminal attempt fires it.** The callback runs only once retries are
 exhausted (`try_number > max_tries`, where `max_tries` is the retries on

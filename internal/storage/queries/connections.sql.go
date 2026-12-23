@@ -11,6 +11,45 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const alertRuleDagIDs = `-- name: AlertRuleDagIDs :many
+SELECT d.dag_id
+FROM dags d
+JOIN dag_versions v ON v.id = d.current_version_id
+WHERE d.tenant_id = $1
+  AND d.is_active
+  AND v.spec @> jsonb_build_object('alerts', jsonb_build_object('on_failure', jsonb_build_array(jsonb_build_object('conn', $2::text))))
+ORDER BY d.dag_id
+LIMIT 5
+`
+
+type AlertRuleDagIDsParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ConnID   string      `json:"conn_id"`
+}
+
+// The active DAGs of the tenant whose current version names the connection in
+// an alerts: on_failure rule. A write to such a connection must leave it with an
+// http(s) URL, or the alert fails only when a run fails.
+func (q *Queries) AlertRuleDagIDs(ctx context.Context, arg AlertRuleDagIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, alertRuleDagIDs, arg.TenantID, arg.ConnID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var dag_id string
+		if err := rows.Scan(&dag_id); err != nil {
+			return nil, err
+		}
+		items = append(items, dag_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countConnections = `-- name: CountConnections :one
 SELECT count(*) FROM connections WHERE tenant_id = $1
 `

@@ -137,6 +137,11 @@ func (r *Repository) RegisterDagVersionAs(ctx context.Context, tenant string, re
 	if verr := r.validateDeclaredSecrets(ctx, tid, spec); verr != nil {
 		return domain.DagRegistered{}, verr
 	}
+	// An alerts: rule whose connection is missing or holds no http(s) URL would
+	// only fail when a run fails, in the scheduler log. A deploy names it now.
+	if aerr := r.validateAlertConnections(ctx, tid, spec); aerr != nil {
+		return domain.DagRegistered{}, aerr
+	}
 	// The tenant's limits (max_dags, min_schedule_interval_seconds), also
 	// before any write.
 	if lerr := checkRegistrationLimits(ctx, r.q, tid, spec); lerr != nil {

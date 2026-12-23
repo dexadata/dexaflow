@@ -2229,13 +2229,13 @@ func (r *Repository) AdminUserState(ctx context.Context, tenant, email string) (
 AdminUserState reports whether a user with exactly this email exists in the tenant, active or not and whatever its login, and whether it holds the admin role. It backs the bootstrap admin resolution \(auth.ResolveAdminEmail\): an install whose admin predates the rename to Dexaflow keeps that admin instead of gaining a second one.
 
 <a name="Repository.AlertEndpoint"></a>
-### func \(\*Repository\) [AlertEndpoint](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L185>)
+### func \(\*Repository\) [AlertEndpoint](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L191>)
 
 ```go
 func (r *Repository) AlertEndpoint(ctx context.Context, tenantID, connID string) (endpointURL string, headers map[string]string, err error)
 ```
 
-AlertEndpoint resolves an alert channel connection \(\#424\) to its endpoint for a tenant UUID: the decrypted password is the channel URL \(the full webhook URL, kept encrypted at rest\), and an optional \`headers\` object in the connection's extra becomes request headers \(e.g. an Authorization header for an endpoint whose token is not in the URL\). An absent/empty URL is an error, a misconfigured alert connection must fail loud. Never expose these in UI/API.
+AlertEndpoint resolves an alert channel connection \(\#424\) to its endpoint for a tenant UUID: the decrypted password is the channel URL \(the full webhook URL, kept encrypted at rest\), and an optional \`headers\` object in the connection's extra becomes request headers \(e.g. an Authorization header for an endpoint whose token is not in the URL\). A connection with no password whose host is a whole http\(s\) URL, the shape Cloud Composer and the Airflow provider docs use for webhook connections, resolves to that host, so one connection serves both the alerts: block and a Python callback. An absent/empty URL is an error, a misconfigured alert connection must fail loud. Never expose these in UI/API.
 
 <a name="Repository.BootstrapAdmin"></a>
 ### func \(\*Repository\) [BootstrapAdmin](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L291>)
@@ -2265,7 +2265,7 @@ func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) 
 ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running.
 
 <a name="Repository.ClearImportError"></a>
-### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L655>)
+### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L660>)
 
 ```go
 func (r *Repository) ClearImportError(ctx context.Context, tenant, filename string) error
@@ -2419,7 +2419,7 @@ func (r *Repository) DecideCLIDeviceAuthorization(ctx context.Context, id string
 DecideCLIDeviceAuthorization records the person's answer to a pending, unexpired device sign\-in: approved as user \(its tenant, id, email and the roles the sign\-in resolved\), or canceled. A sign\-in that is not pending, has expired, or, for an approval, a user who is not in user.TenantID, is domain.ErrNotFound and changes nothing, so a sign\-in is decided once.
 
 <a name="Repository.DeleteConnection"></a>
-### func \(\*Repository\) [DeleteConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L509>)
+### func \(\*Repository\) [DeleteConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L618>)
 
 ```go
 func (r *Repository) DeleteConnection(ctx context.Context, tenant, connID string) error
@@ -2464,7 +2464,7 @@ func (r *Repository) DeletePool(ctx context.Context, tenant, name string) error
 DeletePool removes a pool. It returns domain.ErrNotFound when none matched and domain.ErrConflict when the target is the implicit default pool — Airflow parity: the fallback pool the gate resolves to must never be deleted.
 
 <a name="Repository.DeleteVariable"></a>
-### func \(\*Repository\) [DeleteVariable](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L295>)
+### func \(\*Repository\) [DeleteVariable](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L355>)
 
 ```go
 func (r *Repository) DeleteVariable(ctx context.Context, tenant, key string) error
@@ -2547,7 +2547,7 @@ func (r *Repository) FindUserByOIDCSubject(ctx context.Context, provider, subjec
 FindUserByOIDCSubject resolves an OIDC identity to a Dexaflow user by its immutable \(provider, subject\) pair, the trusted link key for a returning SSO login. Like FindUserByID it loads the current tenant, roles, and permissions plus the active flag, so the caller reconstructs the same principal the credential path would. A pair matching no row yields auth.ErrUserNotFound \(the signal to consider just\-in\-time provisioning\); any other failure is returned as\-is so the caller can fail closed.
 
 <a name="Repository.GetConnection"></a>
-### func \(\*Repository\) [GetConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L409>)
+### func \(\*Repository\) [GetConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L518>)
 
 ```go
 func (r *Repository) GetConnection(ctx context.Context, tenant, connID string) (domain.Connection, error)
@@ -2601,7 +2601,7 @@ func (r *Repository) GetPool(ctx context.Context, tenant, name string) (domain.P
 GetPool returns one pool by name, or domain.ErrNotFound.
 
 <a name="Repository.GetVariable"></a>
-### func \(\*Repository\) [GetVariable](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L237>)
+### func \(\*Repository\) [GetVariable](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L297>)
 
 ```go
 func (r *Repository) GetVariable(ctx context.Context, tenant, key string) (domain.Variable, error)
@@ -2695,7 +2695,7 @@ func (r *Repository) ListAuditLogsAfter(ctx context.Context, tenant, dagID strin
 ListAuditLogsAfter returns up to limit of the tenant's audit entries strictly before the cursor, newest first, optionally filtered to one DAG, and the number of entries matching the filter: the cursor's Total when it carries one, else a COUNT. It is the keyset form of ListAuditLogs; the cursor key is the entry id.
 
 <a name="Repository.ListConnections"></a>
-### func \(\*Repository\) [ListConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L426>)
+### func \(\*Repository\) [ListConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L535>)
 
 ```go
 func (r *Repository) ListConnections(ctx context.Context, tenant string, limit, offset int) ([]domain.Connection, int, error)
@@ -2704,7 +2704,7 @@ func (r *Repository) ListConnections(ctx context.Context, tenant string, limit, 
 ListConnections returns a page of connections \(no passwords\) and the total.
 
 <a name="Repository.ListConnectionsFiltered"></a>
-### func \(\*Repository\) [ListConnectionsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L431>)
+### func \(\*Repository\) [ListConnectionsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L540>)
 
 ```go
 func (r *Repository) ListConnectionsFiltered(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (conns []domain.Connection, total int, err error)
@@ -2821,7 +2821,7 @@ func (r *Repository) ListDbtManifests(ctx context.Context, tenant, dagID, versio
 ListDbtManifests returns the dbt manifests stored with a version of the tenant's DAG, the current one when version is empty, without their bodies. An empty list when the version has none \(pushed before \#570, or no dbt\).
 
 <a name="Repository.ListImportErrors"></a>
-### func \(\*Repository\) [ListImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L589>)
+### func \(\*Repository\) [ListImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L594>)
 
 ```go
 func (r *Repository) ListImportErrors(ctx context.Context, tenant string) ([]domain.ImportError, error)
@@ -2830,7 +2830,7 @@ func (r *Repository) ListImportErrors(ctx context.Context, tenant string) ([]dom
 ListImportErrors returns the tenant's DAG parse/compile errors, newest first.
 
 <a name="Repository.ListImportErrorsFiltered"></a>
-### func \(\*Repository\) [ListImportErrorsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L608>)
+### func \(\*Repository\) [ListImportErrorsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L613>)
 
 ```go
 func (r *Repository) ListImportErrorsFiltered(ctx context.Context, tenant, filename, bundleName string, limit, offset int) (errs []domain.ImportError, total int, err error)
@@ -2893,7 +2893,7 @@ func (r *Repository) ListUsers(ctx context.Context, tenant string, limit, offset
 ListUsers returns a page of the tenant's accounts, newest first, each with the full set of role names it holds. It never reads or returns password\_hash, the list must not expose secrets. The second result is the unpaged total, so the caller can render total\_entries independent of the page size.
 
 <a name="Repository.ListVariables"></a>
-### func \(\*Repository\) [ListVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L17>)
+### func \(\*Repository\) [ListVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L19>)
 
 ```go
 func (r *Repository) ListVariables(ctx context.Context, tenant string, limit, offset int) ([]domain.Variable, int, error)
@@ -2902,7 +2902,7 @@ func (r *Repository) ListVariables(ctx context.Context, tenant string, limit, of
 ListVariables returns a page of variables for the tenant and the total count.
 
 <a name="Repository.ListVariablesFiltered"></a>
-### func \(\*Repository\) [ListVariablesFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L22>)
+### func \(\*Repository\) [ListVariablesFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L24>)
 
 ```go
 func (r *Repository) ListVariablesFiltered(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (vars []domain.Variable, total int, err error)
@@ -3142,7 +3142,7 @@ RunsKeepingVersion lists the runs, among runIDs, that a clear with opts asks to 
 The answer is read before the clear. ClearTaskInstances decides again inside its transaction, so a run that finishes in between moves although it is listed here, and a run another clear re\-opens in between keeps its version although it is not.
 
 <a name="Repository.SecretConnectionURIs"></a>
-### func \(\*Repository\) [SecretConnectionURIs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L76>)
+### func \(\*Repository\) [SecretConnectionURIs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L78>)
 
 ```go
 func (r *Repository) SecretConnectionURIs(ctx context.Context, tenantID string) (map[string]string, error)
@@ -3151,7 +3151,7 @@ func (r *Repository) SecretConnectionURIs(ctx context.Context, tenantID string) 
 SecretConnectionURIs returns the tenant's connections as conn\_id→Airflow URI \(password decrypted\), for delivering to task pods \(ADR 0021\). The agent exports them as AIRFLOW\_CONN\_\<CONN\_ID\>. tenantID is the tenant UUID carried by the agent token. Never expose these in UI/API responses.
 
 <a name="Repository.SecretConnectionURIsScoped"></a>
-### func \(\*Repository\) [SecretConnectionURIsScoped](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L144>)
+### func \(\*Repository\) [SecretConnectionURIsScoped](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L146>)
 
 ```go
 func (r *Repository) SecretConnectionURIsScoped(ctx context.Context, tenantID string, names []string) (map[string]string, error)
@@ -3160,7 +3160,7 @@ func (r *Repository) SecretConnectionURIsScoped(ctx context.Context, tenantID st
 SecretConnectionURIsScoped returns only the named subset of the tenant's connections as Airflow URIs \(password decrypted\), filtered in the query \(ADR 0055 D1\). It backs secret\_scoping: enforce. An empty name set returns nothing without a query. Never expose these in UI/API responses. It shares the per\-connection decrypt\-and\-skip\-on\-failure semantics of SecretConnectionURIs: one undecryptable connection is skipped with a warning, never blinding the rest of the declared set.
 
 <a name="Repository.SecretVariables"></a>
-### func \(\*Repository\) [SecretVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L55>)
+### func \(\*Repository\) [SecretVariables](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L57>)
 
 ```go
 func (r *Repository) SecretVariables(ctx context.Context, tenantID string) (map[string]string, error)
@@ -3169,7 +3169,7 @@ func (r *Repository) SecretVariables(ctx context.Context, tenantID string) (map[
 SecretVariables returns the tenant's variables as key→value, for delivering to task pods \(ADR 0021\). The agent exports them as AIRFLOW\_VAR\_\<KEY\>. tenantID is the tenant UUID carried by the agent token \(not the tenant name\).
 
 <a name="Repository.SecretVariablesScoped"></a>
-### func \(\*Repository\) [SecretVariablesScoped](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L118>)
+### func \(\*Repository\) [SecretVariablesScoped](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L120>)
 
 ```go
 func (r *Repository) SecretVariablesScoped(ctx context.Context, tenantID string, names []string) (map[string]string, error)
@@ -3178,7 +3178,7 @@ func (r *Repository) SecretVariablesScoped(ctx context.Context, tenantID string,
 SecretVariablesScoped returns only the named subset of the tenant's variables, filtered in the query \(ADR 0055 D1: scope in the SQL, never post\-filter the decrypted whole vault in the handler\). It backs secret\_scoping: enforce, where a task receives only the Variables it declared. An empty name set returns nothing without a query, enforce's load\-bearing \[\] case. tenantID is the tenant UUID carried by the agent token.
 
 <a name="Repository.SetConnection"></a>
-### func \(\*Repository\) [SetConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L325>)
+### func \(\*Repository\) [SetConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L385>)
 
 ```go
 func (r *Repository) SetConnection(ctx context.Context, tenant string, c domain.Connection) error
@@ -3187,7 +3187,7 @@ func (r *Repository) SetConnection(ctx context.Context, tenant string, c domain.
 SetConnection creates or updates a connection, encrypting password and extra at rest. It fails if no encryption cipher is configured \(never stores a credential in plaintext, ADR 0019\).
 
 <a name="Repository.SetConnectionPatch"></a>
-### func \(\*Repository\) [SetConnectionPatch](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L381>)
+### func \(\*Repository\) [SetConnectionPatch](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L447>)
 
 ```go
 func (r *Repository) SetConnectionPatch(ctx context.Context, tenant string, p domain.ConnectionPatch) error
@@ -3238,7 +3238,7 @@ func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, s
 SetDagRunState sets a DAG run's state directly, backing the UI's mark run success/failed actions. Terminal states stamp ended\_at; re\-opening to a non\-terminal state clears it. started\_at is preserved. A terminal state is a verdict on the run's work too: in the same transaction its unfinished task instances are settled as Airflow 3 does, so a running attempt is told to stop and no task is left waiting forever \(\#2425\).
 
 <a name="Repository.SetImportError"></a>
-### func \(\*Repository\) [SetImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L641>)
+### func \(\*Repository\) [SetImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L646>)
 
 ```go
 func (r *Repository) SetImportError(ctx context.Context, tenant string, e domain.ImportError) error
@@ -3310,7 +3310,7 @@ func (r *Repository) SetUserPassword(ctx context.Context, tenant, email, hash st
 SetUserPassword sets a user's bcrypt hash by email, returning whether a user was updated \(false when no such user exists\). A new hash also ends the user's existing sessions \(see UpdateUserPassword\). Used by \`dexaflow lite reset\-password\`.
 
 <a name="Repository.SetVariable"></a>
-### func \(\*Repository\) [SetVariable](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L253>)
+### func \(\*Repository\) [SetVariable](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L313>)
 
 ```go
 func (r *Repository) SetVariable(ctx context.Context, tenant string, v domain.Variable) error
@@ -3319,7 +3319,7 @@ func (r *Repository) SetVariable(ctx context.Context, tenant string, v domain.Va
 SetVariable creates or updates a variable, always overwriting the value and preserving description when empty. It is the full\-write convenience the storage tests and internal callers use; the tri\-state API write path goes through SetVariablePatch.
 
 <a name="Repository.SetVariablePatch"></a>
-### func \(\*Repository\) [SetVariablePatch](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L275>)
+### func \(\*Repository\) [SetVariablePatch](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L335>)
 
 ```go
 func (r *Repository) SetVariablePatch(ctx context.Context, tenant string, p domain.VariablePatch) error
