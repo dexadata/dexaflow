@@ -76,3 +76,47 @@ func TestSplitBlockerNamesAnUnexpandedPattern(t *testing.T) {
 		t.Errorf("splitBlocker = %q", got)
 	}
 }
+
+// A pattern never yields a path the build excludes: Docker's wildcard does
+// not see .dockerignore or exclude_paths matches, and the code layer refuses
+// an excluded path, so __pycache__ under src/* must stay out.
+func TestIncludePathsPatternSkipsExcludedMatches(t *testing.T) {
+	dir := versionProject(t, "include_paths: [\"src/*\"]\n")
+	writeProjectFile(t, dir, "src/pkg/mod.py", "X = 1\n")
+	writeProjectFile(t, dir, "src/__pycache__/mod.pyc", "x")
+	cfg, err := loadProjectConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.IncludePaths, []string{"src/pkg"}) {
+		t.Errorf("include_paths = %v, want [src/pkg]", cfg.IncludePaths)
+	}
+}
+
+// Entries that cannot be expanded keep their own refusal at compile, and a
+// lenient load (workspace discovery) still returns the project's config, so
+// the DAG keeps its id instead of being renamed after its folder.
+func TestIncludePathsPatternRefusals(t *testing.T) {
+	for entry, want := range map[string]string{
+		"/etc/host*":   "is absolute",
+		"data/[":       "not a valid pattern",
+		"lib/**/*.sql": "**",
+	} {
+		t.Run(entry, func(t *testing.T) {
+			dir := versionProject(t, "include_paths: [\""+entry+"\"]\n")
+			writeProjectFile(t, dir, "etc/hosts", "x\n")
+			writeProjectFile(t, dir, "lib/a/b.sql", "x\n")
+			p, ok := projectAt(dir)
+			if !ok || p.Config == nil || p.Config.DagID != "etl" {
+				t.Fatalf("discovery = %+v %v, want the project's own config", p, ok)
+			}
+			cfg, err := loadProjectConfig(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := generatedDockerfile(cfg, cfg.DagSource); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want %q", err, want)
+			}
+		})
+	}
+}
