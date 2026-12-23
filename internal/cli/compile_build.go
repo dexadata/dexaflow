@@ -954,7 +954,7 @@ func extraIncludePaths(cfg *domain.LeoflowConfig, copied map[string]bool) ([]str
 		// (expandIncludePatterns); one left here matches nothing, and Docker
 		// would copy it to a path named by the pattern or fail the build (#2845).
 		if isIncludePattern(p) {
-			return nil, fmt.Errorf("include_paths %q matches no file in the project; list the files or the directory to copy", raw)
+			return nil, unexpandedPatternError(raw, p)
 		}
 		clean := filepath.Clean(p)
 		if clean == ".." || strings.HasPrefix(clean, "../") {
@@ -967,6 +967,18 @@ func extraIncludePaths(cfg *domain.LeoflowConfig, copied map[string]bool) ([]str
 		out = append(out, clean)
 	}
 	return out, nil
+}
+
+// unexpandedPatternError says why an include_paths pattern was not expanded
+// when the config was loaded (expandIncludePatterns).
+func unexpandedPatternError(raw, p string) error {
+	if strings.Contains(p, "**") {
+		return fmt.Errorf("include_paths %q uses **, which the build does not expand; list the directory to copy", raw)
+	}
+	if _, err := filepath.Match(p, ""); err != nil {
+		return fmt.Errorf("include_paths %q is not a valid pattern: %w", raw, err)
+	}
+	return fmt.Errorf("include_paths %q matches no file the build copies; list the files or the directory to copy", raw)
 }
 
 // checkExcludePaths refuses an exclude_paths entry carrying a line break.

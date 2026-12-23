@@ -132,33 +132,39 @@ func loadProjectConfigLenient(dir string) (*domain.LeoflowConfig, error) {
 // expand a pattern in a COPY destination, so the generated Dockerfile copies
 // each match to its own path instead, and the version label, Lite's view of
 // the project and the secret warning all see the files the image carries. A
-// pattern that matches nothing is kept as it is, so extraIncludePaths refuses
-// it by name; a malformed one is refused here.
+// match the build excludes (.dockerignore, exclude_paths) is left out, as
+// Docker's wildcard never sees it. An entry that cannot be expanded (absolute,
+// malformed, a ** the build would not read as Docker does, or matching
+// nothing) is kept as it is, so extraIncludePaths refuses it by name at
+// compile and a lenient load still returns the config.
 func expandIncludePatterns(dir string, cfg *domain.LeoflowConfig) error {
 	if !slices.ContainsFunc(cfg.IncludePaths, isIncludePattern) {
 		return nil
 	}
+	ignore, err := buildIgnore(dir, cfg)
+	if err != nil {
+		return err
+	}
 	out := make([]string, 0, len(cfg.IncludePaths))
 	for _, entry := range cfg.IncludePaths {
-		if !isIncludePattern(entry) {
+		p := strings.TrimSpace(entry)
+		if !isIncludePattern(entry) || filepath.IsAbs(p) || strings.Contains(p, "**") {
 			out = append(out, entry)
 			continue
 		}
-		matches, err := filepath.Glob(filepath.Join(dir, strings.TrimSpace(entry)))
-		if err != nil {
-			return fmt.Errorf("include_paths %q is not a valid pattern: %w", entry, err)
-		}
-		if len(matches) == 0 {
-			out = append(out, entry)
-			continue
-		}
+		matches, gerr := filepath.Glob(filepath.Join(dir, p))
+		var kept []string
 		for _, m := range matches {
 			rel, rerr := filepath.Rel(dir, m)
-			if rerr != nil {
-				return fmt.Errorf("include_paths %q: %w", entry, rerr)
+			if rerr == nil && !ignore.Excluded(filepath.ToSlash(rel)) {
+				kept = append(kept, filepath.ToSlash(rel))
 			}
-			out = append(out, filepath.ToSlash(rel))
 		}
+		if gerr != nil || len(kept) == 0 {
+			out = append(out, entry)
+			continue
+		}
+		out = append(out, kept...)
 	}
 	cfg.IncludePaths = out
 	return nil

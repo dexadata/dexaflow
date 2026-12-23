@@ -62,3 +62,23 @@ def test_a_project_dockerfile_decides(monkeypatch, tmp_path, capsys):
 def test_a_dbt_group_at_the_root_ships_everything(monkeypatch, tmp_path, capsys):
     _compile(monkeypatch, _project(tmp_path), {"dbt_groups": {"g": {"project": "."}}})
     assert "include_paths" not in capsys.readouterr().err
+
+
+def test_a_virtualenv_in_the_project_is_not_named(monkeypatch, tmp_path, capsys):
+    # A virtualenv activated inside the project puts site-packages under it;
+    # its packages come from the image's install, not include_paths.
+    project = _project(tmp_path)
+    site = project / ".venv" / "lib" / "python3.12" / "site-packages"
+    site.mkdir(parents=True)
+    (site / "fakepkg.py").write_text("Y = 1\n")
+    monkeypatch.syspath_prepend(str(site))
+    (project / "dag.py").write_text(textwrap.dedent(DAG).replace(
+        "import mylib.util", "import mylib.util\nimport fakepkg"))
+    _compile(monkeypatch, project, {"include_paths": ["helpers.py", "mylib"]})
+    err = capsys.readouterr().err
+    assert ".venv" not in err and "include_paths" not in err
+
+
+def test_a_dag_source_spelled_with_dot_slash_is_checked(monkeypatch, tmp_path, capsys):
+    _compile(monkeypatch, _project(tmp_path), {"dag_source": "./dag.py"})
+    assert "helpers.py" in capsys.readouterr().err
