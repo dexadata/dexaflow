@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -97,5 +99,42 @@ func TestServerFlagHelpNamesTheTargets(t *testing.T) {
 		if !strings.Contains(out, "DEXAFLOW_TARGET") || !strings.Contains(out, "DEXAFLOW_SERVER_URL") || strings.Contains(out, "(default: config server_url)") {
 			t.Errorf("%v: --server help does not name the targets and DEXAFLOW_SERVER_URL:\n%s", args, out)
 		}
+	}
+}
+
+// TestRollbackNotesARepositoryItCannotSee (#2826): some registries answer
+// NAME_UNKNOWN to a credential that cannot see the repository, so that is a
+// note, not a refusal that would block an emergency rollback; a missing
+// manifest in a repository the registry shows stays a refusal.
+func TestRollbackNotesARepositoryItCannotSee(t *testing.T) {
+	isolateCLIEnv(t)
+	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/v2/" {
+			return
+		}
+		http.Error(w, `{"errors":[{"code":"NAME_UNKNOWN","message":"repository name not known to registry"}]}`, http.StatusNotFound)
+	}))
+	t.Cleanup(reg.Close)
+	fake := pinnedTo(threeVersions(), strings.TrimPrefix(reg.URL, "http://"))
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	_, errOut, err := run(t, "rollback", "etl", "--server", srv.URL, "--token", "tok")
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if len(fake.puts) != 1 || !strings.Contains(errOut, "could not check") {
+		t.Errorf("puts %v, stderr %q; want the switch made with a note", fake.puts, errOut)
+	}
+}
+
+// TestPlanAllKeepsARefusedDAGRefused: deploy --all --plan reports a DAG a
+// deploy would refuse as refused, as the plan of one DAG does, not as failed.
+func TestPlanAllKeepsARefusedDAGRefused(t *testing.T) {
+	t.Parallel()
+	r := &deployReport{}
+	r.add(deployResult{DagID: "etl", Status: deployStatusRefused, Error: "the token may not deploy"})
+	r.addFailure("etl", errors.New("plan: 1 DAG would be refused"))
+	if r.DAGs[0].Status != deployStatusRefused || r.DAGs[0].Error != "the token may not deploy" {
+		t.Errorf("entry %+v; want it kept refused with its own reason", r.DAGs[0])
 	}
 }
