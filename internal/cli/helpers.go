@@ -98,6 +98,9 @@ func loadProjectConfig(dir string) (*domain.LeoflowConfig, error) {
 	if unknown != nil {
 		return nil, fmt.Errorf("%s: %w", p, unknown)
 	}
+	if err := expandIncludePatterns(dir, cfg); err != nil {
+		return nil, fmt.Errorf("%s: %w", p, err)
+	}
 	return cfg, nil
 }
 
@@ -118,7 +121,53 @@ func loadProjectConfigLenient(dir string) (*domain.LeoflowConfig, error) {
 	if perr != nil {
 		return nil, fmt.Errorf("parsing %s: %w", p, perr)
 	}
+	if err := expandIncludePatterns(dir, cfg); err != nil {
+		return nil, fmt.Errorf("%s: %w", p, err)
+	}
 	return cfg, nil
+}
+
+// expandIncludePatterns replaces every include_paths entry that is a pattern
+// with the project paths it matches in dir, in order (#2845). Docker does not
+// expand a pattern in a COPY destination, so the generated Dockerfile copies
+// each match to its own path instead, and the version label, Lite's view of
+// the project and the secret warning all see the files the image carries. A
+// pattern that matches nothing is kept as it is, so extraIncludePaths refuses
+// it by name; a malformed one is refused here.
+func expandIncludePatterns(dir string, cfg *domain.LeoflowConfig) error {
+	if !slices.ContainsFunc(cfg.IncludePaths, isIncludePattern) {
+		return nil
+	}
+	out := make([]string, 0, len(cfg.IncludePaths))
+	for _, entry := range cfg.IncludePaths {
+		if !isIncludePattern(entry) {
+			out = append(out, entry)
+			continue
+		}
+		matches, err := filepath.Glob(filepath.Join(dir, strings.TrimSpace(entry)))
+		if err != nil {
+			return fmt.Errorf("include_paths %q is not a valid pattern: %w", entry, err)
+		}
+		if len(matches) == 0 {
+			out = append(out, entry)
+			continue
+		}
+		for _, m := range matches {
+			rel, rerr := filepath.Rel(dir, m)
+			if rerr != nil {
+				return fmt.Errorf("include_paths %q: %w", entry, rerr)
+			}
+			out = append(out, filepath.ToSlash(rel))
+		}
+	}
+	cfg.IncludePaths = out
+	return nil
+}
+
+// isIncludePattern reports whether an include_paths entry is a pattern rather
+// than a path: it carries a character filepath.Match treats as special.
+func isIncludePattern(entry string) bool {
+	return strings.ContainsAny(entry, "*?[")
 }
 
 // parseProjectConfig decodes the project config twice, on purpose: once strictly to

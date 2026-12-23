@@ -63,3 +63,16 @@ func TestIncludePathsPatternMatchingNothingIsRefused(t *testing.T) {
 		t.Fatalf("err = %v, want a refusal naming the pattern", err)
 	}
 }
+
+// A pattern left after loading matches nothing; the code layer does not take
+// it either, so the build falls back to the whole image, which refuses it.
+func TestSplitBlockerNamesAnUnexpandedPattern(t *testing.T) {
+	dir := versionProject(t, "include_paths: [\"sql/*.sql\"]\n")
+	cfg, err := loadProjectConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := splitBlocker(dir, "Dockerfile", cfg); !strings.Contains(got, `"sql/*.sql" is a pattern`) {
+		t.Errorf("splitBlocker = %q", got)
+	}
+}

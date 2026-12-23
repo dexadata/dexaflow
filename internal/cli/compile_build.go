@@ -950,6 +950,12 @@ func extraIncludePaths(cfg *domain.LeoflowConfig, copied map[string]bool) ([]str
 		if filepath.IsAbs(p) {
 			return nil, fmt.Errorf("include_paths %q is absolute; entries are relative to the project directory", raw)
 		}
+		// Loading the config expanded every pattern that matches something
+		// (expandIncludePatterns); one left here matches nothing, and Docker
+		// would copy it to a path named by the pattern or fail the build (#2845).
+		if isIncludePattern(p) {
+			return nil, fmt.Errorf("include_paths %q matches no file in the project; list the files or the directory to copy", raw)
+		}
 		clean := filepath.Clean(p)
 		if clean == ".." || strings.HasPrefix(clean, "../") {
 			return nil, fmt.Errorf("include_paths %q escapes the build context; entries are relative to the project directory", raw)
