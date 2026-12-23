@@ -34,7 +34,8 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _compile(monkeypatch, tmp_path: Path, config: dict) -> None:
-    monkeypatch.setenv("LEOFLOW_PROJECT_CONFIG_JSON", json.dumps({"schema_version": "1.0", **config}))
+    raw = json.dumps({"schema_version": "1.0", **config})
+    monkeypatch.setenv("LEOFLOW_PROJECT_CONFIG_JSON", raw)
     compile_dag(str(tmp_path / "dag.py"), str(tmp_path / "ignored.json"), "img:v1")
 
 

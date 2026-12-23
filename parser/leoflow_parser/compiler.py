@@ -55,7 +55,9 @@ def compile_dag(
 ) -> dict[str, Any]:
     """Compile the DAG in ``source`` into a dag.json dictionary."""
     config = _load_config(config_path)
+    _PROJECT_IMPORTS.clear()
     dag = _load_dag(source, config.get("dag_id"))
+    _warn_unshipped_imports(source, config)
     _reject_unhonored_dag_args(dag)
     _reject_reserved_task_ids(dag)
 
@@ -270,6 +272,69 @@ def _ensure_shim_on_path() -> None:
             del sys.modules[name]
 
 
+# The files of the DAG's folder that its last shim import loaded as modules,
+# relative to the folder (#2841). compile_dag compares them with what the
+# generated Dockerfile copies.
+_PROJECT_IMPORTS: list[str] = []
+
+
+def _record_project_imports(source_dir: str, source: str, names: set[str]) -> None:
+    """Remember the files under ``source_dir`` that the modules in ``names`` were
+    loaded from, other than the DAG source itself."""
+    folder = Path(source_dir).resolve()
+    own = Path(source).resolve()
+    found = set()
+    for name in names:
+        file = getattr(sys.modules.get(name), "__file__", None)
+        if not file:
+            continue
+        path = Path(file).resolve()
+        if path != own and path.is_relative_to(folder):
+            found.add(path.relative_to(folder).as_posix())
+    _PROJECT_IMPORTS[:] = sorted(found)
+
+
+def _warn_unshipped_imports(source: str, config: dict[str, Any]) -> None:
+    """Name on stderr the project modules dag.py imports that the generated
+    Dockerfile will not copy (#2841). The parser runs in the project folder,
+    where they are, so the compile passes and the task fails in its pod with
+    ModuleNotFoundError. The image carries dag.py, the include_paths entries
+    and the dbt group projects. A project with its own Dockerfile decides with
+    its COPY lines, a dbt group at the root ships everything, and a DAG source
+    in a subdirectory is placed apart, so those are left alone."""
+    folder = Path(source).resolve().parent
+    if (config.get("dag_source") or "dag.py").count("/") or config.get("dbt"):
+        return
+    build = config.get("build") or {}
+    if build.get("dockerfile") or (folder / "Dockerfile").exists():
+        return
+    groups = [_clean_project_path((g or {}).get("project"))
+              for g in (config.get("dbt_groups") or {}).values()]
+    if "." in groups:
+        return
+    shipped = [p for p in groups + [_clean_project_path(p) for p in
+                                    config.get("include_paths") or []] if p != "."]
+    missing = []
+    for rel in _PROJECT_IMPORTS:
+        if any(rel == p or rel.startswith(p + "/") for p in shipped):
+            continue
+        entry = rel.split("/", 1)[0] if "/" in rel else rel
+        if entry not in missing:
+            missing.append(entry)
+    if missing:
+        listed = ", ".join(missing)
+        print(f"warning: {Path(source).name} imports {listed} from the project, which the "
+              f"image will not carry, so the task would fail with ModuleNotFoundError; "
+              f"add {listed} to include_paths in dexaflow.yaml", file=sys.stderr)
+
+
+def _clean_project_path(value) -> str:
+    """A project-relative path from dexaflow.yaml in one spelling: no leading
+    "./", no trailing slash, "." for the project itself."""
+    text = str(value or "").strip()
+    return os.path.normpath(text).replace(os.sep, "/") if text else "."
+
+
 def _load_dags_shim(source: str):
     """Exec the DAG file against the structural shim; return ({dag_id: DAG}, error).
     An unsupported operator surfaces as a clear import error (ADR 0024)."""
@@ -303,6 +368,7 @@ def _load_dags_shim(source: str):
         # A construct the shim deliberately rejects (e.g. dynamic task mapping).
         return {}, _unsupported(str(exc))
     finally:
+        _record_project_imports(source_dir, source, set(sys.modules) - before)
         # Isolate compiles: drop modules the DAG imported (incl. sibling helpers)
         # and remove its directory, so repeated compiles never serve stale code.
         for name in set(sys.modules) - before:
