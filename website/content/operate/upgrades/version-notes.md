@@ -2044,8 +2044,19 @@ table partition) gets the new form from the first run on 0.6.3. Values written
 before keep the old form: a job that reads them back by `run_id` needs to read
 both, or to backfill once.
 
-The agent in the DAG image stamps the value, so a DAG image built before
-0.6.3 keeps the internal id until it is built again on the 0.6.3 runtime base.
+The agent stamps the value, so when the change applies depends on where the
+agent comes from. On Kubernetes, warm pools included, it is the agent in the
+DAG image: a DAG image built before 0.6.3 keeps the internal id until it is
+built again on the 0.6.3 runtime base, and a project that pins `base_image`
+keeps it until that base carries the 0.6.3 agent. With the subprocess
+executor (Lite), the agent is the host's `dexaflow-agent`, so the change
+applies on upgrade. During a rolling upgrade, a new agent served by a replica
+still on 0.6.2 gets the internal id.
+
+The Airflow `run_id` is unique within a DAG, not across DAGs or tenants, and
+a deleted run can come back under the same `scheduled__<date>`. The internal
+id was unique everywhere, so a key built from `run_id` alone (an object key,
+a path) should add the `dag_id`.
 
 ## Upgrading to 0.6.3: a new install runs without Redis
 
