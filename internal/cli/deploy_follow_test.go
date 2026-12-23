@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // TestDeployFollowNeedsTrigger: deploy is independent of runs, so --follow
@@ -156,5 +159,34 @@ func TestDeployTriggerSaysNothingForAnActiveDAG(t *testing.T) {
 	}
 	if strings.Contains(out, "is paused") {
 		t.Errorf("an active DAG gets no pause note:\n%s", out)
+	}
+}
+
+// Ctrl-C during deploy --all stops the loop: the projects not started yet
+// are listed as not started instead of each failing with context canceled
+// (#2830).
+func TestDeployAllStopsWhenInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cmd := &cobra.Command{}
+	cmd.SetContext(ctx)
+	var out, errOut strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	projects := []Project{{DagID: "a", Path: t.TempDir()}, {DagID: "b", Path: t.TempDir()}}
+	failed := deployProjects(cmd, projects, deployOptions{})
+	if len(failed) != 2 {
+		t.Fatalf("failures %v, want both projects", failed)
+	}
+	for _, f := range failed {
+		if !errors.Is(f.err, context.Canceled) || !strings.Contains(f.err.Error(), "not started") {
+			t.Errorf("%s: err = %v, want not started, wrapping context.Canceled", f.dagID, f.err)
+		}
+	}
+	if strings.Contains(out.String(), "==> deploying") {
+		t.Errorf("an interrupted deploy --all still started a project:\n%s", out.String())
+	}
+	if !strings.Contains(errOut.String(), "interrupted") {
+		t.Errorf("stderr does not say the deploy was interrupted:\n%s", errOut.String())
 	}
 }
