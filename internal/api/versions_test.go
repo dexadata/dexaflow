@@ -45,6 +45,8 @@ type fakeVersionRepo struct {
 	current    *domain.DAGSpec
 	stamped    []domain.DAGSpec
 	registered []domain.DAGSpec
+	// expected is the expected_current_version of each register (#2816).
+	expected []*string
 }
 
 func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg domain.DagRegistration) (domain.DagRegistered, error) {
@@ -56,6 +58,7 @@ func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg 
 	f.promoted = append(f.promoted, reg.PromotedFrom)
 	f.builds = append(f.builds, reg.BuildInfo)
 	f.requireDigest = append(f.requireDigest, reg.RequireDigest)
+	f.expected = append(f.expected, reg.ExpectedCurrent)
 	if f.err != nil {
 		return domain.DagRegistered{}, f.err
 	}
