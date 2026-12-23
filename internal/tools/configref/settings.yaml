@@ -130,8 +130,9 @@ settings:
       which also has a fixed cap of 64 MiB of its own); a larger one is refused with
       `413`. `0` leaves those routes
       unlimited even when `server.max_request_body_bytes` is set, so a limit sized
-      for JSON calls never refuses a deploy; a negative value fails boot. Helm: set
-      it through `extraEnv`.
+      for JSON calls never refuses a deploy, except the register and its dry run,
+      which read at most 32 MiB then (a compiled spec is far smaller); a negative
+      value fails boot. Helm: set it through `extraEnv`.
   server.probe_budget:
     edition: both
     description: >-

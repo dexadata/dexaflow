@@ -59,6 +59,9 @@ type deployCheck struct {
 	state    deployedState
 	current  string
 	versions []registeredVersion
+	// read is true when the details were read, so current is what the
+	// server said ("" for no current version), not a read that failed.
+	read bool
 }
 
 // inspectDeployed is checkDeployed with the versions it read.
@@ -78,19 +81,19 @@ func inspectDeployed(ctx context.Context, warn io.Writer, serverURL, token, dagI
 		current = *details.BundleVersion
 	}
 	if state := classifyLabel(label, current, nil); state != deployUnknown || current == "" {
-		return deployCheck{state: state, current: current}, nil
+		return deployCheck{state: state, current: current, read: true}, nil
 	}
 	versions, err := listRegisteredVersions(base, func(u string, page any) (bool, error) {
 		return getControlPlaneJSON(ctx, warn, u, token, label, page)
 	})
 	if err != nil || versions == nil {
-		return deployCheck{current: current}, err
+		return deployCheck{current: current, read: true}, err
 	}
 	registered := make([]string, 0, len(versions))
 	for _, v := range versions {
 		registered = append(registered, v.Label)
 	}
-	return deployCheck{state: classifyLabel(label, current, registered), current: current, versions: versions}, nil
+	return deployCheck{state: classifyLabel(label, current, registered), current: current, versions: versions, read: true}, nil
 }
 
 // registeredVersion is one entry of GET /api/v2/dags/{dag_id}/dagVersions.

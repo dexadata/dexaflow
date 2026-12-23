@@ -241,6 +241,9 @@ type versionPost struct {
 	dryRun                  bool
 	promoted                *domain.DagPromotion
 	build                   *domain.BuildInfo
+	// expectedCurrent, when set, is the current version the deploy read
+	// ("" for none), sent as expected_current_version (#2816).
+	expectedCurrent *string
 }
 
 // query is the query string of p's POST, "" when it has none.
@@ -256,6 +259,9 @@ func (p versionPost) query() string {
 		}
 	}
 	addBuildInfo(q, p.build)
+	if p.expectedCurrent != nil {
+		q.Set("expected_current_version", *p.expectedCurrent)
+	}
 	if len(q) == 0 {
 		return ""
 	}
