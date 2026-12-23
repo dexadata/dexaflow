@@ -1310,6 +1310,26 @@ def _task_from_dag_module(module_name: str):
     raise RuntimeError(f"no task {task_id} in the DAGs of {module_name}")
 
 
+def _operator_dag():
+    """Return an Airflow DAG named LEOFLOW_DAG_ID for the captured operator to be
+    built in (#2850), or None without Airflow or a DAG id. Airflow builds every
+    operator inside its DAG; one built without a DAG reads ``adhoc_<owner>`` as
+    its dag_id, which provider operators write into job labels and job ids. The
+    DAG carries the id only: the operator's default_args travel as its own
+    argument (the compiler captures them)."""
+    dag_id = os.environ.get("LEOFLOW_DAG_ID", "")
+    if not dag_id:
+        return None
+    try:
+        from airflow.sdk import DAG
+    except ImportError:
+        try:
+            from airflow import DAG
+        except ImportError:
+            return None
+    return DAG(dag_id=dag_id, schedule=None)
+
+
 def run_operator(operator_class: str, args: dict) -> None:
     """Instantiate and execute a captured Airflow operator/sensor (ADR 0040 Phase
     A): ``import_string(class)(task_id, **args) → render_template_fields → execute``.
@@ -1323,7 +1343,11 @@ def run_operator(operator_class: str, args: dict) -> None:
     op_cls = getattr(importlib.import_module(module_name), class_name)
     log_events.take_over()
     task_id = os.environ.get("LEOFLOW_TASK_ID", class_name)
-    op = op_cls(task_id=task_id, **_merge_operator_xcom(_decode_operator_args(dict(args))))
+    kwargs = _merge_operator_xcom(_decode_operator_args(dict(args)))
+    dag = _operator_dag()
+    if dag is not None:
+        kwargs["dag"] = dag
+    op = op_cls(task_id=task_id, **kwargs)
     op = _locked_for_execution(op)
     chosen = _capture_branch(op)
 

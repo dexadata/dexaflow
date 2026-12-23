@@ -598,6 +598,17 @@ How it works, and the Phase-A limits:
   payload over **100 KiB** with a clear error naming the task. For large data, pass
   a **Connection** or an **external-storage** reference (S3/GCS) and fetch it inside
   the task — never a big dict/list literal.
+- The operator is built inside its DAG, as in Airflow, so `self.dag_id` is the
+  DAG's id: provider operators that write it into job labels or job ids
+  (BigQuery's `airflow-dag` label, for one) name the real DAG. The DAG's
+  `default_args` reach the operator too, and Airflow keeps the ones its
+  constructor accepts: `default_args={"gcp_conn_id": "warehouse", "location":
+  "US", "owner": "data"}` configures every BigQuery task of the DAG, and an
+  argument the task passes itself wins. The ones Dexaflow captures itself
+  (retries, pools, the start date, params, callbacks) work as described on this
+  page; `deferrable` counts only when the task sets it; a value `dag.json`
+  cannot hold (an object, a callable) is named in the compile output and left
+  out.
 - The provider must be declared in `dexaflow.yaml` (`connectors:` or
   `dependencies:`). If it isn't, `dexaflow compile` fails and prints the exact line
   to add — no surprise `ModuleNotFoundError` in the pod.

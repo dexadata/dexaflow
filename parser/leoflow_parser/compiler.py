@@ -1623,6 +1623,7 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
     elif task_type == "airflow_operator":
         entry["operator_class"] = type(task).__leoflow_operator_class__
         xcom_input, operator_args = _split_operator_args(task, Path(source).stem)
+        _add_operator_default_args(task, dag, operator_args)
         if xcom_input:
             entry["xcom_input"] = xcom_input
         if operator_args:
@@ -1791,6 +1792,45 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
         "@task). For HTTP use HttpOperator (a provider operator, which runs it); "
         "otherwise use an alerts: block in dexaflow.yaml, or a downstream @task with "
         "trigger_rule='one_failed'.")
+
+
+# DAG default_args a captured operator does not get through operator_args
+# (#2850): the ones the compiler captures into dag.json itself (scheduling
+# attributes, the start date, params, callbacks) or refuses by name, and
+# deferrable, which _reject_deferrable and compat.deferrable read from the
+# task's own arguments only.
+_NOT_OPERATOR_DEFAULT_ARGS = frozenset(
+    _MAPPED_TASK_ARGS | _SCHEDULING_ATTR_NAMES | set(_UNHONORED_TASK_ARGS)
+    | set(_REFUSED_TASK_CALLBACKS) | {"deferrable", "task_group", "doc", "doc_md",
+                                     "doc_json", "doc_rst", "doc_yaml"})
+
+
+def _add_operator_default_args(task, dag, operator_args: dict[str, Any]) -> None:
+    """Carry the DAG's default_args to a captured operator as its own
+    ``default_args`` kwarg (#2850). Airflow applies them to every operator of the
+    DAG, keeping the ones its constructor accepts, so ``gcp_conn_id``,
+    ``location`` or ``owner`` set once in default_args configure every task.
+    The runtime passes the kwarg on and Airflow filters it, as on Airflow; the
+    operator's own arguments, and default_args it passes itself, win. A value
+    dag.json cannot hold is named on stderr and left out."""
+    dag_defaults = (getattr(dag, "default_args", None) or {}) if dag is not None else {}
+    carried: dict[str, Any] = {}
+    for name, value in dag_defaults.items():
+        if name in _NOT_OPERATOR_DEFAULT_ARGS:
+            continue
+        encoded = None if _is_function(value) else _encode_operator_value(task, name, value)
+        if encoded is None or not _is_json_literal(encoded):
+            print(f"task {task.task_id!r}: the DAG's default_args {name!r} is a "
+                  f"{type(value).__name__}, which Dexaflow cannot carry in dag.json; "
+                  "the operator runs without it. Pass it on the task instead.",
+                  file=sys.stderr)
+            continue
+        carried[name] = encoded
+    own = operator_args.get("default_args")
+    if isinstance(own, dict):
+        carried.update(own)
+    if carried:
+        operator_args["default_args"] = carried
 
 
 def _split_operator_args(task, module: str) -> tuple[dict[str, list[str]], dict[str, Any]]:
