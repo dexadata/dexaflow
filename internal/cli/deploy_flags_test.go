@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -150,7 +151,8 @@ func TestDeployToLiteKeepsTheLocalDefault(t *testing.T) {
 
 // TestDeployPlanChangesNothing: --plan says per DAG what a deploy would build,
 // push and register and why, from the content label and the server's current
-// version, and runs no parser, no builder and no register.
+// version, and runs no parser, no builder and no register. A plan whose DAG
+// would be refused exits non-zero, so a CI gate on --plan catches it (#2824).
 func TestDeployPlanChangesNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -158,21 +160,22 @@ func TestDeployPlanChangesNothing(t *testing.T) {
 		args  []string
 		want  []string
 		reads bool // the server was asked (the details, for is_paused, at least)
+		fails bool // the plan exits non-zero
 	}{
 		{"current content", func(l string) *deployServer { return &deployServer{current: l, registered: []string{l}} }, nil,
-			[]string{"plan for etl", "up to date", "nothing to build, push or register"}, true},
+			[]string{"plan for etl", "up to date", "nothing to build, push or register"}, true, false},
 		{"changed content", func(string) *deployServer { return &deployServer{current: "LB", registered: []string{"LB"}} }, nil,
-			[]string{"plan for etl", "build", "push", "register", "content changed", "the current version is LB"}, true},
+			[]string{"plan for etl", "build", "push", "register", "content changed", "the current version is LB"}, true, false},
 		{"new DAG", func(string) *deployServer { return &deployServer{status: 404} }, nil,
-			[]string{"plan for etl", "not registered on the server"}, true},
+			[]string{"plan for etl", "not registered on the server"}, true, false},
 		{"older content", func(l string) *deployServer { return &deployServer{current: "LB", registered: []string{"LB", l}} }, nil,
-			[]string{"refused", "dexaflow rollback"}, true},
+			[]string{"refused", "dexaflow rollback"}, true, true},
 		{"explicit label", func(string) *deployServer { return &deployServer{} }, []string{"--dag-version", "mine"},
-			[]string{"version     mine (--dag-version)", "not checked"}, true},
+			[]string{"version     mine (--dag-version)", "not checked"}, true, false},
 		{"skip build", func(string) *deployServer { return &deployServer{status: 404} }, []string{"--skip-build"},
-			[]string{"build       no (--skip-build)"}, true},
+			[]string{"build       no (--skip-build)", "not in the registry"}, true, true},
 		{"paused override", func(string) *deployServer { return &deployServer{status: 404} }, []string{"--paused"},
-			[]string{"is_paused   set to true (--paused)"}, true},
+			[]string{"is_paused   set to true (--paused)"}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, stub, log := deployFixture(t)
@@ -181,8 +184,14 @@ func TestDeployPlanChangesNothing(t *testing.T) {
 			defer srv.Close()
 			args := append([]string{"deploy", dir, "--server", srv.URL, "--token", "x", "--builder", stub, "--plan"}, tc.args...)
 			out, _, err := run(t, args...)
-			if err != nil {
-				t.Fatalf("plan: %v\n%s", err, out)
+			if (err != nil) != tc.fails {
+				t.Fatalf("plan: err = %v, want failure %v\n%s", err, tc.fails, out)
+			}
+			if tc.fails && !strings.Contains(err.Error(), "would be refused") {
+				t.Errorf("err = %v, want it to say the deploy would be refused", err)
+			}
+			if !strings.Contains(out, "preflight:  control plane") {
+				t.Errorf("plan %q does not check the server and the token first", out)
 			}
 			for _, w := range tc.want {
 				if !strings.Contains(out, w) {
@@ -199,6 +208,26 @@ func TestDeployPlanChangesNothing(t *testing.T) {
 				t.Errorf("reads = %d, want reads=%v", fake.reads, tc.reads)
 			}
 		})
+	}
+}
+
+// TestDeployPlanChecksTheServerAndTheToken (#2824): a plan stops, non-zero,
+// where the deploy would: a token the server refuses, and with --skip-build
+// an image the registry does not hold.
+func TestDeployPlanChecksTheServerAndTheToken(t *testing.T) {
+	dir, stub, _ := deployFixture(t)
+	srv := httptest.NewServer(&deployServer{probeStatus: http.StatusUnauthorized, refusal: "token expired"})
+	defer srv.Close()
+	if out, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "x", "--builder", stub, "--plan"); err == nil {
+		t.Errorf("a plan with a refused token must fail:\n%s", out)
+	}
+	missing := missingRegistry(t)
+	dir2, stub2, _ := deployFixtureAt(t, missing+"/team")
+	srv2 := httptest.NewServer(&deployServer{status: 404})
+	defer srv2.Close()
+	out, _, err := run(t, "deploy", dir2, "--server", srv2.URL, "--token", "x", "--builder", stub2, "--plan", "--skip-build")
+	if err == nil || !strings.Contains(err.Error(), "not in the registry") {
+		t.Errorf("--plan --skip-build of an image the registry lacks: err = %v, want refused\n%s", err, out)
 	}
 }
 
