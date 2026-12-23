@@ -20,7 +20,18 @@
 # Usage:
 #   scripts/release-notes.sh v0.4.8           # GA: the [0.4.8] section
 #   scripts/release-notes.sh v0.4.8-rc.1      # rc: the [Unreleased] section
+#   scripts/release-notes.sh --ships-row v0.6.4    # the release's row of website/data/releases.yaml
+#   scripts/release-notes.sh --add-ships-row v0.6.4 # write it there (the GA prepare)
 #   scripts/release-notes.sh --self-test
+#
+# SHIPS WITH (#2836, ADR 0121 decision 2). The UI bundle and the runtime are
+# pinned independently, so every body says which ones the release carries,
+# read from the pins of the checked out commit: AIRFLOW_UI_VERSION in the
+# Makefile, AIRFLOW_TASK_SDK_VERSION (and AIRFLOW_VERSION, once the runtime
+# declares one) in runtime/Dockerfile, and the Python lines release.yaml
+# builds. A GA also needs its row in website/data/releases.yaml, the table
+# the compatibility page renders; a GA body without it fails, so a release
+# never ships without its row.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,6 +40,7 @@ REPO_URL="https://github.com/dexadata/dexaflow"
 UPGRADES_URL="https://dexaflow.dexadata.ai/operate/upgrades/version-notes/"
 BACKUP_URL="https://dexaflow.dexadata.ai/operate/backup-restore/"
 REGRESSIONS_URL="$REPO_URL/issues?q=is%3Aissue+is%3Aopen+label%3Aregression"
+RELEASES_DATA="website/data/releases.yaml"
 
 # section <changelog-file> <heading>: print the body under `## <heading>`, up to
 # the next `## ` heading. A pure filter, so the self-test needs no git and no
@@ -278,6 +290,99 @@ previous_tag() { # <tag>
 	git -C "$ROOT" describe --tags --abbrev=0 "${1}^" 2>/dev/null || true
 }
 
+
+# ── Ships with (#2836) ─────────────────────────────────────────────────────
+
+# pin_ui <root>: AIRFLOW_UI_VERSION of the Makefile.
+pin_ui() { sed -n 's/^AIRFLOW_UI_VERSION[[:space:]]*?=[[:space:]]*//p' "$1/Makefile" | head -1; }
+
+# pin_sdk <root>: the Task SDK the runtime image installs.
+pin_sdk() { sed -n 's/^ARG AIRFLOW_TASK_SDK_VERSION=//p' "$1/runtime/Dockerfile" | head -1; }
+
+# pin_core <root>: the Airflow core the Task SDK requires. The runtime's
+# AIRFLOW_VERSION when it declares one (#2833); otherwise the Task SDK's own
+# numbering, where 1.M.P ships with Airflow 3.M.P.
+pin_core() {
+	local core sdk
+	core="$(sed -n 's/^ARG AIRFLOW_VERSION=//p' "$1/runtime/Dockerfile" | head -1)"
+	if [ -n "$core" ]; then printf '%s\n' "$core"; return; fi
+	sdk="$(pin_sdk "$1")"
+	case "$sdk" in 1.*.*) printf '3.%s\n' "${sdk#1.}" ;; esac
+}
+
+# python_lines <root>: the Python lines of the runtime images, the first
+# python matrix of release.yaml, space separated.
+python_lines() {
+	sed -n 's/^[[:space:]]*python:[[:space:]]*\[\(.*\)\][[:space:]]*$/\1/p' "$1/.github/workflows/release.yaml" | head -1 | tr -d '" ' | tr ',' ' '
+}
+
+# data_lines <root>: the Python lines of the data variant release.yaml
+# publishes, space separated.
+data_lines() {
+	sed -n 's/^[[:space:]]*name: Publish dexaflow-runtime data (py\([0-9.]*\)).*/\1/p' "$1/.github/workflows/release.yaml" | sort -uV | tr '\n' ' ' | sed 's/ $//'
+}
+
+# and_list <word>...: "a", "a and b", "a, b and c".
+and_list() {
+	case $# in
+		0) ;;
+		1) printf '%s' "$1" ;;
+		*) local last="${!#}"; printf '%s and %s' "$(IFS=,; a=("${@:1:$#-1}"); printf '%s' "${a[*]}" | sed 's/,/, /g')" "$last" ;;
+	esac
+}
+
+# ships_with <root>: the "Ships with" block of the body. Dies when a pin
+# cannot be read, since a body that names nothing is the gap this closes.
+ships_with() {
+	local ui sdk core py data
+	ui="$(pin_ui "$1")"; sdk="$(pin_sdk "$1")"; core="$(pin_core "$1")"
+	py="$(python_lines "$1")"; data="$(data_lines "$1")"
+	if [ -z "$ui" ] || [ -z "$sdk" ] || [ -z "$core" ] || [ -z "$py" ]; then
+		echo "FATAL: could not read what the release ships with (UI bundle '$ui', Task SDK '$sdk', Airflow core '$core', Python '$py')" >&2
+		return 1
+	fi
+	# shellcheck disable=SC2086 # the lines are words on purpose
+	printf '### Ships with\n\n'
+	printf -- '- Airflow UI bundle [%s](https://airflow.apache.org/docs/apache-airflow/%s/release_notes.html)\n' "$ui" "$ui"
+	printf -- '- Airflow Task SDK [%s](https://pypi.org/project/apache-airflow-task-sdk/%s/), for Airflow core [%s](https://airflow.apache.org/docs/apache-airflow/%s/release_notes.html)\n' "$sdk" "$sdk" "$core" "$core"
+	# shellcheck disable=SC2086
+	printf -- '- Runtime images for Python %s' "$(and_list $py)"
+	# shellcheck disable=SC2086
+	if [ -n "$data" ]; then printf '; the data variant for Python %s' "$(and_list $data)"; fi
+	printf '\n'
+}
+
+# ships_row <root> <tag>: the release's entry of website/data/releases.yaml.
+ships_row() {
+	local ui sdk core py data
+	ui="$(pin_ui "$1")"; sdk="$(pin_sdk "$1")"; core="$(pin_core "$1")"
+	py="$(python_lines "$1")"; data="$(data_lines "$1")"
+	[ -n "$ui" ] && [ -n "$sdk" ] && [ -n "$core" ] && [ -n "$py" ] || { ships_with "$1" >/dev/null; return 1; }
+	printf -- '- release: "%s"\n  ui_bundle: "%s"\n  task_sdk: "%s"\n  airflow_core: "%s"\n  python: "%s"\n  data_python: "%s"\n' \
+		"${2#v}" "$ui" "$sdk" "$core" "$(echo $py | tr ' ' ',')" "$(echo $data | tr ' ' ',')"
+}
+
+# has_ships_row <file> <tag>: whether the data file has the tag's row.
+has_ships_row() { grep -qxF -- "- release: \"${2#v}\"" "$1" 2>/dev/null; }
+
+# add_ships_row <root> <tag>: writes the tag's row at the top of the data
+# file's releases (newest first), replacing one already there.
+add_ships_row() {
+	local file="$1/$RELEASES_DATA" row tmp
+	row="$(ships_row "$1" "$2")" || return 1
+	[ -f "$file" ] || { echo "FATAL: $file is missing" >&2; return 1; }
+	tmp="$(mktemp)"
+	awk -v want="- release: \"${2#v}\"" -v row="$row" '
+		$0 == want { skip = 1; next }
+		skip && /^  / { next }
+		{ skip = 0 }
+		/^releases:/ { print "releases:"; print row; done = 1; next }
+		{ print }
+		END { if (!done) exit 1 }
+	' "$file" >"$tmp" || { rm -f "$tmp"; echo "FATAL: $file has no releases: list" >&2; return 1; }
+	mv "$tmp" "$file"
+}
+
 self_test() {
 	local fail=0
 	_eq() { if [ "$1" = "$2" ]; then printf '  ok   %s\n' "$3"
@@ -414,9 +519,13 @@ self_test() {
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }
+case "${1:-}" in
+	--ships-row) ships_row "$ROOT" "${2:?usage: --ships-row <tag>}"; exit $? ;;
+	--add-ships-row) add_ships_row "$ROOT" "${2:?usage: --add-ships-row <tag>}"; exit $? ;;
+esac
 
 tag="${1:-}"
-[ -n "$tag" ] || { echo "usage: $(basename "$0") <tag> | --self-test" >&2; exit 2; }
+[ -n "$tag" ] || { echo "usage: $(basename "$0") <tag> | --ships-row <tag> | --add-ships-row <tag> | --self-test" >&2; exit 2; }
 [ -f "$CHANGELOG" ] || { echo "FATAL: $CHANGELOG not found" >&2; exit 1; }
 
 body="$(notes_body "$CHANGELOG" "$tag")"
@@ -453,6 +562,16 @@ cls="$(release_class "$tag" "$body")"
 if issues="$(regression_issues)"; then known="$(known_issues_text "$issues" 0)"
 else known="$(known_issues_text "" 1)"; fi
 opening "$body" "$cls" "$known"
+printf '\n'
+ships="$(ships_with "$ROOT")" || exit 1
+printf '%s\n\nEvery release'"'"'s line is in the [compatibility table](https://dexaflow.dexadata.ai/reference/compatibility/#what-each-release-ships).\n' "$ships"
+# A GA keeps its row in the table the compatibility page renders: the
+# prepare commit writes it (cut-release.sh), so a GA without one was cut by
+# hand and its page would miss the release.
+case "$tag" in
+	*-*) ;;
+	*) has_ships_row "$ROOT/$RELEASES_DATA" "$tag" || { echo "FATAL: $RELEASES_DATA has no row for $tag: run scripts/release-notes.sh --add-ships-row $tag and commit it" >&2; exit 1; } ;;
+esac
 printf '\n---\n\n'
 rest="$(without_kinds "$body" Highlights Breaking Upgrade)"
 [ -z "$rest" ] || printf '%s\n\n' "$rest"

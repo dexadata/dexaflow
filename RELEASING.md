@@ -282,6 +282,16 @@ before upgrading (#1557, #2671), then the per kind lists:
    the label search instead of saying "None known.".
    `RELEASE_NOTES_REGRESSIONS` (one `number<TAB>title` per line, or `none`)
    stands in for the lookup in a rehearsal.
+6. **Ships with** (#2836): the embedded Airflow UI bundle
+   (`AIRFLOW_UI_VERSION` in the Makefile), the Task SDK and the Airflow core it
+   requires (`AIRFLOW_TASK_SDK_VERSION`, and `AIRFLOW_VERSION` once
+   `runtime/Dockerfile` declares one), and the Python lines of the runtime
+   images and of the data variant (`release.yaml`), each version linking its
+   Airflow release notes or PyPI page. A pin it cannot read fails the notes.
+   A GA also needs its row in `website/data/releases.yaml`, the table on the
+   compatibility page: the GA prepare commit writes it
+   (`scripts/release-notes.sh --add-ships-row vX.Y.Z`), and the notes of a GA
+   without its row fail.
 
 An entry is printed once: the three changelog kinds above are not repeated in
 the lists that follow. Run `scripts/release-notes.sh vX.Y.Z` on the prepared branch to

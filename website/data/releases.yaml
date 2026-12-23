@@ -1,0 +1,7 @@
+# What each release ships (#2836): the embedded Airflow UI bundle, the Task SDK
+# and the Airflow core it requires, and the Python lines of the runtime images
+# and of their data variant. website/content/reference/compatibility.md renders
+# it. Newest first. scripts/release-notes.sh --add-ships-row writes a GA's row
+# from the pins of its commit in the prepare commit (scripts/cut-release.sh),
+# and the notes of a GA without its row fail. Do not edit a row by hand.
+releases:
