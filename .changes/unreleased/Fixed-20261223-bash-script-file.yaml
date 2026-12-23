@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**A `.sh` or `.bash` `bash_command` runs the script, rendered** (#2840): a `BashOperator` whose `bash_command` names a script file ran the path as a command, so it failed with `Permission denied` when the file was not executable and ran `{{ ds }}` unrendered when it was. As on Airflow, `dexaflow compile` now reads the script from the DAG folder into the task and it is rendered with the run context before it runs, in Lite and in the cluster. A missing script fails the compile; a trailing space (`"run.sh "`) still runs the path as a command.'
+time: 2026-12-23T14:30:00.000000+00:00

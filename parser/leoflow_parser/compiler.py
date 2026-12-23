@@ -1616,7 +1616,7 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         if branch_kind:
             entry["branch"] = _branch_entry(task, branch_kind)
     elif task_type == "bash":
-        entry["entrypoint"] = _bash_command(task)
+        entry["entrypoint"] = _bash_script_file(task, Path(source).parent, _bash_command(task))
         _apply_task_params(task, dag, entry)
         if _is_external_task_marker(task):
             entry["external_task_marker"] = _external_task_marker_spec(task, dag)
@@ -2407,6 +2407,44 @@ def _bash_command(task) -> str:
     if _is_empty_operator(task) or _is_external_task_marker(task):
         return _EMPTY_COMMAND
     return getattr(task, "bash_command", "") or ""
+
+
+# BashOperator's template_ext: a bash_command ending in one of these names a
+# script file that Airflow reads and renders as the command (#2840).
+_BASH_TEMPLATE_EXT = (".sh", ".bash")
+
+
+def _bash_script_file(task, dag_folder: Path, command: str) -> str:
+    """Return the command a bash task runs: ``command`` itself, or, when it ends in
+    ``.sh`` or ``.bash``, the contents of that file (#2840). Airflow reads such a
+    command from the DAG folder and renders it as a template before running it;
+    reading it here versions the script with the DAG, and the runtime renders it
+    like any bash command. A trailing space keeps the path a plain command, as
+    on Airflow. A file that is missing, outside the DAG folder or too large to
+    pass to bash as one argument is refused, naming the task."""
+    if not command.endswith(_BASH_TEMPLATE_EXT):
+        return command
+    folder = dag_folder.resolve()
+    path = (folder / command).resolve()
+    where = f"bash_command {command!r} on task {task.task_id!r}"
+    if not path.is_relative_to(folder):
+        raise ValueError(f"{where} names a script outside the DAG folder; Airflow reads "
+                         "a .sh or .bash command from the DAG folder. Move the script "
+                         "next to dag.py, or add a space after the name to run it as a "
+                         "command.")
+    if not path.is_file():
+        raise ValueError(f"{where}: script file {command} not found next to dag.py. Airflow "
+                         "reads a .sh or .bash command from the DAG folder and renders it; "
+                         "add the file, or add a space after the name to run it as a "
+                         "command.")
+    text = path.read_text(encoding="utf-8")
+    size = len(text.encode("utf-8"))
+    if size > _MAX_LITERAL_ARG_BYTES:
+        raise ValueError(f"{where}: the script is {size} bytes, over the "
+                         f"{_MAX_LITERAL_ARG_BYTES}-byte compile limit for a command "
+                         "passed to bash as one argument. Ship it with include_paths and "
+                         "run it with a space after the name.")
+    return text
 
 
 def _cron_trigger(dag):
