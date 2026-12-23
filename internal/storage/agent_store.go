@@ -148,6 +148,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		// already falls back to the logical date for an older run.
 		RunAfter:          dataIntervalEnd,
 		RunState:          string(run.State),
+		AirflowRunID:      run.RunID,
 		FirstRescheduleAt: firstRescheduleAt,
 		MaxTries:          attemptBudget,
 		OnFailureCallback: task.OnFailureCallback,
