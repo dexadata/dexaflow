@@ -101,7 +101,7 @@ Everything else is a **loud compile-time rejection**, never a silent
 mistranslation — including a message shaped like:
 
 ```
-<construct>: not supported by Dexaflow (supported: Bash, Http, Python/@task; no dynamic task mapping)
+UnsupportedConstructError: failed to import dag.py, line <n>: <construct>: not supported by Dexaflow (supported: Bash, Empty, Http, Python/@task; no dynamic task mapping)
 ```
 
 The construct named most often in real deploys:

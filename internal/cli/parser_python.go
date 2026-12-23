@@ -43,8 +43,10 @@ var parserInterpreterRe = regexp.MustCompile(`^python(3(\.\d+)?)?(\.exe)?$`)
 var envAssignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 // parserMissingModuleRe matches the parser's report of a module dag.py imports
-// that the parser's interpreter cannot import (compiler.py, _unsupported).
-var parserMissingModuleRe = regexp.MustCompile(`module '[^']+': not supported by Dexaflow`)
+// that the parser's interpreter cannot import: the MissingModuleError class
+// (parser/leoflow_parser/errors.py), or the wording of a parser from before
+// that class, which said the module was not supported.
+var parserMissingModuleRe = regexp.MustCompile(`\bMissingModuleError: |module '[^']+': not supported by Dexaflow`)
 
 // parserInterpreter returns the index of the interpreter word in a parser_cmd
 // of the shape `dexaflow setup` writes: an optional `env` followed only by

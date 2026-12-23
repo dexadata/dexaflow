@@ -1,0 +1,3 @@
+kind: Changed
+body: 'A compile refusal now names the `dag.py` line that caused it (`failed to import dag.py, line 13: ...`) and raises a class that says why: `UnsupportedConstructError`, `UnsupportedOperatorError`, `MissingModuleError` or `ProviderNotAvailableError`, each with a fixed `code` string. They derive from `ValueError`, so code that catches `ValueError` keeps working. The one-line summary of `dexaflow compile` shows the class.'
+time: 2026-12-23T18:45:00.000000-03:00
