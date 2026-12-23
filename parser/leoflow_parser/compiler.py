@@ -283,15 +283,32 @@ def _record_project_imports(source_dir: str, source: str, names: set[str]) -> No
     loaded from, other than the DAG source itself."""
     folder = Path(source_dir).resolve()
     own = Path(source).resolve()
+    installed = _installed_roots()
     found = set()
     for name in names:
         file = getattr(sys.modules.get(name), "__file__", None)
         if not file:
             continue
         path = Path(file).resolve()
-        if path != own and path.is_relative_to(folder):
-            found.add(path.relative_to(folder).as_posix())
+        if path == own or not path.is_relative_to(folder):
+            continue
+        # A virtualenv in the project (site-packages under it) is installed
+        # code, which the image installs from dependencies, not include_paths.
+        if any(path.is_relative_to(root) for root in installed):
+            continue
+        found.add(path.relative_to(folder).as_posix())
     _PROJECT_IMPORTS[:] = sorted(found)
+
+
+def _installed_roots() -> list[Path]:
+    """The directories installed packages load from: every sys.path entry that
+    is a site-packages or dist-packages directory, and the interpreter's
+    prefixes."""
+    roots = {Path(p).resolve() for p in (sys.prefix, sys.base_prefix) if p}
+    for entry in sys.path:
+        if entry and Path(entry).name in ("site-packages", "dist-packages"):
+            roots.add(Path(entry).resolve())
+    return sorted(roots)
 
 
 def _warn_unshipped_imports(source: str, config: dict[str, Any]) -> None:
@@ -303,7 +320,7 @@ def _warn_unshipped_imports(source: str, config: dict[str, Any]) -> None:
     its COPY lines, a dbt group at the root ships everything, and a DAG source
     in a subdirectory is placed apart, so those are left alone."""
     folder = Path(source).resolve().parent
-    if (config.get("dag_source") or "dag.py").count("/") or config.get("dbt"):
+    if "/" in _clean_project_path(config.get("dag_source") or "dag.py") or config.get("dbt"):
         return
     build = config.get("build") or {}
     if build.get("dockerfile") or (folder / "Dockerfile").exists():
