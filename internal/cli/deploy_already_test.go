@@ -86,6 +86,11 @@ type deployServer struct {
 	swapAfterDetails int
 	swapTo           string
 	detailsReads     int
+	// regExpected is the expected_current_version of each register ("-"
+	// when absent), and movedTo, when set, makes the register answer 409
+	// with that label current, as when another deploy won (#2816).
+	regExpected []string
+	movedTo     string
 }
 
 // detailsJSON is the details answer: the current label and the fields the
@@ -236,6 +241,17 @@ func (s *deployServer) serveRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	s.registers++
 	s.applyPausedQuery(r)
+	expected, ok := r.URL.Query()["expected_current_version"]
+	if !ok {
+		expected = []string{"-"}
+	}
+	s.regExpected = append(s.regExpected, expected[0])
+	if s.movedTo != "" {
+		w.Header().Set("Dexaflow-Current-Version", s.movedTo)
+		w.WriteHeader(http.StatusConflict)
+		_, _ = fmt.Fprintf(w, `{"title":"conflict","detail":"the current version of etl is %s, not %s"}`, s.movedTo, expected[0])
+		return
+	}
 	w.WriteHeader(http.StatusCreated)
 	if s.ignorePaused {
 		_, _ = io.WriteString(w, `{"dag_id":"etl","version":"v","spec_hash":"abc123","created":true}`)
