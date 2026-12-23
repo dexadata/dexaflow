@@ -2450,6 +2450,12 @@ def _bash_script_file(task, dag_folder: Path, command: str) -> str:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError(f"{where}: the script is not UTF-8 text ({exc.reason}).") from exc
+    if "{%" in text and "{{" not in text:
+        # An agent older than 0.6.3 sends only a command with {{ to the
+        # runtime's render; one with statements alone would run them through
+        # bash unrendered. A bash comment carrying an expression routes it on
+        # every agent and renders to a comment.
+        text += "\n# {{ '' }}\n"
     size = len(text.encode("utf-8"))
     if size > _MAX_LITERAL_ARG_BYTES:
         raise ValueError(f"{where}: the script is {size} bytes, over the "

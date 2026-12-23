@@ -1334,8 +1334,12 @@ def _operator_dag():
         from jinja2 import Undefined
     except ImportError:
         return None
-    return DAG(dag_id=dag_id, schedule=None, template_undefined=Undefined,
-               template_searchpath=[os.getcwd()])
+    dag = DAG(dag_id=dag_id, schedule=None, template_undefined=Undefined,
+              template_searchpath=[os.getcwd()])
+    # Airflow's DAG folder is where the DAG file is, the first place it looks
+    # for a template file; built here it would be this module's directory.
+    dag.fileloc = os.path.join(os.getcwd(), "dag.py")
+    return dag
 
 
 def run_operator(operator_class: str, args: dict) -> None:

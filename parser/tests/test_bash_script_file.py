@@ -76,3 +76,11 @@ def test_a_script_too_large_for_one_argument_is_refused(monkeypatch, tmp_path):
     (tmp_path / "big.sh").write_text("echo x\n" * 20000)
     with pytest.raises(ValueError, match="bytes"):
         _compile(monkeypatch, tmp_path, "big.sh")
+
+
+def test_a_script_with_statements_only_is_routed_to_the_render(monkeypatch, tmp_path):
+    # An agent older than 0.6.3 renders only a command with {{ in it.
+    (tmp_path / "run.sh").write_text("{% if params.full %}\necho full\n{% endif %}\n")
+    entrypoint = _compile(monkeypatch, tmp_path, "run.sh")["entrypoint"]
+    assert entrypoint.startswith("{% if params.full %}")
+    assert entrypoint.endswith("\n# {{ '' }}\n")

@@ -2044,9 +2044,13 @@ to them. BigQuery jobs and other provider jobs also carry the real DAG id in
 their labels and ids instead of `adhoc_airflow`, so cost reports grouped by
 the `airflow-dag` label see the DAG from the first run on 0.6.3.
 
-Two bash changes come with it: a `bash_command` ending in `.sh` or `.bash`
-runs the script's contents, rendered, instead of the path, and every `.sh` and
-`.bash` file of the project is an input of the version label.
+Two bash changes come with it. A `bash_command` ending in `.sh` or `.bash`
+runs the script's contents, rendered, instead of the path, as on Airflow, and
+every `.sh` and `.bash` file of the project is an input of the version label.
+A command such as `bash scripts/run.sh` or `/opt/tools/run.sh`, which ends in
+`.sh` but names no script next to `dag.py`, now fails the compile, as it fails
+the render on Airflow: add a space after it (`"bash scripts/run.sh "`) to keep
+running it as a plain command.
 
 ## Upgrading to 0.6.3: a new install runs without Redis
 
