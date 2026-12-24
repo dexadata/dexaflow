@@ -461,6 +461,11 @@ func liteDockerfileName(dir string, cfg *domain.LeoflowConfig, dockerfile string
 	if name == "" {
 		name = "Dockerfile"
 	}
+	// The generated Dockerfile is never the project's own, even when a build
+	// that did not clean up left one behind.
+	if name == generatedDockerfileName {
+		return ""
+	}
 	if st, err := os.Stat(filepath.Join(dir, name)); err == nil && st.Mode().IsRegular() {
 		return name
 	}

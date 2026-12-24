@@ -59,7 +59,7 @@ func unboundedPrefixWarning(key, e string) configWarning {
 	prefix := strings.TrimSuffix(e, "*")
 	return configWarning{
 		Msg: fmt.Sprintf("%s entry %q admits every image whose reference starts with %q, another repository such as %q included; "+
-			"end it with /* (a path), :* (the tags of one repository) or @* (its digests) to stop at a boundary", key, e, prefix, prefix+"-other/x"),
+			"end it with /* (a path) or @* (the digests of one repository) to stop at a boundary; dexaflow deploy registers images by digest, so an entry ending in :* admits none of them", key, e, prefix, prefix+"-other/x"),
 		Key: key, Value: e,
 	}
 }

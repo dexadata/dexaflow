@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -97,15 +98,37 @@ func sameServer(a, b string) bool {
 	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
 }
 
-// maxQuotedBody is how much of a response body an error quotes.
-const maxQuotedBody = 2048
+// maxQuotedBody is how much of a response body an error quotes, and
+// maxQuotedProblem how much of a problem+json answer.
+const (
+	maxQuotedBody    = 2048
+	maxQuotedProblem = 16 << 10
+)
 
 // quotedBody is body as an error quotes it: whole up to maxQuotedBody bytes,
 // else cut there with the count of the bytes left out, so an error page of
-// megabytes does not flood a terminal or a CI log (#2830).
+// megabytes does not flood a terminal or a CI log (#2830). A problem+json
+// answer is the server's reason, such as a long spec validation error, so
+// its title and detail are kept whole up to maxQuotedProblem.
 func quotedBody(body []byte) string {
 	if len(body) <= maxQuotedBody {
 		return string(body)
 	}
-	return fmt.Sprintf("%s... (%d bytes more)", strings.ToValidUTF8(string(body[:maxQuotedBody]), ""), len(body)-maxQuotedBody)
+	var problem struct {
+		Title  string `json:"title"`
+		Detail string `json:"detail"`
+	}
+	if json.Unmarshal(body, &problem) == nil && problem.Detail != "" {
+		return cutText(problem.Title+": "+problem.Detail, maxQuotedProblem)
+	}
+	return cutText(string(body), maxQuotedBody)
+}
+
+// cutText is s whole up to max bytes, else cut there, on a UTF-8 boundary,
+// with the count of the bytes left out.
+func cutText(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	return fmt.Sprintf("%s... (%d bytes more)", strings.ToValidUTF8(s[:maxBytes], ""), len(s)-maxBytes)
 }
