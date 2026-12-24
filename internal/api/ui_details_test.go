@@ -240,3 +240,33 @@ func TestDagDetailsIsPausedUponCreation(t *testing.T) {
 		})
 	}
 }
+
+// TestDagDetailsDocMd: details serves the DAG's doc_md from its current spec,
+// which is what makes the SPA show its "Dag Docs" button, and null when the
+// DAG sets none or the spec cannot be read, as Airflow does (#2910).
+func TestDagDetailsDocMd(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reader *fakeSpecReader
+		want   string
+	}{
+		{"set", &fakeSpecReader{spec: domain.DAGSpec{DagID: "etl", DocMd: "# ETL\nLoads sales."}}, `"# ETL\nLoads sales."`},
+		{"unset", &fakeSpecReader{spec: domain.DAGSpec{DagID: "etl"}}, "null"},
+		{"read error", &fakeSpecReader{err: errors.New("boom")}, "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := uiDagsServerWithSpecs([]domain.DAG{{DagID: "etl"}}, &fakeLatestRuns{}, tc.reader)
+			rec := authGet(srv, http.MethodGet, "/api/v2/dags/etl/details", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("details = %d (%s)", rec.Code, rec.Body.String())
+			}
+			var d map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(d["doc_md"]); got != tc.want {
+				t.Errorf("doc_md = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
