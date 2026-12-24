@@ -364,8 +364,14 @@ format of each value it moves.
 
 A release before 0.6.4 cannot read `v2` values. To roll back, set
 `DEXAFLOW_SECRET_CIPHERTEXT_FORMAT=v1` and start every replica once: the startup
-sweep rewrites the stored values as `v1` and logs how many it moved. Then roll
-the binary back.
+sweep rewrites the stored values as `v1` and logs how many it converted. Then
+roll the binary back. The same setting keeps 0.6.3 replicas reading every value
+during a rolling upgrade, until all replicas run 0.6.4 (see the
+[version notes](/operate/upgrades/version-notes/#upgrading-to-064-secrets-are-bound-to-their-row)).
+
+What the binding does not cover: a `v1` value still opens in any row until the
+sweep has rewritten it, an older ciphertext put back in its own row still
+opens, and the fields stored in clear (host, login, port) are not bound.
 
 ### Encrypting Variables
 

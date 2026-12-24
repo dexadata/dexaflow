@@ -234,12 +234,12 @@ func (r *Repository) reencryptVariables(ctx context.Context, stale secrets.Stale
 	var unreadable []error
 	for _, row := range rows {
 		ct := strings.TrimPrefix(row.Value, VariableCiphertextPrefix)
-		out, rewritten, rerr := reencryptOne(stale, r.ciphertextFormat(), &ct, varAt(row.TenantID, row.Key))
+		out, why, rerr := reencryptOne(stale, r.ciphertextFormat(), &ct, varAt(row.TenantID, row.Key))
 		if rerr != nil {
 			unreadable = append(unreadable, fmt.Errorf("variable %q: %w", row.Key, rerr))
 			continue
 		}
-		if !rewritten {
+		if why == resealNone {
 			continue
 		}
 		n, uerr := r.q.UpdateVariableValueGuarded(ctx, queries.UpdateVariableValueGuardedParams{
@@ -252,7 +252,7 @@ func (r *Repository) reencryptVariables(ctx context.Context, stale secrets.Stale
 			res.Skipped++
 			continue
 		}
-		res.Migrated++
+		res.count(why)
 	}
 	return unreadable, nil
 }

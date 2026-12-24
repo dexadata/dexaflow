@@ -2193,13 +2193,17 @@ start the startup sweep rewrites every stored `v1` value as `v2`, unless
 `secret_key_reencrypt_on_boot` is off (Lite), where each value is rewritten
 the next time it is saved.
 
-Roll every replica forward before the sweep matters: a replica still on 0.6.3
-reads no `v2` value, so its tasks get no connections or encrypted Variables
-until it is upgraded.
+A replica still on 0.6.3 reads no `v2` value: from the moment the first
+0.6.4 replica starts, the tasks that replica dispatches get no connections or
+encrypted Variables, until it is upgraded too. With more than one server
+replica, upgrade with `DEXAFLOW_SECRET_CIPHERTEXT_FORMAT=v1` set, so 0.6.4
+keeps writing `v1` and its sweep converts nothing, then remove the setting
+once every replica runs 0.6.4: the next start converts the values to `v2`
+and logs how many it converted.
 
 **Rolling back below 0.6.4.** 0.6.3 cannot read `v2` values. Set
 `DEXAFLOW_SECRET_CIPHERTEXT_FORMAT=v1` and start every replica on 0.6.4 once:
-the sweep rewrites the stored values as `v1` and logs how many it moved. Then
+the sweep rewrites the stored values as `v1` and logs how many it converted. Then
 roll the binary back. Lite, which runs no sweep, rewrites a value as `v1` only
 when it is saved, so save each connection and encrypted Variable again before
 rolling back.

@@ -107,6 +107,15 @@ Encrypt sensitive connection fields at rest with **AES-256-GCM**, using a
   before a rollback below the release that reads `v2`. A later release may
   refuse `v1` once every supported release writes `v2`.
 
+  What `v2` does not stop: until `v1` is refused, a `v1` value (from a
+  backup taken before the sweep, or an install that keeps `v1`) still opens
+  in any row. A value moved within its own row is not detected either: an
+  older ciphertext of the same row put back, or a row deleted and created
+  again with the same key, still opens, since nothing binds a version or the
+  row id. The fields stored in clear (host, login, port, type) are not
+  bound, so a database writer can still point a connection at another host.
+  Database write access stays a trusted boundary for those.
+
 ## Alternatives considered
 
 - **Plaintext + masking (as Variables):** rejected for connections — a `password`
