@@ -387,7 +387,7 @@ func TestServerEnvBuilders(t *testing.T) {
 	// the database name, not the full URL — otherwise the test couples to the
 	// caller's filesystem state and fails on CI runners that have a stale
 	// managed-socket fixture from a sibling test.
-	if !strings.Contains(clu, "LEOFLOW_DATABASE_URL=") || !strings.Contains(clu, "/"+devDBName) || !strings.Contains(clu, "LEOFLOW_UI_EDITION=lite") {
+	if !strings.Contains(clu, "LEOFLOW_DATABASE_URL=") || !strings.Contains(clu, "/"+devDBName) || !strings.Contains(clu, "LEOFLOW_UI_EDITION=local") {
 		t.Error("clusterServerEnv missing shared settings (LEOFLOW_DATABASE_URL pointing at the dev DB + LITE badge)")
 	}
 }
@@ -442,7 +442,7 @@ func TestSharedServerEnvAuthModes(t *testing.T) {
 	if strings.Contains(withAdmin, "LEOFLOW_AUTH_DEV_NO_AUTH") {
 		t.Error("with an admin hash, the dev no-auth bypass must be OFF")
 	}
-	for _, must := range []string{"LEOFLOW_BOOTSTRAP_PASSWORD_HASH=$2a$12$hash", "LEOFLOW_BOOTSTRAP_EMAIL=admin@leoflow.local", "LEOFLOW_UI_EDITION=lite"} {
+	for _, must := range []string{"LEOFLOW_BOOTSTRAP_PASSWORD_HASH=$2a$12$hash", "LEOFLOW_BOOTSTRAP_EMAIL=admin@leoflow.local", "LEOFLOW_UI_EDITION=local"} {
 		if !strings.Contains(withAdmin, must) {
 			t.Errorf("real-auth env missing %q", must)
 		}
