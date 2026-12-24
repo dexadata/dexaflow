@@ -15,7 +15,9 @@ const clearDagRuns = `-- name: ClearDagRuns :execrows
 WITH invalidate AS (
   UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1, schedule_tracked_since = now(),
     last_scheduled_logical = CASE WHEN $3::boolean
-      THEN GREATEST(d.last_scheduled_logical, (SELECT max(x.logical_date) FROM dag_runs x WHERE x.dag_id = d.id))
+      THEN GREATEST(d.last_scheduled_logical,
+        (SELECT LEAST(now(), max(x.logical_date)) FROM dag_runs x WHERE x.dag_id = d.id AND x.trigger = 'scheduled'
+         HAVING max(x.logical_date) IS NOT NULL))
       ELSE NULL END
   WHERE d.tenant_id = $1 AND d.id = $2
 )
@@ -31,9 +33,12 @@ type ClearDagRunsParams struct {
 // The DAG's stored next due time goes with its runs (#2175), and the slots of
 // the deleted runs are never recorded as missed (#2631). With keep_schedule
 // the schedule keeps its place (#2872): last_scheduled_logical becomes the
-// newest deleted logical date, or stays where an earlier clear left it;
-// without it the schedule starts over. The subquery reads the runs as they
-// were before the DELETE, as every part of one statement does.
+// newest deleted scheduled run, never later than now, or stays where an
+// earlier clear left it; without it the schedule starts over. Manual and
+// backfill runs do not count: a manual run dated in the future would hold
+// the schedule until that date. The subquery reads the runs as they were
+// before the DELETE, as every part of one statement does. LEAST ignores a
+// NULL, so the HAVING keeps a DAG with no scheduled run from taking now().
 func (q *Queries) ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, clearDagRuns, arg.TenantID, arg.DagID, arg.KeepSchedule)
 	if err != nil {

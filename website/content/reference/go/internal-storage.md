@@ -183,7 +183,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) AlertEndpoint\(ctx context.Context, tenantID, connID string\) \(endpointURL string, headers map\[string\]string, err error\)](<#Repository.AlertEndpoint>)
   - [func \(r \*Repository\) BootstrapAdmin\(ctx context.Context, tenant, email, password string\) \(bool, error\)](<#Repository.BootstrapAdmin>)
   - [func \(r \*Repository\) BootstrapAdminHash\(ctx context.Context, tenant, email, hash string\) \(bool, error\)](<#Repository.BootstrapAdminHash>)
-  - [func \(r \*Repository\) ClearDagHistory\(ctx context.Context, tenant, dagID string, resetSchedule \*bool\) error](<#Repository.ClearDagHistory>)
+  - [func \(r \*Repository\) ClearDagHistory\(ctx context.Context, tenant, dagID string, resetSchedule \*bool\) \(kept bool, err error\)](<#Repository.ClearDagHistory>)
   - [func \(r \*Repository\) ClearImportError\(ctx context.Context, tenant, filename string\) error](<#Repository.ClearImportError>)
   - [func \(r \*Repository\) ClearKeepsSchedule\(\) bool](<#Repository.ClearKeepsSchedule>)
   - [func \(r \*Repository\) ClearTaskInstances\(ctx context.Context, tenant, dagID, runID string, taskIDs \[\]string, onlyFailed bool, opts domain.ClearOptions\) \(int, error\)](<#Repository.ClearTaskInstances>)
@@ -2306,13 +2306,13 @@ func (r *Repository) BootstrapAdminHash(ctx context.Context, tenant, email, hash
 BootstrapAdminHash provisions the Lite admin from a precomputed bcrypt hash \(so the plaintext never reaches the control plane\). It RECONCILES: if the admin already exists, its password is reset to this hash. The Lite config \(admin\_password\_hash\) is the source of truth, so the password the setup printed always logs in, even against a pre\-existing or stale database, without anyone having to wipe Docker volumes. The only sanctioned way to change the password, \`reset\-password\`, also writes the config, so the two never drift. Every path also grants the admin role of the admin's own tenant, idempotently: a new admin is created and granted in one transaction, and an existing admin without the role \(left by a crash between the two steps in an older release, \#513\) gets it back. Returns true only when the admin was newly created \(false when an existing one was reconciled\). See internal/serverapp bootstrapAdmin.
 
 <a name="Repository.ClearDagHistory"></a>
-### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L356>)
+### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L357>)
 
 ```go
-func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) error
+func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) (kept bool, err error)
 ```
 
-ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running. resetSchedule decides whether the schedule starts over \(true\) or keeps its place after the newest cleared run \(false, \#2872\); nil leaves it to dag\_clear\_keeps\_schedule \(WithClearKeepsSchedule\).
+ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running. resetSchedule decides whether the schedule starts over \(true\) or keeps its place after the newest cleared run \(false, \#2872\); nil leaves it to dag\_clear\_keeps\_schedule \(WithClearKeepsSchedule\). It reports whether the schedule kept its place.
 
 <a name="Repository.ClearImportError"></a>
 ### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L665>)

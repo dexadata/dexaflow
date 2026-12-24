@@ -125,13 +125,14 @@ func newDagsDeleteCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, body, err := deleteDagWith(cmdContext(cmd), base, bearer, dagID, deregister, reset)
+			res, err := deleteDagWith(cmdContext(cmd), base, bearer, dagID, deregister, reset)
 			if err != nil {
 				return err
 			}
-			if status >= http.StatusMultipleChoices {
-				return apiStatusError(status, []byte(body))
+			if res.status >= http.StatusMultipleChoices {
+				return apiStatusError(res.status, []byte(res.body))
 			}
+			warnScheduleIgnored(cmd.ErrOrStderr(), reset, res.schedule)
 			out := cmd.OutOrStdout()
 			if deregister {
 				if _, werr := fmt.Fprintf(out, "Deregistered %q (artifact removed).\n", dagID); werr != nil {
@@ -174,11 +175,36 @@ func resetScheduleFlags(deregister, keep, reset bool) (*bool, error) {
 // deleteDag calls DELETE /api/v2/dags/{id}, adding ?deregister=true to remove the
 // artifact rather than only clearing history (ADR 0020).
 func deleteDag(ctx context.Context, serverURL, token, dagID string, deregister bool) (status int, body string, err error) {
-	return deleteDagWith(ctx, serverURL, token, dagID, deregister, nil)
+	res, err := deleteDagWith(ctx, serverURL, token, dagID, deregister, nil)
+	return res.status, res.body, err
 }
 
-// deleteDagWith is deleteDag that also sends reset_schedule when it is set.
-func deleteDagWith(ctx context.Context, serverURL, token, dagID string, deregister bool, resetSchedule *bool) (status int, body string, err error) {
+// dagDeleteAnswer is the answer of DELETE /api/v2/dags/{dag_id}: its status
+// and body, and the Dexaflow-Schedule header ("kept", "reset", or "" from a
+// server before 0.6.4).
+type dagDeleteAnswer struct {
+	status         int
+	body, schedule string
+}
+
+// warnScheduleIgnored warns on w when --keep-schedule or --reset-schedule
+// was given and the server did not say what it did with the schedule: a
+// server before 0.6.4 ignores reset_schedule and always starts over.
+func warnScheduleIgnored(w io.Writer, reset *bool, schedule string) {
+	if reset == nil || schedule != "" {
+		return
+	}
+	what := "may not have kept the schedule's place"
+	if *reset {
+		what = "may not have started the schedule over on purpose"
+	}
+	//nolint:errcheck // advisory: the clear succeeded
+	fmt.Fprintf(w, "warning: the server did not confirm the schedule flag (it may predate reset_schedule) and %s; a server before 0.6.4 always starts it over.\n", what)
+}
+
+// deleteDagWith is deleteDag that also sends reset_schedule when it is set,
+// and returns the Dexaflow-Schedule answer.
+func deleteDagWith(ctx context.Context, serverURL, token, dagID string, deregister bool, resetSchedule *bool) (dagDeleteAnswer, error) {
 	u := strings.TrimRight(serverURL, "/") + "/api/v2/dags/" + url.PathEscape(dagID)
 	switch {
 	case deregister:
@@ -188,22 +214,24 @@ func deleteDagWith(ctx context.Context, serverURL, token, dagID string, deregist
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u, http.NoBody)
 	if err != nil {
-		return 0, "", fmt.Errorf("building request: %w", err)
+		return dagDeleteAnswer{}, fmt.Errorf("building request: %w", err)
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := httpclient.NewHTTP(30 * time.Second).Do(req)
 	if err != nil {
-		return 0, "", fmt.Errorf("calling %s: %w", u, err)
+		return dagDeleteAnswer{}, fmt.Errorf("calling %s: %w", u, err)
 	}
+	ans := dagDeleteAnswer{status: resp.StatusCode, schedule: resp.Header.Get("Dexaflow-Schedule")}
 	raw, readErr := io.ReadAll(resp.Body)
 	closeErr := resp.Body.Close()
 	if readErr != nil {
-		return resp.StatusCode, "", fmt.Errorf("reading response: %w", readErr)
+		return ans, fmt.Errorf("reading response: %w", readErr)
 	}
 	if closeErr != nil {
-		return resp.StatusCode, "", fmt.Errorf("closing response: %w", closeErr)
+		return ans, fmt.Errorf("closing response: %w", closeErr)
 	}
-	return resp.StatusCode, string(raw), nil
+	ans.body = string(raw)
+	return ans, nil
 }

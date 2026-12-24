@@ -353,14 +353,15 @@ func (r *Repository) FavoriteDagIDs(ctx context.Context, tenant, userID string) 
 // instance of the DAG is running. resetSchedule decides whether the schedule
 // starts over (true) or keeps its place after the newest cleared run (false,
 // #2872); nil leaves it to dag_clear_keeps_schedule (WithClearKeepsSchedule).
-func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) error {
+// It reports whether the schedule kept its place.
+func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) (kept bool, err error) {
 	keep := r.clearKeepsSchedule
 	if resetSchedule != nil {
 		keep = !*resetSchedule
 	}
 	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// Like DeleteDag, the cascade covers every run and task instance of the
 	// DAG, so it runs without the API statement timeout.
@@ -372,7 +373,7 @@ func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, 
 		return cerr
 	})
 	if err != nil {
-		return fmt.Errorf("clearing dag history: %w", err)
+		return false, fmt.Errorf("clearing dag history: %w", err)
 	}
-	return nil
+	return keep, nil
 }

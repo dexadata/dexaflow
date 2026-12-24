@@ -76,13 +76,18 @@ Clear the history of a scheduled DAG only when that is what you want; pause it
 first if you need time to decide.
 
 To clear the history and keep the schedule's place, so the scheduler continues
-after the newest cleared run and nothing above runs again, pass
+after the newest cleared scheduled run and nothing above runs again, pass
 `--keep-schedule` (`DELETE /api/v2/dags/<id>?reset_schedule=false`). An
 operator can make that the default with `dag_clear_keeps_schedule: true`
 ([configuration](/reference/configuration/)); then `--reset-schedule`
 (`?reset_schedule=true`) starts the schedule over on purpose. The place is
-kept across later clears and moves on with every new run. A deregister always
-starts over, as on Airflow.
+kept across later clears and moves on with every new run. Manual and backfill
+runs do not set it, and it is never later than the clear, so a manual run
+dated in the future does not hold the schedule. The answer's
+`Dexaflow-Schedule` header (`kept` or `reset`) and the `dag.history.clear`
+audit entry say which happened; the CLI warns when a server before 0.6.4,
+which ignores the flag, sent neither. A deregister always starts over, as on
+Airflow.
 
 ### How to remove a DAG
 

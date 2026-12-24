@@ -87,9 +87,12 @@ type Querier interface {
 	// The DAG's stored next due time goes with its runs (#2175), and the slots of
 	// the deleted runs are never recorded as missed (#2631). With keep_schedule
 	// the schedule keeps its place (#2872): last_scheduled_logical becomes the
-	// newest deleted logical date, or stays where an earlier clear left it;
-	// without it the schedule starts over. The subquery reads the runs as they
-	// were before the DELETE, as every part of one statement does.
+	// newest deleted scheduled run, never later than now, or stays where an
+	// earlier clear left it; without it the schedule starts over. Manual and
+	// backfill runs do not count: a manual run dated in the future would hold
+	// the schedule until that date. The subquery reads the runs as they were
+	// before the DELETE, as every part of one statement does. LEAST ignores a
+	// NULL, so the HAVING keeps a DAG with no scheduled run from taking now().
 	ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error)
 	// Deletes every key for the live attempt the credential names.
 	ClearTaskStateIfLive(ctx context.Context, arg ClearTaskStateIfLiveParams) (int64, error)
