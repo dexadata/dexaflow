@@ -299,9 +299,10 @@ pin_ui() { sed -n 's/^AIRFLOW_UI_VERSION[[:space:]]*?=[[:space:]]*//p' "$1/Makef
 # pin_sdk <root>: the Task SDK the runtime image installs.
 pin_sdk() { sed -n 's/^ARG AIRFLOW_TASK_SDK_VERSION=//p' "$1/runtime/Dockerfile" | head -1; }
 
-# pin_core <root>: the Airflow core the Task SDK requires. The runtime's
+# pin_core <root>: the Airflow line the Task SDK pairs with. The runtime's
 # AIRFLOW_VERSION when it declares one (#2833); otherwise the Task SDK's own
-# numbering, where 1.M.P ships with Airflow 3.M.P.
+# numbering, where 1.M.P pairs with Airflow 3.M.P by convention (patch
+# numbers have not always matched; #2833 makes the runtime declare it).
 pin_core() {
 	local core sdk
 	core="$(sed -n 's/^ARG AIRFLOW_VERSION=//p' "$1/runtime/Dockerfile" | head -1)"
@@ -319,7 +320,7 @@ python_lines() {
 # data_lines <root>: the Python lines of the data variant release.yaml
 # publishes, space separated.
 data_lines() {
-	sed -n 's/^[[:space:]]*name: Publish dexaflow-runtime data (py\([0-9.]*\)).*/\1/p' "$1/.github/workflows/release.yaml" | sort -uV | tr '\n' ' ' | sed 's/ $//'
+	sed -n 's/^[[:space:]]*name: Publish dexaflow-runtime data (py\([0-9.]*\)).*/\1/p' "$1/.github/workflows/release.yaml" | sort -u -t. -k1,1n -k2,2n | tr '\n' ' ' | sed 's/ $//'
 }
 
 # and_list <word>...: "a", "a and b", "a, b and c".
@@ -365,22 +366,57 @@ ships_row() {
 # has_ships_row <file> <tag>: whether the data file has the tag's row.
 has_ships_row() { grep -qxF -- "- release: \"${2#v}\"" "$1" 2>/dev/null; }
 
-# add_ships_row <root> <tag>: writes the tag's row at the top of the data
-# file's releases (newest first), replacing one already there.
-add_ships_row() {
-	local file="$1/$RELEASES_DATA" row tmp
-	row="$(ships_row "$1" "$2")" || return 1
+# put_ships_row <file> <version> <row>: writes <row> as the version's entry
+# of the data file's releases, newest first: in place of the version's row
+# when there is one, otherwise above the first older release. The row goes
+# through the environment, since the awk of macOS refuses a newline in -v.
+put_ships_row() {
+	local file="$1" ver="${2#v}" tmp
 	[ -f "$file" ] || { echo "FATAL: $file is missing" >&2; return 1; }
 	tmp="$(mktemp)"
-	awk -v want="- release: \"${2#v}\"" -v row="$row" '
-		$0 == want { skip = 1; next }
+	SHIPS_ROW="$3" SHIPS_VER="$ver" awk '
+		function older(a, b,   x, y, i) {
+			split(a, x, "."); split(b, y, ".")
+			for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) return x[i] + 0 < y[i] + 0
+			return 0
+		}
+		BEGIN { row = ENVIRON["SHIPS_ROW"]; want = ENVIRON["SHIPS_VER"] }
+		/^releases:/ { inlist = 1; print; next }
+		inlist && /^- release: "/ {
+			v = $0; sub(/^- release: "/, "", v); sub(/".*$/, "", v)
+			skip = 0
+			if (v == want) { if (!done) print row; done = 1; skip = 1; next }
+			if (!done && older(v, want)) { print row; done = 1 }
+			print; next
+		}
 		skip && /^  / { next }
 		{ skip = 0 }
-		/^releases:/ { print "releases:"; print row; done = 1; next }
+		inlist && !/^[ -]/ && NF { if (!done) print row; done = 1; inlist = 0 }
 		{ print }
-		END { if (!done) exit 1 }
+		END {
+			if (inlist && !done) { print row; done = 1 }
+			if (!done) exit 1
+		}
 	' "$file" >"$tmp" || { rm -f "$tmp"; echo "FATAL: $file has no releases: list" >&2; return 1; }
 	mv "$tmp" "$file"
+}
+
+# add_ships_row <root> <tag>: writes the tag's row, read from the tree's
+# pins, into the tree's data file.
+add_ships_row() {
+	local row
+	row="$(ships_row "$1" "$2")" || return 1
+	put_ships_row "$1/$RELEASES_DATA" "$2" "$row"
+}
+
+# ships_row_of <file> <tag>: the tag's row as the data file has it, empty
+# when it has none.
+ships_row_of() {
+	awk -v want="- release: \"${2#v}\"" '
+		$0 == want { on = 1; print; next }
+		on && /^  / { print; next }
+		{ on = 0 }
+	' "$1" 2>/dev/null
 }
 
 self_test() {
@@ -512,6 +548,14 @@ self_test() {
 	_eq "$(grep -c 'release: "0.6.4"' "$sw/website/data/releases.yaml")" "1" "writing a row again replaces it"
 	_eq "$(grep -c 'ui_bundle: "old"' "$sw/website/data/releases.yaml")" "0" "the replaced row's fields are gone"
 	_eq "$(grep -A5 'release: "0.6.4"' "$sw/website/data/releases.yaml" | grep -c 'python: "3.11,3.12,3.13"')" "1" "the row lists the Python lines"
+	_eq "$(grep '^- release:' "$sw/website/data/releases.yaml" | tr -d '\n')" '- release: "0.6.5"- release: "0.6.4"- release: "0.6.3"' "a rewritten row keeps its place"
+	put_ships_row "$sw/website/data/releases.yaml" v0.6.10 $'- release: "0.6.10"\n  ui_bundle: "x"'
+	put_ships_row "$sw/website/data/releases.yaml" v0.5.9 $'- release: "0.5.9"\n  ui_bundle: "y"'
+	_eq "$(grep '^- release:' "$sw/website/data/releases.yaml" | tr -d '\n')" '- release: "0.6.10"- release: "0.6.5"- release: "0.6.4"- release: "0.6.3"- release: "0.5.9"' "a row goes in version order, 0.6.10 above 0.6.5"
+	_eq "$(ships_row_of "$sw/website/data/releases.yaml" v0.5.9)" $'- release: "0.5.9"\n  ui_bundle: "y"' "a row is read back whole"
+	printf '%s\n' 'releases:' > "$tmp/empty.yaml"
+	put_ships_row "$tmp/empty.yaml" v0.6.4 '- release: "0.6.4"'
+	_eq "$(cat "$tmp/empty.yaml")" $'releases:\n- release: "0.6.4"' "the first row of an empty list"
 	_eq "$(has_ships_row "$sw/website/data/releases.yaml" v0.6.5 && echo yes)" "yes" "the row is found by its tag"
 	_eq "$(has_ships_row "$sw/website/data/releases.yaml" v0.6.6 || echo no)" "no" "a release without a row has none"
 
@@ -522,11 +566,24 @@ self_test() {
 case "${1:-}" in
 	--ships-row) ships_row "$ROOT" "${2:?usage: --ships-row <tag>}"; exit $? ;;
 	--add-ships-row) add_ships_row "$ROOT" "${2:?usage: --add-ships-row <tag>}"; exit $? ;;
+	# --put-ships-row <file> <tag>: the row on stdin (changelog-sync.sh).
+	--put-ships-row) put_ships_row "${2:?usage: --put-ships-row <file> <tag>}" "${3:?usage: --put-ships-row <file> <tag>}" "$(cat)"; exit $? ;;
+	--ships-row-of) ships_row_of "${2:?usage: --ships-row-of <file> <tag>}" "${3:?usage: --ships-row-of <file> <tag>}"; exit $? ;;
 esac
 
 tag="${1:-}"
 [ -n "$tag" ] || { echo "usage: $(basename "$0") <tag> | --ships-row <tag> | --add-ships-row <tag> | --self-test" >&2; exit 2; }
 [ -f "$CHANGELOG" ] || { echo "FATAL: $CHANGELOG not found" >&2; exit 1; }
+
+# A GA keeps its row in the table the compatibility page renders: the
+# prepare commit writes it (cut-release.sh), so a GA without one was cut by
+# hand and its page would miss the release. Checked before anything is
+# printed, so a refusal leaves no partial notes behind.
+case "$tag" in
+	*-*) ;;
+	*) has_ships_row "$ROOT/$RELEASES_DATA" "$tag" || { echo "FATAL: $RELEASES_DATA has no row for $tag: run scripts/release-notes.sh --add-ships-row $tag and commit it" >&2; exit 1; } ;;
+esac
+ships="$(ships_with "$ROOT")" || exit 1
 
 body="$(notes_body "$CHANGELOG" "$tag")"
 if [ -z "$body" ]; then
@@ -563,15 +620,7 @@ if issues="$(regression_issues)"; then known="$(known_issues_text "$issues" 0)"
 else known="$(known_issues_text "" 1)"; fi
 opening "$body" "$cls" "$known"
 printf '\n'
-ships="$(ships_with "$ROOT")" || exit 1
 printf '%s\n\nEvery release'"'"'s line is in the [compatibility table](https://dexaflow.dexadata.ai/reference/compatibility/#what-each-release-ships).\n' "$ships"
-# A GA keeps its row in the table the compatibility page renders: the
-# prepare commit writes it (cut-release.sh), so a GA without one was cut by
-# hand and its page would miss the release.
-case "$tag" in
-	*-*) ;;
-	*) has_ships_row "$ROOT/$RELEASES_DATA" "$tag" || { echo "FATAL: $RELEASES_DATA has no row for $tag: run scripts/release-notes.sh --add-ships-row $tag and commit it" >&2; exit 1; } ;;
-esac
 printf '\n---\n\n'
 rest="$(without_kinds "$body" Highlights Breaking Upgrade)"
 [ -z "$rest" ] || printf '%s\n\n' "$rest"
