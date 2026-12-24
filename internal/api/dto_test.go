@@ -248,6 +248,12 @@ func TestToDagRunDTOReportsTriggeredBy(t *testing.T) {
 			t.Errorf("run_type %s: triggered_by = %v, want %s", runType, got, want)
 		}
 	}
+	// A run a TriggerDagRunOperator created is a manual run that records the
+	// task that created it, and Airflow reports it as operator (#2868).
+	byTask := domain.DagRun{DagID: "d", RunID: "r", RunType: "manual", TriggeredByTaskID: "kick"}
+	if got := toDagRunDTO(byTask).TriggeredBy; got == nil || *got != "operator" {
+		t.Errorf("run created by a task: triggered_by = %v, want operator", got)
+	}
 	if got := toDagRunDTO(domain.DagRun{RunType: "something_new"}).TriggeredBy; got != nil {
 		t.Errorf("an unknown run type reads triggered_by %q, want null", *got)
 	}
