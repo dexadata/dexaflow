@@ -70,6 +70,7 @@ func withoutServerGrants(u *auth.User) *auth.User {
 	c := *u
 	c.Roles = slices.Clone(u.Roles)
 	c.Permissions = slices.Clone(u.Permissions)
+	c.DagIDs = slices.Clone(u.DagIDs)
 	c.Scoped = false
 	c.Scopes = nil
 	c.DeployAudience = false

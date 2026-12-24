@@ -585,14 +585,29 @@ func (g permissionGate) check(c *gin.Context) {
 		abortAuth(c, http.StatusForbidden, reasonMissingScope, "forbidden", "missing scope "+g.scope, nil)
 		return
 	}
-	if g.dagLimited {
+	if g.limitsDAG(c) {
 		if dagID := c.Param("dag_id"); !user.MayDeployDAG(dagID) {
 			abortAuth(c, http.StatusForbidden, reasonDAGOutsideCredential, "forbidden",
-				fmt.Sprintf("this credential deploys only the DAGs matching %s, not %q", strings.Join(user.DagIDs, ", "), dagID), nil)
+				fmt.Sprintf("this credential changes only the DAGs matching %s, not %q", strings.Join(user.DagIDs, ", "), dagID), nil)
 			return
 		}
 	}
 	c.Next()
+}
+
+// limitsDAG reports whether a credential's DAG limit (dag_ids, #2817)
+// applies to this request: on every deploy route, and on every other route
+// that changes one DAG (pause, trigger, clear, mark), so a credential limited
+// to some DAGs controls only those. Reads stay unlimited.
+func (g permissionGate) limitsDAG(c *gin.Context) bool {
+	if g.dagLimited {
+		return true
+	}
+	if g.action == "read" {
+		return false
+	}
+	_, onDAG := c.Params.Get("dag_id")
+	return onDAG
 }
 
 // scopedRouteRefusal is the detail of a 403 for a route no scope grants.

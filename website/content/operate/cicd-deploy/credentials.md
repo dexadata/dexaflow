@@ -84,9 +84,11 @@ What a deploy token can do, and how it ends:
   ```
 
   Any other DAG answers `403`, with the patterns and the DAG in the detail
-  (auth reason `dag_outside_credential`). The token still reads every DAG its
-  owner can read; the limit is on what it changes. A pattern that matches
-  every DAG (`*`) is refused: leave `--dag-ids` out for no limit. A token is
+  (auth reason `dag_outside_credential`). The limit covers everything the
+  token changes on a DAG, not only deploys: with the run scope too, it pauses,
+  triggers and clears only those DAGs. It still reads every DAG its owner can
+  read. A pattern that matches every DAG (`*`, `?*`, `[^~]*`) is refused:
+  leave `--dag-ids` out for no limit. A token is
   never wider than the credential that creates it.
 - **Lifetime.** `--ttl` takes days (`90d`) or a duration (`12h`), from one hour
   up to the server's `auth.api_tokens.max_ttl`, 90 days unless the operator
