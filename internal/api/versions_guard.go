@@ -84,7 +84,7 @@ func withUnknownField(warnings []string, field string) []string {
 		return warnings
 	}
 	return append(warnings, fmt.Sprintf("this server does not know the spec field %q (and may not know others the spec sets), so the version is registered without it: "+
-		"the dag.json was compiled by a newer CLI than the server; upgrade the control plane, or compile with a CLI of the server's version", field))
+		"the dag.json was compiled by a CLI of another version than the server (newer, or one that sets a field this server dropped); compile with a CLI of the server's version, or upgrade the control plane", field))
 }
 
 // expectedCurrent is the register's ExpectedCurrent from the
