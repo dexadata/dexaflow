@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'A DAG''s `doc_md` was accepted and dropped, so the DAG page never showed its "Dag Docs" button, and the `owner` in the DAG''s `default_args` was ignored, so the DAG list showed `airflow`. The compile now carries both: `doc_md` is served in the DAG details, and the `default_args` owner is the DAG''s owner when `dexaflow.yaml` names none. A DAG that sets `doc_md` is refused by a server older than 0.6.4.'
+time: 2026-12-24T13:00:00.000000-03:00

@@ -66,3 +66,4 @@ def test_a_dag_without_either_keeps_its_shape(monkeypatch, tmp_path):
     spec = _compile(monkeypatch, tmp_path, PLAIN)
     assert "doc_md" not in spec
     assert "owner" not in spec
+

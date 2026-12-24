@@ -816,7 +816,13 @@ issue.
   ([the callback](/author-dags/alerting/#the-airflow-on_failure_callback) was
   dropped before 0.5.10). `start_date` there is the DAG's start date when the
   DAG sets none. Every argument above that Dexaflow refuses is refused there
-  too, and `owner` and the `doc*` arguments are accepted and ignored.
+  too. `owner` there is the DAG's owner when `dexaflow.yaml` names none (from
+  0.6.4), and the `doc*` arguments are accepted and ignored.
+- **`doc_md` on the DAG** (from 0.6.4) is shown behind the DAG page's "Dag
+  Docs" button. It is shown as written: unlike Airflow, a value ending in
+  `.md` is not read as a file, so put the text itself, or `__doc__`, in
+  `doc_md`. A DAG that sets it is refused by a server older than 0.6.4, so
+  upgrade the server before you deploy one.
 
 ### Run parameters and their schemas
 
