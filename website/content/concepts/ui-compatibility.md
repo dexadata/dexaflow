@@ -164,7 +164,7 @@ backend, in three tiers:
 Logs, trigger, clear, and pause are served by the public `/api/v2/*` Dexaflow
 already exposes; the UI calls those directly.
 
-The `~` wildcard of the public API is served for the two lists the UI reads
+The `~` wildcard of the public API is served for the three lists the UI reads
 across runs ([#1929](https://github.com/dexadata/dexaflow/issues/1929)):
 `GET /api/v2/dags/~/dagRuns` lists the runs of every DAG of the caller's
 tenant, newest logical date first, for the Dag Runs page and the home view,
@@ -172,8 +172,10 @@ with the per-DAG filters plus `dag_id_pattern` and `run_after_gte` /
 `run_after_lte` (a run's `run_after` is its logical date); and
 `GET /api/v2/dags/{dag_id}/dagRuns/~/taskInstances` lists a DAG's task
 instances over all its runs, newest run first, for the failed tasks of the DAG
-overview. Both page by offset. `GET /api/v2/dags/~/dagRuns/~/taskInstances`
-stays an empty list.
+overview; and `GET /api/v2/dags/~/dagRuns/~/taskInstances` lists the task
+instances of every DAG of the tenant, newest run first, for the Task Instances
+page and the task counts of the home view, with the same filters plus
+`dag_id_pattern`. All three page by offset.
 
 The Jobs and Providers pages stay hidden: `/ui/auth/menus` does not advertise
 them, and `GET /api/v2/jobs` and `GET /api/v2/providers` answer empty lists.

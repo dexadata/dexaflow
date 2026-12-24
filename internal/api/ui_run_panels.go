@@ -35,6 +35,13 @@ type CrossRunTaskInstanceLister interface {
 	ListDagTaskInstancesAcrossRuns(ctx context.Context, tenant, dagID string, filter domain.TaskInstanceFilter) ([]domain.RunTaskInstance, int, error)
 }
 
+// TenantTaskInstanceLister lists the task instances of every DAG of the
+// tenant across their runs, newest run first, with the total, for GET
+// /api/v2/dags/~/dagRuns/~/taskInstances.
+type TenantTaskInstanceLister interface {
+	ListTenantTaskInstances(ctx context.Context, tenant string, filter domain.TaskInstanceFilter) ([]domain.RunTaskInstance, int, error)
+}
+
 // calendarBucketDTO is Airflow's CalendarTimeRangeResponse.
 type calendarBucketDTO struct {
 	Date  time.Time `json:"date"`
@@ -183,17 +190,60 @@ func listCrossRunTaskInstances(c *gin.Context, store CrossRunTaskInstanceLister,
 	}
 	pinned := pinnedDagVersions(c, versions)
 	byLabel := map[string]*dagVersionDTO{}
-	out := taskInstanceCollectionDTO{TaskInstances: make([]taskInstanceDTO, 0, len(tis)), TotalEntries: total}
-	for _, ti := range tis {
-		dto := toTaskInstanceDTO(ti.TaskInstance)
-		logical := ti.RunLogicalDate
-		dto.LogicalDate, dto.RunAfter = &logical, &logical
+	writeRunTaskInstances(c, tis, total, filter, func(ti domain.RunTaskInstance) *dagVersionDTO {
 		v, ok := byLabel[ti.RunVersion]
 		if !ok {
 			v = pinned.version(ti.RunVersion)
 			byLabel[ti.RunVersion] = v
 		}
-		dto.DagVersion = v
+		return v
+	})
+}
+
+// listTenantTaskInstances answers GET /api/v2/dags/~/dagRuns/~/taskInstances
+// from store: the task instances of every DAG of the tenant with the per-run
+// list's filters plus dag_id_pattern and the run_after range, each carrying
+// its own DAG, its run's logical date and the version the run is pinned to.
+func listTenantTaskInstances(c *gin.Context, store TenantTaskInstanceLister, versions DagVersionLister, filter domain.TaskInstanceFilter) {
+	var err error
+	filter.LogicalDateGte, filter.LogicalDateLte, err = runAfterBounds(c)
+	if err != nil {
+		AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
+		return
+	}
+	filter.DagIDPattern = c.Query("dag_id_pattern")
+	tis, total, err := store.ListTenantTaskInstances(c.Request.Context(), tenantOf(c), filter)
+	if err != nil {
+		handleRepoError(c, err)
+		return
+	}
+	pinnedByDag := map[string]pinnedVersions{}
+	byLabel := map[[2]string]*dagVersionDTO{}
+	writeRunTaskInstances(c, tis, total, filter, func(ti domain.RunTaskInstance) *dagVersionDTO {
+		key := [2]string{ti.DagID, ti.RunVersion}
+		if v, ok := byLabel[key]; ok {
+			return v
+		}
+		pinned, ok := pinnedByDag[ti.DagID]
+		if !ok {
+			pinned = pinnedDagVersionsOf(c.Request.Context(), tenantOf(c), ti.DagID, versions)
+			pinnedByDag[ti.DagID] = pinned
+		}
+		v := pinned.version(ti.RunVersion)
+		byLabel[key] = v
+		return v
+	})
+}
+
+// writeRunTaskInstances answers a page of task instances read across runs,
+// each with its run's logical date and the version versionOf names.
+func writeRunTaskInstances(c *gin.Context, tis []domain.RunTaskInstance, total int, filter domain.TaskInstanceFilter, versionOf func(domain.RunTaskInstance) *dagVersionDTO) {
+	out := taskInstanceCollectionDTO{TaskInstances: make([]taskInstanceDTO, 0, len(tis)), TotalEntries: total}
+	for _, ti := range tis {
+		dto := toTaskInstanceDTO(ti.TaskInstance)
+		logical := ti.RunLogicalDate
+		dto.LogicalDate, dto.RunAfter = &logical, &logical
+		dto.DagVersion = versionOf(ti)
 		out.TaskInstances = append(out.TaskInstances, dto)
 	}
 	setPaginationLinks(c, total, filter.Limit, filter.Offset)
