@@ -183,6 +183,7 @@ func TestGetTaskSpecMapsStoreData(t *testing.T) {
 		RunAfter:            "2026-06-14T05:30:00Z",
 		RunState:            "running",
 		AirflowRunID:        "manual__2026-06-14T05:30:00+00:00",
+		Owner:               "data-team",
 	}}
 	srv, a := newServer(store)
 
@@ -229,6 +230,10 @@ func TestGetTaskSpecMapsStoreData(t *testing.T) {
 	// internal id the agent's identity uses (#2839).
 	if got := spec.GetAirflowRunId(); got != "manual__2026-06-14T05:30:00+00:00" {
 		t.Errorf("airflow run id = %q", got)
+	}
+	// The DAG's owner reaches the task as AIRFLOW_CTX_DAG_OWNER (#2905).
+	if got := spec.GetOwner(); got != "data-team" {
+		t.Errorf("owner = %q, want data-team", got)
 	}
 }
 
