@@ -498,27 +498,9 @@ func (r *Repository) clearInTx(ctx context.Context, q *queries.Queries, dag quer
 			return nil, err
 		}
 	}
-	named := len(taskIDs) > 0
-	if !named && !onlyFailed {
-		// No task named and not only the failed ones: the whole run, as
-		// Airflow's "Clear existing tasks" resets every task instance of
-		// the run, successes included.
-		if taskIDs, err = runTaskIDs(ctx, q, run); err != nil {
-			return nil, err
-		}
-	}
-	if versionID.Valid {
-		// Only a task the version the re-run executes declares is reset,
-		// whether or not the run moves: a task instance a past move left
-		// removed, reset to none, would never be planned and the finished
-		// run would never settle again (ADR 0086).
-		listed := len(taskIDs) > 0
-		taskIDs = declaredOnly(taskIDs, budget, restored)
-		if listed && len(taskIDs) == 0 {
-			// Every listed task was dropped or already brought back: an
-			// empty list would mean "every failed task" below.
-			onlyFailed = false
-		}
+	taskIDs, onlyFailed, err = clearTargets(ctx, q, run, taskIDs, onlyFailed, versionID.Valid, budget, restored)
+	if err != nil {
+		return nil, err
 	}
 	cleared, err := resetTaskInstances(ctx, q, run, taskIDs, onlyFailed, budget)
 	if err != nil {
@@ -534,6 +516,36 @@ func (r *Repository) clearInTx(ctx context.Context, q *queries.Queries, dag quer
 		}
 	}
 	return cleared, nil
+}
+
+// clearTargets is the task list and only-failed flag a clear of run resets.
+// versioned says whether the run executes a recorded DAG version, whose
+// declared tasks bound the list; restored are the ids a move already brought
+// back.
+func clearTargets(ctx context.Context, q *queries.Queries, run queries.DagRun, taskIDs []string, onlyFailed, versioned bool, budget clearRetryBudget, restored []string) (targets []string, failedOnly bool, err error) {
+	if len(taskIDs) == 0 && !onlyFailed {
+		// No task named and not only the failed ones: the whole run, as
+		// Airflow's "Clear existing tasks" resets every task instance of
+		// the run, successes included.
+		if taskIDs, err = runTaskIDs(ctx, q, run); err != nil {
+			return nil, false, err
+		}
+	}
+	if !versioned {
+		return taskIDs, onlyFailed, nil
+	}
+	// Only a task the version the re-run executes declares is reset,
+	// whether or not the run moves: a task instance a past move left
+	// removed, reset to none, would never be planned and the finished
+	// run would never settle again (ADR 0086).
+	listed := len(taskIDs) > 0
+	taskIDs = declaredOnly(taskIDs, budget, restored)
+	if listed && len(taskIDs) == 0 {
+		// Every listed task was dropped or already brought back: an
+		// empty list would mean "every failed task" below.
+		onlyFailed = false
+	}
+	return taskIDs, onlyFailed, nil
 }
 
 // reopenClearedRun re-opens a cleared run so the scheduler looks at it again,
