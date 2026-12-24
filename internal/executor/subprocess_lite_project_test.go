@@ -133,7 +133,13 @@ func TestSubprocessExecuteSeesProjectFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "seen.txt")
-	e := NewSubprocessExecutor(writeScript(t, `{ cat dag.py; cat sql/q.sql; } > `+out), discardLogger())
+	// The agent writes beside the file and renames it when both reads are
+	// done (#2924): waitForFile returns on the first non-empty read, so a
+	// redirect straight into out could be read after the first cat and before
+	// the second, and the failed test then removed the project under the
+	// second cat. The pause between the two reads keeps that window open, so
+	// a script that writes into out directly fails every run, not 1 in 30.
+	e := NewSubprocessExecutor(writeScript(t, `{ cat dag.py; sleep 0.2; cat sql/q.sql; } > `+out+`.part && mv `+out+`.part `+out), discardLogger())
 	e.liteVenvsRoot = root
 	if _, err := e.Execute(context.Background(), Request{TaskID: "t", DagID: "d", TaskInstanceID: "ti", Source: "SRC = 1\n"}); err != nil {
 		t.Fatalf("execute: %v", err)
