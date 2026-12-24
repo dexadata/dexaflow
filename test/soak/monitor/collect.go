@@ -92,7 +92,10 @@ type sample struct {
 	TickProbeErr    string  `json:"tick_probe_error,omitempty"`
 
 	// Dispatch latency (queued -> running) over the rolling window, split by the
-	// task's operator so the native and non-native paths can be compared.
+	// task's type in its version spec (python, bash, airflow_operator) so the
+	// native and non-native paths can be compared. The JSON key keeps its name
+	// for the analysis scripts; task_instances.operator is not read because it
+	// is a display field that follows Airflow's operator class (#2895).
 	DispatchN      int                `json:"dispatch_n"`
 	DispatchP50    float64            `json:"dispatch_p50_ms"`
 	DispatchP95    float64            `json:"dispatch_p95_ms"`
@@ -392,11 +395,15 @@ func (c *collector) correctness(ctx context.Context, s *sample) error {
 
 func (c *collector) dispatchLatency(ctx context.Context, s *sample) error {
 	const q = `
-SELECT operator, EXTRACT(EPOCH FROM (started_at - queued_at)) * 1000
-FROM task_instances
-WHERE started_at IS NOT NULL AND queued_at IS NOT NULL
-  AND started_at >= now() - $1::interval
-  AND started_at >= queued_at`
+SELECT COALESCE((SELECT t->>'type' FROM jsonb_array_elements(v.spec->'tasks') t
+                 WHERE t->>'task_id' = ti.task_id LIMIT 1), 'unknown'),
+       EXTRACT(EPOCH FROM (ti.started_at - ti.queued_at)) * 1000
+FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id
+LEFT JOIN dag_versions v ON v.id = r.dag_version_id
+WHERE ti.started_at IS NOT NULL AND ti.queued_at IS NOT NULL
+  AND ti.started_at >= now() - $1::interval
+  AND ti.started_at >= ti.queued_at`
 	rows, err := c.pool.Query(ctx, q, fmt.Sprintf("%d seconds", int(c.o.latencyWindow.Seconds())))
 	if err != nil {
 		return fmt.Errorf("dispatch latency: %w", err)
