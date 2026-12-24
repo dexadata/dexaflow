@@ -28,7 +28,8 @@
           "trial__3",
           "trial__4"
         ]
-      }
+      },
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -36,7 +37,8 @@
       },
       "entrypoint": "dag:trial",
       "task_id": "trial",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -44,7 +46,8 @@
       },
       "entrypoint": "dag:trial",
       "task_id": "trial__1",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -52,7 +55,8 @@
       },
       "entrypoint": "dag:trial",
       "task_id": "trial__2",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -60,7 +64,8 @@
       },
       "entrypoint": "dag:trial",
       "task_id": "trial__3",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -68,7 +73,8 @@
       },
       "entrypoint": "dag:trial",
       "task_id": "trial__4",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     }
   ]
 }

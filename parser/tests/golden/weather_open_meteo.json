@@ -10,7 +10,8 @@
     {
       "entrypoint": "dag:fetch_all",
       "task_id": "fetch_all",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "depends_on": [
@@ -23,7 +24,8 @@
         "temps": [
           "fetch_all"
         ]
-      }
+      },
+      "operator_name": "@task"
     }
   ]
 }

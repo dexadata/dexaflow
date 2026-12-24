@@ -1,0 +1,3 @@
+kind: Fixed
+body: Preserve Airflow operator display names (`EmptyOperator`, `@task`, `@task.branch`) in compiled task specs and UI operator names.
+time: 2026-12-24T12:18:00.000000+00:00

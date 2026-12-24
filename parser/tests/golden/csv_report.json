@@ -11,7 +11,8 @@
     {
       "entrypoint": "dag:generate",
       "task_id": "generate",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "depends_on": [
@@ -24,7 +25,8 @@
         "path": [
           "generate"
         ]
-      }
+      },
+      "operator_name": "@task"
     }
   ]
 }

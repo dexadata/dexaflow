@@ -24,7 +24,8 @@
           "shard__2",
           "shard__3"
         ]
-      }
+      },
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -32,7 +33,8 @@
       },
       "entrypoint": "dag:shard",
       "task_id": "shard",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -40,7 +42,8 @@
       },
       "entrypoint": "dag:shard",
       "task_id": "shard__1",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -48,7 +51,8 @@
       },
       "entrypoint": "dag:shard",
       "task_id": "shard__2",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "call_args": {
@@ -56,7 +60,8 @@
       },
       "entrypoint": "dag:shard",
       "task_id": "shard__3",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     }
   ]
 }

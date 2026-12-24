@@ -95,6 +95,9 @@ func (t TaskSpec) timeSensorClass() (module, class string, ok bool) {
 // OperatorName is the short operator class the UI shows for a task, as
 // Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
 func (t TaskSpec) OperatorName() string {
+	if t.OperatorDisplayName != "" {
+		return t.OperatorDisplayName
+	}
 	_, class := t.AirflowClass()
 	return class
 }
