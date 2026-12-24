@@ -73,8 +73,17 @@ func inspectDeployed(ctx context.Context, warn io.Writer, serverURL, token, dagI
 	var details struct {
 		BundleVersion *string `json:"bundle_version"`
 	}
-	if ok, err := getControlPlaneJSON(ctx, warn, base+"/details", token, label, &details); !ok || err != nil {
+	found, ok, err := getControlPlaneJSONFound(ctx, warn, base+"/details", token, label, &details)
+	if err != nil {
 		return deployCheck{}, err
+	}
+	if !found {
+		// No such DAG yet: no version is current, which the register then
+		// expects, so of two first deploys the slower is refused (#2816).
+		return deployCheck{read: true}, nil
+	}
+	if !ok {
+		return deployCheck{}, nil
 	}
 	current := ""
 	if details.BundleVersion != nil {
@@ -189,6 +198,13 @@ func classifyLabel(label, current string, registered []string) deployedState {
 // returns an error when the deploy should stop: a 401, any other status, or a
 // 2xx body it cannot decode.
 func getControlPlaneJSON(ctx context.Context, warn io.Writer, u, token, label string, out any) (ok bool, err error) {
+	_, ok, err = getControlPlaneJSONFound(ctx, warn, u, token, label, out)
+	return ok, err
+}
+
+// getControlPlaneJSONFound is getControlPlaneJSON that also says whether the
+// server answered the read with 404 (found false).
+func getControlPlaneJSONFound(ctx context.Context, warn io.Writer, u, token, label string, out any) (found, ok bool, err error) {
 	note := func(reason string) {
 		slog.DebugContext(ctx, "pre-deploy check skipped", "url", u, "reason", reason)
 		//nolint:errcheck // advisory: the deploy proceeds either way
@@ -201,22 +217,22 @@ func getControlPlaneJSON(ctx context.Context, warn io.Writer, u, token, label st
 	switch {
 	case err != nil:
 		note(err.Error())
-		return false, nil
+		return true, false, nil
 	case status == http.StatusUnauthorized:
-		return false, fmt.Errorf("checking whether %s is already deployed: %w", label, apiStatusError(status, body))
+		return true, false, fmt.Errorf("checking whether %s is already deployed: %w", label, apiStatusError(status, body))
 	case status == http.StatusNotFound:
-		return false, nil
+		return false, false, nil
 	case status == http.StatusForbidden || status >= http.StatusInternalServerError:
 		note(fmt.Sprintf("server returned %d", status))
-		return false, nil
+		return true, false, nil
 	case status >= http.StatusMultipleChoices:
-		return false, fmt.Errorf("checking whether %s is already deployed: %w; pass --force to deploy without the check",
+		return true, false, fmt.Errorf("checking whether %s is already deployed: %w; pass --force to deploy without the check",
 			label, apiStatusError(status, body))
 	}
 	if derr := json.Unmarshal(body, out); derr != nil {
-		return false, fmt.Errorf("checking whether %s is already deployed: decoding %s: %w; pass --force to deploy without the check", label, u, derr)
+		return true, false, fmt.Errorf("checking whether %s is already deployed: decoding %s: %w; pass --force to deploy without the check", label, u, derr)
 	}
-	return true, nil
+	return true, true, nil
 }
 
 // getOnce performs one authenticated GET and returns its status and body.
