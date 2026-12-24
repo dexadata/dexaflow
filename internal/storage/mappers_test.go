@@ -90,6 +90,22 @@ func TestMapDagRun(t *testing.T) {
 	if r.StartedAt != nil {
 		t.Error("unset started_at should be nil")
 	}
+	if r.TriggeredByTaskID != "" {
+		t.Errorf("a run no task created reads TriggeredByTaskID %q", r.TriggeredByTaskID)
+	}
+}
+
+// TestMapDagRunCarriesTheTaskThatCreatedIt: both run mappers keep the task a
+// TriggerDagRunOperator run records (migration 073), which the API reports as
+// triggered_by operator (#2868).
+func TestMapDagRunCarriesTheTaskThatCreatedIt(t *testing.T) {
+	task := "kick"
+	if got := mapDagRun(queries.DagRun{RunID: "r", TriggeredByTaskID: &task}, "d").TriggeredByTaskID; got != task {
+		t.Errorf("mapDagRun TriggeredByTaskID = %q, want %q", got, task)
+	}
+	if got := mapDagRunWithVersion(queries.GetDagRunWithVersionRow{RunID: "r", TriggeredByTaskID: &task}, "d").TriggeredByTaskID; got != task {
+		t.Errorf("mapDagRunWithVersion TriggeredByTaskID = %q, want %q", got, task)
+	}
 }
 
 func TestMapTaskInstance(t *testing.T) {
