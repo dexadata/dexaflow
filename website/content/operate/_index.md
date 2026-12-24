@@ -9,7 +9,7 @@ menu:
     weight: 40
 ---
 
-Running Dexaflow in production: promotion from Lite to Cluster, the deploy pipeline, and
+Running Dexaflow in production: promotion from Local to Cluster, the deploy pipeline, and
 the day-2 operations that keep a control plane healthy.
 
 <div class="lf-cards">
@@ -17,7 +17,7 @@ the day-2 operations that keep a control plane healthy.
     <span class="lf-card__badge">Start here</span>
     <span class="lf-card__icon"><i class="fa-solid fa-rocket"></i></span>
     <span class="lf-card__title">Deploy your first Cluster DAG</span>
-    <span class="lf-card__desc">Take a DAG from Lite to a Kubernetes control plane, end to end.</span>
+    <span class="lf-card__desc">Take a DAG from Local to a Kubernetes control plane, end to end.</span>
     <span class="lf-card__more">Go to production →</span>
   </a>
   <a class="lf-card" href="/operate/deploy-prerequisites/">

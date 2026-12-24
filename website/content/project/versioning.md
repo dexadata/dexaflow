@@ -71,7 +71,7 @@ A minor is upgraded from the latest patch of the previous minor. Within a
 minor, any patch upgrades to any later patch. Migrations are forward-only in
 production: every migration has a down file, which is tested, but a rollback
 is a restore from backup, not a schema downgrade on live data. The
-[upgrades guide](/operate/upgrades/) has the steps for Lite and Cluster.
+[upgrades guide](/operate/upgrades/) has the steps for Dexaflow Local and Cluster.
 
 ## Deprecation
 

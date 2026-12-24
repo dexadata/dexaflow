@@ -23,7 +23,7 @@ const (
 	dockerPGVolume      = "dexaflow_pgdata"
 	dockerPG16Volume    = "leoflow_pgdata"
 	dockerPG16Profile   = "pg16"
-	dockerPG16Retention = "▸ the Docker datastore runs PostgreSQL 16 (volume %s, from before 0.6.1); `dexaflow lite postgres upgrade` moves it to 18\n"
+	dockerPG16Retention = "▸ the Docker datastore runs PostgreSQL 16 (volume %s, from before 0.6.1); `dexaflow local postgres upgrade` moves it to 18\n"
 )
 
 // dockerPostgresService returns the compose service that holds this install's

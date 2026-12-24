@@ -60,7 +60,7 @@ func TestIndexRewritesTitleToInstanceName(t *testing.T) {
 		wantTag  string
 	}{
 		{"default falls back to Dexaflow", "", "<title>Dexaflow</title>"},
-		{"custom Lite name", "Dexaflow Lite", "<title>Dexaflow Lite</title>"},
+		{"custom Local name", "Dexaflow Local", "<title>Dexaflow Local</title>"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -222,19 +222,19 @@ func TestIndexInjectsDevBannerOnlyInDevMode(t *testing.T) {
 	rec := httptest.NewRecorder()
 	dev.Index(rec, "/")
 	body := rec.Body.String()
-	if !strings.Contains(body, "leoflow-lite-banner") || !strings.Contains(body, ">LITE<") {
-		t.Errorf("lite mode must inject the LITE overlay, got:\n%s", body)
+	if !strings.Contains(body, "leoflow-lite-banner") || !strings.Contains(body, ">LOCAL<") {
+		t.Errorf("lite mode must inject the LOCAL overlay, got:\n%s", body)
 	}
 	// The overlay goes before </body> so it renders on top of the SPA.
 	if strings.Index(body, "leoflow-lite-banner") > strings.Index(body, "</body>") {
-		t.Error("LITE overlay should be injected before </body>")
+		t.Error("LOCAL overlay should be injected before </body>")
 	}
 
 	off := NewFromFS(fsys, "v") // dev banner not set → demo/prod
 	rec2 := httptest.NewRecorder()
 	off.Index(rec2, "/")
 	if strings.Contains(rec2.Body.String(), "leoflow-lite-banner") {
-		t.Error("non-lite mode must NOT inject the LITE overlay")
+		t.Error("non-lite mode must NOT inject the LOCAL overlay")
 	}
 }
 
@@ -267,7 +267,7 @@ func TestIndexInjectsProBannerOnlyInProMode(t *testing.T) {
 	both.SetProBanner(true)
 	rec3 := httptest.NewRecorder()
 	both.Index(rec3, "/")
-	if !strings.Contains(rec3.Body.String(), ">LITE<") || !strings.Contains(rec3.Body.String(), ">CLUSTER<") {
+	if !strings.Contains(rec3.Body.String(), ">LOCAL<") || !strings.Contains(rec3.Body.String(), ">CLUSTER<") {
 		t.Error("both banners enabled: both pills should be in the body (server is the source of truth)")
 	}
 }

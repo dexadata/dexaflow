@@ -47,9 +47,9 @@ func TestRecoveryHintNamesTheCommandForTheInstallMethod(t *testing.T) {
 			want: []string{"`helm upgrade rel oci://ghcr.io/dexadata/charts/dexaflow -n <namespace> --version <chart version> --reuse-values`"},
 		},
 		{
-			name:       "Lite",
+			name:       "Local",
 			cfg:        config.ServerConfig{UI: config.UISection{Edition: "lite"}},
-			want:       []string{"`dexaflow db migrate`", "`dexaflow lite`"},
+			want:       []string{"`dexaflow db migrate`", "`dexaflow local`"},
 			wantNoneOf: []string{"helm upgrade"},
 		},
 		{

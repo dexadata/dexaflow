@@ -34,7 +34,7 @@ docker run --rm -d --name dexaflow-httpbin \
 ```
 
 The DAG's built-in fallback is `http://localhost:58080`, so the quick demo
-on Lite/subprocess works out-of-the-box with the command above. Inside k3d,
+on Local/subprocess works out-of-the-box with the command above. Inside k3d,
 either port-forward into the cluster or create the `http_target` Connection
 (below) — the in-cluster hostname is no longer the default.
 
@@ -58,7 +58,7 @@ Save. The password and the Extra blob are encrypted at rest.
 ### 3. Trigger the DAG
 
 ```sh
-dexaflow lite path/to/this/example
+dexaflow local path/to/this/example
 ```
 
 In the UI: open `http_load` → **Trigger DAG**.

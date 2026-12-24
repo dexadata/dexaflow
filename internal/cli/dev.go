@@ -27,7 +27,7 @@ import (
 // subprocess executor runs user code unsandboxed, so `dexaflow lite` is dev-only
 // and shouts that fact in the banner and the UI navbar (ADR 0023).
 const (
-	devInstanceName = "Dexaflow Lite"
+	devInstanceName = "Dexaflow Local"
 	// devDatabaseURL targets a DEDICATED database, isolated from the product's
 	// "leoflow" db so the dev experience never mixes data with product development
 	// (no split brain). devMaintenanceURL is used only to CREATE it on first run.
@@ -198,7 +198,7 @@ func resolveLiteProject(cmd *cobra.Command, args []string) (string, error) {
 		info, err := os.Stat(p)
 		if err != nil || !info.IsDir() {
 			return "", fmt.Errorf("workspace path %q does not exist or is not a directory.\n"+
-				"  - run `dexaflow lite` with no argument to use your workspace (%s)\n"+
+				"  - run `dexaflow local` with no argument to use your workspace (%s)\n"+
 				"  - run `dexaflow init %s` to create a project there\n"+
 				"  - for other actions see `dexaflow --help` (e.g. `dexaflow uninstall`)",
 				p, defaultWorkspace(cmd), p)
@@ -298,11 +298,11 @@ func warnIfExposed(out io.Writer, host, adminHash string) {
 		return
 	}
 	if adminHash == "" {
-		devPrintf(out, "  NOTE: --host %s ignored — no admin configured, so Lite stays on loopback "+
+		devPrintf(out, "  NOTE: --host %s ignored, no admin configured, so Dexaflow Local stays on loopback "+
 			"(an unauthenticated control plane is never exposed). Run `dexaflow setup` to enable a login first.\n", host)
 		return
 	}
-	devPrintf(out, "  ⚠ SECURITY: binding to %s exposes Dexaflow Lite on your network. Lite uses a short "+
+	devPrintf(out, "  ⚠ SECURITY: binding to %s exposes Dexaflow Local on your network. Dexaflow Local uses a short "+
 		"admin password — only do this on a trusted internal network or VPN, never the public internet.\n", host)
 }
 
@@ -327,7 +327,7 @@ func announceReady(out io.Writer, host string, port int, adminEmail, dir string,
 	if abs, err := filepath.Abs(dir); err == nil {
 		project = abs
 	}
-	devPrintf(out, "\n  ✓ Dexaflow Lite is ready\n")
+	devPrintf(out, "\n  ✓ Dexaflow Local is ready\n")
 	devPrintf(out, "      open:    %s\n", displayURL(host, port))
 	// Without an admin the server answers loopback names only (no-auth mode),
 	// so the friendly name would be refused.
@@ -366,18 +366,18 @@ var friendlyResolves = func() bool {
 func newLiteCommand() *cobra.Command {
 	var o devOptions
 	cmd := &cobra.Command{
-		Use:     "lite [path]",
-		Aliases: []string{"dev"},
-		Short:   "Run Dexaflow Lite locally with hot reload.",
-		Long: "lite is the Dexaflow Lite edition: it brings up local dependencies and runs the " +
+		Use:     "local [path]",
+		Aliases: []string{"lite", "dev"},
+		Short:   "Run Dexaflow Local with hot reload.",
+		Long: "local is the Dexaflow Local edition: it brings up local dependencies and runs the " +
 			"control plane against an isolated local database, registers the DAG, and hot-reloads " +
-			"on every save. The UI is served on a Lite port (default 8088, --port), marked with a " +
-			("LITE badge, and behind a login (the admin created by `dexaflow setup`, which prints the\n" +
-				"generated password ONCE — `dexaflow lite reset-password` sets a new one if it is gone).\n\nExecutor ") +
+			"on every save. The UI is served on a Local port (default 8088, --port), marked with a " +
+			("LOCAL badge, and behind a login (the admin created by `dexaflow setup`, which prints the\n" +
+				"generated password ONCE, `dexaflow local reset-password` sets a new one if it is gone).\n\nExecutor ") +
 			"(--executor): 'subprocess' runs tasks unsandboxed on the host with no image build — " +
 			"the fast inner loop, best for local use. 'k8s' runs real pod-per-task on a dedicated, " +
 			"isolated k3d mini-cluster (leoflow-dev) — highest fidelity, best for development; it " +
-			"rebuilds the DAG image on each change.\n\n('dexaflow dev' remains as a deprecated alias.)",
+			"rebuilds the DAG image on each change.\n\n('dexaflow lite', its earlier name, and 'dexaflow dev' remain as aliases.)",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := resolveLiteProject(cmd, args)
@@ -395,7 +395,7 @@ func newLiteCommand() *cobra.Command {
 	cmd.Flags().StringVar(&o.runtimeSrc, "runtime-src", "runtime/python", "source of the leoflow_runtime package installed into the dev venv")
 	cmd.Flags().StringVar(&o.serverBin, "server-bin", "", "dexaflow-server binary (default: PATH, then ./bin)")
 	cmd.Flags().StringVar(&o.agentBin, "agent-bin", "", "dexaflow-agent binary (default: PATH, then ./bin)")
-	cmd.Flags().BoolVar(&o.noUp, "no-up", false, "skip docker compose (Lite's own Postgres is already running; this does not point Lite at another database); the dev DB + venv are still provisioned")
+	cmd.Flags().BoolVar(&o.noUp, "no-up", false, "skip docker compose (Dexaflow Local's own Postgres is already running; this does not point Local at another database); the dev DB + venv are still provisioned")
 	cmd.Flags().BoolVar(&o.fresh, "fresh", false, "drop the local dev database first, so the session starts with nothing registered (DESTRUCTIVE: registered DAGs, runs and history)")
 	cmd.Flags().StringVar(&o.postgres, "postgres", datastoreAuto, "Postgres backend: 'auto' (default; the managed PG when a restore or an earlier --postgres managed pinned this install to it, else the Docker postgres:18 when the Docker daemon answers and has the Compose v2 plugin, else a managed relocatable PG under ~/.dexaflow on a Unix socket, no Docker), 'docker', or 'managed' (best on full distros; minimal hosts may lack its system libs)")
 	cmd.AddCommand(newLiteProvisionCommand())
@@ -422,7 +422,7 @@ func devPrintln(w io.Writer, a ...any) {
 // liteBanner renders a high-visibility Lite-environment banner so a developer
 // never mistakes the local loop for production. url is the served UI address.
 func liteBanner(uiURL string) string {
-	line := fmt.Sprintf(" DEXAFLOW LITE (local) %s ", uiURL)
+	line := fmt.Sprintf(" DEXAFLOW LOCAL %s ", uiURL)
 	bar := ""
 	for range line {
 		bar += "─"
@@ -470,7 +470,7 @@ func runDev(cmd *cobra.Command, dir string, o devOptions) error {
 		return uerr
 	}
 	defer cleanupDeps() // stops managed Postgres on exit if this run started it; no-op for the Docker path
-	noteForeignDatabaseURL(out, "Lite runs on its own database and ignores the variable")
+	noteForeignDatabaseURL(out, "Dexaflow Local runs on its own database and ignores the variable")
 	// Provision the database, take the key-migration lock and read the keys,
 	// in that order and under the config lock (ADR 0065 section 3). The lock
 	// session is held until this process exits.
@@ -666,7 +666,7 @@ func preflightDevPorts(ctx context.Context, host string, port int) error {
 	for _, c := range checks {
 		ln, err := lc.Listen(ctx, "tcp", c.addr)
 		if err != nil {
-			return fmt.Errorf("port %d is already in use (needed for %s); another Dexaflow Lite may be running — stop it, or pass --port to pick a free port", c.num, c.role)
+			return fmt.Errorf("port %d is already in use (needed for %s); another Dexaflow Local may be running, stop it, or pass --port to pick a free port", c.num, c.role)
 		}
 		_ = ln.Close() //nolint:errcheck // best-effort probe; closing frees the port for the real bind
 	}

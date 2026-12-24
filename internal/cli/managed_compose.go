@@ -79,7 +79,7 @@ func ensureManagedComposeIn(dir string, logf func(format string, args ...any)) (
 			return "", fmt.Errorf("writing the new managed compose %s: %w", newPath, wErr)
 		}
 		logf("⚠ %s differs from the compose this dexaflow ships (it was edited, or written by an older dexaflow), so it was kept as is. "+
-			"The new one is at %s: merge what you need, or delete %s and the next `dexaflow lite` writes the new one.", path, newPath, path)
+			"The new one is at %s: merge what you need, or delete %s and the next `dexaflow local` writes the new one.", path, newPath, path)
 	}
 	return path, nil
 }

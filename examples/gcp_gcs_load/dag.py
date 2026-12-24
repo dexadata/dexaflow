@@ -4,7 +4,7 @@ Demonstrates the `google_cloud_platform` connection in **both** auth modes:
 
   * **keyless (recommended)** — no key in the Connection. Credentials come from
     Application Default Credentials (ADC): on GKE/Pro that's **Workload Identity**
-    (the task pod's KSA bound to a GCP service account); locally/Lite it's
+    (the task pod's KSA bound to a GCP service account); locally (Dexaflow Local) it's
     `gcloud auth application-default login` or GOOGLE_APPLICATION_CREDENTIALS.
   * **key** — a service-account JSON stored in the Connection (`keyfile_dict`,
     encrypted at rest), or a `key_path` to a mounted file.

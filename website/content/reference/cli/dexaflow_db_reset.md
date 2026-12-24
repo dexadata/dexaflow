@@ -7,11 +7,11 @@ linkTitle: "db reset"
 weight: 42
 ---
 
-Drop, recreate, and migrate the Lite database (DESTRUCTIVE).
+Drop, recreate, and migrate the Local database (DESTRUCTIVE).
 
 ### Synopsis
 
-reset drops Lite's own database, the managed or the Docker Postgres `dexaflow lite` starts, then recreates and migrates it. It never acts on another database: Lite does not read DEXAFLOW_DATABASE_URL (or LEOFLOW_DATABASE_URL), and reset refuses, dropping nothing, when either is set to a different host, port or database.
+reset drops Dexaflow Local's own database, the managed or the Docker Postgres `dexaflow local` starts, then recreates and migrates it. It never acts on another database: Dexaflow Local does not read DEXAFLOW_DATABASE_URL (or LEOFLOW_DATABASE_URL), and reset refuses, dropping nothing, when either is set to a different host, port or database.
 
 ```
 dexaflow db reset [flags]
@@ -35,5 +35,5 @@ dexaflow db reset [flags]
 
 ### SEE ALSO
 
-* [dexaflow db](/reference/cli/dexaflow_db/)	 - Manage the local Lite database (schema name leoflow_dev for upgrade safety).
+* [dexaflow db](/reference/cli/dexaflow_db/)	 - Manage the Local database (schema name leoflow_dev for upgrade safety).
 

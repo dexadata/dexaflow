@@ -29,8 +29,8 @@ invoke   (DataformCreateWorkflowInvocationOperator)
 ## Run
 
 ```bash
-# Lite (local): host ADC via `gcloud auth application-default login`
-dexaflow lite --executor=subprocess examples/gcp_dataform_trigger
+# Local: host ADC via `gcloud auth application-default login`
+dexaflow local --executor=subprocess examples/gcp_dataform_trigger
 
 # Pro: dexaflow compile examples/gcp_dataform_trigger --build --push -o dag.json
 #      dexaflow push dag.json && dexaflow admin dags unpause gcp_dataform_trigger

@@ -1612,7 +1612,7 @@ upgrade. Two changes in PostgreSQL 18 can matter to the database you run:
 
 New Lite installs start on PostgreSQL 18. An existing Lite install keeps its
 PostgreSQL 16 datastore until you run `dexaflow lite postgres upgrade`; see
-[moving the Lite datastore from PostgreSQL 16 to 18](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
+[moving the Lite datastore from PostgreSQL 16 to 18](/operate/upgrades/#local-moving-the-datastore-from-postgresql-16-to-18).
 
 ## Upgrading to 0.6.1: a skipped schedule slot is a failed run
 
@@ -2033,7 +2033,7 @@ Plan one anyway:
   `pg_dump` and restore, during a window with the control plane scaled to
   zero. Take a [backup](/operate/backup-restore/#cluster-helm) first.
 - **Lite**: an install from before 0.6.1 still runs 16; move it with
-  [`dexaflow lite postgres upgrade`](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
+  [`dexaflow lite postgres upgrade`](/operate/upgrades/#local-moving-the-datastore-from-postgresql-16-to-18).
 - **`make dev-up`** (contributors): `docker-compose.yml` moves its Postgres
   from 17 to 18, on a new volume; its comment says how to carry the old data
   over.
@@ -2167,3 +2167,18 @@ get a refusal it did not get before:
   says the DAG stays registered, that its schedule starts over (the latest slot
   runs again, or with catchup the whole history) and how to remove a DAG
   ([Removing a DAG](/author-dags/examples/#removing-a-dag-clear-vs-deregister)).
+
+## Upgrading to 0.6.5: the Lite edition is called Local
+
+Nothing to change on upgrade. The installable edition is called **Dexaflow
+Local** and its command is `dexaflow local`
+([ADR 0125](/project/adrs/0125-the-lite-edition-is-called-local/), #2870).
+Every Lite name keeps working with no warning: `dexaflow lite` and
+`dexaflow dev` run the same command, the `lite_executor` and `lite_port` keys
+of `~/.dexaflow/config.yaml` are read (`local_executor` and `local_port` win
+when both are set, and `dexaflow setup` writes the new keys only into a fresh
+file), `ui.edition: lite` means `local`, and `DEXAFLOW_LITE_VENVS_ROOT` is
+read after `DEXAFLOW_LOCAL_VENVS_ROOT`. The UI pill reads LOCAL and the page
+title Dexaflow Local. The database, the k3d cluster and the directories under
+`~/.dexaflow` keep their names, so an existing install starts on its data as
+before. A Cluster control plane is not affected.

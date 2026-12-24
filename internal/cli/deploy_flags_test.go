@@ -123,7 +123,7 @@ func TestDeployRefusesAnImplicitLocalhost(t *testing.T) {
 		t.Fatal("deploy with no server configured must fail")
 	}
 	for _, want := range []string{"no control plane", "--server", "DEXAFLOW_SERVER_URL", "dexaflow target add",
-		"For the local Lite server, pass --server http://localhost:8088"} {
+		"For the Local server, pass --server http://localhost:8088"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not say %q", err, want)
 		}
@@ -138,13 +138,13 @@ func TestDeployRefusesAnImplicitLocalhost(t *testing.T) {
 func TestDeployToLiteKeepsTheLocalDefault(t *testing.T) {
 	dir, stub, _ := deployFixture(t)
 	home := isolateServerConfig(t)
-	writeProjectFile(t, filepath.Join(home, ".dexaflow"), "config.yaml", "lite_executor: \"subprocess\"\nlite_port: 1\n")
+	writeProjectFile(t, filepath.Join(home, ".dexaflow"), "config.yaml", "local_executor: \"subprocess\"\nlite_port: 1\n")
 	out, _, err := run(t, "deploy", dir, "--yes", "--builder", stub, "--plan")
 	if err != nil && strings.Contains(err.Error(), "no control plane") {
-		t.Fatalf("a Lite install refused its local server: %v", err)
+		t.Fatalf("a Local install refused its local server: %v", err)
 	}
-	if !strings.Contains(out, "server:     http://localhost:1 (lite_port in ") {
-		t.Errorf("output %q does not name the Lite server on lite_port (#1912)", out)
+	if !strings.Contains(out, "server:     http://localhost:1 (the Local port set in ") {
+		t.Errorf("output %q does not name the Local server on local_port (#1912)", out)
 	}
 }
 

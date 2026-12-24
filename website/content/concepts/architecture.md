@@ -20,7 +20,7 @@ flowchart LR
   end
   B -->|dexaflow push| API
 
-  subgraph CP["Control plane (Go) · role=all collapses both into one process (Lite)"]
+  subgraph CP["Control plane (Go) · role=all collapses both into one process (Local)"]
     subgraph APIR["role=api · restricted"]
       API[HTTP API /api/v2, /ui<br/>JWT · OIDC/SSO login]
     end
@@ -47,14 +47,14 @@ flowchart LR
   POD -. "gRPC over TLS<br/>token: envvar | exchange" .- GRPC
   GRPC -->|streamed task logs| LOG[(Log sink<br/>PVC · S3/GCS object store)]
 
-  API --- PG[(Postgres<br/>metadata · audit_log<br/>Lite XCom/locks)]
+  API --- PG[(Postgres<br/>metadata · audit_log<br/>Local XCom/locks)]
   SCH --- PG
   SCH -. Cluster only .- RD[(Redis<br/>XCom + live log tail)]
 ```
 
 The two halves of the control plane are separate deployments joined only by
 Postgres ([ADR 0049](/project/adrs/0049-split-api-and-scheduler-roles/)); `role=all`
-collapses them into one process for Lite. See
+collapses them into one process for Dexaflow Local. See
 [Operating modes](/concepts/editions/#deployment-topology-role-split) for the
 deployment topology.
 
@@ -73,7 +73,7 @@ state-machine scheduler, executor dispatch, the warm-pool reconciler, and the
 agent gRPC endpoint. Split across two deployments, the two halves share nothing
 but Postgres, so the internet-facing API can run under least-privilege RBAC while
 only the scheduler holds pod-create and agent-facing rights. `role=all` (the
-default, and Lite's only mode) collapses both into one process, byte-for-byte the
+default, and Dexaflow Local's only mode) collapses both into one process, byte-for-byte the
 historical monolith. (`RoleAll`/`RoleAPI`/`RoleScheduler` +
 `ServesAPI`/`ServesScheduler` in `internal/config/server.go`; gated in
 `cmd/dexaflow-server/main.go`.)
@@ -114,7 +114,7 @@ scheduler role's gRPC endpoint), which persists them to a
 where the object store's own lifecycle policy handles retention. Each backend
 uses its native, keyless-first SDK. (`internal/logs/object.go`.)
 
-**State.** Postgres holds metadata for every edition; on **Lite** it also holds
+**State.** Postgres holds metadata for every edition; on **Local** it also holds
 XCom and the scheduler's advisory locks (no Redis required — [ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)).
 On **Cluster**, Redis stores XCom (≤256 KB) and the multi-node locks.
 

@@ -20,7 +20,7 @@ import (
 // can sign for this server, which a constant printed in the repository would
 // let anyone on the network do.
 var liteJWTFallback = sync.OnceValue(func() string {
-	slog.Warn("config jwt_secret is empty; signing with a secret made for this run, so browser sessions end when Lite stops; run `dexaflow setup` to keep a per-install secret (#121)")
+	slog.Warn("config jwt_secret is empty; signing with a secret made for this run, so browser sessions end when Dexaflow Local stops; run `dexaflow setup` to keep a per-install secret (#121)")
 	if s, err := generateJWTSecret(); err == nil {
 		return s
 	}
@@ -127,7 +127,7 @@ func sharedServerEnv(p liteEnvParams) []string {
 		// user's own .leoflow dir never collides.
 		"LEOFLOW_LOGS_DIR=" + filepath.Join(liteDevDir(), "logs"),
 		"LEOFLOW_UI_INSTANCE_NAME=" + devInstanceName,
-		"LEOFLOW_UI_EDITION=lite",
+		"LEOFLOW_UI_EDITION=local",
 		// Dial the SPA's auto-refresh down hard for the inner-dev loop: a save
 		// should feel near-instant on screen. Pro keeps the 30s production
 		// default. User decision 2026-06-01: start at 1s for testing, raise to
@@ -277,7 +277,7 @@ func subprocessServerEnv(p liteEnvParams, agentBin, workDir, venvPython, venvsRo
 		"LEOFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR="+devGRPCBindAddr(p.port),
 		"LEOFLOW_EXECUTOR_SUBPROCESS_WORKDIR="+workDir,
 		"LEOFLOW_PYTHON="+venvPython,
-		"LEOFLOW_LITE_VENVS_ROOT="+venvsRoot,
+		"LEOFLOW_LOCAL_VENVS_ROOT="+venvsRoot,
 	)
 }
 

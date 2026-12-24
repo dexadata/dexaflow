@@ -40,7 +40,7 @@ var errKeyLockLost = errors.New("lost the key-migration lock session; a key migr
 
 // errKeyMigrationInProgress refuses a boot while `dexaflow lite migrate-key`
 // holds the lock.
-var errKeyMigrationInProgress = errors.New("a key migration is in progress (`dexaflow lite migrate-key`); start Lite again once it has finished")
+var errKeyMigrationInProgress = errors.New("a key migration is in progress (`dexaflow local migrate-key`); start Dexaflow Local again once it has finished")
 
 // keyLockCheckInterval is how often the server checks it still holds the lock.
 const keyLockCheckInterval = 2 * time.Second
@@ -102,7 +102,7 @@ func holdKeyLock(ctx context.Context, cfg *config.ServerConfig, logger *slog.Log
 	if err != nil {
 		return ctx, func() {}, err
 	}
-	logger.Info("holding the Lite key-migration lock for this server's lifetime")
+	logger.Info("holding the Local key-migration lock for this server's lifetime")
 	wctx, cancel := context.WithCancelCause(ctx)
 	go watchKeyLock(wctx, cancel, func(c context.Context) (bool, error) {
 		return storage.HoldsKeyMigrationLock(c, pool)

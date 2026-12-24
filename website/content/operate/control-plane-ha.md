@@ -63,7 +63,7 @@ dominated by the image pull. During it:
   could not register, read its task spec or upstream XComs, or report
   `running`), the task does not pay for it: on Kubernetes the agent leaves an
   outcome record that the pod reconciler settles on the infra rail as
-  `control_plane_unavailable`, and on Lite the unreported attempt is
+  `control_plane_unavailable`, and on Dexaflow Local the unreported attempt is
   `dispatch_lost`. Either way the task is re-placed on the infra budget
   without spending one of its retries
   ([scheduler resilience](/operate/scheduler-resilience/)). An outage that

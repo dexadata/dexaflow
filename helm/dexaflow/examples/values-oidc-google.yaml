@@ -21,7 +21,7 @@
 # user from the domain lands on `defaultRole`. Swap to auth.oidc.roleMappings once
 # your IdP actually emits a groups claim.
 
-# External datastores are mandatory for Pro (the embedded ones are Lite-only).
+# External datastores are mandatory for Pro (the embedded ones are Local-only).
 database:
   url: "postgres://dexaflow:CHANGEME@postgres:5432/dexaflow?sslmode=require"
 redis:

@@ -98,7 +98,7 @@ connectors:
 
 1. **Admin → Connections → +**, type `databricks`. Set Host (workspace URL) and
    the PAT in Password.
-2. `dexaflow lite path/to/this/dag` → trigger `databricks_job`.
+2. `dexaflow local path/to/this/dag` → trigger `databricks_job`.
 
 ## Security notes
 

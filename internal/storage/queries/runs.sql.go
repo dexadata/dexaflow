@@ -3880,7 +3880,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Lite (ADR 0052 amendment, part 2).
+    -- once on Local (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     error_message = 'agent_lost: no heartbeat within the threshold — see #128'
 WHERE id = $2
@@ -3984,7 +3984,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Lite (ADR 0052 amendment, part 2).
+    -- once on Local (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     error_message = 'dispatch_lost: scheduler crashed before dispatch landed; will be retried by the run reaper'
 WHERE id = $2
@@ -4081,7 +4081,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Lite (ADR 0052 amendment, part 2).
+    -- once on Local (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     -- error_message overrides the default reason; the warm-worker-lost reaper
     -- passes one naming an OOM kill (#1218). It keeps the pod_lost: prefix the

@@ -13,7 +13,7 @@ This began as a **Phase 5 investigation (2026-05-22)** arguing the *naive* goal
 (unmodified Airflow UI on `/api/v2` alone) was not viable. **That realistic path
 was taken and it works:** Dexaflow serves the unmodified Apache Airflow 3.3.2
 React SPA **and** implements the internal `/ui/*` API (ADR 0017 / ADR 0018). The
-grid, graph, dashboard, and run views run against Dexaflow today (Demo + Lite,
+grid, graph, dashboard, and run views run against Dexaflow today (Demo + Local,
 browser-verified). The standing risk below is real and accepted: `/ui/*` is
 internal/unstable (AIP-84), so a new Airflow UI version can break a screen — we
 pin to 3.3.2 (3.2.1 until v0.5.4) and guard with a browser contract sweep. See

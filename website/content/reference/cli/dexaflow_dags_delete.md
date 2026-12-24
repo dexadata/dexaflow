@@ -15,7 +15,7 @@ By default this clears the DAG's run history (runs, task instances and XCom) but
 
 Both refuse (409) while a task of the DAG is running: wait for it, or mark its run failed.
 
-GitOps note: deregister is not permanent while the DAG's source still exists. In production the next deploy that includes it re-registers it as a new version; under `dexaflow lite` the watcher re-registers it on the next reload. To remove a DAG, remove its source first: under `dexaflow lite` deleting the project folder is enough; in a cluster pause it (`dexaflow sync <dir> --prune`), then deregister it.
+GitOps note: deregister is not permanent while the DAG's source still exists. In production the next deploy that includes it re-registers it as a new version; under `dexaflow local` the watcher re-registers it on the next reload. To remove a DAG, remove its source first: under `dexaflow local` deleting the project folder is enough; in a cluster pause it (`dexaflow sync <dir> --prune`), then deregister it.
 
 ```
 dexaflow dags delete <dag_id> [flags]

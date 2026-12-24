@@ -106,8 +106,8 @@ func newDagsDeleteCommand() *cobra.Command {
 			"Both refuse (409) while a task of the DAG is running: wait for it, or mark its run failed.\n\n" +
 			"GitOps note: deregister is not permanent while the DAG's source still exists. " +
 			"In production the next deploy that includes it re-registers it as a new version; under " +
-			"`dexaflow lite` the watcher re-registers it on the next reload. To remove a DAG, remove " +
-			"its source first: under `dexaflow lite` deleting the project folder is enough; in a cluster " +
+			"`dexaflow local` the watcher re-registers it on the next reload. To remove a DAG, remove " +
+			"its source first: under `dexaflow local` deleting the project folder is enough; in a cluster " +
 			"pause it (`dexaflow sync <dir> --prune`), then deregister it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -129,7 +129,7 @@ func newDagsDeleteCommand() *cobra.Command {
 					return werr
 				}
 				_, werr := fmt.Fprintln(out, "Note: deregister is not permanent while the source exists — in prod the next "+
-					"deploy re-registers it; under `dexaflow lite` the next reload does, unless you delete the file.")
+					"deploy re-registers it; under `dexaflow local` the next reload does, unless you delete the file.")
 				return werr
 			}
 			_, werr := fmt.Fprintf(out, "Cleared %q's run history (DAG still registered). Use --deregister to remove the artifact.\n", dagID)

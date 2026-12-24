@@ -37,13 +37,13 @@ lines:
   - platform: PostgreSQL
     version: '18'
     status: Tested in CI
-    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests, E2E Lite), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) and every other workflow with a database; the only PostgreSQL version 0.6.x is tested on, the one Lite starts and the one to run in production, self-hosted or managed (Cloud SQL, RDS, Azure Database)"
+    evidence: "[`ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/ci.yaml) (integration tests, E2E Lite), [`helm-ci.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/helm-ci.yaml) and every other workflow with a database; the only PostgreSQL version 0.6.x is tested on, the one Dexaflow Local starts and the one to run in production, self-hosted or managed (Cloud SQL, RDS, Azure Database)"
   - platform: PostgreSQL
     version: 13 to 17
     status: Best effort
-    evidence: "no CI job runs them and nothing promises they work; move to 18. A Lite install from before 0.6.1 still runs 16 until `dexaflow lite postgres upgrade` moves it ([how](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18)). 0.6.0 was drilled on Cloud SQL for PostgreSQL 16 ([record](https://github.com/dexadata/dexaflow/blob/main/test/release/results/v0.6.0-rc.3.md)), which is history, not a promise for later releases"
+    evidence: "no CI job runs them and nothing promises they work; move to 18. A Local install from before 0.6.1 still runs 16 until `dexaflow local postgres upgrade` moves it ([how](/operate/upgrades/#local-moving-the-datastore-from-postgresql-16-to-18)). 0.6.0 was drilled on Cloud SQL for PostgreSQL 16 ([record](https://github.com/dexadata/dexaflow/blob/main/test/release/results/v0.6.0-rc.3.md)), which is history, not a promise for later releases"
   - platform: PostgreSQL
-    version: "managed by `dexaflow lite` on Ubuntu 22.04, 24.04 and 26.04"
+    version: "managed by `dexaflow local` on Ubuntu 22.04, 24.04 and 26.04"
     status: Tested in CI
     evidence: "[`lite-managed-pg-distros.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/lite-managed-pg-distros.yaml)"
   - platform: Redis
@@ -141,7 +141,7 @@ lines:
     status: Supported
     evidence: "13 is the minimum ([datastore compatibility](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility))"
   - platform: PostgreSQL
-    version: "managed by `dexaflow lite` on Ubuntu 22.04 and 24.04"
+    version: "managed by `dexaflow local` on Ubuntu 22.04 and 24.04"
     status: Tested in CI
     evidence: "[`lite-managed-pg-distros.yaml`](https://github.com/dexadata/dexaflow/blob/main/.github/workflows/lite-managed-pg-distros.yaml)"
   - platform: Redis

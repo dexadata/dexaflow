@@ -27,7 +27,7 @@
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/dexadata/dexaflow/badge)](https://securityscorecards.dev/viewer/?uri=github.com/dexadata/dexaflow)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13068/badge)](https://www.bestpractices.dev/projects/13068)
 
-[![Edition: Lite](https://img.shields.io/badge/edition-Lite-1F6FEB?labelColor=4a4a4a)](https://dexaflow.dexadata.ai/concepts/editions/#dexaflow-lite)
+[![Edition: Local](https://img.shields.io/badge/edition-Local-1F6FEB?labelColor=4a4a4a)](https://dexaflow.dexadata.ai/concepts/editions/#dexaflow-local)
 [![Edition: Cluster](https://img.shields.io/badge/edition-Cluster-8957E5?labelColor=4a4a4a)](https://dexaflow.dexadata.ai/concepts/editions/#dexaflow-cluster-chart-installable)
 
 ---
@@ -39,8 +39,8 @@
 | | |
 |---|---|
 | [Quickstart](https://dexaflow.dexadata.ai/get-started/quickstart/) · [Installation](https://dexaflow.dexadata.ai/get-started/installation/) | get Dexaflow running locally |
-| [Operating modes](https://dexaflow.dexadata.ai/concepts/editions/) · [Editions](https://dexaflow.dexadata.ai/concepts/editions/) | Lite · Cluster · Demo: the runtime split and the packaging split |
-| [DAG authoring](https://dexaflow.dexadata.ai/author-dags/dag-authoring/) · [Variables & Connections](https://dexaflow.dexadata.ai/author-dags/variables-connections/) | write a DAG; the Lite → deploy lifecycle |
+| [Operating modes](https://dexaflow.dexadata.ai/concepts/editions/) · [Editions](https://dexaflow.dexadata.ai/concepts/editions/) | Local · Cluster · Demo: the runtime split and the packaging split |
+| [DAG authoring](https://dexaflow.dexadata.ai/author-dags/dag-authoring/) · [Variables & Connections](https://dexaflow.dexadata.ai/author-dags/variables-connections/) | write a DAG; the Local → deploy lifecycle |
 | [**Map-reduce for ML**](https://dexaflow.dexadata.ai/author-dags/map-reduce/) | fan-out + reduce as a Python list comprehension |
 | [CI/CD & deploy examples](https://dexaflow.dexadata.ai/operate/cicd-deploy/) | GitHub Actions · GitLab · Cloud Build/Run · generic |
 | [Helm chart](helm/dexaflow/README.md) | Cluster install: values reference, hardening, PoC recipe |
@@ -65,7 +65,7 @@
 
 Dexaflow ships in two editions. Pick the track that matches your target:
 
-### Lite — the full engine on a single host
+### Local, the full engine on a single host
 
 The **full Dexaflow control plane on one machine** — the same engine, the same
 Airflow 3.3 UI, the same `dag.py` + `dexaflow.yaml` as Cluster, in a one-command,
@@ -77,7 +77,7 @@ production** on a laptop, a single VM, or an internal server (trusted network).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dexadata/dexaflow/main/install.sh | sh
-dexaflow lite                # hot-reload at http://localhost:8088 (LITE badge)
+dexaflow local                # hot-reload at http://localhost:8088 (LOCAL badge)
 ```
 
 Installs the binaries and runs `dexaflow setup` (ensures Python, provisions the
@@ -109,7 +109,7 @@ A release installed before the rename keeps upgrading with
 Cluster deploys the control plane on a real cluster (`dexaflow-server` Deployment
 + RBAC for the pod-per-task executor + a pre-install migrations Job). **External**
 Postgres and Redis are required, in a [supported version](https://dexaflow.dexadata.ai/reference/compatibility/) (the chart fails the install without them;
-embedded datastores are Lite-only). Managed datastores work out of the box
+embedded datastores are Local-only). Managed datastores work out of the box
 (Cloud SQL / RDS / Memorystore / ElastiCache / Azure Cache), with optional
 `caConfigMap` knobs for verified TLS. See the
 **[chart docs](helm/dexaflow/README.md)**.
@@ -285,7 +285,7 @@ in its own pod like any other (ADR 0040). Read
 ## Status
 
 🧪 **Experimental — pre-1.0.** The HTTP API (`/api/v2`), CLI, and Helm chart
-values may change between minor versions until **v1.0.0** locks them. **Lite**
+values may change between minor versions until **v1.0.0** locks them. **Local**
 (single host) is the recommended way to run Dexaflow today. **Cluster** (Kubernetes)
 is Helm-installable and in **active validation** — tested against GKE, not yet
 certified for production; pin to a specific tag, read the
@@ -339,18 +339,18 @@ supported and how features are deprecated is in the
 
 ### Try it locally (one command)
 
-After the Lite install above, just run:
+After the Local install above, just run:
 
 ```bash
-dexaflow lite
+dexaflow local
 ```
 
-…then open **http://localhost:8088** (the **LITE** badge confirms you're on the
-Lite instance). The first run provisions a managed Postgres + admin login, drops
+…then open **http://localhost:8088** (the **LOCAL** badge confirms you're on the
+Local instance). The first run provisions a managed Postgres + admin login, drops
 example DAGs in `~/dexaflow/examples/`, and hot-reloads every save. Recover the
-admin password any time with `dexaflow lite reset-password`.
+admin password any time with `dexaflow local reset-password`.
 
-> Lite is the primary local path. The legacy Docker-Compose demo profile
+> Dexaflow Local is the primary local path. The legacy Docker-Compose demo profile
 > (`DEXAFLOW_AUTH_JWT_SECRET=$(openssl rand -hex 32) docker compose --profile demo up --build`, login `admin@dexaflow.local` /
 > `admin`) still works for CI / containerized-only environments — see
 > [docs/local-deploy.md](https://dexaflow.dexadata.ai/contribute/local-dev-loop/). The pinned Airflow 3.3 UI is a

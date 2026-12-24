@@ -6,7 +6,7 @@ description: Keep many DAGs in one repository and deploy them to named control p
 
 A **workspace** is a folder, usually a git repository, that holds many DAG
 projects and the facts every deploy from it shares. A **target** is a named
-control plane (Lite on your laptop, a dev cluster, production). Together they
+control plane (Local on your laptop, a dev cluster, production). Together they
 replace the shell scripts teams wrote around the CLI to remember which server,
 which token and which registry go with which repository.
 
@@ -18,7 +18,7 @@ cd acme-dags
 dexaflow target add dev https://flow-dev.acme.dev --registry ghcr.io/acme
 dexaflow auth login --target dev            # once; the token stays on your machine
 dexaflow new orders_report                  # dags/orders_report/{dexaflow.yaml,dag.py}
-dexaflow lite                               # run every DAG of the workspace locally
+dexaflow local                               # run every DAG of the workspace locally
 dexaflow deploy orders_report               # build, push and register on dev
 ```
 
@@ -63,12 +63,12 @@ of it (`chown`) or trust its folder:
 
 | Command | Where it reads DAGs |
 |---|---|
-| `dexaflow deploy <dag_id>` | The workspace root; without a workspace file, the whole git repository around the current folder (so two projects anywhere in it with the same `dag_id`, test fixtures for example, make the lookup fail: add a workspace file or pass the project's path); else the current folder when it is a DAG project; else the Lite workspace (`workspace:` in the config file, or `~/dexaflow`) |
-| `dexaflow deploy --all` | The workspace root; without a workspace file, the current folder when it is a DAG project (a workspace of one). Inside a git repository with no workspace file it refuses rather than deploy every DAG of the repository; outside one it keeps the Lite workspace |
+| `dexaflow deploy <dag_id>` | The workspace root; without a workspace file, the whole git repository around the current folder (so two projects anywhere in it with the same `dag_id`, test fixtures for example, make the lookup fail: add a workspace file or pass the project's path); else the current folder when it is a DAG project; else the Local workspace (`workspace:` in the config file, or `~/dexaflow`) |
+| `dexaflow deploy --all` | The workspace root; without a workspace file, the current folder when it is a DAG project (a workspace of one). Inside a git repository with no workspace file it refuses rather than deploy every DAG of the repository; outside one it keeps the Local workspace |
 | `dexaflow deploy` with no argument | The current folder when it is a project; at the workspace root itself, every DAG of the workspace. Any other folder is an error that suggests `deploy <dag_id>` or `deploy --all` |
 | `dexaflow status` | As `deploy`: with no argument, the current folder when it is a project, else the DAGs `deploy --all` reads; a `dag_id` argument is looked up as for `deploy <dag_id>` |
 | `dexaflow sync <dir>` | Every DAG project under `<dir>`, and the workspace file around `<dir>` for the targets, whatever the current folder; a folder with no project is refused. See [Syncing a target with the workspace](/operate/cicd-deploy/workflows/#syncing-a-target-with-the-workspace-gitops) |
-| `dexaflow lite` with no argument | The workspace root; `~/dexaflow` (or the config's `workspace:`) only when no workspace file is found |
+| `dexaflow local` with no argument | The workspace root; `~/dexaflow` (or the config's `workspace:`) only when no workspace file is found |
 
 Deploy prints the workspace it read and why (`workspace: <root> (from
 <source>)`) before it starts.
@@ -105,15 +105,15 @@ control plane a command calls is, in order:
 4. the target chosen with `dexaflow target use` for this workspace, then the
    workspace's `default_target`, then `current_target` in your config file;
 5. `server_url` in your config file, then the local server: on a machine set
-   up for Lite (`dexaflow setup`), the Lite server on the `lite_port` of your
+   up for Dexaflow Local (`dexaflow setup`), the Local server on the `local_port` of your
    config file (`http://localhost:8088` unless you chose another port), else
    `http://localhost:8080`.
 
 `dexaflow deploy` does not take that last default: with no server set by any
 of the steps above it stops before building and says how to set one, unless
-the machine is set up for Lite, where the local Lite server is the expected
+the machine is set up for Dexaflow Local, where the Local server is the expected
 one. Pass `--server` with the local URL (`--server http://localhost:8088` for
-Lite on its default port) to deploy to a local server on purpose.
+Dexaflow Local on its default port) to deploy to a local server on purpose.
 
 A name that matches no target is an error that lists the known ones; the
 command never falls back to another server silently. `dexaflow auth login`
@@ -170,7 +170,7 @@ registry it uses and where it came from before it builds. `build.platforms`
 and `base_image` follow the same idea: the project's own value, then the
 target's, then the workspace defaults, and `--platform` on `compile`, `build`
 and `deploy` wins over all of them for the platform
-([Builders](/operate/builders/#choosing-the-platform)). Lite applies the workspace defaults
+([Builders](/operate/builders/#choosing-the-platform)). Local applies the workspace defaults
 but never a target's. With a target, the workspace is the one around the
 current folder (the one the target came from), and its defaults apply only to
 projects inside it.

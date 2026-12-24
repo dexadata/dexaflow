@@ -14,13 +14,13 @@ ships **five reapers** — small, single-purpose backstops that turn stuck state
 back into observable terminal state, so the dashboard never lies about what's
 actually running.
 
-This applies to **both editions**: Lite (single-process) and Cluster
+This applies to **both editions**: Local (single-process) and Cluster
 (multi-replica with [leader election](/project/adrs/0009-leader-election/)). The
 reapers run only on the leader — reaping writes state, and we want one writer
 across the fleet. On Kubernetes they run from the leader's **maintenance loop**
-(every 30 s, after the pod reconciler's sweep; see below). Lite runs its own
+(every 30 s, after the pod reconciler's sweep; see below). Dexaflow Local runs its own
 maintenance loop with the subset of reapers that mean something without pods;
-see [Lite: which reapers run](#lite-which-reapers-run).
+see [Local: which reapers run](#local-which-reapers-run).
 
 ## Recovery SLAs
 
@@ -62,7 +62,7 @@ charge, and its run never finished
 attempt is reached within `ceil(N / 100)` cycles, where N is the number of
 candidates ahead of it, so the SLAs above hold up to 100 candidates and grow by
 one cycle (30 s) per further 100. The agent-lost reaper orders by heartbeat
-staleness and is not paged. The Lite passes over running attempts (the
+staleness and is not paged. The Local passes over running attempts (the
 credential ceiling and the never-heartbeated agent-lost check) page the same
 way.
 
@@ -331,7 +331,7 @@ override touches it. A record that arrives after the mark was confirmed, after
 the valve opened, or after the run finalized is ignored; clear the task to run
 it again.
 
-On Lite there is no reconciler and no pod to wait for: the mark is confirmed
+On Dexaflow Local there is no reconciler and no pod to wait for: the mark is confirmed
 when it is made, and nothing changes. Marks made before the upgrade count as
 confirmed. Every rail that starts a new execution of the task (retry, clear,
 re-place, reschedule) clears `infra_confirmed_at` again.
@@ -404,7 +404,7 @@ message too, so a forged marker could at most buy a re-place on the infra
 budget, which a task can already get by killing its agent (`agent_lost`), and
 the infra budget bounds it.
 
-On Lite the agent writes no record and reports nothing, so the attempt stays
+On Dexaflow Local the agent writes no record and reports nothing, so the attempt stays
 `queued` until the dispatch-lost reaper settles it as `dispatch_lost`, on the
 same infra rail. A warm-pool attempt keeps reporting `failed`: its pod serves
 other attempts, so no reconciler reads a record for it.
@@ -462,19 +462,19 @@ and `{decision_type="dispatch_unavailable_exhausted"}`. A rise of the first
 during a control plane upgrade is expected; any of the second means the API
 was unavailable to a task for 15 minutes.
 
-## Lite: which reapers run
+## Local: which reapers run
 
-Lite (the subprocess executor behind `dexaflow lite`) has no pods, no pod
+Dexaflow Local (the subprocess executor behind `dexaflow local`) has no pods, no pod
 informer and no pod reconciler. Its agent is a host process, detached from the
 server so it survives a server restart. Before
-[#916](https://github.com/dexadata/dexaflow/issues/916) Lite ran no reaper at
-all, so a run whose agent died without reporting stayed `running` forever. Lite
+[#916](https://github.com/dexadata/dexaflow/issues/916) Local ran no reaper at
+all, so a run whose agent died without reporting stayed `running` forever. Local
 now starts a maintenance loop of its own: every 30 s, on the leader only, it
 runs the reaper pass under the **same leader-settling gate** (the 180 s grace
-since leadership; the informer and sweep conditions do not exist in Lite and
+since leadership; the informer and sweep conditions do not exist in Dexaflow Local and
 are satisfied). There is no reconcile phase because there are no pods to sweep.
 
-| Reaper | Lite | Why |
+| Reaper | Local | Why |
 |---|---|---|
 | Orphan-run | **Runs** | Purely a metadatabase signal: a `running` run with no active TI. |
 | TI heartbeat (agent-lost) | **Runs, gated on the agent process** | Fails a silent `running` TI only when its agent process is gone. A silent agent that is still alive (for example a laptop resuming from sleep) is deferred. Also covers a TI that never heartbeated (see below). |
@@ -483,11 +483,11 @@ are satisfied). There is no reconcile phase because there are no pods to sweep.
 | Warm-worker-lost | No-op | Warm pools are Kubernetes-only. |
 
 **Why the process gate.** On Kubernetes a reaper that fails a TI also deletes
-its pod, so the abandoned agent stops. Lite has no equivalent: it never kills
+its pod, so the abandoned agent stops. Dexaflow Local has no equivalent: it never kills
 an agent. The infra re-place that follows an `agent_lost` or `dispatch_lost`
 keeps the try number, so if the old agent were still alive it could have its
 `RUNNING` report accepted and run user code next to the new agent
-([#911](https://github.com/dexadata/dexaflow/issues/911)). Lite therefore
+([#911](https://github.com/dexadata/dexaflow/issues/911)). Local therefore
 reaps an attempt only when its agent is provably dead. The server records each
 spawned agent's PID, one file per `(run, task, try)` attempt, under
 `$TMPDIR/dexaflow-agent-pids-<uid>` (a directory only that user can write;
@@ -518,7 +518,7 @@ group id, so nothing of the recorded group is left), and reads dead.
 **An agent that dies before its first heartbeat.** Agent-lost normally judges
 only a `running` TI that has heartbeated at least once, and on Kubernetes the
 window before the first heartbeat belongs to pod-lost, which has no signal in
-Lite. So in Lite, and only there, agent-lost also looks at a `running` TI that
+Dexaflow Local. So in Dexaflow Local, and only there, agent-lost also looks at a `running` TI that
 never heartbeated and entered `running` longer ago than the agent-lost
 threshold (90 s): it is failed as `agent_lost` (`agent_lost_never_heartbeated`)
 only when its agent **and** its task process group both read dead. Anything
@@ -560,7 +560,7 @@ as before (#2630). Linux and macOS only, like the rest of this section.
 What this does **not** cover, plainly:
 
 - **An agent that is alive but wedged** (the process exists, its heartbeat
-  stopped) is not reaped by Lite before the credential ceiling (see
+  stopped) is not reaped by Local before the credential ceiling (see
   [below](#an-attempt-that-outlives-the-credential-ceiling-fails)). Stop the
   process yourself; the next cycle then reaps the TI as `agent_lost`.
 - **PID reuse.** If the agent died while the server was down and the OS hands
@@ -637,9 +637,9 @@ the attempt's last heartbeat measured from its `running` transition, not by
 the time of the reap. The settling gate, the destructive gate, the attempt pin
 and the pod teardown are the same as for `agent_lost`. A non-positive ceiling disables the check along with the rest of the ceiling.
 
-**In Lite the reaper also ends the attempt at the ceiling**
+**In Dexaflow Local the reaper also ends the attempt at the ceiling**
 ([#1511](https://github.com/dexadata/dexaflow/issues/1511)). There is no pod
-deadline in Lite, so before this an attempt past the ceiling was failed only
+deadline in Dexaflow Local, so before this an attempt past the ceiling was failed only
 once its task process exited on its own: a task that never exits kept running
 with a credential that was no longer renewed, and the try log could show
 `task succeeded` right before `killed: credential_ceiling`. Now, on every reaper
@@ -658,9 +658,9 @@ report is told to terminate. The `killed: credential_ceiling` line is written
 after the task and its agent have exited, so it is the last line of the try
 log. Like the orphan stop, the server only signals a task group it recorded and
 can verify; it never signals the agent itself. Unlike Kubernetes, where a
-declared `execution_timeout` longer than the ceiling sets the pod deadline, Lite
+declared `execution_timeout` longer than the ceiling sets the pod deadline, Local
 stops the attempt at the ceiling regardless: past it the attempt could not
-report its result anyway, and Lite has no durable outcome record to recover it
+report its result anyway, and Dexaflow Local has no durable outcome record to recover it
 from. This runs on Linux and macOS, where a task group can be probed.
 
 The defaults are conservative on purpose: too-tight thresholds risk reaping a
@@ -679,9 +679,9 @@ anything:
   (retry, clear, infra re-place, reschedule re-dispatch, warm requeue,
   dispatch-failure backoff) clears the previous attempt's heartbeat, so a new
   attempt is not reaped in the interval between reporting `running` and its
-  first heartbeat. In Lite, a TI that never heartbeated is judged only on the
+  first heartbeat. In Dexaflow Local, a TI that never heartbeated is judged only on the
   positive signal that its agent and its task process group are both gone (see
-  "Lite: which reapers run").
+  "Local: which reapers run").
 - **Dispatch-lost reaper** — requires a non-zero `queued_at` older than the
   threshold AND, on Kubernetes, confirmation that no live pod for the TI
   exists. If a pod for the TI is `Pending`/`Running`, the dispatch actually
@@ -816,10 +816,10 @@ durable DB transition, each reaper tears the pod down:
 
 These teardown steps are best-effort and off the critical path: a delete
 failure is logged and metered but never undoes the DB reap, and the pod's own
-`activeDeadlineSeconds` plus the reconciler's GC remain backstops. In Lite
+`activeDeadlineSeconds` plus the reconciler's GC remain backstops. In Dexaflow Local
 (subprocess executor) there are no pods and no teardown: the reapers only fail
 an attempt whose agent process is already dead (see
-[Lite: which reapers run](#lite-which-reapers-run)), so there is nothing left to
+[Local: which reapers run](#local-which-reapers-run)), so there is nothing left to
 stop, and a run failed by the orphan-run reaper stops any agent still attached
 to it through the `should_terminate` signal.
 
@@ -884,9 +884,9 @@ your Prometheus dashboard:
 |---|---|
 | `agent_lost` | TI failed by the heartbeat reaper |
 | `agent_lost_credential_ceiling` | TI failed by the heartbeat reaper as `credential_ceiling`: its agent went silent after the attempt ran past `auth.max_attempt_credential_lifetime`. A task failure under the retry policy, not re-placed ([#1461](https://github.com/dexadata/dexaflow/issues/1461)) |
-| `credential_ceiling_stopped` | Lite only: a `running` attempt with a live agent or task was still running past `auth.max_attempt_credential_lifetime`; it was failed as `credential_ceiling` and its task stopped ([#1511](https://github.com/dexadata/dexaflow/issues/1511)) |
-| `credential_ceiling_stop_error` | Lite only: such an attempt was failed, but its task could not be stopped (no verifiable task group record, or the signal failed); stop the process by hand |
-| `credential_ceiling_noop`, `credential_ceiling_error`, `credential_ceiling_gate_skip`, `credential_ceiling_process_query_error` | Lite only: the attempt's own report settled it first, the mark failed (retried next cycle), the destructive gate closed, or its process liveness could not be read (deferred) |
+| `credential_ceiling_stopped` | Dexaflow Local only: a `running` attempt with a live agent or task was still running past `auth.max_attempt_credential_lifetime`; it was failed as `credential_ceiling` and its task stopped ([#1511](https://github.com/dexadata/dexaflow/issues/1511)) |
+| `credential_ceiling_stop_error` | Dexaflow Local only: such an attempt was failed, but its task could not be stopped (no verifiable task group record, or the signal failed); stop the process by hand |
+| `credential_ceiling_noop`, `credential_ceiling_error`, `credential_ceiling_gate_skip`, `credential_ceiling_process_query_error` | Dexaflow Local only: the attempt's own report settled it first, the mark failed (retried next cycle), the destructive gate closed, or its process liveness could not be read (deferred) |
 | `dispatch_lost` | TI failed by the dispatch-lost reaper |
 | `dispatch_lost_deferred` | Dispatch-lost skipped because the TI's pod is live (slow start, [#461](https://github.com/dexadata/dexaflow/issues/461)) — a healthy signal, not a fault |
 | `pod_lost` | TI failed by the pod-lost reaper (no pod at all for the attempt) |
@@ -912,12 +912,12 @@ your Prometheus dashboard:
 | `agent_lost_clock_skew` | The scheduler's clock is more than a third of the agent-lost threshold away from the database's. Heartbeat ages are measured on the database's clock, which writes them, so live tasks are not reaped; the leader logs one warning per episode. Fix time sync on that node: run creation and other timers still follow the scheduler's own clock |
 | `agent_lost_database_clock_error` | The database's clock could not be read, so that pass measured heartbeat ages on the scheduler's own clock; the next pass reads it again |
 | `dispatch_lost_pod_query_error`, `pod_lost_pod_query_error` | Pod liveness could not be read (K8s API error); the reaper deferred rather than risk a false positive |
-| `agent_lost_process_alive`, `dispatch_lost_process_alive` | Lite only: the attempt's agent process, or a process of its recorded task group that could not be stopped as an orphan, is still alive, so the reaper deferred. Sustained `agent_lost_process_alive` for one attempt means a wedged agent; stop it by hand |
-| `agent_lost_process_query_error`, `dispatch_lost_process_query_error` | Lite only: the agent's PID record could not be read or probed; the reaper deferred |
-| `agent_lost_orphan_stopped`, `dispatch_lost_orphan_stopped` | Lite only: the attempt's agent was dead but its task process group was still running; the reaper stopped that group (SIGTERM, then SIGKILL) and then reaped |
-| `agent_lost_orphan_stop_error`, `dispatch_lost_orphan_stop_error` | Lite only: stopping an orphaned task process group failed; the reaper deferred and retries next cycle |
-| `agent_lost_never_heartbeated` | Lite only: a `running` TI that never heartbeated, past the agent-lost threshold, whose agent and task process group are both gone, was failed as `agent_lost` |
-| `agent_lost_never_heartbeated_process_alive`, `agent_lost_never_heartbeated_process_query_error` | Lite only: such a TI's agent or task group is alive, or its liveness could not be read; the reaper deferred |
+| `agent_lost_process_alive`, `dispatch_lost_process_alive` | Dexaflow Local only: the attempt's agent process, or a process of its recorded task group that could not be stopped as an orphan, is still alive, so the reaper deferred. Sustained `agent_lost_process_alive` for one attempt means a wedged agent; stop it by hand |
+| `agent_lost_process_query_error`, `dispatch_lost_process_query_error` | Dexaflow Local only: the agent's PID record could not be read or probed; the reaper deferred |
+| `agent_lost_orphan_stopped`, `dispatch_lost_orphan_stopped` | Dexaflow Local only: the attempt's agent was dead but its task process group was still running; the reaper stopped that group (SIGTERM, then SIGKILL) and then reaped |
+| `agent_lost_orphan_stop_error`, `dispatch_lost_orphan_stop_error` | Dexaflow Local only: stopping an orphaned task process group failed; the reaper deferred and retries next cycle |
+| `agent_lost_never_heartbeated` | Dexaflow Local only: a `running` TI that never heartbeated, past the agent-lost threshold, whose agent and task process group are both gone, was failed as `agent_lost` |
+| `agent_lost_never_heartbeated_process_alive`, `agent_lost_never_heartbeated_process_query_error` | Dexaflow Local only: such a TI's agent or task group is alive, or its liveness could not be read; the reaper deferred |
 | `agent_lost_pod_delete_error`, `dispatch_lost_pod_delete_error`, `orphan_pod_delete_error`, `pod_lost_pod_delete_error` | Pod teardown after a reap failed; the DB reap stands and the pod's `activeDeadlineSeconds`/GC are backstops |
 | `agent_lost_terminal_pod_preserved`, `dispatch_lost_terminal_pod_preserved`, `orphan_terminal_pod_preserved`, `pod_lost_terminal_pod_preserved`, `start_expired_terminal_pod_preserved` | One per pod the reaper's teardown left in place because it was already in a terminal phase or carried its outcome record, for the reconciler to settle ([#933](https://github.com/dexadata/dexaflow/issues/933)). Healthy as a trickle; a climbing rate means reapers mark attempts the reconciler is not settling |
 | `pending_bound_image_pull`, `pending_bound_unschedulable` | The pod reconciler failed an attempt whose task pod stayed `Pending`: its image pull kept failing past 5 min (infra rail), or it stayed unschedulable past `executor.pending_timeout_seconds` (task failure), and deleted the pod ([#1609](https://github.com/dexadata/dexaflow/issues/1609)) |

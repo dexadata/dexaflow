@@ -77,7 +77,7 @@ func gatherLiteConfig(interactive bool, in *bufio.Reader, out io.Writer, def lit
 		return def
 	}
 	p := newPalette(colorEnabled(out))
-	_, _ = fmt.Fprintf(out, "\n%sDexaflow Lite setup%s: press Enter to accept each [default].\n", p.bold, p.reset) //nolint:errcheck // best-effort
+	_, _ = fmt.Fprintf(out, "\n%sDexaflow Local setup%s: press Enter to accept each [default].\n", p.bold, p.reset) //nolint:errcheck // best-effort
 	s := def
 	s.Workspace = promptLine(in, out, p, "Where should your DAGs live (workspace)", def.Workspace)
 	// Run mode, in plain language — not the internal "subprocess|k8s" jargon a
@@ -215,7 +215,7 @@ func runSetup(cmd *cobra.Command, workspaceFlag string, dryRun bool) error {
 		lc = gatherLiteConfig(interactive, bufio.NewReader(os.Stdin), out, def)
 	} else {
 		lc = loadManifestSettings(leoflowHome, def)
-		_, _ = fmt.Fprintln(out, "\n  already configured (~/.dexaflow/config.yaml) — keeping your settings.\n  change the admin with `dexaflow lite reset-password`.") //nolint:errcheck // best-effort terminal output
+		_, _ = fmt.Fprintln(out, "\n  already configured (~/.dexaflow/config.yaml), keeping your settings.\n  change the admin with `dexaflow local reset-password`.") //nolint:errcheck // best-effort terminal output
 	}
 
 	_, _ = fmt.Fprintf(out, "\n  workspace  %s\n  executor   %s\n  port       %d\n  admin      %s\n", lc.Workspace, lc.Executor, lc.Port, lc.AdminEmail) //nolint:errcheck // best-effort terminal output
@@ -389,23 +389,23 @@ func printSetupSummary(out io.Writer, lc liteSettings, generatedPassword string)
 		// unmissable. Stays readable on a non-TTY (palette empties to plain text).
 		const sep = "═══════════════════════════════════════════════════════════════"
 		_, _ = fmt.Fprintf(out, "\n  %s%s%s\n", p.bold, sep, p.reset)                                               //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintf(out, "    %sDEXAFLOW LITE ADMIN — SAVE NOW (shown only once)%s\n", p.bold, p.reset)      //nolint:errcheck // best-effort terminal output
+		_, _ = fmt.Fprintf(out, "    %sDEXAFLOW LOCAL ADMIN, SAVE NOW (shown only once)%s\n", p.bold, p.reset)      //nolint:errcheck // best-effort terminal output
 		_, _ = fmt.Fprintf(out, "  %s%s%s\n\n", p.bold, sep, p.reset)                                               //nolint:errcheck // best-effort terminal output
 		_, _ = fmt.Fprintf(out, "    user:      %s\n", lc.AdminEmail)                                               //nolint:errcheck // best-effort terminal output
 		_, _ = fmt.Fprintf(out, "    password:  %s%s%s%s%s\n", p.bold, p.cyan, generatedPassword, p.reset, p.reset) //nolint:errcheck // best-effort terminal output
 		_, _ = fmt.Fprintf(out, "    open:      %shttp://localhost:%d%s\n\n", p.cyan, lc.Port, p.reset)             //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintln(out, "    Forgot it? Run: dexaflow lite reset-password")                                //nolint:errcheck // best-effort terminal output
+		_, _ = fmt.Fprintln(out, "    Forgot it? Run: dexaflow local reset-password")                               //nolint:errcheck // best-effort terminal output
 		_, _ = fmt.Fprintf(out, "  %s%s%s\n", p.bold, sep, p.reset)                                                 //nolint:errcheck // best-effort terminal output
 	} else {
-		_, _ = fmt.Fprintln(out, "\n  admin already configured (~/.dexaflow/config.yaml); reset with `dexaflow lite reset-password`.") //nolint:errcheck // best-effort terminal output
+		_, _ = fmt.Fprintln(out, "\n  admin already configured (~/.dexaflow/config.yaml); reset with `dexaflow local reset-password`.") //nolint:errcheck // best-effort terminal output
 	}
-	_, _ = fmt.Fprintln(out, "\n  SECURITY: Lite uses a short, human-friendly password and is meant for local/")     //nolint:errcheck // best-effort terminal output
-	_, _ = fmt.Fprintln(out, "  trusted use only. Run it on an internal network or VPN — never expose it publicly.") //nolint:errcheck // best-effort terminal output
+	_, _ = fmt.Fprintln(out, "\n  SECURITY: Dexaflow Local uses a short, human-friendly password and is meant for local/") //nolint:errcheck // best-effort terminal output
+	_, _ = fmt.Fprintln(out, "  trusted use only. Run it on an internal network or VPN, and never expose it publicly.")    //nolint:errcheck // best-effort terminal output
 	// AAA close: tell the dev exactly what to do next, with what it does.
 	_, _ = fmt.Fprintf(out, "\n  %s✓ You're all set!%s\n", p.green, p.reset) //nolint:errcheck // best-effort terminal output
-	devPrintf(out, "\n      Start Dexaflow Lite:        %sdexaflow lite%s\n"+
+	devPrintf(out, "\n      Start Dexaflow Local:        %sdexaflow local%s\n"+
 		"        (opens the UI, scaffolds a starter DAG in %s if empty, and hot-reloads on save)\n"+
-		"      Reach it from your network: %sdexaflow lite --host 0.0.0.0%s\n",
+		"      Reach it from your network: %sdexaflow local --host 0.0.0.0%s\n",
 		p.cyan, p.reset, lc.Workspace, p.cyan, p.reset)
 }
 
@@ -442,6 +442,29 @@ func loadManifestSettings(leoflowHome string, def liteSettings) liteSettings {
 	return out
 }
 
+// liteConfigKeys names the executor and port keys a rewrite of the config file
+// at path writes: local_executor and local_port, or lite_executor and
+// lite_port when the file already holds those and not the new ones, so a file
+// an older release wrote keeps the names that release reads (#2870).
+func liteConfigKeys(path string) (executorKey, portKey string) {
+	data, err := os.ReadFile(path) //nolint:gosec // the user's own config file
+	if err != nil {
+		return "local_executor", "local_port"
+	}
+	hasKey := func(key string) bool {
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, key+":") {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasKey("local_executor") && !hasKey("local_port") && (hasKey("lite_executor") || hasKey("lite_port")) {
+		return "lite_executor", "lite_port"
+	}
+	return "local_executor", "local_port"
+}
+
 // writeLiteConfig writes the Lite settings to ~/.dexaflow/config.yaml (0600). Only
 // the bcrypt hash of the admin password is stored — never the plaintext. The
 // per-install JWT secret rotates here (#121): a reinstall invalidates the prior
@@ -453,11 +476,12 @@ func loadManifestSettings(leoflowHome string, def liteSettings) liteSettings {
 // three forward silently destroys the third.
 func writeLiteConfig(leoflowHome, parserCmd string, lc liteSettings, adminHash string, sec liteFileSecrets) error {
 	var b strings.Builder
-	_, _ = fmt.Fprintf(&b, "# Written by `dexaflow setup` (Dexaflow Lite).\n")
+	_, _ = fmt.Fprintf(&b, "# Written by `dexaflow setup` (Dexaflow Local).\n")
 	_, _ = fmt.Fprintf(&b, "parser_cmd: %q\n", parserCmd)
 	_, _ = fmt.Fprintf(&b, "workspace: %q\n", lc.Workspace)
-	_, _ = fmt.Fprintf(&b, "lite_executor: %q\n", lc.Executor)
-	_, _ = fmt.Fprintf(&b, "lite_port: %d\n", lc.Port)
+	executorKey, portKey := liteConfigKeys(filepath.Join(leoflowHome, "config.yaml"))
+	_, _ = fmt.Fprintf(&b, "%s: %q\n", executorKey, lc.Executor)
+	_, _ = fmt.Fprintf(&b, "%s: %d\n", portKey, lc.Port)
 	_, _ = fmt.Fprintf(&b, "admin_email: %q\n", lc.AdminEmail)
 	_, _ = fmt.Fprintf(&b, "admin_password_hash: %q\n", adminHash)
 	_, _ = fmt.Fprintf(&b, "jwt_secret: %q\n", sec.jwtSecret)

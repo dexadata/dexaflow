@@ -48,24 +48,24 @@ func TestKeyStateMessagesGolden(t *testing.T) {
 			name: "Legacy",
 			cfg:  liteKeyConfig{exists: true},
 			vals: []storage.SecretValue{sealedValue(t, devSecretKey, "a")},
-			want: []string{"published in this repository", "dexaflow lite migrate-key", "Lite must be stopped", ds},
+			want: []string{"published in this repository", "dexaflow local migrate-key", "Dexaflow Local must be stopped", ds},
 		},
 		{
 			name: "Legacy with no config file at all",
 			cfg:  liteKeyConfig{},
-			want: []string{"published in this repository", "dexaflow lite migrate-key"},
+			want: []string{"published in this repository", "dexaflow local migrate-key"},
 		},
 		{
 			name: "Pending",
 			cfg:  liteKeyConfig{exists: true, secretKey: stOwnKey, previous: []string{devSecretKey}},
 			vals: []storage.SecretValue{sealedValue(t, devSecretKey, "a"), sealedValue(t, stOwnKey, "b")},
-			want: []string{"a key migration was started and has not finished", "both keys are still needed", "dexaflow lite migrate-key", ds},
+			want: []string{"a key migration was started and has not finished", "both keys are still needed", "dexaflow local migrate-key", ds},
 		},
 		{
 			name: "Stranded",
 			cfg:  liteKeyConfig{exists: true, secretKey: stOwnKey},
 			vals: []storage.SecretValue{sealedValue(t, devSecretKey, "a"), sealedValue(t, devSecretKey, "b"), sealedValue(t, stOwnKey, "c")},
-			want: []string{"2 stored secrets are under the published key and this install cannot read them", "dexaflow lite migrate-key", ds},
+			want: []string{"2 stored secrets are under the published key and this install cannot read them", "dexaflow local migrate-key", ds},
 		},
 		{
 			name: "Unreadable alongside Migrated",

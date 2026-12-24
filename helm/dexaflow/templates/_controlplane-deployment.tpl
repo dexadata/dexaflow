@@ -167,7 +167,7 @@ spec:
             # DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true dev escape hatch at boot
             # (#58 / ADR 0014) so a Pro install cannot accidentally ship secrets
             # over a plaintext gRPC channel; (b) inject the gold PRO badge into
-            # the served SPA shell, mirroring Lite's silver LITE pill.
+            # the served SPA shell, mirroring Dexaflow Local's silver LOCAL pill.
             - name: DEXAFLOW_UI_EDITION
               value: "pro"
             # /readyz bounds its dependency checks at one second under the

@@ -22,7 +22,7 @@ or its pod is created. It answers one of:
 Use it to place each tenant's tasks on its own nodes, to label pods for cost
 reporting, to keep work off the cluster during a freeze window, or to refuse
 work a budget does not cover. Because the decision comes before the token and
-the pod, a refused attempt never runs and never holds a credential, on Lite as
+the pod, a refused attempt never runs and never holds a credential, on Dexaflow Local as
 on Cluster.
 
 ## Turn it on

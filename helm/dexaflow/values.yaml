@@ -48,7 +48,7 @@ deployment:
 # identity. The security payoff is that a compromised or
 # SSRF'd API cannot reach the apiserver, see ADR 0048/0049.
 split:
-  # -- Render separate `api` and `scheduler` Deployments instead of one `all` Deployment. Cluster-only (Lite is single-host and never splits).
+  # -- Render separate `api` and `scheduler` Deployments instead of one `all` Deployment. Cluster-only (Dexaflow Local is single-host and never splits).
   enabled: false
   api:
     # -- API Deployment replicas (active-active; HPA-friendly). Ignored unless split.enabled.
@@ -244,7 +244,7 @@ service:
 
 # config maps to DEXAFLOW_* env. Non-secret settings live here; secrets below.
 ui:
-  # -- How often the bundled SPA re-polls DAG, run and task-instance state, in seconds. Empty uses the server's production-safe default of 30s. It is POLLING, so this multiplies request and query load by the number of open browser tabs, not by the number of users: 5s is thirty tabs' worth of traffic at 30s, and 1s is what `dexaflow lite` uses precisely because Lite is one person against a local database. Lower it when operators watch runs progress and the metadata database has room; the honest way to choose is to measure one refresh cycle against your own DAG count rather than to copy Lite (#1196). A zero or negative value is not an error and not a fast refresh: the server falls back to 30s, deliberately, so a misconfigured variable cannot drop the interval to 0 and hammer the database.
+  # -- How often the bundled SPA re-polls DAG, run and task-instance state, in seconds. Empty uses the server's production-safe default of 30s. It is POLLING, so this multiplies request and query load by the number of open browser tabs, not by the number of users: 5s is thirty tabs' worth of traffic at 30s, and 1s is what `dexaflow local` uses precisely because Dexaflow Local is one person against a local database. Lower it when operators watch runs progress and the metadata database has room; the honest way to choose is to measure one refresh cycle against your own DAG count rather than to copy Dexaflow Local (#1196). A zero or negative value is not an error and not a fast refresh: the server falls back to 30s, deliberately, so a misconfigured variable cannot drop the interval to 0 and hammer the database.
   autoRefreshIntervalSeconds: ""
   # -- Theme for the bundled UI, in the shape of Airflow's `[api] theme` (#1289): `tokens` (Chakra design tokens, for example `colors.brand` with shades 50 to 950 and `fonts.heading`/`fonts.body`/`fonts.mono`), `globalCss`, `icon` and `icon_dark_mode`. Rendered as compact JSON in `DEXAFLOW_UI_THEME`. Empty (the default) keeps the stock look. The server refuses to boot on an unknown top-level key, or an icon that is not an http(s) URL or a root-relative path.
   theme: {}
@@ -383,7 +383,7 @@ logs:
 
 # Database (Postgres). Provide an external URL, or a pre-existing secret.
 database:
-  # -- External Postgres DSN. Required for Cluster (the embedded datastore is Lite-only); the chart `fail`s the install if neither this nor `existingSecret` is set. Example: `postgres://user:pass@host:5432/dexaflow?sslmode=disable`.
+  # -- External Postgres DSN. Required for Cluster (the embedded datastore is Local-only); the chart `fail`s the install if neither this nor `existingSecret` is set. Example: `postgres://user:pass@host:5432/dexaflow?sslmode=disable`.
   url: ""
   # -- Name of a Secret with key `databaseUrl` (takes precedence over `url`), and optionally `databaseReadUrl` (see `readUrl`).
   existingSecret: ""
@@ -835,7 +835,7 @@ migrations:
 #     cluster-less `helm template` render cannot `lookup` the existing Secret, so
 #     auto-gen would rotate the CA on every sync. Use cert-manager for GitOps.
 agentTLS:
-  # -- Enable TLS on the agent ↔ control plane gRPC channel (#58). Keep this `true`: the chart marks every deployment as the cluster edition (`DEXAFLOW_UI_EDITION=pro`, the earlier name of `cluster`, which the server still accepts), and that edition refuses to boot without a gRPC cert/key: setting this to `false` yields a crash-looping control plane ("the cluster edition requires TLS on the agent gRPC channel"), not a plaintext deployment. The same edition marker also rejects `DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true`, so secrets cannot accidentally travel a plaintext channel. For a plaintext local loop use the Lite dev server, not this chart.
+  # -- Enable TLS on the agent ↔ control plane gRPC channel (#58). Keep this `true`: the chart marks every deployment as the cluster edition (`DEXAFLOW_UI_EDITION=pro`, the earlier name of `cluster`, which the server still accepts), and that edition refuses to boot without a gRPC cert/key: setting this to `false` yields a crash-looping control plane ("the cluster edition requires TLS on the agent gRPC channel"), not a plaintext deployment. The same edition marker also rejects `DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true`, so secrets cannot accidentally travel a plaintext channel. For a plaintext local loop use the Local dev server, not this chart.
   enabled: true
   # -- Auto-generate a stable self-signed CA + gRPC server cert when neither `serverCertSecret` nor `caConfigMap` is supplied (#690), so `helm install` needs no cert-manager and no pre-created Secret. The material is minted once and reused on every `helm upgrade` (via `lookup`) so the CA never rotates and running agents keep trusting it. Fine for quickstart / simple clusters. Set `false` (and supply nothing) to force the old fail-fast when no cert is provided. **Not for GitOps** (ArgoCD/Flux): a cluster-less render can't `lookup` the live Secret and would rotate the CA every sync, use BYO/cert-manager there. For production, prefer BYO below (rotation, real chain of trust).
   autoGenerate: true

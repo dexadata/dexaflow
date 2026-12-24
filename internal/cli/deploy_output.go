@@ -199,7 +199,7 @@ func deployServerChoice(cmd *cobra.Command, o deployOptions) (*serverChoice, str
       this shell or CI job:    export DEXAFLOW_SERVER_URL=https://dexaflow.example.com
       a named target:          dexaflow target add prod https://dexaflow.example.com && dexaflow target use prod
 
-  For the local Lite server, pass --server %s`, choice.URL, devURL(devDefaultPort))
+  For the Local server, pass --server %s`, choice.URL, devURL(devDefaultPort))
 	}
 	return choice, token, nil
 }

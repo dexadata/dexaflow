@@ -13,7 +13,7 @@ description: Cut task start latency with pre-warmed worker pods.
 Warm worker pools are a **Cluster** feature, gated behind
 `execution.warm_pools_enabled` (default **`false`**). With the flag off,
 Dexaflow runs a **dedicated pod per task attempt** — the historical behavior
-([ADR 0002](/project/adrs/0002-pod-per-task/)), byte-for-byte unchanged. Lite ignores
+([ADR 0002](/project/adrs/0002-pod-per-task/)), byte-for-byte unchanged. Dexaflow Local ignores
 the flag entirely. Turning warm pools on has hard security prerequisites; read
 [How to enable](#how-to-enable) before you flip it.
 {{% /alert %}}

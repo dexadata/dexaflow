@@ -311,7 +311,7 @@ func TestMigrateKeyLegacyInstall(t *testing.T) {
 	if _, serr := os.Stat(filepath.Join(state, preMigrateKeyName)); !os.IsNotExist(serr) {
 		t.Error("the pre-image was not cleaned up after a clean run")
 	}
-	for _, want := range []string{"fsynced, read back", "one transaction", "dexaflow lite backup", "uninstall"} {
+	for _, want := range []string{"fsynced, read back", "one transaction", "dexaflow local backup", "uninstall"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -477,8 +477,8 @@ func TestMigrateKeyRefusesWhileAServerRuns(t *testing.T) {
 	}
 	state := newStateDir(t, legacyConfig)
 	out, err := runMigrate(t, state, []string{a, b}, nil)
-	if err == nil || !strings.Contains(out+err.Error(), "stop `dexaflow lite` first") {
-		t.Fatalf("want a refusal naming `dexaflow lite`, got %v\n%s", err, out)
+	if err == nil || !strings.Contains(out+err.Error(), "stop `dexaflow local` first") {
+		t.Fatalf("want a refusal naming `dexaflow local`, got %v\n%s", err, out)
 	}
 	raw, _ := os.ReadFile(filepath.Join(state, "config.yaml"))
 	if string(raw) != legacyConfig {
@@ -563,7 +563,7 @@ func TestMigrateKeyColumnTurnsUnreadableMidRun(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a pass that met an unreadable column cannot succeed:\n%s", out)
 	}
-	for _, want := range []string{"Pending", "re-run `dexaflow lite migrate-key`"} {
+	for _, want := range []string{"Pending", "re-run `dexaflow local migrate-key`"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("failure output lacks %q:\n%s", want, out)
 		}

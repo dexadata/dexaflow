@@ -21,7 +21,7 @@ Scaffold one with `dexaflow init dags/my_pipeline`.
 
 ## Workspace layout (multi-DAG)
 
-> **Lite-specific.** The hot-reload watcher exists only in `dexaflow lite` — the
+> **Local-specific.** The hot-reload watcher exists only in `dexaflow local`, the
 > developer-mode loop. At **runtime** Cluster has no "workspace": every DAG ships as
 > its own image-and-`dag.json` pair, built by CI and registered via
 > `dexaflow push dag.json`, and the control plane never sees a directory of
@@ -33,7 +33,7 @@ Scaffold one with `dexaflow init dags/my_pipeline`.
 > the person at the keyboard — it produces the same one-image-per-DAG artifacts
 > and changes nothing about how Cluster runs them.
 
-`dexaflow lite` watches a **workspace** that can hold many DAGs as sibling
+`dexaflow local` watches a **workspace** that can hold many DAGs as sibling
 subdirectories. The default workspace is `~/dexaflow/` (set by `dexaflow setup`).
 
 ```
@@ -58,7 +58,7 @@ DAG named `sales_etl`.
 
 ### Discovery rules
 
-`dexaflow lite` — and `dexaflow build`, which shares the same discovery — walks
+`dexaflow local`, and `dexaflow build`, which shares the same discovery, walks
 the workspace and treats every subdirectory containing a
 `dag.py` (with or without a `dexaflow.yaml`) as a project. The scan:
 
@@ -168,15 +168,15 @@ At run time a task has the files the DAG's image carries: `dag.py`, the
 the Dockerfile, or whatever a project Dockerfile copies. A helper module, a SQL
 directory or a template that a task reads must be in `include_paths`
 (`include_paths: ["helpers", "sql"]`), or the task fails with
-`ModuleNotFoundError` or `FileNotFoundError` in the cluster. Lite gives each
+`ModuleNotFoundError` or `FileNotFoundError` in the cluster. Dexaflow Local gives each
 task the same files, read from the project directory as they are on disk, so
-a missing entry fails in Lite first; with a project Dockerfile, which Lite does
-not read, a Lite task sees the whole project. Task and DAG callbacks import
+a missing entry fails in Dexaflow Local first; with a project Dockerfile, which Dexaflow Local does
+not read, a Local task sees the whole project. Task and DAG callbacks import
 the DAG again and see the same files.
 
-A Lite task with the subprocess executor also runs with the environment of
-the shell that started `dexaflow lite`, which a task pod does not have: a
-credential exported in that shell reaches the task in Lite only. Give tasks
+A Local task with the subprocess executor also runs with the environment of
+the shell that started `dexaflow local`, which a task pod does not have: a
+credential exported in that shell reaches the task in Dexaflow Local only. Give tasks
 their credentials through connections, variables or `secrets:`, as in the
 cluster.
 
@@ -390,8 +390,8 @@ executor**, native-first by type. Nothing is silently dropped or mistranslated.
 
 | Task type | Airflow operator | Where it runs | Notes |
 |---|---|---|---|
-| `python` | `@task` (TaskFlow) **or** `PythonOperator`, and `@task.bash` | agent in a pod (Cluster) / subprocess (Lite) | The general-purpose escape hatch: any provider library you `pip install` is callable from inside a `@task`. A `@task.bash` function runs in the pod and returns the command, which then runs with bash, as on Airflow. |
-| `bash` | `BashOperator`, and `EmptyOperator` | agent | Executes a shell command. A `bash_command` ending in `.sh` or `.bash` names a script in the DAG folder, as on Airflow: `dexaflow compile` reads it into the task, so it is versioned with the DAG and needs no execute permission, and it is rendered like any command (`{{ ds }}` in it becomes the date). A missing script fails the compile. Every `.sh` and `.bash` file of the project counts in the version label, so editing the script alone makes a new version (Lite reloads the DAG when `dag.py` changes, so save `dag.py` too there). As for any bash command, each interpolated value is shell-quoted (see below), so write `NAME={{ params.name }}`, not `NAME="{{ params.name }}"`. The script runs as `bash -c` with its rendered contents, so `$0` and `BASH_SOURCE` do not name the file as they do on Airflow, which runs a temporary copy. Add a space after the name (`"scripts/run.sh "`) to run the path as a plain command instead; the file then has to reach the image through `include_paths`. An `EmptyOperator` compiles to a bash task that runs `true`: it costs one short pod and shows as a `BashOperator` in the UI. |
+| `python` | `@task` (TaskFlow) **or** `PythonOperator`, and `@task.bash` | agent in a pod (Cluster) / subprocess (Local) | The general-purpose escape hatch: any provider library you `pip install` is callable from inside a `@task`. A `@task.bash` function runs in the pod and returns the command, which then runs with bash, as on Airflow. |
+| `bash` | `BashOperator`, and `EmptyOperator` | agent | Executes a shell command. A `bash_command` ending in `.sh` or `.bash` names a script in the DAG folder, as on Airflow: `dexaflow compile` reads it into the task, so it is versioned with the DAG and needs no execute permission, and it is rendered like any command (`{{ ds }}` in it becomes the date). A missing script fails the compile. Every `.sh` and `.bash` file of the project counts in the version label, so editing the script alone makes a new version (Local reloads the DAG when `dag.py` changes, so save `dag.py` too there). As for any bash command, each interpolated value is shell-quoted (see below), so write `NAME={{ params.name }}`, not `NAME="{{ params.name }}"`. The script runs as `bash -c` with its rendered contents, so `$0` and `BASH_SOURCE` do not name the file as they do on Airflow, which runs a temporary copy. Add a space after the name (`"scripts/run.sh "`) to run the path as a plain command instead; the file then has to reach the image through `include_paths`. An `EmptyOperator` compiles to a bash task that runs `true`: it costs one short pod and shows as a `BashOperator` in the UI. |
 | ~~`http_api`~~ (removed) | — | — | **Removed (ADR 0047/0048, #512).** `HttpOperator` now compiles to `airflow_operator` and runs in a **pod**, like any other provider operator — declare `connectors: [http]`. The old inline path ran the request in the control-plane process (an SSRF surface) and is gone. |
 | `airflow_operator` | **any provider operator/sensor** (Snowflake, S3, Postgres, BigQuery, …) | agent in a pod | The generic executor (ADR 0040): the runtime imports the class, instantiates it with your args, and calls `execute()`. Declare the provider or compile fails. |
 
@@ -430,7 +430,7 @@ Quoting stops a value from becoming shell syntax, but a rendered value is still
 **part of the command line**. The command line is `argv` of the `bash` process:
 anything that can list processes in the same container (`ps`,
 `/proc/<pid>/cmdline`, a debug sidecar, node tooling with host PID access, or
-any process of the same user on a Lite host) reads it, and `set -x`, error
+any process of the same user on a Local host) reads it, and `set -x`, error
 messages and argument-logging wrappers copy it into the task log.
 
 A Variable or Connection the task receives is already in its environment as
@@ -1047,7 +1047,7 @@ registered, with the size it would need.
 
 ```mermaid
 flowchart LR
-  I[dexaflow init] --> D[dexaflow lite<br/>hot-reload loop]
+  I[dexaflow init] --> D[dexaflow local<br/>hot-reload loop]
   D -->|save & iterate| D
   D --> G[git push]
   G --> CI[CI: dexaflow compile --build --push]
@@ -1059,13 +1059,13 @@ flowchart LR
 
 ```bash
 dexaflow init dags/my_pipeline          # scaffold dag.py + dexaflow.yaml
-dexaflow lite dags/my_pipeline           # cluster-mode: real pods on an isolated k3d
-# or: dexaflow lite --executor=subprocess dags/my_pipeline   (fastest, host venv)
+dexaflow local dags/my_pipeline           # cluster-mode: real pods on an isolated k3d
+# or: dexaflow local --executor=subprocess dags/my_pipeline   (fastest, host venv)
 ```
 
-Open <http://localhost:8088> — the UI is marked **Dexaflow Lite** (silver
+Open <http://localhost:8088>, the UI is marked **Dexaflow Local** (silver
 edition badge); log in with the admin password generated by `dexaflow setup`
-(or run `dexaflow lite reset-password` if you misplaced it). Edit
+(or run `dexaflow local reset-password` if you misplaced it). Edit
 `dag.py`/`dexaflow.yaml` and **save**; Dexaflow recompiles, re-runs the guardrails,
 and re-registers. A bad binding prints an error in the terminal **immediately**:
 
@@ -1073,13 +1073,13 @@ and re-registers. A bad binding prints an error in the terminal **immediately**:
 ✗ dexaflow.yaml tasks: unknown task_id "transfrom"; the DAG defines [extract load transform]
 ```
 
-Lite is fully isolated from Demo/Cluster (own database, cluster, and ports):
+Dexaflow Local is fully isolated from Demo/Cluster (own database, cluster, and ports):
 **no split brain**. See [Operating modes](/concepts/editions/).
 
 ### 2 · Deploy (authoritative, immutable)
 
 On `git push`, CI compiles + builds + pushes the artifact. The **same** parser,
-overlay, and guardrails run as a gate, so what you tested in Lite is what ships:
+overlay, and guardrails run as a gate, so what you tested in Dexaflow Local is what ships:
 
 ```bash
 dexaflow compile dags/my_pipeline --image ghcr.io/org/my_pipeline:$GIT_SHA --build --push -o dag.json

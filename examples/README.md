@@ -18,18 +18,18 @@ A handful also ship `README.md` files (the connector cookbook entries plus
 `lifecycle` and `http_load`; those are the canonical templates for adding
 prose to the others).
 
-## Lite: the dev loop
+## Local: the dev loop
 
 ```sh
-dexaflow lite examples/<name>/      # hot-reload at http://localhost:8088
+dexaflow local examples/<name>/      # hot-reload at http://localhost:8088
 ```
 
-`dexaflow lite` watches the workspace, builds the image into the local k3d
+`dexaflow local` watches the workspace, builds the image into the local k3d
 cluster (or runs the DAG in-process under `--executor=subprocess`), and
 re-registers the DAG on every save.
 
 The k3d mode writes a `Dockerfile` into the example directory, `FROM` the
-`leoflow-base` image Lite builds on your machine, and leaves it there. Delete it
+`leoflow-base` image Local builds on your machine, and leaves it there. Delete it
 before a Pro deploy: a `Dockerfile` in the directory is built verbatim, and that
 base exists on no other builder.
 

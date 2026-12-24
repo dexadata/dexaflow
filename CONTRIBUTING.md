@@ -294,7 +294,7 @@ make dev-up       # start Postgres + Redis (Docker) and apply migrations
 make lint test    # the quality gates you must pass before pushing
 ```
 
-For an end-to-end author→run loop without Kubernetes, use `dexaflow lite`
+For an end-to-end author→run loop without Kubernetes, use `dexaflow local`
 (see [Editions & operating modes](website/content/concepts/editions.md)).
 
 ## Project Layout

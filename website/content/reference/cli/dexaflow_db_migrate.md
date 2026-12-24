@@ -7,7 +7,7 @@ linkTitle: "db migrate"
 weight: 41
 ---
 
-Create (if needed) and migrate the Lite database to the latest schema.
+Create (if needed) and migrate the Local database to the latest schema.
 
 ```
 dexaflow db migrate [flags]
@@ -30,5 +30,5 @@ dexaflow db migrate [flags]
 
 ### SEE ALSO
 
-* [dexaflow db](/reference/cli/dexaflow_db/)	 - Manage the local Lite database (schema name leoflow_dev for upgrade safety).
+* [dexaflow db](/reference/cli/dexaflow_db/)	 - Manage the Local database (schema name leoflow_dev for upgrade safety).
 

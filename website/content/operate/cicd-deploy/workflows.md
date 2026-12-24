@@ -635,5 +635,5 @@ increase of `outcome="warned"` while every pipeline has run.
 
 A [source mode](/operate/source-mode/) version names the runtime image, which
 the server requires pinned by digest, so it passes every mode. Under
-`dexaflow lite`, the local dev loop registers a placeholder image: leave the
+`dexaflow local`, the local dev loop registers a placeholder image: leave the
 setting `off` there.

@@ -86,7 +86,7 @@ connectors:
 1. Create a Slack app with a bot token (`chat:write` scope), invite the bot to the
    channel.
 2. **Admin → Connections → +**, type `slack`, paste the token in Password.
-3. `dexaflow lite path/to/this/dag` → trigger `slack_alert` → check the channel.
+3. `dexaflow local path/to/this/dag` → trigger `slack_alert` → check the channel.
 
 ## Security notes
 

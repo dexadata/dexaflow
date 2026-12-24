@@ -45,10 +45,14 @@ type Config struct {
 
 	// Workspace is the default directory holding the user's DAG projects.
 	Workspace string `mapstructure:"workspace"`
-	// LiteExecutor is the chosen executor: "subprocess" (local) or "k8s" (mini-cluster).
+	// LiteExecutor is the earlier name of local_executor, still read; local_executor wins when both are set.
 	LiteExecutor string `mapstructure:"lite_executor"`
-	// LitePort is the UI/API port for the Lite control plane.
+	// LitePort is the earlier name of local_port, still read; local_port wins when both are set.
 	LitePort int `mapstructure:"lite_port"`
+	// LocalExecutor is the chosen executor: "subprocess" (local) or "k8s" (mini-cluster).
+	LocalExecutor string `mapstructure:"local_executor"`
+	// LocalPort is the UI/API port for the Local control plane.
+	LocalPort int `mapstructure:"local_port"`
 	// AdminEmail is the Lite admin login created at bootstrap.
 	AdminEmail string `mapstructure:"admin_email"`
 	// AdminPasswordHash is the bcrypt hash of the generated admin password; the
@@ -152,5 +156,18 @@ func Load(configFile string, flags *pflag.FlagSet) (*Config, error) {
 	if err := v.Unmarshal(&c); err != nil {
 		return nil, fmt.Errorf("unmarshaling config: %w", err)
 	}
+	c.applyLocalKeys()
 	return &c, nil
+}
+
+// applyLocalKeys lets the local_* keys win over their lite_* names (#2870):
+// it copies a set local_executor or local_port into LiteExecutor and LitePort,
+// the fields every caller reads.
+func (c *Config) applyLocalKeys() {
+	if c.LocalExecutor != "" {
+		c.LiteExecutor = c.LocalExecutor
+	}
+	if c.LocalPort != 0 {
+		c.LitePort = c.LocalPort
+	}
 }

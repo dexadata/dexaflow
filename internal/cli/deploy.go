@@ -249,7 +249,7 @@ func printWorkspace(cmd *cobra.Command, ws deployWorkspace) {
 // liteFallbackWorkspace is the Lite workspace: the config's workspace, or
 // ~/dexaflow.
 func liteFallbackWorkspace(cmd *cobra.Command) deployWorkspace {
-	return deployWorkspace{dir: defaultWorkspace(cmd), source: "the Lite workspace (workspace: in the config file, else ~/dexaflow)"}
+	return deployWorkspace{dir: defaultWorkspace(cmd), source: "the Local workspace (workspace: in the config file, else ~/dexaflow)"}
 }
 
 // dagLookupWorkspace is where `deploy <dag_id>` looks the id up: the
@@ -470,7 +470,7 @@ func requireRegistry(cfg *domain.LeoflowConfig) error {
 	}
 	return fmt.Errorf(`deploy requires a container registry, but none is configured.
   A cluster deploy pushes the DAG image to a registry your cluster can pull from
-  (Lite runs locally and needs none). Set one, for one DAG or for all:
+  (Dexaflow Local runs locally and needs none). Set one, for one DAG or for all:
 
       dexaflow.yaml:              registry: {url: ghcr.io/<your-org>}
       dexaflow.workspace.yaml:    defaults: {registry: ghcr.io/<your-org>}

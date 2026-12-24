@@ -6,11 +6,11 @@ aliases:
   - /operate/first-pro-dag/
 title: Deploy your first Cluster DAG
 weight: 10
-description: Take a DAG from Lite to a Kubernetes control plane, your first Cluster deployment.
+description: Take a DAG from Local to a Kubernetes control plane, your first Cluster deployment.
 ---
 
 This is the end-to-end Cluster path: take one DAG from source to a running task on a
-control plane — in **one command**. Where the 2-minute [Lite loop](/contribute/local-dev-loop/)
+control plane, in **one command**. Where the 2-minute [Local loop](/contribute/local-dev-loop/)
 hides the artifact boundary so you can iterate, Cluster makes it explicit, because that
 boundary is what `dexaflow deploy` automates for you.
 
@@ -50,7 +50,7 @@ when the build is done.
   the project ships its own `Dockerfile`.
 - **A container registry your cluster can pull from**: Docker Hub, GHCR,
   Amazon ECR, Google Artifact Registry, Azure ACR, or a private one. You push the
-  DAG image there; the control plane pulls it. (Lite needs none; this is a Cluster
+  DAG image there; the control plane pulls it. (Dexaflow Local needs none; this is a Cluster
   thing.)
 - **A reachable Cluster control plane.** A throwaway one comes from the
   [Helm chart](/operate/helm-chart/). To rehearse this whole page on your
@@ -326,7 +326,7 @@ registry, see [Workspaces and targets](/operate/workspaces-and-targets/).
 
 `dexaflow deploy --watch` deploys once, then keeps running and redeploys a
 project each time you save one of its files, the cluster counterpart of the
-hot reload of `dexaflow lite`. It takes the same targets as a deploy: the
+hot reload of `dexaflow local`. It takes the same targets as a deploy: the
 project in the current folder, a path, a `dag_id`, or `--all` for every DAG of
 the workspace, where a save redeploys only the project it belongs to.
 
@@ -480,11 +480,11 @@ Keep the last `USER` numeric and non-root, or the task pod fails with
 `CreateContainerConfigError`
 (see [gate 4](/operate/deploy-prerequisites/#4-non-root-task-image)). A
 `FROM` on an image that only exists on your laptop, such as the
-`leoflow-base` image `dexaflow lite` builds locally, fails on any other builder.
+`leoflow-base` image `dexaflow local` builds locally, fails on any other builder.
 
 ## From here
 
-- **Coming from Lite?** [From Lite to Cluster](/operate/lite-to-cluster/) lists what
+- **Coming from Dexaflow Local?** [From Local to Cluster](/operate/local-to-cluster/) lists what
   changes between the two: the registry, the sign-in, paused new DAGs and
   where connections live.
 - **Automate it.** `dexaflow deploy --yes` is exactly what a pipeline runs on

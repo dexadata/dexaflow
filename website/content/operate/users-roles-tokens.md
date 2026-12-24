@@ -15,7 +15,7 @@ token the user created, which can only narrow what the user may do.
 A **local user** signs in with an email and a password. The first one is the
 bootstrap admin, created at boot from `bootstrap.email` and
 `bootstrap.password_hash` (or `bootstrap.password`) in tenant `default`; on
-Lite it is the admin `dexaflow lite` sets up. An admin creates more:
+Dexaflow Local it is the admin `dexaflow local` sets up. An admin creates more:
 
 ```sh
 dexaflow auth create-user --email ana@example.com --password-stdin \
@@ -80,7 +80,7 @@ dexaflow auth update-user --email bob@example.com --password-stdin < new-passwor
 
 A password change ends the sessions opened under the old password. When the
 bootstrap admin's password changes (a new `bootstrap.password` or
-`bootstrap.password_hash` at boot, or `dexaflow lite reset-password`), every
+`bootstrap.password_hash` at boot, or `dexaflow local reset-password`), every
 session and renewal the admin had is refused and the admin signs in again.
 A restart with the same password ends nothing. The admin's API tokens are not
 tied to the password: after a suspected compromise, list and revoke them too.
@@ -280,7 +280,7 @@ previous cannot contain a comma or start or end with whitespace, a trailing
 newline included: one created with `kubectl create secret --from-file` from a
 file that ends in a newline has to be recreated without it. A previous secret
 is held to the same strength as the current one: a server other machines can
-reach (every server that is not Lite, and Lite listening beyond loopback)
+reach (every server that is not Local, and Local listening beyond loopback)
 refuses one under 32 bytes or one of the example secrets, since it would keep
 verifying tokens anyone could forge. Replacing a short secret therefore signs
 everyone out once.

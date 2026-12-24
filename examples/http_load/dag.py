@@ -26,11 +26,11 @@ def _resolve_target() -> tuple[str, dict[str, str], tuple[str, str] | None]:
     pull headers out of it, and surface basic auth separately.
     """
     # The fallback targets `localhost:58080` because that's where the README
-    # tells operators to run go-httpbin on Lite/subprocess (the quick-demo
+    # tells operators to run go-httpbin on Local/subprocess (the quick-demo
     # path). On k3d, port-forward into the cluster or — preferred — create the
     # AIRFLOW_CONN_HTTP_TARGET Connection. The previous default
     # (`host.k3d.internal:58080`) only resolved *inside* k3d networking and
-    # surfaced as `gaierror Errno 8` on Lite/macOS — see #348.
+    # surfaced as `gaierror Errno 8` on Local/macOS, see #348.
     raw = os.environ.get("AIRFLOW_CONN_HTTP_TARGET") or os.environ.get(
         "HTTP_TARGET_URI", "http://localhost:58080"
     )

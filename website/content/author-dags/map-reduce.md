@@ -38,7 +38,7 @@ no special operator.** Just a list comprehension and a function that takes a lis
 At runtime:
 
 1. Dexaflow fans out — every `trial(lr=…)` is a separate task instance running
-   in parallel (its own pod on Cluster; its own subprocess on Lite).
+   in parallel (its own pod on Cluster; its own subprocess on Dexaflow Local).
 2. Each map task returns its result; Dexaflow stores it as XCom keyed by
    `(dag_id, run_id, task_id, return_value)`.
 3. When all upstreams finish, Dexaflow dispatches `select_best`. The agent
@@ -131,7 +131,7 @@ aggregator. Dexaflow's contract makes this cheap and durable:
 | Monte-Carlo simulation | one task per worker | average / sum results |
 
 The Dexaflow runtime is **container-native** (pod-per-task on Cluster, subprocess-per-task
-on Lite), so every map task gets a clean process with its own memory, deps, and
+on Dexaflow Local), so every map task gets a clean process with its own memory, deps, and
 GPU slice when you ask for one. No shared interpreter, no GIL contention, no
 "why did training 7 leak memory into training 9."
 
@@ -192,7 +192,7 @@ top. It uses a toy quadratic instead of a real model so it runs in
 milliseconds:
 
 ```bash
-dexaflow lite                              # boot Lite
+dexaflow local                              # boot Local
 # UI → DAGs → ml_hparam_search → Play
 ```
 

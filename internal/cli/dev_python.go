@@ -432,7 +432,7 @@ func resolvePythonFor(ctx context.Context, want int, managed string,
 // same error comes back. The pinned minor is the one Dexaflow can fetch itself.
 func installHint(want int) string {
 	if want == minPythonMinor {
-		return fmt.Sprintf("install Python 3.%d (with network access, `dexaflow lite` fetches a managed CPython 3.%d itself)", want, want)
+		return fmt.Sprintf("install Python 3.%d (with network access, `dexaflow local` fetches a managed CPython 3.%d itself)", want, want)
 	}
 	return fmt.Sprintf("install Python 3.%d", want)
 }

@@ -262,7 +262,7 @@ func defaultSchemaHint(class string) string {
 	if class == SchemaReasonDirty {
 		return "follow the interrupted-migration steps of the upgrade guide"
 	}
-	return "apply the migrations: the Helm pre-upgrade migration Job, or `dexaflow db migrate` for Lite"
+	return "apply the migrations: the Helm pre-upgrade migration Job, or `dexaflow db migrate` for Local"
 }
 
 func (p *Postgres) schemaHint(class string) string {

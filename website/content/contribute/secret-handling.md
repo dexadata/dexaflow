@@ -24,7 +24,7 @@ Dexaflow provides the scratch on both execution paths — use it, don't reinvent
 
 - **Pod**: the base image sets `DBT_PROFILES_DIR` / `DBT_TARGET_PATH` /
   `DBT_LOG_PATH` to `/tmp/leoflow/...` (`runtime/Dockerfile`).
-- **Lite**: the subprocess executor injects the same three at a per-task
+- **Local**: the subprocess executor injects the same three at a per-task
   `MkdirTemp` (`internal/executor/subprocess.go`, `dbtScratchEnv`) — this Lite-side
   injection lands with the #882 fix.
 
@@ -40,8 +40,8 @@ if not d:
 ```
 
 **Symmetry matters.** A fix that lands only in the pod base image but not in the
-Lite executor (or vice-versa) is incomplete — that asymmetry *was* #882. Whatever
-locality the pod gets, Lite gets the same.
+Local executor (or vice-versa) is incomplete, that asymmetry *was* #882. Whatever
+locality the pod gets, Local gets the same.
 
 ## Rule 2 — Masked on read: never echo a secret back
 
