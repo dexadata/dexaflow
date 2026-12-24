@@ -426,6 +426,11 @@ type Querier interface {
 	// has no pod, but stop ends every wait in flight. idx_ti_active_tenant serves
 	// the scan.
 	FailStoppedTenantTaskInstances(ctx context.Context, tenantID pgtype.UUID) (int64, error)
+	// FailTaskInstanceIfActive for a recovered final failure: the task's code
+	// raised AirflowFailException or a sensor's AirflowSensorTimeout, so the retry
+	// budget is spent in the same write, as on Airflow, and the planner does not
+	// move the task to up_for_retry. A clear restores it. Guarded the same way.
+	FailTaskInstanceFinalIfActive(ctx context.Context, arg FailTaskInstanceFinalIfActiveParams) error
 	// Settle a task instance failed from the pod reconciler, guarded by id,
 	// try_number and attempt_epoch (ADR 0052, ADR 0051 amendment): try_number bumps
 	// IN PLACE on retry (same row id), and an infra re-place or reschedule keeps the

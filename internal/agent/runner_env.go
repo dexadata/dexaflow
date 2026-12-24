@@ -165,6 +165,15 @@ func (r *Runner) outputPathEnv() ([]string, error) {
 		}
 		env = append(env, "LEOFLOW_SKIP_PATH="+r.SkipPath)
 	}
+	if r.FinalFailurePath != "" {
+		// A task that raises AirflowFailException or AirflowSensorTimeout marks
+		// its failure final here. A warm worker reuses the path, so an earlier
+		// attempt's file is removed first.
+		if err := os.Remove(r.FinalFailurePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("clearing the final failure file: %w", err)
+		}
+		env = append(env, "LEOFLOW_FINAL_FAILURE_PATH="+r.FinalFailurePath)
+	}
 	if r.TmpDir != "" {
 		// Redirect TMPDIR into the per-attempt scratch dir (wiped by resetScratch
 		// between attempts) so anything the child writes to $TMPDIR, a token cache,

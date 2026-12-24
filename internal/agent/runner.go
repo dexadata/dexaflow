@@ -78,6 +78,11 @@ type Runner struct {
 	// with skipExitCode; empty disables skipping, and AirflowSkipException then
 	// fails the task (#2347).
 	SkipPath string
+	// FinalFailurePath is the file the runtime writes to when the task raised
+	// AirflowFailException or a sensor raised AirflowSensorTimeout; the agent
+	// then reports the failure as final, so no retry follows, as on Airflow.
+	// Empty disables it, and such a failure keeps the task's retries.
+	FinalFailurePath string
 	// BranchPath is the file the runtime of a branch or short-circuit task
 	// writes its decision to (ADR 0064 D1); empty disables branching, and a
 	// branch task then reports its success without a decision.
@@ -185,6 +190,9 @@ type Runner struct {
 	holdable         bool
 	lastReportLanded bool
 	unlanded         *agentv1.PendingOutcome
+	// finalFailure marks the FAILED report about to be sent as final: the
+	// task's code asked to fail without a retry (FinalFailurePath).
+	finalFailure bool
 	// Resolver resolves a declared secret name from an external backend, pod-side
 	// (ADR 0060). Nil = no external backend configured: the resolution chain is the
 	// vault only, byte-identical to the pre-0060 env-export. SecretBackend is the
@@ -232,6 +240,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 	r.attemptEpoch = 0
 	r.branchTask = false
 	r.holdable, r.unlanded = false, nil
+	r.finalFailure = false
 	r.startPhase, r.outputPhase = retryPhase{}, retryPhase{budget: outputRetryBudget}
 	var spec *agentv1.TaskSpec
 	err := r.withTransientRetry(ctx, &r.startPhase, "GetTaskSpec", func(ctx context.Context) error {
@@ -371,6 +380,10 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 		// Code that exited on its own, not stopped by the agent, its watchdog
 		// or a shutdown: its FAILED is kept if the report does not land.
 		r.holdable = runErr == nil && timeoutCtx.Err() == nil
+		// The task's code asked to fail without a retry (AirflowFailException,
+		// AirflowSensorTimeout): only code that exited on its own, so a stop
+		// or a timeout never reads as one.
+		r.finalFailure = r.holdable && r.readFinalFailure()
 		// An ordinary non-zero exit stays UNCLASSIFIED: the record's own
 		// "task failed (exit N)" rendering is the better operator string, and the
 		// cause is raw error text whose detail belongs in the task logs.
@@ -699,6 +712,17 @@ func (r *Runner) reportSignaledExit(ctx context.Context, exitCode int) (signaled
 		}
 	}
 	return false, nil
+}
+
+// readFinalFailure says whether the runtime marked this attempt's failure
+// final in FinalFailurePath. False when the path is unset or the file is
+// absent, so an ordinary failure keeps the task's retries.
+func (r *Runner) readFinalFailure() bool {
+	if r.FinalFailurePath == "" {
+		return false
+	}
+	_, ok, err := ReadReturnValue(r.FinalFailurePath)
+	return err == nil && ok
 }
 
 // readSkip reads the reason a task that skipped itself wrote to SkipPath. ok is

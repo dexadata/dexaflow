@@ -30,6 +30,10 @@ def ready(table):
     return table == "orders"
 
 
+def never():
+    return False
+
+
 def ready_from_context(**context):
     return context["task"].task_id == "wait_ctx"
 
@@ -37,6 +41,7 @@ def ready_from_context(**context):
 with DAG("sensors", schedule=None):
     PythonSensor(task_id="wait", python_callable=ready, op_kwargs={"table": "orders"})
     PythonSensor(task_id="wait_ctx", python_callable=ready_from_context, mode="reschedule")
+    PythonSensor(task_id="never", python_callable=never)
 
     @task.sensor(poke_interval=60, timeout=3600, mode="reschedule")
     def landed(path: str) -> PokeReturnValue:
@@ -107,3 +112,22 @@ def test_time_delta_sensor_gets_a_timedelta(tmp_path, monkeypatch):
         "mode": "reschedule",
     })
     assert not (tmp_path / "rv.json").exists()
+
+
+def test_a_sensor_timeout_fails_without_a_retry(tmp_path, monkeypatch):
+    # The real BaseSensorOperator raises AirflowSensorTimeout once its timeout
+    # passes; Airflow fails the task without a retry, so the runtime marks the
+    # failure final for the agent.
+    module = _dag_module(tmp_path, monkeypatch, "never")
+    final = tmp_path / "final_failure.txt"
+    monkeypatch.setenv("LEOFLOW_FINAL_FAILURE_PATH", str(final))
+    monkeypatch.setattr(runner, "_final_failure", False)
+    from airflow.sdk.exceptions import AirflowSensorTimeout
+
+    with pytest.raises(AirflowSensorTimeout):
+        runner.run_operator(_PYTHON_SENSOR, {
+            "python_callable": _callable(module),
+            "timeout": {"__dexaflow_type__": "timedelta", "seconds": 0.0},
+            "poke_interval": {"__dexaflow_type__": "timedelta", "seconds": 0.0},
+        })
+    assert final.read_text() == "AirflowSensorTimeout"

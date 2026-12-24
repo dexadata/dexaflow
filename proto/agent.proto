@@ -291,6 +291,10 @@ message ReportStateRequest {
     // Set only by a branch or short-circuit task on TASK_STATE_SUCCESS (ADR
     // 0064 D1): the decision becomes true in the same write as the success.
     BranchDecision branch = 6;
+    // Set only on TASK_STATE_FAILED: the task's code asked to fail without a
+    // retry (AirflowFailException, or a sensor's AirflowSensorTimeout), as on
+    // Airflow. The control plane spends the retry budget in the same write.
+    bool final = 7;
 }
 
 enum TaskState {
@@ -426,6 +430,8 @@ message PendingOutcome {
     // branch is the decision a branch or short-circuit task's SUCCESS report
     // would have carried.
     BranchDecision branch = 5;
+    // final is the FAILED report's final flag: no retry follows it.
+    bool final = 6;
 }
 
 // OutcomeAck answers one held outcome, keyed by its attempt.

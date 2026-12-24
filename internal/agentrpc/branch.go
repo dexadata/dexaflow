@@ -88,6 +88,9 @@ func (s *Server) recordReport(ctx context.Context, id *auth.AgentIdentity, state
 		}
 		return br.ReportBranchSuccess(ctx, *id, *v.decision)
 	default:
+		if f, ok := s.store.(FinalFailureReporter); ok && state == domain.TaskStateFailed && req.GetFinal() {
+			return f.ReportFinalFailure(ctx, *id, int(req.GetExitCode()), req.GetErrorMessage())
+		}
 		return s.store.ReportState(ctx, *id, state, int(req.GetExitCode()), req.GetErrorMessage())
 	}
 }

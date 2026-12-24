@@ -145,8 +145,9 @@ Before 0.5.5 the error was logged and the operator ran with the raw `{{ ... }}`
 text ([ADR 0084](/project/adrs/0084-template-render-errors-fail-the-task/)).
 
 Poke-mode **sensors** run on the same path: `execute()` drives the poke loop
-standalone; a timeout raises `AirflowSensorTimeout`, which surfaces as an ordinary
-task failure. The operator's connection comes from `AIRFLOW_CONN_<ID>` — the same
+standalone; a timeout raises `AirflowSensorTimeout`, which fails the task at
+once without spending its retries, as on Airflow (from 0.6.4; before, it was
+retried like any other failure). The operator's connection comes from `AIRFLOW_CONN_<ID>` — the same
 env-secrets mechanism the connectors work already delivers — so no Airflow
 metadata DB is involved.
 
