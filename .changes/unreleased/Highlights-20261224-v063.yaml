@@ -1,8 +1,0 @@
-kind: Highlights
-body: |-
-  **A new Cluster install runs on Postgres alone.** Redis is now optional: XCom, the live log tail and the sign-in rate limits run on Postgres, and an upgrade that keeps its `redis.*` values keeps Redis until you move with `datastore: postgres`.
-  - **Per-tenant and per-token API request limits**, and admins can change a local user's roles, password and active state.
-  - **More Airflow operators run as written:** `TriggerDagRunOperator`, `ExternalTaskMarker`, the date and weekday branch operators, your own `BaseBranchOperator` subclass and `BranchSQLOperator`, and a stopped task runs its operator's `on_kill`.
-  - **OpenLineage events** for runs and tasks, with the datasets of dbt tasks.
-  - **The server can be served under a path prefix**, and the UI shows the calendar, the DAG dependencies view, the tenant-wide Dag Runs page and Pools in the cluster edition.
-time: 2026-12-24T11:10:00.000000+00:00
