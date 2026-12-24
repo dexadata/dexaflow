@@ -34,6 +34,10 @@
     "description": {
       "type": "string"
     },
+    "doc_md": {
+      "type": "string",
+      "description": "Markdown documentation declared on the DAG (Airflow's doc_md)."
+    },
     "owner": {
       "type": "string"
     },

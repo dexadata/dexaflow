@@ -1,0 +1,3 @@
+kind: Fixed
+body: Preserve DAG `doc_md` in the compiled spec and serve it from the DAG details endpoint.
+time: 2026-12-24T11:54:00.000000+00:00

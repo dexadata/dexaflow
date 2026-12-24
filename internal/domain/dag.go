@@ -92,6 +92,9 @@ type DAGSpec struct {
 	DagVersion    string   `json:"dag_version"`
 	Image         string   `json:"image"`
 	Description   string   `json:"description,omitempty"`
+	// DocMD is the DAG's Markdown documentation (Airflow's doc_md), served by
+	// the details endpoint so the UI shows the Dag Docs button (#2910).
+	DocMD         string   `json:"doc_md,omitempty"`
 	Owner         string   `json:"owner,omitempty"`
 	Tags          []string `json:"tags,omitempty"`
 	Schedule      *string  `json:"schedule,omitempty"`

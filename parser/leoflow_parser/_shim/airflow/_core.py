@@ -494,6 +494,7 @@ class DAG:
         # for the UI): captured so they are not silently dropped. Absent leaves
         # them off the compiled spec, keeping a DAG that sets none unchanged.
         self.description = kwargs.get("description")
+        self.doc_md = kwargs.get("doc_md")
         self.start_date = kwargs.get("start_date")
         self.max_active_runs = kwargs.get("max_active_runs")
         # max_active_tasks caps the task instances active at once in each run
