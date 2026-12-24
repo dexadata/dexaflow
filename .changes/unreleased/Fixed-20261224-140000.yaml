@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The Import Variables dialog failed silently, and selecting several variables or connections to delete answered an error toast: both send `PATCH /api/v2/variables` or `PATCH /api/v2/connections`, which answered `501`. These bulk calls now create, update and delete as on Airflow, with `action_on_existence` and `action_on_non_existence`, through the same path as the single-entity routes, so masked secrets and the audit log behave the same.'
+time: 2026-12-24T14:00:00.000000-03:00
