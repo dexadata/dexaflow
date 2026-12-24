@@ -25,6 +25,23 @@ work a budget does not cover. Because the decision comes before the token and
 the pod, a refused attempt never runs and never holds a credential, on Lite as
 on Cluster.
 
+## What it does not see: deploys
+
+The hook is asked at dispatch, about each task attempt, never at deploy. A
+`dexaflow deploy` (the register, and its dry run in the preflight) runs the
+server's own checks: the image, service account and field allowlists, the
+resource unit, source mode and the tenant's limits. It does not call the
+hook. So a version the hook would refuse registers and becomes current, and
+its first attempt is then refused at dispatch with the hook's reason, after
+the image was built and pushed.
+
+To stop a deploy before the build, put the rule in those checks where it
+fits one (an image or service account the allowlist leaves out, for
+example), or check the compiled `dag.json` in your CI before
+`dexaflow deploy`. A hook call at deploy time would need a request shaped for
+a whole version rather than one attempt, and is tracked in
+[#2827](https://github.com/dexadata/dexaflow/issues/2827).
+
 ## Turn it on
 
 Point `execution.admission.webhook.url` at an endpoint. With the Helm chart:
