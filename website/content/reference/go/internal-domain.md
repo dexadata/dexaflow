@@ -1211,7 +1211,7 @@ type CIOIDCIssuer struct {
 ```
 
 <a name="CalendarBucket"></a>
-## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L318-L322>)
+## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L322-L326>)
 
 CalendarBucket counts a DAG's runs in one state over one day or hour of their logical date, for the calendar tab \(\#1929\).
 
@@ -1224,7 +1224,7 @@ type CalendarBucket struct {
 ```
 
 <a name="CalendarRange"></a>
-## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L326-L328>)
+## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L330-L332>)
 
 CalendarRange bounds the logical dates a calendar reads; a nil bound is open.
 
@@ -1820,7 +1820,7 @@ type DagRegistration struct {
 ```
 
 <a name="DagRun"></a>
-## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L242-L264>)
+## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L242-L268>)
 
 DagRun is an execution of a DAG, identified by dag\_id \+ run\_id.
 
@@ -1847,6 +1847,10 @@ type DagRun struct {
     // DAG's, and hides it when either is null. With no label the operator cannot
     // ask for the current version at all, whatever the API accepts.
     Version string
+    // TriggeredByTaskID is the task of the run that created this one through a
+    // TriggerDagRunOperator (migration 073), empty for a run created any other
+    // way. The API reports such a run as triggered_by operator.
+    TriggeredByTaskID string
 }
 ```
 
@@ -3017,7 +3021,7 @@ type Resources struct {
 ```
 
 <a name="RunTaskInstance"></a>
-## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L310-L314>)
+## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L314-L318>)
 
 RunTaskInstance is a task instance listed across a DAG's runs \(\#1929\), with what its run adds: the run's logical date and the label of the version the run is pinned to.
 
@@ -3266,7 +3270,7 @@ type TaskGroupSpec struct {
 ```
 
 <a name="TaskInstance"></a>
-## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L267-L305>)
+## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L271-L309>)
 
 TaskInstance is an execution of a task within a DagRun.
 
