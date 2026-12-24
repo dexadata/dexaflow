@@ -1,0 +1,7 @@
+schema_version: "1.0"
+dag_id: ui_clickables
+description: Two tasks that succeed, with docs and a default_args owner, for the clickable steps of the UI smoke.
+tags:
+  - e2e
+python_version: "3.11"
+dependencies: []

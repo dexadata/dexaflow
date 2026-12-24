@@ -851,6 +851,10 @@ jobs:
           # with one failing task, driven by test/e2e/ui-airflow-parity.js.
           mkdir -p "$HOME/dexaflow/ui_parity"
           cp test/e2e/ui-parity/dag.py test/e2e/ui-parity/dexaflow.yaml "$HOME/dexaflow/ui_parity/"
+          # The clickables fixture (#2907 to #2914), driven by
+          # test/e2e/ui-clickables.js.
+          mkdir -p "$HOME/dexaflow/ui_clickables"
+          cp test/e2e/ui-clickables/dag.py test/e2e/ui-clickables/dexaflow.yaml "$HOME/dexaflow/ui_clickables/"
           # Lite scaffolds its starter only into an EMPTY workspace, and the
           # fixture above makes it non-empty, so scaffold the "hello" starter
           # the smoke drives (logs, Mark as failed, Clear, Gantt) explicitly.
@@ -873,6 +877,11 @@ jobs:
           for _ in $(seq 1 40); do curl -fsS -H "Authorization: Bearer $TOK" http://localhost:18080/api/v2/dags/ui_parity >/dev/null 2>&1 && break; sleep 3; done
           curl -fsS -X POST -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -d '{}' \
             http://localhost:18080/api/v2/dags/ui_parity/dagRuns >/dev/null 2>&1 || true
+          # And the clickables fixture, whose run must have succeeded before
+          # its steps clear it.
+          for _ in $(seq 1 40); do curl -fsS -H "Authorization: Bearer $TOK" http://localhost:18080/api/v2/dags/ui_clickables >/dev/null 2>&1 && break; sleep 3; done
+          curl -fsS -X POST -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -d '{}' \
+            http://localhost:18080/api/v2/dags/ui_clickables/dagRuns >/dev/null 2>&1 || true
           sleep 10
           # A `timeout` here so a hang in the smoke itself fails loudly, as
           # exit 124 naming the command, rather than running the job out of
@@ -885,12 +894,15 @@ jobs:
           # first run: node takes 45s, and it starts around t+334s of a 900s
           # job, so anything above ~560s is unreachable.
           #
+          # 300s since the clickable steps (#2907 to #2914) joined: they wait
+          # for two runs of a task that sleeps 15s, about a minute more.
+          #
           # The duration prints on BOTH paths. Under `set -e` a bare invocation
           # would skip the echo precisely when the timeout tripped, which is the
           # one case it was added for.
           t0=$SECONDS; rc=0
           LEOFLOW_URL=http://localhost:18080 LEOFLOW_USER="$ADMIN_EMAIL" LEOFLOW_PASS="$PW" \
-            timeout --kill-after=30 180 node test/e2e/ui-smoke.js || rc=$?
+            timeout --kill-after=30 300 node test/e2e/ui-smoke.js || rc=$?
           echo "ui-smoke node run: $((SECONDS - t0))s (rc=$rc)"
           [ "$rc" -eq 0 ] || exit "$rc"
 

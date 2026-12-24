@@ -22,6 +22,7 @@ const { chromium } = require('playwright-core');
 const fs = require('fs');
 const { apiTokensFlow } = require('./ui-api-tokens');
 const { paritySteps } = require('./ui-airflow-parity');
+const { clickableSteps } = require('./ui-clickables');
 
 const URL = process.env.LEOFLOW_URL || 'http://localhost:18080';
 // Without LEOFLOW_USER the bootstrap admin is found by trying the current
@@ -421,6 +422,12 @@ async function resolveUser() {
   // graph, notes, the DAG shape, an unscheduled DAG's Trigger dialog and the
   // next run (ui-airflow-parity.js, on the ui_parity fixture DAG).
   for (const s of paritySteps({ page, url: URL, token: mintToken })) await step(s.name, s.run);
+
+  // Clickable controls checked against Airflow 3.3.2 (#2907 to #2914): Clear
+  // on a whole run, the Task Instances page, Dag Docs and the owner, a
+  // waiting task's dependencies, Import Variables and the bulk deletes
+  // (ui-clickables.js, on the ui_clickables fixture DAG).
+  for (const s of clickableSteps({ page, url: URL, token: mintToken })) await step(s.name, s.run);
 
   // UI plugins (#1456): the job points ui.plugins_dir at test/e2e/ui-plugins,
   // whose run-notes plugin declares a react_app on task instances. Its tab
