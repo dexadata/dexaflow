@@ -240,3 +240,32 @@ func TestDagDetailsIsPausedUponCreation(t *testing.T) {
 		})
 	}
 }
+
+// TestDagDetailsDocMd: details serves doc_md from the current DAG spec, and
+// null when unset or when the spec cannot be read (#2910).
+func TestDagDetailsDocMd(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reader *fakeSpecReader
+		want   string
+	}{
+		{"set", &fakeSpecReader{spec: domain.DAGSpec{DagID: "etl", DocMD: "# ETL\nRuns nightly"}}, `"# ETL\nRuns nightly"`},
+		{"unset", &fakeSpecReader{spec: domain.DAGSpec{DagID: "etl"}}, "null"},
+		{"read error", &fakeSpecReader{err: errors.New("boom")}, "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := uiDagsServerWithSpecs([]domain.DAG{{DagID: "etl"}}, &fakeLatestRuns{}, tc.reader)
+			rec := authGet(srv, http.MethodGet, "/api/v2/dags/etl/details", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("details = %d (%s)", rec.Code, rec.Body.String())
+			}
+			var d map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(d["doc_md"]); got != tc.want {
+				t.Errorf("doc_md = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
