@@ -110,6 +110,9 @@ def compile_dag(
     description = getattr(dag, "description", None)
     if isinstance(description, str) and description:
         spec["description"] = description
+    doc_md = getattr(dag, "doc_md", None)
+    if isinstance(doc_md, str) and doc_md:
+        spec["doc_md"] = doc_md
     start_date = _start_date(dag)
     if start_date:
         spec["start_date"] = start_date
