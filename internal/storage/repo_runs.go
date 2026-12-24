@@ -430,7 +430,8 @@ func (r *Repository) ListTaskInstancesWithFilter(ctx context.Context, tenant, da
 // ClearTaskInstances resets tasks to none for re-run. When onlyFailed is true,
 // only tasks currently in a failed-ish state (failed, upstream_failed,
 // up_for_retry) are reset; with an empty taskIDs and onlyFailed, every failed
-// task in the run is cleared. It returns the number of task instances actually
+// task in the run is cleared, and with an empty taskIDs without onlyFailed,
+// every task of the run is. It returns the number of task instances actually
 // reset.
 //
 // opts carries the two independent run-level decisions, whether to re-open the
@@ -497,15 +498,24 @@ func (r *Repository) clearInTx(ctx context.Context, q *queries.Queries, dag quer
 			return nil, err
 		}
 	}
+	named := len(taskIDs) > 0
+	if !named && !onlyFailed {
+		// No task named and not only the failed ones: the whole run, as
+		// Airflow's "Clear existing tasks" resets every task instance of
+		// the run, successes included.
+		if taskIDs, err = runTaskIDs(ctx, q, run); err != nil {
+			return nil, err
+		}
+	}
 	if versionID.Valid {
 		// Only a task the version the re-run executes declares is reset,
 		// whether or not the run moves: a task instance a past move left
 		// removed, reset to none, would never be planned and the finished
 		// run would never settle again (ADR 0086).
-		named := len(taskIDs) > 0
+		listed := len(taskIDs) > 0
 		taskIDs = declaredOnly(taskIDs, budget, restored)
-		if named && len(taskIDs) == 0 {
-			// Every named task was dropped or already brought back: an
+		if listed && len(taskIDs) == 0 {
+			// Every listed task was dropped or already brought back: an
 			// empty list would mean "every failed task" below.
 			onlyFailed = false
 		}
@@ -597,8 +607,24 @@ func (r *Repository) deleteClearedXComAndState(ctx context.Context, q *queries.Q
 	return nil
 }
 
+// runTaskIDs lists the task ids of every task instance of run, read through
+// q inside the clear's transaction.
+func runTaskIDs(ctx context.Context, q *queries.Queries, run queries.DagRun) ([]string, error) {
+	tis, err := q.ListTaskInstancesByRun(ctx, queries.ListTaskInstancesByRunParams{TenantID: run.TenantID, DagRunID: run.ID})
+	if err != nil {
+		return nil, fmt.Errorf("listing the task instances of the cleared run: %w", err)
+	}
+	ids := make([]string, 0, len(tis))
+	for _, ti := range tis {
+		ids = append(ids, ti.TaskID)
+	}
+	return ids, nil
+}
+
 // resetTaskInstances applies the clear semantics: a specific task list, or (with
-// an empty list and onlyFailed) every failed task in the run. Each reset restores
+// an empty list and onlyFailed) every failed task in the run. clearInTx turns
+// an empty list without onlyFailed into the run's whole task list first; an
+// empty list without onlyFailed reaching here resets nothing. Each reset restores
 // the task's retry budget from budget. It returns the ids of the task instances
 // it reset.
 func resetTaskInstances(ctx context.Context, q *queries.Queries, run queries.DagRun, taskIDs []string, onlyFailed bool, budget clearRetryBudget) ([]string, error) {
