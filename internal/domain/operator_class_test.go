@@ -58,3 +58,20 @@ func TestLegacyOperatorName(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorNamePrefersDisplayName(t *testing.T) {
+	cases := []struct {
+		task TaskSpec
+		want string
+	}{
+		{TaskSpec{Type: TaskTypeBash, OperatorDisplayName: "EmptyOperator"}, "EmptyOperator"},
+		{TaskSpec{Type: TaskTypePython, OperatorDisplayName: "@task"}, "@task"},
+		{TaskSpec{Type: TaskTypePython, Branch: &BranchSpec{Kind: BranchKindBranch}, OperatorDisplayName: "@task.branch"}, "@task.branch"},
+		{TaskSpec{Type: TaskTypeBash}, "BashOperator"},
+	}
+	for _, tc := range cases {
+		if got := tc.task.OperatorName(); got != tc.want {
+			t.Errorf("OperatorName(%+v) = %q, want %q", tc.task, got, tc.want)
+		}
+	}
+}
