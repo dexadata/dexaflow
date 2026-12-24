@@ -219,6 +219,10 @@ type DagRun struct {
 	// DAG's, and hides it when either is null. With no label the operator cannot
 	// ask for the current version at all, whatever the API accepts.
 	Version string
+	// TriggeredByTaskID is the task of the run that created this one through a
+	// TriggerDagRunOperator (migration 073), empty for a run created any other
+	// way. The API reports such a run as triggered_by operator.
+	TriggeredByTaskID string
 }
 
 // TaskInstance is an execution of a task within a DagRun.
