@@ -1324,7 +1324,7 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 	}
 	status, header, raw, landed, uerr := sendRegister(ctx, r, spec.DagID, post)
 	if landed {
-		return landedResult(out, r, spec.DagID)
+		return landedResult(ctx, out, r, spec.DagID)
 	}
 	if uerr != nil {
 		return deployResult{}, uerr

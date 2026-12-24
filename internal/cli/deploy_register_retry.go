@@ -2,6 +2,9 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,7 +37,7 @@ func postVersionRetrying(ctx context.Context, p versionPost, waits []time.Durati
 	for attempt := 0; ; attempt++ {
 		status, header, body, err = postVersion(ctx, p)
 		retried = attempt > 0
-		if (err == nil && !retryableRegisterStatus(status)) || attempt == len(waits) || ctx.Err() != nil {
+		if !retryableRegisterAttempt(status, err) || attempt == len(waits) || ctx.Err() != nil {
 			return status, header, body, retried, err
 		}
 		select {
@@ -43,6 +46,32 @@ func postVersionRetrying(ctx context.Context, p versionPost, waits []time.Durati
 		case <-time.After(waits[attempt]):
 		}
 	}
+}
+
+// retryableRegisterAttempt reports whether an attempt that answered status
+// (0 for none) with err may be sent again: a gateway error, or a request
+// that got no answer because the connection failed or timed out. An answer
+// the server gave, a request that could not be built and a certificate
+// error do not heal in seconds.
+func retryableRegisterAttempt(status int, err error) bool {
+	if status != 0 {
+		return retryableRegisterStatus(status)
+	}
+	if err == nil {
+		return false
+	}
+	var ue *url.Error
+	if !errors.As(err, &ue) || ue.Op == "parse" {
+		return false
+	}
+	var (
+		unknownAuthority x509.UnknownAuthorityError
+		invalid          x509.CertificateInvalidError
+		hostname         x509.HostnameError
+		verification     *tls.CertificateVerificationError
+	)
+	return !errors.As(err, &unknownAuthority) && !errors.As(err, &invalid) &&
+		!errors.As(err, &hostname) && !errors.As(err, &verification)
 }
 
 // versionLanded reports whether the version labeled label is the DAG's
@@ -82,7 +111,10 @@ func versionLanded(ctx context.Context, serverURL, token, dagID, label, digestRe
 
 // landedResult is the result of a register that failed to answer but whose
 // version is current (versionLanded): the deploy succeeded.
-func landedResult(out io.Writer, r registerRequest, dagID string) (deployResult, error) {
+// The dbt manifest is stored with the version as after any register; the
+// register's own answer (its warnings, the pause state, the links) was lost.
+func landedResult(ctx context.Context, out io.Writer, r registerRequest, dagID string) (deployResult, error) {
+	uploadDbtManifests(ctx, r.warn, r.serverURL, r.token, dagID, r.output, []byte(fmt.Sprintf(`{"version":%q}`, r.version)))
 	res := deployResult{DagID: dagID, Version: r.version, Image: r.digestRef, Digest: digestOf(r.digestRef), Status: deployStatusRegistered}
 	_, err := fmt.Fprintf(out, "Deployed %s -> %s\n  image %s\n  registered version %s (the register got no clean answer, but the version is current on the server)\n",
 		dagID, r.serverURL, r.digestRef, r.version)
@@ -91,7 +123,8 @@ func landedResult(out io.Writer, r registerRequest, dagID string) (deployResult,
 
 // sendRegister posts the register with retries (postVersionRetrying). landed
 // is true when no attempt got a clean answer (no answer, or a gateway error
-// after the last retry) but the version is current with this digest
+// after the last retry), or a retry was refused with a 409, but the version
+// is current with this digest
 // (versionLanded): the register committed. A retry answered 200 ("already
 // registered") whose version is current is an earlier attempt's register
 // whose answer was lost, so its status reads as 201.
@@ -99,6 +132,11 @@ func sendRegister(ctx context.Context, r registerRequest, dagID string, post ver
 	status, header, raw, retried, err := postVersionRetrying(ctx, post, r.retryWaits)
 	if err != nil || retryableRegisterStatus(status) {
 		return status, header, raw, versionLanded(ctx, r.serverURL, r.token, dagID, r.version, r.digestRef), err
+	}
+	// A server without the expected-current check (before 0.6.4) can refuse
+	// the retry of a register that already committed with a 409.
+	if retried && status == http.StatusConflict && versionLanded(ctx, r.serverURL, r.token, dagID, r.version, r.digestRef) {
+		return status, header, raw, true, nil
 	}
 	if retried && status == http.StatusOK && versionLanded(ctx, r.serverURL, r.token, dagID, r.version, r.digestRef) {
 		status = http.StatusCreated
