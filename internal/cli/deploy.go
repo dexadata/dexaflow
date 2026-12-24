@@ -1325,7 +1325,8 @@ func warnPausedIgnored(w io.Writer, asked, got *bool) {
 // not be. tail is printed after the line.
 func reportUnchanged(out io.Writer, dagID, version string, answer registerAnswer, tail string) error {
 	switch {
-	case answer.Current == nil:
+	case answer.Current == nil || (!*answer.Current && answer.CurrentVersion == ""):
+		// An older server, or a DAG with no current version to name.
 		_, err := fmt.Fprintf(out,
 			"warning: %s was already registered as version %s with this exact content; nothing new was registered, and it may not be the current version\n%s",
 			dagID, version, tail)

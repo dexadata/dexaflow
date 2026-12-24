@@ -1164,10 +1164,6 @@ type Querier interface {
 	// the run row the janitor holds, and waiting would deadlock; the janitor skips
 	// the batch and retries on a later cycle.
 	LockTaskInstancesOfRuns(ctx context.Context, arg LockTaskInstancesOfRunsParams) ([]LockTaskInstancesOfRunsRow, error)
-	// Serializes the registers that would create a DAG in a tenant with
-	// max_dags, until their transactions end, so each one counts the DAGs the
-	// one before it committed (#2830).
-	LockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) error
 	// Serializes the admin user changes of one tenant for the rest of the
 	// transaction (#2229), so two admins removing each other's admin role, or
 	// deactivating each other, at the same time cannot both pass the check that
@@ -1849,6 +1845,12 @@ type Querier interface {
 	// the previous release archived carries epoch 0, so its try reads as epoch 0
 	// alone. Epoch 0 is always read as well, since every pre-upgrade log has it.
 	TryAttemptEpochBounds(ctx context.Context, arg TryAttemptEpochBoundsParams) (TryAttemptEpochBoundsRow, error)
+	// Serializes the registers that would create a DAG in a tenant with
+	// max_dags, until their transactions end, so each one counts the DAGs the
+	// one before it committed (#2830). It does not wait: the caller retries for
+	// a bounded time, so a burst of first registers cannot each hold a pool
+	// connection without limit.
+	TryLockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) (bool, error)
 	// Rewrite one row's ciphertext in place during a key rotation. It touches only
 	// the two encrypted columns, so a re-encryption can never alter a connection's
 	// identity, host, or any field a user set.

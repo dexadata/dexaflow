@@ -204,18 +204,6 @@ func (q *Queries) ListTenantRolePermissions(ctx context.Context, name string) ([
 	return items, nil
 }
 
-const lockTenantDagCreation = `-- name: LockTenantDagCreation :exec
-SELECT pg_advisory_xact_lock(hashtextextended('dexaflow.max_dags:' || $1::uuid::text, 0))
-`
-
-// Serializes the registers that would create a DAG in a tenant with
-// max_dags, until their transactions end, so each one counts the DAGs the
-// one before it committed (#2830).
-func (q *Queries) LockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, lockTenantDagCreation, tenantID)
-	return err
-}
-
 const reserveTenantDailyRun = `-- name: ReserveTenantDailyRun :execrows
 UPDATE tenants
 SET runs_day_count = CASE WHEN runs_day = (now() AT TIME ZONE 'UTC')::date THEN runs_day_count + 1 ELSE 1 END,
@@ -286,6 +274,22 @@ func (q *Queries) TenantHasDefaultPool(ctx context.Context, name string) (bool, 
 	var has_default bool
 	err := row.Scan(&has_default)
 	return has_default, err
+}
+
+const tryLockTenantDagCreation = `-- name: TryLockTenantDagCreation :one
+SELECT pg_try_advisory_xact_lock(hashtextextended('dexaflow.max_dags:' || $1::uuid::text, 0))
+`
+
+// Serializes the registers that would create a DAG in a tenant with
+// max_dags, until their transactions end, so each one counts the DAGs the
+// one before it committed (#2830). It does not wait: the caller retries for
+// a bounded time, so a burst of first registers cannot each hold a pool
+// connection without limit.
+func (q *Queries) TryLockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockTenantDagCreation, tenantID)
+	var pg_try_advisory_xact_lock bool
+	err := row.Scan(&pg_try_advisory_xact_lock)
+	return pg_try_advisory_xact_lock, err
 }
 
 const updateTenantLimits = `-- name: UpdateTenantLimits :exec
