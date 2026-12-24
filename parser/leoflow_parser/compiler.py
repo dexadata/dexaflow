@@ -83,8 +83,9 @@ def compile_dag(
     schedule = _schedule(dag)
     if schedule is not None:
         spec["schedule"] = schedule
-    if config.get("owner"):
-        spec["owner"] = config["owner"]
+    owner = config.get("owner") or (getattr(dag, "default_args", None) or {}).get("owner")
+    if isinstance(owner, str) and owner:
+        spec["owner"] = owner
     tags = config.get("tags") or sorted(getattr(dag, "tags", []) or [])
     if tags:
         spec["tags"] = list(tags)
