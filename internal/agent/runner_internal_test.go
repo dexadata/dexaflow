@@ -266,6 +266,59 @@ func TestRunContextEnvStampsTheDagVersion(t *testing.T) {
 	}
 }
 
+// Every task process gets Airflow's AIRFLOW_CTX_* context variables, as the
+// Task SDK's task runner exports them before execute (#2905): code and bash
+// commands that read them find the run's identity, whatever the task type.
+func TestRunContextEnvExportsAirflowContextVariables(t *testing.T) {
+	env := runContextEnv(&agentv1.TaskSpec{
+		DagId: "etl", TaskId: "load", RunId: "01a29930-7036-75d4-9ab3-7a44d02d0557",
+		AirflowRunId: "scheduled__2026-12-24T00:00:00+00:00", TryNumber: 2,
+		LogicalDate: "2026-12-24T00:00:00Z", Owner: "data-team",
+	}, 0)
+	for _, want := range []string{
+		"AIRFLOW_CTX_DAG_ID=etl",
+		"AIRFLOW_CTX_TASK_ID=load",
+		"AIRFLOW_CTX_DAG_RUN_ID=scheduled__2026-12-24T00:00:00+00:00",
+		"AIRFLOW_CTX_TRY_NUMBER=2",
+		// Python's datetime.isoformat(), as Airflow writes it.
+		"AIRFLOW_CTX_LOGICAL_DATE=2026-12-24T00:00:00+00:00",
+		"AIRFLOW_CTX_DAG_OWNER=data-team",
+	} {
+		if !slices.Contains(env, want) {
+			t.Errorf("env lacks %s: %v", want, env)
+		}
+	}
+}
+
+// A DAG with no owner reads Airflow's default owner, and a run with no
+// logical date has no AIRFLOW_CTX_LOGICAL_DATE, as on Airflow.
+func TestRunContextEnvAirflowContextDefaults(t *testing.T) {
+	env := runContextEnv(&agentv1.TaskSpec{DagId: "etl", TaskId: "load", RunId: "r", TryNumber: 1}, 0)
+	if !slices.Contains(env, "AIRFLOW_CTX_DAG_OWNER=airflow") {
+		t.Errorf("env = %v, want the default owner airflow", env)
+	}
+	if !slices.Contains(env, "AIRFLOW_CTX_DAG_RUN_ID=r") {
+		t.Errorf("env = %v, want the internal run id from an older control plane", env)
+	}
+	if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "AIRFLOW_CTX_LOGICAL_DATE=") }) {
+		t.Errorf("a run with no logical date stamped one: %v", env)
+	}
+}
+
+func TestAirflowISOFormat(t *testing.T) {
+	for in, want := range map[string]string{
+		"2026-12-24T00:00:00Z":           "2026-12-24T00:00:00+00:00",
+		"2026-12-24T05:06:07.5Z":         "2026-12-24T05:06:07.500000+00:00",
+		"2026-12-24T05:06:07.123456789Z": "2026-12-24T05:06:07.123456+00:00",
+		"2026-12-24T02:00:00-03:00":      "2026-12-24T05:00:00+00:00",
+		"not a date":                     "",
+	} {
+		if got := airflowISOFormat(in); got != want {
+			t.Errorf("airflowISOFormat(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // The task context's run_id is the run's Airflow run_id, not the internal id
 // of the attempt (#2839). A control plane that predates the field sends none:
 // the internal id is all there is.
