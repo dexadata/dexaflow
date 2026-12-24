@@ -217,9 +217,9 @@ func implicitServer(cfg *config.Config, path string) (serverURL, source string) 
 	case cfg.LiteExecutor == "":
 		return cfg.ServerURL, "the default"
 	case cfg.LitePort != 0:
-		return devURL(cfg.LitePort), "lite_port in " + path
+		return devURL(cfg.LitePort), "the Local port set in " + path
 	default:
-		return devURL(devDefaultPort), "Lite's default port, as no lite_port is set in " + path
+		return devURL(devDefaultPort), "Dexaflow Local's default port, as no port is set in " + path
 	}
 }
 

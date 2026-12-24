@@ -48,7 +48,7 @@ const (
 func newLitePostgresCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "postgres",
-		Short: "Manage the PostgreSQL major of this Lite install's datastore.",
+		Short: "Manage the PostgreSQL major of this Local install's datastore.",
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newLitePostgresUpgradeCommand())
@@ -59,15 +59,15 @@ func newLitePostgresUpgradeCommand() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Move this Lite install's PostgreSQL 16 datastore to PostgreSQL 18.",
-		Long: "upgrade moves this Lite install's datastore from PostgreSQL 16 to 18. New installs start on 18;\n" +
+		Short: "Move this Local install's PostgreSQL 16 datastore to PostgreSQL 18.",
+		Long: "upgrade moves this Local install's datastore from PostgreSQL 16 to 18. New installs start on 18;\n" +
 			"an install from before 0.6.1 keeps 16 until you run this.\n\n" +
-			"Stop `dexaflow lite` first: the command refuses while a Lite server runs. It dumps the Lite\n" +
+			"Stop `dexaflow local` first: the command refuses while a Local server runs. It dumps the Local\n" +
 			"database with the PostgreSQL 16 tools, restores it into a new 18 cluster (the managed Postgres)\n" +
 			"or a new volume (the Docker Postgres), and checks that the schema version and the number of rows\n" +
-			"in every table match. Only then does Lite switch to 18.\n\n" +
+			"in every table match. Only then does Dexaflow Local switch to 18.\n\n" +
 			"The 16 data is never deleted: the managed data dir is moved to ~/.dexaflow/" + pgUpgradeBackup + " and the\n" +
-			"Docker volume <project>_" + dockerPG16Volume + " is left in place. Remove them once Lite runs well on 18.\n" +
+			"Docker volume <project>_" + dockerPG16Volume + " is left in place. Remove them once Dexaflow Local runs well on 18.\n" +
 			"If the command is interrupted, run it again: before the switch the 16 data is untouched, and\n" +
 			"after it the command finishes the switch.",
 		Args: cobra.NoArgs,
@@ -85,7 +85,7 @@ func runPostgresUpgrade(cmd *cobra.Command, yes bool) error {
 		return fmt.Errorf("resolving home dir: %w", err)
 	}
 	if inv := invokingUserHome(); inv != "" && inv != home {
-		return fmt.Errorf("run `dexaflow lite postgres upgrade` as the user who runs `dexaflow lite` (without sudo): this process resolves its datastore under %s", home)
+		return fmt.Errorf("run `dexaflow local postgres upgrade` as the user who runs `dexaflow local` (without sudo): this process resolves its datastore under %s", home)
 	}
 	root := stateDirIn(home)
 	ctx := cmdContext(cmd)
@@ -193,7 +193,7 @@ func (before pgSnapshot) diff(after pgSnapshot) []string {
 
 // errNoLiteDatabase reports a datastore with no Lite database yet: there is
 // nothing to move, only the cluster or volume to replace.
-var errNoLiteDatabase = errors.New("no Lite database yet")
+var errNoLiteDatabase = errors.New("no Local database yet")
 
 // lockForUpgrade connects to dsn and takes the key-migration lock in exclusive
 // mode, which a running Lite server holds in shared mode: a server running
@@ -215,7 +215,7 @@ func lockForUpgrade(ctx context.Context, dsn, name string) (*pgx.Conn, error) {
 	}
 	if !ok {
 		_ = conn.Close(ctx) //nolint:errcheck // already refusing
-		return nil, fmt.Errorf("refusing to upgrade: a Lite server is running against %s; stop `dexaflow lite` first (nothing was changed)", name)
+		return nil, fmt.Errorf("refusing to upgrade: a Local server is running against %s; stop `dexaflow local` first (nothing was changed)", name)
 	}
 	return conn, nil
 }
@@ -245,7 +245,7 @@ func verifyRestore(ctx context.Context, dsn string, before pgSnapshot) error {
 		return err
 	}
 	if d := before.diff(after); len(d) > 0 {
-		return fmt.Errorf("the PostgreSQL 18 copy does not match the 16 data, so Lite stays on 16:\n  %s", strings.Join(d, "\n  "))
+		return fmt.Errorf("the PostgreSQL 18 copy does not match the 16 data, so Dexaflow Local stays on 16:\n  %s", strings.Join(d, "\n  "))
 	}
 	return nil
 }
@@ -311,7 +311,7 @@ func upgradeManagedPostgres(ctx context.Context, cmd *cobra.Command, root string
 	if swapErr := finishManagedSwap(root); swapErr != nil {
 		return true, swapErr
 	}
-	devPrintf(out, "✓ the managed Postgres runs PostgreSQL 18. The 16 data is in %s; remove it once Lite runs well.\n",
+	devPrintf(out, "✓ the managed Postgres runs PostgreSQL 18. The 16 data is in %s; remove it once Dexaflow Local runs well.\n",
 		filepath.Join(root, pgUpgradeBackup))
 	return true, nil
 }
@@ -351,7 +351,7 @@ func dumpManaged16(ctx context.Context, cmd *cobra.Command, root, stage string) 
 	if before, err = snapshotDatabase(ctx, conn); err != nil {
 		return before, false, err
 	}
-	devPrintln(out, "▸ dumping the Lite database with PostgreSQL 16 …")
+	devPrintln(out, "▸ dumping the Local database with PostgreSQL 16 …")
 	dump := filepath.Join(stage, pgUpgradeDump)
 	if err := runTool(ctx, nil, io.Discard, filepath.Join(binDir, "pg_dump"),
 		"--format=custom", "--dbname="+dsns.database, "--file="+dump); err != nil {
@@ -468,7 +468,7 @@ func pathExists(path string) bool {
 // place.
 func managedUpgradePending(root string) error {
 	if fileExists(filepath.Join(root, pgUpgradeJournal)) {
-		return errors.New("an upgrade of the managed Postgres to PostgreSQL 18 was interrupted; run `dexaflow lite postgres upgrade` to finish it")
+		return errors.New("an upgrade of the managed Postgres to PostgreSQL 18 was interrupted; run `dexaflow local postgres upgrade` to finish it")
 	}
 	return nil
 }
@@ -509,7 +509,7 @@ func upgradeDockerPostgres(ctx context.Context, cmd *cobra.Command, root string,
 		return false, err
 	}
 	if !composeDeclaresService(cf, dockerPG16Service) {
-		return false, fmt.Errorf("%s does not declare the %s service, so this command cannot reach the PostgreSQL 16 data; restore the managed compose (remove the file and run `dexaflow lite` once)", cf, dockerPG16Service)
+		return false, fmt.Errorf("%s does not declare the %s service, so this command cannot reach the PostgreSQL 16 data; restore the managed compose (remove the file and run `dexaflow local` once)", cf, dockerPG16Service)
 	}
 	port := devDBPort(devDir)
 	name := fmt.Sprintf("the Docker Postgres (volume %s_%s, localhost:%d)", project, dockerPG16Volume, port)
@@ -524,13 +524,13 @@ func upgradeDockerPostgres(ctx context.Context, cmd *cobra.Command, root string,
 		return true, fmt.Errorf("recording the upgrade: %w", err)
 	}
 	if err := runDockerUpgrade(ctx, cmd, cf, project, devDir, has18); err != nil {
-		return true, fmt.Errorf("%w\n  the PostgreSQL 16 data in volume %s_%s is unchanged and Lite keeps using it; run the command again after fixing this",
+		return true, fmt.Errorf("%w\n  the PostgreSQL 16 data in volume %s_%s is unchanged and Dexaflow Local keeps using it; run the command again after fixing this",
 			err, project, dockerPG16Volume)
 	}
 	if err := os.Remove(marker); err != nil {
 		return true, fmt.Errorf("recording the finished upgrade: %w", err)
 	}
-	devPrintf(cmd.OutOrStdout(), "✓ the Docker Postgres runs PostgreSQL 18. The 16 data is in volume %s_%s; remove it with `docker volume rm %s_%s` once Lite runs well.\n",
+	devPrintf(cmd.OutOrStdout(), "✓ the Docker Postgres runs PostgreSQL 18. The 16 data is in volume %s_%s; remove it with `docker volume rm %s_%s` once Dexaflow Local runs well.\n",
 		project, dockerPG16Volume, project, dockerPG16Volume)
 	return true, nil
 }
@@ -626,7 +626,7 @@ func dumpDocker16(ctx context.Context, compose dockerCompose, dsn, path string, 
 	if before, err = snapshotDatabase(ctx, conn); err != nil {
 		return before, false, err
 	}
-	devPrintln(out, "▸ dumping the Lite database with PostgreSQL 16 …")
+	devPrintln(out, "▸ dumping the Local database with PostgreSQL 16 …")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // our own dump under ~/.dexaflow/dev
 	if err != nil {
 		return before, false, fmt.Errorf("creating the dump: %w", err)

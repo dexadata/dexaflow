@@ -46,7 +46,7 @@ with DAG("my_pipeline", schedule="@daily", catchup=False, tags=["etl"]):
   `EmptyOperator` (from `airflow.providers.standard.operators.empty`), and any
   provider operator or sensor, which runs in a pod. Declare the provider's
   package in `dexaflow.yaml` `dependencies`, or compile fails.
-- Every task runs in its own pod (Cluster) or subprocess (Lite). Pass data
+- Every task runs in its own pod (Cluster) or subprocess (Local). Pass data
   between tasks with return values (XCom), not files or globals.
 - A new DAG starts paused on its first deploy to a cluster. Pass
   `is_paused_upon_creation=False` to start it active.
@@ -93,7 +93,7 @@ A `tasks:` entry naming a task the DAG does not have is a compile error.
 dexaflow validate dags/my_pipeline            # schema and syntax, sub-second
 dexaflow validate --parse dags/my_pipeline    # also imports dag.py, as compile does
 dexaflow compile dags/my_pipeline             # writes dag.json, nothing is pushed
-dexaflow lite dags/my_pipeline                # run it locally with hot reload
+dexaflow local dags/my_pipeline                # run it locally with hot reload
 ```
 
 `validate` and `compile` prove the DAG's structure, not that every task can

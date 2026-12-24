@@ -1,13 +1,16 @@
 ---
 aliases:
+  - /cli/leoflow_local_postgres.html
+  - /reference/cli/leoflow_local_postgres/
   - /cli/leoflow_lite_postgres.html
   - /reference/cli/leoflow_lite_postgres/
-title: "dexaflow lite postgres"
-linkTitle: "lite postgres"
+  - /reference/cli/dexaflow_lite_postgres/
+title: "dexaflow local postgres"
+linkTitle: "local postgres"
 weight: 50
 ---
 
-Manage the PostgreSQL major of this Lite install's datastore.
+Manage the PostgreSQL major of this Local install's datastore.
 
 ### Options
 
@@ -26,6 +29,6 @@ Manage the PostgreSQL major of this Lite install's datastore.
 
 ### SEE ALSO
 
-* [dexaflow lite](/reference/cli/dexaflow_lite/)	 - Run Dexaflow Lite locally with hot reload.
-* [dexaflow lite postgres upgrade](/reference/cli/dexaflow_lite_postgres_upgrade/)	 - Move this Lite install's PostgreSQL 16 datastore to PostgreSQL 18.
+* [dexaflow local](/reference/cli/dexaflow_local/)	 - Run Dexaflow Local with hot reload.
+* [dexaflow local postgres upgrade](/reference/cli/dexaflow_local_postgres_upgrade/)	 - Move this Local install's PostgreSQL 16 datastore to PostgreSQL 18.
 

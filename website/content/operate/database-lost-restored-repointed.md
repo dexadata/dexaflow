@@ -2,7 +2,7 @@
 title: "Database lost, restored or repointed"
 linkTitle: Database lost or replaced
 weight: 52
-description: "What a Dexaflow control plane does when its database is emptied, restored from a backup, failed over or repointed under it, on Helm and on Lite, and the command that recovers each case."
+description: "What a Dexaflow control plane does when its database is emptied, restored from a backup, failed over or repointed under it, on Helm and on Dexaflow Local, and the command that recovers each case."
 ---
 
 A control plane's database can change under a release that is already
@@ -105,9 +105,9 @@ schema that is ahead or dirty, nor a database reported as `database replaced`,
 so the table above is unchanged for an emptied or foreign database. It does
 make the `schema behind` rows recover with no command.
 
-## Lite
+## Local
 
-Lite owns its database: `dexaflow lite` runs on its own managed or Docker
+Dexaflow Local owns its database: `dexaflow local` runs on its own managed or Docker
 Postgres, ignores `DEXAFLOW_DATABASE_URL` and `LEOFLOW_DATABASE_URL`, and
 applies the embedded migrations before it starts the server. So it has no
 installation id and no `database replaced` state, and repointing it is not a
@@ -115,10 +115,10 @@ case.
 
 | What happened | What to run |
 |---|---|
-| The datastore under `~/.dexaflow` was deleted or lost | `dexaflow lite` starts on a new, empty database. To get the data back, stop it and restore a backup: `dexaflow lite restore --input <archive> --force`, then `dexaflow lite` ([backup and restore](/operate/backup-restore/#restore)). |
-| A backup was restored, older than the binary | Nothing: `dexaflow lite` applies the missing migrations as it starts. An archive newer than the binary is refused by the restore. |
-| A server run on its own reports `schema absent` or `schema behind` | `dexaflow db migrate`, or restart `dexaflow lite`. |
-| A migration was interrupted | Follow [an interrupted migration](/operate/upgrades/version-notes/#an-interrupted-migration), then start `dexaflow lite` again. |
+| The datastore under `~/.dexaflow` was deleted or lost | `dexaflow local` starts on a new, empty database. To get the data back, stop it and restore a backup: `dexaflow local restore --input <archive> --force`, then `dexaflow local` ([backup and restore](/operate/backup-restore/#restore)). |
+| A backup was restored, older than the binary | Nothing: `dexaflow local` applies the missing migrations as it starts. An archive newer than the binary is refused by the restore. |
+| A server run on its own reports `schema absent` or `schema behind` | `dexaflow db migrate`, or restart `dexaflow local`. |
+| A migration was interrupted | Follow [an interrupted migration](/operate/upgrades/version-notes/#an-interrupted-migration), then start `dexaflow local` again. |
 
 ## Avoid it
 

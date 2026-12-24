@@ -105,18 +105,18 @@ func keyStateMessages(st keyState, scanned string) []string {
 	case st.legacy:
 		out = append(out,
 			"  WARNING: your connection secrets are encrypted with a key published in this repository,",
-			"           which every Lite install shares. Anyone who obtains your datastore can read them.",
-			"           Run `dexaflow lite migrate-key` to move them onto a key only this install has;",
-			"           Lite must be stopped while it runs.")
+			"           which every Local install shares. Anyone who obtains your datastore can read them.",
+			"           Run `dexaflow local migrate-key` to move them onto a key only this install has;",
+			"           Dexaflow Local must be stopped while it runs.")
 	case st.pending:
 		out = append(out,
 			"  WARNING: a key migration was started and has not finished; both keys are still needed.",
-			"           Stop Lite and run `dexaflow lite migrate-key` to finish it.")
+			"           Stop Dexaflow Local and run `dexaflow local migrate-key` to finish it.")
 	}
 	if st.stranded > 0 {
 		out = append(out, fmt.Sprintf("  WARNING: %s under the published key and this install cannot read them;",
 			countOf(st.stranded, "stored secret is", "stored secrets are")),
-			"           stop Lite and run `dexaflow lite migrate-key` to recover them.")
+			"           stop Dexaflow Local and run `dexaflow local migrate-key` to recover them.")
 	}
 	if st.unreadable > 0 {
 		out = append(out, fmt.Sprintf("  WARNING: %s under no key this install records; they cannot be used until",

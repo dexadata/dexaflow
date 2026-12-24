@@ -77,7 +77,7 @@ const sessionKeeperHTML = `<script>` +
 // injected into the served shell in the Lite edition so the local environment is
 // never mistaken for production. The slate gray (with white text) reads well on
 // both the light and dark UI themes; pointer-events:none keeps it click-through.
-const liteBannerHTML = `<div id="leoflow-lite-banner">LITE</div>` +
+const liteBannerHTML = `<div id="leoflow-lite-banner">LOCAL</div>` +
 	`<style>#leoflow-lite-banner{position:fixed;top:0;left:50%;transform:translateX(-50%);` +
 	`z-index:2147483647;background:rgba(100,116,139,.92);color:#fff;` +
 	`font:600 11px/1.7 system-ui,-apple-system,sans-serif;padding:1px 16px;` +

@@ -7,18 +7,18 @@ aliases:
 title: The local dev loop
 linkTitle: Local dev loop
 weight: 20
-description: Two inner loops for working on Dexaflow from source — the dexaflow lite hot-reload loop for DAGs, and make lite-redeploy for Go changes.
+description: Two inner loops for working on Dexaflow from source, the dexaflow local hot-reload loop for DAGs, and make lite-redeploy for Go changes.
 ---
 
 Working on Dexaflow from source has **two inner loops**, and you pick by what you
 changed:
 
 - **Iterating on a DAG** (Python/YAML) — use the
-  [`dexaflow lite` hot-reload loop](#the-dexaflow-lite-hot-reload-loop): save a file,
+  [`dexaflow local` hot-reload loop](#the-dexaflow-local-hot-reload-loop): save a file,
   the watcher recompiles and registers a new version in seconds.
 - **Iterating on the control plane, agent, or CLI** (Go) — use
   [`make lite-redeploy`](#redeploying-go-changes-make-lite-redeploy): it rebuilds all
-  three binaries, swaps them in lockstep, and reboots `dexaflow lite`.
+  three binaries, swaps them in lockstep, and reboots `dexaflow local`.
 
 Neither loop goes near `git tag` or the release pipeline — that keeps release tags
 clean.
@@ -60,37 +60,37 @@ ci-local clean, but 2 gate(s) did not run and CI will run them:
 In the devcontainer every gate runs except the chart unit tests, which need
 helm and its unittest plugin.
 
-## The `dexaflow lite` hot-reload loop
+## The `dexaflow local` hot-reload loop
 
-`dexaflow lite` runs the whole stack locally — control plane, the embedded Airflow
+`dexaflow local` runs the whole stack locally, control plane, the embedded Airflow
 UI, and a real executor — against an **isolated local database**, and
-**hot-reloads on every save**. The UI is served on a Lite port (default
-**8088**), marked with the **LITE** badge, so it never collides with a demo or
+**hot-reloads on every save**. The UI is served on a Local port (default
+**8088**), marked with the **LOCAL** badge, so it never collides with a demo or
 production instance.
 
 This page is the **from-source** loop for working on Dexaflow itself:
 
 ```bash
 make dev-install            # build + put dexaflow / server / agent on your PATH
-dexaflow lite provision          # provision local dev deps (base image, local DB)
+dexaflow local provision          # provision local dev deps (base image, local DB)
 dexaflow init dags/my_dag    # scaffold a project
-dexaflow lite dags/my_dag    # hot-reload at http://localhost:8088 (marked LITE)
+dexaflow local dags/my_dag    # hot-reload at http://localhost:8088 (marked LOCAL)
 ```
 
 {{% alert title="Login" color="info" %}}
 If you ran [`dexaflow setup`](/get-started/installation/#what-dexaflow-setup-does) (the
-end-user installer does), Lite enforces a real **admin login** — recover it
-with `dexaflow lite reset-password`. A bare source checkout without that
+end-user installer does), Local enforces a real **admin login**, recover it
+with `dexaflow local reset-password`. A bare source checkout without that
 config falls back to no-auth (loopback only) with a warning, for a quick loop.
 A no-auth instance answers only requests addressed to `localhost` or a loopback
 address, and refuses a change sent from another site's page, so a web page you
 open cannot drive it.
 {{% /alert %}}
 
-(End users install Lite with one command — see [Installation](/get-started/installation/).)
+(End users install Dexaflow Local with one command, see [Installation](/get-started/installation/).)
 
-{{% alert title="Reaching Lite from another machine" color="info" %}}
-Lite binds **loopback** (`127.0.0.1`) by default, so the UI opens on the
+{{% alert title="Reaching Local from another machine" color="info" %}}
+Dexaflow Local binds **loopback** (`127.0.0.1`) by default, so the UI opens on the
 machine running it. To reach it from your internal network/VPN (e.g. a
 headless box), pass `--host 0.0.0.0` — **only with a configured admin login**
 (a no-auth instance is always forced back to loopback) and only on a trusted
@@ -99,19 +99,19 @@ network. Otherwise, an SSH tunnel works without exposing anything:
 {{% /alert %}}
 
 {{% alert title="Edit in the browser" color="success" %}}
-Lite includes a small built-in code editor (Python/YAML highlighting, file
+Local includes a small built-in code editor (Python/YAML highlighting, file
 tree) — click the **IDE** button in the UI, or open `/ide`. See
-[The Lite web editor](/author-dags/lite-web-editor/).
+[The Local web editor](/author-dags/local-web-editor/).
 {{% /alert %}}
 
 {{% alert title="Removing a DAG" color="info" %}}
-Two ways to deregister a DAG from the Lite registry:
+Two ways to deregister a DAG from the Local registry:
 
 - **Delete the project directory** — the watcher's per-tick set-diff
   notices the project vanished from disk and calls the control plane's
   hard-delete endpoint (cascades versions, runs, task instances, XCom).
   Logged on stderr: `✗ removed dag "my_dag" from registry (folder gone)`.
-- **`dexaflow lite forget <dag_id>`** — explicit deregister via the Lite
+- **`dexaflow local forget <dag_id>`**, explicit deregister via the Local
   DB. Use it to remove a DAG without touching the source files (e.g.
   paused work on an example you'll come back to). Flags: `--all`
   (deregister everything), `--dry-run` (print what would be removed).
@@ -125,7 +125,7 @@ Each DAG gets its own virtualenv under `~/.dexaflow/dev/venvs/<dag_id>/`, so
 editing one project's `dependencies:` only re-runs pip for **that** DAG —
 other DAGs' venvs are untouched. Two DAGs can pin **conflicting** versions
 of the same package without interfering. If
-[`uv`](https://github.com/astral-sh/uv) is on `PATH`, Lite uses it for the
+[`uv`](https://github.com/astral-sh/uv) is on `PATH`, Dexaflow Local uses it for the
 install (5–10× faster cold runs); otherwise it falls back to `pip` from
 the venv. The k3d executor is unaffected — each DAG already ships in its
 own image.
@@ -230,12 +230,12 @@ Open it to see the offending file, its bundle, and the full traceback:
 Fix the file and save — the watcher registers the next good version and the banner
 **clears automatically** (~2 s). No restart, no manual cleanup.
 
-{{% alert title="Lite vs Cluster" color="info" %}}
+{{% alert title="Local vs Cluster" color="info" %}}
 This banner is driven by a control-plane feed (`GET /api/v2/importErrors`) and
 works in any environment. In **Cluster** you rarely see it: DAGs are
 immutable artifacts and a broken DAG fails `dexaflow compile` in **CI** before it
-is ever deployed — CI is the safety net there. In **Lite**, where you edit live,
-the `dexaflow lite` watcher publishes the error so you catch it in the UI, not
+is ever deployed, CI is the safety net there. In **Local**, where you edit live,
+the `dexaflow local` watcher publishes the error so you catch it in the UI, not
 only the terminal.
 {{% /alert %}}
 
@@ -252,7 +252,7 @@ only the terminal.
 
 ### Local credentials — GCP, AWS, Azure
 
-`dexaflow lite`'s subprocess executor runs each task as a **local process under your
+`dexaflow local`'s subprocess executor runs each task as a **local process under your
 user**, inheriting your shell environment and `$HOME`. So your **local cloud
 credentials just work** — no managed Connection needed for local dev:
 
@@ -268,28 +268,28 @@ accounts needs no extra credential wiring locally.
 > In **Cluster** mode, task pods are isolated and do **not** inherit your
 > local env — there you deliver credentials through managed **Connections** (see
 > [Variables & Connections](/author-dags/variables-connections/)). Same DAG, two credential
-> sources: local env for the Lite loop, managed Connections in production.
+> sources: local env for the Local loop, managed Connections in production.
 
 ### Resilience (self-healing)
 
-Lite keeps its own state consistent without manual cleanup:
+Dexaflow Local keeps its own state consistent without manual cleanup:
 
 - **Stale state self-heals on boot.** If a reused metadata DB still carries DAGs or
-  import errors from a previous run or workspace, on startup Lite reconciles them
+  import errors from a previous run or workspace, on startup Local reconciles them
   against your workspace — deregistering DAGs whose files are gone and clearing
   orphan import errors (fail-safe: if it cannot list the control plane, it removes
   nothing).
 - **A DAG's per-DAG venv is reclaimed when the DAG is removed** (and re-created if
   it comes back), so virtualenvs don't pile up on disk.
-- **Docker wedged? Lite still runs.** If Docker is present but unresponsive, Lite
+- **Docker wedged? Dexaflow Local still runs.** If Docker is present but unresponsive, Local
   falls back to a Docker-free managed Postgres and the subprocess executor instead
-  of aborting — or force it with `dexaflow lite --postgres managed`.
+  of aborting, or force it with `dexaflow local --postgres managed`.
 
 
 
 ## Redeploying Go changes (`make lite-redeploy`)
 
-The fastest way to validate a change end-to-end against `dexaflow lite` —
+The fastest way to validate a change end-to-end against `dexaflow local` , 
 without going through `git tag`, the release pipeline, install-smoke, or
 `curl | sh`. The script is `scripts/lite-redeploy.sh`, wired as a
 Makefile target.
@@ -297,7 +297,7 @@ Makefile target.
 ### When to use
 
 - Validating a Go change in the control plane, the agent, or the CLI
-  against a real `dexaflow lite` boot.
+  against a real `dexaflow local` boot.
 - Reproducing a runtime bug a user reported, without round-tripping
   through the release machinery.
 - Smoke-testing a fix BEFORE cutting a tag — keeps release tags clean.
@@ -313,16 +313,16 @@ This is **not** an install path. Real users still install via
    SIGKILL them at exec (Sequoia 14+ refuses to run an unsigned binary
    that carries `com.apple.provenance` — silent failure mode with
    exit 137 and no log output).
-3. **Stops** any running `dexaflow lite` (via the script's pidfile, with
-   a `pkill -f "dexaflow lite"` fallback).
-4. **Swaps the binaries in both locations** `dexaflow lite` resolves
+3. **Stops** any running `dexaflow local` (via the script's pidfile, with
+   a `pkill -f "dexaflow local"` fallback).
+4. **Swaps the binaries in both locations** `dexaflow local` resolves
    them from — `./bin/` (the repo's local bin, preferred by
    `resolveBinary` in `internal/cli/dev_binaries.go`) and `~/.dexaflow/bin/` (the
    user-install location). Keeping them in lockstep is critical: if
    only one is updated the stale one silently runs and the dev loop
    becomes confusing fast (this happened — see the commit that added
    the script).
-5. **Starts** `dexaflow lite --postgres managed` (a docker-free local
+5. **Starts** `dexaflow local --postgres managed` (a docker-free local
    Postgres on a Unix socket, so the loop does not collide with any
    `postgres:18` you already have on 5432).
 6. **Polls** `/readyz` and reports the boot URL + PID + log path.
@@ -342,7 +342,7 @@ After it returns:
 tail -f /tmp/leoflow-lite.log
 
 # get / rotate the admin password
-~/.dexaflow/bin/dexaflow lite reset-password
+~/.dexaflow/bin/dexaflow local reset-password
 
 # stop
 kill "$(cat /tmp/leoflow-lite.pid)"
@@ -350,13 +350,13 @@ kill "$(cat /tmp/leoflow-lite.pid)"
 
 ### The two-binary trap (why this script exists)
 
-`dexaflow lite` is a thin orchestrator: it spawns `dexaflow-server` as a
+`dexaflow local` is a thin orchestrator: it spawns `dexaflow-server` as a
 subprocess. The Subprocess executor (the dev-only path that runs your
-Python tasks) in turn spawns `dexaflow-agent`. So a single `dexaflow lite`
+Python tasks) in turn spawns `dexaflow-agent`. So a single `dexaflow local`
 process tree uses **all three binaries**:
 
 ```
-dexaflow lite (CLI / orchestrator)
+dexaflow local (CLI / orchestrator)
 └── dexaflow-server (control plane HTTP + gRPC + scheduler)
     └── dexaflow-agent (per-task subprocess; runs the user's dag.py)
 ```
@@ -371,7 +371,7 @@ this by rebuilding and swapping all three on every invocation.
 
 | Layer | Tool | Triggered by | Validates |
 |---|---|---|---|
-| **Local dev loop** | `make lite-redeploy` | manual `make` | a change runs against a real `dexaflow lite` |
+| **Local dev loop** | `make lite-redeploy` | manual `make` | a change runs against a real `dexaflow local` |
 | **PR CI** | `.github/workflows/ci.yaml` | `pull_request` | unit + integration + lint + e2e on the PR HEAD |
 | **Release CI** | `.github/workflows/release.yaml` | `push: tags: v*` | the published binaries install, boot, and upgrade cleanly across 7 distros |
 
@@ -381,6 +381,6 @@ designed for stable releases; they retract a published tag to a draft
 on any failure. Using the local loop first keeps release tags clean
 and avoids the retract / re-cut churn.
 
-If you find yourself cutting a release tag purely to test a Lite change,
+If you find yourself cutting a release tag purely to test a Local change,
 that is a smell — `make lite-redeploy` will give you the same
 validation in seconds without burning a tag number.

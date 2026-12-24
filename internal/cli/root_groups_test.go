@@ -72,7 +72,7 @@ func TestRootDefinesGroups(t *testing.T) {
 func TestDBHelpReferencesLite(t *testing.T) {
 	t.Parallel()
 	db := newDBCommand()
-	if !strings.Contains(db.Short, "Lite") {
-		t.Errorf("db Short should mention Lite (post-rename); got %q", db.Short)
+	if !strings.Contains(db.Short, "Local") {
+		t.Errorf("db Short should mention Local (post-rename); got %q", db.Short)
 	}
 }

@@ -27,8 +27,8 @@ python3 - "${OUT_DIR}" <<'PY'
 import os, re, sys
 
 out_dir = sys.argv[1]
-# Every generated file is named after its command path (dexaflow, dexaflow_lite,
-# dexaflow_lite_backup, ...). Sorted, "dexaflow.md" (the root overview) sorts first.
+# Every generated file is named after its command path (dexaflow, dexaflow_local,
+# dexaflow_local_backup, ...). Sorted, "dexaflow.md" (the root overview) sorts first.
 files = sorted(f for f in os.listdir(out_dir)
                if f.endswith(".md") and f != "_index.md")
 
@@ -65,6 +65,14 @@ for weight, name in enumerate(files, start=1):
         aliases = ("aliases:\n"
                    f"  - /cli/{legacy}.html\n"
                    f"  - /reference/cli/{legacy}/\n")
+    # `dexaflow local` was `dexaflow lite` before #2870: its pages keep the
+    # lite URLs, under both names of the binary, as redirects.
+    if stem == "dexaflow_local" or stem.startswith("dexaflow_local_"):
+        lite = "dexaflow_lite" + stem[len("dexaflow_local"):]
+        old_lite = "leoflow" + lite[len("dexaflow"):]
+        aliases += (f"  - /cli/{old_lite}.html\n"
+                    f"  - /reference/cli/{old_lite}/\n"
+                    f"  - /reference/cli/{lite}/\n")
     fm = (
         "---\n"
         f"{aliases}"

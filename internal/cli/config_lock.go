@@ -28,7 +28,7 @@ const (
 
 // errConfigLocked reports that another dexaflow command holds the config lock.
 var errConfigLocked = errors.New("another dexaflow command is changing ~/.dexaflow/config.yaml " +
-	"(a `dexaflow lite migrate-key`, setup, reset-password, restore or uninstall); wait for it to finish and run this again")
+	"(a `dexaflow local migrate-key`, setup, reset-password, restore or uninstall); wait for it to finish and run this again")
 
 // lockConfigDir takes the config lock in dir and returns its release.
 //

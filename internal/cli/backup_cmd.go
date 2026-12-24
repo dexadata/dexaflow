@@ -26,14 +26,14 @@ func newBackupCommand() *cobra.Command {
 	var output string
 	cmd := &cobra.Command{
 		Use:   "backup",
-		Short: "Snapshot the Lite install (workspace + datastore + config) into a portable archive.",
+		Short: "Snapshot the Local install (workspace + datastore + config) into a portable archive.",
 		Long: "backup writes a tar.gz containing your workspace DAGs, a logical pg_dump " +
 			"of the managed Postgres, the config (admin hash, JWT secret, and the key that decrypts your connection secrets), and a small " +
-			"MANIFEST.json. Pair with `dexaflow lite restore` to migrate to another machine, " +
+			"MANIFEST.json. Pair with `dexaflow local restore` to migrate to another machine, " +
 			"survive an OS reinstall, or roll back a botched pre-alpha upgrade.\n\n" +
-			"The dump is of Lite's own database: Lite does not read DEXAFLOW_DATABASE_URL " +
+			"The dump is of Dexaflow Local's own database: Dexaflow Local does not read DEXAFLOW_DATABASE_URL " +
 			"(or LEOFLOW_DATABASE_URL), so a backup never covers another database.\n\n" +
-			"Backup only covers the managed Postgres path (the default Lite shape). " +
+			"Backup only covers the managed Postgres path (the default Local shape). " +
 			"For the Docker datastore path, capture the volume with `docker volume export` " +
 			"instead.",
 		Args: cobra.NoArgs,
@@ -54,7 +54,7 @@ func runBackup(cmd *cobra.Command, output string) error {
 	}
 	leoflowHome := stateDirIn(home)
 	if _, err := os.Stat(leoflowHome); err != nil {
-		return fmt.Errorf("no Lite install found at %s — run `dexaflow setup` first", leoflowHome)
+		return fmt.Errorf("no Local install found at %s, run `dexaflow setup` first", leoflowHome)
 	}
 	// Shared config lock for the whole backup (ADR 0065 section 3): an archive
 	// never pairs a datastore a key migration has committed with the config
@@ -84,7 +84,7 @@ func runBackup(cmd *cobra.Command, output string) error {
 		return fmt.Errorf("encoding manifest: %w", err)
 	}
 
-	noteForeignDatabaseURL(out, "the backup holds Lite's own database, not that one")
+	noteForeignDatabaseURL(out, "the backup holds Dexaflow Local's own database, not that one")
 	devPrintf(out, "▸ snapshotting datastore via pg_dump …\n")
 	dumpPath := filepath.Join(os.TempDir(), fmt.Sprintf("leoflow-backup-dump-%d.sql", os.Getpid()))
 	defer func() { _ = os.Remove(dumpPath) }() //nolint:errcheck // temp file cleanup; the dump path is ours
@@ -148,7 +148,7 @@ func runPgDump(cmd *cobra.Command, leoflowHome, dumpPath string) error {
 	dump := exec.CommandContext(cmd.Context(), pgDump, args...) //nolint:gosec // managed binary + fixed args; dsn comes from devDSNs
 	dump.Stderr = cmd.ErrOrStderr()
 	if err := dump.Run(); err != nil {
-		return fmt.Errorf("pg_dump failed: %w (is `dexaflow lite` running?)", err)
+		return fmt.Errorf("pg_dump failed: %w (is `dexaflow local` running?)", err)
 	}
 	return nil
 }

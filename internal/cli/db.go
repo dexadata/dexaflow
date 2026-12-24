@@ -17,7 +17,7 @@ import (
 func newDBCommand() *cobra.Command {
 	db := &cobra.Command{
 		Use:   "db",
-		Short: "Manage the local Lite database (schema name leoflow_dev for upgrade safety).",
+		Short: "Manage the Local database (schema name leoflow_dev for upgrade safety).",
 	}
 	db.AddCommand(newDBMigrateCommand(), newDBResetCommand())
 	return db
@@ -28,7 +28,7 @@ func newDBCommand() *cobra.Command {
 func newDBMigrateCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "migrate",
-		Short: "Create (if needed) and migrate the Lite database to the latest schema.",
+		Short: "Create (if needed) and migrate the Local database to the latest schema.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := ensureDevDatabase(cmdContext(cmd), cmd); err != nil {
@@ -52,25 +52,25 @@ func newDBResetCommand() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "reset",
-		Short: "Drop, recreate, and migrate the Lite database (DESTRUCTIVE).",
-		Long: "reset drops Lite's own database, the managed or the Docker Postgres `dexaflow lite` " +
-			"starts, then recreates and migrates it. It never acts on another database: Lite does not " +
+		Short: "Drop, recreate, and migrate the Local database (DESTRUCTIVE).",
+		Long: "reset drops Dexaflow Local's own database, the managed or the Docker Postgres `dexaflow local` " +
+			"starts, then recreates and migrates it. It never acts on another database: Dexaflow Local does not " +
 			"read DEXAFLOW_DATABASE_URL (or LEOFLOW_DATABASE_URL), and reset refuses, dropping nothing, " +
 			"when either is set to a different host, port or database.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			target, terr := liteDatabaseTarget()
 			if terr != nil {
-				return fmt.Errorf("resolving the Lite database: %w", terr)
+				return fmt.Errorf("resolving the Local database: %w", terr)
 			}
 			if ferr := foreignDatabaseURL(os.Getenv, target); ferr != nil {
-				return fmt.Errorf("refusing to reset, nothing was dropped: %w; unset the variable to reset Lite's database", ferr)
+				return fmt.Errorf("refusing to reset, nothing was dropped: %w; unset the variable to reset Dexaflow Local's database", ferr)
 			}
 			if !yes {
-				return fmt.Errorf("refusing to reset without --yes (this drops the Lite database: %s)", target)
+				return fmt.Errorf("refusing to reset without --yes (this drops the Local database: %s)", target)
 			}
 			ctx := cmdContext(cmd)
-			devPrintln(cmd.OutOrStdout(), "▸ resetting the Lite database ("+target.String()+")")
+			devPrintln(cmd.OutOrStdout(), "▸ resetting the Local database ("+target.String()+")")
 			if err := dropDevDatabase(ctx, cmd); err != nil {
 				return err
 			}

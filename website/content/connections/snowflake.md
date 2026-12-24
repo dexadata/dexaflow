@@ -117,7 +117,7 @@ connectors:
 
 1. Create the Connection in **Admin → Connections → +**, type `snowflake`. Fill
    Login, Password, Schema, and the Account/Warehouse/Database/Role fields.
-2. `dexaflow lite path/to/this/dag` → open `snowflake_load` → **Trigger DAG**.
+2. `dexaflow local path/to/this/dag` → open `snowflake_load` → **Trigger DAG**.
 3. The task log reports `load: connecting via SnowflakeHook(snowflake_default)`
    then the row count.
 

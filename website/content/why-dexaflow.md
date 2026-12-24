@@ -38,7 +38,7 @@ choice.
 - The **TaskFlow** authoring you already know. ([DAG authoring](/author-dags/dag-authoring/))
 
 ## What you gain
-- A **real dev loop** (`dexaflow lite`: isolated cluster, hot reload). ([Operating modes](/concepts/editions/))
+- A **real dev loop** (`dexaflow local`: isolated cluster, hot reload). ([Operating modes](/concepts/editions/))
 - **GitOps**: every DAG is a versioned, immutable artifact built in CI. ([Deploy](/operate/cicd-deploy/))
 - A control plane that is simple to **operate**: one Go binary, observable, no GIL.
 

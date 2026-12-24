@@ -22,16 +22,16 @@ func newMigrateKeyCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "migrate-key",
 		Short: "Move stored connection secrets off the key published in this repository, onto a key only this install has.",
-		Long: "migrate-key re-encrypts every stored connection secret of this Lite install onto a key of its\n" +
-			"own and records it in ~/.dexaflow/config.yaml. Run it when `dexaflow lite` warns that your secrets\n" +
+		Long: "migrate-key re-encrypts every stored connection secret of this Local install onto a key of its\n" +
+			"own and records it in ~/.dexaflow/config.yaml. Run it when `dexaflow local` warns that your secrets\n" +
 			"are under the published key, that a key migration has not finished, or that some secrets are under\n" +
 			"the published key and cannot be read.\n\n" +
-			"Stop `dexaflow lite` first: the command refuses while a Lite server runs against any datastore of\n" +
+			"Stop `dexaflow local` first: the command refuses while a Local server runs against any datastore of\n" +
 			"this install. It scans every datastore the install has (the managed Postgres and the Docker one),\n" +
 			"records the new key next to every old one before touching a row, moves the rows in one verified\n" +
 			"transaction per datastore, and drops the old keys only after re-checking every datastore.\n\n" +
 			"If it is interrupted at any point, run it again: it resumes. Afterwards config.yaml is the only copy\n" +
-			"of the key, so back it up (`dexaflow lite backup`).",
+			"of the key, so back it up (`dexaflow local backup`).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runMigrateKey(cmd, dryRun, yes)
@@ -48,7 +48,7 @@ func runMigrateKey(cmd *cobra.Command, dryRun, yes bool) error {
 		return fmt.Errorf("resolving home dir: %w", err)
 	}
 	if inv := invokingUserHome(); inv != "" && inv != home {
-		return fmt.Errorf("run `dexaflow lite migrate-key` as the user who runs `dexaflow lite` (without sudo): this process resolves its datastores under %s but its config under %s", home, inv)
+		return fmt.Errorf("run `dexaflow local migrate-key` as the user who runs `dexaflow local` (without sudo): this process resolves its datastores under %s but its config under %s", home, inv)
 	}
 	stateDir := stateDirIn(home)
 	dss, cleanup, err := bringUpKeyDatastores(cmd, stateDir)
@@ -103,7 +103,7 @@ func bringUpKeyDatastores(cmd *cobra.Command, stateDir string) ([]keyDatastore, 
 		stops = append(stops, stop)
 	}
 	if len(dss) == 0 {
-		devPrintln(cmd.OutOrStdout(), "  no Lite datastore found on this machine; only config.yaml is updated.")
+		devPrintln(cmd.OutOrStdout(), "  no Local datastore found on this machine; only config.yaml is updated.")
 	}
 	return dss, cleanup, nil
 }

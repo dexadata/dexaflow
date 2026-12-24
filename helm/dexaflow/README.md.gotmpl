@@ -478,7 +478,7 @@ boot and would otherwise leave an edited tenant map sitting on disk unread.
 ## Evaluating without a managed Postgres + Redis
 
 For a one-cluster evaluation (kind, minikube, k3d, scratch namespace), the
-chart deliberately won't fall back to embedded datastores — that's Lite's
+chart deliberately won't fall back to embedded datastores, that's Dexaflow Local's
 job, not Cluster's (see `templates/deployment.yaml:8-13`). The supported PoC
 path is to install Bitnami's Postgres + Redis charts alongside Dexaflow:
 

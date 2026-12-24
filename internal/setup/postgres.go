@@ -133,7 +133,7 @@ func ResolvePostgres(major, goos, goarch, libc, glibc string) (PostgresBuild, er
 	}
 	set, ok := postgresBuilds[major]
 	if !ok {
-		return PostgresBuild{}, fmt.Errorf("no managed PostgreSQL %s build (Lite manages %s and %s)",
+		return PostgresBuild{}, fmt.Errorf("no managed PostgreSQL %s build (Local manages %s and %s)",
 			major, PostgresMajor16, PostgresMajor18)
 	}
 	triple, err := pgTriple(goos, goarch, libc)
@@ -174,7 +174,7 @@ func DataDirPostgresMajor(dataDir string) (string, error) {
 	}
 	major := strings.TrimSpace(string(b))
 	if _, ok := postgresBuilds[major]; !ok {
-		return "", fmt.Errorf("%s holds PostgreSQL %s data, which Lite cannot start (it manages %s and %s)",
+		return "", fmt.Errorf("%s holds PostgreSQL %s data, which Local cannot start (it manages %s and %s)",
 			dataDir, major, PostgresMajor16, PostgresMajor18)
 	}
 	return major, nil

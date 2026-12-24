@@ -54,7 +54,7 @@ on, and whose 30 day window exists so a consumer that was down can catch up.
 ## Turn it on
 
 The settings are server environment variables, `DEXAFLOW_RETENTION_*`, on
-Lite and on Cluster. The Helm chart has no values for them; set them through
+Dexaflow Local and on Cluster. The Helm chart has no values for them; set them through
 `extraEnv`:
 
 ```yaml

@@ -70,7 +70,7 @@ clear "The conn_id `pg_target` isn't defined" error.
 ### 3. Trigger the DAG
 
 ```sh
-dexaflow lite path/to/this/example
+dexaflow local path/to/this/example
 ```
 
 In the UI: open `postgres_hook_load` → **Trigger DAG**.

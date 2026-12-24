@@ -77,7 +77,7 @@ func pinExplicitDatastore(cmd *cobra.Command, explicit bool, mode string) {
 		return
 	}
 	if err := writeDatastorePin(liteDevDir(), mode); err != nil {
-		devPrintf(cmd.ErrOrStderr(), "! %v; a plain `dexaflow lite` may pick another Postgres\n", err)
+		devPrintf(cmd.ErrOrStderr(), "! %v; a plain `dexaflow local` may pick another Postgres\n", err)
 	}
 }
 
@@ -138,10 +138,10 @@ func devComposeUp(ctx context.Context, cmd *cobra.Command, o devOptions, service
 func composeUpError(err error, output string) error {
 	low := strings.ToLower(output)
 	if strings.Contains(low, "already allocated") || strings.Contains(low, "address already in use") || strings.Contains(low, "port is already") {
-		return fmt.Errorf("the Postgres port 5432 is already in use: another Postgres is bound to it. Lite owns its database and does not run on another Postgres, so stop that one, or run `dexaflow lite --postgres managed` (a private, socket-only Postgres that needs no port): %w", err)
+		return fmt.Errorf("the Postgres port 5432 is already in use: another Postgres is bound to it. Dexaflow Local owns its database and does not run on another Postgres, so stop that one, or run `dexaflow local --postgres managed` (a private, socket-only Postgres that needs no port): %w", err)
 	}
 	if strings.Contains(low, "unknown command") || strings.Contains(low, "is not a docker command") || strings.Contains(low, "compose") && strings.Contains(low, "not found") {
-		return fmt.Errorf("the Docker Compose v2 plugin is not installed (the `docker compose` subcommand is missing). Install it, or run `dexaflow lite --postgres managed` for a Docker-free Postgres: %w", err)
+		return fmt.Errorf("the Docker Compose v2 plugin is not installed (the `docker compose` subcommand is missing). Install it, or run `dexaflow local --postgres managed` for a Docker-free Postgres: %w", err)
 	}
 	return fmt.Errorf("docker compose up (is Docker running, with the Compose v2 plugin?): %w", err)
 }
@@ -251,7 +251,7 @@ func liteAdminState(ctx context.Context, email string) (auth.AdminState, error) 
 	defer cancel()
 	conn, err := pgx.Connect(ctx, devDSNs().database)
 	if err != nil {
-		return auth.UserAbsent, fmt.Errorf("connecting to the Lite database: %w", err)
+		return auth.UserAbsent, fmt.Errorf("connecting to the Local database: %w", err)
 	}
 	defer func() { _ = conn.Close(ctx) }() //nolint:errcheck // best-effort close of a short-lived read connection
 	var found, admin bool
@@ -263,7 +263,7 @@ JOIN tenants t ON t.id = u.tenant_id
 LEFT JOIN user_roles ur ON ur.user_id = u.id
 LEFT JOIN roles r ON r.id = ur.role_id
 WHERE t.name = 'default' AND u.email = $1`, email).Scan(&found, &admin); qerr != nil {
-		return auth.UserAbsent, fmt.Errorf("looking up the Lite admin: %w", qerr)
+		return auth.UserAbsent, fmt.Errorf("looking up the Local admin: %w", qerr)
 	}
 	switch {
 	case admin:

@@ -27,7 +27,7 @@ profile on its own. Before 0.6.3 the chart refused to render without Redis
 unless `datastore: postgres` was set. Scheduling, dispatch, pools and leader election live in
 Postgres in both profiles.
 
-Lite always runs the Postgres profile, with the log tail in process
+Local always runs the Postgres profile, with the log tail in process
 ([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)). On the Postgres
 profile the live tail runs on Postgres `LISTEN/NOTIFY` in the Cluster edition
 and in any server started with `server.role: api` or `server.role: scheduler`,

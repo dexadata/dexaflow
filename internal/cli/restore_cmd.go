@@ -29,25 +29,25 @@ func newRestoreCommand() *cobra.Command {
 	var workspace string
 	cmd := &cobra.Command{
 		Use:   "restore",
-		Short: "Restore a Lite install from an archive produced by `dexaflow lite backup`.",
-		Long: "restore reads a tar.gz produced by `dexaflow lite backup`, validates the " +
+		Short: "Restore a Local install from an archive produced by `dexaflow local backup`.",
+		Long: "restore reads a tar.gz produced by `dexaflow local backup`, validates the " +
 			"manifest against this binary (refuses an archive newer than what this " +
-			"binary knows about), provisions the managed Postgres the way `dexaflow lite` " +
+			"binary knows about), provisions the managed Postgres the way `dexaflow local` " +
 			"does (so it works right after `dexaflow setup` on a new machine) and stops it " +
 			"again if it started it, then replays the datastore SQL and, only once that " +
 			"succeeded, restores config and workspace. The config.yaml it replaces is kept " +
 			"as ~/.dexaflow/config.yaml.pre-restore until a scan of every datastore finds every " +
-			"stored secret under the restored keys: the next `dexaflow lite` when the install has one " +
-			"datastore, else `dexaflow lite migrate-key`. " +
+			"stored secret under the restored keys: the next `dexaflow local` when the install has one " +
+			"datastore, else `dexaflow local migrate-key`. " +
 			"The archive's config is restored as it is: an archive from before this install " +
-			"had a key of its own restores onto the published key, and `dexaflow lite " +
+			"had a key of its own restores onto the published key, and `dexaflow local " +
 			"migrate-key` moves it.\n\n" +
 			"The workspace is restored to the path the archive's config names when that path is " +
 			"under this home; a workspace that was under the home the backup was taken in moves to " +
 			"the same place under this one, and the restored config.yaml names the new path. Any " +
 			"other path outside this home is refused unless --workspace says where to restore it.\n\n" +
 			"By default refuses to overwrite an install that already has a datastore (the managed " +
-			"~/.dexaflow/pgdata, or a Docker datastore a Lite run used); pass --force to confirm.",
+			"~/.dexaflow/pgdata, or a Docker datastore a Local run used); pass --force to confirm.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runRestore(cmd, input, force, workspace)
@@ -142,10 +142,10 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 	// so a plain `dexaflow lite` boots it on a host with Docker too (ADR 0094).
 	if err := writeDatastorePin(filepath.Join(leoflowHome, "dev"), datastoreManaged); err != nil {
 		devPrintf(out, "! %v\n", err)
-		devPrintln(out, "✓ restore complete; run `dexaflow lite --postgres managed` to start.")
+		devPrintln(out, "✓ restore complete; run `dexaflow local --postgres managed` to start.")
 		return nil
 	}
-	devPrintln(out, "✓ restore complete; run `dexaflow lite` to start.")
+	devPrintln(out, "✓ restore complete; run `dexaflow local` to start.")
 	return nil
 }
 
@@ -184,7 +184,7 @@ func restoreConfigFiles(out io.Writer, leoflowHome string, archive archiveConten
 			if werr := atomicfile.WriteWith(pre, cur, atomicfile.Opts{OwnerFrom: cfgPath}); werr != nil {
 				return fmt.Errorf("keeping the current config.yaml before replacing it: %w", werr)
 			}
-			devPrintf(out, "✓ kept the config.yaml this restore replaces at %s (removed once every stored secret is found under the restored keys: by the next `dexaflow lite` with one datastore, else by `dexaflow lite migrate-key`)\n", pre)
+			devPrintf(out, "✓ kept the config.yaml this restore replaces at %s (removed once every stored secret is found under the restored keys: by the next `dexaflow local` with one datastore, else by `dexaflow local migrate-key`)\n", pre)
 		}
 		if err := atomicfile.Write(cfgPath, archive.Config); err != nil {
 			return fmt.Errorf("restoring config.yaml: %w", err)

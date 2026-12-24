@@ -23,15 +23,15 @@ func newForgetCommand() *cobra.Command {
 	var all, dryRun bool
 	cmd := &cobra.Command{
 		Use:   "forget [dag_id]",
-		Short: "Remove a DAG (and all its history) from the Lite registry without touching the source files.",
-		Long: "forget hard-deletes a DAG from the Lite registry. The dag.py and " +
-			"dexaflow.yaml on disk are untouched — only the database rows go. " +
+		Short: "Remove a DAG (and all its history) from the Local registry without touching the source files.",
+		Long: "forget hard-deletes a DAG from the Local registry. The dag.py and " +
+			"dexaflow.yaml on disk are untouched: only the database rows go. " +
 			"FK cascade handles versions, runs, task instances, and XCom. The " +
 			"watcher will re-discover the project on the next tick if its files " +
 			"are still present, so use this when you want to deregister AND " +
 			"plan to delete the source files yourself, OR when you want a " +
 			"clean re-registration after a manual database edit.\n\n" +
-			"Run it as the same user as `dexaflow lite` (no sudo). The Lite " +
+			"Run it as the same user as `dexaflow local` (no sudo). The Local " +
 			"Postgres must be reachable.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if all {
@@ -50,7 +50,7 @@ func newForgetCommand() *cobra.Command {
 			return runForget(cmd, ids, all, dryRun)
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "deregister every DAG in the Lite registry")
+	cmd.Flags().BoolVar(&all, "all", false, "deregister every DAG in the Local registry")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what would be deregistered without writing anything")
 	return cmd
 }
@@ -62,7 +62,7 @@ func runForget(cmd *cobra.Command, ids []string, all, dryRun bool) error {
 	ctx := cmdContext(cmd)
 	pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: devDSNs().database})
 	if err != nil {
-		return fmt.Errorf("connecting to the Lite database (is Postgres up? start `dexaflow lite`): %w", err)
+		return fmt.Errorf("connecting to the Local database (is Postgres up? start `dexaflow local`): %w", err)
 	}
 	defer pg.Close()
 

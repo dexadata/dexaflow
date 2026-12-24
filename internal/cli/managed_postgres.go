@@ -51,7 +51,7 @@ func autoDatastore(ctx context.Context, cmd *cobra.Command, flag, devDir string)
 	}
 	if readDatastorePin(devDir) == datastoreManaged {
 		devPrintln(cmd.OutOrStdout(), "▸ using the managed Postgres this install is pinned to "+
-			"(by `dexaflow lite restore` or an earlier --postgres managed). Pass --postgres docker to switch.")
+			"(by `dexaflow local restore` or an earlier --postgres managed). Pass --postgres docker to switch.")
 		return datastoreManaged
 	}
 	host := probeDockerHost(ctx, dockerAvailable())
@@ -104,7 +104,7 @@ func probeCompose() error {
 // errNoComposePlugin is the error for a Docker Postgres asked for on a host
 // without the Compose v2 plugin, in place of the docker CLI's usage text.
 const errNoComposePlugin = "the Docker Compose v2 plugin is not installed (`docker compose version` failed), and the Docker Postgres is started with `docker compose`. " +
-	"Install the Docker Compose v2 plugin, or run `dexaflow lite --postgres managed` for a Docker-free Postgres"
+	"Install the Docker Compose v2 plugin, or run `dexaflow local --postgres managed` for a Docker-free Postgres"
 
 // requireComposePlugin returns an actionable error when the Compose v2 plugin
 // is missing, and nil when `docker compose` works.
@@ -251,7 +251,7 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 		return false, rerr
 	}
 	if major, merr := setup.DataDirPostgresMajor(dataDir); merr == nil && major == setup.PostgresMajor16 {
-		devPrintln(out, "▸ the managed Postgres runs PostgreSQL 16 (data from before 0.6.1); `dexaflow lite postgres upgrade` moves it to 18")
+		devPrintln(out, "▸ the managed Postgres runs PostgreSQL 16 (data from before 0.6.1); `dexaflow local postgres upgrade` moves it to 18")
 	}
 	return true, nil
 }
@@ -348,7 +348,7 @@ func managedCleanup(started bool, stop func()) func() {
 // managedPGHint is appended to managed-Postgres startup failures: if the
 // relocatable build can't run on this host (very old glibc, musl, locale), the
 // Docker datastore is the escape hatch.
-const managedPGHint = " — if the managed Postgres can't run on this host (very old glibc, musl, or a locale issue), use `dexaflow lite --postgres docker`"
+const managedPGHint = ", if the managed Postgres can't run on this host (very old glibc, musl, or a locale issue), use `dexaflow local --postgres docker`"
 
 // maxUnixSocketPath is a conservative cap on the managed Postgres socket path.
 // The OS sun_path limit is ~104 (macOS) to ~108 (Linux); we guard below it so a
@@ -360,7 +360,7 @@ const maxUnixSocketPath = 100
 // the socket file is .s.PGSQL.5432). The data dir is single-quoted, so a path
 // with spaces is parsed correctly (unlike a space-split pg_ctl -o string).
 func managedPGConfLines(dataDir string) string {
-	return "\n# Dexaflow Lite: socket-only datastore (no TCP), socket in the data dir.\n" +
+	return "\n# Dexaflow Local: socket-only datastore (no TCP), socket in the data dir.\n" +
 		"listen_addresses = ''\n" +
 		"unix_socket_directories = '" + dataDir + "'\n" +
 		"port = 5432\n"
@@ -374,7 +374,7 @@ func checkSocketPathLen(dataDir string) error {
 	if len(sock) > maxUnixSocketPath {
 		return fmt.Errorf("managed Postgres socket path is too long (%d > %d chars): %s\n"+
 			"  your home directory is too deeply nested for a Unix socket.\n"+
-			"  use `dexaflow lite --postgres docker`, or set a shorter HOME",
+			"  use `dexaflow local --postgres docker`, or set a shorter HOME",
 			len(sock), maxUnixSocketPath, sock)
 	}
 	return nil

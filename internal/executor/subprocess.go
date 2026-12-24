@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/envcompat"
 )
 
 // materializeWorkDir stages req.Source into a per-task-instance temp dir as a
@@ -122,6 +123,19 @@ type SubprocessExecutor struct {
 	logger         *slog.Logger
 }
 
+// localVenvsRoot is the per-DAG venvs root `dexaflow local` hands its server:
+// DEXAFLOW_LOCAL_VENVS_ROOT (or LEOFLOW_LOCAL_VENVS_ROOT), then the names from
+// before the Local rename, DEXAFLOW_LITE_VENVS_ROOT and LEOFLOW_LITE_VENVS_ROOT
+// (#2870). "" when none is set.
+func localVenvsRoot() string {
+	for _, suffix := range []string{"LOCAL_VENVS_ROOT", "LITE_VENVS_ROOT"} {
+		if v, ok := envcompat.Lookup(suffix); ok {
+			return v
+		}
+	}
+	return ""
+}
+
 // NewSubprocessExecutor builds a SubprocessExecutor running the given agent
 // binary. It warns that user code runs unsandboxed. The per-DAG venv root
 // is read from LEOFLOW_LITE_VENVS_ROOT at construction time so the executor
@@ -130,7 +144,7 @@ func NewSubprocessExecutor(agentPath string, logger *slog.Logger) *SubprocessExe
 	logger.Warn("subprocess executor active; user code runs without isolation. Do NOT use in production")
 	return &SubprocessExecutor{
 		agentPath:      agentPath,
-		liteVenvsRoot:  os.Getenv("LEOFLOW_LITE_VENVS_ROOT"),
+		liteVenvsRoot:  localVenvsRoot(),
 		pidDir:         defaultAgentPIDDir(),
 		orphanGrace:    defaultOrphanGrace,
 		orphanKillWait: defaultOrphanKillWait,

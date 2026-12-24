@@ -46,14 +46,14 @@ func TestComposeUpError(t *testing.T) {
 	t.Parallel()
 	base := errString("exit status 1")
 	portErr := composeUpError(base, "Error response from daemon: ... Bind for 0.0.0.0:5432 failed: port is already allocated")
-	for _, want := range []string{"5432", "--postgres managed", "Lite owns its database"} {
+	for _, want := range []string{"5432", "--postgres managed", "Dexaflow Local owns its database"} {
 		if !strings.Contains(portErr.Error(), want) {
 			t.Errorf("port-allocation failure should contain %q, got: %v", want, portErr)
 		}
 	}
 	for _, promise := range []string{"DATABASE_URL", "--no-up", "your own"} {
 		if strings.Contains(portErr.Error(), promise) {
-			t.Errorf("port-allocation failure must not offer %q, which Lite does not support, got: %v", promise, portErr)
+			t.Errorf("port-allocation failure must not offer %q, which Dexaflow Local does not support, got: %v", promise, portErr)
 		}
 	}
 	noCompose := composeUpError(base, "docker: 'compose' is not a docker command.")

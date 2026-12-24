@@ -69,8 +69,8 @@ func (r *migrateKeyRun) migrate(ctx context.Context, cfg liteKeyConfig, raw []by
 	r.cleanupPreImage(ctx, liteKeyConfig{exists: true, secretKey: encKey}, dss)
 	r.removePreRestore()
 	r.say("  Done. %s is now the only copy of the key that opens these secrets:", r.configPath())
-	r.say("  back it up with `dexaflow lite backup`, and copy it out before any `dexaflow uninstall`.")
-	r.say("  Start Lite with `dexaflow lite`.")
+	r.say("  back it up with `dexaflow local backup`, and copy it out before any `dexaflow uninstall`.")
+	r.say("  Start Dexaflow Local with `dexaflow local`.")
 	return nil
 }
 
@@ -343,10 +343,10 @@ func (r *migrateKeyRun) reportFailure(prog *migrateProgress, cause error) {
 	}
 	if prog.started {
 		if _, serr := os.Stat(r.preImagePath()); serr == nil {
-			r.say("  Your config as it was before this migration is kept at %s; do not restore it once Lite has run since.", r.preImagePath())
+			r.say("  Your config as it was before this migration is kept at %s; do not restore it once Dexaflow Local has run since.", r.preImagePath())
 		}
 	}
-	r.say("  Every stored secret still opens under a key config.yaml records; re-run `dexaflow lite migrate-key` to continue.")
+	r.say("  Every stored secret still opens under a key config.yaml records; re-run `dexaflow local migrate-key` to continue.")
 }
 
 // envKeyVars are the variables a shell may export that would otherwise override
@@ -381,5 +381,5 @@ func envKeyLine(set []string) string {
 	if len(set) == 0 {
 		return ""
 	}
-	return "  note: " + strings.Join(set, " and ") + " is set in your environment and is ignored; Lite's keys come from ~/.dexaflow/config.yaml only."
+	return "  note: " + strings.Join(set, " and ") + " is set in your environment and is ignored; Dexaflow Local's keys come from ~/.dexaflow/config.yaml only."
 }

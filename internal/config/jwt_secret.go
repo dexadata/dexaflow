@@ -43,7 +43,7 @@ func (c *ServerConfig) checkJWTSecretStrength(key, secret string) error {
 	if secret == "" {
 		return nil
 	}
-	localLite := c.UI.Edition == EditionLite && isLoopbackListenAddr(c.Server.HTTPAddr)
+	localLite := c.LocalEdition() && isLoopbackListenAddr(c.Server.HTTPAddr)
 	if publicJWTSecrets[secret] && !localLite {
 		return fmt.Errorf("%s is an example value printed in the Dexaflow repository: set a random one, for example `openssl rand -hex 32`", key)
 	}

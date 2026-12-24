@@ -91,11 +91,11 @@ reserved characters (`@` → `%40`); without `unquote`, pymssql would see
 walks through Docker spin-up, Connection setup (with a password
 containing `@`), and verification.
 
-## Lite vs Cluster caveats
+## Local vs Cluster caveats
 
-- **Lite (subprocess)** runs the task on the host. The Connection's
+- **Local (subprocess)** runs the task on the host. The Connection's
   `host` resolves against the host's name lookup.
-- **Lite (k3d)** runs the task in a pod. Use `host.k3d.internal` to
+- **Local (k3d)** runs the task in a pod. Use `host.k3d.internal` to
   reach a host-bound port.
 - **Cluster (Kubernetes)** runs the task in a pod. The target SQL Server
   must be reachable via cluster DNS, an Azure-managed PrivateLink, or
