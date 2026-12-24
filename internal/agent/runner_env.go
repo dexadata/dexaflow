@@ -430,6 +430,7 @@ func runContextEnv(spec *agentv1.TaskSpec, clockOffset time.Duration) []string {
 		env = append(env, "LEOFLOW_PARAMS="+v)
 	}
 	env = append(env, dagRunEnv(spec)...)
+	env = append(env, airflowContextEnv(spec)...)
 	env = append(env, dagCallbackEnv(spec)...)
 	if v := spec.GetFirstRescheduleAt(); v != "" {
 		// Delivered to a re-dispatched reschedule-mode sensor so its
@@ -441,6 +442,56 @@ func runContextEnv(spec *agentv1.TaskSpec, clockOffset time.Duration) []string {
 		env = append(env, "LEOFLOW_FIRST_RESCHEDULE_AT="+onNodeClock(v, clockOffset))
 	}
 	return env
+}
+
+// defaultOwner is the owner Airflow gives a task whose DAG names none (the
+// operators.default_owner setting's default).
+const defaultOwner = "airflow"
+
+// airflowContextEnv is the AIRFLOW_CTX_* set the Task SDK's task runner
+// exports before execute (context_to_airflow_vars with in_env_var_format,
+// #2905). The agent stamps it for every task type, so a plain bash command,
+// which runs without the Python runtime, reads it too. A value the run does
+// not have is left out, as Airflow leaves it out; the e-mail variable is
+// never set because a DAG spec carries no e-mail.
+func airflowContextEnv(spec *agentv1.TaskSpec) []string {
+	owner := spec.GetOwner()
+	if owner == "" {
+		owner = defaultOwner
+	}
+	env := []string{"AIRFLOW_CTX_DAG_OWNER=" + owner}
+	if v := spec.GetDagId(); v != "" {
+		env = append(env, "AIRFLOW_CTX_DAG_ID="+v)
+	}
+	if v := spec.GetTaskId(); v != "" {
+		env = append(env, "AIRFLOW_CTX_TASK_ID="+v)
+	}
+	if v := airflowISOFormat(spec.GetLogicalDate()); v != "" {
+		env = append(env, "AIRFLOW_CTX_LOGICAL_DATE="+v)
+	}
+	if n := spec.GetTryNumber(); n > 0 {
+		env = append(env, fmt.Sprintf("AIRFLOW_CTX_TRY_NUMBER=%d", n))
+	}
+	if v := contextRunID(spec); v != "" {
+		env = append(env, "AIRFLOW_CTX_DAG_RUN_ID="+v)
+	}
+	return env
+}
+
+// airflowISOFormat renders the RFC3339 time v in UTC as Python's
+// datetime.isoformat() does for Airflow's logical date: microseconds only
+// when there are any, and a +00:00 offset. It returns "" when v does not
+// parse.
+func airflowISOFormat(v string) string {
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return ""
+	}
+	t = t.UTC().Truncate(time.Microsecond)
+	if t.Nanosecond() == 0 {
+		return t.Format("2006-01-02T15:04:05-07:00")
+	}
+	return t.Format("2006-01-02T15:04:05.000000-07:00")
 }
 
 // minClockCorrection is the smallest node clock offset onNodeClock applies:

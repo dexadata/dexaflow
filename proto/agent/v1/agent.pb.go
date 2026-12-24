@@ -700,6 +700,7 @@ type TaskSpec struct {
 	RunEndDate              string                    `protobuf:"bytes,39,opt,name=run_end_date,json=runEndDate,proto3" json:"run_end_date,omitempty"`                          // For a callback attempt: when the settled run ended, RFC3339. Stamped as LEOFLOW_RUN_END_DATE -> context dag_run.end_date.
 	BranchGroups            []*BranchGroup            `protobuf:"bytes,40,rep,name=branch_groups,json=branchGroups,proto3" json:"branch_groups,omitempty"`                      // For a branch task only: every task group of the DAG with its root tasks (#2349). A branch callable may return a group id, as in Airflow; the runtime follows the group's roots. Empty from a control plane that predates the field, or when the DAG has no group: a group id is then refused as unknown.
 	AirflowRunId            string                    `protobuf:"bytes,41,opt,name=airflow_run_id,json=airflowRunId,proto3" json:"airflow_run_id,omitempty"`                    // The DagRun's Airflow run_id (manual__..., scheduled__...), the value /api/v2/ returns as dag_run_id (#2839). Stamped as LEOFLOW_RUN_ID -> context run_id and {{ run_id }}. run_id above stays the internal id the attempt identity uses. Empty from a control plane that predates the field; the agent then stamps run_id.
+	Owner                   string                    `protobuf:"bytes,42,opt,name=owner,proto3" json:"owner,omitempty"`                                                        // The DAG's owner (dag.json owner), stamped as AIRFLOW_CTX_DAG_OWNER (#2905). Empty from a control plane that predates the field, or for a DAG with no owner: the agent then stamps Airflow's default owner, airflow.
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -1017,6 +1018,13 @@ func (x *TaskSpec) GetBranchGroups() []*BranchGroup {
 func (x *TaskSpec) GetAirflowRunId() string {
 	if x != nil {
 		return x.AirflowRunId
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetOwner() string {
+	if x != nil {
+		return x.Owner
 	}
 	return ""
 }
@@ -3114,7 +3122,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x12GetTaskSpecRequest\"L\n" +
 	"\vBranchGroup\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\tR\agroupId\x12\"\n" +
-	"\rroot_task_ids\x18\x02 \x03(\tR\vrootTaskIds\"\xaf\x0e\n" +
+	"\rroot_task_ids\x18\x02 \x03(\tR\vrootTaskIds\"\xc5\x0e\n" +
 	"\bTaskSpec\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x15\n" +
 	"\x06dag_id\x18\x02 \x01(\tR\x05dagId\x12\x1f\n" +
@@ -3165,7 +3173,8 @@ const file_agent_proto_rawDesc = "" +
 	"\frun_end_date\x18' \x01(\tR\n" +
 	"runEndDate\x12B\n" +
 	"\rbranch_groups\x18( \x03(\v2\x1d.leoflow.agent.v1.BranchGroupR\fbranchGroups\x12$\n" +
-	"\x0eairflow_run_id\x18) \x01(\tR\fairflowRunId\x1a>\n" +
+	"\x0eairflow_run_id\x18) \x01(\tR\fairflowRunId\x12\x14\n" +
+	"\x05owner\x18* \x01(\tR\x05owner\x1a>\n" +
 	"\x10EnvironmentEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1ad\n" +

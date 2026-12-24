@@ -272,6 +272,25 @@ provided or listed
 ([#1843](https://github.com/dexadata/dexaflow/issues/1843),
 [#2474](https://github.com/dexadata/dexaflow/issues/2474)).
 
+### Context environment variables
+
+Every task process, whatever its type, has the `AIRFLOW_CTX_*` variables the
+Task SDK's task runner exports before `execute()`, so code and bash commands
+that read the run's identity from the environment work as on Airflow:
+
+| Variable | Value |
+|---|---|
+| `AIRFLOW_CTX_DAG_ID` | the DAG id |
+| `AIRFLOW_CTX_TASK_ID` | the task id |
+| `AIRFLOW_CTX_DAG_RUN_ID` | the run id the UI shows (`manual__...`, `scheduled__...`) |
+| `AIRFLOW_CTX_LOGICAL_DATE` | the logical date in Python's `isoformat()` (`2026-12-24T00:00:00+00:00`), absent on a run without one |
+| `AIRFLOW_CTX_TRY_NUMBER` | the attempt's try number |
+| `AIRFLOW_CTX_DAG_OWNER` | the DAG's `owner`, or `airflow` when it names none |
+
+`AIRFLOW_CTX_DAG_EMAIL` is never set: a DAG spec carries no e-mail. Before
+0.6.5 none of these was set and a task found only the `LEOFLOW_*` variables
+([#2905](https://github.com/dexadata/dexaflow/issues/2905)).
+
 ### The task state store
 
 `context["task_state_store"]` is Airflow 3.3's task state store: JSON values a

@@ -186,6 +186,7 @@ message TaskSpec {
     string run_end_date = 39;                         // For a callback attempt: when the settled run ended, RFC3339. Stamped as LEOFLOW_RUN_END_DATE -> context dag_run.end_date.
     repeated BranchGroup branch_groups = 40;          // For a branch task only: every task group of the DAG with its root tasks (#2349). A branch callable may return a group id, as in Airflow; the runtime follows the group's roots. Empty from a control plane that predates the field, or when the DAG has no group: a group id is then refused as unknown.
     string airflow_run_id = 41;                       // The DagRun's Airflow run_id (manual__..., scheduled__...), the value /api/v2/ returns as dag_run_id (#2839). Stamped as LEOFLOW_RUN_ID -> context run_id and {{ run_id }}. run_id above stays the internal id the attempt identity uses. Empty from a control plane that predates the field; the agent then stamps run_id.
+    string owner = 42;                                // The DAG's owner (dag.json owner), stamped as AIRFLOW_CTX_DAG_OWNER (#2905). Empty from a control plane that predates the field, or for a DAG with no owner: the agent then stamps Airflow's default owner, airflow.
 }
 
 // BranchSpec is a branch task's dag.json `branch` property (ADR 0064 D3).
