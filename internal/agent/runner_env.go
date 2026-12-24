@@ -153,10 +153,11 @@ func (r *Runner) outputPathEnv() ([]string, error) {
 	// (#2347, with skipExitCode), and a failure that must not be retried
 	// (AirflowFailException, AirflowSensorTimeout). A warm worker reuses the
 	// paths, so an earlier attempt's file is removed first.
-	for _, f := range []struct{ path, name, what string }{
-		{r.CallbackErrorPath, "LEOFLOW_CALLBACK_ERROR_PATH", "callback error"},
-		{r.SkipPath, "LEOFLOW_SKIP_PATH", "skip"},
-		{r.FinalFailurePath, "LEOFLOW_FINAL_FAILURE_PATH", "final failure"},
+	// Each entry is the variable with its "=", ready to take the path.
+	for _, f := range []struct{ path, assign, what string }{
+		{r.CallbackErrorPath, "LEOFLOW_CALLBACK_ERROR_PATH=", "callback error"},
+		{r.SkipPath, "LEOFLOW_SKIP_PATH=", "skip"},
+		{r.FinalFailurePath, "LEOFLOW_FINAL_FAILURE_PATH=", "final failure"},
 	} {
 		if f.path == "" {
 			continue
@@ -164,7 +165,7 @@ func (r *Runner) outputPathEnv() ([]string, error) {
 		if err := os.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("clearing the %s file: %w", f.what, err)
 		}
-		env = append(env, f.name+"="+f.path)
+		env = append(env, f.assign+f.path)
 	}
 	if r.TmpDir != "" {
 		// Redirect TMPDIR into the per-attempt scratch dir (wiped by resetScratch
