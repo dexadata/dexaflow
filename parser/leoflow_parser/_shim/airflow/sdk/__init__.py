@@ -79,6 +79,7 @@ class _TaskBranchOperator(PythonOperator):
     so a subclass is not taken for a supported branch operator."""
 
     __leoflow_branch__ = "branch"
+    custom_operator_name = "@task.branch"
 
 
 class _TaskShortCircuitOperator(PythonOperator):
@@ -86,6 +87,7 @@ class _TaskShortCircuitOperator(PythonOperator):
     its downstream (ADR 0064)."""
 
     __leoflow_branch__ = "short_circuit"
+    custom_operator_name = "@task.short_circuit"
 
 
 class _TaskBashOperator(PythonOperator):
@@ -94,6 +96,7 @@ class _TaskBashOperator(PythonOperator):
     to a python task; the marker tells the compiler which one it is."""
 
     __leoflow_task_bash__ = True
+    custom_operator_name = "@task.bash"
 
 
 class _TaskSensorOperator(PythonOperator):
@@ -143,7 +146,7 @@ def _iter_xcomargs(value):
 _OVERRIDE_REJECTED = ("on_failure_callback",)
 
 
-def _task_factory(func, op_class, dec_kwargs, *, mappable):
+def _task_factory(func, op_class, dec_kwargs, *, mappable, custom_operator_name=None):
     """Build the callable a TaskFlow decorator returns for ``func``.
 
     Calling it builds an ``op_class`` operator and returns an XComArg, wiring
@@ -159,6 +162,8 @@ def _task_factory(func, op_class, dec_kwargs, *, mappable):
         op_kwargs = dict(dec_kwargs)
         task_id = op_kwargs.pop("task_id", None) or func.__name__
         op = op_class(task_id=task_id, **op_kwargs)
+        if custom_operator_name is not None:
+            op.custom_operator_name = custom_operator_name
         op.python_callable = func
         op.op_args = args
         op.op_kwargs = kwargs
@@ -177,7 +182,10 @@ def _task_factory(func, op_class, dec_kwargs, *, mappable):
                 raise NotImplementedError(
                     f"{name} in .override(...) on task {func.__name__!r} (set it on "
                     "the @task(...) decorator instead)")
-        return _task_factory(func, op_class, {**dec_kwargs, **kwargs}, mappable=mappable)
+        return _task_factory(
+            func, op_class, {**dec_kwargs, **kwargs},
+            mappable=mappable, custom_operator_name=custom_operator_name,
+        )
 
     maker.function = func
     maker.kwargs = dict(dec_kwargs)
@@ -198,7 +206,7 @@ def task(fn=None, **dec_kwargs):
     operator kwargs (``task_id`` included), as in Airflow."""
 
     def wrap(func):
-        return _task_factory(func, PythonOperator, dec_kwargs, mappable=True)
+        return _task_factory(func, PythonOperator, dec_kwargs, mappable=True, custom_operator_name="@task")
 
     return wrap(fn) if callable(fn) else wrap
 

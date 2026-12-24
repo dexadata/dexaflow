@@ -13,7 +13,8 @@
     {
       "entrypoint": "dag:compute",
       "task_id": "compute",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "depends_on": [
@@ -26,7 +27,8 @@
         "rows": [
           "compute"
         ]
-      }
+      },
+      "operator_name": "@task"
     }
   ]
 }

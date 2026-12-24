@@ -388,6 +388,10 @@
           "type": "string",
           "description": "For type=airflow_operator: the dotted Airflow operator/sensor class the runtime imports and executes (ADR 0040)."
         },
+        "operator_name": {
+          "type": "string",
+          "description": "Display name of the Airflow operator (such as EmptyOperator or a decorator custom_operator_name like @task or @task.branch)."
+        },
         "operator_args": {
           "type": "object",
           "description": "For type=airflow_operator: the operator's constructor kwargs captured at compile time."

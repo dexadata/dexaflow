@@ -254,6 +254,10 @@ type TaskSpec struct {
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
+	// OperatorDisplayName is the operator name Airflow shows in the UI (such as
+	// EmptyOperator or a decorator custom_operator_name like @task or
+	// @task.branch), preserved when compilation loses the original class (#2912).
+	OperatorDisplayName string `json:"operator_name,omitempty"`
 	// Pool is the named task pool this task draws a slot from (Airflow's `pool`),
 	// the cross-DAG concurrency budget admission enforces (ADR 0053 Stage 3). Empty
 	// (the default) means the implicit default_pool, so every task is always in a

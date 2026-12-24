@@ -10,7 +10,8 @@
     {
       "entrypoint": "dag:aggregate",
       "task_id": "aggregate",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "depends_on": [
@@ -23,7 +24,8 @@
         "by_class": [
           "aggregate"
         ]
-      }
+      },
+      "operator_name": "@task"
     }
   ]
 }

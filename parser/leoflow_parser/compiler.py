@@ -1673,6 +1673,9 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
             _reject_deferrable(task)
     _reject_unhonored_args(task, dag)
     entry: dict[str, Any] = {"task_id": task.task_id, "type": task_type}
+    op_name = _operator_display_name(task)
+    if op_name:
+        entry["operator_name"] = op_name
     group = _group_id(getattr(task, "task_group", None))
     if group:
         entry["task_group"] = group
@@ -2488,6 +2491,18 @@ def _is_empty_operator(task) -> bool:
     if getattr(type(task), "__leoflow_operator_class__", None):
         return False
     return "EmptyOperator" in _class_names(task)
+
+
+def _operator_display_name(task) -> str | None:
+    """Airflow's display name for a task when compilation would lose it (#2912):
+    a decorator's custom_operator_name (such as @task or @task.branch), or
+    EmptyOperator which compiles to a bash no-op."""
+    custom = getattr(task, "custom_operator_name", None)
+    if isinstance(custom, str) and custom:
+        return custom
+    if _is_empty_operator(task):
+        return "EmptyOperator"
+    return None
 
 
 def _is_task_bash(task) -> bool:
