@@ -251,6 +251,23 @@ func IsManifestNotFound(err error) bool {
 	return notFound(err)
 }
 
+// IsRepositoryUnknown reports whether err, from Registry.Resolve, says the
+// registry does not know the repository (NAME_UNKNOWN). Some registries
+// answer that to a credential that cannot see the repository, so it does not
+// prove the image is gone.
+func IsRepositoryUnknown(err error) bool {
+	var te *ggcrtransport.Error
+	if !errors.As(err, &te) {
+		return false
+	}
+	for _, d := range te.Errors {
+		if d.Code == ggcrtransport.NameUnknownErrorCode {
+			return true
+		}
+	}
+	return false
+}
+
 // notFound reports whether err says the registry has no such manifest, as
 // opposed to a registry that could not be read.
 func notFound(err error) bool {

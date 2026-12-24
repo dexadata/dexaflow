@@ -121,7 +121,9 @@ func (r *deployReport) addFailure(dagID string, err error) {
 		if r.DAGs[i].DagID != dagID {
 			continue
 		}
-		if r.DAGs[i].Status != deployStatusFailed {
+		// A DAG the plan found refused keeps that status and its reason, as
+		// the plan of one DAG reports it.
+		if r.DAGs[i].Status != deployStatusFailed && r.DAGs[i].Status != deployStatusRefused {
 			r.DAGs[i].Status = deployStatusFailed
 			r.DAGs[i].Error = err.Error()
 		}

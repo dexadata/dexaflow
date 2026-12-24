@@ -166,11 +166,14 @@ func checkRollbackImage(ctx context.Context, warn io.Writer, dagID string, targe
 		_, err := fmt.Fprintf(warn, "note: %s version %s (#%d) recorded no image, so the registry was not checked\n", dagID, target.label, target.number)
 		return err
 	}
+	// A registry that does not answer must not hold up a rollback.
+	ctx, cancel := context.WithTimeout(ctx, preflightTimeout)
+	defer cancel()
 	_, rerr := registryFor(ctx, nil).Resolve(ctx, target.image)
 	switch {
 	case rerr == nil:
 		return nil
-	case build.IsManifestNotFound(rerr):
+	case build.IsManifestNotFound(rerr) && !build.IsRepositoryUnknown(rerr):
 		return fmt.Errorf("%s version %s (#%d) pins %s, which is not in the registry (%w), so its runs would fail to pull it; "+
 			"deploy that content again as a new version, or pass --skip-image-check if the image is reachable another way",
 			dagID, target.label, target.number, target.image, rerr)
