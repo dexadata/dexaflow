@@ -97,7 +97,9 @@ COPY (
 \o :outdir/dispatch-by-path.csv
 COPY (
   SELECT date_trunc('hour', ti.queued_at) AS hour,
-         CASE WHEN ti.operator IN ('python', 'bash') THEN 'native' ELSE ti.operator END AS path,
+         -- The task's type in its version spec: task_instances.operator holds
+         -- the operator class, as in Airflow (#2855, #2895).
+         CASE WHEN tt.type IN ('python', 'bash') THEN 'native' ELSE COALESCE(tt.type, 'unknown') END AS path,
          count(*) AS attempts,
          round(percentile_cont(0.50) WITHIN GROUP (ORDER BY extract(epoch FROM ti.queued_at - ti.scheduled_at))::numeric, 2) AS sched_to_queued_p50_s,
          round(percentile_cont(0.99) WITHIN GROUP (ORDER BY extract(epoch FROM ti.queued_at - ti.scheduled_at))::numeric, 2) AS sched_to_queued_p99_s,
@@ -108,6 +110,11 @@ COPY (
   FROM task_instances ti
   JOIN dag_runs r ON r.id = ti.dag_run_id
   JOIN dags d ON d.id = r.dag_id
+  LEFT JOIN dag_versions v ON v.id = r.dag_version_id
+  LEFT JOIN LATERAL (
+    SELECT t->>'type' AS type FROM jsonb_array_elements(v.spec->'tasks') t
+    WHERE t->>'task_id' = ti.task_id LIMIT 1
+  ) tt ON true
   JOIN soak_expect e ON e.dag_id = d.dag_id
   CROSS JOIN soak_window w
   WHERE ti.queued_at BETWEEN w.t0 AND w.t1 + interval '20 minutes'

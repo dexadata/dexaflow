@@ -117,13 +117,12 @@ jobs:
           ops = set()
           for s in samples:
               ops |= set(s.get("dispatch_by_operator") or {})
-          # task_instances.operator holds the operator class, as in Airflow
-          # (#2855), so each dispatch path is named by a class that takes it:
-          # PythonOperator (python), BashOperator (bash) and a provider
-          # operator captured whole (airflow_operator).
-          for want in ("PythonOperator", "BashOperator", "SQLExecuteQueryOperator"):
+          # The monitor names each dispatch path by the task's type in its
+          # version spec, not by task_instances.operator, which follows
+          # Airflow's operator class (#2855, #2895).
+          for want in ("python", "bash", "airflow_operator"):
               if want not in ops:
-                  problems.append(f"operator {want!r} never ran; observed {sorted(ops)}")
+                  problems.append(f"task type {want!r} never ran; observed {sorted(ops)}")
           if v["verdict"] != "PASS":
               problems.append(f"verdict was {v['verdict']}: {v['violations_by_check']}")
           # Two invariants (leader_churn, undispatchable_task) are read only from
