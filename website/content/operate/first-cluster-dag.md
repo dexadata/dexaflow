@@ -271,7 +271,14 @@ note: first_cluster_dag is paused: this run waits in queued until you unpause it
 ```
 
 Run the unpause from another terminal (or the switch in the UI) and the
-followed run starts.
+followed run starts. Off a terminal, as in a CI job, `deploy --trigger
+--follow` with no `--timeout` refuses a paused DAG before it triggers
+anything, because nobody is there to unpause it and the follow would never
+end: deploy with `--active`, unpause the DAG once, or pass `--timeout`.
+
+`--follow` follows one run, so it is refused with `--all` and with a bare
+`dexaflow deploy` at a workspace root, which deploys every DAG of the
+workspace.
 
 `--follow` prints each task state change and the logs of each attempt as it
 finishes, with the link to the run in the UI, and exits with the result of the
