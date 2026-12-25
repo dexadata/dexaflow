@@ -918,11 +918,17 @@ func listTaskInstancesHandler(repo TaskInstanceRepository, runs DagRunRepository
 		}
 		// "~" wildcards "all runs"; the UI overview polls
 		// dagRuns/~/taskInstances?state=failed for its failed tasks, served
-		// across the DAG's runs (#1929). A store without that query, or "~"
-		// for the DAG too, answers empty (200) rather than 404, which would
-		// resolve "~" as a missing run.
+		// across the DAG's runs (#1929). "~" for the DAG too is the Task
+		// Instances page and the home dashboard's task counts, served across
+		// every DAG of the tenant. A store without the query answers empty
+		// (200) rather than 404, which would resolve "~" as a missing run.
 		if c.Param("dag_run_id") == "~" {
-			if lister, ok := repo.(CrossRunTaskInstanceLister); ok && c.Param("dag_id") != "~" {
+			if c.Param("dag_id") == "~" {
+				if lister, ok := repo.(TenantTaskInstanceLister); ok {
+					listTenantTaskInstances(c, lister, versions, filter)
+					return
+				}
+			} else if lister, ok := repo.(CrossRunTaskInstanceLister); ok {
 				listCrossRunTaskInstances(c, lister, versions, filter)
 				return
 			}

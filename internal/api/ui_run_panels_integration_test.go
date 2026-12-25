@@ -197,3 +197,36 @@ func TestFailedTasksAcrossRunsIntegration(t *testing.T) {
 		t.Errorf("another tenant's DAG = %d, want 404", code)
 	}
 }
+
+// The Task Instances page and the home dashboard's task counts read every
+// DAG's task instances across runs; an empty answer made both show nothing.
+func TestCrossDagTaskInstancesIntegration(t *testing.T) {
+	f := newPanelsFixture(t)
+	all, code := decodeBody[taskInstanceCollectionDTO](t, f.srv, "/api/v2/dags/~/dagRuns/~/taskInstances")
+	if code != http.StatusOK || all.TotalEntries != 8 || len(all.TaskInstances) != 8 {
+		t.Fatalf("all task instances = %d %+v", code, all)
+	}
+	first := all.TaskInstances[0]
+	if first.DagID != f.a || first.DagRunID != "a3" || first.LogicalDate == nil || first.DagVersion == nil {
+		t.Errorf("first = %s/%s %v %v; want a's newest run with its logical date and version", first.DagID, first.DagRunID, first.LogicalDate, first.DagVersion)
+	}
+	if all.TaskInstances[2].DagID != f.b {
+		t.Errorf("third = %s/%s, want b's run (newest logical date first across DAGs)", all.TaskInstances[2].DagID, all.TaskInstances[2].DagRunID)
+	}
+	failed, _ := decodeBody[taskInstanceCollectionDTO](t, f.srv, "/api/v2/dags/~/dagRuns/~/taskInstances?state=failed")
+	if failed.TotalEntries != 2 {
+		t.Errorf("failed = %+v", failed)
+	}
+	byDag, _ := decodeBody[taskInstanceCollectionDTO](t, f.srv, "/api/v2/dags/~/dagRuns/~/taskInstances?dag_id_pattern=panels_b_")
+	if byDag.TotalEntries != 2 || byDag.TaskInstances[0].DagID != f.b {
+		t.Errorf("dag_id_pattern = %+v", byDag)
+	}
+	page, _ := decodeBody[taskInstanceCollectionDTO](t, f.srv, "/api/v2/dags/~/dagRuns/~/taskInstances?limit=3&offset=6")
+	if page.TotalEntries != 8 || len(page.TaskInstances) != 2 {
+		t.Errorf("last page = %+v", page)
+	}
+	other, _ := decodeBody[taskInstanceCollectionDTO](t, f.other, "/api/v2/dags/~/dagRuns/~/taskInstances")
+	if other.TotalEntries != 0 {
+		t.Errorf("another tenant sees %d task instances", other.TotalEntries)
+	}
+}

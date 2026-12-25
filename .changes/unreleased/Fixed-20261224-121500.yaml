@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The Task Instances page (the tab next to Dags and Dag Runs) and the task counts of the home dashboard now list the task instances of every DAG. `GET /api/v2/dags/~/dagRuns/~/taskInstances` answered an empty list, so the page showed nothing and a click on "16 success" on the dashboard opened an empty table. It takes the per-DAG filters plus `dag_id_pattern` and the `run_after` range.'
+time: 2026-12-24T12:15:00.000000-03:00
