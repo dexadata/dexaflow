@@ -73,6 +73,9 @@ type TaskInstanceFilter struct {
 	TaskIDPattern       string
 	TaskIDPrefixPattern string
 	Pool                string
+	// DagIDPattern matches part of the DAG id in the list across every
+	// DAG's runs; the per-DAG lists ignore it.
+	DagIDPattern string
 	// LogicalDateGte and LogicalDateLte bound the run's logical date in the
 	// list across a DAG's runs (#1929).
 	LogicalDateGte *time.Time

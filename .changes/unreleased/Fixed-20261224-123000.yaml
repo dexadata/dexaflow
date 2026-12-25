@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'Every task instance page polled `GET .../taskInstances/{task_id}/{map_index}/dependencies` and got a 404, which the browser console logged on each poll. It now answers an empty `dependencies` list: Dexaflow does not report blocking reasons yet, and the page shows no "Dependencies blocking this task" panel, as Airflow does when nothing blocks the task.'
+time: 2026-12-24T12:30:00.000000-03:00

@@ -173,6 +173,48 @@ func (q *Queries) CountTenantDagRunsFiltered(ctx context.Context, arg CountTenan
 	return count, err
 }
 
+const countTenantTaskInstancesAcrossRuns = `-- name: CountTenantTaskInstancesAcrossRuns :one
+SELECT count(*)
+FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id
+JOIN dags d ON d.id = r.dag_id
+WHERE r.tenant_id = $1 AND ti.tenant_id = $1 AND d.is_active AND ti.type = 'task'
+  AND (cardinality($2::text[]) = 0 OR ti.state::text = ANY($2::text[]))
+  AND ($3::text IS NULL OR d.dag_id ILIKE '%' || $3 || '%')
+  AND ($4::text IS NULL OR ti.task_id ILIKE '%' || $4 || '%')
+  AND ($5::text IS NULL OR ti.task_id ILIKE $5 || '%')
+  AND ($6::text IS NULL OR ti.pool = $6)
+  AND ($7::timestamptz IS NULL OR r.logical_date >= $7)
+  AND ($8::timestamptz IS NULL OR r.logical_date <= $8)
+`
+
+type CountTenantTaskInstancesAcrossRunsParams struct {
+	TenantID            pgtype.UUID        `json:"tenant_id"`
+	States              []string           `json:"states"`
+	DagIDPattern        *string            `json:"dag_id_pattern"`
+	TaskIDPattern       *string            `json:"task_id_pattern"`
+	TaskIDPrefixPattern *string            `json:"task_id_prefix_pattern"`
+	Pool                *string            `json:"pool"`
+	LogicalDateGte      pgtype.Timestamptz `json:"logical_date_gte"`
+	LogicalDateLte      pgtype.Timestamptz `json:"logical_date_lte"`
+}
+
+func (q *Queries) CountTenantTaskInstancesAcrossRuns(ctx context.Context, arg CountTenantTaskInstancesAcrossRunsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countTenantTaskInstancesAcrossRuns,
+		arg.TenantID,
+		arg.States,
+		arg.DagIDPattern,
+		arg.TaskIDPattern,
+		arg.TaskIDPrefixPattern,
+		arg.Pool,
+		arg.LogicalDateGte,
+		arg.LogicalDateLte,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const listDagTaskInstancesAcrossRuns = `-- name: ListDagTaskInstancesAcrossRuns :many
 SELECT ti.id, ti.tenant_id, ti.dag_run_id, ti.task_id, ti.map_index, ti.try_number, ti.max_tries, ti.state, ti.pool, ti.operator, ti.queued_at, ti.started_at, ti.ended_at, ti.duration_seconds, ti.pod_name, ti.node_name, ti.exit_code, ti.error_message, ti.log_url, ti.hostname, ti.note, ti.scheduled_at, ti.last_heartbeat_at, ti.reschedule_at, ti.first_reschedule_at, ti.dispatch_attempts, ti.next_dispatch_at, ti.last_failure_kind, ti.infra_attempts, ti.warm_worker_id, ti.released_at, ti.attempt_epoch, ti.infra_confirmed_at, ti.pool_slots, ti.dispatch_unavailable_since, ti.branch_decision, ti.type, ti.warm_worker_identity, r.run_id AS run_name, r.logical_date AS run_logical_date, v.version AS dag_version_label
 FROM task_instances ti
@@ -380,6 +422,124 @@ func (q *Queries) ListTenantDagRunsFiltered(ctx context.Context, arg ListTenantD
 			&i.DagRun.TriggeredByRunID,
 			&i.DagRun.TriggeredByTaskID,
 			&i.DagRun.TriggeredByEpoch,
+			&i.DagVersionLabel,
+			&i.DagName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenantTaskInstancesAcrossRuns = `-- name: ListTenantTaskInstancesAcrossRuns :many
+SELECT ti.id, ti.tenant_id, ti.dag_run_id, ti.task_id, ti.map_index, ti.try_number, ti.max_tries, ti.state, ti.pool, ti.operator, ti.queued_at, ti.started_at, ti.ended_at, ti.duration_seconds, ti.pod_name, ti.node_name, ti.exit_code, ti.error_message, ti.log_url, ti.hostname, ti.note, ti.scheduled_at, ti.last_heartbeat_at, ti.reschedule_at, ti.first_reschedule_at, ti.dispatch_attempts, ti.next_dispatch_at, ti.last_failure_kind, ti.infra_attempts, ti.warm_worker_id, ti.released_at, ti.attempt_epoch, ti.infra_confirmed_at, ti.pool_slots, ti.dispatch_unavailable_since, ti.branch_decision, ti.type, ti.warm_worker_identity, r.run_id AS run_name, r.logical_date AS run_logical_date,
+       v.version AS dag_version_label, d.dag_id AS dag_name
+FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id
+JOIN dags d ON d.id = r.dag_id
+LEFT JOIN dag_versions v ON v.id = r.dag_version_id
+WHERE r.tenant_id = $1 AND ti.tenant_id = $1 AND d.is_active AND ti.type = 'task'
+  AND (cardinality($2::text[]) = 0 OR ti.state::text = ANY($2::text[]))
+  AND ($3::text IS NULL OR d.dag_id ILIKE '%' || $3 || '%')
+  AND ($4::text IS NULL OR ti.task_id ILIKE '%' || $4 || '%')
+  AND ($5::text IS NULL OR ti.task_id ILIKE $5 || '%')
+  AND ($6::text IS NULL OR ti.pool = $6)
+  AND ($7::timestamptz IS NULL OR r.logical_date >= $7)
+  AND ($8::timestamptz IS NULL OR r.logical_date <= $8)
+ORDER BY r.logical_date DESC, d.dag_id, r.run_id DESC, ti.task_id, ti.map_index
+LIMIT $10 OFFSET $9
+`
+
+type ListTenantTaskInstancesAcrossRunsParams struct {
+	TenantID            pgtype.UUID        `json:"tenant_id"`
+	States              []string           `json:"states"`
+	DagIDPattern        *string            `json:"dag_id_pattern"`
+	TaskIDPattern       *string            `json:"task_id_pattern"`
+	TaskIDPrefixPattern *string            `json:"task_id_prefix_pattern"`
+	Pool                *string            `json:"pool"`
+	LogicalDateGte      pgtype.Timestamptz `json:"logical_date_gte"`
+	LogicalDateLte      pgtype.Timestamptz `json:"logical_date_lte"`
+	RowOffset           int32              `json:"row_offset"`
+	RowLimit            int32              `json:"row_limit"`
+}
+
+type ListTenantTaskInstancesAcrossRunsRow struct {
+	TaskInstance    TaskInstance       `json:"task_instance"`
+	RunName         string             `json:"run_name"`
+	RunLogicalDate  pgtype.Timestamptz `json:"run_logical_date"`
+	DagVersionLabel *string            `json:"dag_version_label"`
+	DagName         string             `json:"dag_name"`
+}
+
+// The task instances of every active DAG of the tenant across their runs,
+// newest run first, for the cross-DAG Task Instances page and the home
+// dashboard's task counts (GET /api/v2/dags/~/dagRuns/~/taskInstances): the
+// filters of the per-DAG list plus a DAG id pattern.
+func (q *Queries) ListTenantTaskInstancesAcrossRuns(ctx context.Context, arg ListTenantTaskInstancesAcrossRunsParams) ([]ListTenantTaskInstancesAcrossRunsRow, error) {
+	rows, err := q.db.Query(ctx, listTenantTaskInstancesAcrossRuns,
+		arg.TenantID,
+		arg.States,
+		arg.DagIDPattern,
+		arg.TaskIDPattern,
+		arg.TaskIDPrefixPattern,
+		arg.Pool,
+		arg.LogicalDateGte,
+		arg.LogicalDateLte,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantTaskInstancesAcrossRunsRow{}
+	for rows.Next() {
+		var i ListTenantTaskInstancesAcrossRunsRow
+		if err := rows.Scan(
+			&i.TaskInstance.ID,
+			&i.TaskInstance.TenantID,
+			&i.TaskInstance.DagRunID,
+			&i.TaskInstance.TaskID,
+			&i.TaskInstance.MapIndex,
+			&i.TaskInstance.TryNumber,
+			&i.TaskInstance.MaxTries,
+			&i.TaskInstance.State,
+			&i.TaskInstance.Pool,
+			&i.TaskInstance.Operator,
+			&i.TaskInstance.QueuedAt,
+			&i.TaskInstance.StartedAt,
+			&i.TaskInstance.EndedAt,
+			&i.TaskInstance.DurationSeconds,
+			&i.TaskInstance.PodName,
+			&i.TaskInstance.NodeName,
+			&i.TaskInstance.ExitCode,
+			&i.TaskInstance.ErrorMessage,
+			&i.TaskInstance.LogUrl,
+			&i.TaskInstance.Hostname,
+			&i.TaskInstance.Note,
+			&i.TaskInstance.ScheduledAt,
+			&i.TaskInstance.LastHeartbeatAt,
+			&i.TaskInstance.RescheduleAt,
+			&i.TaskInstance.FirstRescheduleAt,
+			&i.TaskInstance.DispatchAttempts,
+			&i.TaskInstance.NextDispatchAt,
+			&i.TaskInstance.LastFailureKind,
+			&i.TaskInstance.InfraAttempts,
+			&i.TaskInstance.WarmWorkerID,
+			&i.TaskInstance.ReleasedAt,
+			&i.TaskInstance.AttemptEpoch,
+			&i.TaskInstance.InfraConfirmedAt,
+			&i.TaskInstance.PoolSlots,
+			&i.TaskInstance.DispatchUnavailableSince,
+			&i.TaskInstance.BranchDecision,
+			&i.TaskInstance.Type,
+			&i.TaskInstance.WarmWorkerIdentity,
+			&i.RunName,
+			&i.RunLogicalDate,
 			&i.DagVersionLabel,
 			&i.DagName,
 		); err != nil {

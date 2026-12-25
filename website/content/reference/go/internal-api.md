@@ -106,6 +106,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type TaskStateStore](<#TaskStateStore>)
 - [type TaskSummaryReader](<#TaskSummaryReader>)
 - [type TenantDagRunLister](<#TenantDagRunLister>)
+- [type TenantTaskInstanceLister](<#TenantTaskInstanceLister>)
 - [type TokenRenewer](<#TokenRenewer>)
 - [type TokenStore](<#TokenStore>)
 - [type TrustedIssuer](<#TrustedIssuer>)
@@ -1597,6 +1598,17 @@ TenantDagRunLister lists the runs of every DAG of the tenant, newest first, with
 ```go
 type TenantDagRunLister interface {
     ListTenantDagRuns(ctx context.Context, tenant string, filter domain.DagRunFilter) ([]domain.DagRun, int, error)
+}
+```
+
+<a name="TenantTaskInstanceLister"></a>
+## type [TenantTaskInstanceLister](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_run_panels.go#L41-L43>)
+
+TenantTaskInstanceLister lists the task instances of every DAG of the tenant across their runs, newest run first, with the total, for GET /api/v2/dags/\~/dagRuns/\~/taskInstances.
+
+```go
+type TenantTaskInstanceLister interface {
+    ListTenantTaskInstances(ctx context.Context, tenant string, filter domain.TaskInstanceFilter) ([]domain.RunTaskInstance, int, error)
 }
 ```
 
