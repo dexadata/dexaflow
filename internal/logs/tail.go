@@ -97,6 +97,11 @@ type RedisTailer struct {
 	mu     sync.Mutex
 	groups [tailGroups]*tailGroup
 
+	// marks orders a reader's renewal of watch entries against the removal
+	// by an attempt's last unfollow, so a renewal decided before the last
+	// follower left never lands after the removal. Taken before mu.
+	marks sync.Mutex
+
 	// beforeRenew, when set (tests only), runs in a reader between deciding
 	// which watch entries to renew and writing them.
 	beforeRenew func()
@@ -283,6 +288,14 @@ func (t *RedisTailer) unfollow(ctx context.Context, k tailKeys, sub *streamSub) 
 	}
 	// The last follower here left: drop this replica's entry, so the writer
 	// stops publishing at its next probe unless another replica follows.
+	// Under marks, so a renewal the reader already decided on lands before
+	// this removal, or sees the attempt unfollowed and skips it.
+	t.marks.Lock()
+	defer t.marks.Unlock()
+	if t.following(k) {
+		// A new follower arrived meanwhile: its entry stays.
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if err := t.client.ZRem(ctx, k.watch, t.replica).Err(); err != nil {
@@ -304,7 +317,7 @@ func (t *RedisTailer) read(ctx context.Context, group int) {
 		if t.beforeRenew != nil {
 			t.beforeRenew()
 		}
-		t.markWatched(ctx, refresh)
+		t.renewWatched(ctx, refresh)
 		res, err := t.reads.XRead(ctx, &redis.XReadArgs{Streams: streams, Block: tailReadBlock, Count: 512}).Result()
 		if errors.Is(err, redis.Nil) {
 			backoff = 100 * time.Millisecond
@@ -337,7 +350,7 @@ func (t *RedisTailer) stopReader(group int) {
 // readArgs returns the XREAD arguments of a group (its stream keys, then
 // their last ids) and the watch keys due a refresh, or nil streams when the
 // group has no follower, which also stops its reader.
-func (t *RedisTailer) readArgs(group int) (streams, refresh []string) {
+func (t *RedisTailer) readArgs(group int) (streams []string, refresh []tailKeys) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	g := t.groups[group]
@@ -355,10 +368,38 @@ func (t *RedisTailer) readArgs(group int) (streams, refresh []string) {
 		ids = append(ids, f.lastID)
 		if now.Sub(f.watched) >= tailWatchRefresh {
 			f.watched = now
-			refresh = append(refresh, f.keys.watch)
+			refresh = append(refresh, f.keys)
 		}
 	}
 	return append(keys, ids...), refresh
+}
+
+// renewWatched renews this replica's entry in the watch sets of the given
+// attempts the group still follows. The check and the write run under marks,
+// so they cannot cross the last unfollow of an attempt: a renewal decided
+// before its follower left is dropped instead of bringing the entry back.
+func (t *RedisTailer) renewWatched(ctx context.Context, refresh []tailKeys) {
+	if len(refresh) == 0 {
+		return
+	}
+	t.marks.Lock()
+	defer t.marks.Unlock()
+	keys := make([]string, 0, len(refresh))
+	for _, k := range refresh {
+		if t.following(k) {
+			keys = append(keys, k.watch)
+		}
+	}
+	t.markWatched(ctx, keys)
+}
+
+// following reports whether this replica still has a follower of the
+// attempt.
+func (t *RedisTailer) following(k tailKeys) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	g := t.groups[k.group]
+	return g != nil && g.follows[k.stream] != nil
 }
 
 // markWatched sets this replica's entry in the given watch sets to expire a

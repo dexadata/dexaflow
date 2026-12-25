@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  With the live log tail on Redis, closing the last log view of a task could leave the task marked as followed for up to 30 seconds, so its agent kept publishing lines nobody read. A renewal of the mark decided just before the view closed no longer lands after its removal.
+time: 2026-12-25T03:50:00.000000+00:00
