@@ -467,6 +467,12 @@ Known gaps the 3.3 UI exposes, none of them a crash:
 - Deadline alerts and run duration stats answer empty, and so do the
   dependencies blocking a task instance (`.../taskInstances/{task_id}/{map_index}/dependencies`),
   so the task page shows no "Dependencies blocking this task" panel.
+- The bulk actions of the Variables and Connections pages
+  (`PATCH /api/v2/variables`, `PATCH /api/v2/connections`), the Import
+  Variables dialog among them, apply as on Airflow, one entity at a time
+  through the same path as the single-entity routes, so masked secrets and the
+  audit log behave the same. They are not one transaction: an entity that
+  fails is reported in `errors` and the others still apply.
 - Operator names follow the class a task was compiled to, so two shapes read
   differently from Airflow (#2847): a TaskFlow task shows `PythonOperator`
   (`BranchPythonOperator`, `ShortCircuitOperator` for `@task.branch` and
@@ -497,8 +503,6 @@ Known gaps the 3.3 UI exposes, none of them a crash:
   - Bulk actions on task instances (`PATCH .../dagRuns/{dag_run_id}/taskInstances`)
     and deleting a task instance (`DELETE .../taskInstances/{task_id}`). Clear
     or mark the task instances one at a time.
-  - Bulk edits of variables and connections (`PATCH /api/v2/variables`,
-    `PATCH /api/v2/connections`). Edit or delete them one at a time.
   - Creating, updating and deleting XCom entries under
     `.../taskInstances/{task_id}/xcomEntries`. Reading them works.
   - Reparsing a DAG file (`PUT /api/v2/parseDagFile/{file_token}`). Dexaflow

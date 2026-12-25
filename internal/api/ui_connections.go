@@ -403,26 +403,10 @@ func createConnectionHandler(store ConnectionStore, audit ResourceAuditWriter) g
 			AbortProblem(c, http.StatusBadRequest, "bad request", "connection_id and conn_type are required")
 			return
 		}
-		// POST is an upsert (`dexaflow connections set`), so merge against any
-		// existing connection: a masked field then preserves the stored secret,
-		// exactly as on PATCH. When the connection does not exist yet, stored is
-		// the zero value and a masked field has nothing to preserve, so toPatch
-		// drops it (fail closed) rather than persisting the literal mask.
-		stored, gerr := store.GetConnection(c.Request.Context(), tenantOf(c), body.ConnectionID)
-		if gerr != nil && !errors.Is(gerr, ErrNotFound) {
-			handleRepoError(c, gerr)
-			return
-		}
-		patch := body.toPatch(body.ConnectionID, stored)
-		if err := store.SetConnectionPatch(c.Request.Context(), tenantOf(c), patch); err != nil {
+		if err := upsertConnection(c, store, audit, body); err != nil {
 			handleConnWriteError(c, err)
 			return
 		}
-		action := "connection.update"
-		if errors.Is(gerr, ErrNotFound) {
-			action = "connection.create"
-		}
-		recordResourceAudit(c, audit, action, "connection", body.ConnectionID, body.auditFields())
 		dto, err := effectiveConnectionDTO(c, store, body.ConnectionID)
 		if err != nil {
 			handleRepoError(c, err)
@@ -432,11 +416,33 @@ func createConnectionHandler(store ConnectionStore, audit ResourceAuditWriter) g
 	}
 }
 
+// upsertConnection sets a connection, creating it when it does not exist, and
+// records the write. POST is an upsert (`dexaflow connections set`), so it
+// merges against any existing connection: a masked field then preserves the
+// stored secret, exactly as on PATCH. When the connection does not exist yet,
+// stored is the zero value and a masked field has nothing to preserve, so
+// toPatch drops it (fail closed) rather than persisting the literal mask.
+func upsertConnection(c *gin.Context, store ConnectionStore, audit ResourceAuditWriter, body connectionBody) error {
+	stored, gerr := store.GetConnection(c.Request.Context(), tenantOf(c), body.ConnectionID)
+	if gerr != nil && !errors.Is(gerr, ErrNotFound) {
+		return gerr
+	}
+	patch := body.toPatch(body.ConnectionID, stored)
+	if err := store.SetConnectionPatch(c.Request.Context(), tenantOf(c), patch); err != nil {
+		return err
+	}
+	action := "connection.update"
+	if errors.Is(gerr, ErrNotFound) {
+		action = "connection.create"
+	}
+	recordResourceAudit(c, audit, action, "connection", body.ConnectionID, body.auditFields())
+	return nil
+}
+
 func updateConnectionHandler(store ConnectionStore, audit ResourceAuditWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		connID := c.Param("connection_id")
-		stored, gerr := store.GetConnection(c.Request.Context(), tenantOf(c), connID)
-		if gerr != nil {
+		if _, gerr := store.GetConnection(c.Request.Context(), tenantOf(c), connID); gerr != nil {
 			handleRepoError(c, gerr)
 			return
 		}
@@ -445,31 +451,94 @@ func updateConnectionHandler(store ConnectionStore, audit ResourceAuditWriter) g
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
-		body.applyUpdateMask(updateMask(c), stored)
-		if body.ConnType == "" {
-			AbortProblem(c, http.StatusBadRequest, "bad request", "conn_type is required")
-			return
-		}
-		// An edit never writes a blank password: the form sends one back when
-		// the user did not touch the field, and saving it wiped the stored
-		// secret. Setting the connection again (POST) still clears it.
-		if body.Password != nil && *body.Password == "" {
-			body.Password = nil
-		}
-		// Merge the tri-state body over the stored connection so an omitted field
-		// preserves, an explicit "" clears, and a masked secret is left unchanged.
-		patch := body.toPatch(connID, stored)
-		if err := store.SetConnectionPatch(c.Request.Context(), tenantOf(c), patch); err != nil {
+		if err := patchConnection(c, store, audit, connID, body, updateMask(c)); err != nil {
+			var bad bulkEntityError
+			if errors.As(err, &bad) {
+				AbortProblem(c, http.StatusBadRequest, "bad request", bad.Error())
+				return
+			}
 			handleConnWriteError(c, err)
 			return
 		}
-		recordResourceAudit(c, audit, "connection.update", "connection", connID, body.auditFields())
 		dto, err := effectiveConnectionDTO(c, store, connID)
 		if err != nil {
 			handleRepoError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, dto)
+	}
+}
+
+// patchConnection updates an existing connection and records the write. A
+// field outside the update mask keeps its stored value.
+func patchConnection(c *gin.Context, store ConnectionStore, audit ResourceAuditWriter, connID string, body connectionBody, m fieldMask) error {
+	stored, gerr := store.GetConnection(c.Request.Context(), tenantOf(c), connID)
+	if gerr != nil {
+		return gerr
+	}
+	body.applyUpdateMask(m, stored)
+	if body.ConnType == "" {
+		return bulkEntityError("conn_type is required")
+	}
+	// An edit never writes a blank password: the form sends one back when
+	// the user did not touch the field, and saving it wiped the stored
+	// secret. Setting the connection again (POST) still clears it.
+	if body.Password != nil && *body.Password == "" {
+		body.Password = nil
+	}
+	// Merge the tri-state body over the stored connection so an omitted field
+	// preserves, an explicit "" clears, and a masked secret is left unchanged.
+	patch := body.toPatch(connID, stored)
+	if err := store.SetConnectionPatch(c.Request.Context(), tenantOf(c), patch); err != nil {
+		return err
+	}
+	recordResourceAudit(c, audit, "connection.update", "connection", connID, body.auditFields())
+	return nil
+}
+
+// connectionBulkResource serves PATCH /api/v2/connections (#2909), the
+// Connections page's bulk delete among them.
+func connectionBulkResource(store ConnectionStore, audit ResourceAuditWriter) bulkResource {
+	decode := func(raw json.RawMessage) (connectionBody, error) {
+		var body connectionBody
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return body, bulkEntityError(err.Error())
+		}
+		if body.ConnectionID == "" || body.ConnType == "" {
+			return body, bulkEntityError("connection_id and conn_type are required")
+		}
+		return body, nil
+	}
+	return bulkResource{
+		noun: "connections", keyField: "connection_id", idName: "connection_ids",
+		exists: func(c *gin.Context, key string) (bool, error) {
+			_, err := store.GetConnection(c.Request.Context(), tenantOf(c), key)
+			if errors.Is(err, ErrNotFound) {
+				return false, nil
+			}
+			return err == nil, err
+		},
+		create: func(c *gin.Context, raw json.RawMessage) error {
+			body, err := decode(raw)
+			if err != nil {
+				return err
+			}
+			return upsertConnection(c, store, audit, body)
+		},
+		update: func(c *gin.Context, raw json.RawMessage, m fieldMask) error {
+			body, err := decode(raw)
+			if err != nil {
+				return err
+			}
+			return patchConnection(c, store, audit, body.ConnectionID, body, m)
+		},
+		delete: func(c *gin.Context, key string) error {
+			if err := store.DeleteConnection(c.Request.Context(), tenantOf(c), key); err != nil {
+				return err
+			}
+			recordResourceAudit(c, audit, "connection.delete", "connection", key, nil)
+			return nil
+		},
 	}
 }
 
@@ -518,6 +587,7 @@ func registerUIConnections(r gin.IRouter, store ConnectionStore, tester Connecti
 	r.POST("/api/v2/connections/test", RequirePermission("write", "connection"), testConnectionHandler(tester))
 	if store == nil {
 		r.GET("/api/v2/connections", apiEmptyCollection("connections"))
+		r.PATCH("/api/v2/connections", notAvailable(featureBulkConnections))
 		return
 	}
 	r.GET("/api/v2/connections", RequirePermission("read", "connection"), listConnectionsHandler(store))
@@ -525,4 +595,5 @@ func registerUIConnections(r gin.IRouter, store ConnectionStore, tester Connecti
 	r.POST("/api/v2/connections", RequirePermission("write", "connection"), createConnectionHandler(store, audit))
 	r.PATCH("/api/v2/connections/:connection_id", RequirePermission("write", "connection"), updateConnectionHandler(store, audit))
 	r.DELETE("/api/v2/connections/:connection_id", RequirePermission("write", "connection"), deleteConnectionHandler(store, audit))
+	r.PATCH("/api/v2/connections", RequirePermission("write", "connection"), bulkHandler(connectionBulkResource(store, audit)))
 }

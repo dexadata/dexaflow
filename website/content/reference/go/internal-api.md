@@ -1867,7 +1867,7 @@ type UserUpdater interface {
 ```
 
 <a name="VariableStore"></a>
-## type [VariableStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_variables.go#L15-L21>)
+## type [VariableStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_variables.go#L16-L22>)
 
 VariableStore reads and writes Airflow\-style Variables for the Admin UI.
 
