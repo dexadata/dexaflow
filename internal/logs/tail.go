@@ -96,6 +96,10 @@ type RedisTailer struct {
 
 	mu     sync.Mutex
 	groups [tailGroups]*tailGroup
+
+	// beforeRenew, when set (tests only), runs in a reader between deciding
+	// which watch entries to renew and writing them.
+	beforeRenew func()
 }
 
 // tailGroup is one group's followed attempts and whether its reader runs.
@@ -296,6 +300,9 @@ func (t *RedisTailer) read(ctx context.Context, group int) {
 		streams, refresh := t.readArgs(group)
 		if streams == nil {
 			return
+		}
+		if t.beforeRenew != nil {
+			t.beforeRenew()
 		}
 		t.markWatched(ctx, refresh)
 		res, err := t.reads.XRead(ctx, &redis.XReadArgs{Streams: streams, Block: tailReadBlock, Count: 512}).Result()
