@@ -43,7 +43,7 @@ Then open **<http://localhost:8080>** and log in as **`admin@dexaflow.local`** /
 {{% alert title="What you're looking at" color="success" %}}
 One process serves the API (`/api/v2`), the internal UI API (`/ui/*`), and the
 React UI (ADR 0017). It auto-applies migrations and seeds the admin user on
-first boot. The three operating modes (Lite · Cluster · Demo) are
+first boot. The three operating modes (Local · Cluster · Demo) are
 described in [Operating modes](/concepts/editions/).
 {{% /alert %}}
 
@@ -59,15 +59,15 @@ make dev-up       # start Postgres + Redis (Docker) and apply migrations
 make lint test    # the gates you must pass before pushing
 ```
 
-For a full author→run loop without Kubernetes, `dexaflow lite` runs an isolated,
-hot-reloading stack with the silver **Lite** edition badge (see
+For a full author→run loop without Kubernetes, `dexaflow local` runs an isolated,
+hot-reloading stack with the silver **Local** edition badge (see
 [Operating modes](/concepts/editions/)):
 
 ```bash
 make dev-install            # put dexaflow + server + agent on your PATH
-dexaflow lite provision           # check/provision dev dependencies
+dexaflow local provision           # check/provision dev dependencies
 dexaflow init dags/my_dag    # scaffold a project
-dexaflow lite dags/my_dag     # hot-reload at http://localhost:8088 (Lite edition)
+dexaflow local dags/my_dag     # hot-reload at http://localhost:8088 (Local edition)
 ```
 
 ## 3. The quality bar (non-negotiable)
@@ -121,7 +121,7 @@ Comment on the issue to claim it before starting, so effort isn't duplicated.
 
 Open a [new issue](https://github.com/dexadata/dexaflow/issues/new/choose) and
 pick **Bug report**. The form asks for repro steps, how you're running Dexaflow
-(Lite / Cluster / Demo), and environment; fill it in fully so we can
+(Local / Cluster / Demo), and environment; fill it in fully so we can
 reproduce.
 {{% /tab %}}
 {{% tab header="Propose a feature" %}}

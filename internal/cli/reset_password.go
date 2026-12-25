@@ -24,13 +24,13 @@ func newResetPasswordCommand() *cobra.Command {
 	var userEmail string
 	cmd := &cobra.Command{
 		Use:   "reset-password",
-		Short: "Reset the Dexaflow Lite admin password.",
-		Long: "reset-password generates a new admin password, updates it in the Lite " +
+		Short: "Reset the Dexaflow Local admin password.",
+		Long: "reset-password generates a new admin password, updates it in the Local " +
 			"database, and shows it once. It also rotates the per-install session secret " +
 			"in ~/.dexaflow/config.yaml, so every browser session signed before the reset " +
-			"ends: at once when Lite is stopped, or when you restart `dexaflow lite` if it " +
-			"is running (the command says which). Run it as the same user as `dexaflow lite` " +
-			"(no sudo). The Lite Postgres must be reachable (start `dexaflow lite` if it " +
+			"ends: at once when Dexaflow Local is stopped, or when you restart `dexaflow local` if it " +
+			"is running (the command says which). Run it as the same user as `dexaflow local` " +
+			"(no sudo). The Local Postgres must be reachable (start `dexaflow local` if it " +
 			"is not).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -45,7 +45,7 @@ func runResetPassword(cmd *cobra.Command, userEmail string) error {
 	open := func(ctx context.Context) (resetPasswordStore, func(), error) {
 		pg, err := storage.NewPostgres(ctx, storage.DatabaseOptions{URL: devDSNs().database})
 		if err != nil {
-			return nil, nil, fmt.Errorf("connecting to the Lite database (is Postgres up? start `dexaflow lite`): %w", err)
+			return nil, nil, fmt.Errorf("connecting to the Local database (is Postgres up? start `dexaflow local`): %w", err)
 		}
 		return liteResetStore{repo: storage.NewRepository(pg), pool: pg.Pool}, pg.Close, nil
 	}
@@ -99,7 +99,7 @@ func (s liteResetStore) SetUserPassword(ctx context.Context, tenant, email, hash
 func (s liteResetStore) ServerRunning(ctx context.Context) (bool, error) {
 	held, err := storage.KeyMigrationLockHeld(ctx, s.pool)
 	if err != nil {
-		return false, fmt.Errorf("checking for a running Lite server: %w", err)
+		return false, fmt.Errorf("checking for a running Local server: %w", err)
 	}
 	return held, nil
 }
@@ -156,7 +156,7 @@ func resetPassword(ctx context.Context, out io.Writer, home, userEmail string, o
 		return fmt.Errorf("resetting password: %w", err)
 	}
 	if !ok {
-		return fmt.Errorf("no admin %q found; run `dexaflow lite` once to create it", email)
+		return fmt.Errorf("no admin %q found; run `dexaflow local` once to create it", email)
 	}
 	rerr := rotateLiteConfigOnReset(home, cfg, email, hash)
 
@@ -206,7 +206,7 @@ func reportResetSessions(ctx context.Context, out io.Writer, store resetPassword
 	}
 	running, err := store.ServerRunning(ctx)
 	if err != nil || running {
-		_, _ = fmt.Fprintln(out, "  the session secret was rotated; restart `dexaflow lite` to sign out existing\n  browser sessions (a running server accepts them until it restarts)") //nolint:errcheck // best-effort terminal output
+		_, _ = fmt.Fprintln(out, "  the session secret was rotated; restart `dexaflow local` to sign out existing\n  browser sessions (a running server accepts them until it restarts)") //nolint:errcheck // best-effort terminal output
 		return
 	}
 	_, _ = fmt.Fprintln(out, "  existing browser sessions are signed out (the session secret was rotated)") //nolint:errcheck // best-effort terminal output

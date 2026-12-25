@@ -73,10 +73,10 @@ holds no database, Redis, or Kubernetes access of its own. Built on the official
 transports.
 
 {{< tabpane text=true >}}
-{{% tab header="stdio (default) — local Lite dev" %}}
+{{% tab header="stdio (default), Local dev" %}}
 
 ```bash
-export DEXAFLOW_SERVER_URL=http://localhost:8088     # your Lite control plane
+export DEXAFLOW_SERVER_URL=http://localhost:8088     # your Local control plane
 export DEXAFLOW_TOKEN="$(dexaflow auth create-token \
   --server http://localhost:8088 \
   --username admin@dexaflow.local --password <your-admin-password>)"
@@ -116,7 +116,7 @@ docker run --rm -p 9099:9099 ghcr.io/dexadata/dexaflow-mcp:v<version>@sha256:<di
 
 | Flag | Env | Default | Purpose |
 |---|---|---|---|
-| `--server` | `DEXAFLOW_SERVER_URL` | `http://localhost:8080` | Control-plane base URL (`/api/v2` origin). For Lite, use `http://localhost:8088`. |
+| `--server` | `DEXAFLOW_SERVER_URL` | `http://localhost:8080` | Control-plane base URL (`/api/v2` origin). For Local, use `http://localhost:8088`. |
 | `--transport` | `DEXAFLOW_MCP_TRANSPORT` | `stdio` | `stdio` or `http`. |
 | `--listen` | `DEXAFLOW_MCP_LISTEN` | `:9099` | Listen address for the `http` transport. |
 | `--run-control` | `DEXAFLOW_MCP_RUN_CONTROL` | off | Register the [run control tools](#run-control). The env variable takes `true`/`false`, `1`/`0` or `t`/`f` in any case; any other value stops the server (exit 2). |
@@ -321,7 +321,7 @@ shell in your workspace:
 1. **Write** `dags/<dag_id>/dag.py` and, when needed, `dexaflow.yaml`
    ([DAG authoring](/author-dags/dag-authoring/)).
 2. **Check** with `dexaflow validate --parse` and `dexaflow compile`, and run
-   it locally with `dexaflow lite`.
+   it locally with `dexaflow local`.
 3. **Deploy** with `dexaflow deploy --yes`, by hand or from CI on merge
    ([CI/CD & deploy](/operate/cicd-deploy/)).
 4. **Confirm and follow** it with this server: `list_dag_versions` shows the

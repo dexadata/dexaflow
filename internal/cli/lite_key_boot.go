@@ -106,7 +106,7 @@ func lockAndReadKeys(ctx context.Context, cfgPath string) (*liteKeyLock, liteKey
 	// older release and no DAG-level callback ever runs (ADR 0113).
 	conn, err := storage.ConnectSession(ctx, devDSNs().database)
 	if err != nil {
-		return nil, liteKeyConfig{}, fmt.Errorf("connecting to the Lite database to take the key-migration lock: %w", err)
+		return nil, liteKeyConfig{}, fmt.Errorf("connecting to the Local database to take the key-migration lock: %w", err)
 	}
 	lock := &liteKeyLock{conn: conn}
 	ok, err := storage.TryKeyMigrationLockShared(ctx, conn)
@@ -116,7 +116,7 @@ func lockAndReadKeys(ctx context.Context, cfgPath string) (*liteKeyLock, liteKey
 	}
 	if !ok {
 		lock.close(ctx)
-		return nil, liteKeyConfig{}, errors.New("a key migration is in progress (`dexaflow lite migrate-key`); start Lite again once it has finished")
+		return nil, liteKeyConfig{}, errors.New("a key migration is in progress (`dexaflow local migrate-key`); start Dexaflow Local again once it has finished")
 	}
 	keys, err := readLiteKeyConfig(cfgPath)
 	if err != nil {
@@ -195,7 +195,7 @@ func checkServerKeyLock(ctx context.Context, serverBin string) error {
 	if err == nil && advertisesKeyLock(string(out)) {
 		return nil
 	}
-	return fmt.Errorf("%s does not take the Lite key-migration lock (it predates `dexaflow lite migrate-key`); "+
+	return fmt.Errorf("%s does not take the Local key-migration lock (it predates `dexaflow local migrate-key`); "+
 		"run the dexaflow-server that ships with this CLI, or pass --server-bin to point at it", serverBin)
 }
 
@@ -261,14 +261,14 @@ func removePreRestore(out io.Writer, stateDir string, st keyState, unscanned boo
 		devPrintf(out, "  kept %s (the config a restore replaced): some stored secrets do not open under the restored config's keys, and it may hold the key they need\n", p)
 		return
 	case unscanned:
-		devPrintf(out, "  kept %s (the config a restore replaced): this install also has a datastore this boot did not scan; `dexaflow lite migrate-key` scans both and removes it when every secret opens under the restored keys\n", p)
+		devPrintf(out, "  kept %s (the config a restore replaced): this install also has a datastore this boot did not scan; `dexaflow local migrate-key` scans both and removes it when every secret opens under the restored keys\n", p)
 		return
 	}
 	if err := os.Remove(p); err != nil {
 		devPrintf(out, "  could not remove %s: %v\n", p, err)
 		return
 	}
-	devPrintf(out, "  removed %s (the config a restore replaced) now that Lite started with the restored one\n", p)
+	devPrintf(out, "  removed %s (the config a restore replaced) now that Dexaflow Local started with the restored one\n", p)
 }
 
 // errServerExited reports that the control plane `dexaflow lite` supervises

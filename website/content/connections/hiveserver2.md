@@ -80,7 +80,7 @@ connectors:
 
 1. **Admin → Connections → +**, type `hiveserver2`. Set Host, Port, Login, Password,
    and the default Schema.
-2. `dexaflow lite path/to/this/dag` → trigger `hive_query`.
+2. `dexaflow local path/to/this/dag` → trigger `hive_query`.
 
 ## Security notes
 

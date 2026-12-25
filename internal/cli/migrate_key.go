@@ -162,7 +162,7 @@ func (r *migrateKeyRun) lockConfig() (func(), error) {
 	// No config, nothing to migrate: refuse before creating even the lock file.
 	// readConfig checks again under the lock.
 	if _, err := os.Stat(r.configPath()); err != nil {
-		return nil, fmt.Errorf("refusing to migrate: %s does not exist; run `dexaflow setup` first, then `dexaflow lite migrate-key` (no file and no row was written)", r.configPath())
+		return nil, fmt.Errorf("refusing to migrate: %s does not exist; run `dexaflow setup` first, then `dexaflow local migrate-key` (no file and no row was written)", r.configPath())
 	}
 	return lockConfigDir(r.stateDir, configLockExclusive, false)
 }
@@ -175,7 +175,7 @@ func (r *migrateKeyRun) readConfig() (liteKeyConfig, []byte, error) {
 		return cfg, nil, fmt.Errorf("refusing to migrate: %w; fix the file and run this again (no file and no row was written)", err)
 	}
 	if !cfg.exists {
-		return cfg, nil, fmt.Errorf("refusing to migrate: %s does not exist; run `dexaflow setup` first, then `dexaflow lite migrate-key` (no file and no row was written)", r.configPath())
+		return cfg, nil, fmt.Errorf("refusing to migrate: %s does not exist; run `dexaflow setup` first, then `dexaflow local migrate-key` (no file and no row was written)", r.configPath())
 	}
 	raw, err := os.ReadFile(r.configPath())
 	if err != nil {
@@ -219,7 +219,7 @@ func (r *migrateKeyRun) openDatastores(ctx context.Context) ([]openedDatastore, 
 		conn, err := pgx.Connect(ctx, ds.dsn)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "3D000" {
-			r.say("  %s has no Lite database yet; nothing is stored there.", ds.name)
+			r.say("  %s has no Local database yet; nothing is stored there.", ds.name)
 			continue
 		}
 		if err != nil {
@@ -231,7 +231,7 @@ func (r *migrateKeyRun) openDatastores(ctx context.Context) ([]openedDatastore, 
 			return out, err
 		}
 		if !ok {
-			return out, fmt.Errorf("refusing to migrate: a Lite server is running against %s; stop `dexaflow lite` first (no file and no row was written)", ds.name)
+			return out, fmt.Errorf("refusing to migrate: a Local server is running against %s; stop `dexaflow local` first (no file and no row was written)", ds.name)
 		}
 	}
 	return out, nil
@@ -381,7 +381,7 @@ func (r *migrateKeyRun) printPlan(cfg liteKeyConfig, pf *preflightResult) {
 	} else {
 		r.say("  This re-encrypts them onto this install's existing key (secret_key) and then drops every predecessor.")
 	}
-	r.say("  The Lite server must stay stopped until this finishes.")
+	r.say("  The Local server must stay stopped until this finishes.")
 }
 
 // finishAlreadyMigrated reports "already migrated", writing nothing except the

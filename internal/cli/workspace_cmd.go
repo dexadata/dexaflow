@@ -148,7 +148,7 @@ func printWorkspaceNextSteps(out io.Writer, dir, abs, gitNote string) error {
 	}
 	b.WriteString("  dexaflow target add dev https://<control-plane> --registry <registry-prefix>\n")
 	b.WriteString("  dexaflow new my_dag\n")
-	b.WriteString("  dexaflow lite                # run every DAG of the workspace locally\n")
+	b.WriteString("  dexaflow local                # run every DAG of the workspace locally\n")
 	_, err := io.WriteString(out, b.String())
 	return err
 }
@@ -258,7 +258,7 @@ func printNewNextSteps(cmd *cobra.Command, dir, dagID string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Created DAG %q in %s\n\nNext steps:\n", dagID, shown)
 	fmt.Fprintf(&b, "  dexaflow validate %s\n", shown)
-	b.WriteString("  dexaflow lite                     # run every DAG of the workspace locally\n")
+	b.WriteString("  dexaflow local                     # run every DAG of the workspace locally\n")
 	var active *activeTarget
 	if tc, err := loadTargetContext(cmd); err == nil {
 		active, _ = tc.selectTarget(cmd) //nolint:errcheck // a bad selection only drops the hint; the deploy reports it.

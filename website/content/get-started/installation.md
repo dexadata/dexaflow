@@ -13,13 +13,13 @@ you want:
 
 | Edition | Where it runs | Who it's for | Install path |
 |---|---|---|---|
-| **Lite** | Your laptop or a single VM (no Kubernetes, no Docker required) | Local development, small teams, evaluation | [Install Lite](#install-lite) |
+| **Local** | Your laptop or a single VM (no Kubernetes, no Docker required) | Local development, small teams, evaluation | [Install Local](#install-local) |
 | **Cluster** | A Kubernetes cluster (pod-per-task executor) | Team-scale and production workloads | [Install Cluster](#install-cluster) |
 
 See [Editions](/concepts/editions/) for the full feature-by-feature breakdown. The two
 editions share the same Go control plane and the same Airflow-compatible
 HTTP API; Cluster adds the K8s executor, HA scheduler, and external-datastore
-expectations; Lite bundles everything in one host process.
+expectations; Local bundles everything in one host process.
 
 The Kubernetes, Helm, Postgres, Redis and Python versions each release line
 supports, and which of them CI tests, are on the
@@ -27,9 +27,9 @@ supports, and which of them CI tests, are on the
 
 ---
 
-## Install Lite
+## Install Local
 
-One command installs Dexaflow Lite and bootstraps everything it needs — **no
+One command installs Dexaflow Local and bootstraps everything it needs, **no
 sudo, no system Python, no package manager**:
 
 ```bash
@@ -75,7 +75,7 @@ picks the highest path available**; without Docker it uses subprocess. Run
    CPython](https://github.com/astral-sh/python-build-standalone) 3.11 into
    `~/.dexaflow/python`. No sudo, no system install. A DAG that declares
    `python_version: "3.11"` (the default) on a host without 3.11 fetches the
-   same build, with the same checksum, the first time `dexaflow lite` builds its
+   same build, with the same checksum, the first time `dexaflow local` builds its
    venv; offline, that build fails with a message naming the two ways out
    (network access, or installing `python3.11`).
 2. **Extracts the DAG parser and task runtime** (embedded in the binary) to
@@ -88,14 +88,14 @@ picks the highest path available**; without Docker it uses subprocess. Run
    for your DAG projects, and asks (on a terminal) for the workspace, executor
    (`subprocess` for local use, `k8s` for a dev mini-cluster — changeable later),
    and UI port. Run non-interactively (e.g. `curl | sh`) it uses sensible defaults.
-5. **Creates the Lite admin** (`admin@dexaflow.local`) with a generated,
+5. **Creates the Local admin** (`admin@dexaflow.local`) with a generated,
    human-friendly password, **shown once** at the end (only its hash is stored).
-   Recover it with `dexaflow lite reset-password`. An install created before
+   Recover it with `dexaflow local reset-password`. An install created before
    the rename keeps its `admin@leoflow.local`
    ([upgrade note](/operate/upgrades/version-notes/#what-changes-in-054-without-a-flag)).
 
-{{% alert title="Lite is for trusted networks" color="warning" %}}
-The admin password is short by design and there is no SSO/RBAC — run Lite
+{{% alert title="Dexaflow Local is for trusted networks" color="warning" %}}
+The admin password is short by design and there is no SSO/RBAC, run Dexaflow Local
 on **localhost, an internal network, or a VPN**, never exposed publicly.
 Production-grade deploys are Cluster's job. See [Editions](/concepts/editions/).
 {{% /alert %}}
@@ -111,7 +111,7 @@ dexaflow setup --workspace ~/work   # choose where your DAG projects live
 
 {{% alert title="There is no scanned `dags/` folder" color="info" %}}
 Unlike Airflow, Dexaflow has no monolithic DAGs directory. Each DAG is its
-own project (`dag.py` + `dexaflow.yaml`); you point `dexaflow lite <path>` at
+own project (`dag.py` + `dexaflow.yaml`); you point `dexaflow local <path>` at
 it. The workspace is just a convenient home for those projects.
 {{% /alert %}}
 
@@ -125,7 +125,7 @@ the install never touches your system package manager, the Linux
   and **musl** (Alpine) are both supported; `setup` detects musl and fetches
   the matching CPython build.
 - **Windows:** use **WSL2** (it's a glibc Linux). Keep your project in the WSL
-  **native filesystem** (`~/...`), not under `/mnt/c` — `dexaflow lite`'s
+  **native filesystem** (`~/...`), not under `/mnt/c`, `dexaflow local`'s
   hot-reload uses inotify, which is unreliable on the Windows 9p mount.
   `dexaflow doctor` warns when your project is under `/mnt`.
 
@@ -207,7 +207,7 @@ $ dexaflow-mcp --version      # MCP server (see the MCP guide)
 
 Every variable is also read under its `LEOFLOW_` name, from before the rename.
 
-### Building Lite from source
+### Building Local from source
 
 If you have a Go toolchain and prefer to build it yourself:
 
@@ -222,7 +222,7 @@ dexaflow setup
 The subsequent `dexaflow setup` provisions the same managed runtime the
 install-script path uses (managed CPython under `~/.dexaflow/`).
 
-### Uninstalling Lite
+### Uninstalling Local
 
 Use the built-in command — it removes the install directory and (with
 `--purge`) your workspace too:
@@ -397,7 +397,7 @@ agent TLS, above).
 |---|---|
 | A **Kubernetes cluster** (1.27 or later and still supported by its provider; see [compatibility](/reference/compatibility/)) | runs the control plane and task pods |
 | `kubectl` + **Helm 3.8+** | apply the chart; Helm 3.8+ is required to `helm install` an OCI chart |
-| An **external Postgres** (PostgreSQL **18**, the only tested version; other majors are best effort, see [compatibility](/reference/compatibility/)) | Cluster datastore: the chart refuses to install without `database.url` (the embedded datastore is Lite-only) |
+| An **external Postgres** (PostgreSQL **18**, the only tested version; other majors are best effort, see [compatibility](/reference/compatibility/)) | Cluster datastore: the chart refuses to install without `database.url` (the embedded datastore is Local-only) |
 | An **external Redis** (Redis **6.0+**) | XCom + advisory locks — the chart refuses to install without `redis.url` |
 | A **default StorageClass** | the control-plane logs PVC (`logs.persistence.enabled: true`, on by default) binds to it |
 
@@ -422,7 +422,7 @@ starts. Two fixes:
 
 {{% alert title="No managed datastore yet? There's a PoC path." color="info" %}}
 For a one-cluster evaluation (kind, minikube, k3d, scratch namespace), the
-chart deliberately won't fall back to embedded datastores — that's Lite's
+chart deliberately won't fall back to embedded datastores, that's Dexaflow Local's
 job. The supported PoC path is to install plain Postgres + Redis
 manifests alongside the chart, then point Dexaflow at the in-cluster
 Services. Recipe: [`helm/dexaflow/examples/README.md`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/README.md).
@@ -654,8 +654,8 @@ data outlive the chart — drop them out of band when you're done.
 ## Next
 
 - [Quickstart](/get-started/quickstart/) — run your first DAG.
-- [The `dexaflow lite` workflow](/contribute/local-dev-loop/) — the hot-reload inner loop
-  (Lite).
+- [The `dexaflow local` workflow](/contribute/local-dev-loop/), the hot-reload inner loop
+  (Local).
 - [Helm chart](/operate/helm-chart/): full Cluster values reference.
 - [CI/CD & deploy examples](/operate/cicd-deploy/): packaging DAGs as images for Cluster.
-- [Editions](/concepts/editions/): Lite vs Cluster, feature by feature.
+- [Editions](/concepts/editions/): Local vs Cluster, feature by feature.

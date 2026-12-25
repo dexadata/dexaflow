@@ -72,7 +72,7 @@ reuse of an image already built.
 {{% /alert %}}
 
 {{% alert title="The guardrails are your CI gate" color="success" %}}
-The same checks that warn you locally in `dexaflow lite` fail the CI build, so a
+The same checks that warn you locally in `dexaflow local` fail the CI build, so a
 bad `dag_id`/`task_id` binding or an unsupported operator never reaches prod.
 {{% /alert %}}
 
@@ -173,7 +173,7 @@ that was paused. Times are in UTC: the scheduler does not yet apply a DAG's
 
 With no server set anywhere (no `--server`, `--target`, `DEXAFLOW_SERVER_URL`
 or `server_url`), `deploy` stops before building instead of going to
-`http://localhost:8080`; a machine set up for Lite keeps the local default.
+`http://localhost:8080`; a machine set up for Dexaflow Local keeps the local default.
 
 #### Checks before the build (preflight)
 
@@ -433,7 +433,7 @@ The chart is installable today and in validation: see the
 [Kubernetes test setup](https://github.com/dexadata/dexaflow/blob/main/deploy/k8s/README.md)
 (the `deploy/k8s` recipe is cloud-portable: it runs unchanged on EKS / GKE / AKS),
 [Operating modes](/concepts/editions/),
-and the [Roadmap](/project/roadmap/). The product proves itself in **Lite** first.
+and the [Roadmap](/project/roadmap/). The product proves itself in **Local** first.
 
 See also: [DAG authoring](/author-dags/dag-authoring/) · [Operating modes](/concepts/editions/).
 

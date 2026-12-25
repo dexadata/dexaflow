@@ -14,7 +14,7 @@ database or a DAG's Python line, check the
 [compatibility](/reference/compatibility/) page as well.
 
 {{% alert title="Upgrade contract" color="info" %}}
-The upgrade contract below is honored by the Lite edition; we test it on
+The upgrade contract below is honored by the Local edition; we test it on
 every release. We will not knowingly ship a release that breaks it without a
 clear migration note. On the `v0.x` line we do not yet promise
 forward/backward compatibility across major versions; that is a v1
@@ -30,17 +30,17 @@ new migration can be undone without losing data, or a restore of the backup
 taken before the upgrade), and **Known issues**, the open regressions known
 in it.
 
-## Lite: what is preserved across upgrades
+## Local: what is preserved across upgrades
 
 Reinstalling (running the new `install.sh`, or `brew upgrade dexaflow` once
-that ships) over an existing Lite install **preserves all of these by
+that ships) over an existing Local install **preserves all of these by
 default**:
 
 | What | Where | Notes |
 |---|---|---|
 | **Workspace** | The path under `workspace:` in `~/.dexaflow/config.yaml` (default `~/dexaflow`) | Your `dag.py`, `dexaflow.yaml`, and any other project files. The installer does not touch this directory. |
-| **Datastore** | `~/.dexaflow/pgdata` (managed Postgres; `~/.dexaflow/pgdata-pg16` is kept after `dexaflow lite postgres upgrade`) **or** the `leoflow-data-*` Docker volume (Docker Postgres) | Includes DAG history, runs, task instances, XCom, Variables, Connections. The new binary applies any pending SQL migrations on first start. |
-| **Admin login** | `~/.dexaflow/config.yaml` (`admin_email`, `admin_password_hash`) | Your password is not regenerated. Use `dexaflow lite reset-password` if you forgot it. |
+| **Datastore** | `~/.dexaflow/pgdata` (managed Postgres; `~/.dexaflow/pgdata-pg16` is kept after `dexaflow local postgres upgrade`) **or** the `leoflow-data-*` Docker volume (Docker Postgres) | Includes DAG history, runs, task instances, XCom, Variables, Connections. The new binary applies any pending SQL migrations on first start. |
+| **Admin login** | `~/.dexaflow/config.yaml` (`admin_email`, `admin_password_hash`) | Your password is not regenerated. Use `dexaflow local reset-password` if you forgot it. |
 | **JWT signing secret** | `~/.dexaflow/config.yaml` (`jwt_secret`) | Browser sessions survive the upgrade (no forced re-login). |
 | **Parser + runtime venv** | `~/.dexaflow/venv/` | Project dependencies are reinstalled lazily as needed (the marker at `~/.dexaflow/venv/.leoflow-deps` triggers a refresh when the project's deps change). |
 
@@ -51,40 +51,40 @@ default**:
 | The `dexaflow` / `dexaflow-server` / `dexaflow-agent` binaries on `PATH` (and their `leoflow*` links) | Replaced by `install.sh`. |
 | `~/.dexaflow/python/` (managed CPython) | Pinned per release; replaced if the new release pins a different version. |
 | The SQL schema | The new binary applies any missing migrations on first start. |
-| `~/.dexaflow/docker-compose.yaml` (the Docker Postgres definition of a binary-only install) | The next `dexaflow lite` replaces it with the one the new binary ships and prints `↻ refreshed the managed compose (binary upgrade)`, as long as nobody edited it (a checksum of what was written is kept in `docker-compose.yaml.sha256`). An edited file is kept as is: Lite writes the new one beside it as `docker-compose.yaml.new` and warns once; merge what you need, or delete `docker-compose.yaml` and the next `dexaflow lite` writes the new one. A file written before the checksum existed is treated as edited unless it already equals the new one. |
+| `~/.dexaflow/docker-compose.yaml` (the Docker Postgres definition of a binary-only install) | The next `dexaflow local` replaces it with the one the new binary ships and prints `↻ refreshed the managed compose (binary upgrade)`, as long as nobody edited it (a checksum of what was written is kept in `docker-compose.yaml.sha256`). An edited file is kept as is: Dexaflow Local writes the new one beside it as `docker-compose.yaml.new` and warns once; merge what you need, or delete `docker-compose.yaml` and the next `dexaflow local` writes the new one. A file written before the checksum existed is treated as edited unless it already equals the new one. |
 
-## Lite: moving the datastore from PostgreSQL 16 to 18
+## Local: moving the datastore from PostgreSQL 16 to 18
 
-From 0.6.1 a new Lite install runs PostgreSQL 18. An install from an earlier
+From 0.6.1 a new Local install runs PostgreSQL 18. An install from an earlier
 release keeps PostgreSQL 16 after the binary upgrade, because 16 data does not
-start on 18, and `dexaflow lite` says so on every start. Move it when you are
+start on 18, and `dexaflow local` says so on every start. Move it when you are
 ready:
 
 ```sh
-# stop `dexaflow lite` first
-dexaflow lite backup              # optional, a snapshot to fall back on
-dexaflow lite postgres upgrade
+# stop `dexaflow local` first
+dexaflow local backup              # optional, a snapshot to fall back on
+dexaflow local postgres upgrade
 ```
 
 The command works on both backends:
 
-- **Managed Postgres**: it dumps the Lite database with the 16 tools, restores
+- **Managed Postgres**: it dumps the Local database with the 16 tools, restores
   it into a new 18 cluster under `~/.dexaflow/pg18up`, checks that the schema
   version and the row count of every table match, and only then moves the 18
   data into `~/.dexaflow/pgdata` and the 16 data to `~/.dexaflow/pgdata-pg16`.
 - **Docker Postgres**: it dumps the 16 container (the `postgres16` service, on
   the `leoflow_pgdata` volume), starts `postgres:18` on a new `dexaflow_pgdata`
-  volume, restores, and runs the same check. Lite keeps using 16 until the
+  volume, restores, and runs the same check. Dexaflow Local keeps using 16 until the
   check passes.
 
-It refuses while a Lite server runs against the datastore. If it is
+It refuses while a Local server runs against the datastore. If it is
 interrupted, run it again: before the switch the 16 data is untouched, and
 after it the command finishes the switch. The 16 data is never deleted; once
-Lite runs well on 18, remove `~/.dexaflow/pgdata-pg16`, or the volume with the
+Dexaflow Local runs well on 18, remove `~/.dexaflow/pgdata-pg16`, or the volume with the
 `docker volume rm` command the upgrade prints. To go back to 16 on the managed
-backend, stop Lite and move `pgdata-pg16` back to `pgdata`: Lite installs the
+backend, stop Dexaflow Local and move `pgdata-pg16` back to `pgdata`: Dexaflow Local installs the
 16 binaries again for it. A backup taken on 16 restores into 18 with
-`dexaflow lite restore`, since the backup is a logical dump.
+`dexaflow local restore`, since the backup is a logical dump.
 
 ## Drift detection
 
@@ -116,11 +116,11 @@ datastore and workspace so a future reinstall picks up where you left off
 
 ## How to test an upgrade safely (recommended)
 
-Before installing a newer tag on a Lite install you depend on:
+Before installing a newer tag on a Local install you depend on:
 
 1. **Back up first.** See [Backup and restore](/operate/backup-restore/):
    ```sh
-   dexaflow lite backup --output ~/snap-before-upgrade.tar.gz
+   dexaflow local backup --output ~/snap-before-upgrade.tar.gz
    ```
 2. Install the new version. The drift detector protects you from the worst
    downgrade case.
@@ -272,8 +272,8 @@ To prevent data loss:
 ## Related issues
 
 - #136: this contract.
-- #137: `dexaflow lite backup` / `restore` commands.
-- #60 / #61: embed migrations + single binary (Lite distribution shape).
+- #137: `dexaflow local backup` / `restore` commands.
+- #60 / #61: embed migrations + single binary (Local distribution shape).
 
 <script>
 // Sections of this page moved to their own pages: send an old link with

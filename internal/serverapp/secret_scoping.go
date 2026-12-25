@@ -23,7 +23,7 @@ func resolveSecretScoping(ctx context.Context, cfg *config.ServerConfig, read se
 	if cfg.Auth.SecretScoping != "" {
 		return nil
 	}
-	if cfg.UI.Edition == config.EditionLite {
+	if cfg.LocalEdition() {
 		cfg.Auth.SecretScoping = config.SecretScopingPermissive
 		return nil
 	}

@@ -8,7 +8,7 @@ dependencies:
   - "dbt-core==1.9.*"
   - "dbt-duckdb==1.9.*"
 # Each key is the name dag.py passes to dbt_group(). With no connection and no
-# profiles.yml in the project, dexaflow lite writes a local duckdb profile.
+# profiles.yml in the project, dexaflow local writes a local duckdb profile.
 dbt_groups:
   transform:
     project: transform

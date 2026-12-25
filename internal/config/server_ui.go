@@ -22,8 +22,9 @@ type UISection struct {
 	// loop so the SPA reflects state changes almost immediately during dev.
 	AutoRefreshIntervalSeconds int `mapstructure:"auto_refresh_interval_seconds"`
 	// Edition marks the running edition (ADR 0027): EditionCluster for the Helm
-	// chart, EditionLite for the binary; EditionProAlias is the earlier name of
-	// EditionCluster and means the same. Lite shows the silver LITE badge and
+	// chart, EditionLocal for the binary; EditionProAlias and EditionLite are
+	// the earlier names of the two and mean the same. Local shows the silver
+	// LOCAL badge and
 	// cluster the gold CLUSTER badge (independent of the auth mode). Empty or
 	// any other value shows no badge; Demo intentionally renders without one.
 	Edition string `mapstructure:"edition"`

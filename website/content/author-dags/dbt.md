@@ -39,7 +39,7 @@ To start from a working project, `dexaflow init --dbt <path>` scaffolds this
 shape: a `dag.py` with Python tasks around `dbt_group("transform")`, a
 `dexaflow.yaml` that declares the group and installs `dbt-core` and
 `dbt-duckdb`, and a small duckdb project under `transform/` with no
-`profiles.yml`, so `dexaflow lite <path>` runs it with no warehouse to set up.
+`profiles.yml`, so `dexaflow local <path>` runs it with no warehouse to set up.
 [`examples/dbt_hybrid`](https://github.com/dexadata/dexaflow/tree/main/examples/dbt_hybrid)
 is the same project. On a cluster, give the group a `connection:` (see
 [The warehouse connection](#3-the-warehouse-connection)).
@@ -133,7 +133,7 @@ Measured on three independent models (3s each):
 So `fused` trades **per-model isolation and grid granularity** for **far fewer
 pod startups**, while keeping in-pod parallelism. Rule of thumb:
 
-- **Lite (dev loop):** `node` — cheap local subprocess, per-model visibility.
+- **Local (dev loop):** `node`, cheap local subprocess, per-model visibility.
 - **Cluster (production):** `level`/`folder`: fewer pods at scale; `node` when you
   want strict per-model isolation and can afford the pods.
 
@@ -146,14 +146,14 @@ pod startups**, while keeping in-pod parallelism. Rule of thumb:
 
 dbt needs a `profiles.yml`. Dexaflow resolves it for you — pick the one that fits:
 
-### Zero-config local (Lite → duckdb)
+### Zero-config local (Local → duckdb)
 
-On **Lite**, a dbt project with **no `connection:` and no `profiles.yml` of its own**
+On **Local**, a dbt project with **no `connection:` and no `profiles.yml` of its own**
 just runs — against an embedded **duckdb** file (`leoflow_local.duckdb`, in the project)
 with no setup at all:
 
 ```console
-$ dexaflow lite            # write models, hit Trigger — that's it
+$ dexaflow local            # write models, hit Trigger, that's it
 ```
 
 Dexaflow generates the duckdb profile transparently at both compile (`dbt parse`) and run
@@ -191,8 +191,8 @@ and so was never requested at all.
 {{% /alert %}}
 
 Set `connection:` to a Dexaflow connection id. Dexaflow delivers the connection to
-the pod (encrypted at rest, decrypted in-pod; on Lite read
-[what that protects](/author-dags/variables-connections/#encryption-at-rest-on-lite)) and the runtime **generates
+the pod (encrypted at rest, decrypted in-pod; on Dexaflow Local read
+[what that protects](/author-dags/variables-connections/#encryption-at-rest-on-dexaflow-local)) and the runtime **generates
 `profiles.yml`** before dbt runs — **no credential is ever baked into the image**.
 
 ```yaml
@@ -236,7 +236,7 @@ is a warehouse-side mitigation if it matters for your SLA.
 ### Bring your own `profiles.yml`
 
 Omit `connection:` and ship a `profiles.yml` in the project (it is baked into the
-image). Simple for Lite; you own the credential delivery.
+image). Simple for Dexaflow Local; you own the credential delivery.
 
 > Use **one or the other** — a `connection:` makes Dexaflow generate the profile;
 > without it, your baked `profiles.yml` is used.
@@ -292,9 +292,9 @@ from that manifest is what ships. Pin a pre-built one with `dbt.manifest` to ski
 **Which `dbt` runs the parse is not the same in both editions**, and the
 difference decides whether you need dbt installed on your host at all:
 
-- Under **`dexaflow lite`** the per-DAG venv is provisioned from `dependencies:`
+- Under **`dexaflow local`** the per-DAG venv is provisioned from `dependencies:`
   *before* the project is compiled, and the parse uses **that venv's `dbt`**. So
-  a Lite project that declares `dbt-core` and its adapter in `dependencies:`
+  a Local project that declares `dbt-core` and its adapter in `dependencies:`
   compiles with no dbt on your `PATH` — the version that parses your models is
   the same one that will run them.
 - Running **`dexaflow compile` by hand** provisions nothing. It falls back to the
@@ -302,7 +302,7 @@ difference decides whether you need dbt installed on your host at all:
   is none: install dbt-core plus your adapter, or pin `dbt.manifest`.
 
 The practical consequence is the reverse of what people usually assume: you do
-not need to `pip install dbt-core` to develop a dbt DAG in Lite. Declaring it in
+not need to `pip install dbt-core` to develop a dbt DAG in Dexaflow Local. Declaring it in
 `dependencies:` is enough, and is better, because the host and the task then
 cannot disagree about the dbt version.
 
@@ -382,7 +382,7 @@ A retry resumes when all of these hold, and rebuilds the whole group otherwise:
 
 - **The results survive the attempt.** Each attempt keeps dbt's
   `run_results.json` on the run's [staging volume](/operate/staging-volume/)
-  on Kubernetes, so the DAG needs `staging.enabled: true`. Lite keeps it in a
+  on Kubernetes, so the DAG needs `staging.enabled: true`. Dexaflow Local keeps it in a
   directory per run under the system's temporary directory. With neither, the
   task log says so and the retry rebuilds the group.
 - **The attempt before is the one that failed.** It must be the previous try of
@@ -392,7 +392,7 @@ A retry resumes when all of these hold, and rebuilds the whole group otherwise:
 - **The DAG version is the same.** The results describe one project and one
   selection; a retry under another version rebuilds.
 - **dbt is 1.6 or later,** the first release with `dbt retry`.
-- **The task runs the Dexaflow runtime:** a managed `connection`, or Lite's
+- **The task runs the Dexaflow runtime:** a managed `connection`, or Dexaflow Local's
   default duckdb. A project that brings its own `profiles.yml` to an image of its
   own runs plain `dbt build`, which the image may not wrap.
 
@@ -430,7 +430,7 @@ Dexaflow generates each warehouse's `profiles.yml` from your managed
 | Adapter | Auth modes |
 |---|---|
 | **postgres** | user/password |
-| **duckdb** | local file — the zero-config default on Lite |
+| **duckdb** | local file, the zero-config default on Dexaflow Local |
 | **snowflake** | user/password, key-pair |
 | **bigquery** | service-account JSON, ADC / Workload Identity |
 | **databricks** | personal access token, service-principal OAuth M2M |
@@ -535,7 +535,7 @@ dependencies:
 dbt:
   project: .                   # dir containing dbt_project.yml
   granularity: node            # node | level | folder  (see §2)
-  schedule: "@daily"           # optional; empty = on-demand (Lite dev loop)
+  schedule: "@daily"           # optional; empty = on-demand (Local dev loop)
 ```
 
 Compile it like any DAG:

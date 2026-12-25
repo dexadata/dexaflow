@@ -14,7 +14,7 @@ covering every Dexaflow task type and the common patterns. Each is compile-valid
 tasks). Run any of them with:
 
 ```bash
-dexaflow lite examples/<name>      # hot-reload at http://localhost:8088, then Trigger
+dexaflow local examples/<name>      # hot-reload at http://localhost:8088, then Trigger
 ```
 
 ## The gallery
@@ -81,8 +81,8 @@ A deregister alone is **not permanent while the source exists**: the next
 reload or deploy that still includes the DAG registers it again. Remove the
 source first:
 
-- **Lite (`dexaflow lite`):** delete the DAG's project folder. The watcher
-  deregisters the DAG on its next tick (and at the next start, if Lite was
+- **Local (`dexaflow local`):** delete the DAG's project folder. The watcher
+  deregisters the DAG on its next tick (and at the next start, if Dexaflow Local was
   stopped), history included.
 - **Cluster (CI deploy):** a deploy never removes a DAG, so a DAG dropped from
   the repo keeps running on its last version. After the merge that removes it:

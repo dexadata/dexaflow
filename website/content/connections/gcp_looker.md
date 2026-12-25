@@ -80,7 +80,7 @@ connectors:
 
 1. **Admin → Connections → +**, type `gcp_looker`. Set the instance URL in Host and the
    API3 `client_id` / `client_secret` in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `looker_pdt`.
+2. `dexaflow local path/to/this/dag` → trigger `looker_pdt`.
 
 ## Security notes
 

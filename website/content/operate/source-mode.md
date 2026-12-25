@@ -273,7 +273,7 @@ The Kubernetes executor puts the source in the task pod's
 `leoflow.io/dag-source` annotation and projects that annotation into the task
 container as a read-only `dag.py` through a downward API volume at
 `/opt/leoflow/source`. The container's working directory is that volume, so
-the Python runtime imports `dag` from it, as Lite does from its work
+the Python runtime imports `dag` from it, as Dexaflow Local does from its work
 directory.
 
 There is no new Kubernetes object, no new RBAC and nothing to clean up: the

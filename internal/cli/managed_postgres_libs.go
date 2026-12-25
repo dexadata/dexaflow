@@ -122,7 +122,7 @@ func managedPGLibsError(libs []string, pm string, root bool, cause error) error 
 	if len(libs) == 0 {
 		return fmt.Errorf("the managed Postgres can't run on this host: %w\n"+
 			"  it links system libraries (libxml2, Kerberos, OpenSSL 3, zstd, lz4) that may be missing here.\n"+
-			"  use `dexaflow lite --postgres docker` (works everywhere)", cause)
+			"  use `dexaflow local --postgres docker` (works everywhere)", cause)
 	}
 	var b strings.Builder
 	if cmd := pgLibInstallCommand(pm, libs, root); cmd != "" {
@@ -134,7 +134,7 @@ func managedPGLibsError(libs []string, pm string, root bool, cause error) error 
 			break
 		}
 	}
-	b.WriteString("\n  or use `dexaflow lite --postgres docker` (works everywhere)")
+	b.WriteString("\n  or use `dexaflow local --postgres docker` (works everywhere)")
 	return fmt.Errorf("the managed Postgres can't run on this host: system libraries are missing: %s: %w%s",
 		strings.Join(libs, ", "), cause, b.String())
 }

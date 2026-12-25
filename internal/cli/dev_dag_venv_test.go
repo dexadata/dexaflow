@@ -205,7 +205,7 @@ func TestEnsureWorkspaceDagVenvsEmptyFallback(t *testing.T) {
 
 func TestLiteVenvsRootEnvWiringFromSubprocessServerEnv(t *testing.T) {
 	t.Parallel()
-	// The subprocess executor reads LEOFLOW_LITE_VENVS_ROOT to look up the
+	// The subprocess executor reads LEOFLOW_LOCAL_VENVS_ROOT to look up the
 	// per-DAG interpreter for each task. Without this env, the per-DAG
 	// install on the watcher side would create venvs the executor never
 	// finds — a silent regression that would only surface as
@@ -213,7 +213,7 @@ func TestLiteVenvsRootEnvWiringFromSubprocessServerEnv(t *testing.T) {
 	// regression is impossible.
 	env := strings.Join(subprocessServerEnv(liteEnvParams{host: "127.0.0.1", port: 8088, adminHash: "", adminEmail: "", jwtSecret: ""}, "/bin/agent", "/proj", "/venv/py", "/h/venvs"), "\n")
 	for _, must := range []string{
-		"LEOFLOW_LITE_VENVS_ROOT=/h/venvs",
+		"LEOFLOW_LOCAL_VENVS_ROOT=/h/venvs",
 		// And the legacy LEOFLOW_PYTHON remains as the boot/fallback.
 		"LEOFLOW_PYTHON=/venv/py",
 	} {

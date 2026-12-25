@@ -54,12 +54,12 @@ radius is your own API rights.
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-solid fa-gears" title="Operate" url="/operate/first-cluster-dag/" url_text="Deploy & operate" %}}
-Go from `dexaflow lite` on one host to a Kubernetes control plane. CI/CD deploy,
+Go from `dexaflow local` on one host to a Kubernetes control plane. CI/CD deploy,
 Helm, upgrades, backup/restore, scheduler resilience, and warm worker pools.
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-brands fa-github" title="Contribute" url="/contribute/contributing/" url_text="Start contributing" %}}
-GitOps-first and TDD-strict. A real from-source dev loop with `dexaflow lite` —
+GitOps-first and TDD-strict. A real from-source dev loop with `dexaflow local` , 
 isolated cluster, hot reload — plus the `make lite-redeploy` inner loop for Go
 changes.
 {{% /blocks/feature %}}
@@ -69,9 +69,9 @@ changes.
 {{% blocks/section color="primary" %}}
 ### Start where you are
 
-**New here?** [Quickstart](/get-started/quickstart/) gets Dexaflow Lite running in
+**New here?** [Quickstart](/get-started/quickstart/) gets Dexaflow Local running in
 two commands. **Evaluating?** [Why Dexaflow](/why-dexaflow/) and
-[Editions & modes](/concepts/editions/) lay out the model and the Lite/Cluster split.
+[Editions & modes](/concepts/editions/) lay out the model and the Local/Cluster split.
 **Building?** The [Reference](/reference/) has the HTTP API, CLI, Go packages, and
 every `DEXAFLOW_*` config key.
 {{% /blocks/section %}}

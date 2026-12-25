@@ -1,9 +1,12 @@
 ---
 aliases:
+  - /cli/leoflow_local_migrate-key.html
+  - /reference/cli/leoflow_local_migrate-key/
   - /cli/leoflow_lite_migrate-key.html
   - /reference/cli/leoflow_lite_migrate-key/
-title: "dexaflow lite migrate-key"
-linkTitle: "lite migrate-key"
+  - /reference/cli/dexaflow_lite_migrate-key/
+title: "dexaflow local migrate-key"
+linkTitle: "local migrate-key"
 weight: 49
 ---
 
@@ -11,21 +14,21 @@ Move stored connection secrets off the key published in this repository, onto a 
 
 ### Synopsis
 
-migrate-key re-encrypts every stored connection secret of this Lite install onto a key of its
-own and records it in ~/.dexaflow/config.yaml. Run it when `dexaflow lite` warns that your secrets
+migrate-key re-encrypts every stored connection secret of this Local install onto a key of its
+own and records it in ~/.dexaflow/config.yaml. Run it when `dexaflow local` warns that your secrets
 are under the published key, that a key migration has not finished, or that some secrets are under
 the published key and cannot be read.
 
-Stop `dexaflow lite` first: the command refuses while a Lite server runs against any datastore of
+Stop `dexaflow local` first: the command refuses while a Local server runs against any datastore of
 this install. It scans every datastore the install has (the managed Postgres and the Docker one),
 records the new key next to every old one before touching a row, moves the rows in one verified
 transaction per datastore, and drops the old keys only after re-checking every datastore.
 
 If it is interrupted at any point, run it again: it resumes. Afterwards config.yaml is the only copy
-of the key, so back it up (`dexaflow lite backup`).
+of the key, so back it up (`dexaflow local backup`).
 
 ```
-dexaflow lite migrate-key [flags]
+dexaflow local migrate-key [flags]
 ```
 
 ### Options
@@ -47,5 +50,5 @@ dexaflow lite migrate-key [flags]
 
 ### SEE ALSO
 
-* [dexaflow lite](/reference/cli/dexaflow_lite/)	 - Run Dexaflow Lite locally with hot reload.
+* [dexaflow local](/reference/cli/dexaflow_local/)	 - Run Dexaflow Local with hot reload.
 

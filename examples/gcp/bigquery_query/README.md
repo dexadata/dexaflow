@@ -20,8 +20,8 @@ runs, at no cost**. Keep both guardrails when you adapt it.
 ## Run
 
 ```bash
-# Lite (local): host ADC via `gcloud auth application-default login`
-dexaflow lite --executor=subprocess examples/gcp/bigquery_query
+# Local: host ADC via `gcloud auth application-default login`
+dexaflow local --executor=subprocess examples/gcp/bigquery_query
 ```
 
 For multi-step BigQuery (dataset + chained queries + cleanup), see

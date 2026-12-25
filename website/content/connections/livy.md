@@ -79,7 +79,7 @@ connectors:
 
 1. **Admin → Connections → +**, type `livy`. Set Host, Port, and (if auth is enabled)
    Login and Password.
-2. `dexaflow lite path/to/this/dag` → trigger `livy_batch`.
+2. `dexaflow local path/to/this/dag` → trigger `livy_batch`.
 
 ## Security notes
 

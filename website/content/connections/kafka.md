@@ -80,7 +80,7 @@ connectors:
 ### Run it
 
 1. **Admin → Connections → +**, type `kafka`. Put the client config in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `kafka_produce`.
+2. `dexaflow local path/to/this/dag` → trigger `kafka_produce`.
 
 ## Security notes
 

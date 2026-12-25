@@ -7,7 +7,7 @@ description: "What a Cluster install keeps in Redis, the settings and topologies
 
 Redis is an optional profile of a Cluster control plane (`redis.url`, or a
 Sentinel or Redis Cluster, see [Supported topologies](#supported-topologies)).
-With `datastore: postgres` a Cluster install runs on Postgres alone, and Lite
+With `datastore: postgres` a Cluster install runs on Postgres alone, and Local
 never needs Redis ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/),
 [ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)).
 [Datastore profiles](/operate/datastore/) compares the two and says when to add

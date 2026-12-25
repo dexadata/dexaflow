@@ -6,7 +6,12 @@ package config
 const (
 	// EditionCluster is the Helm chart on Kubernetes.
 	EditionCluster = "cluster"
-	// EditionLite is the installable binary (`dexaflow lite`).
+	// EditionLocal is the installable binary (`dexaflow local`).
+	EditionLocal = "local"
+	// EditionLite is the earlier name of EditionLocal (#2870). It is still
+	// accepted, as EditionProAlias is for the cluster edition, so a server
+	// started with ui.edition lite keeps working; IsLocalEdition treats both
+	// the same.
 	EditionLite = "lite"
 	// EditionProAlias is the earlier name of EditionCluster. It is still
 	// accepted so a chart that sets it keeps working while the rename rolls
@@ -18,6 +23,17 @@ const (
 // current name or the earlier one.
 func IsClusterEdition(edition string) bool {
 	return edition == EditionCluster || edition == EditionProAlias
+}
+
+// IsLocalEdition reports whether edition is the local edition, under its
+// current name or the earlier one.
+func IsLocalEdition(edition string) bool {
+	return edition == EditionLocal || edition == EditionLite
+}
+
+// LocalEdition reports whether the server runs as the local edition.
+func (c *ServerConfig) LocalEdition() bool {
+	return IsLocalEdition(c.UI.Edition)
 }
 
 // ClusterEdition reports whether the server runs as the cluster edition.

@@ -46,7 +46,7 @@ func TestRestoreOnAFreshInstallProvisionsTheManagedPostgres(t *testing.T) {
 		"▸ provisioning the managed Postgres",
 		"▸ applying the datastore dump",
 		"▸ restoring workspace",
-		"✓ restore complete; run `dexaflow lite` to start.",
+		"✓ restore complete; run `dexaflow local` to start.",
 	} {
 		i := strings.Index(log, phase)
 		if i < 0 {
@@ -147,7 +147,7 @@ func TestRestorePinsTheManagedDatastore(t *testing.T) {
 	if got := readDatastorePin(filepath.Join(dexaHome, "dev")); got != datastoreManaged {
 		t.Errorf("datastore pin after a restore = %q, want %q", got, datastoreManaged)
 	}
-	if !strings.Contains(out.String(), "run `dexaflow lite` to start") || strings.Contains(out.String(), "--postgres managed") {
-		t.Errorf("closing line must name a plain `dexaflow lite`:\n%s", out.String())
+	if !strings.Contains(out.String(), "run `dexaflow local` to start") || strings.Contains(out.String(), "--postgres managed") {
+		t.Errorf("closing line must name a plain `dexaflow local`:\n%s", out.String())
 	}
 }

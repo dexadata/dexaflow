@@ -321,7 +321,7 @@ with the version requirement, not a confusing traceback.
 `dexaflow compile` and `dexaflow deploy` extract the parser bundled in the binary
 into `~/.dexaflow/pysrc/` on their own the first time they run (and again after a
 binary upgrade), so a runner needs no setup step. Install the binary with
-`DEXAFLOW_NO_SETUP=1`: `dexaflow setup` would also prepare Lite (credentials,
+`DEXAFLOW_NO_SETUP=1`: `dexaflow setup` would also prepare Local (credentials,
 datastore) and may download a managed Python, none of which a pipeline uses.
 
 Caching `~/.dexaflow/pysrc/` between runs is optional; the extraction takes a

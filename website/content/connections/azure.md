@@ -93,7 +93,7 @@ connectors:
 
 1. **Admin → Connections → +**, type `wasb`. Use a managed identity (leave key
    blank) or set the storage account + account key.
-2. `dexaflow lite path/to/this/dag` → trigger `blob_load`.
+2. `dexaflow local path/to/this/dag` → trigger `blob_load`.
 
 ## Security notes
 

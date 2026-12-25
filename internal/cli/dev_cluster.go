@@ -129,7 +129,7 @@ func devClusterSetup(ctx context.Context, cmd *cobra.Command, ws *WorkspaceSpec,
 		}
 		return nil, nil, fmt.Errorf("cluster mode (--executor=k8s) does not support multi-DAG workspaces in v1 (got %d projects: %v)\n"+
 			"  - use --executor=subprocess for multi-DAG dev (the default, no Docker needed)\n"+
-			"  - or point lite at a single project: `dexaflow lite <project-dir>`",
+			"  - or point local at a single project: `dexaflow local <project-dir>`",
 			len(ws.Projects), paths)
 	}
 	project := ws.Projects[0]
@@ -199,8 +199,8 @@ func ensureBaseImage(ctx context.Context, cmd *cobra.Command) error {
 		return fmt.Errorf("cluster run mode needs the Dexaflow source tree to build the task base image " +
 			"(runtime/Dockerfile), which a binary install does not have.\n" +
 			"  Use the 'local' run mode: re-run `dexaflow setup` and choose 1 (local), " +
-			"or set `lite_executor: subprocess` in ~/.dexaflow/config.yaml.\n" +
-			"  (Cluster mode works when you run `dexaflow lite` from a Dexaflow source checkout.)")
+			"or set `local_executor: subprocess` in ~/.dexaflow/config.yaml.\n" +
+			"  (Cluster mode works when you run `dexaflow local` from a Dexaflow source checkout.)")
 	}
 	devPrintln(cmd.OutOrStdout(), "▸ building task base image "+devBaseImage+" (first run) …")
 	if err := depsFrom(ctx).devRun(ctx, cmd, "docker", baseImageBuildArgs()...); err != nil {

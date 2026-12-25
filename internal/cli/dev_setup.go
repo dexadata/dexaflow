@@ -39,8 +39,8 @@ func newLiteProvisionCommand() *cobra.Command {
 	var install bool
 	cmd := &cobra.Command{
 		Use:   "provision",
-		Short: "Check and provision the local deps the from-source `dexaflow lite` loop needs.",
-		Long: "provision readies this machine for the from-source `dexaflow lite` loop: it " +
+		Short: "Check and provision the local deps the from-source `dexaflow local` loop needs.",
+		Long: "provision readies this machine for the from-source `dexaflow local` loop: it " +
 			"checks Docker/k3d/kubectl/python3 (installing the brew-installable ones with " +
 			"--install), ensures the task base image, and provisions the isolated local " +
 			"database (leoflow_dev). For end users, `dexaflow setup` (the installer) handles " +
@@ -59,7 +59,7 @@ func newLiteProvisionCommand() *cobra.Command {
 func runLiteProvision(cmd *cobra.Command, install bool) error {
 	out := cmd.OutOrStdout()
 	ctx := cmdContext(cmd)
-	devPrintln(out, "▸ dexaflow lite provision (contributor machine prep; end users use `dexaflow setup`)")
+	devPrintln(out, "▸ dexaflow local provision (contributor machine prep; end users use `dexaflow setup`)")
 
 	missing := checkDevTools(cmd, install)
 
@@ -95,7 +95,7 @@ func runLiteProvision(cmd *cobra.Command, install bool) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("provision incomplete; unresolved: %v (see hints above)", missing)
 	}
-	devPrintln(out, "✓ local environment ready — run: dexaflow lite dags/<project>")
+	devPrintln(out, "✓ local environment ready, run: dexaflow local dags/<project>")
 	return nil
 }
 

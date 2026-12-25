@@ -2,19 +2,20 @@
 # --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
 aliases:
   - /lite-web-editor.html
+  - /author-dags/lite-web-editor/
 # --- end AUTO redirect aliases ---
-title: The Lite web editor
-linkTitle: Lite web editor
+title: The Local web editor
+linkTitle: Local web editor
 weight: 90
-description: Edit and run DAGs from the browser in Dexaflow Lite.
+description: Edit and run DAGs from the browser in Dexaflow Local.
 ---
 
-Dexaflow **Lite** ships a small built-in code editor so you can edit a DAG project
+Dexaflow **Local** ships a small built-in code editor so you can edit a DAG project
 straight from the browser — no separate IDE, no extra process. It is a
-**Lite-only** convenience for the local, single-machine workflow; **Cluster**
+**Local-only** convenience for the local, single-machine workflow; **Cluster**
 teams author DAGs in their own editor and ship them through the GitOps flow.
 
-![The Lite web editor: a file tree on the left and a Python DAG open with syntax highlighting](/assets/screenshots/lite-web-editor.png)
+![The Local web editor: a file tree on the left and a Python DAG open with syntax highlighting](/assets/screenshots/lite-web-editor.png)
 
 {{% alert title="Why it exists, and what it is not" color="info" %}}
 The editor is a thin **[Monaco](https://microsoft.github.io/monaco-editor/)**
@@ -28,18 +29,18 @@ your own editor against the same workspace folder. See
 
 ## Opening it
 
-When you run `dexaflow lite <project>`, the served UI shows a small **IDE** button
+When you run `dexaflow local <project>`, the served UI shows a small **IDE** button
 (a `< >` icon) in the bottom-right corner. Click it — the editor opens in a **new
 tab** at `/ide`, scoped to your project workspace.
 
-![The Dexaflow home with the LITE badge at top-center and the IDE button at bottom-right](/assets/screenshots/lite-ide-button.png)
+![The Dexaflow home with the LOCAL badge at top-center and the IDE button at bottom-right](/assets/screenshots/lite-ide-button.png)
 
 <figure markdown>
   ![Close-up of the IDE button](/assets/screenshots/lite-ide-button-zoom.png)
   <figcaption>The <strong>IDE</strong> button (a <code>&lt; &gt;</code> icon), bottom-right of every screen.</figcaption>
 </figure>
 
-You can also open it directly at `http://localhost:8088/ide` (or your Lite host
+You can also open it directly at `http://localhost:8088/ide` (or your Local host
 and port).
 
 {{% alert title="Deep-link to a file" color="success" %}}
@@ -87,7 +88,7 @@ A few small UX rules the editor enforces so the cursor never lies to you:
   and ALL its contents?" so you can never confuse it with a single-file
   delete.
 
-Saving a file is exactly like editing it on disk — the `dexaflow lite` watcher
+Saving a file is exactly like editing it on disk, the `dexaflow local` watcher
 picks up the change and **hot-reloads** the DAG, same as if you had saved from any
 editor. (Remember the [reload gotcha](/contribute/local-dev-loop/#the-edit--reload--see-it-cycle):
 the open Airflow tab does not auto-refresh DAG *structure* — reload it.)
@@ -100,7 +101,7 @@ To keep the binary light, the Monaco bundle (~13 MB) is **not** baked into the
 ```bash
 dexaflow setup            # end-user install
 # or, for the from-source contributor loop:
-dexaflow lite provision
+dexaflow local provision
 ```
 
 into `~/.dexaflow/assets/monaco/<version>/`. After that first fetch the editor
@@ -108,13 +109,13 @@ works **fully offline**.
 
 If the assets are not present yet (for example, an offline install), the `/ide`
 page shows a short hint to run `dexaflow setup` instead of a broken screen. The
-rest of Lite — scheduling, runs, the API — is unaffected.
+rest of Local, scheduling, runs, the API, is unaffected.
 
 ## Security
 
 The editor's file API reads and writes **only inside the configured workspace**:
 every path is confined to the workspace root, and absolute paths or `..` traversal
-are rejected. Like the rest of Lite, it is meant for a **local / internal-network
+are rejected. Like the rest of Local, it is meant for a **local / internal-network
 or VPN** deployment — see the
-[Lite security note](/concepts/editions/). It is gated to the Lite edition and is never
+[Local security note](/concepts/editions/). It is gated to the Local edition and is never
 registered in Cluster.

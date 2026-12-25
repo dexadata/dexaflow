@@ -236,7 +236,7 @@ The policy is read only from the server's YAML or JSON config file
 travel as environment variables. With the chart, set `executor.policy` in your
 values: the chart writes it into the config file it mounts and points
 `DEXAFLOW_CONFIG` at it. The server refuses to boot on an unknown key, an
-invalid value, or a policy in a config file of another format. Lite runs no pod
+invalid value, or a policy in a config file of another format. Dexaflow Local runs no pod
 and ignores the policy, with a warning at boot.
 
 [Warm pods](/operate/warm-pools/) carry every forced field too (ADR 0063

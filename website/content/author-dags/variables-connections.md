@@ -10,8 +10,8 @@ description: Expose Variables and Connections to your task pods.
 
 Dexaflow stores **Variables** and **Connections** in the control plane (connection
 secrets encrypted at rest, AES-256-GCM, ADR 0019; Variables too when the operator
-sets [`variable_encryption: on`](/reference/configuration/#encrypting-variables); on Lite read
-[what that protects](#encryption-at-rest-on-lite)) and delivers them to task pods
+sets [`variable_encryption: on`](/reference/configuration/#encrypting-variables); on Dexaflow Local read
+[what that protects](#encryption-at-rest-on-dexaflow-local)) and delivers them to task pods
 at runtime as environment variables, so your task reads them with the **native
 Airflow APIs** *and* as plain env (ADR 0021).
 
@@ -22,22 +22,22 @@ injects the current tenant's Variables/Connections per
 [ADR 0019](/project/adrs/0019-secret-encryption-at-rest/).
 {{% /alert %}}
 
-## Encryption at rest on Lite
+## Encryption at rest on Dexaflow Local
 
 On Cluster the key is `DEXAFLOW_SECRET_KEY`, which you provision and keep apart
-from the database. On Lite it is narrower, and worth knowing before you store a
+from the database. On Dexaflow Local it is narrower, and worth knowing before you store a
 production credential (#486):
 
 - **The key sits next to the data.** `dexaflow setup` writes a per-install key
   to `~/.dexaflow/config.yaml`, in the same home directory as the datastore. The
   encryption protects a copy of the datastore on its own. It does not protect a
-  copy of your whole `~/.dexaflow`, and a `dexaflow lite backup` archive holds
+  copy of your whole `~/.dexaflow`, and a `dexaflow local backup` archive holds
   the key and the ciphertext together.
 - **An install created before 0.5.0 uses a published key.** Until you run
-  [`dexaflow lite migrate-key`](/reference/cli/dexaflow_lite_migrate-key/)
+  [`dexaflow local migrate-key`](/reference/cli/dexaflow_local_migrate-key/)
   (0.5.1 and later), its connection secrets are encrypted with a key compiled
   into this repository, the same on every such install, so anyone who obtains
-  the datastore can read them. `dexaflow lite` warns about this on every start.
+  the datastore can read them. `dexaflow local` warns about this on every start.
 
 See [Rotating the encryption key](/reference/configuration/#rotating-the-encryption-key)
 for the migration and for key rotation on Cluster.
@@ -153,8 +153,8 @@ process command line, which `ps` and logs can expose. See
 
 Scope is global (per tenant). Delivery requires a secure agent channel (TLS, #58)
 or, in dev, the explicit `DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true` (config
-key `agent.allow_insecure_secrets`, set by `dexaflow lite`). Cluster on Kubernetes
+key `agent.allow_insecure_secrets`, set by `dexaflow local`). Cluster on Kubernetes
 (including GKE) **requires** TLS: the chart
 ships `agentTLS.enabled: true` by default and the server refuses the insecure
-bypass; the plaintext escape hatch is Lite-only, for local iteration. See
+bypass; the plaintext escape hatch is Local-only, for local iteration. See
 [ADR 0021](/project/adrs/0021-exposing-variables-connections-to-pods/).

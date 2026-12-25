@@ -63,7 +63,7 @@ A regression would surface as an authentication failure here.
 ### 3. Trigger the DAG
 
 ```sh
-dexaflow lite path/to/this/example
+dexaflow local path/to/this/example
 ```
 
 In the UI: open `mssql_load` → **Trigger DAG**.

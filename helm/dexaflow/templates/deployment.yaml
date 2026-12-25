@@ -1,6 +1,6 @@
 {{- /*
 The Pro edition (this chart) must use EXTERNAL managed datastores and must
-never fall back to Lite's embedded backends (embedded Postgres / in-process XCom
+never fall back to Dexaflow Local's embedded backends (embedded Postgres / in-process XCom
 + tailer — ADR 0026/0027). The server selects embedded backends when no Redis URL
 is set, so fail the install loudly with a clear message if Postgres or Redis is
 not configured, rather than letting a misconfigured Pro deploy run embedded.
@@ -10,14 +10,14 @@ then live in Postgres, and a Redis still set with `datastore: postgres` only
 serves XCom reads of the values pushed before the move.
 */}}
 {{- if and (not .Values.database.existingSecret) (not .Values.database.url) -}}
-{{- fail "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Lite-only)." -}}
+{{- fail "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Local-only)." -}}
 {{- end -}}
 {{- $datastore := .Values.datastore | default "" | toString -}}
 {{- if not (has $datastore (list "" "redis" "postgres")) -}}
 {{- fail (printf "datastore must be redis, postgres or empty, not %q (ADR 0117)." $datastore) -}}
 {{- end -}}
 {{- if and (eq $datastore "redis") (not .Values.redis.existingSecret) (not .Values.redis.url) (not .Values.redis.sentinel.master) (not .Values.redis.cluster.addrs) -}}
-{{- fail "redis.url, redis.existingSecret, redis.sentinel.master or redis.cluster.addrs is required with datastore: redis (the embedded XCom + log tailer is Lite-only). Leave datastore unset or set it to postgres to run on Postgres alone (ADR 0117)." -}}
+{{- fail "redis.url, redis.existingSecret, redis.sentinel.master or redis.cluster.addrs is required with datastore: redis (the embedded XCom + log tailer is Local-only). Leave datastore unset or set it to postgres to run on Postgres alone (ADR 0117)." -}}
 {{- end -}}
 {{- if and .Values.redis.sentinel.master .Values.redis.cluster.addrs -}}
 {{- fail "redis.sentinel.master and redis.cluster.addrs are both set: a Redis is reached through Sentinel or as a Cluster, not both." -}}
@@ -42,7 +42,7 @@ out-of-band Secret to validate its contents (operator's responsibility).
 {{- end -}}
 {{- end -}}
 {{- /*
-DEXAFLOW_UI_EDITION below is the literal "pro" (this chart has no Lite mode), and
+DEXAFLOW_UI_EDITION below is the literal "pro" (this chart has no Local mode), and
 guardTLSForEdition refuses boot when a Pro control plane has no gRPC cert/key. So
 agentTLS.enabled=false does not deploy a plaintext control plane, it deploys a
 crash-looping one, and the operator only learns why from container logs. Refuse at
@@ -52,7 +52,7 @@ the TLS requirement AND of the insecure-secrets rejection. See #459, ADR 0014.
 */ -}}
 {{- $agentTLS := .Values.agentTLS | default dict -}}
 {{- if not $agentTLS.enabled -}}
-{{- fail "agentTLS.enabled=false is not a supported configuration: this chart always deploys the Pro edition (DEXAFLOW_UI_EDITION=pro) and the Pro control plane refuses to boot without a gRPC cert/key, so disabling TLS yields a CrashLoopBackOff (\"the Pro edition requires TLS on the agent gRPC channel\"), not a plaintext deployment. Provision a cert (cert-manager) and set agentTLS.serverCertSecret + agentTLS.caConfigMap. For a plaintext local loop use the Lite dev server (`leoflow dev lite`), not this chart." -}}
+{{- fail "agentTLS.enabled=false is not a supported configuration: this chart always deploys the Pro edition (DEXAFLOW_UI_EDITION=pro) and the Pro control plane refuses to boot without a gRPC cert/key, so disabling TLS yields a CrashLoopBackOff (\"the Pro edition requires TLS on the agent gRPC channel\"), not a plaintext deployment. Provision a cert (cert-manager) and set agentTLS.serverCertSecret + agentTLS.caConfigMap. For a plaintext local loop use `dexaflow local`, not this chart." -}}
 {{- end -}}
 {{- /*
 agentTLS pairs a server cert with a CA the task pods trust. The chart supplies

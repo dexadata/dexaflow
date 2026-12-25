@@ -171,8 +171,8 @@ reference for `./helm/dexaflow`.)
 - **`agentTLS.enabled=false is not a supported configuration`** — helm refused the
   install. This chart only deploys the cluster edition, and that edition cannot boot
   without a cert, so turning TLS off buys a `CrashLoopBackOff`, not a plaintext
-  deployment. Provision the cert as above; for a plaintext local loop use the Lite
-  dev server (`dexaflow lite`), not this chart (#459).
+  deployment. Provision the cert as above; for a plaintext local loop use the Local
+  dev server (`dexaflow local`), not this chart (#459).
 - **`agentTLS.caConfigMap is required when agentTLS.enabled`** — helm refused the
   install because the CA ConfigMap is missing. Without it task pods fail the cert
   chain (`x509: certificate signed by unknown authority`) and hang (#280). Do step 4.

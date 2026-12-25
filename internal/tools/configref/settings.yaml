@@ -11,7 +11,7 @@ settings:
     default_note: means `all`
     description: >-
       Which components this process runs ([ADR 0049](/project/adrs/0049-split-api-and-scheduler-roles/)):
-      `all` (default: the Lite monolith; every component in one process), `api`
+      `all` (default: the Local monolith; every component in one process), `api`
       (HTTP + UI only, restricted identity), or `scheduler` (reconciler + dispatch
       + agent gRPC, privileged). Empty defaults to `all`, which is behavior-identical
       to the pre-split monolith; splitting is a Cluster-only topology.
@@ -259,8 +259,8 @@ settings:
   database.url:
     edition: both
     description: >-
-      Postgres DSN. On Lite, `dexaflow lite` sets it for the server to Lite's
-      own database and ignores one exported in the shell: Lite does not run on
+      Postgres DSN. On Dexaflow Local, `dexaflow local` sets it for the server to Dexaflow Local's
+      own database and ignores one exported in the shell: Dexaflow Local does not run on
       another database, and `dexaflow db reset` refuses while it names one.
   database.read_url:
     edition: Cluster
@@ -409,7 +409,7 @@ settings:
     edition: '**Cluster only**'
     description: >-
       Redis URL (XCom values and the live log tail, see [Redis requirements](/operate/redis/)). Empty, with `datastore` unset, selects the
-      Postgres datastore: XCom on Postgres, and in Lite an in-process log tailer
+      Postgres datastore: XCom on Postgres, and in Dexaflow Local an in-process log tailer
       ([ADR 0026](/project/adrs/0026-lite-datastore-no-redis/),
       [ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)).
       Cluster sets it via the Helm chart.
@@ -502,8 +502,8 @@ settings:
     default_note: required
     description: >-
       Signs API/agent tokens. Required for both `jwt` and `oidc` (both mint the
-      app's own HS256 token). Every server except Lite refuses a secret under 32 bytes,
-      and every server except a loopback Lite refuses an example value printed in
+      app's own HS256 token). Every server except Dexaflow Local refuses a secret under 32 bytes,
+      and every server except a loopback Dexaflow Local refuses an example value printed in
       this repository; generate one with `openssl rand -hex 32`.
   auth.jwt.token_ttl_seconds:
     edition: both
@@ -543,7 +543,7 @@ settings:
       current secret, so sessions and running tasks carry over. At most four;
       boot fails on an empty or space-padded entry, one equal to the current
       secret, or one `auth.jwt.secret` itself would be refused as (an example
-      value, or under 32 bytes on a server that is not Lite). Empty outside a rotation. See [rotating the JWT
+      value, or under 32 bytes on a server that is not Local). Empty outside a rotation. See [rotating the JWT
       secret](/operate/users-roles-tokens/#rotating-the-jwt-secret). Helm:
       `auth.jwtPreviousSecrets`, or the `jwtPreviousSecrets` key of
       `auth.existingSecret`.
@@ -551,12 +551,12 @@ settings:
     edition: both
     description: >-
       Cap on **failed** `/auth/token` attempts per client IP per minute (anti-brute-force).
-      A successful login consumes no budget. `dexaflow lite` raises this well above
+      A successful login consumes no budget. `dexaflow local` raises this well above
       the default (local single-user tool). With Redis configured, the count is shared by every
       API replica through Redis, so the cap holds for the whole install and not
       once per replica; the other sign-in routes' limits (renewal, SSO, CLI device
       sign-in, CI token exchange) are shared the same way. If Redis fails, each
-      replica falls back to counting on its own. Without Redis (Lite) the count
+      replica falls back to counting on its own. Without Redis (Local) the count
       is per process.
   secret_key:
     edition: both
@@ -572,14 +572,14 @@ settings:
     description: >-
       Re-encrypt stored connection secrets onto the first `DEXAFLOW_SECRET_KEY`
       entry at startup ([Rotating the encryption key](#rotating-the-encryption-key)).
-      `dexaflow lite` sets it to `false`: Lite moves keys only through [`dexaflow
-      lite migrate-key`](/reference/cli/dexaflow_lite_migrate-key/).
+      `dexaflow local` sets it to `false`: Local moves keys only through [`dexaflow
+      lite migrate-key`](/reference/cli/dexaflow_local_migrate-key/).
   secret_key_migration_lock:
     edition: both
     description: >-
       Hold the key-migration advisory lock for the server's lifetime: refuse to
-      start while `dexaflow lite migrate-key` runs, and exit if the lock's database
-      session is lost. `dexaflow lite` sets it to `true`; there is no reason to
+      start while `dexaflow local migrate-key` runs, and exit if the lock's database
+      session is lost. `dexaflow local` sets it to `true`; there is no reason to
       set it elsewhere.
   variable_encryption:
     edition: both
@@ -598,7 +598,7 @@ settings:
       creates no run until someone unpauses it. Airflow's setting of the same name. A
       DAG's own `is_paused_upon_creation` wins over it. Applies only on creation: a
       redeploy never pauses or unpauses an existing DAG. `false` registers new DAGs
-      active, as releases before 0.5.4 did. `dexaflow lite` sets it to `false`. Config
+      active, as releases before 0.5.4 did. `dexaflow local` sets it to `false`. Config
       key `dags_are_paused_at_creation`. Helm: set the chart value
       `config.dagsArePausedAtCreation` (not `extraEnv`); the chart always renders this
       variable. A DAG deleted and deployed again comes back paused. See [New DAGs
@@ -632,12 +632,12 @@ settings:
       and reconciles: an existing admin with that email gets this password on
       every boot, and a different hash ends the admin's existing sessions. Boot
       fails on a value that is not a bcrypt hash. Never
-      logged. `dexaflow lite` sets it from its config file.
+      logged. `dexaflow local` sets it from its config file.
   agent.allow_insecure_secrets:
     edition: dev-only
     description: >-
       `true` lets the server deliver secrets to agents over a plaintext gRPC
-      channel. Dev only: `dexaflow lite` sets it for its loopback agents, and
+      channel. Dev only: `dexaflow local` sets it for its loopback agents, and
       the cluster edition refuses to boot with it. As in earlier releases, only the
       exact value `true` turns it on: any other value from the environment
       (`1`, `TRUE`, `yes`) reads as `false`, with a warning at boot. No Helm
@@ -652,7 +652,7 @@ settings:
       ⇒ nothing), or `off` (no scoping). Operator-scoped, never author-settable.
       Unset (the default), a cluster server takes the install default its
       database recorded when it was upgraded to 0.6.2: `enforce` for an install
-      that had registered no DAG yet, `permissive` for one that had; Lite takes
+      that had registered no DAG yet, `permissive` for one that had; Dexaflow Local takes
       `permissive`. Under `permissive` and `enforce`, registering a version or
       rolling one back without `use:variable` / `use:connection` may not give
       the DAG's tasks a secret its current version does not receive.
@@ -673,7 +673,7 @@ settings:
       byte-identical) or `exchange` (projected ServiceAccount token exchanged once
       via a control-plane `TokenReview` for a task-scoped JWT: nothing secret on
       the pod object; requires cluster-scoped `create` on `authentication.k8s.io/tokenreviews`).
-      Operator-scoped. Prerequisite for warm pools. Ignored by the subprocess (Lite)
+      Operator-scoped. Prerequisite for warm pools. Ignored by the subprocess (Local)
       executor. See [Agent credential transport](/operate/agent-credential-transport/).
       Helm: `auth.agentTokenTransport`.
   auth.max_attempt_credential_lifetime:
@@ -684,7 +684,7 @@ settings:
       A runaway-task backstop; the short per-attempt TTL is what bounds a stolen
       token. An attempt still running past it fails as a task failure with `credential_ceiling`
       (subject to its retries) instead of being re-placed as `agent_lost` ([#1461](https://github.com/dexadata/dexaflow/issues/1461));
-      in Lite the reaper also stops its task at the ceiling ([#1511](https://github.com/dexadata/dexaflow/issues/1511)).
+      in Dexaflow Local the reaper also stops its task at the ceiling ([#1511](https://github.com/dexadata/dexaflow/issues/1511)).
       A non-positive value disables the ceiling.
       Helm: `auth.maxAttemptCredentialLifetime`.
   auth.service_token:
@@ -874,7 +874,7 @@ settings:
       Legacy escape hatch: bypasses auth entirely, treating every request as admin.
       Permitted only on a loopback `http_addr` (boot fails otherwise), and answers
       only requests whose `Host` is `localhost` or a loopback address, refusing a
-      state-changing request from another site. Modern Lite
+      state-changing request from another site. Modern Local
       uses a real admin login generated by `dexaflow setup`; set this only for ephemeral
       test scaffolds.
   auth.oidc.issuer:
@@ -1200,7 +1200,7 @@ settings:
     description: >-
       Depth of the queued-dispatches channel ([ADR
       0031](/project/adrs/0031-scheduler-architecture/), #127). `0` keeps dispatch
-      synchronous with the tick (right for Lite); `>0` enables the worker pool (right
+      synchronous with the tick (right for Dexaflow Local); `>0` enables the worker pool (right
       for Cluster, where K8s API calls add latency): the tick only enqueues, and a full
       buffer leaves the task scheduled for the next tick. The task is recorded
       `queued` when the buffer accepts it, so time in the buffer counts toward the 3
@@ -1269,14 +1269,14 @@ settings:
       because node label keys carry dots; a policy in a file of another format, an
       unknown key or an invalid value fails boot, and so does a policy together with
       `execution.warm_pools_enabled`. A forced service account must be in
-      `execution_allowlist.service_accounts` when that list is set. Ignored by Lite.
+      `execution_allowlist.service_accounts` when that list is set. Ignored by Local.
       What a DAG may set at all is the execution allowlist below. See
       [Forcing pod fields](/operate/placement-allowlist/#forcing-pod-fields).
   executor.type:
     edition: both
     description: >-
       Pod-path executor: `kubernetes` (default, pod-per-task) or `subprocess` (dev
-      only, runs the agent on the host without isolation; `dexaflow lite` sets it).
+      only, runs the agent on the host without isolation; `dexaflow local` sets it).
       With `kubernetes`, a scheduler that finds no in-cluster config or kubeconfig
       refuses to start.
   executor.task_namespace:
@@ -1723,7 +1723,7 @@ settings:
     edition: Cluster
     description: >-
       Durable task-log store: `disk` (default: the on-disk sink, unchanged; the
-      only backend Lite uses), `s3` (AWS S3, MinIO, Ceph RGW), or `gcs` (Google
+      only backend Dexaflow Local uses), `s3` (AWS S3, MinIO, Ceph RGW), or `gcs` (Google
       Cloud Storage, native SDK). See [ADR 0056](/project/adrs/0056-task-log-object-sink/).
   logs.persistence_enabled:
     edition: both
@@ -1738,13 +1738,13 @@ settings:
       `always` publishes every line as it arrives. `on_demand` publishes only while
       someone follows the attempt: each log stream checks for followers at most
       once a second (one Redis `ZCOUNT` of the attempt's follower set; on
-      Postgres the `log_tail_followers` table; Lite counts its own subscribers), or once per 512 lines or 512 KiB of output when the task logs
+      Postgres the `log_tail_followers` table; Local counts its own subscribers), or once per 512 lines or 512 KiB of output when the task logs
       faster than that, and replays to a new follower every line received since
       the last check that found none (a single line over 1 MiB is not replayed).
       A new follower of a quiet task sees the replay when the task next logs, at
       most a second after that. Unset, the default from 0.6.1 (#2356), means
       `on_demand` on a server with Redis or a Cluster server without it (the
-      Postgres tail, #2733) and `always` in Lite, where publishing costs next to
+      Postgres tail, #2733) and `always` in Dexaflow Local, where publishing costs next to
       nothing; the default until 0.6.0 was `always`. A Cluster server without
       Redis refuses `always`: every Postgres `NOTIFY` takes the database's commit
       lock.
@@ -2066,7 +2066,7 @@ settings:
       other values outside the range fail boot. The scheduler leader also starts a
       `scheduler.tick` trace for each tick that has active runs, sampled at the same
       ratio. With the buffered dispatcher, each task's dispatch is a `scheduler.dispatch`
-      span under it; on Lite the dispatch runs inside the tick span.
+      span under it; on Dexaflow Local the dispatch runs inside the tick span.
   observability.otel.skip_probe_spans:
     edition: both
     description: >-
@@ -2091,28 +2091,28 @@ settings:
   ui.instance_name:
     edition: both
     description: >-
-      UI navbar label (`dexaflow lite` sets it to mark the environment).
+      UI navbar label (`dexaflow local` sets it to mark the environment).
   ui.auto_refresh_interval_seconds:
     edition: both
     description: >-
       SPA polling cadence for DAG / DagRun / task-instance state. `0` falls back
-      to the 5s default (30s before v0.5.9); `dexaflow lite` sets 1s for a snappy
+      to the 5s default (30s before v0.5.9); `dexaflow local` sets 1s for a snappy
       inner loop. Helm: `ui.autoRefreshIntervalSeconds`, which the chart omits entirely
       when unset so the server default decides.
   ui.edition:
     edition: both
     description: >-
       The edition the server runs as ([ADR 0027](/project/adrs/0027-product-editions-executors-delivery/)):
-      `cluster` for the Helm chart on Kubernetes, `lite` for the installable binary.
-      `pro` is the earlier name of `cluster` and is still accepted; the Helm chart
+      `cluster` for the Helm chart on Kubernetes, `local` for the installable binary.
+      `pro` and `lite` are the earlier names of `cluster` and `local` and are still accepted; the Helm chart
       currently sets `pro`. `cluster` turns
       on named pools unless `scheduler.pools.enabled` says otherwise, allows `auth.provider: oidc`, enforces TLS on the agent channel
-      and shows the gold CLUSTER badge; `lite` shows the silver LITE badge. Empty or
+      and shows the gold CLUSTER badge; `local` shows the silver LOCAL badge. Empty or
       any other value shows no badge.
   ui.workspace:
     edition: both
     description: >-
-      DAG project directory the Lite web editor edits ([ADR 0025](/project/adrs/0025-lite-embedded-web-editor/)).
+      DAG project directory the Local web editor edits ([ADR 0025](/project/adrs/0025-lite-embedded-web-editor/)).
       Empty disables the editor.
   ui.monaco_dir:
     edition: both
@@ -2159,7 +2159,7 @@ settings:
       (#2359). On a large install they are the slowest read the API makes, and
       every open UI tab polls them on the same primary the scheduler uses. In
       the cluster edition the value is kept in Redis, so all API replicas share
-      it; Lite keeps it in process. Within a replica, polls that arrive while
+      it; Dexaflow Local keeps it in process. Within a replica, polls that arrive while
       a value is being read wait for that read instead of starting their own.
       The counters are at most this old, and the state counts' window moves in
       steps of this length. Keep it below the UI's refresh interval
@@ -2319,7 +2319,7 @@ project:
   include_paths:
     notes: >-
       Files and directories copied into the image, relative to dexaflow.yaml.
-      Lite gives a task the same files beside `dag.py`. An entry may be a
+      Dexaflow Local gives a task the same files beside `dag.py`. An entry may be a
       pattern (`lib/*.sql`, `templates/*`): it is expanded against the
       project, and each file or directory it matches is copied to its own
       path, leaving out what `exclude_paths` and `.dockerignore` exclude. A
@@ -2389,14 +2389,14 @@ environment:
   - name: LITE_VENVS_ROOT
     group: server
     description: >-
-      Lite only, set by `dexaflow lite`: the directory holding one virtual
+      Dexaflow Local only, set by `dexaflow local`: the directory holding one virtual
       environment per DAG (`<root>/<dag_id>/bin/python`). The subprocess
       executor runs each task with its DAG's interpreter.
   - name: PYTHON
     group: task
     default: python
     description: >-
-      Interpreter the agent runs Python tasks with. The Lite subprocess
+      Interpreter the agent runs Python tasks with. The Local subprocess
       executor sets it to the DAG's virtual environment; task images leave it
       unset. Not passed on to the task.
   - name: TASK_STATE_SOCKET
@@ -2449,13 +2449,13 @@ environment:
     description: >-
       `false` makes the agent dial the control plane over TLS. Any other value,
       or unset, dials in plaintext. Set to `false` when the server has a gRPC
-      certificate. The Kubernetes executor sets `false` and Lite's subprocess
+      certificate. The Kubernetes executor sets `false` and Dexaflow Local's subprocess
       executor sets `true`; an agent started with it unset logs a warning,
       because the unset default becomes TLS in v1.0.0.
   - name: AGENT_PARENT_PID
     group: task
     description: >-
-      Set by Lite's subprocess executor to the server's process id. An agent
+      Set by Dexaflow Local's subprocess executor to the server's process id. An agent
       whose parent is no longer that process stops retrying its reports once
       no server has answered for ten minutes, instead of until its credential
       expires. Unset in a pod.
@@ -2481,7 +2481,7 @@ environment:
   - name: DBT_RESUME_DIR
     group: task
     description: >-
-      Lite only, set by the subprocess executor: the directory a fused dbt
+      Dexaflow Local only, set by the subprocess executor: the directory a fused dbt
       group keeps the results of its attempt in, so a retry resumes it with
       `dbt retry` ([Retrying a fused group](/author-dags/dbt/#retrying-a-fused-group-resumes-it)).
       In a cluster the run's staging volume holds them instead. Visible to task
@@ -2489,7 +2489,7 @@ environment:
   - name: TASK_PGID_FILE
     group: task
     description: >-
-      Lite only: file the agent records its task's process group in, so the
+      Dexaflow Local only: file the agent records its task's process group in, so the
       server can stop a task its agent left behind.
   - name: WARM_WORKER
     group: task
@@ -2688,4 +2688,4 @@ test_only:
   - name: KEY_MIGRATION_CRASH_AT
     reason: >-
       Compiled only with the crashhooks build tag, for the crash-injection
-      runs of `dexaflow lite migrate-key`.
+      runs of `dexaflow local migrate-key`.

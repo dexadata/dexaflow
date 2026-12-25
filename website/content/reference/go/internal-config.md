@@ -17,6 +17,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
 - [func HomeDir\(\) \(string, error\)](<#HomeDir>)
 - [func HomeDirIn\(userHome string\) \(string, error\)](<#HomeDirIn>)
 - [func IsClusterEdition\(edition string\) bool](<#IsClusterEdition>)
+- [func IsLocalEdition\(edition string\) bool](<#IsLocalEdition>)
 - [func NormalizeServer\(url string\) string](<#NormalizeServer>)
 - [func PersistSession\(path, serverURL, token string\) error](<#PersistSession>)
 - [func UpdateUserStore\(path string, update func\(\*UserStore\) error\) error](<#UpdateUserStore>)
@@ -99,6 +100,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
   - [func LoadServer\(configFile string, flags \*pflag.FlagSet\) \(\*ServerConfig, error\)](<#LoadServer>)
   - [func \(c \*ServerConfig\) AdvertisedDeployDefaults\(\) domain.DeployDefaults](<#ServerConfig.AdvertisedDeployDefaults>)
   - [func \(c \*ServerConfig\) ClusterEdition\(\) bool](<#ServerConfig.ClusterEdition>)
+  - [func \(c \*ServerConfig\) LocalEdition\(\) bool](<#ServerConfig.LocalEdition>)
   - [func \(c \*ServerConfig\) PoolsEnabled\(\) bool](<#ServerConfig.PoolsEnabled>)
   - [func \(c \*ServerConfig\) PostgresDatastore\(\) bool](<#ServerConfig.PostgresDatastore>)
   - [func \(c \*ServerConfig\) PostgresTail\(\) bool](<#ServerConfig.PostgresTail>)
@@ -147,7 +149,12 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
 const (
     // EditionCluster is the Helm chart on Kubernetes.
     EditionCluster = "cluster"
-    // EditionLite is the installable binary (`dexaflow lite`).
+    // EditionLocal is the installable binary (`dexaflow local`).
+    EditionLocal = "local"
+    // EditionLite is the earlier name of EditionLocal (#2870). It is still
+    // accepted, as EditionProAlias is for the cluster edition, so a server
+    // started with ui.edition lite keeps working; IsLocalEdition treats both
+    // the same.
     EditionLite = "lite"
     // EditionProAlias is the earlier name of EditionCluster. It is still
     // accepted so a chart that sets it keeps working while the rename rolls
@@ -340,7 +347,7 @@ const LegacyHomeDirName = ".leoflow"
 ```
 
 <a name="DefaultConfigFile"></a>
-## func [DefaultConfigFile](<https://github.com/dexadata/dexaflow/blob/main/internal/config/config.go#L109>)
+## func [DefaultConfigFile](<https://github.com/dexadata/dexaflow/blob/main/internal/config/config.go#L113>)
 
 ```go
 func DefaultConfigFile() (string, error)
@@ -367,13 +374,22 @@ func HomeDirIn(userHome string) (string, error)
 HomeDirIn returns the state directory under userHome. It is \~/.dexaflow, except for an install from before the rename: then \~/.dexaflow is created as a link to the existing \~/.leoflow, so its data stays where it is \(a running Lite holds files and mounts under it\) and both paths reach it. If the link cannot be created, \~/.dexaflow itself is returned, so state is never split between two directories. The directory is not created here.
 
 <a name="IsClusterEdition"></a>
-## func [IsClusterEdition](<https://github.com/dexadata/dexaflow/blob/main/internal/config/edition.go#L19>)
+## func [IsClusterEdition](<https://github.com/dexadata/dexaflow/blob/main/internal/config/edition.go#L24>)
 
 ```go
 func IsClusterEdition(edition string) bool
 ```
 
 IsClusterEdition reports whether edition is the cluster edition, under its current name or the earlier one.
+
+<a name="IsLocalEdition"></a>
+## func [IsLocalEdition](<https://github.com/dexadata/dexaflow/blob/main/internal/config/edition.go#L30>)
+
+```go
+func IsLocalEdition(edition string) bool
+```
+
+IsLocalEdition reports whether edition is the local edition, under its current name or the earlier one.
 
 <a name="NormalizeServer"></a>
 ## func [NormalizeServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/userstore.go#L71>)
@@ -829,7 +845,7 @@ type CloudBuildSection struct {
 ```
 
 <a name="Config"></a>
-## type [Config](<https://github.com/dexadata/dexaflow/blob/main/internal/config/config.go#L31-L89>)
+## type [Config](<https://github.com/dexadata/dexaflow/blob/main/internal/config/config.go#L31-L93>)
 
 Config holds the developer CLI configuration.
 
@@ -849,10 +865,14 @@ type Config struct {
 
     // Workspace is the default directory holding the user's DAG projects.
     Workspace string `mapstructure:"workspace"`
-    // LiteExecutor is the chosen executor: "subprocess" (local) or "k8s" (mini-cluster).
+    // LiteExecutor is the earlier name of local_executor, still read; local_executor wins when both are set.
     LiteExecutor string `mapstructure:"lite_executor"`
-    // LitePort is the UI/API port for the Lite control plane.
+    // LitePort is the earlier name of local_port, still read; local_port wins when both are set.
     LitePort int `mapstructure:"lite_port"`
+    // LocalExecutor is the chosen executor: "subprocess" (local) or "k8s" (mini-cluster).
+    LocalExecutor string `mapstructure:"local_executor"`
+    // LocalPort is the UI/API port for the Local control plane.
+    LocalPort int `mapstructure:"local_port"`
     // AdminEmail is the Lite admin login created at bootstrap.
     AdminEmail string `mapstructure:"admin_email"`
     // AdminPasswordHash is the bcrypt hash of the generated admin password; the
@@ -894,7 +914,7 @@ type Config struct {
 ```
 
 <a name="Load"></a>
-### func [Load](<https://github.com/dexadata/dexaflow/blob/main/internal/config/config.go#L120>)
+### func [Load](<https://github.com/dexadata/dexaflow/blob/main/internal/config/config.go#L124>)
 
 ```go
 func Load(configFile string, flags *pflag.FlagSet) (*Config, error)
@@ -1382,7 +1402,7 @@ type HelmSection struct {
 ```
 
 <a name="HomeLinkSection"></a>
-## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L180-L185>)
+## type [HomeLinkSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L181-L186>)
 
 HomeLinkSection is the operator's way back from the UI: a label and the absolute http\(s\) URL it opens, in the same tab. Both are set or neither.
 
@@ -2317,7 +2337,7 @@ func (c *ServerConfig) AdvertisedDeployDefaults() domain.DeployDefaults
 AdvertisedDeployDefaults are the deploy defaults GET /api/v2/deployDefaults serves: deploy.defaults, with the runtime image of source mode when deploy.defaults.source\_mode asks for it and the mode is on, the remote builder when deploy.defaults.remote\_builder sets one, and the task service account and warm pools of this server when their switches are on \(\#1890\).
 
 <a name="ServerConfig.ClusterEdition"></a>
-### func \(\*ServerConfig\) [ClusterEdition](<https://github.com/dexadata/dexaflow/blob/main/internal/config/edition.go#L24>)
+### func \(\*ServerConfig\) [ClusterEdition](<https://github.com/dexadata/dexaflow/blob/main/internal/config/edition.go#L40>)
 
 ```go
 func (c *ServerConfig) ClusterEdition() bool
@@ -2325,8 +2345,17 @@ func (c *ServerConfig) ClusterEdition() bool
 
 ClusterEdition reports whether the server runs as the cluster edition.
 
+<a name="ServerConfig.LocalEdition"></a>
+### func \(\*ServerConfig\) [LocalEdition](<https://github.com/dexadata/dexaflow/blob/main/internal/config/edition.go#L35>)
+
+```go
+func (c *ServerConfig) LocalEdition() bool
+```
+
+LocalEdition reports whether the server runs as the local edition.
+
 <a name="ServerConfig.PoolsEnabled"></a>
-### func \(\*ServerConfig\) [PoolsEnabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/edition.go#L30>)
+### func \(\*ServerConfig\) [PoolsEnabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/edition.go#L46>)
 
 ```go
 func (c *ServerConfig) PoolsEnabled() bool
@@ -2740,7 +2769,7 @@ func (s TrustedIssuerSection) Enabled() bool
 Enabled reports whether a trusted issuer is configured.
 
 <a name="UISection"></a>
-## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L14-L98>)
+## type [UISection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_ui.go#L14-L99>)
 
 UISection configures the embedded Airflow UI.
 
@@ -2756,8 +2785,9 @@ type UISection struct {
     // loop so the SPA reflects state changes almost immediately during dev.
     AutoRefreshIntervalSeconds int `mapstructure:"auto_refresh_interval_seconds"`
     // Edition marks the running edition (ADR 0027): EditionCluster for the Helm
-    // chart, EditionLite for the binary; EditionProAlias is the earlier name of
-    // EditionCluster and means the same. Lite shows the silver LITE badge and
+    // chart, EditionLocal for the binary; EditionProAlias and EditionLite are
+    // the earlier names of the two and mean the same. Local shows the silver
+    // LOCAL badge and
     // cluster the gold CLUSTER badge (independent of the auth mode). Empty or
     // any other value shows no badge; Demo intentionally renders without one.
     Edition string `mapstructure:"edition"`

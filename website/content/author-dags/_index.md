@@ -61,9 +61,9 @@ task below.
     <span class="lf-card__desc">Notify on run failure straight from <code>dexaflow.yaml</code> — no extra task.</span>
     <span class="lf-card__more">Set up alerts →</span>
   </a>
-  <a class="lf-card" href="/author-dags/lite-web-editor/">
+  <a class="lf-card" href="/author-dags/local-web-editor/">
     <span class="lf-card__icon"><i class="fa-solid fa-window-maximize"></i></span>
-    <span class="lf-card__title">The Lite web editor</span>
+    <span class="lf-card__title">The Local web editor</span>
     <span class="lf-card__desc">Edit and run DAGs from the browser — the fastest inner loop for local dev.</span>
     <span class="lf-card__more">Edit in the browser →</span>
   </a>

@@ -154,4 +154,4 @@ ui:
 A ConfigMap holds at most 1 MiB. For larger bundles, use a
 `persistentVolumeClaim`, or an `image` volume on Kubernetes 1.33 and later.
 
-On Lite, set `DEXAFLOW_UI_PLUGINS_DIR` before `dexaflow lite`.
+On Dexaflow Local, set `DEXAFLOW_UI_PLUGINS_DIR` before `dexaflow local`.
