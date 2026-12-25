@@ -193,6 +193,7 @@ func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagS
 					dto.Params = &raw
 				}
 				dto.IsPausedUponCreation = spec.IsPausedUponCreation
+				dto.DocMd = strPtrOrNil(spec.DocMd)
 			}
 		}
 		if versions != nil {
