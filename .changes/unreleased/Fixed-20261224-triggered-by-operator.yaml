@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  A run created by a `TriggerDagRunOperator` now reports `triggered_by: operator`, as Airflow does, instead of `rest_api`. Other manual runs still read `rest_api`. (#2868)
+time: 2026-12-24T23:40:00.000000+00:00

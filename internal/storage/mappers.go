@@ -101,6 +101,8 @@ func mapDagRun(r queries.DagRun, dagID string) domain.DagRun {
 		EndedAt:     timePtr(r.EndedAt),
 		Note:        strOrEmpty(r.Note),
 		Conf:        json.RawMessage(r.Conf),
+
+		TriggeredByTaskID: strOrEmpty(r.TriggeredByTaskID),
 	}
 }
 
@@ -149,6 +151,8 @@ func mapDagRunWithVersion(r queries.GetDagRunWithVersionRow, dagID string) domai
 		EndedAt:     timePtr(r.EndedAt),
 		Note:        strOrEmpty(r.Note),
 		Conf:        json.RawMessage(r.Conf),
+
+		TriggeredByTaskID: strOrEmpty(r.TriggeredByTaskID),
 	}
 	if r.DagVersionLabel != nil {
 		out.Version = *r.DagVersionLabel

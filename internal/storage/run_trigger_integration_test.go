@@ -83,6 +83,9 @@ func TestTriggerDagRunWaitsForTheRunItCreatesIntegration(t *testing.T) {
 		t.Errorf("created run: count %d conf %s logical %v by %s", count, conf, childLogical, by)
 	}
 	runUUIDOf(t, ctx, store, down, childID) // it is the derived id
+	if got, gerr := repo.GetDagRun(ctx, domain.DefaultTenant, down, childID); gerr != nil || got.TriggeredByTaskID != "kick" {
+		t.Errorf("GetDagRun of the created run: TriggeredByTaskID %q (%v), want kick", got.TriggeredByTaskID, gerr)
+	}
 	var audits int
 	if err := pg.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'dagrun.operator.trigger' AND resource_id = $1
 		AND metadata->>'source_dag_id' = $2 AND metadata->>'source_task_id' = 'kick'`, down, up).Scan(&audits); err != nil {
