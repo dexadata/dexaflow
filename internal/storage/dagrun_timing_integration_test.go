@@ -95,3 +95,34 @@ func TestTaskSpecCarriesTheAirflowRunIDIntegration(t *testing.T) {
 		t.Errorf("AirflowRunID = %q, want %q", spec.AirflowRunID, runID)
 	}
 }
+
+// The DAG's owner reaches the task spec, for AIRFLOW_CTX_DAG_OWNER (#2905).
+func TestTaskSpecCarriesTheDagOwnerIntegration(t *testing.T) {
+	_, repo, sched, exec, ctx := openExecPG(t)
+	tasks := []domain.TaskSpec{{TaskID: "load", Type: domain.TaskTypePython}}
+	dagID := fmt.Sprintf("owner_%d", time.Now().UnixNano())
+	dagSpec := domain.DAGSpec{SchemaVersion: "1.0", DagID: dagID, DagVersion: "v1", Image: "img:v1", Owner: "data-team", Tasks: tasks}
+	hash, err := dagSpec.CanonicalHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, rerr := repo.RegisterDagVersion(ctx, "default", dagSpec, hash); rerr != nil {
+		t.Fatalf("register: %v", rerr)
+	}
+	if _, cerr := repo.CreateDagRun(ctx, "default", dagID, domain.DagRun{
+		RunID: "manual__owner", State: domain.DagRunStateRunning, RunType: "manual", LogicalDate: time.Now().UTC(),
+	}); cerr != nil {
+		t.Fatalf("CreateDagRun: %v", cerr)
+	}
+	runUUID := resolveRunUUID(t, sched, ctx, dagID)
+	if merr := sched.MaterializeTasks(ctx, runUUID, tasks); merr != nil {
+		t.Fatalf("MaterializeTasks: %v", merr)
+	}
+	spec, err := exec.TaskSpec(ctx, auth.AgentIdentity{TenantID: defaultTenantID(), RunID: runUUID, TaskID: "load", TryNumber: 1})
+	if err != nil {
+		t.Fatalf("TaskSpec: %v", err)
+	}
+	if spec.Owner != "data-team" {
+		t.Errorf("Owner = %q, want the DAG's owner data-team", spec.Owner)
+	}
+}

@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  Every task now has Airflow's `AIRFLOW_CTX_DAG_ID`, `AIRFLOW_CTX_TASK_ID`, `AIRFLOW_CTX_DAG_RUN_ID`, `AIRFLOW_CTX_LOGICAL_DATE`, `AIRFLOW_CTX_TRY_NUMBER` and `AIRFLOW_CTX_DAG_OWNER` environment variables, plain bash tasks included, so code that reads the run's identity from the environment works as on Airflow. A DAG image built before this release keeps its older agent and gets them once rebuilt. (#2905)
+time: 2026-12-24T23:55:00.000000+00:00

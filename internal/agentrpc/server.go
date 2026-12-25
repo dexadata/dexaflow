@@ -91,6 +91,9 @@ type TaskSpec struct {
 	// as dag_run_id (#2839). The agent stamps it as LEOFLOW_RUN_ID for the
 	// task context's run_id; the attempt identity keeps the internal id.
 	AirflowRunID string
+	// Owner is the DAG's owner (#2905). The agent stamps it as
+	// AIRFLOW_CTX_DAG_OWNER; empty means Airflow's default owner.
+	Owner string
 	// FirstRescheduleAt is when a reschedule-mode sensor first entered reschedule,
 	// RFC3339 (#380). The agent stamps LEOFLOW_FIRST_RESCHEDULE_AT so the sensor's
 	// get_first_reschedule_date returns it and cumulative timeout works. Empty on
@@ -409,6 +412,7 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		DagVersion:              spec.DagVersion,
 		RunId:                   id.RunID,
 		AirflowRunId:            spec.AirflowRunID,
+		Owner:                   spec.Owner,
 		TaskId:                  id.TaskID,
 		TryNumber:               clampInt32(id.TryNumber),
 		AttemptEpoch:            int64(id.AttemptEpoch),
