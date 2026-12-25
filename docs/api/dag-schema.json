@@ -37,6 +37,10 @@
     "owner": {
       "type": "string"
     },
+    "doc_md": {
+      "type": "string",
+      "description": "The DAG's doc_md, shown behind the UI's Dag Docs button."
+    },
     "tags": {
       "type": "array",
       "items": {
