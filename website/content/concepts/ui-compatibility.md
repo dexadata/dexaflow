@@ -464,7 +464,9 @@ Known gaps the 3.3 UI exposes, none of them a crash:
     showing the version it had. [Clearing a run that is still
     running](/author-dags/dag-authoring/#clearing-a-run-that-is-still-running)
     shows how to read the field and how to move the run once it has finished.
-- Deadline alerts and run duration stats answer empty.
+- Deadline alerts and run duration stats answer empty, and so do the
+  dependencies blocking a task instance (`.../taskInstances/{task_id}/{map_index}/dependencies`),
+  so the task page shows no "Dependencies blocking this task" panel.
 - Operator names follow the class a task was compiled to, so two shapes read
   differently from Airflow (#2847): a TaskFlow task shows `PythonOperator`
   (`BranchPythonOperator`, `ShortCircuitOperator` for `@task.branch` and
