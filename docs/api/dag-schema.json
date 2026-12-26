@@ -405,7 +405,7 @@
             },
             "job": { "type": "object", "description": "Parameters the connector defines, such as a job id." },
             "poll_interval_seconds": { "type": "integer", "minimum": 5, "maximum": 86400, "description": "The wait after the first poll. Default 60." },
-            "max_poll_interval_seconds": { "type": "integer", "minimum": 5, "maximum": 86400, "description": "The cap of the wait as it doubles after each poll. Default the interval (a fixed wait)." },
+            "max_poll_interval_seconds": { "type": "integer", "minimum": 5, "maximum": 86400, "description": "The cap of the wait as it doubles after each poll. Default ten times the interval, at most 86400; equal to the interval keeps the wait fixed." },
             "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 315360000, "description": "How long the job may run from its first submit; the poke then cancels it and fails. Unset is no limit." },
             "cancel_on_stop": { "type": "boolean", "description": "Whether a requested stop or a timeout during a poke cancels the job. Default true." }
           }

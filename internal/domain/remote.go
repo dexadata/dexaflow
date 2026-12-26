@@ -31,6 +31,10 @@ const (
 	MaxRemotePollIntervalSeconds = 24 * 60 * 60
 	// DefaultRemotePollIntervalSeconds is the wait when the task sets none.
 	DefaultRemotePollIntervalSeconds = 60
+	// DefaultRemotePollBackoff is how many intervals the wait grows to when
+	// the task sets no cap, so many waiting tasks do not start a pod each
+	// interval (ADR 0130 item 1).
+	DefaultRemotePollBackoff = 10
 )
 
 // RemoteSpec is a remote task's dag.json `remote` property (ADR 0130 item
@@ -50,8 +54,8 @@ type RemoteSpec struct {
 	// PollIntervalSeconds is the wait after the first poll; nil is
 	// DefaultRemotePollIntervalSeconds.
 	PollIntervalSeconds *int `json:"poll_interval_seconds,omitempty"`
-	// MaxPollIntervalSeconds caps the wait as it doubles; nil keeps the
-	// interval fixed.
+	// MaxPollIntervalSeconds caps the wait as it doubles; nil is ten times
+	// the interval, at most a day. Equal to the interval keeps it fixed.
 	MaxPollIntervalSeconds *int `json:"max_poll_interval_seconds,omitempty"`
 	// TimeoutSeconds is how long the job may run from its first submit; nil
 	// is no limit.
@@ -81,13 +85,14 @@ var remoteCredentialHeaders = []string{"authorization", "proxy-authorization", "
 
 // PollIntervals returns the interval and the cap with the defaults of ADR
 // 0130 item 1 filled in: the interval defaults to 60 seconds and the cap to
-// the interval.
+// ten times the interval, at most a day. A cap equal to the interval keeps
+// the wait fixed.
 func (r RemoteSpec) PollIntervals() (interval, maxInterval int) {
 	interval = DefaultRemotePollIntervalSeconds
 	if r.PollIntervalSeconds != nil {
 		interval = *r.PollIntervalSeconds
 	}
-	maxInterval = interval
+	maxInterval = min(interval*DefaultRemotePollBackoff, MaxRemotePollIntervalSeconds)
 	if r.MaxPollIntervalSeconds != nil {
 		maxInterval = *r.MaxPollIntervalSeconds
 	}
