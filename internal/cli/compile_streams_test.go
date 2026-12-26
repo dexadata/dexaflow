@@ -118,7 +118,7 @@ func TestCompileStreamsOnlyWithNoPython(t *testing.T) {
 			if got := spec.Tasks[1].Stream.Transform.SQL; got != "select id, name from input\n" {
 				t.Errorf("sql_file not carried: %q", got)
 			}
-			if got := spec.Tasks[3].Stream.Transform.SQL; got != "select * from input where id > 0\n" {
+			if got := spec.Tasks[4].Stream.Transform.SQL; got != "select * from input where id > 0\n" {
 				t.Errorf("convention SQL not carried: %q", got)
 			}
 			if r := spec.Tasks[4].Retries; r == nil || *r != 4 {
@@ -254,6 +254,9 @@ func TestCompileMixedProjectExpandsStreams(t *testing.T) {
 	}
 	if !slices.Equal(spec.Connections, []string{"pg", "lake"}) {
 		t.Errorf("connections %v", spec.Connections)
+	}
+	if spec.MaxActiveRuns != 1 {
+		t.Errorf("max_active_runs %d: a DAG file that sets none and places a stream gets 1", spec.MaxActiveRuns)
 	}
 }
 

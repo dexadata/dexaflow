@@ -6,9 +6,10 @@ description: Declare extract and load streams in dexaflow.yaml; a project with o
 ---
 
 > **Experimental.** Streams run on Dexa Engine, a native runtime beside the
-> Python runtime ([ADR 0126](/project/adrs/0126-native-engine-runtime/)). They
-> are off by default and may change without a deprecation period. Set
-> `DEXAFLOW_EXPERIMENTAL_ENGINE=1` where you run `dexaflow`, and the server
+> Python runtime ([ADR 0126](/project/adrs/0126-native-engine-runtime/)).
+> They are off by default, may change without notice or a deprecation
+> period, and are outside the compatibility promises of a release. Set
+> `DEXAFLOW_EXPERIMENTAL_ENGINE=1` where you run `dexaflow`; the server
 > needs the same setting to accept them.
 
 A stream moves data from a source connection to a sink connection, with an
@@ -54,7 +55,17 @@ the grid show the group as one node that expands to the three tasks, and
 | `on_schema_change` | no | What a new plan does when the source schema changed: `fail` (default), `add_columns` or `ignore_new`. |
 
 Both connections are declared for the stream's tasks by the compiler, so
-you do not need to list them under `connections:`. `dexaflow compile` and
+you do not need to list them under `connections:`. The sink decides what a
+mode can promise: a sink that can only deliver at least once refuses
+`merge` and `cursor_column` at compile. Parquet, the first sink, publishes
+each load in one conditional write, so every mode is exactly once for a
+reader that follows its manifest.
+
+Clearing a stream's plan task starts a new load. What that load does is the
+mode's rule: `replace` swaps the previous load's data, `merge` is
+idempotent by key, and **`append` adds the rows of its window again**, so
+clearing an append stream repeats that window
+([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). `dexaflow compile` and
 `dexaflow validate` refuse a stream that breaks a rule above and name the
 field, for example `streams.orders.key is required when mode is merge`.
 
@@ -70,8 +81,9 @@ The transform is optional, and it can come from one of three places:
 Giving the SQL in two places at once (a `transform` block and a
 `streams/<name>.sql` file) is a compile error, so a reader of the project
 always knows which SQL runs. The compiler reads the file and carries its
-text in `dag.json`: changing it makes a new DAG version, and nothing reads
-the project again at run time. A file must stay inside the project (a link
+text in `dag.json`, on the data task, which is the one that applies it:
+changing it makes a new DAG version, and nothing reads the project again at
+run time. A file must stay inside the project (a link
 that leads out of it is refused), must not be empty, and is limited to
 256 KiB.
 
@@ -88,7 +100,7 @@ in the `dag:` block of `dexaflow.yaml`:
 | `dag.schedule` | none (run on demand) | A cron expression or a preset such as `@daily`. |
 | `dag.start_date` | none | `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp. |
 | `dag.catchup` | `false` | Whether missed schedule slots run. |
-| `dag.max_active_runs` | `1` | Two active runs of one stream cannot both commit, so a second one would only fail at its commit. |
+| `dag.max_active_runs` | `1` | Two active runs of one stream cannot both commit, so a second one would only fail at its commit. More than 1 is refused when a stream is incremental. |
 
 The `dag:` block is refused in a project that has a `dag.py` or a `dbt:`
 block, which declare these fields their own way (`DAG(schedule=...)`,
@@ -112,8 +124,14 @@ with DAG("mixed", schedule="@daily"):
 ```
 
 The compiler replaces `stream("orders")` with the stream's three tasks: the
-plan waits for `prepare`, and `report` waits for the commit. A trigger rule
-set on `stream(...)` applies to the plan, and its retries and timeout apply
-to the three tasks. Every stream in `streams:` must be placed exactly once,
+plan waits for `prepare`, and `report` waits for the commit. Of what you set
+on `stream(...)`, the trigger rule goes to the plan, `pool` and `pool_slots`
+go to the data task, which opens the source connections, and the retries,
+retry delays and execution timeout go to all three. Nothing else set on it
+is carried; use `tasks.<name>.<role>` in `dexaflow.yaml` for the rest.
+
+Two active runs of one stream cannot both commit, so a DAG file that sets no
+`max_active_runs` and places a stream gets 1, and one that sets more than 1
+is refused when any stream it places is incremental (`cursor_column`). Every stream in `streams:` must be placed exactly once,
 and every placed stream must be declared, so a stream never drops out of a
 DAG unnoticed.
