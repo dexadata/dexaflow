@@ -334,6 +334,43 @@ func TestRegisterVersionChecksSourceMode(t *testing.T) {
 	}
 }
 
+// Engine task kinds are experimental (ADR 0126 item 10): a version with a
+// stream task is refused at register, naming the switch, until the operator
+// sets experimental.engine; with it set the version registers.
+func TestRegisterVersionGatesStreamTasksOnTheExperimentalSwitch(t *testing.T) {
+	b, err := json.Marshal(domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1",
+		TaskGroups: []domain.TaskGroupSpec{{GroupID: "orders"}},
+		Tasks: []domain.TaskSpec{{TaskID: "orders.data", TaskGroup: "orders", Type: domain.TaskTypeStream,
+			Connections: []string{"pg", "lake"},
+			Stream: &domain.StreamSpec{Name: "orders", Role: domain.StreamRoleData,
+				Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+				Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := func(enabled bool) *gin.Engine {
+		return newTestServer(Dependencies{
+			Observability: ObservabilityDeps{Logger: discardLogger()},
+			Server:        ServerDeps{CORSOrigins: []string{"*"}},
+			Auth: AuthDeps{
+				Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+				RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+			},
+			Execution: ExecutionDeps{EngineTasks: enabled},
+			Stores:    StoreDeps{Versions: &fakeVersionRepo{created: true}},
+		})
+	}
+	for _, path := range []string{"/api/v2/dags/etl/versions", "/api/v2/dags/etl/versions/dry_run"} {
+		rec := authGet(server(false), http.MethodPost, path, string(b))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "experimental.engine") {
+			t.Errorf("%s with the switch off = %d %s, want 400 naming experimental.engine", path, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := authGet(server(true), http.MethodPost, "/api/v2/dags/etl/versions", string(b)); rec.Code != http.StatusCreated {
+		t.Errorf("register with the switch on = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+}
+
 // The operator execution allowlist (issue #629) is enforced at registration: a
 // DAG whose task sets an execution field outside it answers 400 naming the
 // task and the field, and a DAG within it registers.
