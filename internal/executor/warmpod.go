@@ -166,8 +166,8 @@ type WarmPodSpec struct {
 }
 
 // BuildWarmPod constructs the pod spec for one warm worker. It reuses BuildPod's
-// machinery — the token transport, the CA mount, the control-plane env, and the
-// security contexts — but for a LONG-LIVED worker bound to a dag_version rather
+// machinery (the token transport, the CA mount and env, the secrets backend env,
+// the security contexts) but for a LONG-LIVED worker bound to a dag_version rather
 // than a single task attempt. The differences from a task pod are deliberate:
 //
 //   - Env: LEOFLOW_WARM_WORKER=1 + LEOFLOW_DAG_VERSION_ID select the agent's warm
@@ -182,6 +182,15 @@ type WarmPodSpec struct {
 //     cleanly, rather than restarted in place with stale in-container state. This
 //     is the clean model for the reconciler-owned lifecycle; the D9 lifetime/
 //     attempt caps and the idle-TTL recycle that drive drains are deferred to N1d.
+//   - Also task-only: the staging, source and task secret mounts, the active
+//     deadline, the termination message path, and the task identity
+//     annotations. Warm-only: the GC anchor owner reference, the warm isolation
+//     mode (ReadOnlyRootFilesystem plus warmAttemptHomeEnv) and TMPDIR.
+//
+// Everything else (security contexts, forced placement, operator metadata with
+// reserved keys dropped, writable /tmp, agent CA, token transport, secrets
+// backend) is shared with BuildPod, and TestWarmPodSharesTheTaskPodHardening
+// fails when one builder sets a field the other does not.
 //
 // It is pure (modulo the random name suffix) and unit-tested independently of any
 // cluster. It bakes NO task token in. When the spec carries a GC anchor (D11) it
@@ -190,10 +199,6 @@ type WarmPodSpec struct {
 func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 	if spec.ReadOnlyRootFilesystem {
 		spec.PodSecurity.ReadOnlyRootFilesystem = true
-	}
-	pullPolicy := corev1.PullIfNotPresent
-	if spec.ImagePullPolicy != "" {
-		pullPolicy = corev1.PullPolicy(spec.ImagePullPolicy)
 	}
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -215,7 +220,7 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 			Containers: []corev1.Container{{
 				Name:            warmContainerName,
 				Image:           spec.Image,
-				ImagePullPolicy: pullPolicy,
+				ImagePullPolicy: pullPolicyOf(spec.ImagePullPolicy),
 				Env:             warmPodEnv(spec),
 				SecurityContext: buildSecurityContext(spec.PodSecurity),
 			}},
@@ -240,7 +245,7 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 	// reconciler replaces it forever (issue #741). Give it a writable /tmp
 	// emptyDir; warmPodEnv points TMPDIR at it so the scratch lands there.
 	mountWritableTmp(pod, spec.PodSecurity)
-	mountWarmAgentTLSCA(pod, spec)
+	mountAgentTLSCA(pod, spec.AgentTLSCAConfigMap)
 	// Bootstrap-credential transport, shared with the task pod. identity is nil: a
 	// warm worker registers under its bearer's own identity, so no task-instance
 	// identity annotation is stamped even under the exchange transport.
@@ -353,18 +358,8 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 		corev1.EnvVar{Name: "LEOFLOW_WORKER_IDLE_TTL_SECONDS", Value: strconv.FormatInt(spec.WorkerIdleTTLSeconds, 10)},
 		corev1.EnvVar{Name: "LEOFLOW_ATTEMPT_WATCHDOG_SECONDS", Value: strconv.FormatInt(spec.AttemptWatchdogSeconds, 10)},
 	)
-	if spec.AgentTLSCAConfigMap != "" {
-		env = append(env,
-			corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
-			corev1.EnvVar{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
-		)
-	}
-	if spec.SecretsBackend != "" {
-		env = append(env,
-			corev1.EnvVar{Name: "LEOFLOW_SECRETS_BACKEND", Value: spec.SecretsBackend},
-			corev1.EnvVar{Name: "LEOFLOW_SECRETS_BACKEND_KWARGS", Value: spec.SecretsBackendKwargs},
-		)
-	}
+	env = append(env, agentTLSCAEnv(spec.AgentTLSCAConfigMap)...)
+	env = append(env, secretsBackendEnv(spec.SecretsBackend, spec.SecretsBackendKwargs)...)
 	// On a read-only rootfs the warm agent's scratch (os.MkdirTemp("", ...)) would
 	// resolve onto the read-only filesystem and fail before the worker registers
 	// (issue #741). BuildWarmPod mounts a writable emptyDir at /tmp; point TMPDIR at
@@ -382,25 +377,6 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 // design (X3.2), so it must give each attempt a HOME and XDG dirs inside its
 // wiped scratch and sweep the shared /tmp and /dev/shm around every attempt.
 const warmAttemptHomeEnv = "LEOFLOW_WARM_ATTEMPT_HOME"
-
-// mountWarmAgentTLSCA mounts the CA ConfigMap (when configured) into the warm pod
-// so the agent can verify the control plane's TLS cert, mirroring the task pod's
-// mountAgentTLSCA (the matching env is set in warmPodEnv).
-func mountWarmAgentTLSCA(pod *corev1.Pod, spec WarmPodSpec) {
-	if spec.AgentTLSCAConfigMap == "" {
-		return
-	}
-	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
-		Name: agentCAVolumeName,
-		VolumeSource: corev1.VolumeSource{
-			ConfigMap: &corev1.ConfigMapVolumeSource{
-				LocalObjectReference: corev1.LocalObjectReference{Name: spec.AgentTLSCAConfigMap},
-			},
-		},
-	})
-	c := &pod.Spec.Containers[0]
-	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: agentCAVolumeName, MountPath: agentCADir, ReadOnly: true})
-}
 
 // warmPodName builds a DNS-safe, collision-resistant name for a warm pod:
 // leoflow-warm-<dag-version>-<rand>, truncated to the 63-char label limit like
