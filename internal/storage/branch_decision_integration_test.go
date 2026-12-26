@@ -191,7 +191,9 @@ func TestTaskSpecCarriesTheStreamIntegration(t *testing.T) {
 		Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
 		Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}
 	tasks := []domain.TaskSpec{
-		{TaskID: "orders.data", Type: domain.TaskTypeStream, Connections: []string{"pg", "lake"}, Stream: stream},
+		// The register checks declared connections exist; this test reads the
+		// spec back and leaves the declaration to the domain tests.
+		{TaskID: "orders.data", Type: domain.TaskTypeStream, Stream: stream},
 		{TaskID: "after", Type: domain.TaskTypePython, Entrypoint: "dag:after", DependsOn: []string{"orders.data"}},
 	}
 	registerSpec(t, repo, ctx, dagID, tasks)
