@@ -65,9 +65,9 @@ Each value is at most 256 KiB and lives 7 days. The table holds roughly:
 pushes per day x average value size x 7
 ```
 
-A release that moves XCom between tables writes each value twice during its
-expand step (see the [version notes](/operate/upgrades/version-notes/)); plan for
-double the size until the matching contract step ships.
+0.6.3 wrote each value twice, to `xcom_values` and to the older
+`xcom_store`, so a rollback to 0.6.2 found it; from 0.6.4 a value is written
+once (see the [version notes](/operate/upgrades/version-notes/)).
 
 The XCom table is partitioned by expiry day, so expired values are dropped a
 partition at a time instead of row by row, and deleting a run deletes its
