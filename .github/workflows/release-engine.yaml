@@ -205,7 +205,8 @@ jobs:
             echo "::error::an unknown flag exited ${code}, expected 2"
             exit 1
           fi
-          echo "${{ matrix.arch }}: ${got}, user ${user}" >>"$GITHUB_STEP_SUMMARY"
+          size="$(docker image inspect --format '{{.Size}}' "${IMAGE}:scan")"
+          echo "${{ matrix.arch }}: ${got}, user ${user}, $((size / 1024 / 1024)) MiB" >>"$GITHUB_STEP_SUMMARY"
 
       # Report: every fixable finding at HIGH and above, gate or not, so a GA
       # shows the HIGH findings it does not block on (ADR 0108 item 2).
