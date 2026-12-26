@@ -53,3 +53,15 @@ func TestVariableSweepOutcome(t *testing.T) {
 		}
 	}
 }
+
+// secret_ciphertext_format is v2 or v1 (#2808); anything else fails the boot
+// rather than writing a format the operator did not ask for.
+func TestSecretCiphertextFormatIsValidated(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for format, wantErr := range map[string]bool{"": false, "v2": false, "v1": false, "v3": true} {
+		cfg := &config.ServerConfig{SecretCiphertextFormat: format}
+		if _, _, err := secretOptions(cfg, logger); (err != nil) != wantErr {
+			t.Errorf("secret_ciphertext_format %q: err = %v, wantErr %v", format, err, wantErr)
+		}
+	}
+}

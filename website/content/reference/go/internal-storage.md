@@ -89,6 +89,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*LogReader\) Tail\(ctx context.Context, tenant, dagID, runID, taskID string, tryNumber int\) \(lines \<\-chan string, cancel func\(\), err error\)](<#LogReader.Tail>)
 - [type Option](<#Option>)
   - [func WithCipher\(c secrets.Cipher\) Option](<#WithCipher>)
+  - [func WithCiphertextFormat\(f secrets.Format\) Option](<#WithCiphertextFormat>)
   - [func WithDagsArePausedAtCreation\(paused bool\) Option](<#WithDagsArePausedAtCreation>)
   - [func WithExternalSecretCoverage\(c externalSecretCoverage\) Option](<#WithExternalSecretCoverage>)
   - [func WithSingleTenant\(single bool\) Option](<#WithSingleTenant>)
@@ -408,6 +409,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [type SecretValue](<#SecretValue>)
   - [func ReadSecretValues\(ctx context.Context, q RowQuerier\) \(\[\]SecretValue, error\)](<#ReadSecretValues>)
   - [func SecretValuesNotUnder\(ctx context.Context, q RowQuerier, c secrets.Cipher\) \(\[\]SecretValue, error\)](<#SecretValuesNotUnder>)
+  - [func \(v SecretValue\) Binding\(\) secrets.Binding](<#SecretValue.Binding>)
 - [type ServerIdentity](<#ServerIdentity>)
   - [func \(a ServerIdentity\) Equal\(b ServerIdentity\) bool](<#ServerIdentity.Equal>)
 - [type TaskStateRepo](<#TaskStateRepo>)
@@ -806,7 +808,7 @@ type DatabaseOptions struct {
 ```
 
 <a name="EncryptedColumn"></a>
-## type [EncryptedColumn](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L18-L32>)
+## type [EncryptedColumn](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L18-L34>)
 
 EncryptedColumn names one column that holds ciphertext sealed with the secret key \(ADR 0019\), with the columns that identify its row.
 
@@ -818,7 +820,9 @@ type EncryptedColumn struct {
     Column string
     // IDColumn is the row's primary key, used to rewrite exactly one row.
     IDColumn string
-    // LabelColumn is a human-readable name of the row (a conn_id), for messages.
+    // LabelColumn is a human-readable name of the row (a conn_id), for
+    // messages. It is also the row's key in its tenant, which a v2
+    // ciphertext is bound to (#2808).
     LabelColumn string
     // Prefix, when set, tags the values of the column that are ciphertext; a
     // value without it is plaintext and not a secret value of the registry.
@@ -829,7 +833,7 @@ type EncryptedColumn struct {
 ```
 
 <a name="EncryptedColumns"></a>
-### func [EncryptedColumns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L53>)
+### func [EncryptedColumns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L55>)
 
 ```go
 func EncryptedColumns() []EncryptedColumn
@@ -838,7 +842,7 @@ func EncryptedColumns() []EncryptedColumn
 EncryptedColumns returns a copy of the encrypted\-column registry.
 
 <a name="EncryptedColumn.String"></a>
-### func \(EncryptedColumn\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L35>)
+### func \(EncryptedColumn\) [String](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L37>)
 
 ```go
 func (c EncryptedColumn) String() string
@@ -1193,7 +1197,7 @@ func (w *FeedWatermark) XminAge(now time.Time) time.Duration
 XminAge is how long the watermark's xmin has not moved: a long or forgotten transaction holds it back, and with it the prune. Zero before the first snapshot.
 
 <a name="KeyMigrationHooks"></a>
-## type [KeyMigrationHooks](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L175-L182>)
+## type [KeyMigrationHooks](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L184-L191>)
 
 KeyMigrationHooks are named step boundaries inside the migration transaction. Production leaves them nil; the crash\-injection tests stop the process at each one \(ADR 0065 section 9\).
 
@@ -1209,7 +1213,7 @@ type KeyMigrationHooks struct {
 ```
 
 <a name="KeyMigrationResult"></a>
-## type [KeyMigrationResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L155-L166>)
+## type [KeyMigrationResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L164-L175>)
 
 KeyMigrationResult counts what one migration transaction did.
 
@@ -1229,7 +1233,7 @@ type KeyMigrationResult struct {
 ```
 
 <a name="MigrateSecretValues"></a>
-### func [MigrateSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L226>)
+### func [MigrateSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L235>)
 
 ```go
 func MigrateSecretValues(ctx context.Context, db TxBeginner, enc secrets.Cipher, predecessors []secrets.Cipher, hooks KeyMigrationHooks) (KeyMigrationResult, error)
@@ -1240,7 +1244,7 @@ MigrateSecretValues moves every encrypted value that a predecessor opens onto en
 Under SHARE ROW EXCLUSIVE locks on every registered table, it reads every value, opens each with enc and then the predecessors, rewrites the ones a predecessor opened, then re\-reads every value and requires each to open under enc ALONE with the plaintext read at the start. Any of: a value no key opens, an UPDATE that matched no row, a value that fails the check, rolls the transaction back and returns an error with the counts so far. Nothing is ever committed from a partial pass.
 
 <a name="KeyMigrationResult.Clean"></a>
-### func \(KeyMigrationResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L170>)
+### func \(KeyMigrationResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L179>)
 
 ```go
 func (r KeyMigrationResult) Clean() bool
@@ -1329,7 +1333,7 @@ type Option func(*repoConfig)
 ```
 
 <a name="WithCipher"></a>
-### func [WithCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L38>)
+### func [WithCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L40>)
 
 ```go
 func WithCipher(c secrets.Cipher) Option
@@ -1337,8 +1341,17 @@ func WithCipher(c secrets.Cipher) Option
 
 WithCipher sets the encryption cipher used for connection secrets \(ADR 0019\) and sealed Variable values \(\#507\). Without it, connection writes fail rather than storing plaintext.
 
+<a name="WithCiphertextFormat"></a>
+### func [WithCiphertextFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L48>)
+
+```go
+func WithCiphertextFormat(f secrets.Format) Option
+```
+
+WithCiphertextFormat sets the format secrets are written in and the boot sweep converges them to \(\#2808\): v2, bound to their row, or v1, bound to nothing, which an operator sets before rolling back below the release that reads v2. Without it, v2.
+
 <a name="WithDagsArePausedAtCreation"></a>
-### func [WithDagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L60>)
+### func [WithDagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L70>)
 
 ```go
 func WithDagsArePausedAtCreation(paused bool) Option
@@ -1347,7 +1360,7 @@ func WithDagsArePausedAtCreation(paused bool) Option
 WithDagsArePausedAtCreation sets whether a DAG registered for the first time starts paused when its spec has no is\_paused\_upon\_creation \(the server's dags\_are\_paused\_at\_creation, \#1705\). It never affects a DAG that exists. Without it, new DAGs are registered active.
 
 <a name="WithExternalSecretCoverage"></a>
-### func [WithExternalSecretCoverage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L52>)
+### func [WithExternalSecretCoverage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L62>)
 
 ```go
 func WithExternalSecretCoverage(c externalSecretCoverage) Option
@@ -1356,7 +1369,7 @@ func WithExternalSecretCoverage(c externalSecretCoverage) Option
 WithExternalSecretCoverage sets the operator\-configured external\-backend coverage used by the D6 registration check \(ADR 0060 B1\). Without it, the check is the pre\-0060 vault\-existence check \(a declared name must exist in the vault\). It must be wired from operator/Helm config, never from a DAG.
 
 <a name="WithSingleTenant"></a>
-### func [WithSingleTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L67>)
+### func [WithSingleTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L77>)
 
 ```go
 func WithSingleTenant(single bool) Option
@@ -1365,7 +1378,7 @@ func WithSingleTenant(single bool) Option
 WithSingleTenant sets whether EnsureTenant refuses to create a second tenant \(tenancy.mode single, \#2762\). It never affects a tenant that exists, nor a database that already holds several. Without it, tenants are created freely.
 
 <a name="WithVariableEncryption"></a>
-### func [WithVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L44>)
+### func [WithVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L54>)
 
 ```go
 func WithVariableEncryption(m VariableEncryption) Option
@@ -1374,7 +1387,7 @@ func WithVariableEncryption(m VariableEncryption) Option
 WithVariableEncryption sets how Variable values are written and which way the boot sweep converges them. The default is off.
 
 <a name="WithXComBackend"></a>
-### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L74>)
+### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L84>)
 
 ```go
 func WithXComBackend(b XComValueDeleter) Option
@@ -2177,14 +2190,19 @@ type RedisSentinelOptions struct {
 ```
 
 <a name="ReencryptResult"></a>
-## type [ReencryptResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L13-L21>)
+## type [ReencryptResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L13-L26>)
 
 ReencryptResult counts what one boot\-time re\-encryption pass did.
 
 ```go
 type ReencryptResult struct {
-    // Migrated is the number of rows rewritten under the primary key.
+    // Migrated is the number of rows rewritten because a previous key opened
+    // them: what a key rotation moves.
     Migrated int
+    // Converted is the number of rows rewritten only into the configured
+    // ciphertext format (secret_ciphertext_format, #2808), under the key that
+    // already opened them. No key moved, so they do not finish a rotation.
+    Converted int
     // Skipped is the number of rows a concurrent writer changed between the
     // pass's read and its write; they were left to that writer.
     Skipped int
@@ -2194,7 +2212,7 @@ type ReencryptResult struct {
 ```
 
 <a name="ReencryptResult.Clean"></a>
-### func \(ReencryptResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L25>)
+### func \(ReencryptResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L30>)
 
 ```go
 func (r ReencryptResult) Clean() bool
@@ -2203,7 +2221,7 @@ func (r ReencryptResult) Clean() bool
 Clean reports whether the pass moved everything it found: nothing skipped and nothing unreadable. Only a clean pass completes a rotation.
 
 <a name="Repository"></a>
-## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L31-L54>)
+## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L31-L57>)
 
 Repository implements the API resource and auth user\-store interfaces over Postgres using the sqlc\-generated query set.
 
@@ -2214,7 +2232,7 @@ type Repository struct {
 ```
 
 <a name="NewRepository"></a>
-### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L105>)
+### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L108>)
 
 ```go
 func NewRepository(pg *Postgres, opts ...Option) *Repository
@@ -2223,7 +2241,7 @@ func NewRepository(pg *Postgres, opts ...Option) *Repository
 NewRepository builds a Repository backed by the given Postgres connection, configured by opts. Every option is optional here: tools and tests that need none of them get the zero behavior each option documents. The server builds its repository through NewServerRepository, which also checks that the dependencies it must decide were given.
 
 <a name="NewServerRepository"></a>
-### func [NewServerRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L94>)
+### func [NewServerRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L104>)
 
 ```go
 func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error)
@@ -2310,7 +2328,7 @@ A clear that asks for the current version \(opts.RunOnLatestVersion with opts.Re
 Each cleared task instance gets its retry budget back and starts without the XCom of the attempt it replaces \(\#1131\). The whole clear is one transaction, and the stored XCom values are deleted before it commits: a backend failure rolls the clear back rather than re\-queueing a task whose previous values are still readable.
 
 <a name="Repository.ConvergeVariableEncryption"></a>
-### func \(\*Repository\) [ConvergeVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L156>)
+### func \(\*Repository\) [ConvergeVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L158>)
 
 ```go
 func (r *Repository) ConvergeVariableEncryption(ctx context.Context) (VariableSweepResult, error)
@@ -2413,7 +2431,7 @@ func (r *Repository) DagStats(ctx context.Context, tenant string) (domain.DagSta
 DagStats returns the home dashboard's DAG counters: the total active DAG count plus how many DAGs have a latest run in the failed/running/queued state.
 
 <a name="Repository.DagsArePausedAtCreation"></a>
-### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L116>)
+### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L119>)
 
 ```go
 func (r *Repository) DagsArePausedAtCreation() bool
@@ -2440,7 +2458,7 @@ func (r *Repository) DecideCLIDeviceAuthorization(ctx context.Context, id string
 DecideCLIDeviceAuthorization records the person's answer to a pending, unexpired device sign\-in: approved as user \(its tenant, id, email and the roles the sign\-in resolved\), or canceled. A sign\-in that is not pending, has expired, or, for an approval, a user who is not in user.TenantID, is domain.ErrNotFound and changes nothing, so a sign\-in is decided once.
 
 <a name="Repository.DeleteConnection"></a>
-### func \(\*Repository\) [DeleteConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L620>)
+### func \(\*Repository\) [DeleteConnection](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L621>)
 
 ```go
 func (r *Repository) DeleteConnection(ctx context.Context, tenant, connID string) error
@@ -2631,7 +2649,7 @@ func (r *Repository) GetVariable(ctx context.Context, tenant, key string) (domai
 GetVariable returns one variable by key, or ErrNotFound.
 
 <a name="Repository.HasCipher"></a>
-### func \(\*Repository\) [HasCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L53>)
+### func \(\*Repository\) [HasCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L55>)
 
 ```go
 func (r *Repository) HasCipher() bool
@@ -3070,7 +3088,7 @@ func (r *Repository) RecordUserCreatedAudit(ctx context.Context, tenant, actorUs
 RecordUserCreatedAudit logs an account creation with the acting admin as the owner and the new account's email and granted roles in metadata, scoped to the "user" resource so account\-management actions are visible in the Audit Log. The roles arrive as a single comma\-joined string \(empty when none were granted\).
 
 <a name="Repository.ReencryptSecrets"></a>
-### func \(\*Repository\) [ReencryptSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L47>)
+### func \(\*Repository\) [ReencryptSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L52>)
 
 ```go
 func (r *Repository) ReencryptSecrets(ctx context.Context) (ReencryptResult, error)
@@ -3483,7 +3501,7 @@ func (r *Repository) UserEmailInUse(ctx context.Context, tenant, email string) (
 UserEmailInUse reports whether any user of the tenant holds this address, compared case\-insensitively, whatever way it signs in. OIDC just\-in\-time provisioning asks it before inserting so an address that already belongs to an account is refused by name instead of colliding on the exact\-text \(tenant, email\) unique constraint, or slipping past it in another case.
 
 <a name="Repository.XComValues"></a>
-### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L114>)
+### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L124>)
 
 ```go
 func (r *Repository) XComValues() XComValueDeleter
@@ -3584,7 +3602,7 @@ func (s *RetentionStore) WithXComValues(d XComValueDeleter, logger *slog.Logger)
 WithXComValues makes the purge of a run delete its stored XCom values too, after the batch commits \(\#2360\). A value the store fails to delete is logged and left to its TTL: the purge of the rows stands either way.
 
 <a name="RowQuerier"></a>
-## type [RowQuerier](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L70-L72>)
+## type [RowQuerier](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L79-L81>)
 
 RowQuerier runs a query. \*pgx.Conn, pgx.Tx and \*pgxpool.Pool satisfy it.
 
@@ -4381,7 +4399,7 @@ func (w SchemaWait) Ready() bool
 Ready reports whether the schema is one this binary can serve.
 
 <a name="SecretValue"></a>
-## type [SecretValue](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L58-L67>)
+## type [SecretValue](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L60-L71>)
 
 SecretValue is one non\-empty encrypted column of one row.
 
@@ -4393,13 +4411,15 @@ type SecretValue struct {
     RowID string
     // Label names the row for an operator (the conn_id).
     Label string
+    // Tenant is the UUID of the row's tenant.
+    Tenant string
     // Ciphertext is the stored value.
     Ciphertext string
 }
 ```
 
 <a name="ReadSecretValues"></a>
-### func [ReadSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L78>)
+### func [ReadSecretValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L87>)
 
 ```go
 func ReadSecretValues(ctx context.Context, q RowQuerier) ([]SecretValue, error)
@@ -4408,13 +4428,22 @@ func ReadSecretValues(ctx context.Context, q RowQuerier) ([]SecretValue, error)
 ReadSecretValues returns every non\-empty value of every registered encrypted column, across every tenant. A NULL or empty column is not a secret and is skipped. A registered table that does not exist yet \(a datastore whose schema predates it\) holds no values.
 
 <a name="SecretValuesNotUnder"></a>
-### func [SecretValuesNotUnder](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L140>)
+### func [SecretValuesNotUnder](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L149>)
 
 ```go
 func SecretValuesNotUnder(ctx context.Context, q RowQuerier, c secrets.Cipher) ([]SecretValue, error)
 ```
 
 SecretValuesNotUnder returns every non\-empty encrypted value that c ALONE does not open. It is the post\-commit re\-check of a key migration \(ADR 0065 step 5\): a predecessor may leave the config only when this is empty.
+
+<a name="SecretValue.Binding"></a>
+### func \(SecretValue\) [Binding](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L74>)
+
+```go
+func (v SecretValue) Binding() secrets.Binding
+```
+
+Binding is where the value is stored, which a v2 ciphertext is bound to.
 
 <a name="ServerIdentity"></a>
 ## type [ServerIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/plan_feed.go#L244-L251>)
@@ -4518,7 +4547,7 @@ func (s *TaskWaitStore) OldestWaiting(ctx context.Context) ([]WaitingAge, error)
 OldestWaiting returns one age per tenant and waiting state that has at least one task waiting.
 
 <a name="TxBeginner"></a>
-## type [TxBeginner](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L211-L213>)
+## type [TxBeginner](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L220-L222>)
 
 TxBeginner opens a transaction. \*pgx.Conn and \*pgxpool.Pool satisfy it.
 
@@ -4529,7 +4558,7 @@ type TxBeginner interface {
 ```
 
 <a name="UnreadableSecretsError"></a>
-## type [UnreadableSecretsError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L193-L196>)
+## type [UnreadableSecretsError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L202-L205>)
 
 UnreadableSecretsError lists values that no given key opens. Their ciphertext is the only copy of a credential, so the pass that found them changes nothing.
 
@@ -4541,7 +4570,7 @@ type UnreadableSecretsError struct {
 ```
 
 <a name="UnreadableSecretsError.Error"></a>
-### func \(\*UnreadableSecretsError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L198>)
+### func \(\*UnreadableSecretsError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/keymigration.go#L207>)
 
 ```go
 func (e *UnreadableSecretsError) Error() string
@@ -4606,7 +4635,7 @@ func (s *UsageStore) SetEventsEnabled(ctx context.Context, enabled bool) (bool, 
 SetEventsEnabled turns the recording of usage events on or off for the whole database. It reports whether the stored value changed.
 
 <a name="VariableEncryption"></a>
-## type [VariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L24>)
+## type [VariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L26>)
 
 VariableEncryption is how the server stores Variable values \(\#507\).
 
@@ -4632,7 +4661,7 @@ const (
 ```
 
 <a name="ParseVariableEncryption"></a>
-### func [ParseVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L41>)
+### func [ParseVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L43>)
 
 ```go
 func ParseVariableEncryption(s string) (VariableEncryption, error)
@@ -4641,7 +4670,7 @@ func ParseVariableEncryption(s string) (VariableEncryption, error)
 ParseVariableEncryption reads the variable\_encryption setting. Empty is the default, off; an unknown value is an error rather than a silent off.
 
 <a name="VariableSweepResult"></a>
-## type [VariableSweepResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L137-L145>)
+## type [VariableSweepResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L139-L147>)
 
 VariableSweepResult counts what one variable\_encryption boot sweep did.
 
@@ -4658,7 +4687,7 @@ type VariableSweepResult struct {
 ```
 
 <a name="VariableSweepResult.Clean"></a>
-### func \(VariableSweepResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L148>)
+### func \(VariableSweepResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/variable_crypto.go#L150>)
 
 ```go
 func (r VariableSweepResult) Clean() bool
@@ -4800,7 +4829,7 @@ func (r *XComReader) ListXComEntries(ctx context.Context, tenant, dagID, runID, 
 ListXComEntries returns the metadata of every non\-expired XCom pushed by a task instance \(keys and timestamps, no values\), for the XCom list view.
 
 <a name="XComValueDeleter"></a>
-## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L58-L60>)
+## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L61-L63>)
 
 XComValueDeleter deletes a stored XCom value by its backend key. xcom.Backend satisfies it \(Redis in production, xcom\_store under Lite\).
 

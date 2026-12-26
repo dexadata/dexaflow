@@ -11,8 +11,13 @@ import (
 
 // ReencryptResult counts what one boot-time re-encryption pass did.
 type ReencryptResult struct {
-	// Migrated is the number of rows rewritten under the primary key.
+	// Migrated is the number of rows rewritten because a previous key opened
+	// them: what a key rotation moves.
 	Migrated int
+	// Converted is the number of rows rewritten only into the configured
+	// ciphertext format (secret_ciphertext_format, #2808), under the key that
+	// already opened them. No key moved, so they do not finish a rotation.
+	Converted int
 	// Skipped is the number of rows a concurrent writer changed between the
 	// pass's read and its write; they were left to that writer.
 	Skipped int
@@ -57,21 +62,22 @@ func (r *Repository) ReencryptSecrets(ctx context.Context) (ReencryptResult, err
 
 	var unreadable []error
 	for _, row := range rows {
-		pw, pwStale, pwErr := reencryptOne(stale, row.Password)
-		ex, exStale, exErr := reencryptOne(stale, row.Extra)
+		pw, pwWhy, pwErr := reencryptOne(stale, r.ciphertextFormat(), row.Password, connAt(row.TenantID, row.ConnID, colPassword))
+		ex, exWhy, exErr := reencryptOne(stale, r.ciphertextFormat(), row.Extra, connAt(row.TenantID, row.ConnID, colExtra))
 		// The two columns are independent ciphertexts. A password that can be
 		// migrated is migrated even when `extra` cannot be opened, and the other
 		// way round: coupling them means one unreadable column pins the whole
 		// row, and the predecessor key can never be retired.
 		if pwErr != nil {
 			unreadable = append(unreadable, fmt.Errorf("connection %q password: %w", row.ConnID, pwErr))
-			pw, pwStale = row.Password, false
+			pw, pwWhy = row.Password, resealNone
 		}
 		if exErr != nil {
 			unreadable = append(unreadable, fmt.Errorf("connection %q extra: %w", row.ConnID, exErr))
-			ex, exStale = row.Extra, false
+			ex, exWhy = row.Extra, resealNone
 		}
-		if !pwStale && !exStale {
+		why := max(pwWhy, exWhy)
+		if why == resealNone {
 			continue
 		}
 		n, uerr := r.q.UpdateConnectionCiphertext(ctx, queries.UpdateConnectionCiphertextParams{
@@ -90,7 +96,7 @@ func (r *Repository) ReencryptSecrets(ctx context.Context) (ReencryptResult, err
 			res.Skipped++
 			continue
 		}
-		res.Migrated++
+		res.count(why)
 	}
 
 	varUnreadable, verr := r.reencryptVariables(ctx, stale, &res)
@@ -108,23 +114,48 @@ func (r *Repository) ReencryptSecrets(ctx context.Context) (ReencryptResult, err
 	return res, nil
 }
 
-// reencryptOne re-seals one column under the primary key when a previous key
-// opened it. A nil or empty column is passed through untouched: an absent
-// secret is not a stale one.
-func reencryptOne(c secrets.StaleReader, enc *string) (sealed *string, rewritten bool, err error) {
+// resealReason is why the sweep rewrites a column: not at all, only into
+// the configured format, or because a previous key opened it. Ordered, so
+// a row's reason is the larger of its columns'.
+type resealReason int
+
+const (
+	resealNone resealReason = iota
+	resealFormat
+	resealKey
+)
+
+// count records a rewritten row under its reason.
+func (r *ReencryptResult) count(why resealReason) {
+	if why == resealKey {
+		r.Migrated++
+	} else {
+		r.Converted++
+	}
+}
+
+// reencryptOne re-seals one column stored at b under the primary key, in
+// format f, when a previous key opened it (resealKey) or it is in the other
+// format (resealFormat, #2808). A nil or empty column is passed through
+// untouched: an absent secret is not a stale one.
+func reencryptOne(c secrets.StaleReader, f secrets.Format, enc *string, b secrets.Binding) (sealed *string, why resealReason, err error) {
 	if enc == nil || *enc == "" {
-		return enc, false, nil
+		return enc, resealNone, nil
 	}
-	plain, stale, derr := c.DecryptStale(*enc)
+	plain, stale, derr := c.DecryptBoundStale(*enc, b)
 	if derr != nil {
-		return nil, false, derr
+		return nil, resealNone, derr
 	}
-	if !stale {
-		return enc, false, nil
+	why = resealFormat
+	switch {
+	case stale:
+		why = resealKey
+	case !secrets.NeedsReseal(*enc, f):
+		return enc, resealNone, nil
 	}
-	out, serr := c.Encrypt(plain)
+	out, serr := secrets.Seal(c, f, plain, b)
 	if serr != nil {
-		return nil, false, serr
+		return nil, resealNone, serr
 	}
-	return &out, true, nil
+	return &out, why, nil
 }

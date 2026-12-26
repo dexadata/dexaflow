@@ -32,6 +32,9 @@ type Repository struct {
 	q      *queries.Queries
 	pool   txBeginner
 	cipher secrets.Cipher
+	// format is the ciphertext format of secret writes (#2808); the zero
+	// value is v2.
+	format secrets.Format
 	// varEncryption is how Variable values are stored (#507); the zero value
 	// is off, the plaintext form every earlier release wrote.
 	varEncryption VariableEncryption
