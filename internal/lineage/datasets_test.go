@@ -78,9 +78,12 @@ func TestEmitterSendsATaskWhoseDatasetsCannotBeRead(t *testing.T) {
 	run.States["load"] = domain.TaskStateSuccess
 	e.RunEnded(run, domain.DagRunStateSuccess, time.Now())
 	waitFor(t, s, 3)
+	// The sink holds the third event before its answer reaches the
+	// emitter: stopping now could cancel that send and count it failed.
+	counted := waitCounted(t, counts, 3)
 	stop()
-	if counts()[ResultSent] != 3 {
-		t.Fatalf("counts = %v", counts())
+	if counted[ResultSent] != 3 {
+		t.Fatalf("counts = %v", counted)
 	}
 }
 
