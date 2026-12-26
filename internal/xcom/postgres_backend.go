@@ -83,6 +83,21 @@ func (b *PostgresBackend) PushIndexed(ctx context.Context, key string, entry Ent
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, xcomPushLockClass, key); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
 	}
+	// The index row is written before the value. A clear and a run or DAG
+	// delete remove the index rows first, in their own transaction, and the
+	// values after, on another connection while that transaction is still
+	// open. Writing the value first would take the two locks in the
+	// opposite order: a push of a key whose index row a clear just deleted
+	// would wait on the clear, while the clear's delete of the value waited
+	// on the push. Postgres cannot see that cycle, since the clear's
+	// transaction waits on the server, not on a lock, so it would hold until
+	// a context ended. In this order the push waits on the clear and the
+	// clear finishes.
+	if record != nil {
+		if err := record(ctx, tx); err != nil {
+			return fmt.Errorf("indexing xcom: %w", err)
+		}
+	}
 	// A key pushed again (a retried task) replaces its value: drop the copy
 	// another expiry day put in another slot.
 	if _, err := tx.Exec(ctx, `DELETE FROM xcom_values WHERE xcom_key = $1 AND expiry_slot <> $2`, key, ExpirySlot(expires)); err != nil {
@@ -111,11 +126,6 @@ func (b *PostgresBackend) PushIndexed(ctx context.Context, key string, entry Ent
 		   expires_at = EXCLUDED.expires_at`,
 		key, entry.Value, entry.ContentType, entry.SizeBytes, entry.CreatedAt, expires); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
-	}
-	if record != nil {
-		if err := record(ctx, tx); err != nil {
-			return fmt.Errorf("indexing xcom: %w", err)
-		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)

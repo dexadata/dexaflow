@@ -198,25 +198,23 @@ func TestPostgresBackendPushIndexedIsAtomicIntegration(t *testing.T) {
 		t.Errorf("Fetch after a failed index write = %v, want ErrNotFound (an orphan value)", ferr)
 	}
 
-	recorded := false
+	// record runs in the push's transaction: the value row it commits
+	// carries the same transaction id.
+	var recordTx int64
 	if err := b.PushIndexed(ctx, key, entry, time.Hour, func(ctx context.Context, tx pgx.Tx) error {
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM xcom_values WHERE xcom_key = $1`, key).Scan(&n); err != nil {
-			return err
-		}
-		recorded = n == 1
-		return nil
+		return tx.QueryRow(ctx, `SELECT txid_current() % 4294967296`).Scan(&recordTx)
 	}); err != nil {
 		t.Fatalf("PushIndexed: %v", err)
-	}
-	if !recorded {
-		t.Error("record did not see the value inside the transaction")
 	}
 	var gotTenant string
 	var slot int16
 	var expires time.Time
-	if err := pool.QueryRow(ctx, `SELECT tenant_id::text, expiry_slot, expires_at FROM xcom_values WHERE xcom_key = $1`, key).Scan(&gotTenant, &slot, &expires); err != nil {
+	var valueTx int64
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text, expiry_slot, expires_at, xmin::text::bigint FROM xcom_values WHERE xcom_key = $1`, key).Scan(&gotTenant, &slot, &expires, &valueTx); err != nil {
 		t.Fatalf("reading the row: %v", err)
+	}
+	if valueTx != recordTx {
+		t.Errorf("the value was written by transaction %d, record ran in %d; want one transaction", valueTx, recordTx)
 	}
 	if gotTenant != tenant {
 		t.Errorf("tenant_id = %s, want %s", gotTenant, tenant)
