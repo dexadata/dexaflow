@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1266,6 +1267,30 @@ func containsString(xs []string, s string) bool {
 	return false
 }
 
+// narrowConnections applies an override's connections to task: per-task
+// declared secret sets narrow the DAG-level declaration (ADR 0045, ADR 0055).
+// A set list replaces (does not merge with) the compiled value, matching the
+// override semantics of the other scalar/struct fields, except for the
+// connections the task itself depends on, which are kept.
+func narrowConnections(task *domain.TaskSpec, connections []string) {
+	// A copy: the override's list may be shared by several tasks, and the
+	// appends below must not reach it.
+	task.Connections = slices.Clone(connections)
+	// A dbt task's managed connection is a compiler-injected DEPENDENCY (its
+	// profile step reads AIRFLOW_CONN_<conn>), not an author preference. An
+	// override that narrows connections must not silently drop it, or the task
+	// fails "not delivered" under enforce scoping / an external backend (#10).
+	// Re-add it if the override omitted it.
+	if conn := dbtProfileConn(task.Entrypoint); conn != "" && !containsString(task.Connections, conn) {
+		task.Connections = append(task.Connections, conn)
+	}
+	// A remote task submits through its own connection (ADR 0130 item 7),
+	// a dependency of the same kind: re-add it too.
+	if task.Remote != nil && !containsString(task.Connections, task.Remote.ConnID) {
+		task.Connections = append(task.Connections, task.Remote.ConnID)
+	}
+}
+
 // applyTaskOverride sets each override field that is present onto the task,
 // leaving unset fields as compiled. Env entries are merged over any existing env.
 func applyTaskOverride(task *domain.TaskSpec, o *domain.TaskConfig) {
@@ -1287,24 +1312,8 @@ func applyTaskOverride(task *domain.TaskSpec, o *domain.TaskConfig) {
 	if o.Execution != nil {
 		task.Execution = o.Execution
 	}
-	// Per-task declared secret sets narrow the DAG-level declaration (ADR 0045,
-	// ADR 0055). A set list replaces (does not merge with) the compiled value,
-	// matching the override semantics of the other scalar/struct fields above.
 	if len(o.Connections) > 0 {
-		task.Connections = o.Connections
-		// A dbt task's managed connection is a compiler-injected DEPENDENCY — its
-		// profile step reads AIRFLOW_CONN_<conn> — not an author preference. An
-		// override that narrows connections must not silently drop it, or the task
-		// fails "not delivered" under enforce scoping / an external backend (#10).
-		// Re-add it if the override omitted it.
-		if conn := dbtProfileConn(task.Entrypoint); conn != "" && !containsString(task.Connections, conn) {
-			task.Connections = append(task.Connections, conn)
-		}
-		// A remote task submits through its own connection (ADR 0130 item 7),
-		// a dependency of the same kind: re-add it too.
-		if task.Remote != nil && !containsString(task.Connections, task.Remote.ConnID) {
-			task.Connections = append(task.Connections, task.Remote.ConnID)
-		}
+		narrowConnections(task, o.Connections)
 	}
 	if len(o.Variables) > 0 {
 		task.Variables = o.Variables
