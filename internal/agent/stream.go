@@ -227,8 +227,7 @@ func writePrivateJSON(path string, v any) error {
 		return fmt.Errorf("creating %s: %w", filepath.Base(path), err)
 	}
 	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("writing %s: %w", filepath.Base(path), err)
+		return errors.Join(fmt.Errorf("writing %s: %w", filepath.Base(path), err), f.Close())
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("closing %s: %w", filepath.Base(path), err)
