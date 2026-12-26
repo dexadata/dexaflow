@@ -29,22 +29,32 @@ pub(crate) fn committed(t: &Tables) -> String {
     )
 }
 
+/// Creates the head (with its one row) and the log when missing, and the
+/// target with the stage's schema. None of them may expire: a head or log
+/// that a dataset's default expiration removed would replan from nothing
+/// and load every row again, so their expiration is cleared on every
+/// prepare; the target is created without one (`LIKE` would otherwise copy
+/// the stage's options).
 pub(crate) fn prepare(t: &Tables, stage: Option<&TableId>) -> String {
     let mut s = format!(
-        "CREATE TABLE IF NOT EXISTS {} AS SELECT CAST(NULL AS STRING) AS commit_id, \
+        "CREATE TABLE IF NOT EXISTS {head} AS SELECT CAST(NULL AS STRING) AS commit_id, \
          CAST(NULL AS STRING) AS cursor, CAST(NULL AS TIMESTAMP) AS published_at;\n\
-         CREATE TABLE IF NOT EXISTS {} (commit_id STRING NOT NULL, stream STRING NOT NULL, \
+         CREATE TABLE IF NOT EXISTS {log} (commit_id STRING NOT NULL, stream STRING NOT NULL, \
          generation STRING NOT NULL, cursor STRING, row_count INT64 NOT NULL, \
-         published_at TIMESTAMP NOT NULL);",
-        t.head.sql(),
-        t.log.sql()
+         published_at TIMESTAMP NOT NULL);\n\
+         ALTER TABLE {head} SET OPTIONS (expiration_timestamp = NULL);\n\
+         ALTER TABLE {log} SET OPTIONS (expiration_timestamp = NULL);",
+        head = t.head.sql(),
+        log = t.log.sql()
     );
     if let Some(stage) = stage {
+        // The stage gets its expiration after the target was made from it.
         let _ = write!(
             s,
-            "\nCREATE TABLE IF NOT EXISTS {} LIKE {};",
+            "\nCREATE TABLE IF NOT EXISTS {} LIKE {} OPTIONS (expiration_timestamp = NULL);\n{};",
             t.target.sql(),
-            stage.sql()
+            stage.sql(),
+            expire_stage(stage)
         );
     }
     s
@@ -79,6 +89,15 @@ fn check(expected: &Expected) -> &'static str {
 /// When a column name cannot be quoted.
 pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error> {
     let t = &p.tables;
+    let cursor = if p.cursor_to.is_some() {
+        "@cursor_to"
+    } else {
+        "CAST(NULL AS STRING)"
+    };
+    // The head is updated first: the statement that checks the
+    // precondition is the one that changes the head, and it takes the
+    // head's table lock at the start of the transaction, so a concurrent
+    // publish of the same target conflicts before it writes anything.
     let mut s = format!(
         "BEGIN TRANSACTION;\n\
          IF EXISTS (SELECT 1 FROM {log} WHERE commit_id = @commit_id) THEN\n\
@@ -90,7 +109,9 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
          \x20 ROLLBACK TRANSACTION;\n\
          \x20 RAISE USING MESSAGE = '{BAD_HEAD}';\n\
          END IF;\n\
-         IF NOT EXISTS (SELECT 1 FROM {head} WHERE {check}) THEN\n\
+         UPDATE {head} SET commit_id = @commit_id, cursor = {cursor}, \
+         published_at = CURRENT_TIMESTAMP() WHERE {check};\n\
+         IF @@row_count != 1 THEN\n\
          \x20 ROLLBACK TRANSACTION;\n\
          \x20 RAISE USING MESSAGE = '{CONFLICT}';\n\
          END IF;\n",
@@ -115,20 +136,12 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
             stage.sql()
         );
     }
-    let cursor = if p.cursor_to.is_some() {
-        "@cursor_to"
-    } else {
-        "CAST(NULL AS STRING)"
-    };
     let _ = write!(
         s,
-        "UPDATE {head} SET commit_id = @commit_id, cursor = {cursor}, \
-         published_at = CURRENT_TIMESTAMP() WHERE TRUE;\n\
-         INSERT INTO {log} (commit_id, stream, generation, cursor, row_count, published_at) \
+        "INSERT INTO {log} (commit_id, stream, generation, cursor, row_count, published_at) \
          VALUES (@commit_id, @stream, @generation, {cursor}, @rows, CURRENT_TIMESTAMP());\n\
          COMMIT TRANSACTION;\n\
          SELECT 'applied' AS outcome;",
-        head = t.head.sql(),
         log = t.log.sql(),
     );
     Ok(s)
@@ -202,12 +215,12 @@ IF (SELECT COUNT(*) FROM `p.d._dexaflow_t_head`) != 1 THEN
   ROLLBACK TRANSACTION;
   RAISE USING MESSAGE = 'dexaflow-head-is-not-one-row';
 END IF;
-IF NOT EXISTS (SELECT 1 FROM `p.d._dexaflow_t_head` WHERE cursor = @expected) THEN
+UPDATE `p.d._dexaflow_t_head` SET commit_id = @commit_id, cursor = @cursor_to, published_at = CURRENT_TIMESTAMP() WHERE cursor = @expected;
+IF @@row_count != 1 THEN
   ROLLBACK TRANSACTION;
   RAISE USING MESSAGE = 'dexaflow-conflict';
 END IF;
 INSERT INTO `p.d.t` (`id`, `order total`) SELECT `id`, `order total` FROM {stage};
-UPDATE `p.d._dexaflow_t_head` SET commit_id = @commit_id, cursor = @cursor_to, published_at = CURRENT_TIMESTAMP() WHERE TRUE;
 INSERT INTO `p.d._dexaflow_t_log` (commit_id, stream, generation, cursor, row_count, published_at) VALUES (@commit_id, @stream, @generation, @cursor_to, @rows, CURRENT_TIMESTAMP());
 COMMIT TRANSACTION;
 SELECT 'applied' AS outcome;"
@@ -228,11 +241,15 @@ SELECT 'applied' AS outcome;"
         let mut p = publish_of(LoadMode::Replace, Expected::Replaces(None), true);
         p.cursor_to = None;
         let sql = publish(&p).unwrap();
-        assert!(sql.contains("WHERE commit_id IS NULL) THEN"), "{sql}");
+        assert!(sql.contains("WHERE commit_id IS NULL;"), "{sql}");
+        let update = sql.find("UPDATE `p.d._dexaflow_t_head`").unwrap();
         let delete = sql.find("DELETE FROM `p.d.t` WHERE TRUE;").unwrap();
         let insert = sql.find("INSERT INTO `p.d.t`").unwrap();
         let commit = sql.rfind("COMMIT TRANSACTION").unwrap();
-        assert!(delete < insert && insert < commit, "{sql}");
+        assert!(
+            update < delete && delete < insert && insert < commit,
+            "{sql}"
+        );
         assert!(sql.contains("cursor = CAST(NULL AS STRING)"), "{sql}");
         let params = publish_params(&p);
         assert!(
@@ -247,7 +264,7 @@ SELECT 'applied' AS outcome;"
         let p = publish_of(LoadMode::Append, Expected::Cursor(None), false);
         let sql = publish(&p).unwrap();
         assert!(!sql.contains("INSERT INTO `p.d.t`"), "{sql}");
-        assert!(sql.contains("WHERE cursor IS NULL) THEN"), "{sql}");
+        assert!(sql.contains("WHERE cursor IS NULL;"), "{sql}");
         let mut p = publish_of(
             LoadMode::Replace,
             Expected::Replaces(Some(CommitId::parse(&"e".repeat(64)).unwrap())),
@@ -256,7 +273,7 @@ SELECT 'applied' AS outcome;"
         p.columns.clear();
         let sql = publish(&p).unwrap();
         assert!(sql.contains("DELETE FROM `p.d.t` WHERE TRUE;"), "{sql}");
-        assert!(sql.contains("WHERE commit_id = @expected) THEN"), "{sql}");
+        assert!(sql.contains("WHERE commit_id = @expected;"), "{sql}");
         assert!(publish_params(&p).contains(&("expected", "STRING", "e".repeat(64))));
     }
 
@@ -278,9 +295,16 @@ SELECT 'applied' AS outcome;"
         );
         assert!(sql.contains("CREATE TABLE IF NOT EXISTS `p.d._dexaflow_t_log` ("));
         assert!(sql.ends_with(&format!(
-            "CREATE TABLE IF NOT EXISTS `p.d.t` LIKE {};",
-            stage.sql()
+            "CREATE TABLE IF NOT EXISTS `p.d.t` LIKE {} OPTIONS (expiration_timestamp = NULL);\n{};",
+            stage.sql(),
+            expire_stage(&stage)
         )));
+        assert!(sql.contains(
+            "ALTER TABLE `p.d._dexaflow_t_head` SET OPTIONS (expiration_timestamp = NULL);"
+        ));
+        assert!(sql.contains(
+            "ALTER TABLE `p.d._dexaflow_t_log` SET OPTIONS (expiration_timestamp = NULL);"
+        ));
         assert!(!prepare(&t, None).contains("LIKE"));
         assert_eq!(
             head(&t),

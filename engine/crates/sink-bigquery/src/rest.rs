@@ -335,6 +335,34 @@ impl RestWarehouse {
     }
 }
 
+impl RestWarehouse {
+    /// The options set on `table` (`expiration_timestamp` and the like), as
+    /// `INFORMATION_SCHEMA.TABLE_OPTIONS` reports them.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the service fails.
+    pub async fn table_options(&self, table: &TableId) -> Result<Vec<(String, String)>, Error> {
+        let sql = format!(
+            "SELECT option_name, option_value FROM `{}.{}.INFORMATION_SCHEMA.TABLE_OPTIONS` \
+             WHERE table_name = @table ORDER BY option_name",
+            table.project(),
+            table.dataset()
+        );
+        let rows = self
+            .query(&sql, &[("table", "STRING", table.table().to_owned())])
+            .await?
+            .unwrap_or_default();
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let mut it = r.into_iter().map(Option::unwrap_or_default);
+                (it.next().unwrap_or_default(), it.next().unwrap_or_default())
+            })
+            .collect())
+    }
+}
+
 impl Warehouse for RestWarehouse {
     async fn head(&self, tables: &Tables) -> Result<Option<SinkHead>, Error> {
         let Some(rows) = self.query(&sql::head(tables), &[]).await? else {
@@ -382,7 +410,6 @@ impl Warehouse for RestWarehouse {
             .and_then(Value::as_str)
             .and_then(|n| n.parse().ok())
             .ok_or_else(|| Error::store("the load job reports no row count"))?;
-        self.query(&sql::expire_stage(stage), &[]).await?;
         Ok(loaded)
     }
 

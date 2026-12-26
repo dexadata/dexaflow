@@ -82,12 +82,21 @@ impl<W: Warehouse> BigQuerySink<W> {
         format!("dexaflow_{kind}_{commit_id}_{t}_{e}_{run}")
     }
 
+    /// Runs the publish transaction. A run that failed for a reason that may
+    /// pass is asked again under the same job id first: a job whose outcome
+    /// was lost in transit is still running or done, and asking for its id
+    /// returns that outcome instead of starting a second transaction. Only
+    /// a run known to have failed is followed by one under a new id.
     async fn publish(&self, p: &Publish) -> Result<PublishOutcome, Error> {
         let mut last = None;
         for run in 0..MAX_PUBLISH_RUNS {
             let id = self.job_id("publish", &p.commit_id, run);
             names::check_job_id(&id)?;
-            match self.warehouse.publish(&id, p).await {
+            let mut result = self.warehouse.publish(&id, p).await;
+            if matches!(result, Err(Error::Store(_))) {
+                result = self.warehouse.publish(&id, p).await;
+            }
+            match result {
                 Err(Error::Store(e)) => {
                     // The commit log is the truth: a run that failed after
                     // the transaction committed shows up there.
@@ -101,6 +110,32 @@ impl<W: Warehouse> BigQuerySink<W> {
         }
         Err(Error::Store(
             last.unwrap_or_else(|| "publish never ran".into()),
+        ))
+    }
+
+    /// Loads the files into the stage, retried like
+    /// [`BigQuerySink::publish`].
+    async fn load(
+        &self,
+        commit_id: &CommitId,
+        uris: &[String],
+        stage: &TableId,
+    ) -> Result<u64, Error> {
+        let mut last = None;
+        for run in 0..MAX_PUBLISH_RUNS {
+            let id = self.job_id("load", commit_id, run);
+            names::check_job_id(&id)?;
+            let mut result = self.warehouse.load(&id, uris, stage).await;
+            if matches!(result, Err(Error::Store(_))) {
+                result = self.warehouse.load(&id, uris, stage).await;
+            }
+            match result {
+                Err(Error::Store(e)) => last = Some(e),
+                other => return other,
+            }
+        }
+        Err(Error::Store(
+            last.unwrap_or_else(|| "load never ran".into()),
         ))
     }
 }
@@ -117,9 +152,7 @@ impl<W: Warehouse> BigQuerySink<W> {
                 .iter()
                 .map(|f| self.staging.uri(&f.path))
                 .collect();
-            let id = self.job_id("load", &manifest.commit_id, 0);
-            names::check_job_id(&id)?;
-            let loaded = self.warehouse.load(&id, &uris, &stage).await?;
+            let loaded = self.load(&manifest.commit_id, &uris, &stage).await?;
             if loaded != manifest.rows {
                 return Err(Error::Invalid(format!(
                     "the load job read {loaded} rows; the markers list {}",
