@@ -90,6 +90,20 @@ jobs:
     runs-on: ubuntu-26.04
     # A pull request that changes most of the workspace mutates most of it.
     timeout-minutes: 60
+    # The conformance kit of the Postgres source reads a real server (ADR
+    # 0129 item 7); its tests fail under CI when this server is missing.
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres
     defaults:
       run:
         working-directory: engine
@@ -156,6 +170,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          # A mutant that turns a loop infinite can allocate without bound;
+          # each test process gets 6 GiB of address space so it fails alone
+          # instead of starving the runner and the Postgres service.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
         run: |
           # A pull request and the merge queue mutate the lines they change;
           # a push, the weekly run and a manual run mutate the whole
@@ -163,9 +181,9 @@ jobs:
           # once fit the runner's four cores.
           if [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "merge_group" ]; then
             git diff --relative "$BASE...$HEAD" > "$RUNNER_TEMP/engine.diff"
-            cargo mutants --workspace --jobs 3 --in-diff "$RUNNER_TEMP/engine.diff"
+            cargo mutants --workspace --jobs 3 --timeout 30 --in-diff "$RUNNER_TEMP/engine.diff"
           else
-            cargo mutants --workspace --jobs 3
+            cargo mutants --workspace --jobs 3 --timeout 30
           fi
 
       - name: Dependency policy (advisories, licenses, sources)
