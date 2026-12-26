@@ -75,7 +75,8 @@ func engineExecutor(mode string, enabled bool) (resolved, note string, err error
 	}
 	switch mode {
 	case "auto":
-		return "subprocess", "▸ Dexa Engine is on: running tasks via the subprocess executor (the engine runs on this host).", nil
+		return "subprocess", "▸ Dexa Engine is on: every task of this run, Python tasks included, runs via the subprocess executor, " +
+			"unsandboxed on this host (no task image carries the engine yet). Turn the engine off to keep k3d pods.", nil
 	case "k8s":
 		return "", "", fmt.Errorf("stream tasks run Dexa Engine, which runs only on the subprocess executor in the Local edition " +
 			"(no task image carries the engine yet); pass --executor subprocess, " +
@@ -135,21 +136,41 @@ func liteEngineEnv(bin string, maxConnections int) []string {
 	}
 }
 
-// reportEngineBinary announces the engine binary and its limit, and warns when
-// its version differs from this CLI's: they ship together, so a mismatch
-// usually means an older copy was found first (the lesson of #471).
-func reportEngineBinary(cmd *cobra.Command, bin, got, mine string, maxConnections int) {
+// checkEngineVersion reports the engine binary and its limit, and refuses an
+// engine whose version differs from this CLI's: they ship together, and an
+// older engine may not honor what this CLI's agent writes (an engine that
+// predates limits refuses the task file that carries them, so the boot says
+// so first, with the fix). An engine that does not answer --version is
+// refused for the same reason. A local build ("dev", or a CLI without a
+// version) cannot be compared and gets a warning instead (the lesson of #471:
+// the version is always shown).
+func checkEngineVersion(cmd *cobra.Command, bin, got, mine string, maxConnections int) error {
 	errOut := cmd.ErrOrStderr()
-	shown := got
-	if shown == "" {
-		shown = "version unavailable"
+	if got == "" {
+		return fmt.Errorf("the engine binary %s did not report its version (--version); "+
+			"pass --engine-bin with the dexaflow-engine that ships with this CLI", bin)
+	}
+	local := got == "dev" || mine == "" || mine == "dev"
+	if got != mine && !local {
+		return fmt.Errorf("the engine binary %s is %s but this CLI is %s; they ship together, "+
+			"so pass --engine-bin with the dexaflow-engine of %s (an older engine may not honor what this agent writes)",
+			bin, got, mine, mine)
 	}
 	devPrintf(errOut, "  %s: %s (%s), at most %d connections per stream task\n",
-		engineBinaryName, bin, shown, maxConnections)
-	if got != "" && mine != "" && got != mine {
-		devPrintf(errOut, "  WARNING: %s reports %s but this CLI is %s. They ship together and are\n"+
-			"  meant to match; pass --engine-bin to pin the one you want.\n", engineBinaryName, got, mine)
+		engineBinaryName, bin, got, maxConnections)
+	if got != mine {
+		devPrintf(errOut, "  WARNING: %s is %s and this CLI is %s; a local build cannot be checked\n"+
+			"  against this CLI, so make sure it was built from the same commit.\n", engineBinaryName, got, cliVersionShown(mine))
 	}
+	return nil
+}
+
+// cliVersionShown names an empty CLI version.
+func cliVersionShown(v string) string {
+	if v == "" {
+		return "unversioned"
+	}
+	return v
 }
 
 // checkEngineMaxConnections refuses a limit the agent would refuse at the
@@ -192,6 +213,8 @@ func prepareLiteEngine(ctx context.Context, cmd *cobra.Command, o *devOptions) (
 	if err != nil {
 		return nil, err
 	}
-	reportEngineBinary(cmd, bin, engineVersion(ctx, bin), version.Get().Version, o.engineMaxConnections)
+	if verr := checkEngineVersion(cmd, bin, engineVersion(ctx, bin), version.Get().Version, o.engineMaxConnections); verr != nil {
+		return nil, verr
+	}
 	return liteEngineEnv(bin, o.engineMaxConnections), nil
 }

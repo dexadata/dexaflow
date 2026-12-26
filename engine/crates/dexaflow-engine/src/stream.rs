@@ -30,8 +30,14 @@ pub const CONNECTIONS_FILE_ENV: &str = "DEXAFLOW_STREAM_CONNECTIONS_FILE";
 /// as the task's return value.
 pub const RESULT_FILE_ENV: &str = "DEXAFLOW_STREAM_RESULT_FILE";
 
-/// The task file shape this engine reads.
+/// The task file shape without limits.
 pub const TASK_FILE_VERSION: u32 = 1;
+
+/// The task file shape with a `limits` object. A file that carries limits has
+/// this version, so an engine that predates limits refuses it instead of
+/// running without the bound; one without limits stays at
+/// [`TASK_FILE_VERSION`], so an older agent's file reads as before.
+pub const TASK_FILE_VERSION_LIMITS: u32 = 2;
 
 /// The largest connection limit the engine accepts, the same bound the agent
 /// checks: past any one task's need, so a typo fails instead of opening
@@ -354,6 +360,10 @@ impl fmt::Display for Limits {
     }
 }
 
+/// The task file. Unknown top level fields are ignored, as in [`Identity`]:
+/// a newer agent may add descriptive fields. Anything that changes behavior
+/// comes with a new version instead, as `limits` did, because an engine that
+/// ignored it would run without it.
 #[derive(Deserialize)]
 struct TaskFile {
     version: u32,
@@ -361,7 +371,7 @@ struct TaskFile {
     task: Identity,
     stream: StreamSpec,
     #[serde(default)]
-    limits: Limits,
+    limits: Option<Limits>,
 }
 
 #[derive(Deserialize)]
@@ -416,7 +426,8 @@ impl fmt::Display for ContractError {
             }
             Self::Version(v) => write!(
                 f,
-                "the task file has version {v}; this engine reads version {TASK_FILE_VERSION}"
+                "the task file has version {v}; this engine reads version {TASK_FILE_VERSION} \
+                 without limits and {TASK_FILE_VERSION_LIMITS} with them"
             ),
             Self::Invalid(why) => write!(f, "the task file's stream is invalid: {why}"),
             Self::Limits(why) => write!(f, "the task file's limits are invalid: {why}"),
@@ -451,11 +462,17 @@ impl Invocation {
     /// Returns why the files are refused.
     pub fn load(env: &dyn Fn(&str) -> Option<String>) -> Result<Self, ContractError> {
         let task: TaskFile = read_json(env, TASK_FILE_ENV, "task file")?;
-        if task.version != TASK_FILE_VERSION {
+        let want = if task.limits.is_some() {
+            TASK_FILE_VERSION_LIMITS
+        } else {
+            TASK_FILE_VERSION
+        };
+        if task.version != want {
             return Err(ContractError::Version(task.version));
         }
+        let limits = task.limits.unwrap_or_default();
         task.stream.validate().map_err(ContractError::Invalid)?;
-        task.limits.validate().map_err(ContractError::Limits)?;
+        limits.validate().map_err(ContractError::Limits)?;
         let conns: ConnectionsFile = read_json(env, CONNECTIONS_FILE_ENV, "connections file")?;
         // The agent hands over every connection the task declares, so a
         // connector that needs a third one (staging, catalog) reads it by
@@ -468,7 +485,7 @@ impl Invocation {
         Ok(Self {
             task: task.task,
             stream: task.stream,
-            limits: task.limits,
+            limits,
             connections: conns.connections,
         })
     }

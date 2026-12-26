@@ -57,6 +57,12 @@ const (
 // that an older engine would misread raises it.
 const streamTaskFileVersion = 1
 
+// streamTaskFileVersionLimits is the version of a task file that carries
+// limits. An engine that predates them refuses it, so a limit is never
+// silently dropped by an older binary; a file without limits keeps
+// streamTaskFileVersion.
+const streamTaskFileVersionLimits = 2
+
 // streamTaskFile is the task file: who the attempt is, which the commit
 // protocol needs for its generation and staging paths (ADR 0127 items 2 and
 // 3), and the stream spec exactly as dag.json holds it. It carries no
@@ -218,7 +224,7 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, l
 	taskPath, connPath := filepath.Join(dir, "task.json"), filepath.Join(dir, "connections.json")
 	task := streamTaskFile{Version: streamTaskFileVersion, Task: identityOf(spec), Stream: json.RawMessage(raw)}
 	if limits != (streamLimits{}) {
-		task.Limits = &limits
+		task.Version, task.Limits = streamTaskFileVersionLimits, &limits
 	}
 	if err := writePrivateJSON(taskPath, task); err != nil {
 		return nil, dir, err
