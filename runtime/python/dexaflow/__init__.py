@@ -48,3 +48,30 @@ def dbt_group(name: str) -> _DbtGroup:
     as a task group. Returns the placeholder operator for ``>>`` wiring; its
     ``task_id`` is the group name."""
     return _DbtGroup(task_id=name)
+
+
+class _Remote(BaseOperator):
+    """A Dexa Engine remote task (ADR 0130). The compiler reads its arguments
+    from the parser's twin; in the task pod this object only registers into the
+    DAG and wires like a task, since the engine runtime, not Python, runs it."""
+
+    __dexaflow_remote__ = True
+
+    def execute(self, context):  # noqa: ARG002 - the SDK passes it; we never use it
+        raise RuntimeError(
+            "dexaflow: a remote task runs on Dexa Engine, the native runtime; this "
+            "Python object should never execute. Reaching it means the compiled DAG "
+            "was not produced by `dexaflow compile`."
+        )
+
+
+def remote(task_id: str, *, connection: str = "", sql: str | None = None,
+           http: dict | None = None, job: dict | None = None, poll_interval=None,
+           max_poll_interval=None, timeout=None, cancel_on_stop: bool | None = None,
+           **kwargs) -> _Remote:
+    """Place a remote task: exactly one of ``sql``, ``http`` or ``job`` submitted
+    to the system of ``connection`` and followed from short pokes (ADR 0130). The
+    compiler checks the arguments; at run time they are accepted unchanged so a
+    ``dag.py`` that compiled also imports in the task pod."""
+    del connection, sql, http, job, poll_interval, max_poll_interval, timeout, cancel_on_stop
+    return _Remote(task_id=task_id, **kwargs)

@@ -6,7 +6,7 @@ names refer to the same objects and those DAGs keep running unchanged.
 """
 from __future__ import annotations
 
-from dexaflow import _DbtGroup, dbt_group
+from dexaflow import _DbtGroup, _Remote, dbt_group, remote
 
-# _DbtGroup is re-exported for code that checks the placeholder's type.
-__all__ = ["_DbtGroup", "dbt_group"]
+# _DbtGroup and _Remote are re-exported for code that checks the placeholder's type.
+__all__ = ["_DbtGroup", "_Remote", "dbt_group", "remote"]
