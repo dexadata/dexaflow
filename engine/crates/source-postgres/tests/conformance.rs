@@ -1300,3 +1300,158 @@ async fn partitioned_tables_estimate_their_leaves() {
     assert_eq!(rows(&read_all(&source, &plan).await), 100_000);
     db.drop().await;
 }
+
+/// An integer cursor has no clock, so a sequence value taken by a
+/// transaction still open when the plan reads the highest value would be
+/// skipped forever once a later value commits first (ADR 0128 item 3). The
+/// plan waits, up to the safety lag, for every transaction in flight at the
+/// moment it read the highest value.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_integer_cursor_waits_for_transactions_that_may_hold_lower_values() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE seq_ev (id bigserial PRIMARY KEY, pad text);
+         INSERT INTO seq_ev (pad) SELECT 'p' FROM generate_series(1, 10);",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let inc = |lag| {
+        let mut r = full(db.table("seq_ev"));
+        r.mode = Mode::Incremental {
+            cursor: "id".into(),
+            safety_lag: lag,
+            previous_bound: Some(CursorValue::Integer(10)),
+        };
+        r
+    };
+    // A writer takes id 11 and stays open; a second writer commits id 12.
+    let slow = db.other().await;
+    slow.batch_execute("BEGIN; INSERT INTO seq_ev (pad) VALUES ('slow')")
+        .await
+        .unwrap();
+    db.exec("INSERT INTO seq_ev (pad) VALUES ('fast')").await;
+
+    // The open transaction outlives a short lag: the plan refuses to move
+    // the bound past a value it may not see.
+    let err = source.plan(&inc(Duration::from_millis(300))).await;
+    assert!(
+        matches!(err, Err(Error::OpenTransactions { count: 1, .. })),
+        "{err:?}"
+    );
+
+    // Inside a longer lag the writer commits, and the window holds both.
+    let commit = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        slow.batch_execute("COMMIT").await.unwrap();
+        slow
+    });
+    let plan = source.plan(&inc(Duration::from_secs(20))).await.unwrap();
+    commit.await.unwrap();
+    assert_eq!(
+        plan.window.as_ref().map(|w| w.upper_inclusive),
+        Some(CursorValue::Integer(12))
+    );
+    let got: Vec<i64> = {
+        let mut v: Vec<i64> = read_all(&source, &plan)
+            .await
+            .iter()
+            .flat_map(|b| b.column(0).as_primitive::<Int64Type>().values().to_vec())
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    assert_eq!(got, [11, 12]);
+
+    // A zero lag says no writer stays open: nothing to wait for.
+    let open = db.other().await;
+    open.batch_execute("BEGIN; INSERT INTO seq_ev (pad) VALUES ('open')")
+        .await
+        .unwrap();
+    db.exec("INSERT INTO seq_ev (pad) VALUES ('after')").await;
+    let plan = source.plan(&inc(Duration::ZERO)).await.unwrap();
+    assert_eq!(
+        plan.window.map(|w| w.upper_inclusive),
+        Some(CursorValue::Integer(14))
+    );
+    open.batch_execute("ROLLBACK").await.unwrap();
+    db.drop().await;
+}
+
+/// The stored cursor never moves backward (ADR 0127 item 13): when the
+/// source's bound is at or below the previous one, as after raising the lag
+/// or a clock step back, there is no window.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_window_never_ends_below_the_previous_bound() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE late (id int8, at timestamptz);
+         INSERT INTO late VALUES (1, now() - interval '30 minutes');",
+    )
+    .await;
+    let source = db.source(one_conn());
+    // The previous run used a short lag and bounded at five minutes ago; this
+    // one uses an hour, so the source bound is below it.
+    let row = db
+        .client
+        .query_one(
+            "SELECT (extract(epoch FROM now() - interval '5 minutes') * 1000000)::int8",
+            &[],
+        )
+        .await
+        .unwrap();
+    let previous = CursorValue::TimestampTz(row.get(0));
+    let mut req = full(db.table("late"));
+    req.mode = Mode::Incremental {
+        cursor: "at".into(),
+        safety_lag: Duration::from_hours(1),
+        previous_bound: Some(previous),
+    };
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.window, None, "{:?}", plan.window);
+    assert_eq!(plan.splits, []);
+    db.drop().await;
+}
+
+/// Writers of a partition hold values of the partitioned relation's cursor
+/// too; writers of other relations are never waited for.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_covers_partitions_and_ignores_other_relations() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE SEQUENCE pev_id;
+         CREATE TABLE pev (id int8 NOT NULL DEFAULT nextval('pev_id'), part int4 NOT NULL)
+           PARTITION BY LIST (part);
+         CREATE TABLE pev_1 PARTITION OF pev FOR VALUES IN (1);
+         CREATE TABLE pev_2 PARTITION OF pev FOR VALUES IN (2);
+         CREATE TABLE unrelated (id int8);
+         INSERT INTO pev (part) SELECT 1 + g % 2 FROM generate_series(1, 10) g;",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let mut req = full(db.table("pev"));
+    req.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::from_millis(300),
+        previous_bound: None,
+    };
+    // An open writer of another relation does not hold the plan back.
+    let other = db.other().await;
+    other
+        .batch_execute("BEGIN; INSERT INTO unrelated VALUES (1)")
+        .await
+        .unwrap();
+    assert!(source.plan(&req).await.is_ok());
+    // An open writer of one partition does.
+    let part = db.other().await;
+    part.batch_execute("BEGIN; INSERT INTO pev_2 (part) VALUES (2)")
+        .await
+        .unwrap();
+    let err = source.plan(&req).await;
+    assert!(
+        matches!(err, Err(Error::OpenTransactions { count: 1, .. })),
+        "{err:?}"
+    );
+    part.batch_execute("ROLLBACK").await.unwrap();
+    other.batch_execute("ROLLBACK").await.unwrap();
+    db.drop().await;
+}
