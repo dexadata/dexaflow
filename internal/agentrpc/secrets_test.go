@@ -17,22 +17,27 @@ type fakeSecrets struct {
 	gotVarNames []string // the declared set the scoped variables path received
 	scopedVar   bool     // whether the scoped variables path was taken
 	scopedConn  bool     // whether the scoped connections path was taken
+	reads       int      // vault reads of any kind, scoped or not
 }
 
 func (f *fakeSecrets) SecretVariables(_ context.Context, tenant string) (map[string]string, error) {
+	f.reads++
 	f.gotVarTn = tenant
 	return f.vars, nil
 }
 func (f *fakeSecrets) SecretConnectionURIs(_ context.Context, _ string) (map[string]string, error) {
+	f.reads++
 	return f.conns, nil
 }
 func (f *fakeSecrets) SecretVariablesScoped(_ context.Context, tenant string, names []string) (map[string]string, error) {
+	f.reads++
 	f.gotVarTn = tenant
 	f.gotVarNames = names
 	f.scopedVar = true
 	return fakeSubset(f.vars, names), nil
 }
 func (f *fakeSecrets) SecretConnectionURIsScoped(_ context.Context, _ string, names []string) (map[string]string, error) {
+	f.reads++
 	f.scopedConn = true
 	return fakeSubset(f.conns, names), nil
 }
