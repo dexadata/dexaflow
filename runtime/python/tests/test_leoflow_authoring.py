@@ -134,3 +134,29 @@ def test_leoflow_is_the_same_package():
 
     assert leoflow.dbt_group is dexaflow.dbt_group
     assert leoflow._DbtGroup is dexaflow._DbtGroup
+
+
+@pytest.mark.parametrize("package", ["dexaflow", "leoflow"])
+def test_remote_imports_and_wires_at_runtime(package):
+    """A dag.py with a remote task re-imports in the task pod for its python
+    tasks, so `remote` must resolve there, accept the same arguments as at
+    compile time and wire like a task (ADR 0130). The engine runs the task, so
+    the Python object refuses to execute."""
+    from datetime import timedelta
+
+    remote = __import__(package).remote
+
+    def extract(): ...
+
+    with DAG("sales", schedule="@daily") as dag:
+        pull = PythonOperator(task_id="extract", python_callable=extract)
+        load = remote("load_sales", connection="warehouse", sql="select 1",
+                      poll_interval=timedelta(seconds=30), max_poll_interval=600,
+                      timeout=timedelta(hours=1), cancel_on_stop=False, retries=2)
+        pull >> load
+
+    assert load.task_id == "load_sales"
+    assert load.retries == 2
+    assert dag.task_dict["extract"].downstream_task_ids == {"load_sales"}
+    with pytest.raises(RuntimeError, match="runs on Dexa Engine"):
+        load.execute({})
