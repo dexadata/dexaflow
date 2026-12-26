@@ -1158,6 +1158,19 @@ default. See [OpenLineage](/operate/openlineage/).
 
 <!-- END GENERATED configref -->
 
+### Experimental (`experimental.*`)
+
+Switches for features that may change without a deprecation period and sit
+outside the compatibility promises. Each is off by default.
+
+<!-- BEGIN GENERATED configref settings experimental. -->
+
+| Variable | Key | Type | Default | Edition | Purpose |
+|---|---|---|---|---|---|
+| `DEXAFLOW_EXPERIMENTAL_ENGINE` | `experimental.engine` | bool | `false` | both | Admit the task kinds of Dexa Engine, the native runtime ([ADR 0126](/project/adrs/0126-native-engine-runtime/)): while it is off, registering a DAG version with a `stream` task, or making one current, answers 400 naming this setting. Experimental: the task kinds may change without a deprecation period and are outside the compatibility promises. Off by default. |
+
+<!-- END GENERATED configref -->
+
 ### UI (`ui.*`)
 
 <!-- BEGIN GENERATED configref settings ui. -->

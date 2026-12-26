@@ -173,6 +173,9 @@ type specAdmission struct {
 	policy             *domain.ExecutionPolicy
 	// secretScoping is auth.secret_scoping, which the secret-use gate reads.
 	secretScoping string
+	// engineTasks is experimental.engine: off, a version with an engine task
+	// is refused (domain.CheckEngineTasks).
+	engineTasks bool
 }
 
 // secretUseGate is the gate a register or rollback by the request's
@@ -195,6 +198,9 @@ func (a specAdmission) secretUseGate(c *gin.Context) domain.SecretUseGate {
 // records nothing.
 func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, dryRun bool) ([]string, error) {
 	if err := spec.Validate(); err != nil {
+		return nil, err
+	}
+	if err := domain.CheckEngineTasks(a.engineTasks, spec); err != nil {
 		return nil, err
 	}
 	warnings, err := a.unit.check(spec, stage, dryRun)
