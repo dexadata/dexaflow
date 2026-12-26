@@ -1,0 +1,1008 @@
+//! The conformance kit of the Postgres source (ADR 0129 item 7), against a
+//! real server: correctness (the type table round trips, nulls, empty input,
+//! a wide row, a very large value), protocol (snapshot consistency under
+//! concurrent writes, schema change, the snapshot budget, windows), bounds
+//! (the connection limit) and cost (the source's CPU is reported).
+
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::too_many_lines
+)]
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use arrow_array::cast::AsArray;
+use arrow_array::types::IntervalMonthDayNano;
+use arrow_array::types::{
+    Date32Type, Decimal128Type, Decimal256Type, Float32Type, Float64Type, Int16Type, Int32Type,
+    Int64Type, IntervalMonthDayNanoType, Time64MicrosecondType, TimestampMicrosecondType,
+    UInt32Type,
+};
+use arrow_array::{Array, RecordBatch};
+use arrow_buffer::i256;
+use common::{Db, full, read_all, rows};
+use dexaflow_source_postgres::contract::{ConnectionLimits, CursorValue, Mode, Window};
+use dexaflow_source_postgres::error::SchemaChange;
+use dexaflow_source_postgres::{
+    CostMode, Error, OnSchemaChange, PostgresSource, Source, Split, ViewKind,
+};
+
+fn one_conn() -> ConnectionLimits {
+    ConnectionLimits {
+        max_connections: 1,
+        ..ConnectionLimits::default()
+    }
+}
+
+/// Value of a column of a batch's first row as the server computes it with
+/// the generic driver, our oracle.
+async fn oracle_i64(db: &Db, sql: &str) -> i64 {
+    db.client
+        .query_one(sql, &[])
+        .await
+        .unwrap_or_else(|e| panic!("{sql}: {e}"))
+        .get(0)
+}
+
+/// The one batch of a small read.
+fn concat(batches: &[RecordBatch]) -> RecordBatch {
+    assert_eq!(
+        batches.len(),
+        1,
+        "expected one batch, got {}",
+        batches.len()
+    );
+    batches[0].clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_type_table_round_trips() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TYPE mood AS ENUM ('sad', 'happy');
+         CREATE DOMAIN positive AS int8 CHECK (VALUE > 0);
+         CREATE TABLE types (
+           id int8 PRIMARY KEY, b bool, i2 int2, i4 int4, i8 int8, o oid, f4 float4, f8 float8,
+           n numeric(12,3), nbig numeric(50,10), t text, vc varchar(5), bp char(4), nm name,
+           j json, jb jsonb, by bytea, u uuid, d date, ts timestamp, tz timestamptz, tm time,
+           iv interval, ints int4[], at text[], md mood, dom positive);
+         INSERT INTO types VALUES
+          (1, true, -32768, -2147483648, -9223372036854775808, 4294967295, 'NaN', '-Infinity',
+           -123456789.123, '-1234567890123456789012345678901234567890.0123456789',
+           'héllo 🦀', 'abcde', 'ab', 'nm', '{\"a\": [1, 2]}', '{\"b\": 1, \"a\": 2}',
+           '\\x00ff', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '4713-01-01 BC',
+           '4713-01-01 00:00:00 BC', '2026-12-26 04:00:00.123456+00', '23:59:59.999999',
+           '1 year 2 months 3 days 04:05:06.789', '{1,NULL,3}', '{\"a\",\"b c\"}', 'happy', 5),
+          (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+           NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+          (3, false, 32767, 2147483647, 9223372036854775807, 0, 'Infinity', 1e308,
+           999999999.999, '0.0000000001', '', '', '', '', '[]', 'null', '\\x',
+           '00000000-0000-0000-0000-000000000000', '294246-12-31', '294246-12-31 23:59:59.999999',
+           '1970-01-01 00:00:00+05', '00:00', '-1 mon -2 days -00:00:00.000001', '{}', '{NULL}',
+           'sad', 9223372036854775807);",
+    )
+    .await;
+    let mut req = full(db.table("types"));
+    req.columns = None;
+    let source = db.source(one_conn());
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.view, ViewKind::SessionSnapshot);
+    let mut batches = read_all(&source, &plan).await;
+    // One split and one connection: rows come in heap order, sort to be sure.
+    batches.retain(|b| b.num_rows() > 0);
+    let b = concat(&batches);
+    assert_eq!(b.num_rows(), 3);
+    let ids = b.column(0).as_primitive::<Int64Type>();
+    let row = |id: i64| (0..3).find(|i| ids.value(*i) == id).unwrap();
+    let (r1, r2, r3) = (row(1), row(2), row(3));
+    let col = |name: &str| b.column_by_name(name).unwrap().clone();
+
+    // Row 2 is null everywhere but its key.
+    for (i, c) in b.columns().iter().enumerate().skip(1) {
+        assert!(c.is_null(r2), "column {i} is not null");
+    }
+
+    assert!(col("b").as_boolean().value(r1));
+    assert!(!col("b").as_boolean().value(r3));
+    assert_eq!(col("i2").as_primitive::<Int16Type>().value(r1), i16::MIN);
+    assert_eq!(col("i2").as_primitive::<Int16Type>().value(r3), i16::MAX);
+    assert_eq!(col("i4").as_primitive::<Int32Type>().value(r1), i32::MIN);
+    assert_eq!(col("i4").as_primitive::<Int32Type>().value(r3), i32::MAX);
+    assert_eq!(col("i8").as_primitive::<Int64Type>().value(r1), i64::MIN);
+    assert_eq!(col("i8").as_primitive::<Int64Type>().value(r3), i64::MAX);
+    assert_eq!(col("o").as_primitive::<UInt32Type>().value(r1), u32::MAX);
+    assert!(col("f4").as_primitive::<Float32Type>().value(r1).is_nan());
+    assert_eq!(
+        col("f4").as_primitive::<Float32Type>().value(r3),
+        f32::INFINITY
+    );
+    assert_eq!(
+        col("f8").as_primitive::<Float64Type>().value(r1),
+        f64::NEG_INFINITY
+    );
+    assert_eq!(col("f8").as_primitive::<Float64Type>().value(r3), 1e308);
+    assert_eq!(
+        col("n").as_primitive::<Decimal128Type>().value(r1),
+        -123_456_789_123
+    );
+    assert_eq!(
+        col("n").as_primitive::<Decimal128Type>().value(r3),
+        999_999_999_999
+    );
+    assert_eq!(
+        col("nbig").as_primitive::<Decimal256Type>().value(r1),
+        i256::from_string("-12345678901234567890123456789012345678900123456789").unwrap()
+    );
+    assert_eq!(
+        col("nbig").as_primitive::<Decimal256Type>().value(r3),
+        i256::from_i128(1)
+    );
+    assert_eq!(col("t").as_string::<i32>().value(r1), "héllo 🦀");
+    assert_eq!(col("t").as_string::<i32>().value(r3), "");
+    assert_eq!(col("vc").as_string::<i32>().value(r1), "abcde");
+    assert_eq!(
+        col("bp").as_string::<i32>().value(r1),
+        "ab  ",
+        "char(n) keeps its padding"
+    );
+    assert_eq!(col("nm").as_string::<i32>().value(r1), "nm");
+    assert_eq!(col("j").as_string::<i32>().value(r1), r#"{"a": [1, 2]}"#);
+    assert_eq!(
+        col("jb").as_string::<i32>().value(r1),
+        r#"{"a": 2, "b": 1}"#
+    );
+    assert_eq!(col("jb").as_string::<i32>().value(r3), "null");
+    assert_eq!(col("by").as_binary::<i32>().value(r1), &[0x00, 0xff]);
+    assert_eq!(col("by").as_binary::<i32>().value(r3), b"");
+    assert_eq!(
+        col("u").as_fixed_size_binary().value(r1),
+        &[
+            0xa0, 0xee, 0xbc, 0x99, 0x9c, 0x0b, 0x4e, 0xf8, 0xbb, 0x6d, 0x6b, 0xb9, 0xbd, 0x38,
+            0x0a, 0x11
+        ]
+    );
+    // Dates and times against the server's own arithmetic.
+    for (id, r) in [(1, r1), (3, r3)] {
+        let days = oracle_i64(
+            &db,
+            &format!(
+                "SELECT (d - date '1970-01-01')::int8 FROM {}.types WHERE id = {id}",
+                db.schema
+            ),
+        )
+        .await;
+        assert_eq!(
+            i64::from(col("d").as_primitive::<Date32Type>().value(r)),
+            days
+        );
+        for c in ["ts", "tz", "tm"] {
+            let micros = oracle_i64(
+                &db,
+                &format!(
+                    "SELECT (extract(epoch FROM {c}) * 1000000)::int8 FROM {}.types WHERE id = {id}",
+                    db.schema
+                ),
+            )
+            .await;
+            let got = match c {
+                "tm" => col(c).as_primitive::<Time64MicrosecondType>().value(r),
+                _ => col(c).as_primitive::<TimestampMicrosecondType>().value(r),
+            };
+            assert_eq!(got, micros, "{c} of row {id}");
+        }
+    }
+    assert_eq!(
+        col("iv")
+            .as_primitive::<IntervalMonthDayNanoType>()
+            .value(r1),
+        IntervalMonthDayNano::new(14, 3, 14_706_789_000_000)
+    );
+    assert_eq!(
+        col("iv")
+            .as_primitive::<IntervalMonthDayNanoType>()
+            .value(r3),
+        IntervalMonthDayNano::new(-1, -2, -1_000)
+    );
+    let ints = col("ints");
+    let ints = ints.as_list::<i32>();
+    let first = ints.value(r1);
+    let first = first.as_primitive::<Int32Type>();
+    assert_eq!(first.len(), 3);
+    assert_eq!(first.value(0), 1);
+    assert!(first.is_null(1));
+    assert_eq!(first.value(2), 3);
+    assert_eq!(ints.value(r3).len(), 0, "an empty array is an empty list");
+    let at = col("at");
+    let at = at.as_list::<i32>();
+    let texts = at.value(r1);
+    assert_eq!(texts.as_string::<i32>().value(1), "b c");
+    assert!(at.value(r3).is_null(0));
+    assert_eq!(col("md").as_string::<i32>().value(r1), "happy");
+    assert_eq!(col("dom").as_primitive::<Int64Type>().value(r3), i64::MAX);
+    assert_eq!(
+        b.schema()
+            .field_with_name("u")
+            .unwrap()
+            .metadata()
+            .get("ARROW:extension:name")
+            .map(String::as_str),
+        Some("arrow.uuid")
+    );
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn types_without_a_lossless_mapping_are_refused_until_cast() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE odd (id int, tt timetz, m money, ip inet, n numeric);
+         INSERT INTO odd VALUES (1, '04:05:06+02', 12.34, '10.0.0.1/8', 1.5)",
+    )
+    .await;
+    let source = db.source(one_conn());
+    for column in ["tt", "m", "ip", "n"] {
+        let mut req = full(db.table("odd"));
+        req.columns = Some(vec!["id".into(), column.into()]);
+        match source.plan(&req).await {
+            Err(Error::Refused {
+                column: c, reason, ..
+            }) => {
+                assert_eq!(c, column);
+                assert!(reason.contains("cast to"), "{reason}");
+            }
+            other => panic!("{column}: {other:?}"),
+        }
+    }
+    let mut req = full(db.table("odd"));
+    req.casts = BTreeMap::from([
+        ("tt".into(), "text".into()),
+        ("m".into(), "numeric(20,2)".into()),
+        ("ip".into(), "text".into()),
+        ("n".into(), "numeric(10,4)".into()),
+    ]);
+    let plan = source.plan(&req).await.unwrap();
+    let cast = plan.schema.columns.iter().find(|c| c.name == "m").unwrap();
+    assert_eq!(cast.source_type, "money");
+    assert_eq!(cast.cast.as_deref(), Some("numeric(20,2)"));
+    let b = read_all(&source, &plan).await;
+    let b = concat(&b);
+    assert_eq!(b.column(1).as_string::<i32>().value(0), "04:05:06+02");
+    assert_eq!(b.column(2).as_primitive::<Decimal128Type>().value(0), 1234);
+    assert_eq!(b.column(3).as_string::<i32>().value(0), "10.0.0.1/8");
+    assert_eq!(
+        b.column(4).as_primitive::<Decimal128Type>().value(0),
+        15_000
+    );
+    // A bad cast is refused before it reaches the server.
+    let mut bad = full(db.table("odd"));
+    bad.casts = BTreeMap::from([("n".into(), "text; select 1".into())]);
+    assert!(matches!(
+        source.plan(&bad).await,
+        Err(Error::InvalidRequest(_))
+    ));
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn values_a_column_cannot_hold_fail_the_read_with_their_row() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE inf (id int, d date, n numeric(10,2));
+         INSERT INTO inf VALUES (1, '2020-01-01', 1), (2, 'infinity', 'NaN')",
+    )
+    .await;
+    let source = db.source(one_conn());
+    for column in ["d", "n"] {
+        let mut req = full(db.table("inf"));
+        req.columns = Some(vec!["id".into(), column.into()]);
+        let plan = source.plan(&req).await.unwrap();
+        let session = source.open(&plan).await.unwrap();
+        let mut r = session.read(&plan.splits[0]).await.unwrap();
+        match r.next_batch().await {
+            Err(Error::Value { column: c, row, .. }) => {
+                assert_eq!(c, column);
+                assert_eq!(row, 1);
+            }
+            other => panic!("{column}: {other:?}"),
+        }
+    }
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn empty_wide_and_large_inputs() {
+    let Some(db) = Db::new().await else { return };
+    let wide_cols: Vec<String> = (0..400).map(|i| format!("c{i} int4")).collect();
+    db.exec(&format!(
+        "CREATE TABLE empty (id int);
+         CREATE TABLE wide ({});
+         INSERT INTO wide SELECT {} FROM generate_series(1, 50) g;
+         CREATE TABLE large (id int, v text);
+         INSERT INTO large VALUES (1, repeat('x', 64 * 1024 * 1024)), (2, 'small');",
+        wide_cols.join(", "),
+        (0..400)
+            .map(|i| format!("g + {i}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
+    .await;
+    let source =
+        db.source(one_conn())
+            .with_batch_limits(dexaflow_source_postgres::decode::BatchLimits {
+                rows: 1000,
+                bytes: 1 << 20,
+            });
+    let plan = source.plan(&full(db.table("empty"))).await.unwrap();
+    assert_eq!(plan.splits, vec![Split::Whole]);
+    assert_eq!(rows(&read_all(&source, &plan).await), 0);
+
+    let plan = source.plan(&full(db.table("wide"))).await.unwrap();
+    let batches = read_all(&source, &plan).await;
+    assert_eq!(rows(&batches), 50);
+    assert_eq!(batches[0].num_columns(), 400);
+    assert_eq!(
+        batches[0].column(399).as_primitive::<Int32Type>().value(0),
+        400
+    );
+
+    let plan = source.plan(&full(db.table("large"))).await.unwrap();
+    let batches = read_all(&source, &plan).await;
+    // The 64 MiB value is a batch of its own: it is above the byte limit.
+    assert_eq!(batches.len(), 2);
+    assert_eq!(batches[0].num_rows(), 1);
+    assert_eq!(
+        batches[0].column(1).as_string::<i32>().value(0).len(),
+        64 << 20
+    );
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_snapshot_reads_one_state_under_concurrent_writes() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE trips (id int8 PRIMARY KEY, v int8 NOT NULL, pad text);
+         INSERT INTO trips SELECT g, g, repeat('p', 100) FROM generate_series(1, 200000) g;
+         ANALYZE trips;",
+    )
+    .await;
+    let limits = ConnectionLimits {
+        max_connections: 4,
+        target_split_bytes: 4 << 20,
+        ..ConnectionLimits::default()
+    };
+    let source = db.source(limits);
+    let plan = source.plan(&full(db.table("trips"))).await.unwrap();
+    assert_eq!(plan.view, ViewKind::SessionSnapshot);
+    assert_eq!(plan.max_data_tasks, 1);
+    assert_eq!(plan.connections, 4, "the holder and three readers");
+    assert_eq!(
+        plan.splits.len(),
+        3,
+        "{:?} {}",
+        plan.splits,
+        plan.split_reason
+    );
+    assert!(matches!(plan.splits[0], Split::Blocks { start: 0, .. }));
+    assert!(matches!(plan.splits[2], Split::Blocks { end: None, .. }));
+
+    let session = source.open(&plan).await.unwrap();
+    let shown = format!("{session:?}");
+    assert!(
+        shown.contains("SessionSnapshot") && shown.contains("trips"),
+        "{shown}"
+    );
+    // After the snapshot: move rows between blocks, add, delete.
+    let writer = db.other().await;
+    writer
+        .batch_execute(
+            "UPDATE trips SET v = v + 1000000 WHERE id % 3 = 0;
+             DELETE FROM trips WHERE id % 7 = 0;
+             INSERT INTO trips SELECT g, g, 'new' FROM generate_series(200001, 210000) g;",
+        )
+        .await
+        .unwrap();
+
+    // Read the splits in parallel.
+    let mut handles = Vec::new();
+    let session = std::sync::Arc::new(session);
+    for split in plan.splits.clone() {
+        let s = std::sync::Arc::clone(&session);
+        handles.push(tokio::spawn(async move {
+            let mut r = s.read(&split).await.unwrap();
+            let mut ids = Vec::new();
+            let mut sum = 0i64;
+            while let Some(b) = r.next_batch().await.unwrap() {
+                let id = b.column(0).as_primitive::<Int64Type>();
+                let v = b.column(1).as_primitive::<Int64Type>();
+                ids.extend(id.values().iter().copied());
+                sum += v.values().iter().sum::<i64>();
+            }
+            (ids, sum)
+        }));
+    }
+    let mut all = Vec::new();
+    let mut sum = 0i64;
+    for h in handles {
+        let (ids, s) = h.await.unwrap();
+        all.extend(ids);
+        sum += s;
+    }
+    let session = std::sync::Arc::into_inner(session).unwrap();
+    let cost = session.close().await.unwrap();
+    let distinct: BTreeSet<i64> = all.iter().copied().collect();
+    assert_eq!(all.len(), 200_000, "every row once, as of the snapshot");
+    assert_eq!(distinct.len(), 200_000);
+    assert_eq!(distinct.first(), Some(&1));
+    assert_eq!(distinct.last(), Some(&200_000));
+    assert_eq!(sum, (1..=200_000i64).sum::<i64>());
+    // The test server's user may measure: every connection reported.
+    assert_eq!(cost.unmeasured_connections, 0);
+    assert!(cost.statements >= 4, "{cost:?}");
+    assert!(cost.user_seconds + cost.system_seconds > 0.0, "{cost:?}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_source_cost_covers_the_read_itself() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE trips (id int8, pad text);
+         INSERT INTO trips SELECT g, repeat('p', 200) FROM generate_series(1, 200000) g;
+         ANALYZE trips;",
+    )
+    .await;
+    // One connection: the holder reads, and a read adds only its COPY.
+    let source = db.source(one_conn());
+    let plan = source.plan(&full(db.table("trips"))).await.unwrap();
+    assert_eq!(plan.splits.len(), 1);
+    let idle = source.open(&plan).await.unwrap().close().await.unwrap();
+    let session = source.open(&plan).await.unwrap();
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    while r.next_batch().await.unwrap().is_some() {}
+    drop(r);
+    let read = session.close().await.unwrap();
+    assert_eq!(read.statements, idle.statements + 1, "{idle:?} {read:?}");
+    assert!(
+        read.user_seconds + read.system_seconds > idle.user_seconds + idle.system_seconds,
+        "{idle:?} {read:?}"
+    );
+
+    // Two connections: a reader of its own, dropped after one batch, still
+    // reports what its connection cost.
+    let source = db.source(ConnectionLimits {
+        max_connections: 2,
+        ..ConnectionLimits::default()
+    });
+    let plan = source.plan(&full(db.table("trips"))).await.unwrap();
+    let idle = source.open(&plan).await.unwrap().close().await.unwrap();
+    let session = source.open(&plan).await.unwrap();
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    assert!(r.next_batch().await.unwrap().is_some());
+    drop(r);
+    let dropped = session.close().await.unwrap();
+    assert!(dropped.statements > idle.statements, "{idle:?} {dropped:?}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_snapshot_holds_the_schema_and_a_changed_schema_fails() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE s (id int, v int, w text);
+         INSERT INTO s SELECT g, g, 'w' FROM generate_series(1, 10) g;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 2,
+        ..ConnectionLimits::default()
+    });
+    let plan = source.plan(&full(db.table("s"))).await.unwrap();
+
+    // While the session is open the relation cannot be altered.
+    let session = source.open(&plan).await.unwrap();
+    let writer = db.other().await;
+    let err = writer
+        .batch_execute("SET lock_timeout = '200ms'; ALTER TABLE s ADD COLUMN x int")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.code(),
+        Some(&tokio_postgres::error::SqlState::LOCK_NOT_AVAILABLE)
+    );
+    session.close().await.unwrap();
+
+    // A retyped or dropped planned column fails the open, in both views.
+    writer
+        .batch_execute("ALTER TABLE s ALTER COLUMN v TYPE int8")
+        .await
+        .unwrap();
+    match source.open(&plan).await {
+        Err(Error::SchemaChanged {
+            change: SchemaChange::Retyped { column, from, to },
+            ..
+        }) => {
+            assert_eq!(
+                (column.as_str(), from.as_str(), to.as_str()),
+                ("v", "integer", "bigint")
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let mut window_plan = plan.clone();
+    window_plan.view = ViewKind::BoundedWindow;
+    let session = source.open(&window_plan).await.unwrap();
+    assert!(matches!(
+        session.read(&window_plan.splits[0]).await,
+        Err(Error::SchemaChanged { .. })
+    ));
+    writer
+        .batch_execute("ALTER TABLE s DROP COLUMN w")
+        .await
+        .unwrap();
+    let mut no_v = plan.clone();
+    no_v.schema.columns.retain(|c| c.name != "v");
+    match source.open(&no_v).await {
+        Err(Error::SchemaChanged {
+            change: SchemaChange::Dropped(c),
+            ..
+        }) => assert_eq!(c, "w"),
+        other => panic!("{other:?}"),
+    }
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn on_schema_change_decides_the_next_plan() {
+    let Some(db) = Db::new().await else { return };
+    db.exec("CREATE TABLE e (id int, v text)").await;
+    let source = db.source(one_conn());
+    let first = source.plan(&full(db.table("e"))).await.unwrap();
+    db.exec("ALTER TABLE e ADD COLUMN extra int").await;
+    let with = |policy| {
+        let mut r = full(db.table("e"));
+        r.previous_schema = Some(first.schema.clone());
+        r.on_schema_change = policy;
+        r
+    };
+    match source.plan(&with(OnSchemaChange::Fail)).await {
+        Err(Error::SchemaChanged {
+            change: SchemaChange::Added(c),
+            ..
+        }) => assert_eq!(c, "extra"),
+        other => panic!("{other:?}"),
+    }
+    let names = |p: &dexaflow_source_postgres::Plan| {
+        p.schema
+            .columns
+            .iter()
+            .map(|c| c.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let added = source
+        .plan(&with(OnSchemaChange::AddColumns))
+        .await
+        .unwrap();
+    assert_eq!(names(&added), ["id", "v", "extra"]);
+    let ignored = source.plan(&with(OnSchemaChange::IgnoreNew)).await.unwrap();
+    assert_eq!(names(&ignored), ["id", "v"]);
+    assert_eq!(rows(&read_all(&source, &ignored).await), 0);
+    db.exec("ALTER TABLE e ALTER COLUMN v TYPE varchar(10)")
+        .await;
+    assert!(matches!(
+        source.plan(&with(OnSchemaChange::AddColumns)).await,
+        Err(Error::SchemaChanged {
+            change: SchemaChange::Retyped { .. },
+            ..
+        })
+    ));
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_snapshot_budget_refuses_or_falls_back() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE big (id int8, at timestamptz);
+         INSERT INTO big SELECT g, '2020-01-01'::timestamptz + g * interval '1 second'
+           FROM generate_series(1, 20000) g;
+         ANALYZE big;",
+    )
+    .await;
+    let slow = ConnectionLimits {
+        max_connections: 2,
+        read_bytes_per_second: 1,
+        max_snapshot_age: Duration::from_secs(60),
+        ..ConnectionLimits::default()
+    };
+    let source = db.source(slow);
+    match source.plan(&full(db.table("big"))).await {
+        Err(Error::SnapshotTooLong {
+            estimate_seconds,
+            max_seconds,
+        }) => {
+            assert!(estimate_seconds > 60, "{estimate_seconds}");
+            assert_eq!(max_seconds, 60);
+        }
+        other => panic!("{other:?}"),
+    }
+    let mut inc = full(db.table("big"));
+    inc.mode = Mode::Incremental {
+        cursor: "at".into(),
+        safety_lag: Duration::from_secs(0),
+        previous_bound: None,
+    };
+    let plan = source.plan(&inc).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert_eq!(rows(&read_all(&source, &plan).await), 20_000);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn windows_read_past_the_bound_and_leave_the_lag_for_later() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE ev (id int8, at timestamptz, ts timestamp);
+         INSERT INTO ev SELECT g, '2020-01-01 00:00:00+00'::timestamptz + g * interval '1 hour',
+           '2020-01-01 00:00:00'::timestamp + g * interval '1 hour'
+           FROM generate_series(1, 10) g;
+         INSERT INTO ev VALUES (100, now() - interval '1 second', localtimestamp);",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let hour = 3_600_000_000i64;
+    let base = 1_577_836_800_000_000i64; // 2020-01-01 UTC
+    let inc = |cursor: &str, bound: Option<CursorValue>, lag| {
+        let mut r = full(db.table("ev"));
+        r.mode = Mode::Incremental {
+            cursor: cursor.into(),
+            safety_lag: lag,
+            previous_bound: bound,
+        };
+        r
+    };
+    let ids = |batches: &[RecordBatch]| {
+        let mut v: Vec<i64> = batches
+            .iter()
+            .flat_map(|b| b.column(0).as_primitive::<Int64Type>().values().to_vec())
+            .collect();
+        v.sort_unstable();
+        v
+    };
+
+    // Integer cursor: exclusive at the previous bound, no lag.
+    let plan = source
+        .plan(&inc(
+            "id",
+            Some(CursorValue::Integer(8)),
+            Duration::from_secs(600),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        plan.window,
+        Some(Window {
+            column: "id".into(),
+            lower_exclusive: Some(CursorValue::Integer(8)),
+            upper_inclusive: CursorValue::Integer(100),
+        })
+    );
+    assert_eq!(ids(&read_all(&source, &plan).await), [9, 10, 100]);
+
+    // Time cursor with a 10 minute lag: the fresh row waits for the next run,
+    // and the reread starts one lag before the previous bound.
+    let prev = CursorValue::TimestampTz(base + 5 * hour + 300_000_000);
+    let plan = source
+        .plan(&inc("at", Some(prev), Duration::from_secs(600)))
+        .await
+        .unwrap();
+    let w = plan.window.clone().unwrap();
+    assert_eq!(
+        w.lower_exclusive,
+        Some(CursorValue::TimestampTz(base + 5 * hour - 300_000_000))
+    );
+    // The upper bound is the clock minus the lag, below the fresh row.
+    let CursorValue::TimestampTz(upper) = w.upper_inclusive else {
+        panic!("{w:?}");
+    };
+    assert!(upper > base + 10 * hour, "{w:?}");
+    assert_eq!(ids(&read_all(&source, &plan).await), [5, 6, 7, 8, 9, 10]);
+
+    // The same on a timestamp without zone.
+    let plan = source
+        .plan(&inc(
+            "ts",
+            Some(CursorValue::Timestamp(base + 8 * hour)),
+            Duration::from_secs(600),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(ids(&read_all(&source, &plan).await), [8, 9, 10]);
+
+    // Nothing past the bound: no split, no window.
+    let plan = source
+        .plan(&inc(
+            "id",
+            Some(CursorValue::Integer(100)),
+            Duration::from_secs(0),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(plan.splits.len(), 0);
+    assert_eq!(plan.window, None);
+    assert_eq!(rows(&read_all(&source, &plan).await), 0);
+    // A cursor that is not integer or time is refused.
+    db.exec("ALTER TABLE ev ADD COLUMN label text").await;
+    assert!(matches!(
+        source
+            .plan(&inc("label", None, Duration::from_secs(0)))
+            .await,
+        Err(Error::InvalidRequest(_))
+    ));
+    assert!(matches!(
+        source
+            .plan(&inc("nope", None, Duration::from_secs(0)))
+            .await,
+        Err(Error::InvalidRequest(_))
+    ));
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn key_ranges_for_relations_without_physical_ranges() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE k (id int8, nk int8, pad text) PARTITION BY RANGE (id);
+         CREATE TABLE k1 PARTITION OF k FOR VALUES FROM (MINVALUE) TO (MAXVALUE);
+         CREATE INDEX ON k (id);
+         CREATE INDEX ON k (nk);
+         INSERT INTO k SELECT g, CASE WHEN g % 10 = 0 THEN NULL ELSE g END, repeat('p', 200)
+           FROM generate_series(1, 100000) g;
+         ANALYZE k;
+         CREATE VIEW kv AS SELECT * FROM k;",
+    )
+    .await;
+    let limits = ConnectionLimits {
+        max_connections: 4,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    };
+    let source = db.source(limits);
+    let mut req = full(db.table("k"));
+    req.split_key = Some("id".into());
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.splits.len(), 3, "{}", plan.split_reason);
+    assert!(matches!(plan.splits[0], Split::KeyRange { low: None, .. }));
+    let batches = read_all(&source, &plan).await;
+    let ids: BTreeSet<i64> = batches
+        .iter()
+        .flat_map(|b| b.column(0).as_primitive::<Int64Type>().values().to_vec())
+        .collect();
+    assert_eq!(rows(&batches), 100_000);
+    assert_eq!(ids.len(), 100_000);
+
+    // A key with nulls is one read.
+    req.split_key = Some("nk".into());
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.splits, vec![Split::Whole]);
+    assert!(
+        plan.split_reason.contains("has nulls"),
+        "{}",
+        plan.split_reason
+    );
+    assert_eq!(rows(&read_all(&source, &plan).await), 100_000);
+    // A key without an index is one read.
+    req.split_key = Some("pad".into());
+    assert!(matches!(
+        source.plan(&req).await,
+        Err(Error::InvalidRequest(_))
+    ));
+    // No key: one read.
+    req.split_key = None;
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.splits, vec![Split::Whole]);
+    // A view shows no index of its own: one read, never a guess.
+    let mut view = full(db.table("kv"));
+    view.split_key = Some("id".into());
+    let plan = source.plan(&view).await.unwrap();
+    assert_eq!(plan.splits, vec![Split::Whole]);
+    assert!(
+        plan.split_reason.contains("no valid btree index"),
+        "{}",
+        plan.split_reason
+    );
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_never_exceed_the_connection_limit() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE c (id int8, pad text);
+         INSERT INTO c SELECT g, repeat('p', 500) FROM generate_series(1, 20000) g;
+         ANALYZE c;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 2,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let mut plan = source.plan(&full(db.table("c"))).await.unwrap();
+    // A plan for two readers, opened with a limit of two: the holder takes
+    // one connection, so one reader at a time.
+    plan.splits = vec![
+        Split::Blocks {
+            start: 0,
+            end: Some(10),
+        },
+        Split::Blocks {
+            start: 10,
+            end: None,
+        },
+    ];
+    let session = source.open(&plan).await.unwrap();
+    let first = session.read(&plan.splits[0]).await.unwrap();
+    let waiting =
+        tokio::time::timeout(Duration::from_millis(300), session.read(&plan.splits[1])).await;
+    assert!(waiting.is_err(), "a second reader started past the limit");
+    drop(first);
+    let mut second = session.read(&plan.splits[1]).await.unwrap();
+    while second.next_batch().await.unwrap().is_some() {}
+    assert!(matches!(
+        session
+            .read(&Split::Blocks {
+                start: 99,
+                end: None
+            })
+            .await,
+        Err(Error::InvalidRequest(_))
+    ));
+    drop(second);
+    session.close().await.unwrap();
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_role_that_cannot_measure_still_reads() {
+    let Some(db) = Db::new().await else { return };
+    let role = format!("{}_reader", db.schema);
+    db.exec(&format!(
+        "CREATE TABLE r (id int); INSERT INTO r VALUES (1), (2);
+         DROP ROLE IF EXISTS {role}; CREATE ROLE {role} LOGIN;
+         GRANT USAGE ON SCHEMA {s} TO {role}; GRANT SELECT ON r TO {role};",
+        s = db.schema
+    ))
+    .await;
+    let mut config = db.config.clone();
+    config.user(&role);
+    let source = PostgresSource::new(config, one_conn());
+    let plan = source.plan(&full(db.table("r"))).await.unwrap();
+    assert_eq!(plan.planning_cost.unmeasured_connections, 1);
+    let session = source.open(&plan).await.unwrap();
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    assert_eq!(r.next_batch().await.unwrap().unwrap().num_rows(), 2);
+    assert!(r.next_batch().await.unwrap().is_none());
+    assert_eq!(r.rows(), 2);
+    drop(r);
+    let cost = session.close().await.unwrap();
+    assert_eq!(cost.unmeasured_connections, 1);
+    assert_eq!(cost.statements, 0);
+    // Every connection of a parallel read is counted: the holder and one
+    // per split.
+    db.exec("INSERT INTO r SELECT g FROM generate_series(3, 50000) g; ANALYZE r")
+        .await;
+    let mut config = db.config.clone();
+    config.user(&role);
+    let parallel = PostgresSource::new(
+        config,
+        ConnectionLimits {
+            max_connections: 3,
+            target_split_bytes: 64 << 10,
+            ..ConnectionLimits::default()
+        },
+    );
+    let plan = parallel.plan(&full(db.table("r"))).await.unwrap();
+    assert_eq!(plan.splits.len(), 2, "{}", plan.split_reason);
+    let batches = read_all(&parallel, &plan).await;
+    assert_eq!(rows(&batches), 50_000);
+    let session = parallel.open(&plan).await.unwrap();
+    for split in &plan.splits {
+        let mut r = session.read(split).await.unwrap();
+        while r.next_batch().await.unwrap().is_some() {}
+        assert!(r.next_batch().await.unwrap().is_none(), "the end is sticky");
+    }
+    assert_eq!(session.close().await.unwrap().unmeasured_connections, 3);
+    // Turning measurement off counts the connection unmeasured too.
+    let off = db.source(one_conn()).with_cost_mode(CostMode::Off);
+    let plan = off.plan(&full(db.table("r"))).await.unwrap();
+    assert_eq!(plan.planning_cost.statements, 0);
+    assert_eq!(plan.planning_cost.unmeasured_connections, 1);
+    db.exec(&format!(
+        "REVOKE ALL ON SCHEMA {s} FROM {role}; REVOKE ALL ON r FROM {role}; DROP ROLE {role}",
+        s = db.schema
+    ))
+    .await;
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_measurement_the_server_refuses_for_another_reason_fails() {
+    let Some(db) = Db::new().await else { return };
+    db.exec("CREATE TABLE t (id int8)").await;
+    // Postgres refuses log_statement_stats while a per module statistic is
+    // on: that is not a missing privilege, so the read must not go on
+    // silently unmeasured.
+    let mut config = db.config.clone();
+    config.options("-c log_parser_stats=on");
+    let source = PostgresSource::new(config, one_conn());
+    let err = source.plan(&full(db.table("t"))).await.unwrap_err();
+    assert!(err.to_string().contains("log_statement_stats"), "{err}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn discovery_lists_relations_and_their_mappings() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE d1 (id int8, at timetz);
+         CREATE VIEW d2 AS SELECT id FROM d1;
+         CREATE TABLE dp (id int) PARTITION BY RANGE (id);
+         CREATE TABLE dp1 PARTITION OF dp FOR VALUES FROM (0) TO (10);",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let all = source.discover().await.unwrap();
+    let mine: Vec<_> = all.iter().filter(|r| r.table.schema == db.schema).collect();
+    let names: Vec<(&str, &str)> = mine
+        .iter()
+        .map(|r| (r.table.name.as_str(), r.kind.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [("d1", "table"), ("d2", "view"), ("dp", "partitioned_table")],
+        "partitions are listed through their parent"
+    );
+    let d1 = mine[0];
+    assert_eq!(d1.columns[0].source_type, "bigint");
+    assert!(d1.columns[0].mapping.is_ok());
+    assert_eq!(d1.columns[1].source_type, "time with time zone");
+    assert!(d1.columns[1].mapping.is_err());
+    // Unknown relations fail the plan by name.
+    assert!(matches!(
+        source.plan(&full(db.table("nope"))).await,
+        Err(Error::InvalidRequest(m)) if m.contains("does not exist")
+    ));
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn partitioned_tables_estimate_their_leaves() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE pt (id int8, pad text) PARTITION BY RANGE (id);
+         CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (50001);
+         CREATE TABLE pt2 PARTITION OF pt FOR VALUES FROM (50001) TO (100001);
+         CREATE INDEX ON pt (id);
+         INSERT INTO pt SELECT g, repeat('p', 100) FROM generate_series(1, 100000) g;
+         ANALYZE pt;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let mut req = full(db.table("pt"));
+    req.split_key = Some("id".into());
+    let plan = source.plan(&req).await.unwrap();
+    assert!(plan.estimate.rows >= 90_000, "{:?}", plan.estimate);
+    assert_eq!(plan.splits.len(), 3, "{}", plan.split_reason);
+    assert_eq!(rows(&read_all(&source, &plan).await), 100_000);
+    db.drop().await;
+}

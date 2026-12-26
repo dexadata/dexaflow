@@ -8,6 +8,11 @@ It is experimental and off by default. The agent starts the binary,
 `dexaflow-engine`, as a child process; the contract between the two is files,
 environment variables and exit codes, so the engine needs no gRPC client.
 
+| Crate | What it is |
+|---|---|
+| `crates/dexaflow-engine` | The binary the agent starts. |
+| `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
+
 ## Working here
 
 The toolchain is pinned in `rust-toolchain.toml`; `rustup` installs it on the
@@ -66,6 +71,14 @@ agent's real process runner next to today's path. Both look for the binary in
 `DEXAFLOW_ENGINE_CONTRACT_BINARY`, then in `engine/target/`, and skip without
 one; with the variable set, a missing binary fails them. The `check` job of
 `.github/workflows/engine.yaml` runs both against its release build.
+The conformance kit of a connector runs against a real server. For the
+Postgres source, point `DEXAFLOW_ENGINE_TEST_PG` at a server where the user
+may create schemas and roles (a superuser of a throwaway instance); without
+it those tests skip locally and fail under CI:
+
+```sh
+export DEXAFLOW_ENGINE_TEST_PG="host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres"
+```
 
 ## Rules
 
