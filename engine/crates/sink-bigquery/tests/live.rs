@@ -141,6 +141,10 @@ fn ids(r: std::ops::Range<i64>) -> RecordBatch {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one live scenario whose steps build on each other"
+)]
 async fn appends_conflicts_and_replace_against_bigquery() {
     let Some(live) = Live::new() else { return };
     let target = live.table("dexaflow_live_protocol");
@@ -153,23 +157,33 @@ async fn appends_conflicts_and_replace_against_bigquery() {
         cursor_to: to.map(|c| Cursor(c.into())),
     };
 
-    let g1 = generation("r1");
-    let m = stage(&sink, &g1, ids(0..100)).await;
-    let r = run_commit_task(
+    let first = generation("r1");
+    let marker = stage(&sink, &first, ids(0..100)).await;
+    let report = run_commit_task(
         &sink,
-        commit(&g1, LoadMode::Append, Expected::Cursor(None), Some("100")),
-        std::slice::from_ref(&m),
+        commit(
+            &first,
+            LoadMode::Append,
+            Expected::Cursor(None),
+            Some("100"),
+        ),
+        std::slice::from_ref(&marker),
         &AssumeLive,
         &NoObserver,
     )
     .await
     .unwrap();
-    assert_eq!(r.outcome, CommitOutcome::Applied);
+    assert_eq!(report.outcome, CommitOutcome::Applied);
     // A later try of the same commit finds it applied.
     let again = run_commit_task(
         &live.sink(&target, 2),
-        commit(&g1, LoadMode::Append, Expected::Cursor(None), Some("100")),
-        &[m],
+        commit(
+            &first,
+            LoadMode::Append,
+            Expected::Cursor(None),
+            Some("100"),
+        ),
+        std::slice::from_ref(&marker),
         &AssumeLive,
         &NoObserver,
     )
@@ -178,12 +192,12 @@ async fn appends_conflicts_and_replace_against_bigquery() {
     assert_eq!(again.outcome, CommitOutcome::AlreadyApplied);
 
     let g2 = generation("r2");
-    let m = stage(&sink, &g2, ids(100..150)).await;
+    let second_marker = stage(&sink, &g2, ids(100..150)).await;
     // Planned from a stale cursor: a conflict.
     let err = run_commit_task(
         &sink,
         commit(&g2, LoadMode::Append, Expected::Cursor(None), Some("150")),
-        std::slice::from_ref(&m),
+        std::slice::from_ref(&second_marker),
         &AssumeLive,
         &NoObserver,
     )
@@ -197,7 +211,7 @@ async fn appends_conflicts_and_replace_against_bigquery() {
             Expected::Cursor(Some(Cursor("100".into()))),
             Some("150"),
         ),
-        &[m],
+        &[second_marker],
         &AssumeLive,
         &NoObserver,
     )
@@ -208,7 +222,7 @@ async fn appends_conflicts_and_replace_against_bigquery() {
 
     // A full refresh replaces everything in one transaction.
     let g3 = generation("r3");
-    let m = stage(&sink, &g3, ids(0..7)).await;
+    let third_marker = stage(&sink, &g3, ids(0..7)).await;
     run_commit_task(
         &sink,
         commit(
@@ -217,13 +231,70 @@ async fn appends_conflicts_and_replace_against_bigquery() {
             Expected::Replaces(Some(CommitId::of(&stream(), &g2))),
             None,
         ),
-        &[m],
+        &[third_marker],
         &AssumeLive,
         &NoObserver,
     )
     .await
     .unwrap();
     assert_eq!(sink.read_cursor().await.unwrap().unwrap().cursor, None);
+
+    // The target never expires, whatever the stage it was made from did.
+    let options = live.warehouse().table_options(&target).await.unwrap();
+    assert!(
+        options
+            .iter()
+            .all(|(name, _)| name != "expiration_timestamp"),
+        "{options:?}"
+    );
+
+    // The script's own answer for a commit already in the log, without the
+    // sink's check in front of it.
+    let warehouse = live.warehouse();
+    let tables = dexaflow_sink_bigquery::Tables::of(target.clone()).unwrap();
+    let applied = dexaflow_sink_bigquery::Publish {
+        tables: tables.clone(),
+        stage: None,
+        columns: vec![],
+        mode: LoadMode::Append,
+        expected: Expected::Replaces(Some(CommitId::of(&stream(), &g3))),
+        commit_id: CommitId::of(&stream(), &g3),
+        cursor_to: None,
+        stream: "t/d/live".into(),
+        generation: g3.key(),
+        rows: 0,
+    };
+    let id = format!("dexaflow_live_again_{}", std::process::id());
+    assert_eq!(
+        warehouse.publish(&id, &applied).await.unwrap(),
+        dexaflow_sink_bigquery::PublishOutcome::AlreadyApplied
+    );
+
+    // Two generations planned from the same head, published at once: one
+    // applies, the other conflicts or loses to the concurrent transaction,
+    // and the head moves once.
+    let head = sink.read_cursor().await.unwrap().unwrap();
+    let racer = |run: &str| dexaflow_sink_bigquery::Publish {
+        commit_id: CommitId::of(&stream(), &generation(run)),
+        generation: generation(run).key(),
+        expected: Expected::Replaces(Some(head.commit_id.clone())),
+        mode: LoadMode::Append,
+        ..applied.clone()
+    };
+    let (a, b) = (racer("race_a"), racer("race_b"));
+    let pid = std::process::id();
+    let (job_a, job_b) = (
+        format!("dexaflow_live_race_a_{pid}"),
+        format!("dexaflow_live_race_b_{pid}"),
+    );
+    let (ra, rb) = tokio::join!(warehouse.publish(&job_a, &a), warehouse.publish(&job_b, &b));
+    let applied_count = [&ra, &rb]
+        .iter()
+        .filter(|r| matches!(r, Ok(dexaflow_sink_bigquery::PublishOutcome::Applied)))
+        .count();
+    assert_eq!(applied_count, 1, "{ra:?} {rb:?}");
+    let after = sink.read_cursor().await.unwrap().unwrap();
+    assert!(after.commit_id == a.commit_id || after.commit_id == b.commit_id);
     live.drop(&target).await;
 }
 
