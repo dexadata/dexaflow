@@ -51,8 +51,8 @@ const (
 // Credentials are the inputs to token issuance.
 type Credentials = authn.Credentials
 
-// Authenticator issues and validates authentication tokens. The MVP ships a
-// JWT implementation; the interface keeps OIDC/LDAP pluggable (ADR 0008).
+// Authenticator issues and validates authentication tokens. The server ships a
+// JWT implementation; the interface keeps other providers pluggable (ADR 0008).
 type Authenticator = authn.Authenticator
 
 // UserStore loads users for authentication. storage implements it.

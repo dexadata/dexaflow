@@ -87,7 +87,7 @@ def _on_kill_at_sigterm(op, class_name: str):
     pid = os.getpid()
     fired = False
 
-    def _handler(signum, frame):
+    def _handler(signum, _frame):
         nonlocal fired
         if os.getpid() != pid:
             # A forked child (multiprocessing, os.fork) inherited this handler.

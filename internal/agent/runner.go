@@ -511,9 +511,10 @@ func (r *Runner) pushReturnValue(ctx context.Context) error {
 		ContentType: "application/json",
 	})
 	if status.Code(err) == codes.Unimplemented {
-		// XCom persistence lands in Phase 4; until then a return value is not
-		// stored, but that must not fail an otherwise-successful task.
-		slog.Warn("control plane does not implement XCom yet; dropping return value")
+		// A control plane that does not serve PushXCom (one older than the XCom
+		// store) cannot keep the return value; that must not fail an
+		// otherwise-successful task.
+		slog.Warn("control plane does not accept XCom pushes; dropping return value")
 		return nil
 	}
 	if err != nil {

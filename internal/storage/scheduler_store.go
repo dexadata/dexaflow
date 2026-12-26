@@ -1337,7 +1337,7 @@ func (s *SchedulerStore) MarkTaskDispatchLost(ctx context.Context, taskInstanceI
 	if err != nil {
 		return false, fmt.Errorf("marking task dispatch-lost: %w", err)
 	}
-	return n > 0, nil
+	return n == 1, nil
 }
 
 // MarkTaskStartExpired fails one queued TI whose task pod never started before
@@ -1357,7 +1357,7 @@ func (s *SchedulerStore) MarkTaskStartExpired(ctx context.Context, taskInstanceI
 	if err != nil {
 		return false, fmt.Errorf("marking task start-expired: %w", err)
 	}
-	return n > 0, nil
+	return n == 1, nil
 }
 
 // ListRunningTasks returns the `running`, non-warm TIs that have been running

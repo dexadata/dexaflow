@@ -100,8 +100,8 @@ func registerUI(r gin.IRouter, tokenTTLSecs int, ui UIDeps, pools bool, session 
 }
 
 // uiConfigHandler returns the UI ConfigResponse (Airflow 3.2.1 shape). It keeps
-// every spec-required field present; values stay minimal for the MVP (Phase 5.3
-// tunes them). theme is the operator's Chakra theme (#1289), or null when none
+// every spec-required field present, with Dexaflow's values where it has one and
+// the spec's defaults otherwise. theme is the operator's Chakra theme (#1289), or null when none
 // is configured: required-but-nullable in the spec, read as "no custom
 // theme". is_db_isolation_mode is intentionally absent: it is not
 // part of the 3.2.1 ConfigResponse.

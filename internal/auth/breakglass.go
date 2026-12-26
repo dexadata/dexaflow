@@ -96,6 +96,3 @@ func (l BreakGlassList) Unscoped() []string {
 	}
 	return out
 }
-
-// Len is the number of entries.
-func (l BreakGlassList) Len() int { return len(l.entries) }

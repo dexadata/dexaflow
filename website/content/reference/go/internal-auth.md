@@ -50,7 +50,6 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
   - [func NewBreakGlassList\(raw \[\]string\) BreakGlassList](<#NewBreakGlassList>)
   - [func \(l BreakGlassList\) Allows\(tenant, email string\) bool](<#BreakGlassList.Allows>)
   - [func \(l BreakGlassList\) Entries\(\) \[\]BreakGlassEntry](<#BreakGlassList.Entries>)
-  - [func \(l BreakGlassList\) Len\(\) int](<#BreakGlassList.Len>)
   - [func \(l BreakGlassList\) Lists\(email string\) bool](<#BreakGlassList.Lists>)
   - [func \(l BreakGlassList\) Names\(tenant, email string\) bool](<#BreakGlassList.Names>)
   - [func \(l BreakGlassList\) Unscoped\(\) \[\]string](<#BreakGlassList.Unscoped>)
@@ -651,7 +650,7 @@ Error names the reason only.
 <a name="Authenticator"></a>
 ## type [Authenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/auth.go#L56>)
 
-Authenticator issues and validates authentication tokens. The MVP ships a JWT implementation; the interface keeps OIDC/LDAP pluggable \(ADR 0008\).
+Authenticator issues and validates authentication tokens. The server ships a JWT implementation; the interface keeps other providers pluggable \(ADR 0008\).
 
 ```go
 type Authenticator = authn.Authenticator
@@ -718,15 +717,6 @@ func (l BreakGlassList) Entries() []BreakGlassEntry
 ```
 
 Entries returns the parsed entries, in the configured order.
-
-<a name="BreakGlassList.Len"></a>
-### func \(BreakGlassList\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L101>)
-
-```go
-func (l BreakGlassList) Len() int
-```
-
-Len is the number of entries.
 
 <a name="BreakGlassList.Lists"></a>
 ### func \(BreakGlassList\) [Lists](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/breakglass.go#L75>)
