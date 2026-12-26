@@ -1,0 +1,187 @@
+# The pipeline of engine/, the Rust workspace of Dexa Engine (ADR 0126).
+#
+# Independent of the Go pipeline in both directions: a pull request that does
+# not touch engine/ runs one small job here that says so and nothing else, and
+# a pull request that only touches engine/ compiles no Rust in ci.yaml. What
+# ties the two is the agent's child contract; its test joins this workflow
+# with the first task the agent launches through the engine (#2943).
+#
+# The bar is the one the Go code has (ADR 0126 item 7): formatting, lint with
+# warnings as errors, tests under a coverage floor, mutation testing, and a
+# dependency policy for advisories, licenses and sources. All of it runs in
+# one job, so the workflow costs two concurrent jobs at most.
+#
+# "Engine (Rust)" is the one result to read, and the one to require if this
+# ever becomes a required check: it passes at once when nothing under engine/
+# changed. The weekly run exists for advisories published against a
+# dependency that no pull request touched.
+name: Engine
+
+on:
+  push:
+    branches: [main, "release-*"]
+  pull_request:
+    branches: [main, "release-*"]
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Line coverage floor of the workspace (ADR 0011, ADR 0101).
+  COVERAGE_FLOOR: "90"
+
+jobs:
+  changes:
+    name: Engine paths changed
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      engine: ${{ steps.diff.outputs.engine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Did engine/ or this workflow change
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          # Outside a pull request and the merge queue there is no base to
+          # compare with (push, schedule, manual): run everything.
+          if [ "$EVENT" != "pull_request" ] && [ "$EVENT" != "merge_group" ]; then
+            echo "engine=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --quiet "$BASE...$HEAD" -- engine .github/workflows/engine.yaml; then
+            echo "engine=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing under engine/ changed: the Rust jobs do not run."
+          else
+            echo "engine=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    name: Format, lint, test, coverage, mutation, dependency policy
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install the pinned toolchain
+        run: |
+          # rustup reads engine/rust-toolchain.toml and installs exactly that
+          # release with its components.
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo tools, registry and build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-llvm-cov
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-mutants
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            engine/target
+          # The tool versions live in this file, so the file is part of the key.
+          key: engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml', '.github/workflows/engine.yaml') }}-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: |
+            engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml', '.github/workflows/engine.yaml') }}-
+
+      - name: Install cargo-llvm-cov, cargo-deny and cargo-mutants
+        run: |
+          # Built from source at an exact version with the lock file each tool
+          # publishes. The versions are written in the install lines so
+          # scripts/check-workflow-pins.sh can read them. The cache above
+          # makes this a no-op after the first run.
+          have() { cargo "$1" --version 2>/dev/null | grep -qF "$2"; }
+          have llvm-cov 0.9.4 || cargo install --locked cargo-llvm-cov@0.9.4
+          have deny 0.22.3 || cargo install --locked cargo-deny@0.22.3
+          have mutants 27.1.0 || cargo install --locked cargo-mutants@27.1.0
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Lint (warnings are errors)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests under the coverage floor
+        run: cargo llvm-cov --workspace --locked --fail-under-lines "$COVERAGE_FLOOR"
+
+      - name: Mutation testing
+        run: |
+          # Every mutant of the workspace while it is small. When a full run
+          # stops fitting a pull request, this becomes `--in-diff` here and
+          # the full run moves to a schedule, as the Go side did (ADR 0101).
+          cargo mutants --workspace
+
+      - name: Dependency policy (advisories, licenses, sources)
+        run: cargo deny check
+
+      - name: Release build answers its version
+        env:
+          DEXAFLOW_VERSION: ci-${{ github.sha }}
+        run: |
+          cargo build --release --locked
+          got=$(./target/release/dexaflow-engine --version)
+          echo "$got"
+          [ "$got" = "dexaflow-engine ci-${GITHUB_SHA}" ]
+
+      - name: Tests first (ADR 0011)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The same best effort heuristic the Go side has: production Rust
+          # changed with no test changed is worth a second look in review.
+          changed=$(git diff "$BASE...$HEAD" -- '*.rs' | grep -c '^+' || true)
+          tests=$(git diff "$BASE...$HEAD" -- '*.rs' | grep -cE '^\+.*(#\[test\]|#\[cfg\(test\)\]|assert(_eq|_ne)?!)' || true)
+          echo "Added Rust lines: $changed, of which test lines: $tests"
+          if [ "$changed" -gt 0 ] && [ "$tests" -eq 0 ]; then
+            echo "::warning::Rust code changed without a test change. Verify ADR 0011 was followed."
+          fi
+
+  engine:
+    name: Engine (Rust)
+    needs: [changes, check]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: One result for the whole pipeline
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CHANGED: ${{ needs.changes.outputs.engine }}
+          CHECK: ${{ needs.check.result }}
+        run: |
+          echo "changes=$CHANGES engine=$CHANGED check=$CHECK"
+          [ "$CHANGES" = "success" ] || { echo "::error::Could not tell whether engine/ changed."; exit 1; }
+          if [ "$CHANGED" != "true" ]; then
+            echo "engine/ did not change: nothing to check."
+            exit 0
+          fi
+          [ "$CHECK" = "success" ] || { echo "::error::The engine checks did not pass ($CHECK)."; exit 1; }
