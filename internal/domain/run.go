@@ -197,6 +197,12 @@ type DagRegistered struct {
 	// SpecHash is the hash the version is stored under: the request's, or
 	// the hash after SecretGate marked the spec.
 	SpecHash string
+	// Current reports whether the registered content is the DAG's current
+	// version afterwards; CurrentVersion is that current version's label.
+	// A register of content an older version already holds creates nothing
+	// and leaves another version current.
+	Current        bool
+	CurrentVersion string
 }
 
 // DagRun is an execution of a DAG, identified by dag_id + run_id.

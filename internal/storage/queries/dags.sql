@@ -95,6 +95,12 @@ SELECT * FROM dag_versions
 WHERE dag_versions.dag_id = $1 AND dag_versions.spec_hash = $2
   AND EXISTS (SELECT 1 FROM dags d WHERE d.id = dag_versions.dag_id AND d.tenant_id = $3);
 
+-- name: GetDagVersionLabel :one
+-- The label of a version of a dag of the given tenant, by its id.
+SELECT v.version FROM dag_versions v
+JOIN dags d ON d.id = v.dag_id
+WHERE v.id = $1 AND d.tenant_id = $2;
+
 -- name: InsertDagVersion :one
 -- The row is inserted only under a dag of the given tenant (#508): a dag id of
 -- another tenant inserts nothing and the query returns no row.

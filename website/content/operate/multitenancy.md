@@ -198,7 +198,7 @@ The operator sets these through the service API; `0` or unset means no limit:
 
 | Limit | What it bounds |
 |---|---|
-| `max_dags` | DAGs the tenant may have. New versions of existing DAGs are always accepted. |
+| `max_dags` | DAGs the tenant may have. New versions of existing DAGs are always accepted. First registers of new DAGs at the same time are decided one after the other, so they never take the tenant past the limit. |
 | `max_runs_per_day` | Runs, manual and scheduled, created per UTC day. |
 | `min_schedule_interval_seconds` | The shortest gap a DAG's schedule may leave between runs. |
 | `max_task_pool_slots` | The largest `pool_slots` (task size) any task may have. |

@@ -533,6 +533,8 @@ type Querier interface {
 	// A version by id, only when its DAG belongs to the given tenant (#508).
 	// dag_versions has no tenant_id of its own; the tenant is its DAG's.
 	GetDagVersionInTenant(ctx context.Context, arg GetDagVersionInTenantParams) (DagVersion, error)
+	// The label of a version of a dag of the given tenant, by its id.
+	GetDagVersionLabel(ctx context.Context, arg GetDagVersionLabelParams) (string, error)
 	// Unscoped, like GetDagVersionByID: the spec cache's batch fill for a warm
 	// pool reconcile tick, which reads the versions of its own targets (#1707).
 	GetDagVersionsByIDs(ctx context.Context, ids []pgtype.UUID) ([]DagVersion, error)
@@ -1843,6 +1845,12 @@ type Querier interface {
 	// the previous release archived carries epoch 0, so its try reads as epoch 0
 	// alone. Epoch 0 is always read as well, since every pre-upgrade log has it.
 	TryAttemptEpochBounds(ctx context.Context, arg TryAttemptEpochBoundsParams) (TryAttemptEpochBoundsRow, error)
+	// Serializes the registers that would create a DAG in a tenant with
+	// max_dags, until their transactions end, so each one counts the DAGs the
+	// one before it committed (#2830). It does not wait: the caller retries for
+	// a bounded time, so a burst of first registers cannot each hold a pool
+	// connection without limit.
+	TryLockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) (bool, error)
 	// Rewrite one row's ciphertext in place during a key rotation. It touches only
 	// the two encrypted columns, so a re-encryption can never alter a connection's
 	// identity, host, or any field a user set.
