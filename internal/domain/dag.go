@@ -311,6 +311,9 @@ type TaskSpec struct {
 	Execution   *Execution          `json:"execution,omitempty"`
 	XComInput   map[string][]string `json:"xcom_input,omitempty"`
 	XComSchema  map[string]any      `json:"xcom_schema,omitempty"`
+	// Mapping makes the task a mapped task (ADR 0131): it runs as one
+	// instance per item of its mapped arguments. Set only on type python.
+	Mapping *TaskMapping `json:"mapping,omitempty"`
 	// CallArgs carries TaskFlow literal call arguments captured at compile time
 	// (#115). The agent serializes the whole map as a single env var
 	// LEOFLOW_CALL_ARGS_JSON; the runtime decodes and delivers each value to
@@ -485,6 +488,7 @@ func (d *DAGSpec) Validate() error {
 		d.validateExecutionMetadata,
 		d.validateTaskPlacement,
 		d.validateBranches,
+		d.validateTaskMappings,
 	} {
 		if err := check(); err != nil {
 			return err

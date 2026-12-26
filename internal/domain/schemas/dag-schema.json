@@ -650,6 +650,33 @@
         "xcom_schema": {
           "type": "object",
           "description": "Optional JSON Schema for XCom output validation."
+        },
+        "mapping": {
+          "type": "object",
+          "description": "Dynamic task mapping (ADR 0131, experimental): the task runs as one instance per item, expanded by the scheduler. Set only on type=python, by @task .expand() and .partial().expand().",
+          "additionalProperties": false,
+          "required": ["expand"],
+          "properties": {
+            "expand": {
+              "type": "array",
+              "description": "The mapped arguments in call order; several expand to their cartesian product, the last varying fastest.",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["param"],
+                "properties": {
+                  "param": {"type": "string", "minLength": 1, "description": "The function parameter that receives one item."},
+                  "values": {"type": "array", "minItems": 1, "description": "A literal list to map over."},
+                  "from_task": {"type": "string", "minLength": 1, "description": "The upstream task whose whole return value (a list, or a dict as [key, value] pairs) is mapped over."}
+                },
+                "oneOf": [
+                  {"required": ["values"]},
+                  {"required": ["from_task"]}
+                ]
+              }
+            }
+          }
         }
       },
       "allOf": [
