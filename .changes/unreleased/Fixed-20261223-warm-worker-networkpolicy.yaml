@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+  **The task network policy also applies to warm workers** (#2886): warm
+  worker pods (`execution.warmPoolsEnabled`) carry `leoflow.io/warm-worker`
+  rather than the `leoflow.io/run-id` label the task egress NetworkPolicy
+  selects on, so the policy did not cover them. The chart now renders
+  `<release>-warm-workers` with the same rules for those pods.
+time: 2026-12-23T18:40:00.000000000+00:00
