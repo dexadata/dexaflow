@@ -132,6 +132,12 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 
 ## Constants
 
+<a name="DefaultRegisterBodyBytes"></a>DefaultRegisterBodyBytes caps the body of a register and its dry run when server.max\_upload\_body\_bytes is 0 \(\#2818\): a compiled spec is far smaller \(a source mode dag.py is capped at domain.MaxSourceModeBytes\), and without a cap the handler would read any body whole into memory. The dbt manifest route has a cap of its own \(MaxDbtManifestBodyBytes\).
+
+```go
+const DefaultRegisterBodyBytes = 32 << 20
+```
+
 <a name="DefaultUIAutoRefreshIntervalSeconds"></a>DefaultUIAutoRefreshIntervalSeconds is the value returned by /ui/config when no explicit override is configured. Lite overrides it to 1s for a snappy inner loop. 5s is what a team watching runs progress expects, and one api process serves about 1,400 open tabs of a page with a run in progress at that rate \(Experiment 4, \#1196\); it was 30s before v0.5.9.
 
 ```go
@@ -489,7 +495,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L101-L179>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L102-L180>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -853,7 +859,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L408>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L409>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -862,7 +868,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L292-L351>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L293-L352>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -1040,7 +1046,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L184-L228>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L185-L229>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1384,7 +1390,7 @@ type SchemaChecker interface {
 ```
 
 <a name="ServerDeps"></a>
-## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L97>)
+## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L98>)
 
 ServerDeps are the server\-wide HTTP settings \(server.\* in the config\) and the edition gates.
 
@@ -1415,7 +1421,8 @@ type ServerDeps struct {
     // MaxRequestBodyBytes (server.max_request_body_bytes) and
     // MaxUploadBodyBytes (server.max_upload_body_bytes) cap request bodies,
     // the second on the routes that take a DAG's code or spec (BodyLimit).
-    // Non-positive (the default) leaves those routes unlimited.
+    // Non-positive (the default) leaves those routes unlimited, except the
+    // register and its dry run, which read at most DefaultRegisterBodyBytes.
     MaxRequestBodyBytes int64
     MaxUploadBodyBytes  int64
     // Pools registers the named-pool CRUD as real endpoints (ADR 0053). The
@@ -1468,7 +1475,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L355-L397>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L356-L398>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1672,7 +1679,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L231-L288>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L232-L289>)
 
 UIDeps are the embedded web UI and the Lite editor.
 

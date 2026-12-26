@@ -860,6 +860,11 @@ paths:
         is registered with a warning in warnings (warn), or refused with 400
         (enforce). Off, the default, accepts any image.
 
+        A spec field the server does not know (from a CLI newer than the
+        server) is dropped, and the answer says so in warnings, naming the
+        field. The body is capped at server.max_upload_body_bytes, or 32 MiB
+        when that is 0; a larger one is refused with 413.
+
         POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and
         writes nothing.
       operationId: registerDagVersion
@@ -957,6 +962,21 @@ paths:
             false (400 otherwise). A deploy does not revert past a version
             built dirty (ADR 0122).
           schema: { type: boolean }
+        - name: expected_current_version
+          in: query
+          required: false
+          description: >-
+            The label of the version the caller read as current before it
+            built this one, empty for a DAG with no current version (#2816).
+            Under the DAG's row lock the register is refused with 409, with
+            the label current now in the Dexaflow-Current-Version header and
+            the detail, when another version became current since; the
+            register's own version being current (a retry after its answer
+            was lost) is not refused. `dexaflow deploy` sends the version
+            its check read, so of two deploys of one DAG the one that
+            registers second after both read the same version is refused
+            instead of replacing the first. Absent, nothing is checked.
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -1027,6 +1047,13 @@ paths:
             checks it (400 for a value other than true or false, 403 without
             write on dags or, for a scoped token, dexaflow:run).
           schema: { type: boolean }
+        - name: expected_current_version
+          in: query
+          required: false
+          description: >-
+            The expected_current_version the register would be sent, checked
+            as the register checks it (409 when another version is current).
+          schema: { type: string }
         - name: promoted_from
           in: query
           required: false

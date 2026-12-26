@@ -1451,6 +1451,7 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 			sourceModePrevious: deps.Execution.SourceModePrevious,
 			policy:             deps.Execution.ExecutionPolicy,
 			secretScoping:      deps.Execution.SecretScoping,
+			maxBody:            registerBodyLimit(deps.Server.MaxUploadBodyBytes),
 		}
 		execution := executionReporter{policy: deps.Execution.WarmPolicy, pools: deps.Execution.WarmPools, absent: deps.Execution.WarmWorkersAbsent}
 		r.POST("/api/v2/dags/:dag_id/versions", RequireDeployPermission(deps.Issuers.DeployViaIssuer), registerVersionHandler(deps.Stores.Versions, admission, execution))

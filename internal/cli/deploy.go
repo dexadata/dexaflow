@@ -851,6 +851,10 @@ type deployRun struct {
 	// preflightWarnings is what the dry run of the register warned about,
 	// already printed.
 	preflightWarnings []string
+	// expectedCurrent is the current version the pre-check read ("" for
+	// none), which the register sends so that it does not replace a newer
+	// deploy (#2816); nil when nothing was read.
+	expectedCurrent *string
 	// clusterUnread is set when the cluster's deploy defaults got no answer:
 	// the deploy stops as soon as the server answers the preflight, since it
 	// would otherwise build without them.
@@ -920,7 +924,7 @@ func (d *deployRun) run() error {
 	d.readStateBefore(ctx)
 	res, rerr := registerDeployedDAG(ctx, out, registerRequest{serverURL: d.serverURL, token: d.token, output: output,
 		digestRef: digestRef, version: version, origin: origin, paused: d.o.pausedOverride(), warn: d.cmd.ErrOrStderr(), shown: d.preflightWarnings,
-		build: provenance})
+		build: provenance, expectedCurrent: d.expectedCurrent})
 	if rerr != nil {
 		return rerr
 	}
@@ -1180,6 +1184,12 @@ func (d *deployRun) preDeployCheck(ctx context.Context, version string, enabled 
 	if err != nil {
 		return false, err
 	}
+	if check.read {
+		// The register then refuses to replace a version another deploy
+		// made current since (#2816).
+		current := check.current
+		d.expectedCurrent = &current
+	}
 	switch check.state {
 	case deployCurrent:
 		if _, werr := fmt.Fprintf(d.cmd.OutOrStdout(), "%s already deployed as %s (the current version): nothing to build, push or register.\n"+
@@ -1270,6 +1280,9 @@ type registerRequest struct {
 	// retryWaits are the waits before each retry of a register that got no
 	// answer or a gateway error (#2820); nil is registerRetryWaits.
 	retryWaits []time.Duration
+	// expectedCurrent is the current version the deploy read, nil for none
+	// read (#2816).
+	expectedCurrent *string
 }
 
 // registerAnswer is the part of the register response the deploy reports.
@@ -1333,7 +1346,7 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 	if jerr := json.Unmarshal(repinned, &spec); jerr != nil {
 		return deployResult{}, fmt.Errorf("parsing compiled dag.json: %w", jerr)
 	}
-	post := versionPost{serverURL: r.serverURL, token: r.token, dagID: spec.DagID, spec: repinned, paused: r.paused}
+	post := versionPost{serverURL: r.serverURL, token: r.token, dagID: spec.DagID, spec: repinned, paused: r.paused, expectedCurrent: r.expectedCurrent}
 	if !r.build.IsZero() {
 		post.build = &r.build
 	}
@@ -1346,6 +1359,9 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 	}
 	if err := deployViaIssuerError(r.serverURL, status, header, raw); err != nil {
 		return deployResult{}, err
+	}
+	if moved, ok := movedCurrentVersion(status, header); ok {
+		return deployResult{}, overtakenError(spec.DagID, r.version, moved, apiStatusError(status, raw))
 	}
 	if status >= http.StatusMultipleChoices {
 		return deployResult{}, versionConflictHint(apiStatusError(status, raw), r.version, r.origin)

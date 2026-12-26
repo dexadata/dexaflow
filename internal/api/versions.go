@@ -173,6 +173,10 @@ type specAdmission struct {
 	policy             *domain.ExecutionPolicy
 	// secretScoping is auth.secret_scoping, which the secret-use gate reads.
 	secretScoping string
+	// maxBody caps the body of a register and its dry run (#2818):
+	// server.max_upload_body_bytes, or DefaultRegisterBodyBytes when that is
+	// 0. Zero (a test's specAdmission) reads the body uncapped.
+	maxBody int64
 }
 
 // secretUseGate is the gate a register or rollback by the request's
@@ -321,9 +325,8 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 		AbortProblem(c, http.StatusBadRequest, "bad request", berr.Error())
 		return
 	}
-	var spec domain.DAGSpec
-	if err := c.ShouldBindJSON(&spec); err != nil {
-		AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
+	spec, unknown, ok := readRegisterBody(c, admission.maxBody)
+	if !ok {
 		return
 	}
 	if c.Param("dag_id") != spec.DagID {
@@ -337,6 +340,8 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 		AbortProblem(c, http.StatusBadRequest, "invalid dag spec", aerr.Error())
 		return
 	}
+	warnings = withUnknownField(warnings, unknown)
+	expected, hasExpected := c.GetQuery("expected_current_version")
 	hash, err := spec.CanonicalHash()
 	if err != nil {
 		// Hashing touches no storage, so this error carries nothing from the
@@ -349,11 +354,12 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 	stamp, marked := secretStamp(admission.secretUseGate(c))
 	got, err := repo.RegisterDagVersionAs(c.Request.Context(), tenantOf(c), domain.DagRegistration{
 		Spec: spec, SpecHash: hash, ActorUserID: actorOf(c), IsPaused: paused, DryRun: dryRun != nil, PromotedFrom: promoted, BuildInfo: buildInfo,
-		RequireDigest: admission.digest.mode,
-		SecretGate:    stamp,
+		RequireDigest:   admission.digest.mode,
+		SecretGate:      stamp,
+		ExpectedCurrent: expectedCurrent(expected, hasExpected),
 	})
 	if err != nil {
-		handleRepoError(c, err)
+		abortRegisterError(c, err)
 		return
 	}
 	if got.SpecHash != "" {
