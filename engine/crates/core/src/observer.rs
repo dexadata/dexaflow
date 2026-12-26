@@ -23,6 +23,9 @@ pub enum Step {
     MarkersRead,
     /// The sink wrote the generation's manifest; nothing is visible yet.
     ManifestWritten,
+    /// The sink wrote everything the new state of the sink needs except
+    /// the one write that publishes it; still nothing is visible.
+    SnapshotWritten,
     /// The sink published: readers now see the generation.
     Published,
     /// The commit task deleted the generation's orphans.
@@ -39,6 +42,7 @@ impl fmt::Display for Step {
             Self::CommitStarted => f.write_str("commit_started"),
             Self::MarkersRead => f.write_str("markers_read"),
             Self::ManifestWritten => f.write_str("manifest_written"),
+            Self::SnapshotWritten => f.write_str("snapshot_written"),
             Self::Published => f.write_str("published"),
             Self::CleanedUp => f.write_str("cleaned_up"),
         }
@@ -74,6 +78,7 @@ mod tests {
             Step::CommitStarted,
             Step::MarkersRead,
             Step::ManifestWritten,
+            Step::SnapshotWritten,
             Step::Published,
             Step::CleanedUp,
         ]
@@ -91,6 +96,7 @@ mod tests {
                 "commit_started",
                 "markers_read",
                 "manifest_written",
+                "snapshot_written",
                 "published",
                 "cleaned_up"
             ]

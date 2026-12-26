@@ -19,6 +19,7 @@ use parquet::basic::{Compression, ZstdLevel};
 use parquet::errors::ParquetError;
 use parquet::file::properties::WriterProperties;
 
+use crate::iceberg::{schema::TableSchema, stats};
 use crate::layout::Layout;
 
 /// The compression codec of written files.
@@ -164,6 +165,9 @@ pub struct ParquetWriter {
     attempt: Attempt,
     dir: String,
     schema: SchemaRef,
+    stamped: SchemaRef,
+    table: TableSchema,
+    table_json: String,
     fingerprint: String,
     current: Option<Current>,
     files: Vec<StagedFile>,
@@ -186,6 +190,8 @@ impl ParquetWriter {
         schema: SchemaRef,
     ) -> Result<Self, Error> {
         let properties = parts.options.properties()?;
+        let (table, stamped) = TableSchema::of(&schema)?;
+        let table_json = table.to_json()?;
         Ok(Self {
             store: parts.store,
             layout: parts.layout,
@@ -198,6 +204,9 @@ impl ParquetWriter {
             dir: Layout::attempt_dir(generation, attempt),
             fingerprint: schema_fingerprint(&schema),
             schema,
+            stamped,
+            table,
+            table_json,
             current: None,
             files: Vec::new(),
             batches: 0,
@@ -222,7 +231,7 @@ impl ParquetWriter {
         };
         let writer = AsyncArrowWriter::try_new(
             sink,
-            Arc::clone(&self.schema),
+            Arc::clone(&self.stamped),
             Some(self.properties.clone()),
         )
         .map_err(Error::store)?;
@@ -237,13 +246,14 @@ impl ParquetWriter {
         let Some(mut cur) = self.current.take() else {
             return Ok(());
         };
-        cur.writer.finish().await.map_err(Error::store)?;
+        let meta = cur.writer.finish().await.map_err(Error::store)?;
         let upload = cur.writer.into_inner();
         self.files.push(StagedFile {
             path: cur.rel,
             rows: cur.rows,
             bytes: upload.bytes,
             crc32c: upload.crc,
+            columns: stats::of(&meta, &self.table),
         });
         self.observer
             .reached(Step::FileFinished(self.files.len() as u64 - 1));
@@ -267,7 +277,9 @@ impl StagedWriter for ParquetWriter {
             Some(c) => c,
             None => self.start_file().await?,
         };
-        cur.writer.write(batch).await.map_err(Error::store)?;
+        let stamped = RecordBatch::try_new(Arc::clone(&self.stamped), batch.columns().to_vec())
+            .map_err(|e| Error::SchemaMismatch(e.to_string()))?;
+        cur.writer.write(&stamped).await.map_err(Error::store)?;
         cur.rows += batch.num_rows() as u64;
         let size = cur.writer.bytes_written() as u64 + cur.writer.in_progress_size() as u64;
         self.current = Some(cur);
@@ -287,6 +299,7 @@ impl StagedWriter for ParquetWriter {
             generation: self.generation.clone(),
             attempt: self.attempt.clone(),
             schema: self.fingerprint.clone(),
+            table_schema: self.table_json.clone(),
             files: std::mem::take(&mut self.files),
         };
         let body = serde_json::to_vec(&marker).map_err(|e| Error::Invalid(e.to_string()))?;

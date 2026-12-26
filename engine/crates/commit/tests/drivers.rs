@@ -68,6 +68,7 @@ fn fixture() -> (Arc<dyn ObjectStore>, ParquetSink) {
     let sink = ParquetSink::new(
         Arc::clone(&store),
         Path::from("root"),
+        "mem://root",
         WriterOptions::default(),
     );
     (store, sink)
@@ -118,6 +119,7 @@ async fn a_data_task_reports_its_steps_in_order() {
     let observed = ParquetSink::new(
         Arc::new(InMemory::new()),
         Path::from("root"),
+        "mem://root",
         WriterOptions {
             target_file_bytes: 1,
             ..WriterOptions::default()
@@ -266,6 +268,7 @@ async fn a_commit_reports_its_steps_in_order() {
     let sink = ParquetSink::new(
         Arc::new(InMemory::new()),
         Path::from("root"),
+        "mem://root",
         WriterOptions::default(),
     )
     .with_observer(rec.clone());
@@ -286,6 +289,7 @@ async fn a_commit_reports_its_steps_in_order() {
             "commit_started",
             "markers_read",
             "manifest_written",
+            "snapshot_written",
             "published",
             "cleaned_up"
         ]

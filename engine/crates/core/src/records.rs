@@ -12,8 +12,60 @@ use crate::{Attempt, CommitId, Error, Generation, StreamRef, ids::hex};
 /// The format version of markers and manifests this build writes and reads.
 pub const FORMAT: u32 = 1;
 
-/// One file a data task attempt finished.
+/// What a file holds about one column, for readers that prune files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnStats {
+    /// The column, as the sink numbers it.
+    pub id: i32,
+    /// Bytes the column takes in the file.
+    pub bytes: u64,
+    /// Values, nulls included.
+    pub values: u64,
+    /// Nulls, when the file records them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nulls: Option<u64>,
+    /// A value no row of the file is below, in the sink's own encoding.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "hex_bytes")]
+    pub lower: Option<Vec<u8>>,
+    /// A value no row of the file is above, in the sink's own encoding.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "hex_bytes")]
+    pub upper: Option<Vec<u8>>,
+}
+
+mod hex_bytes {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+
+    #[allow(clippy::ref_option)] // the signature serde's `with` expects
+    pub(super) fn serialize<S: Serializer>(v: &Option<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        match v {
+            Some(b) => s.serialize_str(&crate::ids::hex(b)),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<Vec<u8>>, D::Error> {
+        let Some(text) = Option::<String>::deserialize(d)? else {
+            return Ok(None);
+        };
+        if text.len() % 2 != 0 {
+            return Err(D::Error::custom("odd hex length"));
+        }
+        (0..text.len())
+            .step_by(2)
+            .map(|i| {
+                text.get(i..i + 2)
+                    .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                    .ok_or_else(|| D::Error::custom("not hex"))
+            })
+            .collect::<Result<Vec<u8>, _>>()
+            .map(Some)
+    }
+}
+
+/// One file a data task attempt finished.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct StagedFile {
     /// Path relative to the sink root.
     pub path: String,
@@ -23,6 +75,9 @@ pub struct StagedFile {
     pub bytes: u64,
     /// CRC32C of the file's bytes, as the writer sent them.
     pub crc32c: u32,
+    /// Per column statistics, when the sink records them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<ColumnStats>,
 }
 
 /// The last act of a data task attempt: the files it finished, with their
@@ -39,6 +94,10 @@ pub struct DoneMarker {
     pub attempt: Attempt,
     /// Fingerprint of the Arrow schema every file was written with.
     pub schema: String,
+    /// The schema as the sink describes it to its readers, opaque to the
+    /// engine. Equal for every attempt with the same fingerprint.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub table_schema: String,
     /// The files, in the order they were finished.
     pub files: Vec<StagedFile>,
 }
@@ -113,6 +172,9 @@ pub struct Manifest {
     pub cursor_to: Option<Cursor>,
     /// Fingerprint of the schema of every file.
     pub schema: String,
+    /// The sink's description of that schema, from the markers.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub table_schema: String,
     /// Total rows.
     pub rows: u64,
     /// The attempts whose markers were used, as `task_id` and `try.epoch`,
@@ -149,6 +211,7 @@ impl Manifest {
     pub fn build(plan: CommitPlan, markers: Vec<DoneMarker>) -> Result<Self, Error> {
         let mut tasks = BTreeSet::new();
         let mut schema: Option<String> = None;
+        let mut table_schema = String::new();
         let mut attempts = Vec::with_capacity(markers.len());
         let mut files = Vec::new();
         let mut rows: u64 = 0;
@@ -172,8 +235,11 @@ impl Manifest {
                 )));
             }
             match &schema {
-                None => schema = Some(m.schema.clone()),
-                Some(s) if *s == m.schema => {}
+                None => {
+                    schema = Some(m.schema.clone());
+                    table_schema.clone_from(&m.table_schema);
+                }
+                Some(s) if *s == m.schema && table_schema == m.table_schema => {}
                 Some(_) => {
                     return Err(Error::Invalid(format!(
                         "task {} wrote another schema than the others",
@@ -206,6 +272,7 @@ impl Manifest {
             expected: plan.expected,
             cursor_to: plan.cursor_to,
             schema: schema.unwrap_or_default(),
+            table_schema,
             rows,
             attempts,
             files,
@@ -236,8 +303,8 @@ mod tests {
     use arrow_schema::{DataType, Field, Schema};
 
     use super::{
-        CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest, SinkHead, StagedFile,
-        schema_fingerprint,
+        ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest,
+        SinkHead, StagedFile, schema_fingerprint,
     };
     use crate::{Attempt, CommitId, Error, Generation, StreamRef};
 
@@ -269,6 +336,7 @@ mod tests {
             rows,
             bytes: 1,
             crc32c: 0,
+            columns: Vec::new(),
         }
     }
 
@@ -279,6 +347,7 @@ mod tests {
             generation: generation(),
             attempt: Attempt::new(task, 2, 5).unwrap_or_else(|e| unreachable!("{e}")),
             schema: "fp".into(),
+            table_schema: String::new(),
             files,
         }
     }
@@ -431,6 +500,74 @@ mod tests {
         ] {
             assert_ne!(fp, schema_fingerprint(&other));
         }
+    }
+
+    #[test]
+    fn column_stats_round_trip_with_bounds_as_hex() {
+        let mut f = file("x", 3);
+        f.columns = vec![
+            ColumnStats {
+                id: 1,
+                bytes: 10,
+                values: 3,
+                nulls: Some(1),
+                lower: Some(vec![0x00, 0xab]),
+                upper: Some(vec![0xff]),
+            },
+            ColumnStats {
+                id: 2,
+                bytes: 4,
+                values: 3,
+                nulls: None,
+                lower: None,
+                upper: None,
+            },
+        ];
+        let text = serde_json::to_string(&f).unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(text.contains("\"lower\":\"00ab\""), "{text}");
+        assert!(text.contains("\"upper\":\"ff\""), "{text}");
+        assert!(
+            !text.contains(":null"),
+            "absent values are left out: {text}"
+        );
+        let back: StagedFile = serde_json::from_str(&text).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(back, f);
+    }
+
+    #[test]
+    fn a_file_without_columns_reads_back_empty() {
+        let text = r#"{"path":"x","rows":1,"bytes":1,"crc32c":0}"#;
+        let back: StagedFile = serde_json::from_str(text).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(back.columns, Vec::new());
+        assert!(
+            !serde_json::to_string(&back)
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .contains("columns")
+        );
+    }
+
+    #[test]
+    fn malformed_bounds_are_refused() {
+        for bad in ["\"0\"", "\"zz\"", "\"0g\""] {
+            let text = format!(r#"{{"id":1,"bytes":1,"values":1,"lower":{bad}}}"#);
+            assert!(serde_json::from_str::<ColumnStats>(&text).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn markers_must_agree_on_the_table_schema() {
+        let mut a = marker("a", vec![file("x", 1)]);
+        let mut b = marker("b", vec![file("y", 1)]);
+        a.table_schema = "s1".into();
+        b.table_schema = "s1".into();
+        let m = Manifest::build(plan(), vec![a.clone(), b.clone()])
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(m.table_schema, "s1");
+        b.table_schema = "s2".into();
+        assert!(matches!(
+            Manifest::build(plan(), vec![a, b]),
+            Err(Error::Invalid(_))
+        ));
     }
 
     #[test]

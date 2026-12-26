@@ -100,7 +100,7 @@ async fn an_abandoned_attempt_aborts_its_upload_in_flight() {
         inner: InMemory::new(),
         aborts: Arc::clone(&aborts),
     });
-    let sink = ParquetSink::new(store, Path::from("x"), WriterOptions::default());
+    let sink = ParquetSink::new(store, Path::from("x"), "mem://x", WriterOptions::default());
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
     let g = Generation {
         run_id: "r".into(),

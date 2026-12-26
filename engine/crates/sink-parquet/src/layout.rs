@@ -4,14 +4,22 @@
 //! <root>/data/<generation key>/<task id>/<try>.<epoch>/part-00000.parquet
 //! <root>/data/<generation key>/<task id>/<try>.<epoch>/_done.json
 //! <root>/_dexaflow/manifests/<commit id>.json
-//! <root>/_dexaflow/log/00000000000000000000.json
+//! <root>/metadata/v<N>.metadata.json
+//! <root>/metadata/<commit id>-m0.avro           added files of a commit
+//! <root>/metadata/<commit id>-v<N>-d0.avro      files a replace removed
+//! <root>/metadata/<commit id>-v<N>-merged.avro  carried files, merged
+//! <root>/metadata/snap-<commit id>-v<N>.avro    manifest list
+//! <root>/metadata/version-hint.text
 //! ```
 //!
 //! Data files never move: the files of a published generation stay where
-//! the data task wrote them (ADR 0127, consequences). The log is the
-//! pointer to the current state: entry N + 1 is created only if it does not
-//! exist, which makes appending to it a compare and set on any store with a
-//! create only write.
+//! the data task wrote them (ADR 0127, consequences). `metadata/` is an
+//! Iceberg table: metadata version N + 1 is created only if it does not
+//! exist, which makes it a compare and set on any store with a create only
+//! write, and the one write that changes what a reader sees. Every Avro
+//! file is named after the commit and the version it was built on, so a
+//! retry of the same step finds and reuses it. `_dexaflow/` is the
+//! engine's own record, which table readers never open.
 
 use dexaflow_engine_core::{Attempt, CommitId, Error, Generation, check_name};
 use object_store::path::Path;
@@ -19,16 +27,43 @@ use object_store::path::Path;
 pub(crate) const DATA: &str = "data";
 pub(crate) const MARKER: &str = "_done.json";
 const META: &str = "_dexaflow";
+pub(crate) const METADATA: &str = "metadata";
 
-/// The relative locations of one sink root.
+/// The relative locations of one sink root, and the URI readers know the
+/// root by.
 #[derive(Debug, Clone)]
 pub(crate) struct Layout {
     root: Path,
+    location: String,
 }
 
 impl Layout {
-    pub(crate) fn new(root: Path) -> Self {
-        Self { root }
+    pub(crate) fn new(root: Path, location: &str) -> Self {
+        Self {
+            root,
+            location: location.trim_end_matches('/').to_owned(),
+        }
+    }
+
+    /// The URI of the root, as table readers open it.
+    pub(crate) fn location(&self) -> &str {
+        &self.location
+    }
+
+    /// The URI of `rel`.
+    pub(crate) fn uri(&self, rel: &str) -> String {
+        format!("{}/{rel}", self.location)
+    }
+
+    /// The location relative to the root of `uri`, a URI under it.
+    pub(crate) fn rel_of_uri(&self, uri: &str) -> Result<String, Error> {
+        uri.strip_prefix(&self.location)
+            .and_then(|r| r.strip_prefix('/'))
+            .filter(|r| !r.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                Error::Invalid(format!("{uri} is outside the table at {}", self.location))
+            })
     }
 
     /// The absolute path of `rel`, a location relative to the root.
@@ -85,24 +120,44 @@ impl Layout {
         format!("{META}/manifests")
     }
 
-    pub(crate) fn log_dir() -> String {
-        format!("{META}/log")
+    pub(crate) fn metadata_file(version: u64) -> String {
+        format!("{METADATA}/v{version}.metadata.json")
     }
 
-    pub(crate) fn log_entry(seq: u64) -> String {
-        format!("{META}/log/{seq:020}.json")
+    pub(crate) fn version_hint() -> String {
+        format!("{METADATA}/version-hint.text")
     }
 
-    /// The sequence number of a log entry location, or `None` for anything
-    /// else (a store's own temporary file, for one).
-    pub(crate) fn log_seq(rel: &str) -> Option<u64> {
-        let name = rel.strip_prefix(&format!("{META}/log/"))?;
-        let digits = name.strip_suffix(".json")?;
-        if digits.len() == 20 && digits.bytes().all(|b| b.is_ascii_digit()) {
+    /// The version of a metadata file location, or `None` for anything
+    /// else under `metadata/`.
+    pub(crate) fn metadata_version(rel: &str) -> Option<u64> {
+        let digits = rel
+            .strip_prefix(&format!("{METADATA}/v"))?
+            .strip_suffix(".metadata.json")?;
+        if !digits.is_empty()
+            && digits.bytes().all(|b| b.is_ascii_digit())
+            && !digits.starts_with('0')
+        {
             digits.parse().ok()
         } else {
             None
         }
+    }
+
+    pub(crate) fn added_manifest(id: &CommitId) -> String {
+        format!("{METADATA}/{id}-m0.avro")
+    }
+
+    pub(crate) fn deleted_manifest(id: &CommitId, on: u64) -> String {
+        format!("{METADATA}/{id}-v{on}-d0.avro")
+    }
+
+    pub(crate) fn merged_manifest(id: &CommitId, on: u64) -> String {
+        format!("{METADATA}/{id}-v{on}-merged.avro")
+    }
+
+    pub(crate) fn manifest_list(id: &CommitId, on: u64) -> String {
+        format!("{METADATA}/snap-{id}-v{on}.avro")
     }
 
     /// Splits a marker location into (generation key, task id, try.epoch).
@@ -182,27 +237,72 @@ mod tests {
     }
 
     #[test]
-    fn log_entries_sort_by_name_and_parse_back() {
-        assert_eq!(Layout::log_dir(), "_dexaflow/log");
+    fn metadata_files_parse_back_and_nothing_else_does() {
         assert_eq!(Layout::manifest_dir(), "_dexaflow/manifests");
-        assert_eq!(
-            Layout::log_entry(42),
-            "_dexaflow/log/00000000000000000042.json"
-        );
-        assert!(Layout::log_entry(9) < Layout::log_entry(10));
-        assert_eq!(Layout::log_seq(&Layout::log_entry(42)), Some(42));
-        assert_eq!(
-            Layout::log_seq(&Layout::log_entry(u64::MAX)),
-            Some(u64::MAX)
-        );
+        assert_eq!(Layout::metadata_file(42), "metadata/v42.metadata.json");
+        assert_eq!(Layout::version_hint(), "metadata/version-hint.text");
+        for v in [1, 9, 10, u64::MAX] {
+            assert_eq!(Layout::metadata_version(&Layout::metadata_file(v)), Some(v));
+        }
         for junk in [
-            "_dexaflow/log/42.json",
-            "_dexaflow/log/00000000000000000042.json#1",
-            "_dexaflow/log/0000000000000000004x.json",
-            "_dexaflow/manifests/00000000000000000042.json",
-            "x/_dexaflow/log/00000000000000000042.json",
+            "metadata/v.metadata.json",
+            "metadata/v01.metadata.json",
+            "metadata/v0.metadata.json",
+            "metadata/v1x.metadata.json",
+            "metadata/v1.metadata.json#1",
+            "metadata/version-hint.text",
+            "metadata/snap-x-v1.avro",
+            "x/metadata/v1.metadata.json",
+            "metadata/v99999999999999999999.metadata.json",
         ] {
-            assert_eq!(Layout::log_seq(junk), None, "{junk}");
+            assert_eq!(Layout::metadata_version(junk), None, "{junk}");
+        }
+    }
+
+    #[test]
+    fn avro_files_are_named_by_commit_and_base_version() {
+        let s = dexaflow_engine_core::StreamRef::new("t", "d", "s")
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let id = dexaflow_engine_core::CommitId::of(&s, &generation());
+        assert_eq!(
+            Layout::added_manifest(&id),
+            format!("metadata/{id}-m0.avro")
+        );
+        assert_eq!(
+            Layout::deleted_manifest(&id, 3),
+            format!("metadata/{id}-v3-d0.avro")
+        );
+        assert_eq!(
+            Layout::merged_manifest(&id, 3),
+            format!("metadata/{id}-v3-merged.avro")
+        );
+        assert_eq!(
+            Layout::manifest_list(&id, 0),
+            format!("metadata/snap-{id}-v0.avro")
+        );
+    }
+
+    #[test]
+    fn uris_map_to_relative_locations_under_the_table_only() {
+        let l = Layout::new(Path::from("p/orders"), "s3://bucket/p/orders/");
+        assert_eq!(l.location(), "s3://bucket/p/orders");
+        assert_eq!(
+            l.uri("data/x.parquet"),
+            "s3://bucket/p/orders/data/x.parquet"
+        );
+        assert_eq!(
+            l.rel_of_uri("s3://bucket/p/orders/data/x.parquet")
+                .ok()
+                .as_deref(),
+            Some("data/x.parquet")
+        );
+        for bad in [
+            "s3://bucket/p/ordersX/data",
+            "s3://bucket/p/orders",
+            "s3://bucket/p/orders/",
+            "gs://bucket/p/orders/a",
+        ] {
+            assert!(l.rel_of_uri(bad).is_err(), "{bad}");
         }
     }
 
@@ -233,7 +333,7 @@ mod tests {
 
     #[test]
     fn abs_and_rel_round_trip_under_a_root() {
-        let l = Layout::new(Path::from("bucket_prefix/orders"));
+        let l = Layout::new(Path::from("bucket_prefix/orders"), "/x");
         let abs = l
             .abs("data/k/t/1.1/part-00000.parquet")
             .unwrap_or_else(|e| unreachable!("{e}"));
@@ -247,7 +347,7 @@ mod tests {
         );
         assert_eq!(l.rel(&Path::from("elsewhere/data")), None);
         assert!(l.abs("a//b").is_err());
-        let empty = Layout::new(Path::default());
+        let empty = Layout::new(Path::default(), "/x");
         assert_eq!(
             empty.abs("x/y").map(|p| p.to_string()).ok().as_deref(),
             Some("x/y")

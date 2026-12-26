@@ -106,7 +106,14 @@ fn sink(root: &FsPath, observer: Arc<dyn StepObserver>) -> ParquetSink {
         target_file_bytes: 1,
         ..WriterOptions::default()
     };
-    ParquetSink::new(store, Path::from("lake/orders"), options).with_observer(observer)
+    let location = root.join("lake/orders");
+    ParquetSink::new(
+        store,
+        Path::from("lake/orders"),
+        location.to_str().unwrap(),
+        options,
+    )
+    .with_observer(observer)
 }
 
 fn batches(first_id: i64) -> Vec<Result<RecordBatch, Error>> {
@@ -321,12 +328,23 @@ fn commit_spec(
     to: &str,
     markers: &[String],
 ) -> Spec {
+    commit_spec_in(LoadMode::Append, root, g, expected, to, markers)
+}
+
+fn commit_spec_in(
+    mode: LoadMode,
+    root: &FsPath,
+    g: &Generation,
+    expected: Expected,
+    to: &str,
+    markers: &[String],
+) -> Spec {
     Spec {
         root: root.to_owned(),
         kill_at: None,
         generation: g.clone(),
         role: Role::Commit {
-            mode: LoadMode::Append,
+            mode,
             expected,
             cursor_to: Some(Cursor(to.into())),
             markers: markers.to_vec(),
@@ -369,7 +387,7 @@ fn stage_both(root: &FsPath, g: &Generation, first_id: i64) -> Vec<String> {
     ]
 }
 
-/// Every id a reader that follows the log sees, sorted.
+/// Every id the sink's own table reader sees, sorted.
 fn visible_ids(root: &FsPath) -> Vec<i64> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -378,6 +396,20 @@ fn visible_ids(root: &FsPath) -> Vec<i64> {
     rt.block_on(async {
         let s = sink(root, Arc::new(NoObserver));
         let store = LocalFileSystem::new_with_prefix(root).unwrap();
+        // Checksums come from the engine's own manifests, which no table
+        // reader opens: an independent record of what the writer sent.
+        let mut crcs = std::collections::HashMap::new();
+        let dir = std::fs::read_dir(root.join("lake/orders/_dexaflow/manifests"));
+        for e in dir.into_iter().flatten() {
+            let m: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(e.unwrap().path()).unwrap()).unwrap();
+            for f in m["files"].as_array().unwrap() {
+                crcs.insert(
+                    f["path"].as_str().unwrap().to_owned(),
+                    u32::try_from(f["crc32c"].as_u64().unwrap()).unwrap(),
+                );
+            }
+        }
         let mut ids = Vec::new();
         for f in s.visible_files().await.unwrap() {
             let bytes = store
@@ -387,7 +419,8 @@ fn visible_ids(root: &FsPath) -> Vec<i64> {
                 .bytes()
                 .await
                 .unwrap();
-            assert_eq!(crc32c(&bytes), f.crc32c, "{}", f.path);
+            assert_eq!(bytes.len() as u64, f.bytes, "{}", f.path);
+            assert_eq!(Some(&crc32c(&bytes)), crcs.get(&f.path), "{}", f.path);
             for b in ParquetRecordBatchReaderBuilder::try_new(bytes)
                 .unwrap()
                 .build()
@@ -401,6 +434,46 @@ fn visible_ids(root: &FsPath) -> Vec<i64> {
         ids.sort_unstable();
         ids
     })
+}
+
+/// Checks that two independent Iceberg readers (`DuckDB` and `PyIceberg`) see
+/// exactly `expected` in the table, and that the manifest bounds prune no
+/// file holding a visible row. Runs when `DEXAFLOW_ICEBERG_READERS` names a
+/// Python interpreter with both installed; the CI job of the engine sets it.
+fn assert_readers_agree(root: &FsPath, expected: &[i64]) {
+    let Ok(python) = std::env::var("DEXAFLOW_ICEBERG_READERS") else {
+        let _ = writeln!(
+            std::io::stderr(),
+            "DEXAFLOW_ICEBERG_READERS is not set: the Iceberg reader check is skipped"
+        );
+        return;
+    };
+    let script = FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/iceberg_readers.py");
+    let out = Command::new(python)
+        .arg("-I")
+        .arg(script)
+        .arg(root.join("lake/orders"))
+        .arg("id")
+        .output()
+        .unwrap();
+    if !out.status.success() {
+        if let Ok(keep) = std::env::var("DEXAFLOW_KEEP_FAILED_TABLE") {
+            let _ = Command::new("cp").arg("-r").arg(root).arg(&keep).status();
+        }
+        panic!("readers failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let ids = |x: &serde_json::Value| -> Vec<i64> {
+        x.as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i.as_i64().unwrap())
+            .collect()
+    };
+    assert_eq!(ids(&v["duckdb"]), expected, "DuckDB");
+    assert_eq!(ids(&v["pyiceberg"]["ids"]), expected, "PyIceberg");
+    assert_eq!(v["pyiceberg"]["pruned_below"], 0, "lower bounds");
+    assert_eq!(v["pyiceberg"]["pruned_above"], 0, "upper bounds");
 }
 
 fn crc32c(bytes: &[u8]) -> u32 {
@@ -420,22 +493,32 @@ fn crc32c(bytes: &[u8]) -> u32 {
     !crc
 }
 
-/// The cursors of the log, in publish order.
+/// The cursors of the table metadata versions, in publish order.
 fn cursor_history(root: &FsPath) -> Vec<Option<i64>> {
-    let dir = root.join("lake/orders/_dexaflow/log");
+    let dir = root.join("lake/orders/metadata");
     let Ok(rd) = std::fs::read_dir(&dir) else {
         return Vec::new();
     };
-    let mut names: Vec<PathBuf> = rd
+    let mut versions: Vec<(u64, PathBuf)> = rd
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter_map(|p| {
+            let name = p.file_name()?.to_str()?;
+            let v = name
+                .strip_prefix('v')?
+                .strip_suffix(".metadata.json")?
+                .parse()
+                .ok()?;
+            Some((v, p))
+        })
         .collect();
-    names.sort();
-    names
+    versions.sort();
+    versions
         .iter()
-        .map(|p| {
+        .map(|(_, p)| {
             let v: serde_json::Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
-            v["cursor"].as_str().map(|c| c.parse().unwrap())
+            v["properties"]["dexaflow.cursor"]
+                .as_str()
+                .map(|c| c.parse().unwrap())
         })
         .collect()
 }
@@ -503,10 +586,11 @@ fn data_steps() -> Vec<String> {
     v
 }
 
-const COMMIT_STEPS: [&str; 5] = [
+const COMMIT_STEPS: [&str; 6] = [
     "commit_started",
     "markers_read",
     "manifest_written",
+    "snapshot_written",
     "published",
     "cleaned_up",
 ];
@@ -591,7 +675,54 @@ fn a_commit_killed_at_any_step_then_retried_publishes_once() {
                     .all(|p| p.ends_with(".parquet") && !p.contains("/read_0/1.1/")),
                 "{left:?}"
             );
+            if second.is_none() {
+                assert_readers_agree(root, &all(2 * TASK_ROWS));
+            }
         }
+    }
+}
+
+#[test]
+fn a_full_refresh_killed_at_any_step_then_retried_replaces_once() {
+    for at in COMMIT_STEPS {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let g1 = generation("r1", 1);
+        let first = stage_both(root, &g1, 0);
+        let c1 = commit_spec_in(
+            LoadMode::Replace,
+            root,
+            &g1,
+            Expected::Replaces(None),
+            "1",
+            &first,
+        );
+        assert_eq!(done(&c1), Outcome::Applied);
+        let g2 = generation("r2", 1);
+        let offset = 10 * TASK_ROWS;
+        let second = stage_both(root, &g2, offset);
+        let replaces = dexaflow_engine_core::CommitId::of(&stream(), &g1);
+        let c2 = commit_spec_in(
+            LoadMode::Replace,
+            root,
+            &g2,
+            Expected::Replaces(Some(replaces)),
+            "2",
+            &second,
+        );
+        killed(&with_kill(c2.clone(), at));
+        let published = COMMIT_STEPS.iter().position(|s| *s == "published").unwrap();
+        let reached = COMMIT_STEPS.iter().position(|s| *s == at).unwrap();
+        let want = if reached >= published {
+            Outcome::AlreadyApplied
+        } else {
+            Outcome::Applied
+        };
+        assert_eq!(done(&c2), want, "kill at {at}");
+        let expected: Vec<i64> = (offset..offset + 2 * TASK_ROWS).collect();
+        assert_eq!(visible_ids(root), expected, "kill at {at}");
+        assert_eq!(cursor_history(root), vec![Some(1), Some(2)], "kill at {at}");
+        assert_readers_agree(root, &expected);
     }
 }
 
@@ -621,6 +752,7 @@ fn commit_processes_racing_on_one_generation_publish_once() {
             "round {round}: {outcomes:?}"
         );
         assert_eq!(visible_ids(root), all(2 * TASK_ROWS));
+        assert_readers_agree(root, &all(2 * TASK_ROWS));
         assert_eq!(cursor_history(root), vec![Some(600)]);
     }
 }
@@ -651,6 +783,7 @@ fn a_data_task_retried_after_the_commit_changes_nothing_visible() {
     );
     assert_eq!(done(&c2), Outcome::AlreadyApplied);
     assert_eq!(visible_ids(root), all(2 * TASK_ROWS));
+    assert_readers_agree(root, &all(2 * TASK_ROWS));
     assert_eq!(cursor_history(root), vec![Some(600)]);
     let left = staged_files(root, &g);
     assert!(
@@ -689,6 +822,7 @@ fn two_runs_of_one_stream_at_once_publish_one_window_once() {
     outcomes.sort_by_key(|o| format!("{o:?}"));
     assert_eq!(outcomes, [Outcome::Applied, Outcome::Conflict]);
     assert_eq!(visible_ids(root), all(2 * TASK_ROWS));
+    assert_readers_agree(root, &all(2 * TASK_ROWS));
     assert_eq!(cursor_history(root), vec![Some(600)]);
     // Both commits rerun: the winner finds itself applied, the loser stays
     // a conflict until its plan is cleared.
@@ -712,6 +846,7 @@ fn two_runs_of_one_stream_at_once_publish_one_window_once() {
     );
     assert_eq!(done(&c3), Outcome::Applied);
     assert_eq!(visible_ids(root), all(4 * TASK_ROWS));
+    assert_readers_agree(root, &all(4 * TASK_ROWS));
     // A commit of the old generation that reruns late cannot move the
     // cursor back.
     let stale_gen = if loser == "run_a" { &c1 } else { &c2 };
@@ -747,6 +882,7 @@ fn a_superseded_commit_killed_mid_publish_never_moves_the_cursor_back() {
     // The old commit retries: its precondition no longer holds.
     assert_eq!(done(&c1), Outcome::Conflict);
     assert_eq!(visible_ids(root), all(2 * TASK_ROWS));
+    assert_readers_agree(root, &all(2 * TASK_ROWS));
     assert_eq!(cursor_history(root), vec![Some(600)]);
 }
 
