@@ -439,19 +439,20 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			ExamplesFS:                   dexaflow.ExampleDAGs(),
 		},
 		Execution: api.ExecutionDeps{
-			ResourceUnit:       resourceUnit(cfg),
-			UnitMisfits:        unitMisfits(tel.Metrics),
-			SourceModeImage:    cfg.Execution.SourceMode.RuntimeImage(),
-			SourceModePrevious: cfg.Execution.SourceMode.PreviousRuntimeImages(),
-			SecretScoping:      cfg.Auth.SecretScoping,
-			EngineTasks:        cfg.Experimental.Engine,
-			ExecutionPolicy:    executionPolicy(cfg.Executor.Defaults),
-			DeployDefaults:     cfg.AdvertisedDeployDefaults(),
-			RequireDigest:      cfg.Deploy.RequireDigest,
-			UnpinnedImages:     unpinnedImages(tel.Metrics),
-			WarmPolicy:         warmPolicy(cfg),
-			WarmPools:          cfg.Execution.WarmPoolDefaults(),
-			WarmWorkersAbsent:  warmWorkersAbsent(cfg, executorInfo.PodDispatchEnabled),
+			ResourceUnit:        resourceUnit(cfg),
+			UnitMisfits:         unitMisfits(tel.Metrics),
+			SourceModeImage:     cfg.Execution.SourceMode.RuntimeImage(),
+			SourceModePrevious:  cfg.Execution.SourceMode.PreviousRuntimeImages(),
+			SecretScoping:       cfg.Auth.SecretScoping,
+			EngineTasks:         cfg.Experimental.Engine,
+			ConnectionPoolSlots: connectionPoolSlots(cfg),
+			ExecutionPolicy:     executionPolicy(cfg.Executor.Defaults),
+			DeployDefaults:      cfg.AdvertisedDeployDefaults(),
+			RequireDigest:       cfg.Deploy.RequireDigest,
+			UnpinnedImages:      unpinnedImages(tel.Metrics),
+			WarmPolicy:          warmPolicy(cfg),
+			WarmPools:           cfg.Execution.WarmPoolDefaults(),
+			WarmWorkersAbsent:   warmWorkersAbsent(cfg, executorInfo.PodDispatchEnabled),
 			TaskPods: taskPodSettings(cfg, executorInfo.PodDispatchEnabled, func() (kubernetes.Interface, error) {
 				return buildK8sClient(cfg.Executor.KubeClient)
 			}, tel.Logger),
@@ -671,3 +672,16 @@ var (
 	_ api.MarkerRunFinder = (*storage.Repository)(nil)
 	_ api.MarkerRunFinder = (*storage.ReadRouted)(nil)
 )
+
+// connectionPoolSlots is the slots the register creates a connection pool
+// with (ADR 0128 item 4): scheduler.pools.connection_slots while pools are on,
+// else 0, since without pools no gate reads it. With server.pools_read_only
+// the platform sizes every pool, and a pool a register created would be a
+// budget outside the tenant's default_pool, so it is 0 too: the readers of
+// a connection pool the platform has not defined then share default_pool.
+func connectionPoolSlots(cfg *config.ServerConfig) int {
+	if !cfg.PoolsEnabled() || cfg.Server.PoolsReadOnly {
+		return 0
+	}
+	return cfg.Scheduler.Pools.ConnectionSlots
+}

@@ -439,3 +439,39 @@ func TestPoolPatchHonorsUpdateMask(t *testing.T) {
 		t.Errorf("update_mask=description wrote %+v", got)
 	}
 }
+
+// TestUndefinedConnectionPoolUsageCountsInDefaultPool: the scheduler admits
+// the readers of a connection pool the tenant has not defined against
+// default_pool even without the lock (ADR 0128 item 4), so the Pools screen
+// counts their occupancy there too. A defined connection pool keeps its own,
+// and another undefined pool is still not folded without the lock.
+func TestUndefinedConnectionPoolUsageCountsInDefaultPool(t *testing.T) {
+	store := &fakePoolStore{
+		pools: map[string]domain.Pool{
+			domain.DefaultPoolName:               {Name: domain.DefaultPoolName, Slots: 8, IsDefault: true},
+			domain.ConnectionPoolName("pg_main"): {Name: domain.ConnectionPoolName("pg_main"), Slots: 4},
+		},
+		usage: map[string]domain.PoolUsage{
+			domain.DefaultPoolName:                 {Running: 1},
+			domain.ConnectionPoolName("pg_main"):   {Running: 2},
+			domain.ConnectionPoolName("mysql_crm"): {Running: 3, Queued: 1},
+			"made-up":                              {Running: 5},
+		},
+	}
+	srv := poolServer(store, true)
+	get := func(name string) poolDTO {
+		t.Helper()
+		rec := authGet(srv, http.MethodGet, "/api/v2/pools/"+name, "")
+		var p poolDTO
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &p) != nil {
+			t.Fatalf("GET %s = %d %s", name, rec.Code, rec.Body.String())
+		}
+		return p
+	}
+	if p := get(domain.DefaultPoolName); p.OccupiedSlots != 5 {
+		t.Errorf("default_pool = %+v, want 5 occupied (1 own + 4 from the undefined connection pool)", p)
+	}
+	if p := get(domain.ConnectionPoolName("pg_main")); p.OccupiedSlots != 2 {
+		t.Errorf("defined connection pool = %+v, want its own 2 occupied", p)
+	}
+}

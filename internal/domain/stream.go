@@ -244,7 +244,7 @@ func (d *DAGSpec) validateStreamTask(t TaskSpec) error {
 			return fmt.Errorf("stream task %q uses connection %q, which neither the task nor the DAG declare under connections", t.TaskID, id)
 		}
 	}
-	return nil
+	return d.validateReaderPool(t)
 }
 
 func (s *StreamSpec) validate() error {

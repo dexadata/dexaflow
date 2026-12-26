@@ -71,6 +71,35 @@ func (q *Queries) GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, e
 	return i, err
 }
 
+const insertPoolIfAbsent = `-- name: InsertPoolIfAbsent :execrows
+INSERT INTO pools (tenant_id, name, slots, description)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (tenant_id, name) DO NOTHING
+`
+
+type InsertPoolIfAbsentParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	Name        string      `json:"name"`
+	Slots       int32       `json:"slots"`
+	Description *string     `json:"description"`
+}
+
+// The pool of a connection a new version's stream reads (ADR 0128 item 4),
+// created by the register when the tenant has none. An existing pool is never
+// changed: its slots are the operator's limit for that source.
+func (q *Queries) InsertPoolIfAbsent(ctx context.Context, arg InsertPoolIfAbsentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPoolIfAbsent,
+		arg.TenantID,
+		arg.Name,
+		arg.Slots,
+		arg.Description,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listPools = `-- name: ListPools :many
 SELECT name, slots, description, is_default
 FROM pools

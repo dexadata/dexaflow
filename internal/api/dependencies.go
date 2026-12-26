@@ -310,6 +310,11 @@ type ExecutionDeps struct {
 	// a version with a stream task, or making one current, answers 400 naming
 	// the setting.
 	EngineTasks bool
+	// ConnectionPoolSlots is scheduler.pools.connection_slots while pools
+	// are on, else 0 (ADR 0128 item 4): a register that creates a version
+	// whose stream tasks read a connection with no pool creates the pool
+	// with this many slots.
+	ConnectionPoolSlots int
 	// SecretScoping is the server's auth.secret_scoping, after the install
 	// default was resolved. Registering a version, or making one current,
 	// by a principal without use:variable or use:connection may not widen
