@@ -766,7 +766,9 @@ func deployProject(cmd *cobra.Command, dir string, o deployOptions) (err error) 
 	// asked anything.
 	scan := scanSourceMode(dir, cfg)
 	local := localSourceMode(cmd, dir)
-	if lerr := local.check(dir, scan.needsOn(local.image)); lerr != nil {
+	// Local modules wait for the server's answer: one that runs source
+	// packages takes them in the package (ADR 0125).
+	if lerr := local.check(dir, scan.buildNeedsOn(local.image)); lerr != nil {
 		return lerr
 	}
 	choice, token, serr := deployServerChoice(cmd, o)
@@ -786,7 +788,8 @@ func deployProject(cmd *cobra.Command, dir string, o deployOptions) (err error) 
 	if perr != nil {
 		return perr
 	}
-	if merr := prov.sourceMode.check(dir, scan.needsOn(prov.sourceMode.image)); merr != nil {
+	packaged, merr := checkSourceModeScan(dir, prov.sourceMode, &scan, cluster)
+	if merr != nil {
 		// The cluster's setting: read with the deploy defaults.
 		return merr
 	}
@@ -809,7 +812,7 @@ func deployProject(cmd *cobra.Command, dir string, o deployOptions) (err error) 
 		return fmt.Errorf("deploy aborted")
 	}
 	d := &deployRun{cmd: cmd, dir: dir, o: o, cfg: cfg, serverURL: serverURL, token: token, cluster: cluster, settings: settings,
-		sourceMode: prov.sourceMode, clusterUnread: unreached}
+		sourceMode: prov.sourceMode, sourcePackage: packaged, clusterUnread: unreached}
 	return d.run()
 }
 
@@ -848,6 +851,10 @@ type deployRun struct {
 	// sourceMode is the runtime image of a source mode deploy, which
 	// registers dag.py on it with no build or push; zero for a build.
 	sourceMode sourceModeChoice
+	// sourcePackage says the source mode deploy sends the project as a
+	// source package (ADR 0125): the server runs them and the project holds
+	// files besides the DAG source.
+	sourcePackage bool
 	// preflightWarnings is what the dry run of the register warned about,
 	// already printed.
 	preflightWarnings []string
@@ -935,15 +942,16 @@ func (d *deployRun) run() error {
 func (d *deployRun) compileOptions(output string, built *build.Result, provenance *domain.BuildInfo) compileOptions {
 	building := !d.o.skipBuild && !d.sourceMode.on()
 	return compileOptions{
-		cluster:    d.cluster,
-		output:     output,
-		image:      d.sourceMode.image,
-		builder:    d.o.builder,
-		dockerfile: d.o.dockerfile,
-		dagVersion: d.o.dagVersion,
-		build:      building,
-		push:       building,
-		sourceMode: d.sourceMode.on(),
+		cluster:       d.cluster,
+		output:        output,
+		image:         d.sourceMode.image,
+		builder:       d.o.builder,
+		dockerfile:    d.o.dockerfile,
+		dagVersion:    d.o.dagVersion,
+		build:         building,
+		push:          building,
+		sourceMode:    d.sourceMode.on(),
+		sourcePackage: d.sourcePackage,
 		// deploySettings showed the platforms; the build pins its push.
 		settingsShown: true,
 		built:         built,
@@ -963,7 +971,12 @@ func (d *deployRun) beforeBuild(ctx context.Context, access serverAccess, output
 	}
 	return func() error {
 		if d.sourceMode.on() {
-			if err := checkSourceModeSpec(output, image); err != nil {
+			if d.sourcePackage {
+				if err := embedSourcePackage(output, d.dir, d.cfg); err != nil {
+					return err
+				}
+			}
+			if err := checkSourceModeSpec(output, image, d.sourcePackage); err != nil {
 				return err
 			}
 		}

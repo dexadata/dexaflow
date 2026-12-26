@@ -1968,6 +1968,14 @@
                 "null"
               ],
               "pattern": "^(true|false)$"
+            },
+            "packages": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
             }
           },
           "additionalProperties": false

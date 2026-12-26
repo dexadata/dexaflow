@@ -1449,6 +1449,7 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 			digest:             digestGate{deps.Execution.RequireDigest, deps.Execution.UnpinnedImages, deps.Observability.Logger},
 			sourceModeImage:    deps.Execution.SourceModeImage,
 			sourceModePrevious: deps.Execution.SourceModePrevious,
+			sourcePackages:     deps.Execution.SourcePackages,
 			policy:             deps.Execution.ExecutionPolicy,
 			secretScoping:      deps.Execution.SecretScoping,
 		}

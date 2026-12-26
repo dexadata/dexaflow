@@ -306,6 +306,10 @@ type ExecutionDeps struct {
 	// mode is on: registering a new version that names one with a source
 	// answers 400, so new deploys move to SourceModeImage.
 	SourceModePrevious []string
+	// SourcePackages is execution.source_mode.packages while source mode is
+	// on (ADR 0125): registering a version that carries a source package
+	// answers 400 while it is off, and when the package fails its checks.
+	SourcePackages bool
 	// SecretScoping is the server's auth.secret_scoping, after the install
 	// default was resolved. Registering a version, or making one current,
 	// by a principal without use:variable or use:connection may not widen

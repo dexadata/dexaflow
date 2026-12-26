@@ -249,7 +249,7 @@ func (d Disposition) String() string
 String renders the disposition for logs and error notes.
 
 <a name="Executor"></a>
-## type [Executor](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/execution.go#L192-L194>)
+## type [Executor](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/execution.go#L196-L198>)
 
 Executor runs or dispatches a task. For asynchronous executors \(Kubernetes/Docker/subprocess\) the return reflects dispatch only, and the agent reports the final state over gRPC. The Disposition tells the scheduler WHY a dispatch failed \(transient cluster Backpressure, an Unavailable API, a permanent Rejected, among others\), so the orchestration layer never has to inspect runtime\-specific error types itself \(ADR 0051 Phase 4\). A successful dispatch returns \(Dispatched, nil\); a failure returns the classified disposition alongside the non\-nil cause \(its text feeds the scheduler's note/log\).
 
@@ -531,7 +531,7 @@ func (c ReapCursor) IsZero() bool
 IsZero reports whether the cursor is the start of the list.
 
 <a name="Request"></a>
-## type [Request](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/execution.go#L41-L182>)
+## type [Request](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/execution.go#L41-L186>)
 
 Request bundles everything an executor needs to run a single task instance.
 
@@ -615,6 +615,10 @@ type Request struct {
     // runtime image that carries a source. Ignored by the subprocess executor,
     // which always materializes Source.
     SourceMode bool
+    // SourcePackage is the version's source package in source mode (ADR
+    // 0125): the K8s executor ships it instead of Source, and the agent
+    // extracts it before the task starts. Nil ships Source as dag.py.
+    SourcePackage *domain.SourcePackage
 
     // Agent connection details injected into the worker environment.
     ControlPlaneAddr string

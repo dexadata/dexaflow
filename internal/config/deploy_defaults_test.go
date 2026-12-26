@@ -139,6 +139,33 @@ func TestAdvertisedDeployDefaults(t *testing.T) {
 	}
 }
 
+// TestAdvertisedSourcePackages: the packages capability is advertised when
+// source mode and its packages setting are on and tasks run in pods, not
+// by the subprocess executor of a local install, which never reads a
+// package (ADR 0125).
+func TestAdvertisedSourcePackages(t *testing.T) {
+	cases := map[string]struct {
+		enabled, packages bool
+		executor          string
+		want              bool
+	}{
+		"on":              {enabled: true, packages: true, executor: "kubernetes", want: true},
+		"packages off":    {enabled: true, packages: false, executor: "kubernetes"},
+		"source mode off": {enabled: false, packages: true, executor: "kubernetes"},
+		"subprocess":      {enabled: true, packages: true, executor: "subprocess"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			c := &ServerConfig{}
+			c.Executor.Type = tc.executor
+			c.Execution.SourceMode = SourceModeSection{Enabled: tc.enabled, Packages: tc.packages, Image: runtimeImage}
+			if got := c.AdvertisedDeployDefaults().SourceModePackages; got != tc.want || c.SourcePackagesOn() != tc.want {
+				t.Errorf("source_mode_packages = %v, SourcePackagesOn = %v, want %v", got, c.SourcePackagesOn(), tc.want)
+			}
+		})
+	}
+}
+
 // TestValidateDeployDefaultsSourceModeNeedsTheMode: advertising source mode
 // while execution.source_mode is off would send every deploy to an image
 // the server runs as a plain image, so it fails at boot.

@@ -22,6 +22,9 @@ const (
 	StageDial
 	// StageExchange is trading the bootstrap token for a task-scoped credential.
 	StageExchange
+	// StageSourcePackage is checking and extracting the task's source package
+	// (ADR 0125).
+	StageSourcePackage
 )
 
 // Operator-facing bootstrap failure classifications. They are a CLOSED set of
@@ -44,6 +47,8 @@ const (
 		"enable gRPC TLS between the agent and the control plane."
 	reasonUnresolvedPod = "the control plane could not resolve this pod to a task attempt; " +
 		"the attempt may have been retried or cleared while the pod was starting."
+	reasonSourcePackage = "the agent could not check or extract the task's source package; " +
+		"deploy the DAG again, and check that the pod has a writable temporary directory."
 	reasonUnknown = "the agent failed to start before registering with the control plane; " +
 		"inspect the task pod for the underlying cause."
 )
@@ -65,6 +70,9 @@ func ClassifyBootstrapFailure(stage BootstrapStage, err error) string {
 	}
 	if stage == StageDial {
 		return reasonUnreachable
+	}
+	if stage == StageSourcePackage {
+		return reasonSourcePackage
 	}
 	switch status.Code(err) {
 	case codes.Unauthenticated:

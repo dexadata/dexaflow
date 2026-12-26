@@ -2297,7 +2297,7 @@ func (c *Client) GetDbtManifest(ctx context.Context, dagID, version, group strin
 GetDbtManifest reads GET /api/v2/dags/\{dag\_id\}/dbtManifest: the gzip\-compressed manifest.json of group \("" when the version has one\) stored with version \(the current version when empty\), as served. An answer other than 200 is a \*StatusError: a 404 is a version with no such manifest, or a server from before 0.6.1. The route gets no generated method \(see overlay.yaml\).
 
 <a name="Client.GetDeployDefaults"></a>
-### func \(\*Client\) [GetDeployDefaults](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L196>)
+### func \(\*Client\) [GetDeployDefaults](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L200>)
 
 ```go
 func (c *Client) GetDeployDefaults(ctx context.Context, reqEditors ...RequestEditorFn) (*DeployDefaults, error)
@@ -6111,7 +6111,7 @@ type DeleteVariableResponse503Headers struct {
 ```
 
 <a name="DeployBuildKit"></a>
-## type [DeployBuildKit](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L155-L161>)
+## type [DeployBuildKit](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L159-L165>)
 
 DeployBuildKit is the in\-cluster BuildKit backend of DeployRemoteBuilder.
 
@@ -6126,7 +6126,7 @@ type DeployBuildKit struct {
 ```
 
 <a name="DeployCIOIDC"></a>
-## type [DeployCIOIDC](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L130-L133>)
+## type [DeployCIOIDC](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L134-L137>)
 
 DeployCIOIDC is the ci\_oidc of DeployDefaults.
 
@@ -6138,7 +6138,7 @@ type DeployCIOIDC struct {
 ```
 
 <a name="DeployCIOIDCIssuer"></a>
-## type [DeployCIOIDCIssuer](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L138-L143>)
+## type [DeployCIOIDCIssuer](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L142-L147>)
 
 DeployCIOIDCIssuer is one CI OIDC issuer: its entry name, its provider \(github, gitlab, cloudbuild or other\), the iss of its tokens and the audience a pipeline asks its token for.
 
@@ -6152,7 +6152,7 @@ type DeployCIOIDCIssuer struct {
 ```
 
 <a name="DeployCloudBuild"></a>
-## type [DeployCloudBuild](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L165-L176>)
+## type [DeployCloudBuild](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L169-L180>)
 
 DeployCloudBuild is the Cloud Build backend of DeployRemoteBuilder. An unset field is empty.
 
@@ -6172,7 +6172,7 @@ type DeployCloudBuild struct {
 ```
 
 <a name="DeployDefaults"></a>
-## type [DeployDefaults](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L100-L127>)
+## type [DeployDefaults](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L100-L131>)
 
 DeployDefaults are the cluster deploy defaults GET /api/v2/deployDefaults serves: what a deploy uses for the registry prefix, the build platforms, the base image, the source mode runtime image and the remote builder when nothing local sets them, and what it reports about the task service account and the warm pools. An unset field is empty or nil.
 
@@ -6189,6 +6189,10 @@ type DeployDefaults struct {
     // #1772). Empty when the cluster advertises none, or from a server
     // that predates the field.
     SourceModeImage string `json:"source_mode_image,omitempty"`
+    // SourceModePackages says the server runs source packages: a
+    // source-mode deploy may send the DAG source with the local modules and
+    // data files beside it. False from a server that predates the field.
+    SourceModePackages bool `json:"source_mode_packages,omitempty"`
     // RemoteBuilder is the remote builder a deploy uses for builds no
     // daemonless path covers, when nothing local names one (#1890). Nil when
     // the cluster advertises none, or from a server that predates the field.
@@ -6208,7 +6212,7 @@ type DeployDefaults struct {
 ```
 
 <a name="DeployRemoteBuilder"></a>
-## type [DeployRemoteBuilder](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L146-L152>)
+## type [DeployRemoteBuilder](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L150-L156>)
 
 DeployRemoteBuilder is the remote\_builder of DeployDefaults: its backend.
 
@@ -6223,7 +6227,7 @@ type DeployRemoteBuilder struct {
 ```
 
 <a name="DeployWarmPools"></a>
-## type [DeployWarmPools](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L181-L188>)
+## type [DeployWarmPools](<https://github.com/dexadata/dexaflow/blob/main/pkg/client/client.go#L185-L192>)
 
 DeployWarmPools is the warm\_pools of DeployDefaults: a DAG that declares no min\_idle\_workers gets MinIdleWorkers, every value is capped at MaxPoolSize \(0 sets no cap\), and nothing is kept warm unless Enabled.
 

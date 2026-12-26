@@ -2207,3 +2207,23 @@ the sweep rewrites the stored values as `v1` and logs how many it converted. The
 roll the binary back. Lite, which runs no sweep, rewrites a value as `v1` only
 when it is saved, so save each connection and encrypted Variable again before
 rolling back.
+
+## Upgrading to 0.6.4: source mode can carry the files beside dag.py
+
+Nothing changes until you turn it on. `execution.source_mode.packages` (Helm
+`execution.sourceMode.packages`, default off) lets a source-mode version
+carry a source package: `dag.py` with the `include_paths` entries a build
+would copy, such as local modules and SQL files
+([Source mode](/operate/source-mode/#projects-of-several-files),
+[ADR 0125](/project/adrs/0125-source-mode-packages/)).
+
+- Turn it on only once `execution.source_mode.image` carries a 0.6.4 runtime
+  or later; an older agent starts the task without the package's files.
+- Exclude the new `leoflow.io/dag-source-package` pod annotation in your log
+  shipper, as you did `leoflow.io/dag-source`.
+- `GET /api/v2/deployDefaults` gains `source_mode_packages`. A `dexaflow`
+  CLI from 0.6.4 sends packages only when it is true; an older CLI keeps
+  refusing `include_paths` and local modules in source mode.
+- Rolling back below 0.6.4 with package versions registered leaves them in
+  the database, but their tasks no longer get their files and fail on
+  import. Deploy those DAGs again with a build first.

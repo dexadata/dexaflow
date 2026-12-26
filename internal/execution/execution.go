@@ -117,6 +117,10 @@ type Request struct {
 	// runtime image that carries a source. Ignored by the subprocess executor,
 	// which always materializes Source.
 	SourceMode bool
+	// SourcePackage is the version's source package in source mode (ADR
+	// 0125): the K8s executor ships it instead of Source, and the agent
+	// extracts it before the task starts. Nil ships Source as dag.py.
+	SourcePackage *domain.SourcePackage
 
 	// Agent connection details injected into the worker environment.
 	ControlPlaneAddr string

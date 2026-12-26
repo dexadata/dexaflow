@@ -225,13 +225,15 @@ func (p *PodInformer) SnapshotTaskPods() ([]*corev1.Pod, error) {
 }
 
 // dropSourceAnnotation is the pod informer's cache transform: it removes
-// SourceAnnotation from a pod before the pod is stored, so the control plane
-// does not hold every source-mode task's dag.py in memory. The informer hands
+// SourceAnnotation and SourcePackageAnnotation from a pod before the pod is
+// stored, so the control plane does not hold every source-mode task's dag.py
+// or source package in memory. The informer hands
 // the transform its own decoded copy, so editing it in place is safe. Anything
 // that is not a pod (a tombstone) passes through unchanged.
 func dropSourceAnnotation(obj any) (any, error) {
 	if pod, ok := obj.(*corev1.Pod); ok {
 		delete(pod.Annotations, SourceAnnotation)
+		delete(pod.Annotations, SourcePackageAnnotation)
 	}
 	return obj, nil
 }

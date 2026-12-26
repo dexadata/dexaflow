@@ -70,7 +70,7 @@ type executionReporter struct {
 // to a warm worker is reported dedicated when no warm worker of its version
 // can exist, with the reason, since the offer then always misses.
 func (e executionReporter) report(spec *domain.DAGSpec, newVersion, paused bool) *executionReport {
-	version := domain.WarmVersion{Image: spec.Image, HasSource: spec.Source != "", Staging: spec.Staging}
+	version := domain.WarmVersion{Image: spec.Image, HasSource: spec.Source != "", HasPackage: spec.SourcePackage != nil, Staging: spec.Staging}
 	pool, noWorker := e.pool(spec, version, paused)
 	r := &executionReport{WarmPools: e.policy.Enabled, Tasks: make([]taskExecution, 0, len(spec.Tasks)), Pool: pool}
 	for _, task := range spec.Tasks {

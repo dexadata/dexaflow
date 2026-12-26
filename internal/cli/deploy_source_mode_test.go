@@ -17,6 +17,8 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/sourcecheck"
+	"github.com/dexadata/dexaflow/internal/sourcepkg"
 )
 
 // Source mode deploys (#1772, ADR 0067): a target, or the cluster, names the
@@ -259,6 +261,140 @@ func TestDeployInSourceModeFromTheClusterDefaults(t *testing.T) {
 	})
 }
 
+// ADR 0125: a local module beside dag.py is refused against a server that
+// does not run source packages, once its deploy defaults say so and before
+// anything is registered or built; against one that runs them, the project
+// travels as a source package: the DAG source, its local modules and data
+// files at their paths, never the project's config or its test files.
+func TestDeployInSourceModeSendsLocalModulesAsAPackage(t *testing.T) {
+	project := func(t *testing.T, serverURL string) (string, string, string) {
+		_, dir, builder, log := sourceModeWorkspace(t, serverURL, runtimeRef, "include_paths: [lib, sql]\n")
+		writeProjectFile(t, dir, "lib/__init__.py", "")
+		writeProjectFile(t, dir, "lib/transform.py", "def clean(x):\n    return x\n")
+		writeProjectFile(t, dir, "sql/orders.sql", "select 1\n")
+		writeProjectFile(t, dir, "test_dag.py", "def test_x(): pass\n")
+		return dir, builder, log
+	}
+	t.Run("refused without packages", func(t *testing.T) {
+		fake := newRecordingServer("")
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		_, builder, log := project(t, srv.URL)
+		_, _, err := run(t, "deploy", "etl", "--token", "tok", "--yes", "--builder", builder, "--config", emptyConfig(t))
+		if err == nil || !strings.Contains(err.Error(), "include_paths") || !strings.Contains(err.Error(), "lib/") {
+			t.Fatalf("deploy: err = %v, want a refusal naming include_paths and lib/", err)
+		}
+		if len(fake.registered) != 0 || builderRan(log) {
+			t.Errorf("registered %d versions (builder ran %v), want none", len(fake.registered), builderRan(log))
+		}
+	})
+	t.Run("sent as a package", func(t *testing.T) {
+		fake := newRecordingServer(`{"registry":"","platforms":[],"base_image":"","source_mode_image":"","source_mode_packages":true}`)
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		dir, builder, log := project(t, srv.URL)
+		out, stderr, err := run(t, "deploy", "etl", "--token", "tok", "--yes", "--builder", builder, "--config", emptyConfig(t))
+		if err != nil {
+			t.Fatalf("deploy: %v\n%s\n%s", err, out, stderr)
+		}
+		if builderRan(log) || len(fake.registered) != 1 {
+			t.Fatalf("builder ran %v, registered %d, want no build and one version", builderRan(log), len(fake.registered))
+		}
+		spec := fake.registered[0]
+		src, _ := os.ReadFile(filepath.Join(dir, "dag.py"))
+		if spec.Source != string(src) || spec.SourcePackage == nil || spec.SourcePackage.Entry != "dag.py" {
+			t.Fatalf("registered source %q, package %+v; want dag.py as the source and the entry", spec.Source, spec.SourcePackage)
+		}
+		if err := sourcecheck.CheckSpec(&spec, runtimeRef, true); err != nil {
+			t.Fatalf("the registered package fails the register's checks: %v", err)
+		}
+		data, _ := sourcecheck.Decode(spec.SourcePackage)
+		files, _ := sourcepkg.Check(data)
+		names := make([]string, 0, len(files))
+		for _, f := range files {
+			names = append(names, f.Path)
+		}
+		if got := strings.Join(names, ","); got != "dag.py,lib/__init__.py,lib/transform.py,sql/orders.sql" {
+			t.Errorf("package files = %s", got)
+		}
+		if strings.Contains(stderr, "the task will not see") {
+			t.Errorf("warned about files the package carries:\n%s", stderr)
+		}
+		// A change to a packaged file is a new version: the label hashes
+		// the include_paths the package carries.
+		writeProjectFile(t, dir, "lib/transform.py", "def clean(x):\n    return x.strip()\n")
+		if _, _, err := run(t, "deploy", "etl", "--token", "tok", "--yes", "--builder", builder, "--config", emptyConfig(t)); err != nil {
+			t.Fatalf("second deploy: %v", err)
+		}
+		if len(fake.registered) != 2 || fake.registered[1].DagVersion == spec.DagVersion {
+			t.Fatalf("registered %d versions, want a second one with a new label (first %s)", len(fake.registered), spec.DagVersion)
+		}
+	})
+	t.Run("a module include_paths leaves out", func(t *testing.T) {
+		fake := newRecordingServer(`{"registry":"","platforms":[],"base_image":"","source_mode_image":"","source_mode_packages":true}`)
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		_, dir, builder, _ := sourceModeWorkspace(t, srv.URL, runtimeRef, "include_paths: [sql]\n")
+		writeProjectFile(t, dir, "sql/orders.sql", "select 1\n")
+		writeProjectFile(t, dir, "helpers.py", "X = 1\n")
+		_, _, err := run(t, "deploy", "etl", "--token", "tok", "--yes", "--builder", builder, "--config", emptyConfig(t))
+		if err == nil || !strings.Contains(err.Error(), "helpers.py") || !strings.Contains(err.Error(), "add it to include_paths") {
+			t.Fatalf("deploy: err = %v, want a refusal naming helpers.py and include_paths", err)
+		}
+		if len(fake.registered) != 0 {
+			t.Errorf("registered %d versions, want none", len(fake.registered))
+		}
+	})
+	t.Run("a symbolic link is refused", func(t *testing.T) {
+		fake := newRecordingServer(`{"registry":"","platforms":[],"base_image":"","source_mode_image":"","source_mode_packages":true}`)
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		_, dir, builder, _ := sourceModeWorkspace(t, srv.URL, runtimeRef, "include_paths: [sql]\n")
+		outside := filepath.Join(t.TempDir(), "secret.txt")
+		if err := os.WriteFile(outside, []byte("s\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		writeProjectFile(t, dir, "sql/orders.sql", "select 1\n")
+		if err := os.Symlink(outside, filepath.Join(dir, "sql", "link.sql")); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := run(t, "deploy", "etl", "--token", "tok", "--yes", "--builder", builder, "--config", emptyConfig(t))
+		if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+			t.Fatalf("deploy: err = %v, want a symbolic link refusal", err)
+		}
+		if len(fake.registered) != 0 {
+			t.Errorf("registered %d versions, want none", len(fake.registered))
+		}
+	})
+	t.Run("a credential is refused", func(t *testing.T) {
+		fake := newRecordingServer(`{"registry":"","platforms":[],"base_image":"","source_mode_image":"","source_mode_packages":true}`)
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		_, dir, builder, _ := sourceModeWorkspace(t, srv.URL, runtimeRef, "include_paths: [conf]\n")
+		writeProjectFile(t, dir, "conf/settings.json", "{}\n")
+		writeProjectFile(t, dir, "conf/.env", "PASSWORD=x\n")
+		_, _, err := run(t, "deploy", "etl", "--token", "tok", "--yes", "--builder", builder, "--config", emptyConfig(t))
+		if err == nil || !strings.Contains(err.Error(), "conf/.env") || !strings.Contains(err.Error(), "credential") {
+			t.Fatalf("deploy: err = %v, want a refusal naming conf/.env", err)
+		}
+		if len(fake.registered) != 0 {
+			t.Errorf("registered %d versions, want none", len(fake.registered))
+		}
+	})
+	t.Run("dag.py alone stays a single file", func(t *testing.T) {
+		fake := newRecordingServer(`{"registry":"","platforms":[],"base_image":"","source_mode_image":"","source_mode_packages":true}`)
+		srv := httptest.NewServer(fake)
+		defer srv.Close()
+		_, _, builder, _ := sourceModeWorkspace(t, srv.URL, runtimeRef, "")
+		if _, _, err := run(t, "deploy", "etl", "--token", "tok", "--yes", "--builder", builder, "--config", emptyConfig(t)); err != nil {
+			t.Fatalf("deploy: %v", err)
+		}
+		if len(fake.registered) != 1 || fake.registered[0].SourcePackage != nil {
+			t.Fatalf("registered %+v, want one version without a package", fake.registered)
+		}
+	})
+}
+
 // TestDeployInSourceModeRefusesWhatNeedsABuild: a DAG source mode cannot run
 // as it is (packages to install, build steps, files besides dag.py) is
 // refused before any network call, with the reason.
@@ -273,10 +409,8 @@ func TestDeployInSourceModeRefusesWhatNeedsABuild(t *testing.T) {
 		{name: "dependencies", yaml: "dependencies: [requests==2.32.3]\n", wants: "dependencies"},
 		{name: "connectors", yaml: "connectors: [postgres]\n", wants: "connectors"},
 		{name: "system packages", yaml: "system_packages: [curl]\n", wants: "system_packages"},
-		{name: "include paths", yaml: "include_paths: [sql]\n", file: "sql/q.sql", wants: "include_paths"},
 		{name: "base image", yaml: "base_image: python:3.12-slim\n", wants: "base_image"},
 		{name: "dockerfile", file: "Dockerfile", wants: "Dockerfile"},
-		{name: "sibling module", file: "helpers.py", wants: "helpers.py"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -416,13 +550,13 @@ func TestCheckSourceModeSpec(t *testing.T) {
 		writeTree(t, p, string(data))
 		return p
 	}
-	if err := checkSourceModeSpec(write(runtimeRef, "x = 1\n"), runtimeRef); err != nil {
+	if err := checkSourceModeSpec(write(runtimeRef, "x = 1\n"), runtimeRef, false); err != nil {
 		t.Errorf("a spec on the runtime image with a source: %v, want nil", err)
 	}
-	if err := checkSourceModeSpec(write(otherRuntimeRef, "x = 1\n"), runtimeRef); err == nil || !strings.Contains(err.Error(), "not the runtime image") {
+	if err := checkSourceModeSpec(write(otherRuntimeRef, "x = 1\n"), runtimeRef, false); err == nil || !strings.Contains(err.Error(), "not the runtime image") {
 		t.Errorf("a spec on another image: %v, want a refusal", err)
 	}
-	if err := checkSourceModeSpec(write(runtimeRef, ""), runtimeRef); err == nil || !strings.Contains(err.Error(), "no source") {
+	if err := checkSourceModeSpec(write(runtimeRef, ""), runtimeRef, false); err == nil || !strings.Contains(err.Error(), "no source") {
 		t.Errorf("a spec with no source: %v, want a refusal", err)
 	}
 }

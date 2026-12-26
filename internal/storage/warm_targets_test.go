@@ -77,6 +77,22 @@ func TestWarmTargetsExcludesStagingVersion(t *testing.T) {
 	}
 }
 
+// ADR 0125: a source package version gets no warm target, even with the
+// mode's warm pools on: only a dedicated pod's agent extracts a package.
+func TestWarmTargetsExcludesSourcePackageVersion(t *testing.T) {
+	const rt = "ghcr.io/dexadata/runtime@sha256:abc"
+	exec := WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8},
+		SourceRuntimeImage: rt, SourceWarmPools: true}
+	versions := []activeWarmVersion{
+		{dagVersionID: "single", image: rt, hasSource: true, dagMinIdle: 1},
+		{dagVersionID: "package", image: rt, hasSource: true, hasPackage: true, dagMinIdle: 1},
+	}
+	got := warmTargets(versions, exec, nil)
+	if len(got) != 1 || got[0].DagVersionID != "single" {
+		t.Errorf("warm targets = %+v, want only the single file version", got)
+	}
+}
+
 // TestWarmTargetsExcludesSourceModeVersion pins ADR 0067 §3: a source-mode
 // version (runtime image plus a source, with the mode on) gets no warm target,
 // since a warm pod is built before its task and carries no dag.py.

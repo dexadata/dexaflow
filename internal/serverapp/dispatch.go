@@ -182,6 +182,7 @@ func configureK8sDispatcher(dispatcher *dispatch.Dispatcher, cfg *config.ServerC
 	// its registered dag.py. "" (the default) keeps it off.
 	dispatcher.SetSourceModeImage(cfg.Execution.SourceMode.RuntimeImage(), cfg.Execution.SourceMode.PreviousRuntimeImages()...)
 	dispatcher.SetSourceModeWarm(cfg.Execution.SourceMode.WarmPoolsOn())
+	dispatcher.SetSourcePackages(cfg.SourcePackagesOn())
 	// Warm placement seam (ADR 0058 N1b1-place): the dispatcher Assign()s onto the
 	// SAME registry the gRPC handler serves. nil when warm pools are off.
 	setWarmPlacer(dispatcher, warmPools)

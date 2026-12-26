@@ -1688,6 +1688,22 @@ settings:
       Ignored while source mode is off. See [Source
       mode](/operate/source-mode/#warm-workers). Helm:
       `execution.sourceMode.warmPools`.
+  execution.source_mode.packages:
+    edition: Cluster
+    description: >-
+      Let a source-mode version carry a source package: the DAG source with the
+      `include_paths` entries a build would copy, which the agent of the task pod
+      checks and extracts before the task starts
+      ([ADR 0125](/project/adrs/0125-source-mode-packages/)). Off by default: the
+      server refuses a version with a package. Turn it on only when
+      `execution.source_mode.image` carries an agent from 0.6.4 or later; an
+      older agent would run the task without the package's files.
+      `GET /api/v2/deployDefaults` advertises it as `source_mode_packages`, and
+      `dexaflow deploy` sends a package only to a server that does. Package
+      versions always run on dedicated pods. Ignored while source mode is off,
+      and by the subprocess executor of a local install.
+      See [Source mode](/operate/source-mode/#projects-of-several-files). Helm:
+      `execution.sourceMode.packages`.
   execution.admission.webhook.url:
     edition: both
     description: >-
@@ -2424,6 +2440,28 @@ environment:
       Python runtime then writes each logging record and the task's error as
       one structured line, which the control plane stores with its level,
       logger, source and traceback for the log viewer.
+  - name: SOURCE_PACKAGE
+    group: task
+    description: >-
+      Set by the Kubernetes executor on a source-mode task pod whose version
+      carries a source package, never by an operator: the projected file
+      holding the package, base64 encoded. The agent checks it against
+      `DEXAFLOW_SOURCE_PACKAGE_SHA256`, extracts it under `$TMPDIR` and runs
+      the task from there ([ADR 0125](/project/adrs/0125-source-mode-packages/)).
+  - name: SOURCE_PACKAGE_SHA256
+    group: task
+    description: >-
+      Set by the Kubernetes executor beside `DEXAFLOW_SOURCE_PACKAGE`, never by
+      an operator: the hex SHA-256 the decoded package must have. It lives in
+      the container's environment so a later patch of the pod's annotation
+      cannot change it.
+  - name: SOURCE_PACKAGE_COMPILE
+    group: cli
+    description: >-
+      Set to `1` by `dexaflow deploy` on the parser it runs for a source mode
+      deploy that sends the project as a source package, never by hand: the
+      parser then does not warn about local imports a build would leave out,
+      since the package carries them.
   - name: TASK_STOP_GRACE_SECONDS
     group: task
     default: "10"
