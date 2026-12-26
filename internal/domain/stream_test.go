@@ -156,6 +156,18 @@ func TestStreamFanOutRefusals(t *testing.T) {
 			c := &d.Tasks[len(d.Tasks)-1]
 			c.DependsOn = c.DependsOn[:2]
 		}, `waits for every data task; it does not wait for "orders.data_2"`},
+		"commit with another upstream": {func(d *DAGSpec) {
+			c := &d.Tasks[len(d.Tasks)-1]
+			c.DependsOn = append(c.DependsOn, "audit")
+			d.Tasks = append(d.Tasks, TaskSpec{TaskID: "audit", Type: TaskTypeBash, Entrypoint: "true"})
+		}, `commit "orders.commit" must wait for its data tasks only; it also waits for "audit"`},
+		"data task with another upstream": {func(d *DAGSpec) {
+			d.Tasks[1].DependsOn = append(d.Tasks[1].DependsOn, "audit")
+			d.Tasks = append(d.Tasks, TaskSpec{TaskID: "audit", Type: TaskTypeBash, Entrypoint: "true"})
+		}, `data task "orders.data_0" must wait for the plan "orders.plan" only`},
+		"data task with its own trigger rule": {func(d *DAGSpec) {
+			d.Tasks[2].TriggerRule = TriggerRuleAllDone
+		}, `data task "orders.data_1" has trigger rule "all_done"`},
 		"data task not after the plan": {func(d *DAGSpec) {
 			d.Tasks[2].DependsOn = nil
 		}, `data task "orders.data_1" must wait for the plan "orders.plan"`},
