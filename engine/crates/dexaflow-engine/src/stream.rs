@@ -33,6 +33,11 @@ pub const RESULT_FILE_ENV: &str = "DEXAFLOW_STREAM_RESULT_FILE";
 /// The task file shape this engine reads.
 pub const TASK_FILE_VERSION: u32 = 1;
 
+/// The largest connection limit the engine accepts, the same bound the agent
+/// checks: past any one task's need, so a typo fails instead of opening
+/// thousands of connections.
+pub const MAX_CONNECTIONS: u32 = 1024;
+
 /// Exit code of a task or connections file the engine refuses. A retry reads
 /// the same files, so it fails the same way.
 pub const EXIT_CONTRACT: u8 = 3;
@@ -314,12 +319,49 @@ impl StreamSpec {
     }
 }
 
+/// What the operator lets one task take, where no pool does it for the task
+/// (the Local edition). Absent from the task file, every field is `None` and
+/// the connector keeps its default.
+///
+/// Unlike [`Identity`], an unknown field is refused: a limit is behavior, and
+/// an engine that does not know one must not run as if it were not set.
+#[derive(Debug, Deserialize, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    /// The most connections the task opens to its source at once, the holder
+    /// of a snapshot and its readers together (ADR 0128 item 2).
+    #[serde(default)]
+    pub max_connections: Option<u32>,
+}
+
+impl Limits {
+    fn validate(self) -> Result<(), String> {
+        match self.max_connections {
+            Some(n) if n == 0 || n > MAX_CONNECTIONS => Err(format!(
+                "limits.max_connections is {n}; it must be from 1 to {MAX_CONNECTIONS}"
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl fmt::Display for Limits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.max_connections {
+            Some(n) => write!(f, "at most {n} connections to the source"),
+            None => f.write_str("the connector's default connections to the source"),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct TaskFile {
     version: u32,
     #[serde(default)]
     task: Identity,
     stream: StreamSpec,
+    #[serde(default)]
+    limits: Limits,
 }
 
 #[derive(Deserialize)]
@@ -356,6 +398,8 @@ pub enum ContractError {
     Version(u32),
     /// The stream spec breaks a rule.
     Invalid(String),
+    /// A limit is out of its range.
+    Limits(String),
     /// The connections file lacks a connection the stream names.
     MissingConnection(String),
 }
@@ -375,6 +419,7 @@ impl fmt::Display for ContractError {
                 "the task file has version {v}; this engine reads version {TASK_FILE_VERSION}"
             ),
             Self::Invalid(why) => write!(f, "the task file's stream is invalid: {why}"),
+            Self::Limits(why) => write!(f, "the task file's limits are invalid: {why}"),
             Self::MissingConnection(id) => write!(
                 f,
                 "the connections file has no connection {id:?}, which the stream names; declare it under the task's connections"
@@ -392,6 +437,8 @@ pub struct Invocation {
     pub task: Identity,
     /// The stream spec.
     pub stream: StreamSpec,
+    /// What the task may take from its connections.
+    pub limits: Limits,
     connections: BTreeMap<String, Connection>,
 }
 
@@ -408,6 +455,7 @@ impl Invocation {
             return Err(ContractError::Version(task.version));
         }
         task.stream.validate().map_err(ContractError::Invalid)?;
+        task.limits.validate().map_err(ContractError::Limits)?;
         let conns: ConnectionsFile = read_json(env, CONNECTIONS_FILE_ENV, "connections file")?;
         // The agent hands over every connection the task declares, so a
         // connector that needs a third one (staging, catalog) reads it by
@@ -420,6 +468,7 @@ impl Invocation {
         Ok(Self {
             task: task.task,
             stream: task.stream,
+            limits: task.limits,
             connections: conns.connections,
         })
     }
@@ -499,6 +548,7 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
         inv.stream.sink.conn_id,
         inv.sink_connection().conn_type,
     )?;
+    writeln!(stderr, "stream {}: {}", inv.stream.name, inv.limits)?;
     writeln!(
         stderr,
         "stream {}: no source connector for conn_type {} in this build",
