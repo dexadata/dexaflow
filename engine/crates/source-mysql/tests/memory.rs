@@ -1,0 +1,96 @@
+//! Bounds of the conformance kit (ADR 0129 item 7): a read's peak memory
+//! stays under the budget the source declares, whatever the size of the
+//! table. This test binary counts every allocation of the process and sets
+//! a hard limit while the read runs, so it holds one test only.
+
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::print_stderr
+)]
+
+mod common;
+
+use std::alloc::System;
+use std::sync::Arc;
+
+use cap::Cap;
+use common::{Db, full};
+use dexaflow_source_mysql::{BatchLimits, ConnectionLimits, Source, SplitRead, ViewKind};
+
+/// Counts the process's heap and enforces a hard limit once set.
+#[global_allocator]
+static ALLOC: Cap<System> = Cap::new(System, usize::MAX);
+
+/// Memory the test harness and the runtime may allocate beside the read:
+/// the tasks of the runtime and the statements' text.
+const SLACK: usize = 4 << 20;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn peak_memory_stays_under_the_declared_budget() {
+    let Some(mut db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE m (id bigint PRIMARY KEY, a double, b varchar(200), c timestamp(6) NULL);
+         INSERT INTO m WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400000)
+           SELECT i, i * 1.5, REPEAT(SHA2(i, 256), 2), NOW(6) FROM n;
+         ANALYZE TABLE m",
+    )
+    .await;
+    let source = db
+        .source(ConnectionLimits {
+            max_connections: 4,
+            target_split_bytes: 16 << 20,
+            ..ConnectionLimits::default()
+        })
+        .with_batch_limits(BatchLimits {
+            rows: 65_536,
+            bytes: 512 << 10,
+        });
+    let plan = source.plan(&full(db.table("m"))).await.unwrap();
+    assert_eq!(plan.view, ViewKind::SessionSnapshot);
+    assert!(plan.splits.len() > 1, "{}", plan.split_reason);
+    let budget = usize::try_from(source.declared_memory_bytes(&plan)).unwrap();
+
+    let session = Arc::new(source.open(&plan).await.unwrap());
+    let base = ALLOC.allocated();
+    let peak_before = ALLOC.max_allocated();
+    // The hard limit: an allocation past it fails the process.
+    ALLOC.set_limit(base + budget + SLACK).unwrap();
+    let mut handles = Vec::new();
+    for split in plan.splits.clone() {
+        let s = Arc::clone(&session);
+        handles.push(tokio::spawn(async move {
+            let mut r = s.read(&split).await.unwrap();
+            let mut rows = 0usize;
+            while let Some(b) = r.next_batch().await.unwrap() {
+                rows += b.num_rows();
+                // A slow consumer: the reader must not run ahead of it.
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+            rows
+        }));
+    }
+    let mut rows = 0;
+    for h in handles {
+        rows += h.await.unwrap();
+    }
+    ALLOC.set_limit(usize::MAX).unwrap();
+    assert!(
+        peak_before < base + budget,
+        "the setup alone used {peak_before}"
+    );
+    let peak = ALLOC.max_allocated() - base;
+    eprintln!(
+        "read {rows} rows ({} MB on disk) in {} splits: peak {} KiB over a budget of {} KiB plus {} KiB slack",
+        plan.estimate.bytes >> 20,
+        plan.splits.len(),
+        peak >> 10,
+        budget >> 10,
+        SLACK >> 10
+    );
+    assert_eq!(rows, 400_000);
+    assert!(peak <= budget + SLACK, "peak {peak} over {budget} + {SLACK}");
+    Arc::into_inner(session).unwrap().close().await.unwrap();
+    db.drop().await;
+}

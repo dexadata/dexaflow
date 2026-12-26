@@ -1,0 +1,959 @@
+//! The MySQL client protocol, as much as the source needs: connect and
+//! authenticate, run text queries for the control path, and stream the rows
+//! of a prepared statement in the binary protocol for the bulk path.
+//!
+//! The packet structures and the authentication plugins come from
+//! `mysql_common`, the protocol crate of the Rust MySQL drivers; framing,
+//! the command flow and row access are here, so a bulk read hands the
+//! decoder each row as a slice of the read buffer, with no allocation per
+//! row or per value (ADR 0129 item 4).
+//!
+//! # Buffers
+//!
+//! One read buffer per connection, 256 KiB to start. A packet is returned
+//! as a slice of it; the next read compacts the buffer first, so a slice
+//! lives until the next call. A packet larger than the buffer grows it to
+//! the packet's size; a payload of 16 MiB or more, which MySQL sends as
+//! several packets, is joined in a second buffer. Writes are framed in a
+//! reused buffer.
+
+use std::time::Duration;
+
+use mysql_common::auth::plugins::{ChallengeResponsePlugin, Context, Response};
+use mysql_common::constants::{CapabilityFlags, ColumnType};
+use mysql_common::io::ParseBuf;
+use mysql_common::packets::{
+    AuthMoreData, AuthPlugin, AuthSwitchRequest, Column, HandshakePacket, HandshakeResponse,
+};
+use mysql_common::proto::{MyDeserialize, MySerialize};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+use crate::error::{Error, Result};
+
+/// Largest payload of one packet; a payload this long continues in the next.
+const MAX_PAYLOAD: usize = 0x00FF_FFFF;
+/// Initial size of the read buffer.
+const READ_BUFFER: usize = 256 << 10;
+/// `utf8mb4_0900_ai_ci`, the default collation of MySQL 8 and later.
+const UTF8MB4_COLLATION: u8 = 255;
+
+const COM_QUIT: u8 = 0x01;
+const COM_QUERY: u8 = 0x03;
+const COM_STMT_PREPARE: u8 = 0x16;
+const COM_STMT_EXECUTE: u8 = 0x17;
+const COM_STMT_CLOSE: u8 = 0x19;
+
+/// Where and as whom to connect.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Config {
+    /// Host name or address.
+    pub host: String,
+    /// TCP port.
+    pub port: u16,
+    /// User name.
+    pub user: String,
+    /// Password; empty for none.
+    pub password: String,
+    /// Default database, if any.
+    pub database: Option<String>,
+    /// Longest a connection attempt may take.
+    pub connect_timeout: Duration,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("user", &self.user)
+            .field("password", &"<redacted>")
+            .field("database", &self.database)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Config {
+    /// A configuration for `user` at `host:port`, with no password and no
+    /// default database.
+    #[must_use]
+    pub fn new(host: impl Into<String>, port: u16, user: impl Into<String>) -> Self {
+        Self {
+            host: host.into(),
+            port,
+            user: user.into(),
+            password: String::new(),
+            database: None,
+            connect_timeout: Duration::from_secs(10),
+        }
+    }
+
+    /// Parses `mysql://user[:password]@host[:port][/database]`. User and
+    /// password may be percent encoded.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidRequest`] when the URL does not have that shape.
+    pub fn from_url(url: &str) -> Result<Self> {
+        let bad = || {
+            Error::InvalidRequest("expected mysql://user[:password]@host[:port][/database]".into())
+        };
+        let rest = url.strip_prefix("mysql://").ok_or_else(bad)?;
+        let (auth, rest) = rest.rsplit_once('@').ok_or_else(bad)?;
+        let (user, password) = match auth.split_once(':') {
+            Some((u, p)) => (percent_decode(u)?, percent_decode(p)?),
+            None => (percent_decode(auth)?, String::new()),
+        };
+        let (hostport, database) = match rest.split_once('/') {
+            Some((h, d)) if !d.is_empty() => (h, Some(percent_decode(d)?)),
+            Some((h, _)) => (h, None),
+            None => (rest, None),
+        };
+        let (host, port) = match hostport.rsplit_once(':') {
+            Some((h, p)) => (h, p.parse().map_err(|_| bad())?),
+            None => (hostport, 3306),
+        };
+        if host.is_empty() || user.is_empty() {
+            return Err(bad());
+        }
+        Ok(Self {
+            password,
+            database,
+            ..Self::new(host, port, user)
+        })
+    }
+}
+
+fn percent_decode(s: &str) -> Result<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = bytes
+                .get(i + 1..i + 3)
+                .and_then(|h| std::str::from_utf8(h).ok())
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+                .ok_or_else(|| Error::InvalidRequest(format!("bad percent escape in {s:?}")))?;
+            out.push(hex);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| Error::InvalidRequest(format!("{s:?} is not UTF-8")))
+}
+
+/// One column of a result, as the source needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResultColumn {
+    pub(crate) name: String,
+    pub(crate) column_type: ColumnType,
+    pub(crate) unsigned: bool,
+    pub(crate) binary_charset: bool,
+}
+
+impl ResultColumn {
+    fn from_column(c: &Column) -> Self {
+        Self {
+            name: c.name_str().into_owned(),
+            column_type: c.column_type(),
+            unsigned: c
+                .flags()
+                .contains(mysql_common::constants::ColumnFlags::UNSIGNED_FLAG),
+            binary_charset: c.character_set() == 63,
+        }
+    }
+}
+
+/// The rows of a text query: each value as the server printed it, `None`
+/// for NULL.
+pub type TextRows = Vec<Vec<Option<String>>>;
+
+/// Where the last payload is.
+enum At {
+    Buf(usize, usize),
+    Joined,
+}
+
+/// One connection. The source uses it for every statement; it is public
+/// for tools and tests that need the control path (DDL, text queries).
+pub struct Conn {
+    stream: TcpStream,
+    buf: Vec<u8>,
+    start: usize,
+    end: usize,
+    joined: Vec<u8>,
+    out: Vec<u8>,
+    seq: u8,
+    caps: CapabilityFlags,
+    connection_id: u32,
+    server_version: (u16, u16, u16),
+    /// Rows of an executed statement are still on the wire.
+    streaming: bool,
+}
+
+impl std::fmt::Debug for Conn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Conn")
+            .field("connection_id", &self.connection_id)
+            .field("server_version", &self.server_version)
+            .finish_non_exhaustive()
+    }
+}
+
+struct AuthCtx<'a> {
+    pass: &'a [u8],
+    scramble: &'a [u8],
+    key: Option<&'a [u8]>,
+}
+
+impl Context for AuthCtx<'_> {
+    fn pass(&self) -> &[u8] {
+        self.pass
+    }
+    fn is_ipc_transport(&self) -> bool {
+        false
+    }
+    fn is_tls_transport(&self) -> bool {
+        false
+    }
+    fn scramble(&self) -> &[u8] {
+        self.scramble
+    }
+    fn server_key_pem(&self) -> Option<&[u8]> {
+        self.key
+    }
+}
+
+fn protocol(what: impl std::fmt::Display) -> Error {
+    Error::Protocol(what.to_string())
+}
+
+impl Conn {
+    /// Connects and authenticates.
+    ///
+    /// # Errors
+    ///
+    /// The network's, the server's or the authentication's errors.
+    pub async fn connect(config: &Config) -> Result<Self> {
+        let stream = tokio::time::timeout(
+            config.connect_timeout,
+            TcpStream::connect((config.host.as_str(), config.port)),
+        )
+        .await
+        .map_err(|_| {
+            Error::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("connecting to {}:{}", config.host, config.port),
+            ))
+        })??;
+        stream.set_nodelay(true)?;
+        let mut conn = Self {
+            stream,
+            buf: vec![0; READ_BUFFER],
+            start: 0,
+            end: 0,
+            joined: Vec::new(),
+            out: Vec::with_capacity(256),
+            seq: 0,
+            caps: CapabilityFlags::empty(),
+            connection_id: 0,
+            server_version: (0, 0, 0),
+            streaming: false,
+        };
+        tokio::time::timeout(config.connect_timeout, conn.handshake(config))
+            .await
+            .map_err(|_| {
+                Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "MySQL handshake",
+                ))
+            })??;
+        Ok(conn)
+    }
+
+    /// The server's id of this connection.
+    #[must_use]
+    pub fn connection_id(&self) -> u32 {
+        self.connection_id
+    }
+
+    /// The server version.
+    #[must_use]
+    pub fn server_version(&self) -> (u16, u16, u16) {
+        self.server_version
+    }
+
+    fn client_caps() -> CapabilityFlags {
+        CapabilityFlags::CLIENT_PROTOCOL_41
+            | CapabilityFlags::CLIENT_SECURE_CONNECTION
+            | CapabilityFlags::CLIENT_PLUGIN_AUTH
+            | CapabilityFlags::CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA
+            | CapabilityFlags::CLIENT_DEPRECATE_EOF
+            | CapabilityFlags::CLIENT_TRANSACTIONS
+            | CapabilityFlags::CLIENT_LONG_PASSWORD
+            | CapabilityFlags::CLIENT_LONG_FLAG
+    }
+
+    async fn handshake(&mut self, config: &Config) -> Result<()> {
+        let (nonce, plugin, server_caps, id, version) = {
+            let p = self.read_payload().await?;
+            if p.first() == Some(&0xFF) {
+                return Err(server_error(p));
+            }
+            let hs = HandshakePacket::deserialize((), &mut ParseBuf(p))
+                .map_err(|e| protocol(format!("handshake: {e}")))?;
+            let plugin = hs
+                .auth_plugin()
+                .unwrap_or(AuthPlugin::MysqlNativePassword)
+                .into_owned();
+            (
+                hs.nonce(),
+                plugin,
+                hs.capabilities(),
+                hs.connection_id(),
+                hs.server_version_parsed().unwrap_or_default(),
+            )
+        };
+        self.connection_id = id;
+        self.server_version = version;
+        let mut caps = Self::client_caps() & server_caps;
+        if !caps.contains(CapabilityFlags::CLIENT_PROTOCOL_41 | CapabilityFlags::CLIENT_PLUGIN_AUTH)
+        {
+            return Err(protocol("the server speaks a protocol older than 4.1"));
+        }
+        if config.database.is_some() {
+            caps |= CapabilityFlags::CLIENT_CONNECT_WITH_DB & server_caps;
+        }
+        self.caps = caps;
+        let pass = config.password.as_bytes();
+        let mut proc = plugin.init().map_err(|e| Error::Auth(e.to_string()))?;
+        let first = proc
+            .run(
+                AuthCtx {
+                    pass,
+                    scramble: &nonce,
+                    key: None,
+                },
+                &nonce,
+            )
+            .map_err(|e| Error::Auth(format!("{e:?}")))?;
+        let response = HandshakeResponse::new(
+            first.data().map(<[u8]>::to_vec),
+            self.server_version,
+            Some(config.user.as_bytes().to_vec()),
+            config.database.as_ref().map(|d| d.as_bytes().to_vec()),
+            Some(plugin.clone()),
+            caps,
+            None,
+            1 << 30,
+        );
+        // The collation byte of the response says how the server talks to
+        // this connection.
+        let mut payload = Vec::new();
+        response.serialize(&mut payload);
+        if let Some(c) = payload.get_mut(8) {
+            *c = UTF8MB4_COLLATION;
+        }
+        self.write_payload(&payload).await?;
+        self.authenticate(proc, nonce, pass).await
+    }
+
+    /// Answers the server's authentication packets until it accepts or
+    /// refuses: plugin switches, extra data (the RSA key exchange of
+    /// `caching_sha2_password`), and the final OK or error.
+    async fn authenticate(
+        &mut self,
+        mut proc: mysql_common::auth::plugins::AuthProc,
+        mut nonce: Vec<u8>,
+        pass: &[u8],
+    ) -> Result<()> {
+        loop {
+            let reply = {
+                let p = self.read_payload().await?;
+                match p.first() {
+                    Some(0x00) => return Ok(()),
+                    Some(0xFF) => return Err(server_error(p)),
+                    Some(0xFE) => {
+                        let sw = AuthSwitchRequest::deserialize((), &mut ParseBuf(p))
+                            .map_err(|e| protocol(format!("auth switch: {e}")))?;
+                        nonce = sw.plugin_data().to_vec();
+                        proc = sw
+                            .auth_plugin()
+                            .init()
+                            .map_err(|e| Error::Auth(e.to_string()))?;
+                        proc.run(
+                            AuthCtx {
+                                pass,
+                                scramble: &nonce,
+                                key: None,
+                            },
+                            &nonce,
+                        )
+                    }
+                    Some(0x01) => {
+                        let more = AuthMoreData::deserialize((), &mut ParseBuf(p))
+                            .map_err(|e| protocol(format!("auth data: {e}")))?;
+                        proc.run(
+                            AuthCtx {
+                                pass,
+                                scramble: &nonce,
+                                key: None,
+                            },
+                            more.data(),
+                        )
+                    }
+                    _ => return Err(protocol("unexpected packet during authentication")),
+                }
+            }
+            .map_err(|e| Error::Auth(format!("{e:?}")))?;
+            match reply {
+                Response::Next { packet: Some(p) } | Response::Last { packet: Some(p) } => {
+                    self.write_payload(&p).await?;
+                }
+                Response::Next { packet: None } | Response::Last { packet: None } => {}
+            }
+        }
+    }
+
+    /// Sends a command: the sequence starts again at zero.
+    async fn command(&mut self, cmd: u8, body: &[u8]) -> Result<()> {
+        if self.streaming {
+            return Err(protocol(
+                "a command was sent while rows are still streaming",
+            ));
+        }
+        self.seq = 0;
+        let mut payload = std::mem::take(&mut self.out);
+        payload.clear();
+        payload.push(cmd);
+        payload.extend_from_slice(body);
+        let r = self.write_payload(&payload).await;
+        self.out = payload;
+        r
+    }
+
+    async fn write_payload(&mut self, payload: &[u8]) -> Result<()> {
+        let mut framed = Vec::with_capacity(payload.len() + 4);
+        let mut chunks = payload.chunks(MAX_PAYLOAD).peekable();
+        while let Some(chunk) = chunks.next() {
+            push_header(&mut framed, chunk.len(), self.seq);
+            self.seq = self.seq.wrapping_add(1);
+            framed.extend_from_slice(chunk);
+            if chunks.peek().is_none() && chunk.len() == MAX_PAYLOAD {
+                push_header(&mut framed, 0, self.seq);
+                self.seq = self.seq.wrapping_add(1);
+            }
+        }
+        if payload.is_empty() {
+            push_header(&mut framed, 0, self.seq);
+            self.seq = self.seq.wrapping_add(1);
+        }
+        self.stream.write_all(&framed).await?;
+        Ok(())
+    }
+
+    /// Makes at least `need` bytes available from `start`, compacting the
+    /// buffer first and growing it when it is too small.
+    async fn fill(&mut self, need: usize) -> Result<()> {
+        if self.end - self.start >= need {
+            return Ok(());
+        }
+        if self.start > 0 {
+            self.buf.copy_within(self.start..self.end, 0);
+            self.end -= self.start;
+            self.start = 0;
+        }
+        if self.buf.len() < need {
+            self.buf.resize(need, 0);
+        }
+        while self.end < need {
+            let n = self.stream.read(&mut self.buf[self.end..]).await?;
+            if n == 0 {
+                return Err(Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "the server closed the connection",
+                )));
+            }
+            self.end += n;
+        }
+        Ok(())
+    }
+
+    /// The next packet's payload, joined when it spans several packets.
+    async fn read_payload(&mut self) -> Result<&[u8]> {
+        let at = self.read_at().await?;
+        Ok(self.slice(&at))
+    }
+
+    fn slice(&self, at: &At) -> &[u8] {
+        match *at {
+            At::Buf(s, e) => &self.buf[s..e],
+            At::Joined => &self.joined,
+        }
+    }
+
+    /// Reads the next payload and says where it is. It stays there until
+    /// the next read.
+    async fn read_at(&mut self) -> Result<At> {
+        self.fill(4).await?;
+        let (len, seq) = header(&self.buf[self.start..self.start + 4]);
+        self.check_seq(seq)?;
+        if len < MAX_PAYLOAD {
+            self.fill(4 + len).await?;
+            let s = self.start + 4;
+            self.start = s + len;
+            return Ok(At::Buf(s, s + len));
+        }
+        let mut joined = std::mem::take(&mut self.joined);
+        joined.clear();
+        let mut len = len;
+        loop {
+            self.fill(4 + len).await?;
+            let s = self.start + 4;
+            joined.extend_from_slice(&self.buf[s..s + len]);
+            self.start = s + len;
+            if len < MAX_PAYLOAD {
+                break;
+            }
+            self.fill(4).await?;
+            let (next, seq) = header(&self.buf[self.start..self.start + 4]);
+            self.check_seq(seq)?;
+            len = next;
+        }
+        self.joined = joined;
+        Ok(At::Joined)
+    }
+
+    fn check_seq(&mut self, seq: u8) -> Result<()> {
+        if seq != self.seq {
+            return Err(protocol(format!(
+                "packet out of order: got {seq}, expected {}",
+                self.seq
+            )));
+        }
+        self.seq = self.seq.wrapping_add(1);
+        Ok(())
+    }
+
+    /// Runs a statement that returns no rows; rows it returns anyway are
+    /// read and dropped.
+    ///
+    /// # Errors
+    ///
+    /// The server's errors.
+    pub async fn exec(&mut self, sql: &str) -> Result<()> {
+        self.query(sql).await.map(|_| ())
+    }
+
+    /// Runs a text query and returns every row.
+    ///
+    /// # Errors
+    ///
+    /// The server's errors.
+    pub async fn query(&mut self, sql: &str) -> Result<TextRows> {
+        self.command(COM_QUERY, sql.as_bytes()).await?;
+        let count = {
+            let p = self.read_payload().await?;
+            match p.first() {
+                Some(0x00) => return Ok(Vec::new()),
+                Some(0xFF) => return Err(server_error(p)),
+                Some(0xFB) => return Err(protocol("the server asked for a local file")),
+                _ => column_count(p)?,
+            }
+        };
+        self.skip_definitions(count).await?;
+        let mut rows = Vec::new();
+        loop {
+            let p = self.read_payload().await?;
+            if is_terminator(p) {
+                return Ok(rows);
+            }
+            if p.first() == Some(&0xFF) {
+                return Err(server_error(p));
+            }
+            rows.push(text_row(p, count)?);
+        }
+    }
+
+    async fn skip_definitions(&mut self, count: usize) -> Result<()> {
+        for _ in 0..count {
+            self.read_payload().await?;
+        }
+        Ok(())
+    }
+
+    async fn definitions(&mut self, count: usize) -> Result<Vec<ResultColumn>> {
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let p = self.read_payload().await?;
+            let c = Column::deserialize((), &mut ParseBuf(p))
+                .map_err(|e| protocol(format!("column definition: {e}")))?;
+            out.push(ResultColumn::from_column(&c));
+        }
+        Ok(out)
+    }
+
+    /// Prepares a statement without parameters; returns its id and the
+    /// columns it will return.
+    pub(crate) async fn prepare(&mut self, sql: &str) -> Result<(u32, Vec<ResultColumn>)> {
+        self.command(COM_STMT_PREPARE, sql.as_bytes()).await?;
+        let (id, columns, params) = {
+            let p = self.read_payload().await?;
+            match p.first() {
+                Some(0x00) if p.len() >= 9 => (
+                    u32::from_le_bytes([p[1], p[2], p[3], p[4]]),
+                    usize::from(u16::from_le_bytes([p[5], p[6]])),
+                    usize::from(u16::from_le_bytes([p[7], p[8]])),
+                ),
+                Some(0xFF) => return Err(server_error(p)),
+                _ => return Err(protocol("bad prepare response")),
+            }
+        };
+        self.skip_definitions(params).await?;
+        let cols = self.definitions(columns).await?;
+        Ok((id, cols))
+    }
+
+    /// Executes a prepared statement; its rows are then read with
+    /// [`Conn::next_row`] until it returns `None`.
+    pub(crate) async fn execute(&mut self, id: u32) -> Result<Vec<ResultColumn>> {
+        let mut body = [0u8; 9];
+        body[..4].copy_from_slice(&id.to_le_bytes());
+        // No cursor, one iteration.
+        body[5..9].copy_from_slice(&1u32.to_le_bytes());
+        self.command(COM_STMT_EXECUTE, &body).await?;
+        let count = {
+            let p = self.read_payload().await?;
+            match p.first() {
+                Some(0x00) => return Ok(Vec::new()),
+                Some(0xFF) => return Err(server_error(p)),
+                _ => column_count(p)?,
+            }
+        };
+        let cols = self.definitions(count).await?;
+        self.streaming = true;
+        Ok(cols)
+    }
+
+    /// The next binary row of the executing statement, as its payload, or
+    /// `None` after the last. An error the server sends mid stream (a
+    /// killed query, a table definition that changed) ends the stream.
+    pub(crate) async fn next_row(&mut self) -> Result<Option<&[u8]>> {
+        if !self.streaming {
+            return Ok(None);
+        }
+        let at = self.read_at().await?;
+        let p = self.slice(&at);
+        if is_terminator(p) {
+            self.streaming = false;
+            return Ok(None);
+        }
+        if p.first() == Some(&0xFF) {
+            self.streaming = false;
+            return Err(server_error(self.slice(&at)));
+        }
+        Ok(Some(self.slice(&at)))
+    }
+
+    /// Closes a prepared statement. The server sends no reply.
+    pub(crate) async fn close_stmt(&mut self, id: u32) -> Result<()> {
+        self.command(COM_STMT_CLOSE, &id.to_le_bytes()).await
+    }
+
+    /// Tells the server the connection ends.
+    ///
+    /// # Errors
+    ///
+    /// The network's errors.
+    pub async fn quit(mut self) -> Result<()> {
+        if self.streaming {
+            return Ok(());
+        }
+        self.command(COM_QUIT, &[]).await?;
+        self.stream.shutdown().await.ok();
+        Ok(())
+    }
+}
+
+/// Reads a length encoded integer at `p[*at]`, advancing `at`. `None` is
+/// the NULL marker of a text row.
+pub(crate) fn lenenc(p: &[u8], at: &mut usize) -> Result<Option<u64>> {
+    let first = *p.get(*at).ok_or_else(|| protocol("truncated length"))?;
+    let len = match first {
+        0xFB => {
+            *at += 1;
+            return Ok(None);
+        }
+        0xFC => 2,
+        0xFD => 3,
+        0xFE => 8,
+        0xFF => return Err(protocol("bad length marker")),
+        v => {
+            *at += 1;
+            return Ok(Some(u64::from(v)));
+        }
+    };
+    let bytes = p
+        .get(*at + 1..*at + 1 + len)
+        .ok_or_else(|| protocol("truncated length"))?;
+    let mut v = 0u64;
+    for (i, b) in bytes.iter().enumerate() {
+        v |= u64::from(*b) << (8 * i);
+    }
+    *at += 1 + len;
+    Ok(Some(v))
+}
+
+fn column_count(p: &[u8]) -> Result<usize> {
+    let mut at = 0;
+    lenenc(p, &mut at)?
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| protocol("bad column count"))
+}
+
+/// The OK packet that ends a result set when `CLIENT_DEPRECATE_EOF` is on.
+/// A text row can start with 0xFE only when its first value is 16 MiB or
+/// longer, which makes the packet longer than any terminator.
+fn is_terminator(p: &[u8]) -> bool {
+    p.first() == Some(&0xFE) && p.len() < 0xFF_FFFF
+}
+
+fn text_row(p: &[u8], count: usize) -> Result<Vec<Option<String>>> {
+    let mut at = 0;
+    let mut row = Vec::with_capacity(count);
+    for _ in 0..count {
+        match lenenc(p, &mut at)? {
+            None => row.push(None),
+            Some(len) => {
+                let len = usize::try_from(len).map_err(|_| protocol("bad value length"))?;
+                let v = p
+                    .get(at..at + len)
+                    .ok_or_else(|| protocol("truncated value"))?;
+                row.push(Some(String::from_utf8_lossy(v).into_owned()));
+                at += len;
+            }
+        }
+    }
+    Ok(row)
+}
+
+fn push_header(out: &mut Vec<u8>, len: usize, seq: u8) {
+    let l = u32::try_from(len).unwrap_or(0).to_le_bytes();
+    out.extend_from_slice(&[l[0], l[1], l[2], seq]);
+}
+
+fn header(h: &[u8]) -> (usize, u8) {
+    (
+        usize::from(h[0]) | usize::from(h[1]) << 8 | usize::from(h[2]) << 16,
+        h[3],
+    )
+}
+
+/// The error a server sent in an ERR packet.
+pub(crate) fn server_error(p: &[u8]) -> Error {
+    if p.len() < 3 {
+        return protocol("short error packet");
+    }
+    let code = u16::from_le_bytes([p[1], p[2]]);
+    let (state, msg) = if p.get(3) == Some(&b'#') && p.len() >= 9 {
+        (String::from_utf8_lossy(&p[4..9]).into_owned(), &p[9..])
+    } else {
+        (String::new(), &p[3..])
+    };
+    Error::Server {
+        code,
+        state,
+        message: String::from_utf8_lossy(msg).into_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urls_parse_with_defaults_and_escapes() {
+        let c = Config::from_url("mysql://u%40x:p%3Aw@db.local:3307/app").unwrap();
+        assert_eq!(
+            (
+                c.host.as_str(),
+                c.port,
+                c.user.as_str(),
+                c.password.as_str()
+            ),
+            ("db.local", 3307, "u@x", "p:w")
+        );
+        assert_eq!(c.database.as_deref(), Some("app"));
+        let c = Config::from_url("mysql://root@127.0.0.1").unwrap();
+        assert_eq!((c.port, c.password.as_str(), c.database), (3306, "", None));
+        let c = Config::from_url("mysql://root:a@b@h/").unwrap();
+        assert_eq!(
+            (c.password.as_str(), c.host.as_str(), c.database),
+            ("a@b", "h", None)
+        );
+        for bad in [
+            "postgres://u@h",
+            "mysql://h",
+            "mysql://@h",
+            "mysql://u@",
+            "mysql://u@h:port",
+            "mysql://u%zz@h",
+            "mysql://u%ff@h",
+        ] {
+            assert!(Config::from_url(bad).is_err(), "{bad}");
+        }
+        assert!(
+            !format!("{:?}", Config::from_url("mysql://u:secret@h").unwrap()).contains("secret")
+        );
+    }
+
+    #[test]
+    fn length_encoded_integers() {
+        let cases: [(&[u8], Option<u64>, usize); 5] = [
+            (&[0x05], Some(5), 1),
+            (&[0xFB], None, 1),
+            (&[0xFC, 0x34, 0x12], Some(0x1234), 3),
+            (&[0xFD, 0x01, 0x02, 0x03], Some(0x03_0201), 4),
+            (
+                &[0xFE, 1, 0, 0, 0, 0, 0, 0, 0x80],
+                Some(0x8000_0000_0000_0001),
+                9,
+            ),
+        ];
+        for (bytes, value, used) in cases {
+            let mut at = 0;
+            assert_eq!(lenenc(bytes, &mut at).unwrap(), value, "{bytes:?}");
+            assert_eq!(at, used);
+        }
+        for bad in [&[][..], &[0xFF], &[0xFC, 0x01], &[0xFE, 1, 2]] {
+            assert!(lenenc(bad, &mut 0).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn headers_and_terminators() {
+        let mut out = Vec::new();
+        push_header(&mut out, 0x01_0203, 7);
+        assert_eq!(out, [0x03, 0x02, 0x01, 7]);
+        assert_eq!(header(&out), (0x01_0203, 7));
+        assert!(is_terminator(&[0xFE, 0, 0, 2, 0]));
+        assert!(!is_terminator(&[0x00, 0xFE]));
+        assert!(!is_terminator(&[]));
+        assert_eq!(column_count(&[3]).unwrap(), 3);
+        assert!(column_count(&[0xFB]).is_err());
+    }
+
+    #[test]
+    fn text_rows_hold_nulls_and_values() {
+        let row = text_row(&[1, b'a', 0xFB, 0], 3).unwrap();
+        assert_eq!(row, vec![Some("a".into()), None, Some(String::new())]);
+        assert!(text_row(&[5, b'a'], 1).is_err());
+    }
+
+    #[test]
+    fn error_packets_carry_code_state_and_message() {
+        let e = server_error(b"\xFF\x7A\x04#42S02no table");
+        assert_eq!(
+            e.to_string(),
+            "mysql: no table (error 1146, SQLSTATE 42S02)"
+        );
+        let e = server_error(b"\xFF\x7A\x04old");
+        assert!(
+            matches!(e, Error::Server { code: 1146, ref state, ref message } if state.is_empty() && message == "old")
+        );
+        assert!(matches!(server_error(b"\xFF\x01"), Error::Protocol(_)));
+    }
+
+    fn server() -> Option<Config> {
+        std::env::var("DEXAFLOW_ENGINE_TEST_MYSQL")
+            .ok()
+            .map(|u| Config::from_url(&u).unwrap())
+    }
+
+    #[tokio::test]
+    async fn text_and_binary_results_from_a_real_server() {
+        let Some(config) = server() else { return };
+        let mut c = Conn::connect(&config).await.unwrap();
+        assert!(c.connection_id() > 0);
+        assert!(c.server_version().0 >= 8);
+        let rows = c
+            .query("SELECT 1, NULL, 'é' UNION ALL SELECT 2, 'x', ''")
+            .await
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                vec![Some("1".into()), None, Some("é".into())],
+                vec![Some("2".into()), Some("x".into()), Some(String::new())],
+            ]
+        );
+        c.exec("SET @a = 1").await.unwrap();
+        assert!(c.query("SELECT 1").await.is_ok());
+        let e = c
+            .query("SELECT * FROM mysql.no_such_table")
+            .await
+            .unwrap_err();
+        assert_eq!(e.server_code(), Some(1146), "{e}");
+        let (id, cols) = c
+            .prepare("SELECT CAST(7 AS SIGNED) AS a, REPEAT('z', 300000) AS b")
+            .await
+            .unwrap();
+        assert_eq!(cols.len(), 2);
+        assert_eq!(cols[0].name, "a");
+        let cols = c.execute(id).await.unwrap();
+        assert_eq!(cols[0].column_type, ColumnType::MYSQL_TYPE_LONGLONG);
+        let row = c.next_row().await.unwrap().unwrap().to_vec();
+        assert_eq!(row[0], 0x00);
+        assert!(row.len() > 300_000);
+        assert!(
+            c.query("SELECT 1").await.is_err(),
+            "commands wait for the rows"
+        );
+        assert!(c.next_row().await.unwrap().is_none());
+        assert!(c.next_row().await.unwrap().is_none());
+        c.close_stmt(id).await.unwrap();
+        assert_eq!(
+            c.query("SELECT 3").await.unwrap(),
+            vec![vec![Some("3".into())]]
+        );
+        c.quit().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn payloads_of_16_mib_and_more_are_joined() {
+        let Some(config) = server() else { return };
+        let mut c = Conn::connect(&config).await.unwrap();
+        for len in [MAX_PAYLOAD - 8, MAX_PAYLOAD + 10, 2 * MAX_PAYLOAD + 3] {
+            let rows = c
+                .query(&format!("SELECT REPEAT('q', {len}) AS v, 'tail'"))
+                .await
+                .unwrap();
+            let v = rows[0][0].as_ref().unwrap();
+            assert_eq!(v.len(), len);
+            assert_eq!(rows[0][1].as_deref(), Some("tail"));
+        }
+        // A statement of more than 16 MiB is split on the way out too.
+        let big = "x".repeat(MAX_PAYLOAD + 1);
+        let rows = c.query(&format!("SELECT LENGTH('{big}')")).await.unwrap();
+        assert_eq!(
+            rows[0][0].as_deref(),
+            Some((MAX_PAYLOAD + 1).to_string().as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn bad_credentials_are_refused() {
+        let Some(mut config) = server() else { return };
+        config.password = "wrong".into();
+        let e = Conn::connect(&config).await.unwrap_err();
+        assert_eq!(e.server_code(), Some(1045), "{e}");
+        config.port = 1;
+        assert!(matches!(
+            Conn::connect(&config).await.unwrap_err(),
+            Error::Io(_)
+        ));
+    }
+}

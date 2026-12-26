@@ -1,0 +1,34 @@
+//! The MySQL source of Dexa Engine (ADR 0128, ADR 0129).
+//!
+//! It speaks the MySQL client protocol itself ([`wire`] module, with the
+//! packet structures and authentication of `mysql_common`), streams the
+//! rows of a prepared statement in the binary protocol and decodes them
+//! straight into Arrow record batches ([`decode`]), plans reads that every
+//! split and retry agree on ([`source::Plan`]), maps every type by a written
+//! table ([`types`]), and reports the CPU the server spent where the
+//! Performance Schema counts it.
+//!
+//! Experimental: nothing in Dexaflow calls it yet. Only connections
+//! without TLS are supported for now; passwords travel scrambled or
+//! encrypted with the server's RSA key, never in clear.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+mod cost;
+pub mod decode;
+pub mod error;
+mod plan;
+pub mod source;
+pub mod sql;
+pub mod types;
+pub mod wire;
+
+pub use cost::CostMode;
+pub use dexaflow_source_contract::{
+    BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, Source, SourceCost,
+    SplitRead, ViewKind, Window,
+};
+pub use error::{Error, Result};
+pub use plan::Split;
+pub use source::{MySqlSession, MySqlSource, Plan, PlanRequest, Relation, SplitReader};
+pub use sql::TableRef;
+pub use wire::{Config, Conn};

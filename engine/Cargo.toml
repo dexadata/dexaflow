@@ -3,7 +3,12 @@
 # module. The two meet only at the agent's child contract.
 [workspace]
 resolver = "3"
-members = ["crates/dexaflow-engine", "crates/source-postgres"]
+members = [
+    "crates/dexaflow-engine",
+    "crates/source-contract",
+    "crates/source-mysql",
+    "crates/source-postgres",
+]
 
 [workspace.package]
 edition = "2024"
