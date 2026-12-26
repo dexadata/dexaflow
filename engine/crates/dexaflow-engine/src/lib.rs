@@ -98,7 +98,7 @@ mod tests {
         let (code, out, err) = call(&[]);
         assert_eq!(code, EXIT_USAGE);
         assert_eq!(out, "");
-        assert_eq!(err, "usage: dexaflow-engine --version\n");
+        assert_eq!(err, "usage: dexaflow-engine --version | stream\n");
     }
 
     #[test]
@@ -108,7 +108,7 @@ mod tests {
         assert_eq!(out, "");
         assert_eq!(
             err,
-            "unknown argument: run\nusage: dexaflow-engine --version\n"
+            "unknown argument: run\nusage: dexaflow-engine --version | stream\n"
         );
     }
 
@@ -119,7 +119,7 @@ mod tests {
         assert_eq!(out, "");
         assert_eq!(
             err,
-            "unknown argument: --json\nusage: dexaflow-engine --version\n"
+            "unknown argument: --json\nusage: dexaflow-engine --version | stream\n"
         );
     }
 
