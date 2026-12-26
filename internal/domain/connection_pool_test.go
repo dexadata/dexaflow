@@ -56,15 +56,35 @@ func TestAssignConnectionPools(t *testing.T) {
 	}
 }
 
-// A task naming a stream the DAG does not define gets no pool: validation
-// reports the stream, not a pool.
-func TestAssignConnectionPoolsSkipsUnknownStream(t *testing.T) {
-	tasks := streamTasks()
-	tasks[1].Stream = &TaskStream{Name: "missing", Role: StreamRoleData}
-	spec := streamDAG(tasks...)
-	spec.AssignConnectionPools()
-	if spec.Tasks[1].Pool != "" {
-		t.Fatalf("pool = %q, want empty for an unknown stream", spec.Tasks[1].Pool)
+// AssignConnectionPools assigns nothing that validation must refuse instead:
+// a reader naming another pool keeps it, and a task naming an unknown stream,
+// a stream with no source connection, or carrying a stream without being a
+// stream task gets no pool. Validation then reports the real fault.
+func TestAssignConnectionPoolsLeavesFaultsToValidation(t *testing.T) {
+	cases := map[string]func(*DAGSpec){
+		"other pool":     func(d *DAGSpec) { d.Tasks[1].Pool = "default_pool" },
+		"unknown stream": func(d *DAGSpec) { d.Tasks[1].Stream = &TaskStream{Name: "missing", Role: StreamRoleData} },
+		"unknown role":   func(d *DAGSpec) { d.Tasks[1].Stream = &TaskStream{Name: "orders", Role: "extract"} },
+		"no source connection": func(d *DAGSpec) {
+			s := d.Streams["orders"]
+			s.Source.ConnID = ""
+			d.Streams["orders"] = s
+		},
+		"not a stream task": func(d *DAGSpec) { d.Tasks[1].Type, d.Tasks[1].Entrypoint = TaskTypePython, "dag:data" },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			spec := streamDAG(streamTasks()...)
+			mutate(spec)
+			before := spec.Tasks[1].Pool
+			spec.AssignConnectionPools()
+			if spec.Tasks[1].Pool != before {
+				t.Errorf("pool = %q, want %q kept", spec.Tasks[1].Pool, before)
+			}
+			if err := spec.Validate(); err == nil {
+				t.Error("Validate() = nil, want the fault reported")
+			}
+		})
 	}
 }
 

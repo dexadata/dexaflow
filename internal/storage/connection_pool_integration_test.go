@@ -3,6 +3,7 @@
 package storage_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -78,6 +79,12 @@ func TestRegisterCreatesConnectionPoolsIntegration(t *testing.T) {
 	if err != nil || got.Slots != 4 || got.IsDefault {
 		t.Fatalf("GetPool = %+v, %v; want 4 slots", got, err)
 	}
+	var audit struct {
+		CreatedPools []string `json:"created_pools"`
+	}
+	if err := json.Unmarshal([]byte(latestAudit(t, repo, dagID, "dag.version.register").Extra), &audit); err != nil || !slices.Equal(audit.CreatedPools, []string{pool}) {
+		t.Errorf("register audit created_pools = %v (%v), want [%s]", audit.CreatedPools, err, pool)
+	}
 
 	// The operator lowers the limit; the next version keeps it.
 	if err := repo.SetPool(ctx, "default", domain.Pool{Name: pool, Slots: 2, Description: "prod replica"}); err != nil {
@@ -86,6 +93,13 @@ func TestRegisterCreatesConnectionPoolsIntegration(t *testing.T) {
 	second := register(t, domain.DagRegistration{Spec: connectionPoolDAG(dagID, "v2", src), ConnectionPoolSlots: 4})
 	if !second.Created || len(second.CreatedPools) != 0 {
 		t.Errorf("second register = %+v, want a new version and no pool created", second)
+	}
+	var quiet map[string]any
+	if err := json.Unmarshal([]byte(latestAudit(t, repo, dagID, "dag.version.register").Extra), &quiet); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := quiet["created_pools"]; ok {
+		t.Errorf("second register audit = %v, want no created_pools", quiet)
 	}
 	if got, _ := repo.GetPool(ctx, "default", pool); got.Slots != 2 || got.Description != "prod replica" {
 		t.Errorf("pool after the second register = %+v, want the operator's 2 slots kept", got)
