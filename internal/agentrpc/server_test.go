@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -692,5 +693,61 @@ func TestGetTaskSpecMapsOperatorFields(t *testing.T) {
 	}
 	if spec.GetOperatorArgsJson() != store.spec.OperatorArgsJSON {
 		t.Errorf("operator_args_json = %q, want %q", spec.GetOperatorArgsJson(), store.spec.OperatorArgsJSON)
+	}
+}
+
+func TestGetTaskSpecMapsBashFields(t *testing.T) {
+	env := map[string]string{"A": "{{ ds }}"}
+	store := &fakeStore{spec: TaskSpec{
+		Operator:   "bash",
+		Entrypoint: "echo hi",
+		NoXComPush: true,
+		Bash: &domain.BashSpec{
+			SkipOnExitCode: []int{99, 3}, Env: &env, AppendEnv: true,
+			Cwd: "/data", OutputProcessor: "etl",
+		},
+	}}
+	srv, a := newServer(store)
+	spec, err := srv.GetTaskSpec(ctxWithToken(t, a), &agentv1.GetTaskSpecRequest{})
+	if err != nil {
+		t.Fatalf("GetTaskSpec: %v", err)
+	}
+	if !spec.GetNoXcomPush() {
+		t.Error("no_xcom_push not carried")
+	}
+	b := spec.GetBash()
+	if b == nil {
+		t.Fatal("bash spec not carried")
+	}
+	if !slices.Equal(b.GetSkipOnExitCode(), []int32{99, 3}) || !b.GetHasEnv() || b.GetEnv()["A"] != "{{ ds }}" ||
+		!b.GetAppendEnv() || b.GetCwd() != "/data" || b.GetOutputProcessorModule() != "etl" {
+		t.Errorf("bash spec = %v", b)
+	}
+}
+
+func TestGetTaskSpecKeepsAnEmptyBashEnv(t *testing.T) {
+	empty := map[string]string{}
+	for _, c := range []struct {
+		env  *map[string]string
+		want bool
+	}{{nil, false}, {&empty, true}} {
+		store := &fakeStore{spec: TaskSpec{Operator: "bash", Bash: &domain.BashSpec{Env: c.env}}}
+		srv, a := newServer(store)
+		spec, err := srv.GetTaskSpec(ctxWithToken(t, a), &agentv1.GetTaskSpecRequest{})
+		if err != nil {
+			t.Fatalf("GetTaskSpec: %v", err)
+		}
+		if got := spec.GetBash().GetHasEnv(); got != c.want {
+			t.Errorf("env %v: has_env = %v", c.env, got)
+		}
+	}
+	store := &fakeStore{spec: TaskSpec{Operator: "bash"}}
+	srv, a := newServer(store)
+	spec, err := srv.GetTaskSpec(ctxWithToken(t, a), &agentv1.GetTaskSpecRequest{})
+	if err != nil {
+		t.Fatalf("GetTaskSpec: %v", err)
+	}
+	if spec.GetBash() != nil {
+		t.Errorf("a task without a bash spec gets %v", spec.GetBash())
 	}
 }

@@ -261,7 +261,8 @@ def test_dag_without_the_refused_arguments_compiles_unchanged(monkeypatch, tmp_p
     assert spec == {
         "schema_version": "1.0", "dag_id": "g", "dag_version": "v1", "image": "img:v1",
         "schedule": "@daily", "max_active_runs": 2,
-        "tasks": [{"task_id": "b", "type": "bash", "entrypoint": "true", "retries": 1}],
+        "tasks": [{"task_id": "b", "type": "bash", "entrypoint": "true", "retries": 1,
+                   "bash": {"skip_on_exit_code": [99]}}],
     }
 
 
