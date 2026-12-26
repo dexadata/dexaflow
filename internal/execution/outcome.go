@@ -63,6 +63,14 @@ type SkipOutcomeReporter interface {
 	SkipTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
 }
 
+// FinalFailureReporter settles a recovered failure whose record is final
+// (AirflowFailException, or a sensor's AirflowSensorTimeout) and spends the
+// retry budget, guarded like FailTask. A reporter that is not one settles it
+// with FailTask, and the task keeps its retries.
+type FinalFailureReporter interface {
+	FailTaskFinal(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
+}
+
 // AttemptState is what the database holds for one task instance: the attempt
 // it is on and whether that attempt may still run (state queued or running).
 type AttemptState struct {

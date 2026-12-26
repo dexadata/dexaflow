@@ -45,6 +45,7 @@ scripts/ci-heavy-gate.sh
 scripts/ci-install-k3d-kubectl.sh
 scripts/ci-install-playwright-deps.sh
 scripts/ci-local.sh
+scripts/ci-retry.sh
 scripts/codeql-alert-gate.sh
 scripts/coverage-gate.sh
 scripts/cut-release.sh

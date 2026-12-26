@@ -56,6 +56,9 @@ type verdict struct {
 	// branch is a branch task's decision from its success record (settleSucceeded
 	// on a pod labeled as a branch task, ADR 0064 D6).
 	branch *domain.BranchDecision
+	// final is a failure record's Final (settleFailed): the task asked to fail
+	// without a retry, so the settle spends the retry budget.
+	final bool
 }
 
 // unrecoverableWaiting lists container "waiting" reasons that never self-resolve
@@ -95,7 +98,7 @@ func classifyPod(pod *corev1.Pod) verdict {
 			if unexecutableStart(rec) {
 				return verdict{terminal: true, settle: settleInfra, reason: unexecutableReason(rec), fromRecord: true}
 			}
-			return verdict{terminal: true, settle: settleFailed, reason: failedReason(rec, pod), fromRecord: true}
+			return verdict{terminal: true, settle: settleFailed, reason: failedReason(rec, pod), fromRecord: true, final: rec.Final}
 		case taskoutcome.Reschedule:
 			at, _ := rec.At() // Decode guaranteed a parseable time
 			return verdict{terminal: true, settle: settleReschedule, at: at, fromRecord: true}
@@ -892,6 +895,9 @@ func (r *Reconciler) recordOutcome(ctx context.Context, tiID string, tryNumber, 
 	case settleReschedule:
 		return r.reporter.RescheduleTask(ctx, tiID, tryNumber, epoch, v.at)
 	case settleFailed:
+		if f, ok := r.reporter.(FinalFailureReporter); ok && v.final {
+			return f.FailTaskFinal(ctx, tiID, tryNumber, epoch, v.reason)
+		}
 		return r.reporter.FailTask(ctx, tiID, tryNumber, epoch, v.reason)
 	case settleInfra:
 		return r.reporter.FailTaskInfra(ctx, tiID, tryNumber, epoch, v.reason)

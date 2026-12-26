@@ -64,7 +64,7 @@ jobs:
         # The files endpoint, paginated: `gh pr diff` refuses a PR touching more
         # than 300 files (HTTP 406), which a rename legitimately does.
         run: |
-          gh api --paginate "repos/${{ github.repository }}/pulls/${PR}/files" \
+          bash scripts/ci-retry.sh gh api --paginate "repos/${{ github.repository }}/pulls/${PR}/files" \
             --jq '.[].filename' > /tmp/changed.txt
       # A `Skip-docs: <reason>` line passes with or without the label, so a
       # pull request from a fork, whose author cannot apply labels, can opt

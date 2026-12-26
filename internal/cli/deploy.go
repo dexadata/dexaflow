@@ -718,12 +718,24 @@ func orDefault(source string) string {
 	return source
 }
 
-// runDeploy orchestrates the pipeline-less promotion: validate the project,
+// runDeploy deploys the project at dir (deployProject) while it holds the
+// folder's deploy lock (lockDeployProject), so a second deploy from the same
+// folder is refused rather than sharing its dag.json and build files.
+func runDeploy(cmd *cobra.Command, dir string, o deployOptions) error {
+	release, err := lockDeployProject(dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return deployProject(cmd, dir, o)
+}
+
+// deployProject orchestrates the pipeline-less promotion: validate the project,
 // enforce the registry, build+push the image for the target platform, re-pin it
 // by digest into dag.json, and register that with the control plane. In
 // source mode it registers dag.py on the runtime image instead, with no
 // build or push. With --plan it stops after deciding what it would do.
-func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
+func deployProject(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 	cfg, err := loadDeployProject(dir)
 	if err != nil {
 		return err
@@ -1240,6 +1252,9 @@ type registerRequest struct {
 	// build is where the version was built, sent with the register
 	// (#1702); its zero value sends nothing.
 	build domain.BuildInfo
+	// retryWaits are the waits before each retry of a register that got no
+	// answer or a gateway error (#2820); nil is registerRetryWaits.
+	retryWaits []time.Duration
 }
 
 // registerAnswer is the part of the register response the deploy reports.
@@ -1307,7 +1322,10 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 	if !r.build.IsZero() {
 		post.build = &r.build
 	}
-	status, header, raw, uerr := postVersion(ctx, post)
+	status, header, raw, landed, uerr := sendRegister(ctx, r, spec.DagID, post)
+	if landed {
+		return landedResult(ctx, out, r, spec.DagID)
+	}
 	if uerr != nil {
 		return deployResult{}, uerr
 	}
@@ -1317,6 +1335,7 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 	if status >= http.StatusMultipleChoices {
 		return deployResult{}, versionConflictHint(apiStatusError(status, raw), r.version, r.origin)
 	}
+
 	var answer registerAnswer
 	_ = json.Unmarshal(raw, &answer) //nolint:errcheck // an older server's body may say less; the register itself succeeded
 	uploadDbtManifests(ctx, r.warn, r.serverURL, r.token, spec.DagID, r.output, raw)

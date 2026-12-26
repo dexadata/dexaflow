@@ -143,27 +143,29 @@ func (r *Runner) outputPathEnv() ([]string, error) {
 		// XCom). Off the LEOFLOW_XCOM_ prefix so _merge_operator_xcom does not consume it.
 		env = append(env, "LEOFLOW_PUSHES_PATH="+r.PushesPath)
 	}
-	if r.CallbackErrorPath != "" {
-		// A failing on_failure_callback is recorded here (#2565). A warm worker
-		// reuses the path, so an earlier attempt's record is removed first.
-		if err := os.Remove(r.CallbackErrorPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("clearing the callback error file: %w", err)
-		}
-		env = append(env, "LEOFLOW_CALLBACK_ERROR_PATH="+r.CallbackErrorPath)
-	}
 	if r.ReschedulePath != "" {
 		// A reschedule-mode sensor writes its next-poke time here and exits with
 		// rescheduleExitCode; the agent then reports up_for_reschedule (#380).
 		env = append(env, "LEOFLOW_RESCHEDULE_PATH="+r.ReschedulePath)
 	}
-	if r.SkipPath != "" {
-		// A task that raises AirflowSkipException writes its reason here and
-		// exits with skipExitCode (#2347). A warm worker reuses the path, so an
-		// earlier attempt's file is removed first.
-		if err := os.Remove(r.SkipPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("clearing the skip file: %w", err)
+	// The files the runtime writes only on some outcomes: a failing
+	// on_failure_callback (#2565), a task that raised AirflowSkipException
+	// (#2347, with skipExitCode), and a failure that must not be retried
+	// (AirflowFailException, AirflowSensorTimeout). A warm worker reuses the
+	// paths, so an earlier attempt's file is removed first.
+	// Each entry is the variable with its "=", ready to take the path.
+	for _, f := range []struct{ path, assign, what string }{
+		{r.CallbackErrorPath, "LEOFLOW_CALLBACK_ERROR_PATH=", "callback error"},
+		{r.SkipPath, "LEOFLOW_SKIP_PATH=", "skip"},
+		{r.FinalFailurePath, "LEOFLOW_FINAL_FAILURE_PATH=", "final failure"},
+	} {
+		if f.path == "" {
+			continue
 		}
-		env = append(env, "LEOFLOW_SKIP_PATH="+r.SkipPath)
+		if err := os.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("clearing the %s file: %w", f.what, err)
+		}
+		env = append(env, f.assign+f.path)
 	}
 	if r.TmpDir != "" {
 		// Redirect TMPDIR into the per-attempt scratch dir (wiped by resetScratch

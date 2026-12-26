@@ -528,6 +528,16 @@ Also supported:
   The exception's message is in the task's log. The DAG's image needs the
   agent and runtime of 0.6.1 or later; with an older image the task fails, as
   before.
+- **A failure without a retry** (from 0.6.4,
+  [#2926](https://github.com/dexadata/dexaflow/issues/2926)): a task, or an operator's
+  `execute`, that raises `AirflowFailException` fails at once, whatever its
+  `retries`, and so does a sensor whose `timeout` runs out
+  (`AirflowSensorTimeout`, in `poke` or `reschedule` mode), as in Airflow.
+  The run fails on that attempt, so its alert goes out then, and the task's
+  `on_failure_callback` runs on it. A clear gives the task its retries back.
+  Any other error, `execution_timeout` included, still spends the retries.
+  The DAG's image needs the agent and runtime of 0.6.4 or later; with an
+  older image such a failure is retried, as before.
 - **`max_active_tis_per_dag`** (from 0.6.1,
   [#2428](https://github.com/dexadata/dexaflow/issues/2428)), on a task or in
   `default_args`: how many instances of the task may be queued or running at

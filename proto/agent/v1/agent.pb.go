@@ -1783,7 +1783,11 @@ type ReportStateRequest struct {
 	RescheduleAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=reschedule_at,json=rescheduleAt,proto3" json:"reschedule_at,omitempty"`
 	// Set only by a branch or short-circuit task on TASK_STATE_SUCCESS (ADR
 	// 0064 D1): the decision becomes true in the same write as the success.
-	Branch        *BranchDecision `protobuf:"bytes,6,opt,name=branch,proto3" json:"branch,omitempty"`
+	Branch *BranchDecision `protobuf:"bytes,6,opt,name=branch,proto3" json:"branch,omitempty"`
+	// Set only on TASK_STATE_FAILED: the task's code asked to fail without a
+	// retry (AirflowFailException, or a sensor's AirflowSensorTimeout), as on
+	// Airflow. The control plane spends the retry budget in the same write.
+	Final         bool `protobuf:"varint,7,opt,name=final,proto3" json:"final,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1858,6 +1862,13 @@ func (x *ReportStateRequest) GetBranch() *BranchDecision {
 		return x.Branch
 	}
 	return nil
+}
+
+func (x *ReportStateRequest) GetFinal() bool {
+	if x != nil {
+		return x.Final
+	}
+	return false
 }
 
 type ReportStateResponse struct {
@@ -2425,7 +2436,9 @@ type PendingOutcome struct {
 	ErrorMessage string `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	// branch is the decision a branch or short-circuit task's SUCCESS report
 	// would have carried.
-	Branch        *BranchDecision `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	Branch *BranchDecision `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	// final is the FAILED report's final flag: no retry follows it.
+	Final         bool `protobuf:"varint,6,opt,name=final,proto3" json:"final,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2493,6 +2506,13 @@ func (x *PendingOutcome) GetBranch() *BranchDecision {
 		return x.Branch
 	}
 	return nil
+}
+
+func (x *PendingOutcome) GetFinal() bool {
+	if x != nil {
+		return x.Final
+	}
+	return false
 }
 
 // OutcomeAck answers one held outcome, keyed by its attempt.
@@ -3225,7 +3245,7 @@ const file_agent_proto_rawDesc = "" +
 	"\bLogBatch\x12/\n" +
 	"\x05lines\x18\x01 \x03(\v2\x19.leoflow.agent.v1.LogLineR\x05lines\"D\n" +
 	"\x06LogAck\x12:\n" +
-	"\x19acknowledged_through_line\x18\x01 \x01(\x03R\x17acknowledgedThroughLine\"\xc1\x02\n" +
+	"\x19acknowledged_through_line\x18\x01 \x01(\x03R\x17acknowledgedThroughLine\"\xd7\x02\n" +
 	"\x12ReportStateRequest\x121\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1b.leoflow.agent.v1.TaskStateR\x05state\x12\x1b\n" +
 	"\texit_code\x18\x02 \x01(\x05R\bexitCode\x12#\n" +
@@ -3233,7 +3253,8 @@ const file_agent_proto_rawDesc = "" +
 	"\voccurred_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"occurredAt\x12?\n" +
 	"\rreschedule_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\frescheduleAt\x128\n" +
-	"\x06branch\x18\x06 \x01(\v2 .leoflow.agent.v1.BranchDecisionR\x06branch\"d\n" +
+	"\x06branch\x18\x06 \x01(\v2 .leoflow.agent.v1.BranchDecisionR\x06branch\x12\x14\n" +
+	"\x05final\x18\a \x01(\bR\x05final\"d\n" +
 	"\x13ReportStateResponse\x12\"\n" +
 	"\facknowledged\x18\x01 \x01(\bR\facknowledged\x12)\n" +
 	"\x10should_terminate\x18\x02 \x01(\bR\x0fshouldTerminate\"\xe7\x01\n" +
@@ -3280,13 +3301,14 @@ const file_agent_proto_rawDesc = "" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x1d\n" +
 	"\n" +
 	"try_number\x18\x03 \x01(\x05R\ttryNumber\x12#\n" +
-	"\rattempt_epoch\x18\x04 \x01(\x03R\fattemptEpoch\"\xf7\x01\n" +
+	"\rattempt_epoch\x18\x04 \x01(\x03R\fattemptEpoch\"\x8d\x02\n" +
 	"\x0ePendingOutcome\x126\n" +
 	"\aattempt\x18\x01 \x01(\v2\x1c.leoflow.agent.v1.AttemptRefR\aattempt\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.leoflow.agent.v1.TaskStateR\x05state\x12\x1b\n" +
 	"\texit_code\x18\x03 \x01(\x05R\bexitCode\x12#\n" +
 	"\rerror_message\x18\x04 \x01(\tR\ferrorMessage\x128\n" +
-	"\x06branch\x18\x05 \x01(\v2 .leoflow.agent.v1.BranchDecisionR\x06branch\"z\n" +
+	"\x06branch\x18\x05 \x01(\v2 .leoflow.agent.v1.BranchDecisionR\x06branch\x12\x14\n" +
+	"\x05final\x18\x06 \x01(\bR\x05final\"z\n" +
 	"\n" +
 	"OutcomeAck\x126\n" +
 	"\aattempt\x18\x01 \x01(\v2\x1c.leoflow.agent.v1.AttemptRefR\aattempt\x124\n" +
