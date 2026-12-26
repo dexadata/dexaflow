@@ -277,7 +277,8 @@
         "key": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 250 }, "description": "The merge key; required with mode merge and only with it." },
         "cursor_column": { "type": "string", "maxLength": 250, "description": "Makes the stream incremental (ADR 0128 item 3); needs mode append or merge." },
         "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "The longest time a source transaction may stay open (ADR 0128 item 3); only with cursor_column." },
-        "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "description": "Default fail (ADR 0128 item 7)." }
+        "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "description": "Default fail (ADR 0128 item 7)." },
+        "data_tasks": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Number of data tasks, fixed at compile time (static fan out, ADR 0126 item 11). Default 1." }
       }
     },
     "task_group": {
@@ -396,7 +397,8 @@
           "additionalProperties": false,
           "properties": {
             "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$", "description": "A key of streams. The stream's task group id may differ, prefixed by an enclosing task group." },
-            "role": { "type": "string", "enum": ["plan", "data", "commit"] }
+            "role": { "type": "string", "enum": ["plan", "data", "commit"] },
+            "index": { "type": "integer", "minimum": 0, "maximum": 63, "description": "Which data task of the stream this is, from 0; only on a data task. The plan assigns splits by index." }
           }
         },
         "time_branch": {

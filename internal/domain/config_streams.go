@@ -42,6 +42,12 @@ type StreamConfig struct {
 	// OnSchemaChange is what a new plan does with a changed source schema
 	// (ADR 0128 item 7): fail (the default), add_columns or ignore_new.
 	OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty" yaml:"on_schema_change,omitempty"`
+	// DataTasks is how many data tasks read the stream in parallel, fixed at
+	// compile time (ADR 0126 item 11): 1 (the default) to MaxStreamDataTasks.
+	// The plan spreads its splits over them, a data task with no split skips
+	// itself, and a source view that cannot cross pods reads on the first
+	// one only (ADR 0128 item 1).
+	DataTasks int `json:"data_tasks,omitempty" yaml:"data_tasks,omitempty"`
 }
 
 // StreamSourceConfig names the managed connection a stream reads and what it

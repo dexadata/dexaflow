@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -67,6 +68,12 @@ type StreamFormat string
 // item 8).
 const StreamFormatParquet StreamFormat = "parquet"
 
+// MaxStreamDataTasks bounds StreamSpec.DataTasks. Each data task is a pod
+// per run that reads at the same time as the others, from a source the
+// operator usually does not own (ADR 0128 item 4), so the bound is about the
+// source, not about Dexaflow.
+const MaxStreamDataTasks = 64
+
 // MaxStreamSafetyLagSeconds bounds SafetyLagSeconds (ten years), the same
 // bound the time sensors use.
 const MaxStreamSafetyLagSeconds = MaxTimeWaitSeconds
@@ -99,6 +106,18 @@ type StreamSpec struct {
 	// OnSchemaChange is what a new plan does with a changed source schema;
 	// empty is fail.
 	OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty"`
+	// DataTasks is how many data tasks the stream has, fixed at compile
+	// time (the static fan out of ADR 0126 item 11); zero means one. The
+	// plan spreads its splits over them and a data task left with no split
+	// skips itself; under a view that cannot cross pods (a session snapshot,
+	// ADR 0128 item 1) every split goes to the first one.
+	DataTasks int `json:"data_tasks,omitempty"`
+}
+
+// DataTaskCount is the number of data tasks of s: DataTasks, or one when it
+// is unset.
+func (s *StreamSpec) DataTaskCount() int {
+	return max(s.DataTasks, 1)
 }
 
 // TaskStream is a stream task's dag.json `stream` property: which stream of
@@ -110,6 +129,10 @@ type TaskStream struct {
 	Name string `json:"name"`
 	// Role is the part of the commit protocol this task performs.
 	Role StreamRole `json:"role"`
+	// Index is which data task of the stream this is, from 0 to
+	// StreamSpec.DataTaskCount() - 1; only a data task has one. The plan
+	// assigns splits by index.
+	Index int `json:"index,omitempty"`
 }
 
 // StreamSource is what a stream reads: a table or a query over a managed
@@ -179,11 +202,11 @@ func (d *DAGSpec) TaskStreamJSON(t TaskSpec) ([]byte, error) {
 }
 
 // validateStreams checks what the schema cannot: each stream's definition,
-// its tasks (one plan, one or more data, one commit, ADR 0127 item 1), a
+// its tasks (one plan, its data tasks, one commit, ADR 0127 item 1), a
 // stream property only on a stream task, and connections each task declares
 // (ADR 0129 item 5: the engine receives exactly the connections the stream
 // names, so both must be declared). It runs in O(streams + tasks x
-// declared connections).
+// (declared connections + dependencies)).
 func (d *DAGSpec) validateStreams() error {
 	for _, name := range slices.Sorted(maps.Keys(d.Streams)) {
 		stream := d.Streams[name]
@@ -191,27 +214,106 @@ func (d *DAGSpec) validateStreams() error {
 			return fmt.Errorf("stream %q: %w", name, err)
 		}
 	}
-	roles := make(map[string]map[StreamRole]int, len(d.Streams))
-	for _, t := range d.Tasks {
-		if err := d.validateStreamTask(t); err != nil {
+	parts := make(map[string]*streamParts, len(d.Streams))
+	for i := range d.Tasks {
+		t := &d.Tasks[i]
+		if err := d.validateStreamTask(*t); err != nil {
 			return err
 		}
 		if t.Stream == nil {
 			continue
 		}
-		if roles[t.Stream.Name] == nil {
-			roles[t.Stream.Name] = map[StreamRole]int{}
+		p := parts[t.Stream.Name]
+		if p == nil {
+			p = &streamParts{}
+			parts[t.Stream.Name] = p
 		}
-		roles[t.Stream.Name][t.Stream.Role]++
+		p.add(t)
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Streams)) {
-		r := roles[name]
-		if r[StreamRolePlan] != 1 || r[StreamRoleCommit] != 1 || r[StreamRoleData] < 1 {
-			return fmt.Errorf("stream %q needs one plan task, one or more data tasks and one commit task; it has %d, %d and %d",
-				name, r[StreamRolePlan], r[StreamRoleData], r[StreamRoleCommit])
+		p := parts[name]
+		if p == nil {
+			p = &streamParts{}
+		}
+		stream := d.Streams[name]
+		if err := p.check(stream.DataTaskCount()); err != nil {
+			return fmt.Errorf("stream %q %w", name, err)
 		}
 	}
 	return nil
+}
+
+// streamParts are the tasks of one stream, by role.
+type streamParts struct {
+	plans, commits []*TaskSpec
+	data           []*TaskSpec
+}
+
+func (p *streamParts) add(t *TaskSpec) {
+	switch t.Stream.Role {
+	case StreamRolePlan:
+		p.plans = append(p.plans, t)
+	case StreamRoleData:
+		p.data = append(p.data, t)
+	case StreamRoleCommit:
+		p.commits = append(p.commits, t)
+	}
+}
+
+// check refuses a stream whose tasks do not form its protocol: one plan,
+// exactly n data tasks with the indexes 0 to n - 1 once each, each after
+// the plan, and one commit after every data task. With more than one data
+// task the commit's trigger rule is none_failed_min_one_success, so a data
+// task that skipped itself (no split) does not skip the commit, and a
+// failed one still stops it.
+func (p *streamParts) check(n int) error {
+	if len(p.plans) != 1 || len(p.commits) != 1 || len(p.data) < 1 {
+		return fmt.Errorf("needs one plan task, one or more data tasks and one commit task; it has %d, %d and %d",
+			len(p.plans), len(p.data), len(p.commits))
+	}
+	if len(p.data) != n {
+		return fmt.Errorf("declares %d data tasks and has %d; set data_tasks to the number of data tasks", n, len(p.data))
+	}
+	plan, commit := p.plans[0], p.commits[0]
+	if plan.Stream.Index != 0 || commit.Stream.Index != 0 {
+		return errors.New("has an index on its plan or commit task; only a data task has an index")
+	}
+	seen := make([]bool, n)
+	for _, t := range p.data {
+		i := t.Stream.Index
+		if i < 0 || i >= n {
+			return fmt.Errorf("data task %q has index %d, outside 0 to %d", t.TaskID, i, n-1)
+		}
+		if seen[i] {
+			return fmt.Errorf("has index %d twice among its data tasks", i)
+		}
+		seen[i] = true
+		if !slices.Contains(t.DependsOn, plan.TaskID) {
+			return fmt.Errorf("data task %q must wait for the plan %q", t.TaskID, plan.TaskID)
+		}
+		if !slices.Contains(commit.DependsOn, t.TaskID) {
+			return fmt.Errorf("commit %q waits for every data task; it does not wait for %q", commit.TaskID, t.TaskID)
+		}
+	}
+	return checkCommitRule(commit, n)
+}
+
+// checkCommitRule refuses a commit trigger rule that could publish after a
+// failed data task, or skip the commit when the plan left a data task
+// without work.
+func checkCommitRule(commit *TaskSpec, n int) error {
+	rule := commit.TriggerRule
+	if n == 1 && (rule == "" || rule == TriggerRuleAllSuccess) {
+		return nil
+	}
+	if n > 1 && rule == TriggerRuleNoneFailedMinOneSuccess {
+		return nil
+	}
+	want := TriggerRuleAllSuccess
+	if n > 1 {
+		want = TriggerRuleNoneFailedMinOneSuccess
+	}
+	return fmt.Errorf("commit %q has trigger rule %q; with %d data tasks it must be %s", commit.TaskID, rule, n, want)
 }
 
 // validateStreamTask checks one task's stream property against the DAG's
@@ -261,6 +363,9 @@ func (s *StreamSpec) validate() error {
 	}
 	if s.Transform != nil && s.Transform.SQL == "" {
 		return fmt.Errorf("transform.sql is empty")
+	}
+	if s.DataTasks < 0 || s.DataTasks > MaxStreamDataTasks {
+		return fmt.Errorf("data_tasks %d is not between 1 and %d", s.DataTasks, MaxStreamDataTasks)
 	}
 	return nil
 }

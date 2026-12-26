@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -31,8 +32,8 @@ const ConventionDir = "streams"
 // past a hand written transform.
 const MaxSQLBytes = 256 << 10
 
-// Role task ids are <stream id>.<role>.
-var roles = []domain.StreamRole{domain.StreamRolePlan, domain.StreamRoleData, domain.StreamRoleCommit}
+// Role task ids are <stream id>.<role>; with several data tasks, data task
+// i is <stream id>.data_<i>.
 
 // ResolveSQL returns the transform SQL of the stream name: the inline sql,
 // the file named by sql_file, or the convention file streams/<name>.sql,
@@ -150,31 +151,54 @@ type Input struct {
 }
 
 // Render returns the plan, data and commit tasks of one stream, in that
-// order and chained, its task group (ADR 0126 item 12) and its definition,
-// the entry of DAGSpec.Streams under in.Name. Every task declares the
-// stream's connections, sorted and once each, and names the stream and its
-// role only, so dag.json holds the definition and its SQL once per stream.
+// order, its task group (ADR 0126 item 12) and its definition, the entry of
+// DAGSpec.Streams under in.Name. The plan waits for in.Upstream, every data
+// task for the plan, and the commit for every data task. A stream with
+// data_tasks N > 1 renders N data tasks, <id>.data_0 to <id>.data_<N-1>
+// with index 0 to N-1 (the static fan out of ADR 0126 item 11, the shape a
+// dbt group expands to), and its commit runs under
+// none_failed_min_one_success: a data task the plan left without a split
+// skips itself, which must not skip the commit, while a failed one still
+// stops it. One data task keeps the id <id>.data and the default rule.
+// Every task declares the stream's connections, sorted and once each, and
+// names the stream and its role only, so dag.json holds the definition and
+// its SQL once per stream.
 func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec, domain.StreamSpec) {
 	id := in.ID
 	if id == "" {
 		id = in.Name
 	}
+	def := spec(in.Config, in.SQL)
+	n := def.DataTaskCount()
 	conns := Connections(in.Config)
-	tasks := make([]domain.TaskSpec, 0, len(roles))
-	prev := in.Upstream
-	for _, role := range roles {
-		taskID := id + "." + string(role)
-		tasks = append(tasks, domain.TaskSpec{
+	task := func(taskID string, role domain.StreamRole, index int, deps []string) domain.TaskSpec {
+		return domain.TaskSpec{
 			TaskID:      taskID,
 			Type:        domain.TaskTypeStream,
-			DependsOn:   slices.Clone(prev),
+			DependsOn:   slices.Clone(deps),
 			TaskGroup:   id,
 			Connections: slices.Clone(conns),
-			Stream:      &domain.TaskStream{Name: in.Name, Role: role},
-		})
-		prev = []string{taskID}
+			Stream:      &domain.TaskStream{Name: in.Name, Role: role, Index: index},
+		}
 	}
-	return tasks, domain.TaskGroupSpec{GroupID: id, Parent: in.Parent}, spec(in.Config, in.SQL)
+	planID := id + "." + string(domain.StreamRolePlan)
+	tasks := make([]domain.TaskSpec, 0, n+2)
+	tasks = append(tasks, task(planID, domain.StreamRolePlan, 0, in.Upstream))
+	dataIDs := make([]string, 0, n)
+	for i := range n {
+		dataID := id + "." + string(domain.StreamRoleData)
+		if n > 1 {
+			dataID += "_" + strconv.Itoa(i)
+		}
+		tasks = append(tasks, task(dataID, domain.StreamRoleData, i, []string{planID}))
+		dataIDs = append(dataIDs, dataID)
+	}
+	commit := task(id+"."+string(domain.StreamRoleCommit), domain.StreamRoleCommit, 0, dataIDs)
+	if n > 1 {
+		commit.TriggerRule = domain.TriggerRuleNoneFailedMinOneSuccess
+	}
+	tasks = append(tasks, commit)
+	return tasks, domain.TaskGroupSpec{GroupID: id, Parent: in.Parent}, def
 }
 
 // Connections returns the managed connections a stream uses, sorted, each
@@ -202,6 +226,9 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 		CursorColumn:     s.CursorColumn,
 		OnSchemaChange:   orDefault(s.OnSchemaChange, domain.StreamSchemaFail),
 		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
+	}
+	if s.DataTasks > 1 {
+		out.DataTasks = s.DataTasks
 	}
 	if sql != "" {
 		out.Transform = &domain.StreamTransform{SQL: sql}
