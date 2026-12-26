@@ -1770,11 +1770,15 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         branch_kind = _branch_kind(task) or ("branch" if _is_branch_subclass(task) else None)
         if branch_kind:
             entry["branch"] = _branch_entry(task, branch_kind)
+        if _is_task_bash(task):
+            entry["bash"] = _bash_spec(task, dag, Path(source).stem)
     elif task_type == "bash":
         entry["entrypoint"] = _bash_script_file(task, Path(source).parent, _bash_command(task))
         _apply_task_params(task, dag, entry)
         if _is_external_task_marker(task):
             entry["external_task_marker"] = _external_task_marker_spec(task, dag)
+        elif not _is_empty_operator(task):
+            entry["bash"] = _bash_spec(task, dag, Path(source).stem)
     elif task_type == "airflow_operator":
         entry["operator_class"] = type(task).__leoflow_operator_class__
         xcom_input, operator_args = _split_operator_args(task, Path(source).stem)
@@ -1796,6 +1800,8 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         entry["time_wait"] = _time_wait_spec(task, dag, *_time_sensor(task))
     elif task_type == "time_branch":
         entry["time_branch"] = _time_branch_spec(task, dag, _time_branch(task))
+    if task_type in _POD_TASK_TYPES and not _task_arg(task, dag, "do_xcom_push", True):
+        entry["do_xcom_push"] = False
     _check_callbacks(task, task_type, entry, dag)
     if task_type == "airflow_operator" and entry.get(_ON_FAILURE_CALLBACK):
         # The callable cannot travel in operator_args, so the runtime imports
@@ -2566,6 +2572,156 @@ def _task_param_value(params, name: str) -> tuple[bool, Any]:
     if hasattr(value, "has_value"):  # Airflow's Param
         return value.has_value, value.value
     return True, value
+
+
+# The task types that run in a pod and so have a return value to push or not
+# (do_xcom_push, #2996). The scheduler decided ones push nothing of their own.
+_POD_TASK_TYPES = frozenset({"python", "bash", "airflow_operator"})
+
+
+def _task_arg(task, dag, name: str, default):
+    """An operator argument the way Airflow resolves it: the value the task (or
+    its task group's default_args) passed, None included, then the DAG's
+    default_args, then Airflow's default. Under the real Airflow backend the
+    operator already applied default_args, so its attribute is the answer."""
+    own = getattr(task, "__leoflow_own__", None)
+    if own is None:
+        return getattr(task, name, default)
+    if name in own:
+        return getattr(task, name)
+    defaults = (getattr(dag, "default_args", None) or {}) if dag is not None else {}
+    return defaults.get(name, default)
+
+
+# BashOperator's own constructor arguments (#2996), each honored through the
+# task's `bash` entry. The guard test walks the installed BashOperator and
+# fails on one missing here, so a provider bump cannot drop one silently.
+_BASH_OPERATOR_ARGS = frozenset({
+    "bash_command", "env", "append_env", "output_encoding", "skip_on_exit_code",
+    "cwd", "output_processor",
+})
+
+# Airflow's default for skip_on_exit_code.
+_BASH_SKIP_DEFAULT = 99
+
+
+def _bash_spec(task, dag, module: str) -> dict[str, Any]:
+    """Capture what Airflow's BashOperator does around its command (#2996): the
+    exit codes that skip, env, append_env, cwd and output_processor. The last
+    line of output becomes the return value whenever this entry is present.
+    output_encoding must name UTF-8, which is how Dexaflow reads task output.
+    A value Dexaflow cannot carry is refused, naming the argument."""
+    where = f"on task {task.task_id!r}"
+    spec: dict[str, Any] = {
+        "skip_on_exit_code": _skip_codes(
+            _task_arg(task, dag, "skip_on_exit_code", _BASH_SKIP_DEFAULT), where),
+    }
+    env = _task_arg(task, dag, "env", None)
+    if env is not None:
+        spec["env"] = _bash_env(env, where)
+    # Without env, Airflow's get_env runs with the inherited environment and
+    # append_env changes nothing, so it is common in default_args.
+    if env is not None and _task_arg(task, dag, "append_env", False):
+        spec["append_env"] = True
+    cwd = _task_arg(task, dag, "cwd", None)
+    if cwd is not None:
+        if not isinstance(cwd, str) or not cwd:
+            raise ValueError(f"cwd {where} must be a non-empty string, the directory the "
+                             f"command runs in; got {cwd!r}")
+        spec["cwd"] = cwd
+    _check_output_encoding(_task_arg(task, dag, "output_encoding", "utf-8"), where)
+    processor = _task_arg(task, dag, "output_processor", None)
+    if processor is not None and not _is_default_output_processor(task, processor):
+        if not callable(processor):
+            raise ValueError(f"output_processor {where} must be a callable that takes the "
+                             f"last line of output; got {processor!r}")
+        spec["output_processor"] = module
+    return spec
+
+
+def _skip_codes(value, where: str) -> list[int]:
+    """BashOperator's skip_on_exit_code as the exit codes it matches. Airflow
+    keeps an int as [int], None as [], and tests `exit_code in value` for any
+    container, so the codes are the ones of 0 to 255 the container holds."""
+    if value is None:
+        return []
+    if isinstance(value, int):
+        return [int(value)] if 0 <= value <= 255 else []
+    try:
+        return [code for code in range(256) if code in value]
+    except TypeError:
+        raise ValueError(
+            f"skip_on_exit_code={value!r} {where} must be an int, a container of ints "
+            "(a list, a tuple, a set, a range) or None") from None
+
+
+def _bash_env(env, where: str) -> dict[str, str]:
+    """BashOperator's env, checked as the process environment it becomes: a
+    dict of non-empty names without '=' to strings. Values may be templates;
+    an upstream task's output cannot travel in dag.json."""
+    if not isinstance(env, dict):
+        raise ValueError(f"env {where} must be a dict of variable names to strings; "
+                         f"got {type(env).__name__}")
+    out: dict[str, str] = {}
+    for name, value in env.items():
+        if getattr(getattr(value, "operator", None), "task_id", None):
+            raise ValueError(
+                f"env on {where[3:]} gets an upstream task's output in {name!r}, which "
+                "dag.json cannot carry: use a template, such as "
+                "\"{{ ti.xcom_pull(task_ids='...') }}\", in the value instead")
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise ValueError(f"env {where}: {name!r} must map a string name to a string "
+                             f"value, as a process environment does; got {value!r}")
+        if not name:
+            raise ValueError(f"env {where} has a variable with an empty name")
+        if "=" in name or "\0" in name or "\0" in value:
+            raise ValueError(f"env {where}: {name!r} cannot be a variable of a process "
+                             "environment (a name with '=' or a NUL character)")
+        out[name] = value
+    if _copies_compile_environment(out):
+        raise ValueError(
+            f"env {where} copies the environment of the process compiling the DAG "
+            "(env={**os.environ, ...}), which dag.json would store with its secrets and "
+            "the task would run with: pass only your own variables with append_env=True, "
+            "which adds them to the task's environment at run time")
+    return out
+
+
+def _copies_compile_environment(env: dict[str, str]) -> bool:
+    """Whether env holds every variable of this process's environment, as
+    env={**os.environ, ...} does. The parser's own LEOFLOW_ and DEXAFLOW_
+    variables, which a DAG may have read before they were set, are left out."""
+    own = {name: value for name, value in os.environ.items()
+           if not name.startswith(("LEOFLOW_", "DEXAFLOW_"))}
+    return bool(own) and all(env.get(name) == value for name, value in own.items())
+
+
+def _check_output_encoding(value, where: str) -> None:
+    """Refuse an output_encoding other than UTF-8: the agent reads every task's
+    output as UTF-8, so another codec would change the return value."""
+    import codecs
+    try:
+        name = codecs.lookup(value).name if isinstance(value, str) else None
+    except LookupError:
+        name = None
+    if name == "utf-8":
+        return
+    raise ValueError(
+        f"output_encoding={value!r} {where} is not supported: Dexaflow reads task "
+        "output as UTF-8 (bytes that are not are kept as \\x escapes, as Airflow's "
+        "errors='backslashreplace' does). Remove output_encoding, or make the command "
+        "write UTF-8, for example with iconv.")
+
+
+def _is_default_output_processor(task, processor) -> bool:
+    """Whether processor is BashOperator's own default (lambda result: result)
+    under the real Airflow backend; the shim leaves it unset."""
+    import inspect
+    for klass in type(task).__mro__:
+        if klass.__name__ == "BashOperator" and "__init__" in vars(klass):
+            param = inspect.signature(klass.__init__).parameters.get("output_processor")
+            return param is not None and processor is param.default
+    return False
 
 
 # _EMPTY_COMMAND is what an EmptyOperator runs (#2337): bash's no-op builtin.

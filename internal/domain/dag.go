@@ -363,6 +363,14 @@ type TaskSpec struct {
 	// Branch marks a python task whose successful result decides which of its
 	// downstream tasks run (ADR 0064). Nil for every other task.
 	Branch *BranchSpec `json:"branch,omitempty"`
+	// DoXComPush is Airflow's do_xcom_push (#2996). Nil means true, the
+	// default: the parser writes it only when a task sets it false, and then
+	// the task's return value is not stored. Read it with PushesReturnValue.
+	DoXComPush *bool `json:"do_xcom_push,omitempty"`
+	// Bash is what a BashOperator or a @task.bash task does around its
+	// command (#2996): the last line of output as the return value, the exit
+	// codes that skip, env and cwd. Nil for every other task.
+	Bash *BashSpec `json:"bash,omitempty"`
 }
 
 // Resources holds Kubernetes-style resource requests and limits for a task.
@@ -508,6 +516,7 @@ func (d *DAGSpec) Validate() error {
 		d.validateExecutionMetadata,
 		d.validateTaskPlacement,
 		d.validateBranches,
+		d.validateBashSpecs,
 	} {
 		if err := check(); err != nil {
 			return err

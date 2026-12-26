@@ -32,6 +32,10 @@ type logWriter struct {
 	buf    []byte
 	line   int64
 	splits int64 // extra lines produced by splitting over-long lines
+	// tail, when set, keeps the last line for a BashOperator's return value
+	// (#2996); cut is set while the pending line has been sent in pieces.
+	tail *lastLine
+	cut  bool
 }
 
 // Write buffers p and emits every complete line it contains, then any piece of
@@ -44,7 +48,7 @@ func (w *logWriter) Write(p []byte) (int, error) {
 			break
 		}
 		w.buf = append(w.buf, p[:i]...)
-		w.emitLine(w.buf)
+		w.complete(w.buf)
 		w.buf = w.buf[:0]
 		p = p[i+1:]
 	}
@@ -53,8 +57,21 @@ func (w *logWriter) Write(p []byte) (int, error) {
 		cut := splitPoint(w.buf)
 		w.emitPiece(w.buf[:cut])
 		w.buf = append(w.buf[:0], w.buf[cut:]...)
+		w.cut = true
 	}
 	return n, nil
+}
+
+// complete hands a finished line to the tail, then emits what it logs of it:
+// a line that was only the bash output marker emits nothing.
+func (w *logWriter) complete(b []byte) {
+	truncated := w.cut || len(b) > maxLogLineBytes
+	w.cut = false
+	logged, marker := w.tail.take(w.stream, b, truncated)
+	if marker && len(logged) == 0 {
+		return
+	}
+	w.emitLine(logged)
 }
 
 // emitLine emits one complete line, in pieces when it exceeds the bound.
@@ -93,7 +110,7 @@ func splitPoint(b []byte) int {
 // flush emits any buffered line that lacked a trailing newline.
 func (w *logWriter) flush() {
 	if len(w.buf) > 0 {
-		w.emit(w.buf)
+		w.complete(w.buf)
 		w.buf = nil
 	}
 	if w.splits > 0 {
@@ -211,5 +228,18 @@ func (w *logWriter) emit(b []byte) {
 		LineNumber: w.line,
 	}); err != nil {
 		slog.Warn("streaming log line", "stream", w.stream, "error", err)
+	}
+}
+
+// emitAgentLine writes one line of the agent's own to the task log, such as
+// the reason a bash task skipped (#2996). Best-effort, like the framing.
+func emitAgentLine(sink LogSink, msg string) {
+	if err := sink.Send(&agentv1.LogLine{
+		Time:    timestamppb.Now(),
+		Level:   agentv1.LogLevel_LOG_LEVEL_INFO,
+		Message: msg,
+		Stream:  "agent",
+	}); err != nil {
+		slog.Warn("emitting agent log line", "error", err)
 	}
 }
