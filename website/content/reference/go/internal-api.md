@@ -334,7 +334,7 @@ PrimaryReadsAfterWrites sends to the primary the reads of a request that writes 
 insecure is auth.session\_cookie\_insecure.
 
 <a name="RejectEncodedPathSeparators"></a>
-## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L625>)
+## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L640>)
 
 ```go
 func RejectEncodedPathSeparators() gin.HandlerFunc
