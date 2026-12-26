@@ -290,6 +290,7 @@ var serverDefaults = map[string]any{
 	"logs.sink.credentials_file":         "",
 	"logs.sink.layout":                   "single",
 	"lineage.enabled":                    false,
+	"experimental.engine":                false,
 	"lineage.url":                        "",
 	"lineage.api_key":                    "",
 	"lineage.namespace":                  "dexaflow",
