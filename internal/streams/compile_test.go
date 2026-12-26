@@ -396,10 +396,16 @@ func TestSinkClassRefusals(t *testing.T) {
 }
 
 func TestParquetSinkClassTable(t *testing.T) {
-	for _, m := range []domain.StreamMode{domain.StreamModeReplace, domain.StreamModeAppend, domain.StreamModeMerge} {
+	for _, m := range []domain.StreamMode{domain.StreamModeReplace, domain.StreamModeAppend} {
 		if got := sinkClasses[domain.StreamFormatParquet][m]; got != idempotent {
 			t.Errorf("parquet %s: class %v, want idempotent (ADR 0127 consequences)", m, got)
 		}
+	}
+	merge := stream()
+	merge.Mode, merge.Key = domain.StreamModeMerge, []string{"id"}
+	err := CheckSink("orders", merge)
+	if err == nil || !strings.Contains(err.Error(), `there is no sink for format "parquet" in mode "merge"`) {
+		t.Fatalf("parquet merge must be refused until a sink implements it: %v", err)
 	}
 	s := incremental()
 	if err := CheckSink("orders", s); err != nil {
