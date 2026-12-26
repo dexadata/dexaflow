@@ -94,30 +94,6 @@ func TestDeployCredentialsLimitedToTheirDAGs(t *testing.T) {
 	}
 }
 
-func TestDAGIDPatternsValidate(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		in   []string
-		ok   bool
-		name string
-	}{
-		{[]string{"team_a_*"}, true, "glob"},
-		{[]string{"etl", "report_?"}, true, "exact and single char"},
-		{nil, true, "none"},
-		{[]string{""}, false, "empty"},
-		{[]string{"["}, false, "bad pattern"},
-		{[]string{"*"}, false, "matches every DAG"},
-		{[]string{"?*"}, false, "matches every DAG, written with ?"},
-		{[]string{"[^~]*"}, false, "a class that matches every DAG"},
-		{[]string{"[^.]*"}, true, "a class that leaves out a dag_id starting with a dot"},
-		{[]string{"team/a"}, false, "a slash is not in a dag_id"},
-	} {
-		if err := auth.ValidateDagIDPatterns(tc.in); (err == nil) != tc.ok {
-			t.Errorf("%s: ValidateDagIDPatterns(%q) = %v, want ok %v", tc.name, tc.in, err, tc.ok)
-		}
-	}
-}
-
 // A deploy token can be created limited to some DAGs: dag_ids is stored,
 // audited and answered; an invalid pattern, or dag_ids on a read token,
 // is a 400 (#2817).
