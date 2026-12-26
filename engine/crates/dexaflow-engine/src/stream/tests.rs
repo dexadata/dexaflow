@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::{
-    CONNECTIONS_FILE_ENV, ContractError, EXIT_CONTRACT, EXIT_UNSUPPORTED, Invocation, Mode, Role,
-    SchemaChange, TASK_FILE_ENV, run,
+    CONNECTIONS_FILE_ENV, ContractError, EXIT_CONTRACT, EXIT_UNSUPPORTED, Invocation, Limits,
+    MAX_CONNECTIONS, Mode, Role, SchemaChange, TASK_FILE_ENV, run,
 };
 
 const SECRET: &str = "s3cr3t-p@ss";
@@ -381,4 +381,77 @@ fn run_fails_when_stderr_is_closed() {
     let scratch = Scratch::new();
     let env = env_of(&scratch, &task_json(STREAM), &connections_json());
     assert!(run(&|k| env.get(k).cloned(), &mut Closed).is_err());
+}
+
+fn task_json_with_limits(limits: &str) -> String {
+    format!(
+        r#"{{"version":1,"task":{{"task_id":"orders.data"}},"stream":{STREAM},"limits":{limits}}}"#
+    )
+}
+
+#[test]
+fn a_task_file_without_limits_leaves_the_connector_default() {
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let inv = load(&env).unwrap_or_else(|e| panic!("load: {e}"));
+    assert_eq!(inv.limits, Limits::default());
+    assert_eq!(inv.limits.max_connections, None);
+}
+
+#[test]
+fn reads_the_connection_limit_the_agent_sets() {
+    for n in [1, 3, MAX_CONNECTIONS] {
+        let scratch = Scratch::new();
+        let task = task_json_with_limits(&format!(r#"{{"max_connections":{n}}}"#));
+        let env = env_of(&scratch, &task, &connections_json());
+        let inv = load(&env).unwrap_or_else(|e| panic!("load {n}: {e}"));
+        assert_eq!(inv.limits.max_connections, Some(n));
+    }
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json_with_limits("{}"), &connections_json());
+    let inv = load(&env).unwrap_or_else(|e| panic!("load empty limits: {e}"));
+    assert_eq!(inv.limits.max_connections, None);
+}
+
+#[test]
+fn refuses_a_connection_limit_out_of_range() {
+    for n in [0, MAX_CONNECTIONS + 1] {
+        let text = refusal(
+            &task_json_with_limits(&format!(r#"{{"max_connections":{n}}}"#)),
+            &connections_json(),
+        );
+        assert!(text.contains("limits.max_connections"), "{n}: {text}");
+        assert!(text.contains(&MAX_CONNECTIONS.to_string()), "{n}: {text}");
+    }
+}
+
+#[test]
+fn refuses_a_limit_this_engine_cannot_honor() {
+    // A limit is behavior: an engine that does not know one must not run as
+    // if it were not set.
+    for limits in [
+        r#"{"max_rows_per_second":10}"#,
+        r#"{"max_connections":-1}"#,
+        r#""4""#,
+    ] {
+        let text = refusal(&task_json_with_limits(limits), &connections_json());
+        assert!(text.contains("task file"), "{limits}: {text}");
+    }
+}
+
+#[test]
+fn run_states_the_connection_limit() {
+    let scratch = Scratch::new();
+    let env = env_of(
+        &scratch,
+        &task_json_with_limits(r#"{"max_connections":2}"#),
+        &connections_json(),
+    );
+    let (code, err) = run_with(&env);
+    assert_eq!(code, EXIT_UNSUPPORTED);
+    assert!(err.contains("at most 2 connections to the source"), "{err}");
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let (_, err) = run_with(&env);
+    assert!(err.contains("the connector's default connections"), "{err}");
 }
