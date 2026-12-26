@@ -7,7 +7,7 @@ description: "ADR 0126: Dexaflow gains a second runtime. Dexa Engine is a native
 
 **Status:** Accepted (2026-12-26)
 **Date:** 2026-12-26
-**Relates:** ADR 0001 (one Go control plane), ADR 0003 (a DAG is a `dag.json` and an image), ADR 0004 (thin agent), ADR 0016 (deferrable tasks), ADR 0043 (dbt groups expand at compile), ADR 0014 (supply chain), ADR 0048 (no user code in the control plane), ADR 0067 and ADR 0095 (source mode), ADR 0108 (findings between rc and GA), ADR 0124 (task state store), ADR 0127, ADR 0128, ADR 0129
+**Relates:** ADR 0001 (one Go control plane), ADR 0003 (a DAG is a `dag.json` and an image), ADR 0004 (thin agent), ADR 0016 (deferrable tasks), ADR 0043 (dbt groups expand at compile), ADR 0011 (tests first), ADR 0014 (supply chain), ADR 0048 (no user code in the control plane), ADR 0067 and ADR 0095 (source mode), ADR 0101 (mutation testing), ADR 0108 (findings between rc and GA), ADR 0124 (task state store), ADR 0127, ADR 0128, ADR 0129
 
 ## Context
 
@@ -87,6 +87,12 @@ Three words are already taken and keep their meaning:
    images (ADR 0014, ADR 0108). One aggregate job reports the result, so
    it can be a required check that passes at once when nothing under
    `engine/` changed. The jobs stay inside the concurrent job budget.
+   The working rules are the same too: tests are written first (ADR
+   0011); mutation testing measures the tests of the core crates, the
+   commit protocol and the decoders first (ADR 0101); and every pull
+   request that adds or changes a data structure or an algorithm on a
+   data path states its time and memory cost and gets a review of that
+   choice before merge.
 8. **One image.** The engine ships as one image per Dexaflow release. A DAG
    whose tasks are all engine tasks needs no image of its own; this extends
    source mode (ADR 0067, ADR 0095) and is decided in detail with the first
@@ -112,6 +118,13 @@ Three words are already taken and keep their meaning:
 
 ## Consequences
 
+- The engine can run one stream from the command line with no control
+  plane, because its contract is files and environment variables. That
+  mode exists for tests, the conformance kit and the Local edition. It
+  also leaves room to ship the binary inside a Python or Go package
+  later. Neither is a separate product today: scheduling, retries,
+  stored connections, alerts, parallel pods and lineage come from
+  Dexaflow.
 - A second language and toolchain for a project with one maintainer, held
   to the same gates as the Go code. That cost is accepted; it is the reason
   the first deliveries are small.
