@@ -167,4 +167,3 @@ func finalTaskRowID(t *testing.T, pg *storage.Postgres, ctx context.Context, run
 	}
 	return id
 }
-

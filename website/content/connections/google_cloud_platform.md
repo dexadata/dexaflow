@@ -103,7 +103,7 @@ expects `keyfile_dict`. Prefer keyless — it ships no downloadable key.
 
 ## Security — Dexaflow is not a key manager
 
-Credentials should come from the **runtime identity** (keyless) or from a
+Credentials should come from the **task's ambient identity** (keyless) or from a
 **secret the platform manages**, which the connection only *references*. Dexaflow
 does not aspire to store cloud keys (see [ADR 0035](/project/adrs/0035-cloud-connector-auth-keyless-first/)).
 In order of preference:

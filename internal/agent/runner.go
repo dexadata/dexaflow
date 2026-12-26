@@ -258,6 +258,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	argv = engineCommand(r.Env, spec, argv)
 	env, err := r.buildEnv(ctx, spec)
 	if err != nil {
 		// A buildEnv failure, notably a hard external-secret resolver error (ADR
@@ -511,9 +512,10 @@ func (r *Runner) pushReturnValue(ctx context.Context) error {
 		ContentType: "application/json",
 	})
 	if status.Code(err) == codes.Unimplemented {
-		// XCom persistence lands in Phase 4; until then a return value is not
-		// stored, but that must not fail an otherwise-successful task.
-		slog.Warn("control plane does not implement XCom yet; dropping return value")
+		// A control plane that does not serve PushXCom (one older than the XCom
+		// store) cannot keep the return value; that must not fail an
+		// otherwise-successful task.
+		slog.Warn("control plane does not accept XCom pushes; dropping return value")
 		return nil
 	}
 	if err != nil {

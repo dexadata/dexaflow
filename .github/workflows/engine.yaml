@@ -3,8 +3,9 @@
 # Independent of the Go pipeline in both directions: a pull request that does
 # not touch engine/ runs one small job here that says so and nothing else, and
 # a pull request that only touches engine/ compiles no Rust in ci.yaml. What
-# ties the two is the agent's child contract; its test joins this workflow
-# with the first task the agent launches through the engine (#2943).
+# ties the two is the agent's child contract: the check job runs its tests
+# against the release build, and a change to the agent's side of it runs
+# this workflow too (#2943).
 #
 # The bar is the one the Go code has (ADR 0126 item 7): formatting, lint with
 # warnings as errors, tests under a coverage floor, mutation testing, and a
@@ -66,9 +67,15 @@ jobs:
             echo "engine=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --quiet "$BASE...$HEAD" -- engine .github/workflows/engine.yaml; then
+          # The agent's side of the child contract (ADR 0126 item 6) and the
+          # runtime code the Bash pilot must render like (#2943) run the
+          # contract tests too.
+          if git diff --quiet "$BASE...$HEAD" -- engine .github/workflows/engine.yaml \
+            'internal/agent/engine*.go' 'internal/agent/*engine_contract_test.go' \
+            runtime/python/tests/test_engine_bash_parity.py \
+            runtime/python/leoflow_runtime/runner.py; then
             echo "engine=false" >> "$GITHUB_OUTPUT"
-            echo "Nothing under engine/ changed: the Rust jobs do not run."
+            echo "Neither engine/ nor the agent's side of its contract changed: the Rust jobs do not run."
           else
             echo "engine=true" >> "$GITHUB_OUTPUT"
           fi
@@ -149,6 +156,33 @@ jobs:
           got=$(./target/release/dexaflow-engine --version)
           echo "$got"
           [ "$got" = "dexaflow-engine ci-${GITHUB_SHA}" ]
+
+      # The contract between the agent and the engine (ADR 0126 item 6): the
+      # release binary just built, under the real Go agent, and rendering
+      # like the Python runtime. With DEXAFLOW_ENGINE_CONTRACT_BINARY set the
+      # tests fail, never skip, when the binary is missing.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install the Python runtime the fallback runs
+        working-directory: runtime/python
+        run: pip install --quiet -e ".[dev]"
+
+      - name: Agent contract (Go agent with the engine binary)
+        working-directory: .
+        run: |
+          export DEXAFLOW_ENGINE_CONTRACT_BINARY="$PWD/engine/target/release/dexaflow-engine"
+          go test ./internal/agent/ -run 'EngineContract' -count=1 -v
+
+      - name: Bash template parity with the Python runtime
+        working-directory: runtime/python
+        run: |
+          export DEXAFLOW_ENGINE_CONTRACT_BINARY="$GITHUB_WORKSPACE/engine/target/release/dexaflow-engine"
+          python -m pytest tests/test_engine_bash_parity.py -v
 
       - name: Tests first (ADR 0011)
         if: github.event_name == 'pull_request'

@@ -912,6 +912,12 @@ See [Cluster deploy defaults](/operate/workspaces-and-targets/#cluster-deploy-de
 
 ### Executor (`executor.*`)
 
+These settings belong to the executor layer: where a task's pod runs and how
+it is built (namespace, ServiceAccount, resources, placement, the Kubernetes
+client). None of them changes the runtime that executes the task inside the
+pod or the task kind; see
+[Executor, runtime and task kind](/concepts/core-concepts/#executor-runtime-and-task-kind).
+
 <!-- BEGIN GENERATED configref settings executor. !executor.defaults. -->
 
 | Variable | Key | Type | Default | Edition | Purpose |
@@ -977,8 +983,9 @@ across clusters.
 
 ### Warm worker pools (`execution.*`)
 
-Cluster-gated N:1 pod reuse ([ADR 0058](/project/adrs/0058-warm-worker-pools/)). Every field
-is operator-set. The default is a byte-for-byte no-op — warm pools OFF means a
+Cluster-gated N:1 pod reuse ([ADR 0058](/project/adrs/0058-warm-worker-pools/)), part of the
+executor layer: it changes which pod a task attempt runs in, not what runs
+inside it. Every field is operator-set. The default is a byte-for-byte no-op: warm pools OFF means a
 dedicated pod per task attempt.
 
 <!-- BEGIN GENERATED configref settings execution. !execution.source_mode. -->
@@ -1888,6 +1895,8 @@ when debugging a task; do not set them yourself.
 | Variable | Default | Purpose |
 |---|---|---|
 | `DEXAFLOW_PYTHON` | `python` | Interpreter the agent runs Python tasks with. The Lite subprocess executor sets it to the DAG's virtual environment; task images leave it unset. Not passed on to the task. |
+| `DEXAFLOW_ENGINE_BASH` | _(empty)_ | Experimental, off by default. Read by the agent: a true value runs each `bash` task through the Dexa Engine binary, which renders the common template syntax natively and falls back to the Python runtime for the rest (#2943). Without the binary the task runs as before and the agent logs why. Only `DEXAFLOW_ENGINE_BASH` is read. |
+| `DEXAFLOW_ENGINE_BINARY` | `dexaflow-engine` | Experimental. The Dexa Engine program the agent starts when `DEXAFLOW_ENGINE_BASH` is on: a path, or a name looked up on `PATH`. Only `DEXAFLOW_ENGINE_BINARY` is read. |
 | `DEXAFLOW_TASK_STATE_SOCKET` | _(empty)_ | Set by the agent on every task it runs, never by an operator: the Unix socket the Python runtime sends `context["task_state_store"]` requests to. The agent forwards each with the attempt's credential, which the task never sees ([ADR 0124](/project/adrs/0124-task-state-store/)). |
 | `DEXAFLOW_LOG_EVENTS` | _(empty)_ | Set to `1` by the agent on every task it runs, never by an operator: the Python runtime then writes each logging record and the task's error as one structured line, which the control plane stores with its level, logger, source and traceback for the log viewer. |
 | `DEXAFLOW_TASK_STOP_GRACE_SECONDS` | `10` | Read by the agent: the seconds a task it stops (pod deletion or preemption, `execution_timeout`, mark failed, a clear) gets between SIGTERM and the SIGKILL of its process group, so an operator's `on_kill` can cancel its external job. The executor sets it on a task pod that declares `termination_grace_period_seconds`, to that value less 20 s; `0` kills at once; capped at 40 ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)). |

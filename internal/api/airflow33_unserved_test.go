@@ -279,3 +279,21 @@ func TestEmbeddedBundleCallsAreRoutedOrExplicitlyUnreached(t *testing.T) {
 		}
 	}
 }
+
+// A server built without an XCom store still mounts the XCom read route, and
+// its answer says what is missing on this server rather than promising a
+// release that already shipped XCom (#2978).
+func TestXComReadWithoutStoreSaysNotConfigured(t *testing.T) {
+	srv, _ := clearDefaultsServer(t)
+	rec := authGet(srv, http.MethodGet, "/api/v2/xcoms/etl/r1/extract/k", "")
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("xcom read without a store = %d (%s), want 501", rec.Code, rec.Body.String())
+	}
+	var p Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatalf("decoding problem: %v", err)
+	}
+	if want := "XCom retrieval is not configured on this server"; p.Detail != want {
+		t.Errorf("detail = %q, want %q", p.Detail, want)
+	}
+}

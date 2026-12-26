@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**Register and deploy loose ends** (#2830): first registers of new DAGs racing at a tenant''s `max_dags` no longer take it past the limit. The register answer says whether its content is the current version (`current`, `current_version`), and a deploy whose content is an older, not current version fails and names `dexaflow rollback` instead of exiting 0. A register that changes nothing no longer counts the unit misfit and unpinned image metrics, and a deploy skips the push check of a reused image only when the registry holds it for every platform it builds.'
+time: 2026-12-23T23:45:00.000000+00:00

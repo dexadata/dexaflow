@@ -17,7 +17,7 @@ Airflow metadata database (`BigQueryInsertJobOperator`, `S3KeySensor`,
 the task container, driven by a thin Go control plane and a small Python runtime.
 
 This page documents how that integration works end to end, and every behaviour
-the runtime gives an operator: connection resolution, the run context
+the Python runtime gives an operator: connection resolution, the run context
 (`{{ ds }}`, `{{ var.value.X }}`, params, data interval), XCom chaining between
 tasks, multi-key XCom, and the **Open in …** UI extra-links. The design rationale
 lives in [ADR 0040](/project/adrs/0040-airflow-operator-support/); this page is the
@@ -58,7 +58,7 @@ flowchart TB
   STORE -->|"gRPC GetTaskSpec<br/>(agentrpc TaskSpec)"| AGENT
 
   subgraph POD["Task pod (DAG image)"]
-    AGENT["dexaflow-agent (Go, PID 1)<br/>buildEnv: stamps DEXAFLOW_* / AIRFLOW_* env<br/>BuildCommand: picks runtime mode"]
+    AGENT["dexaflow-agent (Go, PID 1)<br/>buildEnv: stamps DEXAFLOW_* / AIRFLOW_* env<br/>BuildCommand: picks the command for the task kind"]
     RT["leoflow_runtime (Python)<br/>run / run_operator / run_bash"]
     SDK["Apache Airflow SDK<br/>import_string(class)(**args).execute(context)"]
     AGENT -->|"argv + env"| RT --> SDK
@@ -71,7 +71,7 @@ flowchart TB
 ### The dispatch decision
 
 `dag.json` carries a task `type`. The agent's `BuildCommand`
-(`internal/agent/command.go`) maps it to a runtime invocation:
+(`internal/agent/command.go`) maps that task kind to the command it starts, the Python runtime or plain bash:
 
 | `type` | argv | What runs |
 |---|---|---|
@@ -87,7 +87,7 @@ on its native fast path. This ordering matters — the class marker is checked
 **before** the Bash/Http/Python name-substring heuristic, so an operator whose
 name happens to contain "Http" is not mis-routed.
 
-## The agent ⇄ runtime contract
+## The agent ⇄ Python runtime contract
 
 The Go agent and the Python runtime communicate entirely through **environment
 variables and small files** — there is no shared Airflow object. The agent's
@@ -114,7 +114,7 @@ variables and small files** — there is no shared Airflow object. The agent's
 
 {{% alert title="The `DEXAFLOW_XCOM_` prefix is reserved" color="warning" %}}
 `_merge_operator_xcom` consumes **every** env var named `DEXAFLOW_XCOM_<…>` as
-an operator constructor kwarg. Any new channel between agent and runtime must
+an operator constructor kwarg. Any new channel between the agent and the Python runtime must
 **not** start with that prefix or it gets silently swallowed as an argument.
 Two bugs were caused by exactly this (`DEXAFLOW_XCOM_BY_TASK` and
 `DEXAFLOW_XCOM_PUSHES_PATH`), which is why those channels are now named

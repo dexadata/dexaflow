@@ -12,7 +12,7 @@ description: Google Cloud SQL connection
 Connect to a Google Cloud SQL instance (Postgres / MySQL) from a managed
 Dexaflow Connection. The instance coordinates live in **Extra**; there is no
 password on the Connection — auth flows through the Cloud SQL connector via the
-runtime identity (ADC).
+task's ambient identity (ADC).
 
 ## Declare the provider
 

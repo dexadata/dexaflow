@@ -16,8 +16,8 @@ import (
 
 // gridRunDTO is the Airflow 3.2.1 GridRunsResponse — a DAG run as a grid column.
 // duration is wall-clock seconds; run_after maps to the logical date (Dexaflow
-// has no separate run_after); has_missed_deadline is always false (deadlines are
-// not modeled in the MVP).
+// has no separate run_after); has_missed_deadline is always false (Dexaflow has
+// no Airflow deadline alerts).
 type gridRunDTO struct {
 	DagID             string     `json:"dag_id"`
 	RunID             string     `json:"run_id"`

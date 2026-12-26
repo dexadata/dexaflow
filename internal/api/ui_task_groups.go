@@ -375,41 +375,5 @@ func groupJoinEdges(spec domain.DAGSpec, known map[string]bool) (add, skip map[g
 // groups included, with no upstream in the group) and its leaves (no
 // downstream in the group), in the DAG's task order.
 func groupRootsAndLeaves(spec domain.DAGSpec) (roots, leaves map[string][]string) {
-	roots = spec.TaskGroupRoots()
-	parent := make(map[string]string, len(spec.TaskGroups))
-	for _, g := range spec.TaskGroups {
-		parent[g.GroupID] = g.Parent
-	}
-	members := make(map[string]map[string]bool, len(spec.TaskGroups))
-	for _, t := range spec.Tasks {
-		for g, seen := t.TaskGroup, 0; g != "" && seen <= len(spec.TaskGroups); g, seen = parent[g], seen+1 {
-			if members[g] == nil {
-				members[g] = map[string]bool{}
-			}
-			members[g][t.TaskID] = true
-		}
-	}
-	leaves = make(map[string][]string, len(spec.TaskGroups))
-	for _, g := range spec.TaskGroups {
-		in := members[g.GroupID]
-		upstreamInGroup := map[string]bool{}
-		for _, t := range spec.Tasks {
-			if !in[t.TaskID] {
-				continue
-			}
-			for _, dep := range t.DependsOn {
-				if in[dep] {
-					upstreamInGroup[dep] = true
-				}
-			}
-		}
-		out := []string{}
-		for _, t := range spec.Tasks {
-			if in[t.TaskID] && !upstreamInGroup[t.TaskID] {
-				out = append(out, t.TaskID)
-			}
-		}
-		leaves[g.GroupID] = out
-	}
-	return roots, leaves
+	return spec.TaskGroupRoots(), spec.TaskGroupLeaves()
 }

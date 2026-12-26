@@ -1385,10 +1385,11 @@ func serveTaskTries(c *gin.Context, tasks TaskInstanceRepository, runs DagRunRep
 	c.JSON(http.StatusOK, taskInstanceCollectionDTO{TaskInstances: matches, TotalEntries: len(matches)})
 }
 
-// stubHandler reports a feature that arrives in a later phase.
-func stubHandler(feature string) gin.HandlerFunc {
+// notConfigured answers a route whose store this server was built without:
+// the feature exists in Dexaflow, this server just has nothing behind it.
+func notConfigured(feature string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		AbortProblem(c, http.StatusNotImplemented, "not implemented", feature+" arrives in Phase 4")
+		AbortProblem(c, http.StatusNotImplemented, "not implemented", feature+" is not configured on this server")
 	}
 }
 
@@ -1465,6 +1466,6 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 	if deps.Stores.Xcoms != nil {
 		r.GET("/api/v2/xcoms/:dag_id/:dag_run_id/:task_id/:key", RequirePermission("read", "xcom"), xcomHandler(deps.Stores.Xcoms))
 	} else {
-		r.GET("/api/v2/xcoms/:dag_id/:dag_run_id/:task_id/:key", RequirePermission("read", "xcom"), stubHandler("XCom retrieval"))
+		r.GET("/api/v2/xcoms/:dag_id/:dag_run_id/:task_id/:key", RequirePermission("read", "xcom"), notConfigured("XCom retrieval"))
 	}
 }

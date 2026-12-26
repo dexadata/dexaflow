@@ -165,7 +165,7 @@ default only kicks in when there's nothing configured.
 ### Managed connection (recommended for Cluster)
 
 {{% alert title="Top-level `connections:` and `variables:` reach dbt tasks too" color="info" %}}
-`dbt.connection` is the one the runtime turns into `profiles.yml`. Anything else
+`dbt.connection` is the one the Python runtime turns into `profiles.yml`. Anything else
 your models need — a connection a pre-hook calls, a variable a macro reads — is
 declared at the top level of `dexaflow.yaml`, exactly as for a `dag.py` project:
 
