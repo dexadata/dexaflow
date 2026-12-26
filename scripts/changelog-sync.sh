@@ -52,6 +52,8 @@ FRAGMENT_SUBDIR=".changes/unreleased"
 # The table of what each release ships (#2836). A patch GA's prepare commit
 # writes its row on the release branch, so the sync carries it like a section.
 RELEASES_DATA_PATH="website/data/releases.yaml"
+# Where the sections of an old series live once they leave CHANGELOG.md (#2986).
+CHANGELOG_ARCHIVE_DIR="docs/changelog"
 CHANGELOG_SYNC_NOTES="${CHANGELOG_SYNC_NOTES:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release-notes.sh}"
 
 cs_log()  { printf 'changelog-sync: %s\n' "$*" >&2; }
@@ -299,10 +301,15 @@ newest_patch_tags() {
 		while IFS= read -r v; do printf '%s %s\n' "$(semver_key "$v")" "$v"; done | sort | cut -d' ' -f2
 }
 
-# check_all <ref>: check_one for every newest_patch_tags entry.
+# check_all <ref>: check_one for every newest_patch_tags entry, except a
+# minor whose sections moved to $CHANGELOG_ARCHIVE_DIR/X.Y.md on <ref> (#2986):
+# its history is complete there, so the sync must not ask it back.
 check_all() {
 	local ref="$1" v rc=0 r
 	for v in $(newest_patch_tags); do
+		if git -C "$CHANGELOG_SYNC_REPO" cat-file -e "$ref:$CHANGELOG_ARCHIVE_DIR/${v%.*}.md" 2>/dev/null; then
+			continue
+		fi
 		r=0; check_one "$v" "$ref" || r=$?
 		[ "$r" -gt "$rc" ] && rc="$r"
 	done
@@ -485,6 +492,18 @@ self_test() {
 	# Nothing to sync from: no tag yet.
 	rc=0; sync_tree "$r" 0.9.4 2>/dev/null || rc=$?
 	_eq "$rc" "2" "a tag that does not exist is an error, not a silent pass"
+
+	# A series moved to docs/changelog/ (#2986) keeps its sections there:
+	# check-all does not ask them back into CHANGELOG.md.
+	_g checkout -q -- . ; _g checkout -q -b archived main
+	printf '%s\n' '# Changelog' '' '## [Unreleased]' '' '## [1.0.0] - 2026-01-08' '' '### Added' '' '- Add b (#2), held for 1.0.' >"$r/CHANGELOG.md"
+	mkdir -p "$r/$CHANGELOG_ARCHIVE_DIR"
+	printf '# Changelog of the 0.9 series\n' >"$r/$CHANGELOG_ARCHIVE_DIR/0.9.md"
+	rm -f "$r/.changes/unreleased/"*.yaml
+	_g add -A; _g commit -qm "docs: move the 0.9 sections out"
+	rc=0; check_all archived >/dev/null 2>&1 || rc=$?
+	_eq "$rc" "0" "check-all skips a series whose sections moved to docs/changelog/"
+	_g checkout -q main
 
 	# --pr against a bare origin and a gh stub: the operator's branch and tree
 	# are left alone, the branch is pushed, the PR carries skip-changelog, and
