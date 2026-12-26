@@ -53,7 +53,8 @@ COPY . .
 # download them here for nothing. The channel is the same one.
 ARG VERSION=dev
 RUN set -eux; \
-	export RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"$/\1/p' /toolchain/rust-toolchain.toml)"; \
+	RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"$/\1/p' /toolchain/rust-toolchain.toml)"; \
+	export RUSTUP_TOOLCHAIN; \
 	DEXAFLOW_VERSION="${VERSION}" cargo auditable build --release --locked --bin dexaflow-engine; \
 	mkdir -p /out; \
 	cp target/release/dexaflow-engine /out/dexaflow-engine; \
