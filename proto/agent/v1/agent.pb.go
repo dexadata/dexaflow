@@ -665,7 +665,7 @@ type TaskSpec struct {
 	RunId                   string                    `protobuf:"bytes,4,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	TaskId                  string                    `protobuf:"bytes,5,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	TryNumber               int32                     `protobuf:"varint,6,opt,name=try_number,json=tryNumber,proto3" json:"try_number,omitempty"`
-	Operator                string                    `protobuf:"bytes,7,opt,name=operator,proto3" json:"operator,omitempty"` // 'python', 'bash', 'airflow_operator'
+	Operator                string                    `protobuf:"bytes,7,opt,name=operator,proto3" json:"operator,omitempty"` // 'python', 'bash', 'airflow_operator', 'stream'
 	Entrypoint              string                    `protobuf:"bytes,8,opt,name=entrypoint,proto3" json:"entrypoint,omitempty"`
 	Environment             map[string]string         `protobuf:"bytes,9,rep,name=environment,proto3" json:"environment,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	XcomInputMapping        map[string]*XComUpstreams `protobuf:"bytes,10,rep,name=xcom_input_mapping,json=xcomInputMapping,proto3" json:"xcom_input_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // param_name -> ordered list of upstream task_ids (1 = single, N = fan-in)
@@ -700,6 +700,7 @@ type TaskSpec struct {
 	RunEndDate              string                    `protobuf:"bytes,39,opt,name=run_end_date,json=runEndDate,proto3" json:"run_end_date,omitempty"`                          // For a callback attempt: when the settled run ended, RFC3339. Stamped as LEOFLOW_RUN_END_DATE -> context dag_run.end_date.
 	BranchGroups            []*BranchGroup            `protobuf:"bytes,40,rep,name=branch_groups,json=branchGroups,proto3" json:"branch_groups,omitempty"`                      // For a branch task only: every task group of the DAG with its root tasks (#2349). A branch callable may return a group id, as in Airflow; the runtime follows the group's roots. Empty from a control plane that predates the field, or when the DAG has no group: a group id is then refused as unknown.
 	AirflowRunId            string                    `protobuf:"bytes,41,opt,name=airflow_run_id,json=airflowRunId,proto3" json:"airflow_run_id,omitempty"`                    // The DagRun's Airflow run_id (manual__..., scheduled__...), the value /api/v2/ returns as dag_run_id (#2839). Stamped as LEOFLOW_RUN_ID -> context run_id and {{ run_id }}. run_id above stays the internal id the attempt identity uses. Empty from a control plane that predates the field; the agent then stamps run_id.
+	StreamJson              string                    `protobuf:"bytes,42,opt,name=stream_json,json=streamJson,proto3" json:"stream_json,omitempty"`                            // Set only for a stream task (ADR 0126 item 3): its dag.json `stream` property, JSON-encoded (connection ids, never credentials). The agent hands it to the engine runtime with the typed fields of exactly the connections it names (ADR 0129 item 5). Empty for every other task.
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -1017,6 +1018,13 @@ func (x *TaskSpec) GetBranchGroups() []*BranchGroup {
 func (x *TaskSpec) GetAirflowRunId() string {
 	if x != nil {
 		return x.AirflowRunId
+	}
+	return ""
+}
+
+func (x *TaskSpec) GetStreamJson() string {
+	if x != nil {
+		return x.StreamJson
 	}
 	return ""
 }
@@ -3134,7 +3142,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x12GetTaskSpecRequest\"L\n" +
 	"\vBranchGroup\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\tR\agroupId\x12\"\n" +
-	"\rroot_task_ids\x18\x02 \x03(\tR\vrootTaskIds\"\xaf\x0e\n" +
+	"\rroot_task_ids\x18\x02 \x03(\tR\vrootTaskIds\"\xd0\x0e\n" +
 	"\bTaskSpec\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x15\n" +
 	"\x06dag_id\x18\x02 \x01(\tR\x05dagId\x12\x1f\n" +
@@ -3185,7 +3193,9 @@ const file_agent_proto_rawDesc = "" +
 	"\frun_end_date\x18' \x01(\tR\n" +
 	"runEndDate\x12B\n" +
 	"\rbranch_groups\x18( \x03(\v2\x1d.leoflow.agent.v1.BranchGroupR\fbranchGroups\x12$\n" +
-	"\x0eairflow_run_id\x18) \x01(\tR\fairflowRunId\x1a>\n" +
+	"\x0eairflow_run_id\x18) \x01(\tR\fairflowRunId\x12\x1f\n" +
+	"\vstream_json\x18* \x01(\tR\n" +
+	"streamJson\x1a>\n" +
 	"\x10EnvironmentEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1ad\n" +
