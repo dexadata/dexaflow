@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://leoflow.io/schemas/dag.json/v1.0",
+  "$id": "https://dexaflow.dexadata.ai/schemas/dag.json/v1.0",
   "title": "Dexaflow DAG Specification",
   "description": "Canonical serialized representation of a DAG, consumed by the Dexaflow Control Plane.",
   "type": "object",
@@ -186,7 +186,7 @@
       "additionalProperties": {
         "type": "object",
         "properties": {
-          "default": { "description": "Default value merged into a run's conf when the trigger omits this key. Absent means the param is required — the trigger must supply it." },
+          "default": { "description": "Default value merged into a run's conf when the trigger omits this key. Absent means the param is required: the trigger must supply it." },
           "schema": {
             "type": "object",
             "description": "JSON Schema the trigger-time conf value is validated against; {} means no constraints."
@@ -619,21 +619,21 @@
             },
             "resource_claims": {
               "type": "array",
-              "description": "Pod-level ResourceClaims for Dynamic Resource Allocation (DRA, GA in Kubernetes 1.34) — e.g. a GPU from a claim template. Each entry is a Kubernetes PodResourceClaim; a container consumes one via resources.claims.",
+              "description": "Pod-level ResourceClaims for Dynamic Resource Allocation (DRA, GA in Kubernetes 1.34), e.g. a GPU from a claim template. Each entry is a Kubernetes PodResourceClaim; a container consumes one via resources.claims.",
               "items": {
                 "type": "object"
               }
             },
             "labels": {
               "type": "object",
-              "description": "Operator-declared pod labels merged onto the task pod. Keys under the leoflow.io/ prefix are reserved for Dexaflow and rejected.",
+              "description": "Operator-declared pod labels merged onto the task pod. Keys under the leoflow.io/ prefix (the prefix of the labels Dexaflow sets on its own pods, kept from before the rename) are reserved for Dexaflow and rejected.",
               "additionalProperties": {
                 "type": "string"
               }
             },
             "annotations": {
               "type": "object",
-              "description": "Operator-declared pod annotations merged onto the task pod. Keys under the leoflow.io/ prefix are reserved for Dexaflow and rejected.",
+              "description": "Operator-declared pod annotations merged onto the task pod. Keys under the leoflow.io/ prefix (the prefix of the labels Dexaflow sets on its own pods, kept from before the rename) are reserved for Dexaflow and rejected.",
               "additionalProperties": {
                 "type": "string"
               }

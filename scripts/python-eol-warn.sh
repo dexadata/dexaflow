@@ -67,7 +67,7 @@ today = parse_day(today_arg, "today") if today_arg else date.today()
 with open(os.path.join(root, schema_rel)) as fh:
 	py = ((json.load(fh).get("properties") or {}).get("python_version") or {})
 published = py.get("enum") or die(f"{schema_rel} declares no python_version enum")
-deprecations = py.get("x-leoflow-python-deprecations") or {}
+deprecations = py.get("x-dexaflow-python-deprecations") or {}
 
 try:
 	with open(eol_path) as fh:
@@ -108,7 +108,7 @@ for v in published:
 				f"  `docker-library/python` stops rebuilding the line the day after, so "
 				f"`ghcr.io/dexadata/dexaflow-runtime:py{v}` freezes and accumulates unfixed OS CVEs. "
 				f"Users pin `base_image`, so our choice becomes theirs.\n"
-				f"  Decide now: add `x-leoflow-python-deprecations` for `{v}` with a removal date, "
+				f"  Decide now: add `x-dexaflow-python-deprecations` for `{v}` with a removal date, "
 				f"announce it in the CHANGELOG, and keep publishing until then."
 			)
 		continue
@@ -223,15 +223,15 @@ self_test() {
 
 	# The deprecation block belongs UNDER python_version. One a level up is a
 	# no-op that must not be mistaken for a handled deprecation.
-	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"]},"x-leoflow-python-deprecations":{"3.10":{"eol":"2026-10-31","remove_after":"2026-10-31"}}}}'
+	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"]},"x-dexaflow-python-deprecations":{"3.10":{"eol":"2026-10-31","remove_after":"2026-10-31"}}}}'
 	_case "a misplaced deprecation block still alerts" 0 "python 3.10 reaches upstream EOL" "2026-09-09"
 
-	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"],"x-leoflow-python-deprecations":{"3.10":{"eol":"2026-10-31","remove_after":"2026-10-31"}}}}}'
+	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"],"x-dexaflow-python-deprecations":{"3.10":{"eol":"2026-10-31","remove_after":"2026-10-31"}}}}}'
 	_case "a correctly deprecated line is only a notice" 0 "No published Python line needs a decision" "2026-09-09"
 	_case "the deprecation that never happened alerts" 0 "past its own removal date" "2026-12-01"
 
 	# A recorded EOL that disagrees with upstream means the CHANGELOG is wrong.
-	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"],"x-leoflow-python-deprecations":{"3.10":{"eol":"2026-11-30","remove_after":"2026-11-30"}}}}}'
+	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"],"x-dexaflow-python-deprecations":{"3.10":{"eol":"2026-11-30","remove_after":"2026-11-30"}}}}}'
 	_case "a schema/upstream EOL mismatch alerts" 0 "the schema records eol" "2026-09-09"
 
 	# We publish a line upstream has never heard of.

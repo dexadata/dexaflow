@@ -2575,7 +2575,7 @@ type ImportError struct {
 <a name="LeoflowConfig"></a>
 ## type [LeoflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L10-L81>)
 
-LeoflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/leoflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
+LeoflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/dexaflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
 
 ```go
 type LeoflowConfig struct {

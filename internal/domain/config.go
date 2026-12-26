@@ -5,7 +5,7 @@ import (
 )
 
 // LeoflowConfig is the developer-facing project configuration parsed from
-// dexaflow.yaml. It mirrors docs/api/leoflow-yaml-schema.json and is consumed
+// dexaflow.yaml. It mirrors docs/api/dexaflow-yaml-schema.json and is consumed
 // by `dexaflow compile` to build an image and emit a DAGSpec.
 type LeoflowConfig struct {
 	SchemaVersion string   `json:"schema_version,omitempty" yaml:"schema_version,omitempty"`

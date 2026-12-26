@@ -63,7 +63,7 @@ func TestValidateEnforcesTheDeclaredPythonVersion(t *testing.T) {
 func TestValidateDoesNotEnforceADeprecatedVersion(t *testing.T) {
 	t.Parallel()
 	// 3.10 is the version the schema marks deprecated (see .changie/the schema's
-	// x-leoflow-python-deprecations); skip if that ever stops being true rather
+	// x-dexaflow-python-deprecations); skip if that ever stops being true rather
 	// than asserting against a moving list.
 	const dep = "3.10"
 	if _, ok := domain.DeprecatedPythonVersion(dep); !ok {

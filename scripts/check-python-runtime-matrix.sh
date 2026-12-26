@@ -125,7 +125,7 @@ default = py.get("default")
 if default not in want:
 	fail(f"{schema_rel}'s python_version default {default!r} is not in its own enum {want}")
 
-deprecations = py.get("x-leoflow-python-deprecations") or {}
+deprecations = py.get("x-dexaflow-python-deprecations") or {}
 for v in deprecations:
 	if v not in want:
 		fail(
@@ -294,7 +294,7 @@ for row in status_rows:
 			problems.append(
 				f"  {docs_rel}\n"
 				f"    status row for {version}: {c[1]!r}\n"
-				f"    schema:  {version} carries no x-leoflow-python-deprecations entry\n"
+				f"    schema:  {version} carries no x-dexaflow-python-deprecations entry\n"
 				"    A line the docs call deprecated and the schema does not is a line the CLI\n"
 				"    will never warn about — the user is told to move off something nothing enforces."
 			)
@@ -302,7 +302,7 @@ for row in status_rows:
 			problems.append(
 				f"  {docs_rel}\n"
 				f"    status row for {version} declares a removal date ({c[until_col]}) but the schema\n"
-				"    marks the line supported. Record it in x-leoflow-python-deprecations or drop it."
+				"    marks the line supported. Record it in x-dexaflow-python-deprecations or drop it."
 			)
 		continue
 	if not says_deprecated:
@@ -462,7 +462,7 @@ self_test() {
 	# with no image literal at all would pass that arm whether it worked or not.
 	_dep_json='{"3.10":{"eol":"2026-10-31","remove_after":"2026-12-31","replacement":"3.11","reason":"docker-library stops rebuilding python:3.10-slim-trixie after its EOL."}}'
 	_schema() { # <dir> <deprecations-json>
-		printf '{"properties":{"python_version":{"enum":["3.10","3.11"],"default":"3.11",\n "x-leoflow-python-deprecations":%s}}}\n' \
+		printf '{"properties":{"python_version":{"enum":["3.10","3.11"],"default":"3.11",\n "x-dexaflow-python-deprecations":%s}}}\n' \
 			"$2" >"$1/internal/domain/schemas/leoflow-yaml-schema.json"
 	}
 
@@ -559,7 +559,7 @@ self_test() {
 	_missing_schema() { rm -f "$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
 	_empty_enum() { printf '{"properties":{"python_version":{"default":"3.11"}}}\n' >"$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
 	_unlisted_deprecation() { _schema "$1" '{"3.9":{}}'; }
-	_deprecated_default() { printf '{"properties":{"python_version":{"enum":["3.10","3.11"],"default":"3.10","x-leoflow-python-deprecations":{"3.10":{}}}}}\n' >"$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
+	_deprecated_default() { printf '{"properties":{"python_version":{"enum":["3.10","3.11"],"default":"3.10","x-dexaflow-python-deprecations":{"3.10":{}}}}}\n' >"$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
 	_unsorted_enum() { printf '{"properties":{"python_version":{"enum":["3.11","3.10"],"default":"3.11"}}}\n' >"$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
 
 	# ── the status/date arm: the half the list check cannot see ─────────────────
@@ -632,7 +632,7 @@ self_test() {
 	_case "an out-of-order enum"                     1 "not in ascending order" _unsorted_enum
 	_case "the deprecation moves in the schema only" 1 "status row for 3.11" _deprecation_moves_in_schema_only
 	_case "the docs call a deprecated line supported" 1 "This table is where a user learns" _docs_call_it_supported
-	_case "the docs deprecate a supported line"      1 "carries no x-leoflow-python-deprecations entry" _docs_deprecate_a_supported_line
+	_case "the docs deprecate a supported line"      1 "carries no x-dexaflow-python-deprecations entry" _docs_deprecate_a_supported_line
 	_case "a stale Upstream EOL cell"                1 "schema eol: 2026-10-31" _docs_stale_eol
 	_case "a stale Published until cell"             1 "schema remove_after: 2026-12-31" _docs_stale_removal_date
 	_case "a removal date on a supported line"       1 "declares a removal date" _docs_removal_date_on_supported_line

@@ -27,7 +27,7 @@ command or flag, or an error message.
 ## Author surface or operator surface
 
 - [ ] **The setting is on the right side.** A DAG author controls
-  `dexaflow.yaml` (validated by `docs/api/leoflow-yaml-schema.json`, layered as
+  `dexaflow.yaml` (validated by `docs/api/dexaflow-yaml-schema.json`, layered as
   [ADR 0023](/project/adrs/0023-dag-authoring-config-binding/) describes); an
   operator controls server settings and Helm values. A choice about isolation
   or shared capacity belongs to the operator (`ExecutionSection` in
