@@ -1466,6 +1466,9 @@ mod tests {
         assert!(Conn::connect(&config).await.is_err());
         let request = server.await.unwrap().remove(0);
         assert_eq!(request.len(), 32);
+        // The packet limit and collation of the TLS request.
+        assert_eq!(request[4..8], (1u32 << 30).to_le_bytes());
+        assert_eq!(request[8], UTF8MB4_COLLATION);
         assert!(caps_of(&request).contains(CapabilityFlags::CLIENT_SSL));
         assert!(!request.windows(2).any(|w| w == b"pw"));
     }
@@ -1512,6 +1515,7 @@ mod tests {
         tls.host = "localhost".into();
         tls.tls = Tls::verify_identity_with_roots(&pem).unwrap();
         let mut c = Conn::connect(&tls).await.unwrap();
+        assert!(c.stream.is_tls());
         let rows = c
             .query("SHOW SESSION STATUS LIKE 'Ssl_version'")
             .await
@@ -1647,6 +1651,21 @@ mod tests {
         let mut c = Conn::connect(&config).await.unwrap();
         let rows = c.query("SELECT v").await.unwrap();
         assert_eq!(rows.len(), 1);
+    }
+
+    #[test]
+    fn the_plugins_learn_whether_the_transport_is_encrypted() {
+        // caching_sha2_password sends the password in clear only when told
+        // the transport is TLS, and RSA encrypts it otherwise.
+        for tls in [false, true] {
+            let ctx = AuthCtx {
+                pass: b"pw",
+                scramble: b"s",
+                tls,
+            };
+            assert_eq!(ctx.is_tls_transport(), tls);
+            assert!(!ctx.is_ipc_transport());
+        }
     }
 
     #[test]

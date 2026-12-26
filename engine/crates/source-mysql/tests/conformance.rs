@@ -378,6 +378,31 @@ async fn the_source_cost_covers_the_read_itself() {
     let source = db.source(one_conn());
     let plan = source.plan(&full(db.table("c"))).await.unwrap();
     assert!(plan.planning_cost.user_seconds > 0.0);
+    assert_eq!(plan.planning_cost.statements, 1);
+    // The runtime sees the plan through the core contract.
+    {
+        use dexaflow_source_mysql::SourcePlan as _;
+        let core: &dyn Fn(&dexaflow_source_mysql::Plan) -> _ = &|p| {
+            (
+                p.splits().to_vec(),
+                p.max_data_tasks(),
+                p.connections(),
+                p.estimate(),
+                p.planning_cost(),
+            )
+        };
+        assert_eq!(
+            core(&plan),
+            (
+                plan.splits.clone(),
+                plan.max_data_tasks,
+                plan.connections,
+                plan.estimate,
+                plan.planning_cost,
+            )
+        );
+        assert!(plan.connections >= 1 && !plan.splits.is_empty());
+    }
     let session = source.open(&plan).await.unwrap();
     let mut r = session.read(&plan.splits[0]).await.unwrap();
     while r.try_next().await.unwrap().is_some() {}
@@ -388,6 +413,7 @@ async fn the_source_cost_covers_the_read_itself() {
         "{cost:?}"
     );
     assert_eq!(cost.unmeasured_connections, 0);
+    assert!(cost.statements >= 1, "{cost:?}");
     let off = source
         .clone()
         .with_cost_mode(dexaflow_source_mysql::CostMode::Off);
