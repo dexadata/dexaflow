@@ -87,6 +87,7 @@ impl Fake {
         RestWarehouse::new("proj", location, Arc::new(Token(Ok("tok".into()))))
             .with_endpoint(&format!("{}/", self.endpoint))
             .with_poll_interval(Duration::from_millis(1))
+            .with_job_timeout(Duration::from_secs(2))
     }
 
     fn log(&self) -> Vec<String> {
@@ -202,9 +203,13 @@ fn answer(
                     .collect()
             });
             let mut out = json!({"jobComplete": true, "rows": rows});
-            if page + 1 < job.reply.pages.len() {
-                out["pageToken"] = json!((page + 1).to_string());
-            }
+            // The last page carries an empty token, which ends the read
+            // as a missing one does.
+            out["pageToken"] = if page + 1 < job.reply.pages.len() {
+                json!((page + 1).to_string())
+            } else {
+                json!("")
+            };
             (200, out)
         }
         other => panic!("unexpected request {other:?}"),
@@ -493,28 +498,46 @@ async fn committed_reads_the_log_count() {
 #[tokio::test]
 async fn prepare_and_drop_report_a_missing_dataset() {
     let fake = Fake::start(|_, config| {
-        if config["query"]["query"]
-            .as_str()
-            .unwrap()
-            .contains("DROP TABLE")
-        {
-            Reply::default()
-        } else {
-            Reply {
-                insert_status: 404,
-                ..Reply::default()
-            }
+        let sql = config["query"]["query"].as_str().unwrap();
+        let status = match (sql.contains("DROP TABLE"), sql.contains("_stage_e")) {
+            (true, true) => 503,
+            (true, false) => 0,
+            (false, _) => 404,
+        };
+        Reply {
+            insert_status: status,
+            ..Reply::default()
         }
     })
     .await;
     let w = fake.warehouse(None);
     let t = tables();
+    let err = w.prepare(&t, None).await;
     assert!(
-        matches!(w.prepare(&t, None).await, Err(Error::Invalid(m)) if m.contains("dataset proj.ds does not exist"))
+        matches!(&err, Err(Error::Invalid(m)) if m.contains("dataset proj.ds does not exist")),
+        "{err:?}"
     );
+    let inserts = fake.inserts();
     w.drop_table(&t.stage(&commit_id('d')).unwrap())
         .await
         .unwrap();
+    assert_eq!(fake.inserts(), inserts + 1);
+    let err = w.drop_table(&t.stage(&commit_id('e')).unwrap()).await;
+    assert!(matches!(err, Err(Error::Store(_))), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_job_that_never_finishes_is_given_up_on() {
+    let fake = Fake::start(|_, _| Reply {
+        polls: u32::MAX,
+        ..Reply::default()
+    })
+    .await;
+    let w = fake
+        .warehouse(None)
+        .with_job_timeout(Duration::from_millis(50));
+    let err = w.publish("dexaflow_slow", &publish()).await.unwrap_err();
+    assert!(err.to_string().contains("still running"), "{err:?}");
 }
 
 #[tokio::test]

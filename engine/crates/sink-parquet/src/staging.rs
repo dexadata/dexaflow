@@ -81,7 +81,7 @@ impl ParquetStaging {
     ///
     /// # Errors
     ///
-    /// [`Error::Invalid`] when a file is missing or differs.
+    /// [`Error::Stale`] when a file is missing or differs.
     pub async fn verify(&self, files: &[StagedFile]) -> Result<(), Error> {
         self.sink.verify(files).await
     }
