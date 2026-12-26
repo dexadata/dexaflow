@@ -22,7 +22,7 @@ fn set(v: &[u32]) -> BTreeSet<u32> {
 #[test]
 fn a_view_that_cannot_cross_pods_reads_on_the_first_data_task_only() {
     for view in [View::Session, View::Single] {
-        let a = assign(view, &[10, 20, 30], 4).unwrap_or_else(|_| Assignment::empty());
+        let a = assign(view, &[10, 20, 30], 4, None).unwrap_or_else(|_| Assignment::empty());
         assert_eq!(
             shares(&a),
             vec![vec![0, 1, 2], vec![], vec![], vec![]],
@@ -41,7 +41,7 @@ fn a_view_that_cannot_cross_pods_reads_on_the_first_data_task_only() {
 fn views_that_cross_pods_spread_the_splits() {
     for view in [View::Durable, View::BoundedWindow, View::Immutable] {
         assert!(view.crosses_pods(), "{view:?}");
-        let a = assign(view, &[5, 5, 5, 5], 2).map_err(|e| e.to_string());
+        let a = assign(view, &[5, 5, 5, 5], 2, None).map_err(|e| e.to_string());
         assert_eq!(
             a.map(|a| shares(&a)),
             Ok(vec![vec![0, 2], vec![1, 3]]),
@@ -56,14 +56,14 @@ fn views_that_cross_pods_spread_the_splits() {
 fn the_largest_splits_are_placed_first_on_the_least_loaded_task() {
     // Sizes 100, 60, 50, 40, 10 on 2 tasks: 100 -> t0, 60 -> t1, 50 -> t1
     // (110), 40 -> t0 (140), 10 -> t1 (120).
-    let a = assign(View::Durable, &[10, 100, 40, 60, 50], 2).map_err(|e| e.to_string());
+    let a = assign(View::Durable, &[10, 100, 40, 60, 50], 2, None).map_err(|e| e.to_string());
     assert_eq!(a.map(|a| shares(&a)), Ok(vec![vec![1, 2], vec![0, 3, 4]]));
 }
 
 #[test]
 fn equal_loads_go_to_the_lowest_index_and_the_result_is_deterministic() {
     let sizes = [7_u64; 9];
-    let first = assign(View::BoundedWindow, &sizes, 4)
+    let first = assign(View::BoundedWindow, &sizes, 4, None)
         .map(|a| shares(&a))
         .ok();
     assert_eq!(
@@ -72,7 +72,7 @@ fn equal_loads_go_to_the_lowest_index_and_the_result_is_deterministic() {
     );
     for _ in 0..10 {
         assert_eq!(
-            assign(View::BoundedWindow, &sizes, 4)
+            assign(View::BoundedWindow, &sizes, 4, None)
                 .map(|a| shares(&a))
                 .ok(),
             first
@@ -82,14 +82,14 @@ fn equal_loads_go_to_the_lowest_index_and_the_result_is_deterministic() {
 
 #[test]
 fn fewer_splits_than_data_tasks_skip_the_rest_and_task_zero_always_reads() {
-    let a = assign(View::Durable, &[3, 9], 5).unwrap_or_else(|_| Assignment::empty());
+    let a = assign(View::Durable, &[3, 9], 5, None).unwrap_or_else(|_| Assignment::empty());
     assert_eq!(shares(&a), vec![vec![1], vec![0], vec![], vec![], vec![]]);
     assert_eq!(a.work(4).ok(), Some(Work::Skip));
     assert_eq!(a.expected_markers().collect::<Vec<_>>(), vec![0, 1]);
 
     // No split at all (an empty window): task zero still runs, reads
     // nothing and writes an empty marker, so the commit has one to publish.
-    let none = assign(View::Durable, &[], 3).unwrap_or_else(|_| Assignment::empty());
+    let none = assign(View::Durable, &[], 3, None).unwrap_or_else(|_| Assignment::empty());
     assert_eq!(none.work(0).ok(), Some(Work::Read(&[])));
     assert_eq!(none.work(2).ok(), Some(Work::Skip));
     assert_eq!(none.expected_markers().collect::<Vec<_>>(), vec![0]);
@@ -97,7 +97,7 @@ fn fewer_splits_than_data_tasks_skip_the_rest_and_task_zero_always_reads() {
 
 #[test]
 fn zero_sized_splits_still_count() {
-    let a = assign(View::Immutable, &[0, 0, 0], 3)
+    let a = assign(View::Immutable, &[0, 0, 0], 3, None)
         .map(|a| shares(&a))
         .ok();
     assert_eq!(a, Some(vec![vec![0], vec![1], vec![2]]));
@@ -105,7 +105,7 @@ fn zero_sized_splits_still_count() {
 
 #[test]
 fn one_data_task_reads_everything() {
-    let a = assign(View::Durable, &[1, 2, 3], 1)
+    let a = assign(View::Durable, &[1, 2, 3], 1, None)
         .map(|a| shares(&a))
         .ok();
     assert_eq!(a, Some(vec![vec![0, 1, 2]]));
@@ -114,20 +114,20 @@ fn one_data_task_reads_everything() {
 #[test]
 fn the_data_task_count_is_bounded() {
     assert_eq!(
-        assign(View::Durable, &[1], 0).err(),
+        assign(View::Durable, &[1], 0, None).err(),
         Some(FanOutError::DataTasks(0))
     );
     assert_eq!(
-        assign(View::Durable, &[1], MAX_DATA_TASKS + 1).err(),
+        assign(View::Durable, &[1], MAX_DATA_TASKS + 1, None).err(),
         Some(FanOutError::DataTasks(MAX_DATA_TASKS + 1))
     );
-    assert!(assign(View::Durable, &[1], MAX_DATA_TASKS).is_ok());
+    assert!(assign(View::Durable, &[1], MAX_DATA_TASKS, None).is_ok());
     assert_eq!(MAX_DATA_TASKS, 64, "the Go side bounds data_tasks at 64");
 }
 
 #[test]
 fn an_index_outside_the_stream_is_an_error() {
-    let a = assign(View::Durable, &[1], 2).unwrap_or_else(|_| Assignment::empty());
+    let a = assign(View::Durable, &[1], 2, None).unwrap_or_else(|_| Assignment::empty());
     assert_eq!(
         a.work(2).err(),
         Some(FanOutError::Index {
@@ -139,7 +139,7 @@ fn an_index_outside_the_stream_is_an_error() {
 
 #[test]
 fn the_commit_needs_a_marker_from_every_task_that_got_work() {
-    let a = assign(View::Durable, &[4, 4, 4], 4).unwrap_or_else(|_| Assignment::empty());
+    let a = assign(View::Durable, &[4, 4, 4], 4, None).unwrap_or_else(|_| Assignment::empty());
     // Tasks 0, 1 and 2 got a split, task 3 skipped itself.
     assert_eq!(a.check_markers(&set(&[0, 1, 2])), Ok(()));
     // A data task with work that was marked skipped by hand (or never ran)
@@ -185,20 +185,34 @@ fn errors_say_what_is_wrong() {
 }
 
 #[test]
-fn the_connection_limit_is_shared_by_the_tasks_that_read() {
-    // Where no pool bounds the data tasks (the Local edition, ADR 0128 item
-    // 4), each task that reads gets an equal share of the connection's
-    // limit, at least one, so N tasks never open N times the limit.
-    let spread = assign(View::Durable, &[1, 1, 1, 1], 4).unwrap_or_else(|_| Assignment::empty());
-    assert_eq!(spread.connection_share(8), 2);
+fn the_connection_limit_caps_the_tasks_that_read() {
+    // Where no pool bounds the data tasks together (the Local edition, ADR
+    // 0128 item 4), the plan spreads over at most `limit` tasks, so the tasks
+    // that read never open more connections than the connection allows.
+    let capped =
+        assign(View::Durable, &[1, 1, 1, 1], 4, Some(3)).unwrap_or_else(|_| Assignment::empty());
+    assert_eq!(shares(&capped), vec![vec![0, 3], vec![1], vec![2], vec![]]);
+    assert_eq!(capped.connection_share(3), 1);
+    let readers = u32::try_from(capped.expected_markers().count()).unwrap_or(u32::MAX);
+    assert!(readers * capped.connection_share(3) <= 3);
+
+    let spread =
+        assign(View::Durable, &[1, 1, 1, 1], 4, Some(10)).unwrap_or_else(|_| Assignment::empty());
     assert_eq!(spread.connection_share(10), 2);
-    assert_eq!(spread.connection_share(3), 1);
     // Two of four tasks read: each gets half.
-    let two = assign(View::Durable, &[1, 1], 4).unwrap_or_else(|_| Assignment::empty());
+    let two = assign(View::Durable, &[1, 1], 4, Some(8)).unwrap_or_else(|_| Assignment::empty());
     assert_eq!(two.connection_share(8), 4);
     // Under a session snapshot only the first task reads, with the whole
     // limit.
-    let one = assign(View::Session, &[1, 1, 1], 4).unwrap_or_else(|_| Assignment::empty());
+    let one = assign(View::Session, &[1, 1, 1], 4, Some(8)).unwrap_or_else(|_| Assignment::empty());
     assert_eq!(one.connection_share(8), 8);
-    assert_eq!(one.connection_share(0), 1);
+    // A limit of 0 is refused: no read could run.
+    assert_eq!(
+        assign(View::Durable, &[1], 2, Some(0)).err(),
+        Some(FanOutError::ConnectionLimit)
+    );
+    assert_eq!(
+        FanOutError::ConnectionLimit.to_string(),
+        "the connection allows no concurrent read"
+    );
 }

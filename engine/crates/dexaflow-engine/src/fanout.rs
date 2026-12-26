@@ -14,9 +14,10 @@
 //! themselves. That is slower and correct.
 //!
 //! The first data task always has work, even with no split (an empty
-//! window): it writes an empty marker, so a commit always has a marker to
-//! publish and the commit trigger rule, `none_failed_min_one_success`, always
-//! sees one success when nothing failed.
+//! window): it writes an empty marker, so a commit that runs always has a
+//! marker to publish. The commit is skipped, publishing nothing and leaving
+//! the cursor where it was, only when no data task succeeded: the plan was
+//! skipped, or the first data task was marked skipped by hand.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
@@ -78,6 +79,8 @@ pub enum FanOutError {
     MissingMarker(u32),
     /// A done marker from a data task the plan gave nothing.
     UnexpectedMarker(u32),
+    /// A connection limit of zero: no read could run.
+    ConnectionLimit,
 }
 
 impl fmt::Display for FanOutError {
@@ -94,6 +97,7 @@ impl fmt::Display for FanOutError {
                 f,
                 "data task {i} got splits from the plan but returned no done marker; clear it to read them before the commit"
             ),
+            Self::ConnectionLimit => f.write_str("the connection allows no concurrent read"),
             Self::UnexpectedMarker(i) => write!(
                 f,
                 "data task {i} returned a done marker but the plan gave it no split; clear the plan to start a new generation"
@@ -153,11 +157,13 @@ impl Assignment {
     /// The connections each reading data task may open when nothing outside
     /// the tasks bounds them together (the Local edition has no pools, ADR
     /// 0128 item 4): `limit`, the connection's limit, split evenly over the
-    /// tasks that read, rounded down, at least one.
+    /// tasks that read, rounded down. When the assignment was made with the
+    /// same limit ([`assign`]), there are at most `limit` readers, so every
+    /// share is at least one and the shares never add up past the limit.
     #[must_use]
     pub fn connection_share(&self, limit: u32) -> u32 {
         let readers = u32::try_from(self.expected_markers().count()).unwrap_or(u32::MAX);
-        (limit / readers.max(1)).max(1)
+        limit / readers.max(1)
     }
 
     /// The commit's check before it publishes (ADR 0127 item 4): `present`
@@ -185,6 +191,11 @@ impl Assignment {
 
 /// Spreads splits over `data_tasks` data tasks. `sizes` are the splits'
 /// estimated sizes in plan order; a split is named by its index there.
+/// `connection_limit` is the source connection's limit where nothing outside
+/// the tasks bounds their reads together (the Local edition); the plan then
+/// spreads over at most that many tasks, so the readers never open more
+/// connections than it allows (ADR 0128 item 4). `None` where a pool per
+/// connection already bounds them.
 ///
 /// Under a view that cannot cross pods, or with one data task, every split
 /// goes to data task 0. Otherwise the largest split goes first to the least
@@ -195,14 +206,26 @@ impl Assignment {
 /// # Errors
 ///
 /// Returns [`FanOutError::DataTasks`] when `data_tasks` is zero or above
-/// [`MAX_DATA_TASKS`].
-pub fn assign(view: View, sizes: &[u64], data_tasks: u32) -> Result<Assignment, FanOutError> {
+/// [`MAX_DATA_TASKS`], and [`FanOutError::ConnectionLimit`] for a limit of
+/// zero.
+pub fn assign(
+    view: View,
+    sizes: &[u64],
+    data_tasks: u32,
+    connection_limit: Option<u32>,
+) -> Result<Assignment, FanOutError> {
     if data_tasks == 0 || data_tasks > MAX_DATA_TASKS {
         return Err(FanOutError::DataTasks(data_tasks));
     }
+    if connection_limit == Some(0) {
+        return Err(FanOutError::ConnectionLimit);
+    }
     let n = usize::try_from(data_tasks).map_err(|_| FanOutError::DataTasks(data_tasks))?;
+    let readers = connection_limit
+        .and_then(|l| usize::try_from(l).ok())
+        .map_or(n, |l| l.min(n));
     let mut shares = vec![Vec::new(); n];
-    if n == 1 || !view.crosses_pods() {
+    if readers == 1 || !view.crosses_pods() {
         shares[0] = (0..sizes.len()).collect();
         return Ok(Assignment { shares });
     }
@@ -212,7 +235,7 @@ pub fn assign(view: View, sizes: &[u64], data_tasks: u32) -> Result<Assignment, 
     // equal loads the one with fewer splits (so splits estimated at zero
     // still spread), then the lowest index.
     let mut heap: BinaryHeap<Reverse<(u128, usize, usize)>> =
-        (0..n).map(|t| Reverse((0, 0, t))).collect();
+        (0..readers).map(|t| Reverse((0, 0, t))).collect();
     for split in order {
         if let Some(Reverse((load, count, task))) = heap.pop() {
             shares[task].push(split);
