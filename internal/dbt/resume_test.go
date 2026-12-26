@@ -17,7 +17,7 @@ func TestRenderResumesFusedGroups(t *testing.T) {
 		{"managed connection", Options{Granularity: GranularityFolder, Connection: "wh", Profile: "shop", ProjectDir: "transform", Resume: true},
 			"python -m leoflow_runtime --dbt-profile wh shop && python -m leoflow_runtime --dbt-resume dbt build --select stg_a stg_b --project-dir transform"},
 		{"lite default duckdb", Options{Granularity: GranularityLevel, Local: true, Profile: "shop", Resume: true},
-			"python -m leoflow_runtime --dbt-default-duckdb shop leoflow_local.duckdb && python -m leoflow_runtime --dbt-resume dbt build --select stg_a stg_b"},
+			"python -m leoflow_runtime --dbt-default-duckdb shop dexaflow_local.duckdb && python -m leoflow_runtime --dbt-resume dbt build --select stg_a stg_b"},
 		{"own profiles.yml", Options{Granularity: GranularityFolder, ProfilesDir: "transform", Resume: true},
 			"dbt build --select stg_a stg_b --profiles-dir transform"},
 		{"resume_retries false", Options{Granularity: GranularityFolder, Connection: "wh", Profile: "shop"},

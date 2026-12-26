@@ -2,6 +2,7 @@ package dbt
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -117,7 +118,7 @@ func TestRenderDefaultDuckdbGatedOnLocal(t *testing.T) {
 		t.Fatalf("Render(local) error: %v", err)
 	}
 	got := tasksByID(local)["stg"].Entrypoint
-	want := "python -m leoflow_runtime --dbt-default-duckdb transform leoflow_local.duckdb && dbt run --select stg"
+	want := "python -m leoflow_runtime --dbt-default-duckdb transform dexaflow_local.duckdb && dbt run --select stg"
 	if got != want {
 		t.Errorf("local entrypoint = %q, want %q", got, want)
 	}
@@ -302,5 +303,36 @@ func TestDecorateCommandsHonorsAProjectBakedProfilesYml(t *testing.T) {
 				t.Errorf("entrypoint %q must not contain %q", got, c.deny)
 			}
 		})
+	}
+}
+
+// TestRenderDefaultDuckdbKeepsAProjectsOldFile: a project whose earlier local
+// runs created leoflow_local.duckdb keeps using that file, so its tables are not
+// left behind in a file nothing reads; a new project gets dexaflow_local.duckdb.
+func TestRenderDefaultDuckdbKeepsAProjectsOldFile(t *testing.T) {
+	got, err := Render(loadManifest(t, "manifest_chain.json"), Options{
+		Granularity: GranularityNode, Profile: "transform", Local: true, LocalDuckDB: LegacyLocalDuckDB,
+	})
+	if err != nil {
+		t.Fatalf("Render error: %v", err)
+	}
+	want := "python -m leoflow_runtime --dbt-default-duckdb transform leoflow_local.duckdb && dbt run --select stg"
+	if e := tasksByID(got)["stg"].Entrypoint; e != want {
+		t.Errorf("entrypoint = %q, want %q", e, want)
+	}
+}
+
+// TestLocalDuckDBFileFor picks the old file name only when the project already
+// has that file.
+func TestLocalDuckDBFileFor(t *testing.T) {
+	dir := t.TempDir()
+	if got := LocalDuckDBFileFor(dir); got != DefaultLocalDuckDB {
+		t.Errorf("new project: got %q, want %q", got, DefaultLocalDuckDB)
+	}
+	if err := os.WriteFile(filepath.Join(dir, LegacyLocalDuckDB), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := LocalDuckDBFileFor(dir); got != LegacyLocalDuckDB {
+		t.Errorf("project with %s: got %q, want it kept", LegacyLocalDuckDB, got)
 	}
 }
