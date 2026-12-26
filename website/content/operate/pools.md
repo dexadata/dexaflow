@@ -189,6 +189,10 @@ allows four connections to the source at once, so two data tasks of size 2 run
 together and a third waits, however many streams they belong to. The commit
 task writes only to the sink and takes no slot there.
 
+Keep connection ids free of `/`: the pool of such a connection is created and
+enforced, but the `/api/v2/pools/{name}` path cannot address it, so it cannot
+be read or resized through the API or the Pools screen.
+
 Any other task may name the pool too. A Python task that queries the same
 database with `pool="connection:pg_main"` then shares the source's limit with
 the streams, which keeps a hand written extract from piling onto them.
