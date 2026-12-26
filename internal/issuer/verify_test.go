@@ -278,26 +278,3 @@ func TestVerifyKeepsTheJTIOfARefusedToken(t *testing.T) {
 		t.Errorf("Verify with the same jti after a refusal = %v, want accepted", err)
 	}
 }
-
-// TestUsedIDsForgetExpiredTokens locks that the used-jti set does not grow
-// forever: once full, expired entries make room, and live ones never do.
-func TestUsedIDsForgetExpiredTokens(t *testing.T) {
-	var u usedIDs
-	for i := range maxUsedIDs {
-		if !u.claim(strconv.Itoa(i), testNow.Add(time.Minute), testNow) {
-			t.Fatalf("claim %d refused before the set was full", i)
-		}
-	}
-	if u.claim("one-more", testNow.Add(time.Minute), testNow) {
-		t.Fatal("claim on a full set of live tokens = true, want refused")
-	}
-
-	later := testNow.Add(2 * time.Minute)
-
-	if !u.claim("one-more", later.Add(time.Minute), later) {
-		t.Error("claim after every entry expired = false, want accepted")
-	}
-	if len(u.exp) != 1 {
-		t.Errorf("set holds %d entries after pruning, want 1", len(u.exp))
-	}
-}

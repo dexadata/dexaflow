@@ -211,7 +211,7 @@ func openConsent(c *gin.Context, codes *cliCodes, cookieName, aad string) (p cli
 		return p, http.StatusBadRequest, "consent_expired"
 	case subtle.ConstantTimeCompare([]byte(c.PostForm("csrf")), []byte(p.CSRF)) != 1:
 		return p, http.StatusBadRequest, "csrf_mismatch"
-	case !codes.consents.claim(p.ID, expires, now):
+	case !codes.consents.Claim(p.ID, expires, now):
 		return p, http.StatusBadRequest, "consent_replayed"
 	}
 	return p, 0, ""
