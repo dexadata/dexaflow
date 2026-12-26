@@ -28,8 +28,9 @@ use std::time::{Duration, SystemTime};
 
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{
-    Attempt, CommitId, CommitOutcome, CommitStatus, DoneMarker, Error, FORMAT, Generation,
-    LoadMode, Manifest, NoObserver, Sink, SinkClass, SinkHead, Step, StepObserver, StreamRef,
+    Attempt, CommitId, CommitOutcome, CommitStatus, Cursor, DoneMarker, Error, Expected, FORMAT,
+    Generation, LoadMode, Manifest, NoObserver, Sink, SinkClass, SinkHead, Step, StepObserver,
+    StreamRef,
 };
 use futures::{StreamExt, TryStreamExt};
 use object_store::path::Path;
@@ -37,7 +38,7 @@ use object_store::{ObjectMeta, ObjectStore, ObjectStoreExt, PutMode, PutOptions}
 use serde::Deserialize;
 
 use crate::iceberg::avro::{self, DataFile, Entry, ManifestFile, Status};
-use crate::iceberg::metadata::{Publish, TableMetadata, snapshot_id};
+use crate::iceberg::metadata::{Publish, StoredCursor, TableMetadata, sha256_hex, snapshot_id};
 use crate::iceberg::schema::TableSchema;
 use crate::layout::Layout;
 use crate::pointer::{Head, MetadataFiles, TablePointer};
@@ -393,17 +394,19 @@ impl ParquetSink {
     }
 
     /// The retention job of ADR 0127 item 9. Deletes every object under
-    /// `data/` and `metadata/` last modified before now less the retention,
-    /// except what a kept snapshot names, the files of every engine
-    /// manifest written within the retention, and the current metadata
-    /// file. Returns how many objects it deleted.
+    /// `data/`, `metadata/` and the engine manifests last modified before
+    /// now less the retention, except what a kept snapshot names (its
+    /// manifest list, manifests, live files and engine manifest), the files
+    /// of every engine manifest written within the retention, and the
+    /// current metadata file. Returns how many objects it deleted.
     ///
     /// What it keeps bounds the storage: the data and metadata of every
     /// snapshot younger than the retention, the data of every generation
     /// attempted within the retention, and staging younger than the
     /// retention. A file a replace removed goes once no kept snapshot names
-    /// it. Engine manifests are kept (one small object per commit) so a late
-    /// commit of an old generation still finds its record.
+    /// it. An engine manifest older than the retention can go: a commit
+    /// refuses one older than the publish window anyway, and the current
+    /// snapshot's, which holds a long cursor, is always kept.
     ///
     /// # Errors
     ///
@@ -427,6 +430,9 @@ impl ParquetSink {
                 .filter(|s| Some(s.snapshot_id) == current || s.timestamp_ms >= expired)
             {
                 keep.insert(self.layout.rel_of_uri(&snapshot.manifest_list)?);
+                if let Some(id) = snapshot.commit_id() {
+                    keep.insert(Layout::manifest(&CommitId::parse(id)?));
+                }
                 for f in self.read_list(&snapshot.manifest_list).await? {
                     let rel = self.layout.rel_of_uri(&f.path)?;
                     keep.insert(rel.clone());
@@ -462,8 +468,12 @@ impl ParquetSink {
             }
         }
         let mut doomed = Vec::new();
-        for dir in [crate::layout::DATA, crate::layout::METADATA] {
-            let dir = self.layout.abs(dir)?;
+        for dir in [
+            crate::layout::DATA.to_owned(),
+            crate::layout::METADATA.to_owned(),
+            Layout::manifest_dir(),
+        ] {
+            let dir = self.layout.abs(&dir)?;
             let old: Vec<Path> = self
                 .store
                 .list(Some(&dir))
@@ -596,6 +606,23 @@ impl ParquetSink {
         }
     }
 
+    /// The long cursor the commit `id` stored, read back from its engine
+    /// manifest and checked against the digest the table recorded.
+    async fn long_cursor(&self, id: &CommitId, digest: &str) -> Result<Cursor, Error> {
+        let rel = Layout::manifest(id);
+        let m: Manifest = self.get_json(&rel).await?.ok_or_else(|| {
+            Error::Invalid(format!(
+                "manifest {rel} holds the cursor of the table and is missing"
+            ))
+        })?;
+        match m.cursor_to {
+            Some(c) if sha256_hex(c.0.as_bytes()) == digest => Ok(c),
+            _ => Err(Error::Invalid(format!(
+                "manifest {rel} does not hold the cursor the table recorded"
+            ))),
+        }
+    }
+
     /// [`Self::decide`], and when the commit is already applied, the head
     /// announced again: the commit that published it may have died before
     /// it did.
@@ -617,8 +644,16 @@ impl ParquetSink {
         if table.is_some_and(|t| t.made_by(&m.commit_id)) {
             return Ok(Some(CommitOutcome::AlreadyApplied));
         }
-        let current = table.map(TableMetadata::head).transpose()?.flatten();
-        if !m.expected.holds(current.as_ref()) {
+        // A long cursor is compared by its digest, the way it is recorded.
+        let holds = match &m.expected {
+            Expected::Cursor(want) => {
+                table.and_then(TableMetadata::stored_cursor) == want.as_ref().map(StoredCursor::of)
+            }
+            Expected::Replaces(want) => {
+                table.map(TableMetadata::commit).transpose()?.flatten() == *want
+            }
+        };
+        if !holds {
             return Err(Error::Conflict);
         }
         Ok(None)
@@ -780,7 +815,15 @@ impl Sink for ParquetSink {
                 // Every run plans from here, so a hint a killed commit left
                 // behind is repaired at the latest by the next run.
                 self.pointer.announce(&h).await;
-                h.metadata.head()
+                let Some(commit_id) = h.metadata.commit()? else {
+                    return Ok(None);
+                };
+                let cursor = match h.metadata.stored_cursor() {
+                    None => None,
+                    Some(StoredCursor::Inline(c)) => Some(c),
+                    Some(StoredCursor::Digest(d)) => Some(self.long_cursor(&commit_id, &d).await?),
+                };
+                Ok(Some(SinkHead { commit_id, cursor }))
             }
             None => Ok(None),
         }

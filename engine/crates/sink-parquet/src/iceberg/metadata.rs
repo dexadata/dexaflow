@@ -5,10 +5,15 @@
 //! properties, and each snapshot's summary carries the commit id that made
 //! it, so the sink finds both the precondition of the next publish and
 //! whether a commit already applied in the one file it reads anyway.
+//!
+//! A cursor longer than [`CURSOR_INLINE_MAX`] bytes is recorded by its
+//! SHA-256 only: every metadata file repeats the properties and every kept
+//! snapshot's summary, so a large value would grow each one. The value
+//! itself is in the engine manifest of the commit that stored it.
 
 use std::collections::BTreeMap;
 
-use dexaflow_engine_core::{CommitId, Cursor, Error, LoadMode, SinkHead};
+use dexaflow_engine_core::{CommitId, Cursor, Error, LoadMode};
 use serde::{Deserialize, Serialize};
 
 use super::schema::TableSchema;
@@ -17,6 +22,43 @@ use super::schema::TableSchema;
 pub(crate) const COMMIT_ID: &str = "dexaflow.commit-id";
 /// Table property and summary key of the cursor.
 pub(crate) const CURSOR: &str = "dexaflow.cursor";
+/// Table property and summary key of the SHA-256 of a cursor too long to
+/// record inline.
+pub(crate) const CURSOR_SHA256: &str = "dexaflow.cursor-sha256";
+/// The longest cursor recorded inline, in bytes.
+pub(crate) const CURSOR_INLINE_MAX: usize = 4096;
+
+/// How the metadata records a cursor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum StoredCursor {
+    /// The value itself.
+    Inline(Cursor),
+    /// The lowercase hex SHA-256 of the value.
+    Digest(String),
+}
+
+impl StoredCursor {
+    /// How `cursor` is recorded.
+    pub(crate) fn of(cursor: &Cursor) -> Self {
+        if cursor.0.len() <= CURSOR_INLINE_MAX {
+            Self::Inline(cursor.clone())
+        } else {
+            Self::Digest(sha256_hex(cursor.0.as_bytes()))
+        }
+    }
+}
+
+/// The lowercase hex SHA-256 of `bytes`.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::with_capacity(64), |mut h, x| {
+            use std::fmt::Write as _;
+            let _ = write!(h, "{x:02x}");
+            h
+        })
+}
 /// Previous metadata files a metadata file names (the Iceberg default of
 /// `write.metadata.previous-versions-max`).
 const METADATA_LOG_MAX: usize = 100;
@@ -205,15 +247,24 @@ impl TableMetadata {
         self.snapshots.iter().find(|s| s.snapshot_id == id)
     }
 
-    /// What the table stores about its latest publish.
-    pub(crate) fn head(&self) -> Result<Option<SinkHead>, Error> {
-        let Some(id) = self.properties.get(COMMIT_ID) else {
-            return Ok(None);
-        };
-        Ok(Some(SinkHead {
-            commit_id: CommitId::parse(id)?,
-            cursor: self.properties.get(CURSOR).cloned().map(Cursor),
-        }))
+    /// The commit id of the latest publish, `None` before the first.
+    pub(crate) fn commit(&self) -> Result<Option<CommitId>, Error> {
+        self.properties
+            .get(COMMIT_ID)
+            .map(|id| CommitId::parse(id))
+            .transpose()
+    }
+
+    /// How the latest publish recorded its cursor, `None` without one.
+    pub(crate) fn stored_cursor(&self) -> Option<StoredCursor> {
+        self.properties
+            .get(CURSOR)
+            .map(|c| StoredCursor::Inline(Cursor(c.clone())))
+            .or_else(|| {
+                self.properties
+                    .get(CURSOR_SHA256)
+                    .map(|d| StoredCursor::Digest(d.clone()))
+            })
     }
 
     /// Whether a kept snapshot was made by the commit `id`.
@@ -251,14 +302,16 @@ impl TableMetadata {
         }
         next.properties
             .insert(COMMIT_ID.to_owned(), p.commit_id.as_str().to_owned());
-        match &p.cursor {
-            Some(c) => {
-                summary.insert(CURSOR.to_owned(), c.0.clone());
-                next.properties.insert(CURSOR.to_owned(), c.0.clone());
-            }
-            None => {
-                next.properties.remove(CURSOR);
-            }
+        next.properties.remove(CURSOR);
+        next.properties.remove(CURSOR_SHA256);
+        let recorded = match p.cursor.as_ref().map(StoredCursor::of) {
+            Some(StoredCursor::Inline(c)) => Some((CURSOR, c.0)),
+            Some(StoredCursor::Digest(d)) => Some((CURSOR_SHA256, d)),
+            None => None,
+        };
+        if let Some((key, value)) = recorded {
+            summary.insert(key.to_owned(), value.clone());
+            next.properties.insert(key.to_owned(), value);
         }
         next.snapshots.push(Snapshot {
             snapshot_id: id,
@@ -308,7 +361,10 @@ mod tests {
     use arrow_schema::{DataType, Field, Schema};
     use dexaflow_engine_core::{CommitId, Cursor, Generation, LoadMode, StreamRef};
 
-    use super::{COMMIT_ID, CURSOR, Publish, TableMetadata, snapshot_id, table_uuid};
+    use super::{
+        COMMIT_ID, CURSOR, CURSOR_INLINE_MAX, CURSOR_SHA256, Publish, StoredCursor, TableMetadata,
+        sha256_hex, snapshot_id, table_uuid,
+    };
     use crate::iceberg::schema::TableSchema;
 
     fn id(run: &str) -> CommitId {
@@ -351,7 +407,8 @@ mod tests {
     fn a_new_table_is_empty_and_valid_v2() {
         let t = table();
         assert_eq!(t.current(), None);
-        assert_eq!(t.head().ok(), Some(None));
+        assert_eq!(t.commit().ok(), Some(None));
+        assert_eq!(t.stored_cursor(), None);
         assert_eq!(t.last_column_id, 1);
         assert!(t.schema().is_some());
         let bytes = t.to_bytes().unwrap_or_default();
@@ -386,8 +443,11 @@ mod tests {
         );
         assert_eq!(s1.summary.get(CURSOR).map(String::as_str), Some("c1"));
         assert_eq!(
-            t1.head().ok().flatten().map(|h| (h.commit_id, h.cursor)),
-            Some((id("r1"), Some(Cursor("c1".into()))))
+            (t1.commit().ok().flatten(), t1.stored_cursor()),
+            (
+                Some(id("r1")),
+                Some(StoredCursor::Inline(Cursor("c1".into())))
+            )
         );
         assert!(t1.made_by(&id("r1")) && !t1.made_by(&id("r2")));
         assert_eq!(t1.metadata_log.len(), 0);
@@ -444,6 +504,44 @@ mod tests {
             3,
             "a snapshot exactly at the limit is kept"
         );
+    }
+
+    #[test]
+    fn a_long_cursor_is_recorded_by_its_digest_and_a_short_one_inline() {
+        let at_limit = "x".repeat(CURSOR_INLINE_MAX);
+        let long = "x".repeat(CURSOR_INLINE_MAX + 1);
+        assert_eq!(
+            StoredCursor::of(&Cursor(at_limit.clone())),
+            StoredCursor::Inline(Cursor(at_limit))
+        );
+        let digest = sha256_hex(long.as_bytes());
+        assert_eq!(digest.len(), 64);
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let t = table().publish(None, &publish("r1", 1000, 0, Some(&long)));
+        assert_eq!(
+            t.stored_cursor(),
+            Some(StoredCursor::Digest(digest.clone()))
+        );
+        assert!(!t.properties.contains_key(CURSOR));
+        assert_eq!(
+            t.current().and_then(|s| s.summary.get(CURSOR_SHA256)),
+            Some(&digest)
+        );
+        // A short cursor afterwards clears the digest, and no cursor clears
+        // both.
+        let t = t.publish(Some("v1"), &publish("r2", 2000, 0, Some("c")));
+        assert_eq!(
+            t.stored_cursor(),
+            Some(StoredCursor::Inline(Cursor("c".into())))
+        );
+        assert!(!t.properties.contains_key(CURSOR_SHA256));
+        let t = t.publish(Some("v2"), &publish("r3", 2000, 0, Some(&long)));
+        assert!(!t.properties.contains_key(CURSOR));
+        let t = t.publish(Some("v3"), &publish("r4", 3000, 0, None));
+        assert_eq!(t.stored_cursor(), None);
     }
 
     #[test]
@@ -514,6 +612,6 @@ mod tests {
         assert!(TableMetadata::parse(b"{}").is_err());
         let mut bad = table();
         bad.properties.insert(COMMIT_ID.into(), "nope".into());
-        assert!(bad.head().is_err());
+        assert!(bad.commit().is_err());
     }
 }

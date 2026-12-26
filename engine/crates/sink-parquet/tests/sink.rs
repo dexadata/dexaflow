@@ -1426,7 +1426,8 @@ async fn sweep_reclaims_replaced_generations_once_they_age_out() {
             .await
             .is_ok()
     );
-    // Past it, its data goes; the visible generation and every record stay.
+    // Past it, its data and its engine manifest go; the visible generation
+    // and its record stay.
     clock.later(DEFAULT_RETENTION + Duration::from_secs(60));
     f.sink.sweep().await.unwrap();
     assert!(
@@ -1444,7 +1445,7 @@ async fn sweep_reclaims_replaced_generations_once_they_age_out() {
         names(&f.store, "lake/orders/_dexaflow/manifests")
             .await
             .len(),
-        2
+        1
     );
     // A late rerun of the old commit changes nothing.
     assert_eq!(
@@ -1868,6 +1869,112 @@ async fn a_commit_never_moves_the_hint_behind_a_newer_publish() {
 }
 
 #[tokio::test]
+async fn a_long_cursor_is_kept_in_the_engine_manifest_and_checked_by_digest() {
+    let f = fixture(WriterOptions::default());
+    let long = |c: char| "p".repeat(5000) + &c.to_string();
+    let g1 = generation("r1");
+    let l1 = stage(&f.sink, &g1, &attempt("a", 1), &[batch(0..2)]).await;
+    let m1 = manifest(
+        &f.sink,
+        plan(
+            &g1,
+            LoadMode::Append,
+            Expected::Cursor(None),
+            Some(&long('a')),
+        ),
+        &[l1],
+    )
+    .await;
+    f.sink.commit(&m1).await.unwrap();
+    let t = table(&f).await;
+    assert!(t["properties"].get("dexaflow.cursor").is_none());
+    assert_eq!(
+        t["properties"]["dexaflow.cursor-sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    assert_eq!(head.cursor, Some(Cursor(long('a'))));
+    assert_eq!(head.commit_id, m1.commit_id);
+    // The precondition compares the whole value through its digest.
+    let g2 = generation("r2");
+    let l2 = stage(&f.sink, &g2, &attempt("a", 1), &[batch(2..4)]).await;
+    let stale = manifest(
+        &f.sink,
+        plan(
+            &g2,
+            LoadMode::Append,
+            Expected::Cursor(Some(Cursor(long('b')))),
+            Some(&long('c')),
+        ),
+        std::slice::from_ref(&l2),
+    )
+    .await;
+    assert!(matches!(f.sink.commit(&stale).await, Err(Error::Conflict)));
+    let g3 = generation("r3");
+    let l3 = stage(&f.sink, &g3, &attempt("a", 1), &[batch(2..4)]).await;
+    let m3 = manifest(
+        &f.sink,
+        plan(
+            &g3,
+            LoadMode::Append,
+            Expected::Cursor(Some(Cursor(long('a')))),
+            Some("short"),
+        ),
+        &[l3],
+    )
+    .await;
+    assert_eq!(f.sink.commit(&m3).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(
+        f.sink.read_cursor().await.unwrap().unwrap().cursor,
+        Some(Cursor("short".into()))
+    );
+    assert_eq!(visible_ids(&f).await, [0, 1, 2, 3]);
+}
+
+#[tokio::test]
+async fn a_long_cursor_whose_manifest_changed_or_vanished_is_refused() {
+    let f = fixture(WriterOptions::default());
+    let g = generation("r1");
+    let loc = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..2)]).await;
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g,
+            LoadMode::Append,
+            Expected::Cursor(None),
+            Some(&"q".repeat(4097)),
+        ),
+        &[loc],
+    )
+    .await;
+    f.sink.commit(&m).await.unwrap();
+    let rel = Path::from(format!(
+        "lake/orders/_dexaflow/manifests/{}.json",
+        m.commit_id
+    ));
+    let mut tampered = m.clone();
+    tampered.cursor_to = Some(Cursor("q".repeat(4098)));
+    f.store
+        .put(&rel, serde_json::to_vec(&tampered).unwrap().into())
+        .await
+        .unwrap();
+    let err = f.sink.read_cursor().await.unwrap_err();
+    assert!(
+        matches!(&err, Error::Invalid(s) if s.contains("does not hold the cursor")),
+        "{err:?}"
+    );
+    f.store.delete(&rel).await.unwrap();
+    let err = f.sink.read_cursor().await.unwrap_err();
+    assert!(
+        matches!(&err, Error::Invalid(s) if s.contains("is missing")),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
 async fn snapshots_chain_and_carry_the_commit_and_the_cursor() {
     let f = fixture(WriterOptions::default());
     let m1 = publish(&f, "r1", LoadMode::Append, 0..5).await;
@@ -2054,8 +2161,9 @@ async fn old_snapshots_expire_and_the_sweep_then_reclaims_their_files() {
     assert!(gone(old_list).await);
     assert!(!gone(format!("lake/orders/{}", m2.files[0].path)).await);
     assert_eq!(visible_ids(&f).await, [3, 4, 5]);
-    // The next publish drops both old snapshots from the metadata; the
-    // engine manifests, the record of every commit, all stay.
+    // The next publish drops both old snapshots from the metadata. The
+    // sweep already took the engine manifest of the expired one; the
+    // current snapshot's and the new one stay.
     publish(&f, "r3", LoadMode::Append, 6..7).await;
     let t = table(&f).await;
     assert_eq!(t["snapshots"].as_array().unwrap().len(), 1);
@@ -2069,7 +2177,7 @@ async fn old_snapshots_expire_and_the_sweep_then_reclaims_their_files() {
         names(&f.store, "lake/orders/_dexaflow/manifests")
             .await
             .len(),
-        3
+        2
     );
     // A rerun of the expired commit cannot publish again.
     assert!(matches!(
