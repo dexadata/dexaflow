@@ -165,13 +165,18 @@ func (e *KubernetesExecutor) Execute(ctx context.Context, req Request) (Disposit
 // explicitly so the contract does not rely on an implicit default.
 const terminationMessagePath = "/dev/termination-log"
 
+// pullPolicyOf is the image pull policy of a task or warm container:
+// IfNotPresent unless the DAG's build set one.
+func pullPolicyOf(declared string) corev1.PullPolicy {
+	if declared == "" {
+		return corev1.PullIfNotPresent
+	}
+	return corev1.PullPolicy(declared)
+}
+
 // BuildPod constructs the pod spec for a task instance. It is pure (modulo the
 // random name suffix) and unit-tested independently of any cluster.
 func BuildPod(req Request) *corev1.Pod {
-	pullPolicy := corev1.PullIfNotPresent
-	if req.ImagePullPolicy != "" {
-		pullPolicy = corev1.PullPolicy(req.ImagePullPolicy)
-	}
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: podName(req),
@@ -219,7 +224,7 @@ func BuildPod(req Request) *corev1.Pod {
 			Containers: []corev1.Container{{
 				Name:            "task",
 				Image:           req.Image,
-				ImagePullPolicy: pullPolicy,
+				ImagePullPolicy: pullPolicyOf(req.ImagePullPolicy),
 				Env:             podEnv(req),
 				Resources:       buildResources(req.Resources),
 				SecurityContext: buildSecurityContext(req.PodSecurity),
@@ -253,7 +258,7 @@ func BuildPod(req Request) *corev1.Pod {
 	mountWritableTmp(pod, req.PodSecurity)
 	mountStagingVolume(pod, req)
 	mountSource(pod, req)
-	mountAgentTLSCA(pod, req)
+	mountAgentTLSCA(pod, req.AgentTLSCAConfigMap)
 	mountTaskSecret(pod, req)
 	mountAgentToken(pod, agentTokenOf(req))
 	return pod
@@ -629,23 +634,47 @@ const (
 	agentCAFile       = "ca.crt"
 )
 
-// mountAgentTLSCA mounts the CA ConfigMap (when configured) into the task pod so
-// the agent can verify the control plane's TLS cert. The matching env vars are
-// set in podEnv.
-func mountAgentTLSCA(pod *corev1.Pod, req Request) {
-	if req.AgentTLSCAConfigMap == "" {
+// mountAgentTLSCA mounts the CA ConfigMap (when configured) into the pod's
+// first container so the agent can verify the control plane's TLS cert. Task
+// and warm pods both call it; agentTLSCAEnv is the matching env.
+func mountAgentTLSCA(pod *corev1.Pod, configMap string) {
+	if configMap == "" {
 		return
 	}
 	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
 		Name: agentCAVolumeName,
 		VolumeSource: corev1.VolumeSource{
 			ConfigMap: &corev1.ConfigMapVolumeSource{
-				LocalObjectReference: corev1.LocalObjectReference{Name: req.AgentTLSCAConfigMap},
+				LocalObjectReference: corev1.LocalObjectReference{Name: configMap},
 			},
 		},
 	})
 	c := &pod.Spec.Containers[0]
 	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: agentCAVolumeName, MountPath: agentCADir, ReadOnly: true})
+}
+
+// agentTLSCAEnv tells the agent to dial with TLS and where mountAgentTLSCA put
+// the CA, when one is configured.
+func agentTLSCAEnv(configMap string) []corev1.EnvVar {
+	if configMap == "" {
+		return nil
+	}
+	return []corev1.EnvVar{
+		{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
+		{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
+	}
+}
+
+// secretsBackendEnv delivers the operator's external secrets backend (ADR
+// 0060) to the agent, when one is configured. Task and warm pods both carry it.
+func secretsBackendEnv(backend, kwargs string) []corev1.EnvVar {
+	if backend == "" {
+		return nil
+	}
+	return []corev1.EnvVar{
+		{Name: "LEOFLOW_SECRETS_BACKEND", Value: backend},
+		{Name: "LEOFLOW_SECRETS_BACKEND_KWARGS", Value: kwargs},
+	}
 }
 
 // writableTmpVolumeName / writableTmpMountPath give a read-only-rootfs pod a
@@ -801,21 +830,11 @@ func podEnv(req Request) []corev1.EnvVar {
 	if req.StagingClaim != "" {
 		env = append(env, corev1.EnvVar{Name: "LEOFLOW_STAGING_DIR", Value: stagingMountPath})
 	}
-	if req.AgentTLSCAConfigMap != "" {
-		env = append(env,
-			corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
-			corev1.EnvVar{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
-		)
-	}
+	env = append(env, agentTLSCAEnv(req.AgentTLSCAConfigMap)...)
 	// External secrets backend (ADR 0060): operator-sourced, injected in the
 	// leoflow-owned group BEFORE author req.Env below. An author's task env cannot
 	// carry LEOFLOW_ keys (stripped at dispatch, #828), so this is never overridable.
-	if req.SecretsBackend != "" {
-		env = append(env,
-			corev1.EnvVar{Name: "LEOFLOW_SECRETS_BACKEND", Value: req.SecretsBackend},
-			corev1.EnvVar{Name: "LEOFLOW_SECRETS_BACKEND_KWARGS", Value: req.SecretsBackendKwargs},
-		)
-	}
+	env = append(env, secretsBackendEnv(req.SecretsBackend, req.SecretsBackendKwargs)...)
 	for k, v := range req.Env {
 		env = append(env, corev1.EnvVar{Name: k, Value: v})
 	}
