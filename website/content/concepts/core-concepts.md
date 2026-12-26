@@ -13,6 +13,31 @@ Dexaflow keeps Airflow's vocabulary so the UI and mental model are familiar. If 
 just need the term definitions, see the [Glossary](/reference/glossary/); this page
 covers how the pieces behave at runtime.
 
+## Executor, runtime and task kind
+
+Three words name three separate layers of how a task runs. Each answers one
+question, and a setting or a flag belongs to exactly one of them.
+
+| Layer | Question it answers | Today |
+|---|---|---|
+| **[Executor](/reference/glossary/)** | Where does a task's pod run? | Kubernetes in the Cluster edition (one pod per attempt, or a warm pod); in Lite, a k3d pod or a host subprocess |
+| **[Runtime](/reference/glossary/)** | What executes the task inside the pod? | The Python runtime, started by the agent; a plain `bash` command needs none |
+| **[Task kind](/reference/glossary/)** | What does the task do? | `python`, `bash`, `airflow_operator`, and the kinds the scheduler settles with no pod (`latest_only`, `time_branch`, `time_wait`, `external_wait`, `trigger_dag_run`) |
+
+- The **executor** is chosen by the edition and shaped by the `executor.*`
+  and `execution.*` settings and Lite's `--executor` flag. It decides where
+  the pod runs and how it is built (namespace, resources, placement, warm
+  pools), never what runs inside it.
+- The **runtime** is the process the agent starts inside the pod. The Python
+  runtime ships in the **runtime image** (`dexaflow-runtime`), together with
+  the agent; "runtime image" names that image, "runtime" the process.
+- The **task kind** is the task's `type` in `dag.json`, set by the compiler
+  from the operator you wrote. It decides whether the task needs a pod at all
+  and, when it does, which runtime the agent starts.
+
+The path of one task through the layers is drawn on the
+[Architecture](/concepts/architecture/#executor-runtime-and-task-kind) page.
+
 ## What "paused" means (and what it does **not** mean)
 
 A **paused** DAG is one whose `is_paused` flag is `true` in the metadata database

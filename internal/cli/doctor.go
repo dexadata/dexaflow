@@ -73,7 +73,7 @@ func renderDoctor(w io.Writer, r setup.Report) {
 		p("\n  WARNING: this directory is under /mnt (WSL). Keep your project in the WSL\n")
 		p("  native filesystem (~/...) so `dexaflow lite` hot-reload (inotify) works.\n")
 	}
-	p("\n  next: run `dexaflow setup` to bootstrap the managed runtime.\n")
+	p("\n  next: run `dexaflow setup` to bootstrap the managed Python environment.\n")
 }
 
 // renderDoctorSetupPython says what `dexaflow setup` will do about Python. It is

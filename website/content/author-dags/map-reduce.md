@@ -44,7 +44,7 @@ At runtime:
 3. When all upstreams finish, Dexaflow dispatches `select_best`. The agent
    fetches every upstream's XCom, assembles them into a JSON array (in
    declaration order), and stamps it as `DEXAFLOW_XCOM_TRIALS`.
-4. The runtime delivers the list directly to your function.
+4. The Python runtime delivers the list directly to your function.
 
 ## When fan-in activates
 
@@ -130,8 +130,8 @@ aggregator. Dexaflow's contract makes this cheap and durable:
 | Batch inference | one task per partition | collect predictions to a sink |
 | Monte-Carlo simulation | one task per worker | average / sum results |
 
-The Dexaflow runtime is **container-native** (pod-per-task on Cluster, subprocess-per-task
-on Lite), so every map task gets a clean process with its own memory, deps, and
+Dexaflow's executor is **container-native** (pod-per-task on Cluster, a pod or a
+subprocess per task on Lite), so every map task gets a clean process with its own memory, deps, and
 GPU slice when you ask for one. No shared interpreter, no GIL contention, no
 "why did training 7 leak memory into training 9."
 

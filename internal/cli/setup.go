@@ -160,7 +160,7 @@ func newSetupCommand() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
 		Use:   "setup",
-		Short: "Bootstrap the managed Dexaflow runtime (Python, parser, workspace).",
+		Short: "Bootstrap the managed Python environment (Python, parser, workspace).",
 		Long: "setup prepares ~/.dexaflow: it picks the Python the DAG parser runs on " +
 			"(a host python3.13, python3.12, python3.11 or python3 reporting 3.11 to 3.13, " +
 			"otherwise downloading a pinned, checksum-verified relocatable CPython 3.11; " +

@@ -430,7 +430,7 @@ these differences:
 - **Task logs.** Each Python logging record keeps its level, logger and
   source (`filename`, `lineno`), and a task that fails ends with one error
   entry whose `error_detail` the log viewer folds into a traceback of the
-  user's code. The agent sets `DEXAFLOW_LOG_EVENTS=1` and the runtime writes
+  user's code. The agent sets `DEXAFLOW_LOG_EVENTS=1` and the Python runtime writes
   these as structured lines; `print()` output stays plain text, and the plain
   text log view prints the traceback as Python does (#2754). Records Airflow
   and its providers log through structlog are entries the same way, a message

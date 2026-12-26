@@ -41,7 +41,7 @@ Dexaflow is a GitOps-first, container-native workflow orchestrator.
 * [dexaflow rollback](/reference/cli/dexaflow_rollback/)	 - Make an earlier registered version of a DAG current again.
 * [dexaflow runs](/reference/cli/dexaflow_runs/)	 - Trigger and inspect DAG runs.
 * [dexaflow server](/reference/cli/dexaflow_server/)	 - Information about running the control plane.
-* [dexaflow setup](/reference/cli/dexaflow_setup/)	 - Bootstrap the managed Dexaflow runtime (Python, parser, workspace).
+* [dexaflow setup](/reference/cli/dexaflow_setup/)	 - Bootstrap the managed Python environment (Python, parser, workspace).
 * [dexaflow status](/reference/cli/dexaflow_status/)	 - Show per DAG the version current on a target, its last run, and drift from the workspace.
 * [dexaflow sync](/reference/cli/dexaflow_sync/)	 - Make the target run the DAGs of a workspace: deploy what changed, report or pause what is gone (Cluster).
 * [dexaflow target](/reference/cli/dexaflow_target/)	 - Manage named control planes (targets) to deploy to and query.

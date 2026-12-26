@@ -60,10 +60,11 @@ a top-level provider import fails the compile.
 
 ## Lite vs Cluster caveats
 
-- **Lite (subprocess executor)** runs the task on the host. The Connection
+- **Lite (`--executor subprocess`)** runs the task on the host. The Connection
   URI's `host` resolves against the host's name lookup — `localhost` works
   for a host-bound Docker container; `host.docker.internal` is unnecessary.
-- **Lite (k3d executor)** runs the task in a pod inside the k3d cluster.
+- **Lite (`--executor k8s`)** runs the task in a pod inside the k3d cluster
+  (the Kubernetes executor).
   Use `host.k3d.internal` to reach a host-bound port.
 - **Cluster (Kubernetes)** runs the task in a pod in your cluster. The target
   Postgres must be reachable via cluster DNS (a `Service`) or an external
