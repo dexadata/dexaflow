@@ -1,0 +1,444 @@
+//! The records the commit protocol writes: the done marker of a data task
+//! attempt and the manifest of a generation (ADR 0127 items 3, 4 and 6).
+
+use std::collections::BTreeSet;
+
+use arrow_schema::Schema;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{Attempt, CommitId, Error, Generation, StreamRef, ids::hex};
+
+/// The format version of markers and manifests this build writes and reads.
+pub const FORMAT: u32 = 1;
+
+/// One file a data task attempt finished.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StagedFile {
+    /// Path relative to the sink root.
+    pub path: String,
+    /// Rows in the file.
+    pub rows: u64,
+    /// Size in bytes.
+    pub bytes: u64,
+    /// CRC32C of the file's bytes, as the writer sent them.
+    pub crc32c: u32,
+}
+
+/// The last act of a data task attempt: the files it finished, with their
+/// row counts and checksums. A file no marker lists is never read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoneMarker {
+    /// Always [`FORMAT`].
+    pub format: u32,
+    /// The stream.
+    pub stream: StreamRef,
+    /// The generation the attempt wrote for.
+    pub generation: Generation,
+    /// The attempt.
+    pub attempt: Attempt,
+    /// Fingerprint of the Arrow schema every file was written with.
+    pub schema: String,
+    /// The files, in the order they were finished.
+    pub files: Vec<StagedFile>,
+}
+
+/// How a commit changes what a reader sees (ADR 0127 item 11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadMode {
+    /// The generation's files replace everything published before.
+    Replace,
+    /// The generation's files are added to what was published before.
+    Append,
+}
+
+/// A position in the source, opaque to the engine. A source writes and
+/// compares it; the engine only stores it and checks equality.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Cursor(pub String);
+
+/// What the sink must hold for a publish to apply (ADR 0127 item 6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Expected {
+    /// An incremental load: the sink's stored cursor equals this one
+    /// (`None`: nothing was published yet).
+    Cursor(Option<Cursor>),
+    /// A full refresh: the last published commit is this one (`None`:
+    /// nothing was published yet).
+    Replaces(Option<CommitId>),
+}
+
+/// What the sink stores about its latest publish: the truth the plan task
+/// reads (ADR 0127 item 8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SinkHead {
+    /// The commit that published last.
+    pub commit_id: CommitId,
+    /// The cursor it stored, if the load was incremental.
+    pub cursor: Option<Cursor>,
+}
+
+impl Expected {
+    /// Whether a sink whose latest publish is `head` satisfies this
+    /// precondition.
+    #[must_use]
+    pub fn holds(&self, head: Option<&SinkHead>) -> bool {
+        match self {
+            Self::Cursor(want) => head.and_then(|h| h.cursor.as_ref()) == want.as_ref(),
+            Self::Replaces(want) => head.map(|h| &h.commit_id) == want.as_ref(),
+        }
+    }
+}
+
+/// The record of one generation's publish: exactly the files of the done
+/// markers the commit task was given, sorted by path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    /// Always [`FORMAT`].
+    pub format: u32,
+    /// The commit id, derived from `stream` and `generation`.
+    pub commit_id: CommitId,
+    /// The stream.
+    pub stream: StreamRef,
+    /// The generation.
+    pub generation: Generation,
+    /// Replace or append.
+    pub mode: LoadMode,
+    /// The precondition of the publish.
+    pub expected: Expected,
+    /// The cursor stored with the publish (the plan's bound).
+    pub cursor_to: Option<Cursor>,
+    /// Fingerprint of the schema of every file.
+    pub schema: String,
+    /// Total rows.
+    pub rows: u64,
+    /// The attempts whose markers were used, as `task_id` and `try.epoch`,
+    /// sorted by task id.
+    pub attempts: Vec<(String, String)>,
+    /// The files, sorted by path.
+    pub files: Vec<StagedFile>,
+}
+
+/// What a commit task publishes, before the markers are read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitPlan {
+    /// The stream.
+    pub stream: StreamRef,
+    /// The generation.
+    pub generation: Generation,
+    /// Replace or append.
+    pub mode: LoadMode,
+    /// The precondition.
+    pub expected: Expected,
+    /// The cursor to store.
+    pub cursor_to: Option<Cursor>,
+}
+
+impl Manifest {
+    /// Builds the manifest of `plan` from the done markers of its data tasks.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Invalid`] when a marker belongs to another stream or
+    /// generation, has an unknown format, two markers come from the same
+    /// task, two files share a path, the schemas differ, or the row count
+    /// overflows.
+    pub fn build(plan: CommitPlan, markers: Vec<DoneMarker>) -> Result<Self, Error> {
+        let mut tasks = BTreeSet::new();
+        let mut schema: Option<String> = None;
+        let mut attempts = Vec::with_capacity(markers.len());
+        let mut files = Vec::new();
+        let mut rows: u64 = 0;
+        for m in markers {
+            if m.format != FORMAT {
+                return Err(Error::Invalid(format!(
+                    "marker format {} is unknown",
+                    m.format
+                )));
+            }
+            if m.stream != plan.stream || m.generation != plan.generation {
+                return Err(Error::Invalid(format!(
+                    "marker of task {} belongs to another stream or generation",
+                    m.attempt.task_id()
+                )));
+            }
+            if !tasks.insert(m.attempt.task_id().to_owned()) {
+                return Err(Error::Invalid(format!(
+                    "two markers for task {}",
+                    m.attempt.task_id()
+                )));
+            }
+            match &schema {
+                None => schema = Some(m.schema.clone()),
+                Some(s) if *s == m.schema => {}
+                Some(_) => {
+                    return Err(Error::Invalid(format!(
+                        "task {} wrote another schema than the others",
+                        m.attempt.task_id()
+                    )));
+                }
+            }
+            for f in &m.files {
+                rows = rows
+                    .checked_add(f.rows)
+                    .ok_or_else(|| Error::Invalid("row count overflows".to_owned()))?;
+            }
+            attempts.push((m.attempt.task_id().to_owned(), m.attempt.segment()));
+            files.extend(m.files);
+        }
+        attempts.sort();
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        if let Some(w) = files.windows(2).find(|w| w[0].path == w[1].path) {
+            return Err(Error::Invalid(format!(
+                "file {} is listed twice",
+                w[0].path
+            )));
+        }
+        Ok(Self {
+            format: FORMAT,
+            commit_id: CommitId::of(&plan.stream, &plan.generation),
+            stream: plan.stream,
+            generation: plan.generation,
+            mode: plan.mode,
+            expected: plan.expected,
+            cursor_to: plan.cursor_to,
+            schema: schema.unwrap_or_default(),
+            rows,
+            attempts,
+            files,
+        })
+    }
+}
+
+/// A stable fingerprint of an Arrow schema: field names, types and
+/// nullability, in order. Metadata is left out, since its order is not
+/// stable across processes.
+#[must_use]
+pub fn schema_fingerprint(schema: &Schema) -> String {
+    let mut h = Sha256::new();
+    for f in schema.fields() {
+        let line = format!(
+            "{}\u{0}{:?}\u{0}{}\n",
+            f.name(),
+            f.data_type(),
+            f.is_nullable()
+        );
+        h.update(line.as_bytes());
+    }
+    hex(&h.finalize()[..16])
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow_schema::{DataType, Field, Schema};
+
+    use super::{
+        CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest, SinkHead, StagedFile,
+        schema_fingerprint,
+    };
+    use crate::{Attempt, CommitId, Error, Generation, StreamRef};
+
+    fn stream() -> StreamRef {
+        StreamRef::new("t", "d", "s").unwrap_or_else(|e| unreachable!("{e}"))
+    }
+
+    fn generation() -> Generation {
+        Generation {
+            run_id: "r".into(),
+            plan_try: 1,
+            plan_epoch: 1,
+        }
+    }
+
+    fn plan() -> CommitPlan {
+        CommitPlan {
+            stream: stream(),
+            generation: generation(),
+            mode: LoadMode::Append,
+            expected: Expected::Cursor(None),
+            cursor_to: Some(Cursor("10".into())),
+        }
+    }
+
+    fn file(path: &str, rows: u64) -> StagedFile {
+        StagedFile {
+            path: path.into(),
+            rows,
+            bytes: 1,
+            crc32c: 0,
+        }
+    }
+
+    fn marker(task: &str, files: Vec<StagedFile>) -> DoneMarker {
+        DoneMarker {
+            format: FORMAT,
+            stream: stream(),
+            generation: generation(),
+            attempt: Attempt::new(task, 2, 5).unwrap_or_else(|e| unreachable!("{e}")),
+            schema: "fp".into(),
+            files,
+        }
+    }
+
+    fn invalid(r: Result<Manifest, Error>) -> String {
+        match r {
+            Err(Error::Invalid(m)) => m,
+            other => unreachable!("expected Invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn manifest_holds_exactly_the_marked_files_sorted() {
+        let m = Manifest::build(
+            plan(),
+            vec![
+                marker("b", vec![file("data/b/2", 3), file("data/b/1", 4)]),
+                marker("a", vec![file("data/a/1", 5)]),
+            ],
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let paths: Vec<_> = m.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["data/a/1", "data/b/1", "data/b/2"]);
+        assert_eq!(m.rows, 12);
+        assert_eq!(m.commit_id, CommitId::of(&stream(), &generation()));
+        assert_eq!(
+            m.attempts,
+            [("a".into(), "2.5".into()), ("b".into(), "2.5".into())]
+        );
+        assert_eq!(m.schema, "fp");
+        assert_eq!(m.format, FORMAT);
+    }
+
+    #[test]
+    fn manifest_is_the_same_whatever_the_marker_order() {
+        let a = marker("a", vec![file("data/a/1", 1)]);
+        let b = marker("b", vec![file("data/b/1", 1)]);
+        let one = Manifest::build(plan(), vec![a.clone(), b.clone()]);
+        let two = Manifest::build(plan(), vec![b, a]);
+        assert_eq!(one.ok(), two.ok());
+    }
+
+    #[test]
+    fn manifest_with_no_markers_is_empty() {
+        let m = Manifest::build(plan(), vec![]).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(m.files.len(), 0);
+        assert_eq!(m.rows, 0);
+    }
+
+    #[test]
+    fn manifest_refuses_a_foreign_marker() {
+        let mut other_gen = marker("a", vec![]);
+        other_gen.generation.plan_epoch = 2;
+        assert!(invalid(Manifest::build(plan(), vec![other_gen])).contains("another stream"));
+        let mut other_stream = marker("a", vec![]);
+        other_stream.stream = StreamRef::new("t", "d", "x").unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(invalid(Manifest::build(plan(), vec![other_stream])).contains("another stream"));
+    }
+
+    #[test]
+    fn manifest_refuses_two_markers_of_one_task() {
+        let msg = invalid(Manifest::build(
+            plan(),
+            vec![
+                marker("a", vec![file("x", 1)]),
+                marker("a", vec![file("y", 1)]),
+            ],
+        ));
+        assert!(msg.contains("two markers"), "{msg}");
+    }
+
+    #[test]
+    fn manifest_refuses_a_file_listed_twice() {
+        let msg = invalid(Manifest::build(
+            plan(),
+            vec![
+                marker("a", vec![file("x", 1)]),
+                marker("b", vec![file("x", 1)]),
+            ],
+        ));
+        assert!(msg.contains("listed twice"), "{msg}");
+    }
+
+    #[test]
+    fn manifest_refuses_mixed_schemas_and_unknown_formats() {
+        let mut b = marker("b", vec![]);
+        b.schema = "other".into();
+        assert!(invalid(Manifest::build(plan(), vec![marker("a", vec![]), b])).contains("schema"));
+        let mut c = marker("c", vec![]);
+        c.format = FORMAT + 1;
+        assert!(invalid(Manifest::build(plan(), vec![c])).contains("format"));
+    }
+
+    #[test]
+    fn manifest_refuses_a_row_count_overflow() {
+        let msg = invalid(Manifest::build(
+            plan(),
+            vec![marker("a", vec![file("x", u64::MAX), file("y", 1)])],
+        ));
+        assert!(msg.contains("overflows"), "{msg}");
+    }
+
+    #[test]
+    fn expected_cursor_compares_the_stored_cursor() {
+        let id = CommitId::of(&stream(), &generation());
+        let head = SinkHead {
+            commit_id: id.clone(),
+            cursor: Some(Cursor("5".into())),
+        };
+        assert!(Expected::Cursor(None).holds(None));
+        assert!(!Expected::Cursor(None).holds(Some(&head)));
+        assert!(Expected::Cursor(Some(Cursor("5".into()))).holds(Some(&head)));
+        assert!(!Expected::Cursor(Some(Cursor("4".into()))).holds(Some(&head)));
+        assert!(!Expected::Cursor(Some(Cursor("5".into()))).holds(None));
+    }
+
+    #[test]
+    fn expected_replaces_compares_the_last_commit() {
+        let id = CommitId::of(&stream(), &generation());
+        let head = SinkHead {
+            commit_id: id.clone(),
+            cursor: None,
+        };
+        assert!(Expected::Replaces(None).holds(None));
+        assert!(!Expected::Replaces(None).holds(Some(&head)));
+        assert!(Expected::Replaces(Some(id)).holds(Some(&head)));
+        let other = CommitId::parse(&"0".repeat(64)).unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(!Expected::Replaces(Some(other.clone())).holds(Some(&head)));
+        assert!(!Expected::Replaces(Some(other)).holds(None));
+    }
+
+    #[test]
+    fn schema_fingerprint_sees_names_types_and_nullability_only() {
+        let base = Schema::new(vec![Field::new("id", DataType::Int64, false)]);
+        let fp = schema_fingerprint(&base);
+        assert_eq!(fp.len(), 32);
+        assert_eq!(fp, schema_fingerprint(&base));
+        let mut meta = std::collections::HashMap::new();
+        meta.insert("k".to_owned(), "v".to_owned());
+        let with_meta = base.clone().with_metadata(meta);
+        assert_eq!(fp, schema_fingerprint(&with_meta));
+        for other in [
+            Schema::new(vec![Field::new("id2", DataType::Int64, false)]),
+            Schema::new(vec![Field::new("id", DataType::Int32, false)]),
+            Schema::new(vec![Field::new("id", DataType::Int64, true)]),
+            Schema::new(vec![
+                Field::new("id", DataType::Int64, false),
+                Field::new("x", DataType::Utf8, true),
+            ]),
+        ] {
+            assert_ne!(fp, schema_fingerprint(&other));
+        }
+    }
+
+    #[test]
+    fn manifest_round_trips_through_json() {
+        let m = Manifest::build(plan(), vec![marker("a", vec![file("x", 1)])])
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let json = serde_json::to_vec(&m).unwrap_or_default();
+        let back: Manifest = serde_json::from_slice(&json).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(back, m);
+    }
+}
