@@ -91,7 +91,7 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 	}
 
 	devPrintf(out, "  archive: dexaflow=%s schema=%d created=%s\n",
-		archive.Manifest.LeoflowVersion, archive.Manifest.SchemaVersion,
+		archive.Manifest.DexaflowVersion, archive.Manifest.SchemaVersion,
 		archive.Manifest.CreatedAt.Format("2006-01-02 15:04:05 UTC"))
 
 	if err := os.MkdirAll(leoflowHome, 0o700); err != nil {

@@ -17,16 +17,19 @@ upgrade.
 The archive format is documented as `manifest_version: 1`. We will not
 silently break it, but we may add fields. A future binary will refuse an
 older archive only if `manifest_version` changes — a pure-version mismatch
-on `leoflow_version` is fine.
+on `dexaflow_version` is fine. Archives written before 0.6.5 name it
+`leoflow_version`, and `restore` reads either key.
 {{% /alert %}}
 
 ## What is included
 
-A backup archive (`leoflow-backup-<timestamp>.tar.gz`) contains:
+A backup archive (`dexaflow-backup-<timestamp>.tar.gz`; before 0.6.5 the
+default name was `leoflow-backup-<timestamp>.tar.gz`, and `restore` takes
+either) contains:
 
 | File / dir | Contents |
 |---|---|
-| `MANIFEST.json` | Format version, `leoflow_version`, embedded schema version, Postgres version, `created_at` |
+| `MANIFEST.json` | Format version, `dexaflow_version`, embedded schema version, Postgres version, `created_at` |
 | `config.yaml` | The admin email + password hash, JWT signing secret, the key that decrypts your stored connection secrets (`secret_key`), parser command, workspace path |
 | `setup.json` | Setup metadata (Python interpreter, OS/arch) |
 | `datastore.sql` | A logical `pg_dump` (--clean --if-exists, plain SQL) of the managed Postgres — DAGs, runs, task instances, XCom, Variables, Connections |
@@ -50,7 +53,7 @@ user committed locally but did not push.
 ## Backup
 
 ```sh
-# Default: leoflow-backup-<UTC-timestamp>.tar.gz in the current directory.
+# Default: dexaflow-backup-<UTC-timestamp>.tar.gz in the current directory.
 dexaflow lite backup
 
 # Custom output path:
