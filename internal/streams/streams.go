@@ -1,0 +1,202 @@
+// Package streams compiles the streams: section of dexaflow.yaml into Dexa
+// Engine tasks (ADR 0126). Each stream becomes a task group of its name
+// holding a plan, a data and a commit task (ADR 0127 item 1), all of type
+// stream, with the SQL transform resolved from the project at compile time,
+// so the compiled dag.json is the whole definition and nothing reads the
+// project again at run time.
+//
+// A stream reaches a DAG two ways. A project with streams and no DAG file is
+// compiled here alone, with no Python parser (Compile). A dag.py places a
+// stream with stream(name), which the parser emits as a placeholder task the
+// compiler replaces with the stream's tasks (Expand), the way a dbt group is
+// expanded (ADR 0043).
+package streams
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/dexadata/dexaflow/internal/domain"
+)
+
+// ConventionDir is the directory, next to dexaflow.yaml, where a stream with
+// no transform block finds its SQL as <name>.sql.
+const ConventionDir = "streams"
+
+// MaxSQLBytes bounds a stream's SQL. The text is carried in dag.json, which
+// the server stores for every version, so a file of this size is already far
+// past a hand written transform.
+const MaxSQLBytes = 256 << 10
+
+// Role task ids are <stream id>.<role>.
+var roles = []domain.StreamRole{domain.StreamRolePlan, domain.StreamRoleData, domain.StreamRoleCommit}
+
+// ResolveSQL returns the transform SQL of the stream name: the inline sql,
+// the file named by sql_file, or the convention file streams/<name>.sql,
+// read relative to dir. It returns "" when the stream has none. A transform
+// block and a convention file at once is an error, since the reader of the
+// project could not tell which one runs; so is a file that is missing,
+// empty, not a regular file, larger than MaxSQLBytes or reached through a
+// link that leads outside dir.
+func ResolveSQL(dir, name string, s *domain.StreamConfig) (string, error) {
+	field := "streams." + name + ".transform"
+	convention := filepath.Join(ConventionDir, name+".sql")
+	conventionPath := filepath.Join(dir, convention)
+	_, statErr := os.Lstat(conventionPath)
+	hasConvention := statErr == nil
+	conventionShown := filepath.ToSlash(convention)
+
+	switch {
+	case s.Transform != nil && s.Transform.SQL != "":
+		if hasConvention {
+			return "", bothForms(field+".sql", conventionShown)
+		}
+		return s.Transform.SQL, nil
+	case s.Transform != nil && s.Transform.SQLFile != "":
+		if hasConvention && filepath.Clean(s.Transform.SQLFile) != convention {
+			return "", bothForms(field+".sql_file", conventionShown)
+		}
+		return readSQL(dir, s.Transform.SQLFile, field+".sql_file "+s.Transform.SQLFile)
+	case hasConvention:
+		return readSQL(dir, convention, conventionShown)
+	}
+	return "", nil
+}
+
+func bothForms(field, convention string) error {
+	return fmt.Errorf("%w: %s and %s both give the stream's SQL; keep one", domain.ErrInvalidStream, field, convention)
+}
+
+// readSQL reads rel under dir, refusing what ResolveSQL documents. what
+// names the file in errors.
+func readSQL(dir, rel, what string) (string, error) {
+	path := filepath.Join(dir, rel)
+	if err := insideProject(dir, path); err != nil {
+		return "", fmt.Errorf("%w: %s %w", domain.ErrInvalidStream, what, err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s: %w", domain.ErrInvalidStream, what, err)
+	}
+	if !st.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: %s is not a regular file", domain.ErrInvalidStream, what)
+	}
+	if st.Size() > MaxSQLBytes {
+		return "", fmt.Errorf("%w: %s is larger than %d bytes", domain.ErrInvalidStream, what, MaxSQLBytes)
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // G304: a project path, checked to stay inside the project above.
+	if err != nil {
+		return "", fmt.Errorf("%w: %s: %w", domain.ErrInvalidStream, what, err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return "", fmt.Errorf("%w: %s is empty", domain.ErrInvalidStream, what)
+	}
+	return string(data), nil
+}
+
+// insideProject refuses a path whose real location, links resolved, is
+// outside the real project directory. A missing path passes: the stat that
+// follows reports it with its own words.
+func insideProject(dir, path string) error {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return fmt.Errorf("cannot resolve the project directory: %w", err)
+	}
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil //nolint:nilerr // a missing file is reported by the stat that follows
+	}
+	rel, err := filepath.Rel(realDir, realPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("leads outside the project (to %s)", realPath)
+	}
+	return nil
+}
+
+// Input is one stream to render.
+type Input struct {
+	// Name is the stream's key under streams:.
+	Name string
+	// ID is the task group id, the prefix of the task ids. Empty means
+	// Name; a stream placed inside a dag.py task group carries the group's
+	// prefix here.
+	ID string
+	// Parent is the enclosing task group of a stream placed inside one.
+	Parent string
+	Config *domain.StreamConfig
+	// SQL is the resolved transform (ResolveSQL), "" for none.
+	SQL string
+	// Upstream are the task ids the plan task waits for.
+	Upstream []string
+}
+
+// Render returns the plan, data and commit tasks of one stream, in that
+// order and chained, and its task group (ADR 0126 item 12). Every task
+// declares the stream's connections, sorted and once each, and carries its
+// own copy of the stream spec.
+func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec) {
+	id := in.ID
+	if id == "" {
+		id = in.Name
+	}
+	conns := Connections(in.Config)
+	tasks := make([]domain.TaskSpec, 0, len(roles))
+	prev := in.Upstream
+	for _, role := range roles {
+		taskID := id + "." + string(role)
+		tasks = append(tasks, domain.TaskSpec{
+			TaskID:      taskID,
+			Type:        domain.TaskTypeStream,
+			DependsOn:   slices.Clone(prev),
+			TaskGroup:   id,
+			Connections: slices.Clone(conns),
+			Stream:      spec(in.Name, role, in.Config, in.SQL),
+		})
+		prev = []string{taskID}
+	}
+	return tasks, domain.TaskGroupSpec{GroupID: id, Parent: in.Parent}
+}
+
+// Connections returns the managed connections a stream uses, sorted, each
+// once.
+func Connections(s *domain.StreamConfig) []string {
+	conns := []string{s.Source.Connection, s.Sink.Connection}
+	slices.Sort(conns)
+	return slices.Compact(conns)
+}
+
+func spec(name string, role domain.StreamRole, s *domain.StreamConfig, sql string) *domain.StreamSpec {
+	out := &domain.StreamSpec{
+		Name: name,
+		Role: role,
+		Source: domain.StreamSource{
+			ConnID: s.Source.Connection,
+			Table:  s.Source.Table,
+			Query:  s.Source.Query,
+		},
+		Sink: domain.StreamSink{
+			ConnID: s.Sink.Connection,
+			Path:   s.Sink.Path,
+			Format: orDefault(s.Sink.Format, domain.StreamFormatParquet),
+		},
+		Mode:             orDefault(s.Mode, domain.StreamModeReplace),
+		Key:              slices.Clone(s.Key),
+		CursorColumn:     s.CursorColumn,
+		OnSchemaChange:   orDefault(s.OnSchemaChange, domain.StreamSchemaFail),
+		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
+	}
+	if sql != "" {
+		out.Transform = &domain.StreamTransform{SQL: sql}
+	}
+	return out
+}
+
+func orDefault[T ~string](v, def T) T {
+	if v == "" {
+		return def
+	}
+	return v
+}
