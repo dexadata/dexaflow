@@ -71,8 +71,9 @@ type streamIdentity struct {
 	DataIntervalEnd   string `json:"data_interval_end,omitempty"`
 }
 
-// streamConnectionsFile is the connections file: the typed fields of
-// exactly the connections the stream names (ADR 0129 item 5).
+// streamConnectionsFile is the connections file: the typed fields of the
+// connections the task declares (ADR 0129 item 5). The engine checks that the
+// ones its stream names are among them.
 type streamConnectionsFile struct {
 	Connections map[string]typedConnection `json:"connections"`
 }
@@ -90,25 +91,65 @@ type typedConnection struct {
 	Extras   map[string]any `json:"extras,omitempty"`
 }
 
-// streamConnIDs is the part of a stream spec the agent reads: the
-// connections it names. The rest is the engine's.
-type streamConnIDs struct {
-	Source struct {
-		ConnID string `json:"conn_id"`
-	} `json:"source"`
-	Sink struct {
-		ConnID string `json:"conn_id"`
-	} `json:"sink"`
+// engineEnvNames are the variables of the agent's environment the engine
+// gets, by exact name: the process basics, the proxy and CA settings a TLS
+// client reads, the workload identity pointers a cloud SDK reads (files and
+// ids, no key), and the variables of the contract. Everything else, the
+// agent's token, the pod's secrets, cloud keys, the DAG's own environment,
+// stays with the agent. Object storage credentials reach the engine either as
+// the sink connection's typed fields or through the pod's workload identity:
+// GKE serves it from the metadata server with no variable, EKS and AKS by the
+// file pointers listed here.
+var engineEnvNames = map[string]bool{
+	"PATH": true, "HOME": true, "TMPDIR": true, "TZ": true, "LANG": true, "LC_ALL": true, "USER": true,
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true, "http_proxy": true, "https_proxy": true, "no_proxy": true,
+	"SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+	"AWS_REGION": true, "AWS_DEFAULT_REGION": true, "AWS_ROLE_ARN": true, "AWS_WEB_IDENTITY_TOKEN_FILE": true,
+	"AWS_STS_REGIONAL_ENDPOINTS": true, "AWS_CONTAINER_CREDENTIALS_FULL_URI": true,
+	"AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": true,
+	"AZURE_CLIENT_ID":                        true, "AZURE_TENANT_ID": true, "AZURE_FEDERATED_TOKEN_FILE": true, "AZURE_AUTHORITY_HOST": true,
+	streamTaskFileEnv: true, streamConnectionsFileEnv: true, streamResultFileEnv: true, attemptEpochEnv: true,
+	TaskStateSocketEnv: true,
+}
+
+// engineEnvAllowed reports whether the variable kv, NAME=value, reaches the
+// engine: a name of engineEnvNames, or an XDG base directory, which the
+// per-attempt HOME sets.
+func engineEnvAllowed(kv string) bool {
+	name, _, _ := strings.Cut(kv, "=")
+	return engineEnvNames[name] || strings.HasPrefix(name, "XDG_")
 }
 
 // errStreamSpec marks a stream spec the agent cannot hand to the engine.
 var errStreamSpec = errors.New("stream task")
 
+// allowedEngineEnv is the entries of base that engineEnvAllowed keeps, one
+// per name: the last, which is the one a process would see, since the agent
+// appends its per-attempt TMPDIR and HOME after the inherited ones. O(len
+// base).
+func allowedEngineEnv(base []string) []string {
+	last := make(map[string]int, len(engineEnvNames))
+	for i, kv := range base {
+		if engineEnvAllowed(kv) {
+			name, _, _ := strings.Cut(kv, "=")
+			last[name] = i
+		}
+	}
+	env := make([]string, 0, len(last)+4)
+	for i, kv := range base {
+		name, _, _ := strings.Cut(kv, "=")
+		if j, ok := last[name]; ok && j == i {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
 // streamEnv writes the engine's contract files for a stream task and returns
-// the environment the engine starts with: base with every AIRFLOW_CONN_* and
-// AIRFLOW_VAR_* entry removed, since the engine reads credentials only from
-// the connections file, plus the contract variables. conns are the task's
-// resolved connection URIs by id. The files go in a fresh 0700 directory
+// the environment the engine starts with: the entries of base that
+// allowedEngineEnv keeps, plus the contract variables. conns are the task's resolved connection URIs by id;
+// the file holds the ones the task declares. The stream spec is the engine's:
+// the agent only checks it is JSON. The files go in a fresh 0700 directory
 // under tmpRoot (the system's when empty); the caller removes dir after the
 // engine exits.
 func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, tmpRoot, resultPath string) (env []string, dir string, err error) {
@@ -116,11 +157,10 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, t
 	if raw == "" {
 		return nil, "", fmt.Errorf("%w %q has no stream spec", errStreamSpec, spec.GetTaskId())
 	}
-	var ids streamConnIDs
-	if jerr := json.Unmarshal([]byte(raw), &ids); jerr != nil {
+	if !json.Valid([]byte(raw)) {
 		return nil, "", fmt.Errorf("%w %q: the stream spec is not valid JSON", errStreamSpec, spec.GetTaskId())
 	}
-	typed, err := typedConnections(spec.GetTaskId(), conns, ids.Source.ConnID, ids.Sink.ConnID)
+	typed, err := typedConnections(spec.GetTaskId(), conns, spec.GetDeclaredConnections())
 	if err != nil {
 		return nil, "", err
 	}
@@ -141,12 +181,7 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, t
 	if err := writePrivateJSON(connPath, streamConnectionsFile{Connections: typed}); err != nil {
 		return nil, dir, err
 	}
-	env = make([]string, 0, len(base)+4)
-	for _, kv := range base {
-		if !strings.HasPrefix(kv, "AIRFLOW_CONN_") && !strings.HasPrefix(kv, "AIRFLOW_VAR_") {
-			env = append(env, kv)
-		}
-	}
+	env = allowedEngineEnv(base)
 	env = append(env,
 		streamTaskFileEnv+"="+taskPath,
 		streamConnectionsFileEnv+"="+connPath,
@@ -158,18 +193,11 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, t
 	return env, dir, nil
 }
 
-// typedConnections parses the named connections into their typed fields.
-// A connection named twice is written once. No error carries a value.
-func typedConnections(taskID string, conns map[string]string, names ...string) (map[string]typedConnection, error) {
-	out := make(map[string]typedConnection, len(names))
-	for i, id := range names {
-		if id == "" {
-			end := "source"
-			if i > 0 {
-				end = "sink"
-			}
-			return nil, fmt.Errorf("%w %q: the stream spec names no %s connection", errStreamSpec, taskID, end)
-		}
+// typedConnections parses the declared connections into their typed fields.
+// A connection declared twice is written once. No error carries a value.
+func typedConnections(taskID string, conns map[string]string, declared []string) (map[string]typedConnection, error) {
+	out := make(map[string]typedConnection, len(declared))
+	for _, id := range declared {
 		if _, done := out[id]; done {
 			continue
 		}

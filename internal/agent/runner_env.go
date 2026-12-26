@@ -133,9 +133,9 @@ func (r *Runner) finishEnv(ctx context.Context, spec *agentv1.TaskSpec, env []st
 }
 
 // engineEnv finishes the environment of a stream task, which the engine
-// runtime runs (ADR 0126 item 3): the connections it names go in a private
-// file as typed fields instead of AIRFLOW_CONN_* values, and no variable is
-// exported. The directory of the contract files is removed once the engine
+// runtime runs (ADR 0126 item 3): the connections it declares go in a private
+// file as typed fields instead of AIRFLOW_CONN_* values, no variable is
+// exported, and the engine starts from an allow list (engineEnvAllowed). The directory of the contract files is removed once the engine
 // exits (removeStreamFiles).
 func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []string) ([]string, error) {
 	_, conns, err := r.resolveSecrets(ctx, spec)
@@ -146,7 +146,11 @@ func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []st
 	if err != nil {
 		return nil, err
 	}
-	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, r.TmpDir, r.ReturnPath)
+	root := r.EngineDir
+	if root == "" {
+		root = r.TmpDir
+	}
+	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, root, r.ReturnPath)
 	r.streamDir = dir
 	if err != nil {
 		r.removeStreamFiles()

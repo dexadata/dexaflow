@@ -4,7 +4,8 @@
 //! The agent writes two files and names them in the environment: the task
 //! file, with the attempt's identity and the stream spec exactly as
 //! `dag.json` holds it, and the connections file, with the typed fields of
-//! exactly the connections the stream names (ADR 0129 item 5). Both are read
+//! the connections the task declares (ADR 0129 item 5), which must include
+//! the ones the stream names. Both are read
 //! whole once at start; they are a few kilobytes, so the cost is one read and
 //! one parse each, and nothing here sits on a data path.
 //!
@@ -357,8 +358,6 @@ pub enum ContractError {
     Invalid(String),
     /// The connections file lacks a connection the stream names.
     MissingConnection(String),
-    /// The connections file carries a connection the stream does not name.
-    ExtraConnection(String),
 }
 
 impl fmt::Display for ContractError {
@@ -378,11 +377,7 @@ impl fmt::Display for ContractError {
             Self::Invalid(why) => write!(f, "the task file's stream is invalid: {why}"),
             Self::MissingConnection(id) => write!(
                 f,
-                "the connections file has no connection {id:?}, which the stream names"
-            ),
-            Self::ExtraConnection(id) => write!(
-                f,
-                "the connections file carries {id:?}, which the stream does not name"
+                "the connections file has no connection {id:?}, which the stream names; declare it under the task's connections"
             ),
         }
     }
@@ -397,8 +392,7 @@ pub struct Invocation {
     pub task: Identity,
     /// The stream spec.
     pub stream: StreamSpec,
-    source: Connection,
-    sink: Connection,
+    connections: BTreeMap<String, Connection>,
 }
 
 impl Invocation {
@@ -415,42 +409,45 @@ impl Invocation {
         }
         task.stream.validate().map_err(ContractError::Invalid)?;
         let conns: ConnectionsFile = read_json(env, CONNECTIONS_FILE_ENV, "connections file")?;
-        let source_id = &task.stream.source.conn_id;
-        let sink_id = &task.stream.sink.conn_id;
-        if let Some(extra) = conns
-            .connections
-            .keys()
-            .find(|id| *id != source_id && *id != sink_id)
-        {
-            return Err(ContractError::ExtraConnection(extra.clone()));
+        // The agent hands over every connection the task declares, so a
+        // connector that needs a third one (staging, catalog) reads it by
+        // name; the two the stream names must be among them.
+        for id in [&task.stream.source.conn_id, &task.stream.sink.conn_id] {
+            if !conns.connections.contains_key(id) {
+                return Err(ContractError::MissingConnection(id.clone()));
+            }
         }
-        let take = |id: &String| {
-            conns
-                .connections
-                .get(id)
-                .cloned()
-                .ok_or_else(|| ContractError::MissingConnection(id.clone()))
-        };
-        let source = take(source_id)?;
-        let sink = take(sink_id)?;
         Ok(Self {
             task: task.task,
             stream: task.stream,
-            source,
-            sink,
+            connections: conns.connections,
         })
     }
 
     /// The source's connection.
+    ///
+    /// # Panics
+    ///
+    /// Never: `load` refuses a connections file without it.
     #[must_use]
     pub fn source_connection(&self) -> &Connection {
-        &self.source
+        &self.connections[&self.stream.source.conn_id]
     }
 
     /// The sink's connection.
+    ///
+    /// # Panics
+    ///
+    /// Never: `load` refuses a connections file without it.
     #[must_use]
     pub fn sink_connection(&self) -> &Connection {
-        &self.sink
+        &self.connections[&self.stream.sink.conn_id]
+    }
+
+    /// A connection the task declares, by id.
+    #[must_use]
+    pub fn connection(&self, id: &str) -> Option<&Connection> {
+        self.connections.get(id)
     }
 }
 
@@ -498,14 +495,15 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
         inv.task.try_number,
         inv.task.attempt_epoch,
         inv.stream.source.conn_id,
-        inv.source.conn_type,
+        inv.source_connection().conn_type,
         inv.stream.sink.conn_id,
-        inv.sink.conn_type,
+        inv.sink_connection().conn_type,
     )?;
     writeln!(
         stderr,
         "stream {}: no source connector for conn_type {} in this build",
-        inv.stream.name, inv.source.conn_type
+        inv.stream.name,
+        inv.source_connection().conn_type
     )?;
     Ok(EXIT_UNSUPPORTED)
 }

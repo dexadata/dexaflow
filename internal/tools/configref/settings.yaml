@@ -2462,16 +2462,23 @@ environment:
     description: >-
       Set by the agent on a `stream` task, never by an operator: the path of a
       file only the task's user can read, with the typed fields (host, port,
-      database, user, secret, extras) of exactly the connections the stream
-      names ([ADR 0129](/project/adrs/0129-connector-contract-and-conformance/)).
-      The engine gets no `AIRFLOW_CONN_*` or `AIRFLOW_VAR_*` variable. Removed
-      when the engine exits.
+      database, user, secret, extras) of the connections the task declares
+      ([ADR 0129](/project/adrs/0129-connector-contract-and-conformance/)).
+      The engine starts from an allow list of variables, so it gets no
+      `AIRFLOW_CONN_*`, `AIRFLOW_VAR_*`, agent token or other secret of the
+      agent's environment. Removed when the engine exits.
   - name: STREAM_RESULT_FILE
     group: task
     description: >-
       Set by the agent on a `stream` task, never by an operator: where the
       engine writes its result, which the agent pushes as the task's return
       value.
+  - name: ENGINE_SCRATCH_DIR
+    group: task
+    description: >-
+      Set by the Local edition on the agent, never by an operator: a private
+      directory for the contract files of a `stream` task, which the server
+      removes once the agent process exits, however it exits.
   - name: ATTEMPT_EPOCH
     group: task
     description: >-
