@@ -32,7 +32,9 @@ func TestRemoteIsAccepted(t *testing.T) {
 			r.SQL, r.HTTP = "", &RemoteHTTP{Method: "POST", Endpoint: "/v1/exports", Headers: map[string]string{"Content-Type": "application/json"}, Body: `{"table":"sales"}`}
 		},
 		"http without method": func(r *RemoteSpec) { r.SQL, r.HTTP = "", &RemoteHTTP{Endpoint: "/status"} },
-		"job":                 func(r *RemoteSpec) { r.SQL, r.Job = "", json.RawMessage(`{"job_id": 42, "params": {"day": "2026-12-26"}}`) },
+		"job": func(r *RemoteSpec) {
+			r.SQL, r.Job = "", json.RawMessage(`{"job_id": 42, "params": {"day": "2026-12-26"}}`)
+		},
 		"poll settings": func(r *RemoteSpec) {
 			r.PollIntervalSeconds, r.MaxPollIntervalSeconds = intPtr(5), intPtr(600)
 		},
@@ -156,10 +158,10 @@ func setHTTP(d *DAGSpec, h *RemoteHTTP) {
 // limit pass.
 func TestRemoteBoundsAreInclusive(t *testing.T) {
 	cases := map[string]*RemoteSpec{
-		"sql":  {ConnID: "warehouse", SQL: strings.Repeat("x", MaxRemoteSQLBytes)},
-		"body": {ConnID: "warehouse", HTTP: &RemoteHTTP{Method: "POST", Endpoint: "/", Body: strings.Repeat("x", MaxRemotePayloadBytes)}},
-		"job":  {ConnID: "warehouse", Job: json.RawMessage(`{"a":"` + strings.Repeat("x", MaxRemotePayloadBytes-8) + `"}`)},
-		"ten years": {ConnID: "warehouse", SQL: "select 1", TimeoutSeconds: intPtr(MaxTimeWaitSeconds)},
+		"sql":        {ConnID: "warehouse", SQL: strings.Repeat("x", MaxRemoteSQLBytes)},
+		"body":       {ConnID: "warehouse", HTTP: &RemoteHTTP{Method: "POST", Endpoint: "/", Body: strings.Repeat("x", MaxRemotePayloadBytes)}},
+		"job":        {ConnID: "warehouse", Job: json.RawMessage(`{"a":"` + strings.Repeat("x", MaxRemotePayloadBytes-8) + `"}`)},
+		"ten years":  {ConnID: "warehouse", SQL: "select 1", TimeoutSeconds: intPtr(MaxTimeWaitSeconds)},
 		"one second": {ConnID: "warehouse", SQL: "select 1", TimeoutSeconds: intPtr(1)},
 	}
 	for name, r := range cases {
