@@ -434,6 +434,12 @@ fn reads_the_fan_out_of_a_data_task() {
     assert_eq!(inv.stream.index(), 2);
     assert_eq!(inv.stream.data_tasks(), 3);
 
+    // The bound itself is accepted: the last of 64 data tasks.
+    let last = r#"{"name":"orders","role":"data","index":63,"data_tasks":64,"source":{"conn_id":"pg_main","table":"public.orders"},"sink":{"conn_id":"lake","path":"raw/orders"}}"#;
+    let env = env_of(&scratch, &task_json(last), &connections_json());
+    let inv = load(&env).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((inv.stream.index(), inv.stream.data_tasks()), (63, 64));
+
     // The fields are left out for one data task and for index 0.
     let env = env_of(&scratch, &task_json(STREAM), &connections_json());
     let inv = load(&env).unwrap_or_else(|e| panic!("{e}"));
