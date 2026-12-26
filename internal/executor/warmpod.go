@@ -77,6 +77,13 @@ type WarmPodSpec struct {
 	ControlPlaneAddr    string
 	AgentTLSCAConfigMap string
 
+	// SecretsBackend / SecretsBackendKwargs are the operator's external secrets
+	// backend (ADR 0060), delivered as on a task pod (Request's fields of the
+	// same name), so an attempt on this worker resolves the same chain as one on
+	// a dedicated pod. Empty leaves the chain vault-only.
+	SecretsBackend       string
+	SecretsBackendKwargs string
+
 	// ServiceAccount is the ServiceAccount the warm pod runs as — the operator's
 	// default task ServiceAccount (executor.task_service_account). A warm worker is
 	// pre-created and generic, so it can only carry the operator-wide default, not a
@@ -350,6 +357,12 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 		env = append(env,
 			corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
 			corev1.EnvVar{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
+		)
+	}
+	if spec.SecretsBackend != "" {
+		env = append(env,
+			corev1.EnvVar{Name: "LEOFLOW_SECRETS_BACKEND", Value: spec.SecretsBackend},
+			corev1.EnvVar{Name: "LEOFLOW_SECRETS_BACKEND_KWARGS", Value: spec.SecretsBackendKwargs},
 		)
 	}
 	// On a read-only rootfs the warm agent's scratch (os.MkdirTemp("", ...)) would

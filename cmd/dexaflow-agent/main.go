@@ -104,6 +104,20 @@ func configureRunnerHooks(runner *agent.Runner) error {
 	return nil
 }
 
+// configureWarmHooks wires the external-secrets resolver (ADR 0060) onto a warm
+// worker from the same operator-injected pod env as configureRunnerHooks, so
+// each attempt resolves the chain a dedicated pod does. A malformed config is a
+// hard error: the worker does not start rather than run every attempt
+// vault-only.
+func configureWarmHooks(w *agent.WarmRunner, getenv func(string) string) error {
+	resolver, backend, err := agent.ResolverFromEnv(getenv)
+	if err != nil {
+		return fmt.Errorf("external secrets backend config is invalid: %w", err)
+	}
+	w.Resolver, w.SecretBackend = resolver, backend
+	return nil
+}
+
 // agentTransportFromEnv reads LEOFLOW_AGENT_INSECURE: "false" dials with TLS,
 // anything else without it. unset is true when the variable is unset or
 // empty, so the caller can say the plaintext default was not chosen: it
@@ -378,6 +392,10 @@ func runWarm(ctx context.Context, streamClient agentv1.AgentServiceClient, strea
 		AttemptHome:  os.Getenv("LEOFLOW_WARM_ATTEMPT_HOME") == "1",
 		SharedTmpDir: filepath.Dir(scratchDir),
 		SharedMemDir: "/dev/shm",
+	}
+	if herr := configureWarmHooks(w, os.Getenv); herr != nil {
+		slog.Error("warm worker cannot start", "error", herr)
+		return 1
 	}
 	if rerr := w.Run(ctx, dagVersionID); rerr != nil {
 		slog.Error("warm worker failed", "error", rerr)
