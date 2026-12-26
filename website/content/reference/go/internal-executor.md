@@ -300,7 +300,7 @@ const StartCredentialMargin = 2 * time.Minute
 ```
 
 <a name="BuildPod"></a>
-## func [BuildPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L170>)
+## func [BuildPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L179>)
 
 ```go
 func BuildPod(req Request) *corev1.Pod
@@ -309,17 +309,20 @@ func BuildPod(req Request) *corev1.Pod
 BuildPod constructs the pod spec for a task instance. It is pure \(modulo the random name suffix\) and unit\-tested independently of any cluster.
 
 <a name="BuildWarmPod"></a>
-## func [BuildWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L183>)
+## func [BuildWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L199>)
 
 ```go
 func BuildWarmPod(spec WarmPodSpec) *corev1.Pod
 ```
 
-BuildWarmPod constructs the pod spec for one warm worker. It reuses BuildPod's machinery — the token transport, the CA mount, the control\-plane env, and the security contexts — but for a LONG\-LIVED worker bound to a dag\_version rather than a single task attempt. The differences from a task pod are deliberate:
+BuildWarmPod constructs the pod spec for one warm worker. It reuses BuildPod's machinery \(the token transport, the CA mount and env, the secrets backend env, the security contexts\) but for a LONG\-LIVED worker bound to a dag\_version rather than a single task attempt. The differences from a task pod are deliberate:
 
 - Env: LEOFLOW\_WARM\_WORKER=1 \+ LEOFLOW\_DAG\_VERSION\_ID select the agent's warm loop, and there is NO task env \(no task\-instance id, no per\-attempt token, no durable\-outcome path\) — a warm worker has no task until an attempt is pushed to it in\-band.
 - Labels: a stable warm\-worker label set \(warmWorkerLabelKey \+ warmDagVersionLabelKey\) so the reconciler can list, count, and reap warm pods per version. None of the task identity labels are set.
 - RestartPolicy Never: a warm worker that exits \(drain, idle recycle, or a crash\) is REPLACED by the reconciler with a fresh pod that re\-registers cleanly, rather than restarted in place with stale in\-container state. This is the clean model for the reconciler\-owned lifecycle; the D9 lifetime/ attempt caps and the idle\-TTL recycle that drive drains are deferred to N1d.
+- Also task\-only: the staging, source and task secret mounts, the active deadline, the termination message path, and the task identity annotations. Warm\-only: the GC anchor owner reference, the warm isolation mode \(ReadOnlyRootFilesystem plus warmAttemptHomeEnv\) and TMPDIR.
+
+Everything else \(security contexts, forced placement, operator metadata with reserved keys dropped, writable /tmp, agent CA, token transport, secrets backend\) is shared with BuildPod, and TestWarmPodSharesTheTaskPodHardening fails when one builder sets a field the other does not.
 
 It is pure \(modulo the random name suffix\) and unit\-tested independently of any cluster. It bakes NO task token in. When the spec carries a GC anchor \(D11\) it stamps an ownerReference to that anchor ConfigMap so the pod is cascade\-GC'd on external teardown; without an anchor it builds a bare pod, unchanged.
 
@@ -1045,7 +1048,7 @@ func (s *PodEventSettler) Run(ctx context.Context)
 Run settles queued pods until ctx ends.
 
 <a name="PodIdentity"></a>
-## type [PodIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L444-L455>)
+## type [PodIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L449-L460>)
 
 PodIdentity is the JSON payload of AgentIdentityAnnotation: the full task\-instance identity the control plane mints the exchanged JWT for.
 
@@ -1065,7 +1068,7 @@ type PodIdentity struct {
 ```
 
 <a name="ParseAgentIdentity"></a>
-### func [ParseAgentIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L460>)
+### func [ParseAgentIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L465>)
 
 ```go
 func ParseAgentIdentity(raw string) (PodIdentity, error)
@@ -2247,7 +2250,7 @@ type WarmPodLister interface {
 ```
 
 <a name="WarmPodSpec"></a>
-## type [WarmPodSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L62-L159>)
+## type [WarmPodSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L62-L166>)
 
 WarmPodSpec is everything BuildWarmPod needs to build one long\-lived warm\-worker pod: which dag\_version pool it serves, the image \(the DAG's image — a warm worker runs the agent in warm mode and forks a child per attempt\), the control\-plane connection, and how its BOOTSTRAP credential reaches it \(the same transport a task pod uses\). It carries NO task instance: the per\-attempt token and task identity arrive in\-band over AwaitAssignment, never on this spec.
 
@@ -2269,6 +2272,13 @@ type WarmPodSpec struct {
     // cert against. Reused verbatim so a warm worker connects exactly as a task pod.
     ControlPlaneAddr    string
     AgentTLSCAConfigMap string
+
+    // SecretsBackend / SecretsBackendKwargs are the operator's external secrets
+    // backend (ADR 0060), delivered as on a task pod (Request's fields of the
+    // same name), so an attempt on this worker resolves the same chain as one on
+    // a dedicated pod. Empty leaves the chain vault-only.
+    SecretsBackend       string
+    SecretsBackendKwargs string
 
     // ServiceAccount is the ServiceAccount the warm pod runs as — the operator's
     // default task ServiceAccount (executor.task_service_account). A warm worker is

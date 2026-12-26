@@ -494,7 +494,7 @@ func (s *TokenSource) Token() string
 Token returns the current bearer.
 
 <a name="WarmRunner"></a>
-## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L42-L197>)
+## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L43-L206>)
 
 WarmRunner is the client side of the warm\-worker transport \(ADR 0058 D4\): a long\-lived process that registers once, opens the AwaitAssignment bidi stream, and serves MANY task attempts — one at a time — each in a fresh forked child.
 
@@ -524,6 +524,14 @@ type WarmRunner struct {
     // swapping the minted worker JWT into StreamTokens. It is set under the exchange
     // transport; false under the env-var default (Register uses the seed token as-is).
     ExchangeBootstrap bool
+
+    // Resolver / SecretBackend are the operator's external secrets backend (ADR
+    // 0060), read once from the pod env. Every attempt's Runner gets them, so an
+    // attempt resolves the same chain as a dedicated pod's. The resolver keeps no
+    // cache, so nothing one attempt resolves is seen by the next. Nil keeps each
+    // attempt vault-only.
+    Resolver      secretsource.SecretResolver
+    SecretBackend secretsource.Backend
 
     // NewSink opens a fresh per-attempt log sink on the WorkClient, so each
     // attempt's logs are shipped under its own attempt_token. Nil (or a returned
@@ -625,7 +633,7 @@ type WarmRunner struct {
 ```
 
 <a name="WarmRunner.Run"></a>
-### func \(\*WarmRunner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L246>)
+### func \(\*WarmRunner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L255>)
 
 ```go
 func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error
