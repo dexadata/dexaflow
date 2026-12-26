@@ -97,9 +97,14 @@ DEXAFLOW_EXPERIMENTAL_ENGINE=true dexaflow lite dags/orders
   `dexaflow` binary, `~/.dexaflow/bin`, `PATH`, then `./bin`. Lite downloads
   nothing. From a checkout, build it with
   `cargo build --release --manifest-path engine/Cargo.toml`. Lite prints the
-  path and version it found, and warns when the version differs from the CLI's.
+  path and version it found. A release engine of another version than the CLI,
+  or one that does not answer `--version`, stops the boot, since an older
+  engine may not honor what the agent writes; a local build (`dev`) only gets
+  a warning.
 - **Executor.** No task image carries the engine yet, so with the engine on,
-  `--executor auto` runs tasks as subprocesses and `--executor k8s` is refused.
+  `--executor auto` runs **every task of the run, Python tasks included, as a
+  subprocess, unsandboxed on your machine**, and `--executor k8s` is refused.
+  Turn the engine off to keep k3d pods.
 - **Connections.** Lite has no pool per connection, so the connections one
   stream task opens to its source are bounded inside the task:
   `--engine-max-connections` (default 2, a snapshot's holder and one reader;
