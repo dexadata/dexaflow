@@ -12,9 +12,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
+	"github.com/dexadata/dexaflow/internal/onceset"
 	"github.com/dexadata/dexaflow/pkg/authn"
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
@@ -61,11 +61,6 @@ const sharedReplayTimeout = 2 * time.Second
 // DefaultMaxLifetime bounds exp - iat when Config.MaxLifetime is zero. A
 // handoff is posted the moment it is minted, so two minutes is generous.
 const DefaultMaxLifetime = 2 * time.Minute
-
-// maxUsedIDs caps the used-jti set. Entries leave it when their token expires;
-// at the default lifetime, filling it takes hundreds of sign-ins per second.
-// A full set refuses new tokens rather than forgetting used ones.
-const maxUsedIDs = 100_000
 
 // clockSkew is how far ahead of this server's clock a token's iat may be. A
 // post-dated iat would otherwise let a short exp - iat hide a long validity.
@@ -122,40 +117,11 @@ type Verifier struct {
 	// audience is checked against BearerAudiences by VerifyBearer.
 	bearer *gooidc.IDTokenVerifier
 	now    func() time.Time
-	used   usedIDs
-}
-
-// usedIDs remembers the jti of every accepted token until it expires, so each
-// token opens at most one session. It lives in this process; with several
-// replicas, Config.SharedReplay extends the rule across them.
-type usedIDs struct {
-	mu  sync.Mutex
-	exp map[string]time.Time
-}
-
-// claim records id as used until exp and reports whether it was unused. It
-// drops expired entries first, and refuses when the set is still full.
-func (u *usedIDs) claim(id string, exp, now time.Time) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.exp == nil {
-		u.exp = make(map[string]time.Time)
-	}
-	if until, seen := u.exp[id]; seen && now.Before(until) {
-		return false
-	}
-	if len(u.exp) >= maxUsedIDs {
-		for k, until := range u.exp {
-			if !now.Before(until) {
-				delete(u.exp, k)
-			}
-		}
-		if len(u.exp) >= maxUsedIDs {
-			return false
-		}
-	}
-	u.exp[id] = exp
-	return true
+	// used remembers the jti of every accepted token until it expires, so
+	// each token opens at most one session in this process. A full set
+	// refuses new tokens rather than forgetting used ones; with several
+	// replicas, Config.SharedReplay extends the rule across them.
+	used onceset.Set
 }
 
 // New builds a Verifier. It makes no network call: the JWKS is fetched on the
@@ -215,7 +181,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Identity, error) {
 		return nil, fmt.Errorf("%w: no jti", ErrInvalidToken)
 	}
 	// Last, so a token refused for any other reason does not use up its jti.
-	if !v.used.claim(jti, tok.Expiry, v.now()) {
+	if !v.used.Claim(jti, tok.Expiry, v.now()) {
 		return nil, fmt.Errorf("%w: jti %q", ErrReplayed, jti)
 	}
 	if err := v.claimShared(ctx, jti, tok.Expiry); err != nil {

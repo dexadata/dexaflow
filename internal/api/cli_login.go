@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/oidc"
+	"github.com/dexadata/dexaflow/internal/onceset"
 )
 
 // Single sign-on from the CLI (#1704, ADR 0079). The server stays the only
@@ -287,9 +287,9 @@ func (p cliPending) binding() *oidc.CLIBinding {
 type cliCodes struct {
 	aead     cipher.AEAD
 	now      func() time.Time
-	redeemed onceSet
-	consents onceSet
-	states   onceSet
+	redeemed onceset.Set
+	consents onceset.Set
+	states   onceset.Set
 }
 
 // newCLICodes derives the sealing key from the JWT secret with HKDF.
@@ -370,7 +370,7 @@ func (k *cliCodes) redeem(code, verifier, redirect string) (p cliPending, authen
 		return p, true, reasonCodeRedirectMismatch
 	}
 	// Last, so a refusal for any other reason does not use the code up.
-	if !k.redeemed.claim(p.ID, expires, now) {
+	if !k.redeemed.Claim(p.ID, expires, now) {
 		return p, true, reasonCodeRedeemed
 	}
 	return p, true, ""
@@ -382,43 +382,7 @@ func (k *cliCodes) redeem(code, verifier, redirect string) (p cliPending, authen
 // only by a sign-in that actually happened.
 func (k *cliCodes) claimState(state string) bool {
 	now := k.now()
-	return k.states.claim(state, now.Add(oidc.StateCookieTTL), now)
-}
-
-// onceSetMax caps a onceSet. Entries leave it when they expire; a full set
-// refuses new entries rather than forgetting live ones. Every entry is a
-// verified sign-in, so filling it takes 100k of them within their lifetime.
-const onceSetMax = 100_000
-
-// onceSet remembers ids until they expire, so each is accepted once per
-// process.
-type onceSet struct {
-	mu  sync.Mutex
-	exp map[string]time.Time
-}
-
-// claim records id until exp and reports whether it was not already there.
-func (u *onceSet) claim(id string, exp, now time.Time) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.exp == nil {
-		u.exp = make(map[string]time.Time)
-	}
-	if until, seen := u.exp[id]; seen && now.Before(until) {
-		return false
-	}
-	if len(u.exp) >= onceSetMax {
-		for k, until := range u.exp {
-			if !now.Before(until) {
-				delete(u.exp, k)
-			}
-		}
-		if len(u.exp) >= onceSetMax {
-			return false
-		}
-	}
-	u.exp[id] = exp
-	return true
+	return k.states.Claim(state, now.Add(oidc.StateCookieTTL), now)
 }
 
 // tokenExpiry reads the exp of a token this server just minted, without
