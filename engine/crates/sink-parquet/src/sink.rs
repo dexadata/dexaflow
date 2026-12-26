@@ -1,0 +1,911 @@
+//! The Parquet sink: the publish of ADR 0127 as an Iceberg table, on any
+//! object store that has a create only write.
+//!
+//! A publish writes the engine's manifest of the generation under
+//! `_dexaflow/`, checks every file, writes the Iceberg manifests and the
+//! manifest list of the new snapshot, and then creates metadata version
+//! N + 1, where N is the version the precondition was checked against.
+//! Only one writer can create a given version, so that write is the
+//! compare and set of ADR 0127 item 6, and it is the one step that makes a
+//! generation visible.
+//!
+//! # Retention and the publish window
+//!
+//! The sweep deletes data no kept snapshot names and staged data older
+//! than the retention (at least 24 h); snapshots older than the retention
+//! expire at the next publish. A commit, in turn, refuses to publish a file
+//! or a manifest older than half the retention, and refuses to move the
+//! pointer if more than a quarter of the retention passed since it verified
+//! its files. So a file the sweep may delete is a file no commit can still
+//! publish, whatever order the two run in, as long as a commit process is
+//! not frozen for more than a quarter of the retention. And a commit that
+//! already applied is still found among the kept snapshots for as long as
+//! it could publish again.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use arrow_schema::SchemaRef;
+use dexaflow_engine_core::{
+    Attempt, CommitId, CommitOutcome, CommitStatus, DoneMarker, Error, FORMAT, Generation,
+    LoadMode, Manifest, NoObserver, Sink, SinkClass, SinkHead, Step, StepObserver, StreamRef,
+};
+use futures::{StreamExt, TryStreamExt};
+use object_store::path::Path;
+use object_store::{ObjectMeta, ObjectStore, ObjectStoreExt, PutMode, PutOptions};
+use serde::Deserialize;
+
+use crate::iceberg::avro::{self, DataFile, Entry, ManifestFile, Status};
+use crate::iceberg::metadata::{Publish, TableMetadata, snapshot_id};
+use crate::iceberg::schema::TableSchema;
+use crate::layout::Layout;
+use crate::pointer::{Head, MetadataFiles, TablePointer};
+use crate::writer::{ParquetWriter, WriterOptions, WriterParts};
+
+/// How many times a commit re-reads the table after losing the race for a
+/// metadata version before it gives up with a storage error the task may
+/// retry.
+const MAX_RACES: usize = 64;
+
+/// Files checked at once when a commit verifies that every listed file is
+/// there with its size.
+const VERIFY_CONCURRENCY: usize = 16;
+
+/// Manifests carried from snapshot to snapshot before an append merges
+/// them into one, so a reader opens a bounded number of manifests.
+pub(crate) const MERGE_AT: usize = 100;
+
+/// The shortest retention a sink accepts.
+pub const MIN_RETENTION: Duration = Duration::from_hours(24);
+
+/// The retention of a sink that does not set one.
+pub const DEFAULT_RETENTION: Duration = Duration::from_hours(7 * 24);
+
+/// The clock a sink compares store timestamps with.
+pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
+
+/// A data file of the current snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableFile {
+    /// Location relative to the sink root.
+    pub path: String,
+    /// Rows in the file.
+    pub rows: u64,
+    /// Size in bytes.
+    pub bytes: u64,
+}
+
+/// One manifest of a snapshot with the entries it lists, their sequence
+/// numbers inherited where the manifest left them out.
+struct Read {
+    file: ManifestFile,
+    entries: Vec<Entry>,
+}
+
+/// The Parquet sink of one stream, rooted at a prefix of an object store.
+pub struct ParquetSink {
+    store: Arc<dyn ObjectStore>,
+    layout: Layout,
+    options: WriterOptions,
+    observer: Arc<dyn StepObserver>,
+    retention: Duration,
+    clock: Clock,
+    pointer: Arc<dyn TablePointer>,
+}
+
+fn millis(t: SystemTime) -> i64 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+fn count(n: u64) -> Result<i32, Error> {
+    i32::try_from(n).map_err(|_| Error::Invalid(format!("{n} files do not fit a manifest")))
+}
+
+fn rows(n: u64) -> Result<i64, Error> {
+    i64::try_from(n).map_err(|_| Error::Invalid(format!("{n} rows do not fit a manifest")))
+}
+
+impl ParquetSink {
+    /// A sink for the stream whose files live under `root` in `store`, with
+    /// the [`DEFAULT_RETENTION`]. `location` is the URI table readers know
+    /// `root` by (`s3://bucket/prefix`, or an absolute path on a local
+    /// disk); every file the table names is written under it.
+    #[must_use]
+    pub fn new(
+        store: Arc<dyn ObjectStore>,
+        root: Path,
+        location: &str,
+        options: WriterOptions,
+    ) -> Self {
+        let layout = Layout::new(root, location);
+        let pointer = Arc::new(MetadataFiles {
+            store: Arc::clone(&store),
+            layout: layout.clone(),
+        });
+        Self {
+            store,
+            layout,
+            options,
+            observer: Arc::new(NoObserver),
+            retention: DEFAULT_RETENTION,
+            clock: Arc::new(SystemTime::now),
+            pointer,
+        }
+    }
+
+    /// Reports every step of the protocol to `observer`.
+    #[must_use]
+    pub fn with_observer(mut self, observer: Arc<dyn StepObserver>) -> Self {
+        self.observer = observer;
+        self
+    }
+
+    /// Sets how long unreferenced staged data and old snapshots are kept.
+    /// Every sink of one root must use the same value.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `retention` is shorter than [`MIN_RETENTION`].
+    pub fn with_retention(mut self, retention: Duration) -> Result<Self, Error> {
+        if retention < MIN_RETENTION {
+            return Err(Error::Invalid(format!(
+                "retention {retention:?} is shorter than the floor of {MIN_RETENTION:?}"
+            )));
+        }
+        self.retention = retention;
+        Ok(self)
+    }
+
+    /// Replaces the clock, for simulations and tests that move time.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    fn now(&self) -> SystemTime {
+        (self.clock)()
+    }
+
+    /// The oldest a file or a manifest may be for a commit to publish it.
+    fn publish_window(&self) -> Duration {
+        self.retention / 2
+    }
+
+    fn older_than(&self, at: SystemTime, age: Duration) -> bool {
+        self.now().checked_sub(age).is_some_and(|limit| at < limit)
+    }
+
+    fn cutoff(&self) -> SystemTime {
+        self.now()
+            .checked_sub(self.retention)
+            .unwrap_or(SystemTime::UNIX_EPOCH)
+    }
+
+    async fn get(&self, rel: &str) -> Result<Option<bytes::Bytes>, Error> {
+        match self.store.get(&self.layout.abs(rel)?).await {
+            Ok(r) => r.bytes().await.map(Some).map_err(Error::store),
+            Err(object_store::Error::NotFound { .. }) => Ok(None),
+            Err(e) => Err(Error::store(e)),
+        }
+    }
+
+    async fn get_json<T: for<'de> Deserialize<'de>>(&self, rel: &str) -> Result<Option<T>, Error> {
+        match self.get(rel).await? {
+            Some(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|e| Error::Invalid(format!("{rel}: {e}"))),
+            None => Ok(None),
+        }
+    }
+
+    async fn get_uri(&self, uri: &str) -> Result<bytes::Bytes, Error> {
+        let rel = self.layout.rel_of_uri(uri)?;
+        self.get(&rel)
+            .await?
+            .ok_or_else(|| Error::Invalid(format!("{uri} is named by the table but missing")))
+    }
+
+    async fn head_object(&self, rel: &str) -> Result<Option<ObjectMeta>, Error> {
+        match self.store.head(&self.layout.abs(rel)?).await {
+            Ok(m) => Ok(Some(m)),
+            Err(object_store::Error::NotFound { .. }) => Ok(None),
+            Err(e) => Err(Error::store(e)),
+        }
+    }
+
+    /// Creates `rel` with `body` only if nothing is there. `Ok(false)` when
+    /// something already was.
+    async fn create(&self, rel: &str, body: Vec<u8>) -> Result<bool, Error> {
+        match self
+            .store
+            .put_opts(
+                &self.layout.abs(rel)?,
+                body.into(),
+                PutOptions::from(PutMode::Create),
+            )
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(object_store::Error::AlreadyExists { .. }) => Ok(false),
+            Err(e) => Err(Error::store(e)),
+        }
+    }
+
+    /// Writes the Avro file `rel`, or keeps the one another process of the
+    /// same commit wrote first (it lists the same entries). Its length.
+    async fn write_avro(&self, rel: &str, body: Vec<u8>) -> Result<i64, Error> {
+        let len = body.len();
+        let size = if self.create(rel, body).await? {
+            len as u64
+        } else {
+            self.head_object(rel)
+                .await?
+                .ok_or_else(|| Error::store(format!("{rel} vanished")))?
+                .size
+        };
+        i64::try_from(size).map_err(|_| Error::Invalid(format!("{rel} is too large")))
+    }
+
+    async fn verify_one(&self, f: &dexaflow_engine_core::StagedFile) -> Result<(), Error> {
+        let meta = self
+            .head_object(&f.path)
+            .await?
+            .ok_or_else(|| Error::Stale(format!("listed file {} is missing", f.path)))?;
+        if meta.size != f.bytes {
+            return Err(Error::Stale(format!(
+                "listed file {} has {} bytes, its marker says {}",
+                f.path, meta.size, f.bytes
+            )));
+        }
+        if self.older_than(SystemTime::from(meta.last_modified), self.publish_window()) {
+            return Err(Error::Stale(format!(
+                "listed file {} is older than the publish window",
+                f.path
+            )));
+        }
+        Ok(())
+    }
+
+    /// Checks every listed file is there with its size and young enough to
+    /// publish, a few at a time.
+    async fn verify(&self, files: &[dexaflow_engine_core::StagedFile]) -> Result<(), Error> {
+        futures::stream::iter(files.iter().cloned())
+            .map(|f| async move { self.verify_one(&f).await })
+            .buffer_unordered(VERIFY_CONCURRENCY)
+            .try_collect::<()>()
+            .await
+    }
+
+    /// Writes the manifest of `m`, or reads the one already written for its
+    /// commit id. The first manifest written for a generation is the one
+    /// that publishes: a commit retried after a data task rerun publishes
+    /// the earlier, equally complete, set of files, if it still can.
+    async fn write_manifest(&self, m: &Manifest) -> Result<Manifest, Error> {
+        let rel = Layout::manifest(&m.commit_id);
+        let body = serde_json::to_vec(m).map_err(|e| Error::Invalid(e.to_string()))?;
+        if self.create(&rel, body).await? {
+            self.observer.reached(Step::ManifestWritten);
+            return Ok(m.clone());
+        }
+        let meta = self
+            .head_object(&rel)
+            .await?
+            .ok_or_else(|| Error::store(format!("manifest {rel} vanished")))?;
+        let existing: Manifest = self
+            .get_json(&rel)
+            .await?
+            .ok_or_else(|| Error::store(format!("manifest {rel} vanished")))?;
+        if existing.commit_id != m.commit_id
+            || existing.stream != m.stream
+            || existing.generation != m.generation
+            || existing.mode != m.mode
+            || existing.expected != m.expected
+            || existing.cursor_to != m.cursor_to
+        {
+            return Err(Error::Invalid(format!(
+                "manifest {rel} records another plan for this commit id"
+            )));
+        }
+        if self.older_than(SystemTime::from(meta.last_modified), self.publish_window()) {
+            return Err(Error::Stale(format!(
+                "manifest {rel} is older than the publish window"
+            )));
+        }
+        self.observer.reached(Step::ManifestWritten);
+        Ok(existing)
+    }
+
+    async fn read_list(&self, uri: &str) -> Result<Vec<ManifestFile>, Error> {
+        avro::read_manifest_list(&self.get_uri(uri).await?)
+    }
+
+    async fn read_manifest(&self, file: ManifestFile) -> Result<Read, Error> {
+        let mut entries = avro::read_manifest(&self.get_uri(&file.path).await?)?;
+        for e in &mut entries {
+            e.sequence = e.sequence.or(Some(file.sequence));
+            e.file_sequence = e.file_sequence.or(Some(file.sequence));
+        }
+        Ok(Read { file, entries })
+    }
+
+    /// The manifests of the current snapshot that list live files.
+    async fn live(&self, table: &TableMetadata) -> Result<Vec<Read>, Error> {
+        let Some(snapshot) = table.current() else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        for f in self.read_list(&snapshot.manifest_list).await? {
+            if f.has_live_files() {
+                out.push(self.read_manifest(f).await?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The data files a reader of the table sees, in manifest order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails; [`Error::Invalid`] when a
+    /// record is malformed.
+    pub async fn visible_files(&self) -> Result<Vec<TableFile>, Error> {
+        let Some(head) = self.pointer.current().await? else {
+            return Ok(Vec::new());
+        };
+        let mut files = Vec::new();
+        for r in self.live(&head.metadata).await? {
+            for e in r
+                .entries
+                .into_iter()
+                .filter(|e| e.status != Status::Deleted)
+            {
+                files.push(TableFile {
+                    path: self.layout.rel_of_uri(&e.file.path)?,
+                    rows: e.file.records,
+                    bytes: e.file.bytes,
+                });
+            }
+        }
+        Ok(files)
+    }
+
+    /// The URI of the current metadata file, for readers that open a table
+    /// by its metadata file. `None` before the first publish.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails; [`Error::Invalid`] when the
+    /// metadata is malformed.
+    pub async fn metadata_location(&self) -> Result<Option<String>, Error> {
+        Ok(self.pointer.current().await?.map(|h| h.uri))
+    }
+
+    /// The location, in `store`, of a file listed by [`Self::visible_files`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `rel` is not a valid location.
+    pub fn location(&self, rel: &str) -> Result<Path, Error> {
+        self.layout.abs(rel)
+    }
+
+    /// The retention job of ADR 0127 item 9. Deletes every object under
+    /// `data/` and `metadata/` last modified before now less the retention,
+    /// except what a kept snapshot names, the files of every engine
+    /// manifest written within the retention, and the current metadata
+    /// file. Returns how many objects it deleted.
+    ///
+    /// What it keeps bounds the storage: the data and metadata of every
+    /// snapshot younger than the retention, the data of every generation
+    /// attempted within the retention, and staging younger than the
+    /// retention. A file a replace removed goes once no kept snapshot names
+    /// it. Engine manifests are kept (one small object per commit) so a late
+    /// commit of an old generation still finds its record.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    pub async fn sweep(&self) -> Result<u64, Error> {
+        let cutoff = self.cutoff();
+        let mut keep: HashSet<String> = HashSet::new();
+        if let Some(head) = self.pointer.current().await? {
+            keep.insert(Layout::metadata_file(head.version));
+            // Snapshots share manifests, so each is read once, and only
+            // when it still names a live file.
+            let mut to_read: HashMap<String, ManifestFile> = HashMap::new();
+            // A snapshot past the retention is expired for the sweep even
+            // before a publish drops it from the metadata.
+            let expired = millis(cutoff);
+            let current = head.metadata.current_snapshot_id;
+            for snapshot in head
+                .metadata
+                .snapshots
+                .iter()
+                .filter(|s| Some(s.snapshot_id) == current || s.timestamp_ms >= expired)
+            {
+                keep.insert(self.layout.rel_of_uri(&snapshot.manifest_list)?);
+                for f in self.read_list(&snapshot.manifest_list).await? {
+                    let rel = self.layout.rel_of_uri(&f.path)?;
+                    keep.insert(rel.clone());
+                    if f.has_live_files() {
+                        to_read.insert(rel, f);
+                    }
+                }
+            }
+            for f in to_read.into_values() {
+                for e in self.read_manifest(f).await?.entries {
+                    if e.status != Status::Deleted {
+                        keep.insert(self.layout.rel_of_uri(&e.file.path)?);
+                    }
+                }
+            }
+        }
+        keep.insert(Layout::version_hint());
+        let manifests = self.layout.abs(&Layout::manifest_dir())?;
+        let recent: Vec<String> = self
+            .store
+            .list(Some(&manifests))
+            .map_err(Error::store)
+            .try_filter_map(|meta| {
+                let young = SystemTime::from(meta.last_modified) >= cutoff;
+                let rel = self.layout.rel(&meta.location).filter(|_| young);
+                async move { Ok(rel) }
+            })
+            .try_collect()
+            .await?;
+        for rel in recent {
+            if let Some(m) = self.get_json::<Manifest>(&rel).await? {
+                keep.extend(m.files.into_iter().map(|f| f.path));
+            }
+        }
+        let mut doomed = Vec::new();
+        for dir in [crate::layout::DATA, crate::layout::METADATA] {
+            let dir = self.layout.abs(dir)?;
+            let old: Vec<Path> = self
+                .store
+                .list(Some(&dir))
+                .map_err(Error::store)
+                .try_filter(|meta| {
+                    let old = SystemTime::from(meta.last_modified) < cutoff;
+                    let kept = self
+                        .layout
+                        .rel(&meta.location)
+                        .is_none_or(|r| keep.contains(&r));
+                    futures::future::ready(old && !kept)
+                })
+                .map_ok(|meta| meta.location)
+                .try_collect()
+                .await?;
+            doomed.extend(old);
+        }
+        self.delete_all(doomed).await
+    }
+
+    async fn delete_all(&self, paths: Vec<Path>) -> Result<u64, Error> {
+        let n = paths.len() as u64;
+        let locations = futures::stream::iter(paths.into_iter().map(Ok)).boxed();
+        self.store
+            .delete_stream(locations)
+            .try_for_each(|_| futures::future::ready(Ok(())))
+            .await
+            .or_else(|e| match e {
+                object_store::Error::NotFound { .. } => Ok(()),
+                e => Err(Error::store(e)),
+            })?;
+        Ok(n)
+    }
+
+    async fn list_under(&self, rel: &str) -> Result<Vec<Path>, Error> {
+        let dir = self.layout.abs(rel)?;
+        self.store
+            .list(Some(&dir))
+            .map_ok(|m| m.location)
+            .map_err(Error::store)
+            .try_collect()
+            .await
+    }
+
+    /// Writes the manifest of the files `m` adds (or keeps the one a retry
+    /// of the same commit wrote), as its manifest list entry with the
+    /// sequence numbers still to fill in.
+    async fn write_added(&self, m: &Manifest, table_schema: &str) -> Result<ManifestFile, Error> {
+        let id = snapshot_id(&m.commit_id);
+        let entries: Vec<Entry> = m
+            .files
+            .iter()
+            .map(|f| Entry {
+                status: Status::Added,
+                snapshot_id: Some(id),
+                sequence: None,
+                file_sequence: None,
+                file: DataFile {
+                    path: self.layout.uri(&f.path),
+                    records: f.rows,
+                    bytes: f.bytes,
+                    columns: f.columns.clone(),
+                },
+            })
+            .collect();
+        let rel = Layout::added_manifest(&m.commit_id);
+        let uri = self.layout.uri(&rel);
+        let length = self
+            .write_avro(&rel, avro::write_manifest(table_schema, &entries)?)
+            .await?;
+        Ok(ManifestFile {
+            path: uri,
+            length,
+            sequence: 0,
+            min_sequence: 0,
+            added_snapshot_id: id,
+            added_files: count(entries.len() as u64)?,
+            existing_files: 0,
+            deleted_files: 0,
+            added_rows: rows(m.rows)?,
+            existing_rows: 0,
+            deleted_rows: 0,
+        })
+    }
+
+    /// The table metadata that publishes `m` on top of `head`.
+    fn next_metadata(
+        &self,
+        head: Option<&Head>,
+        schema: &TableSchema,
+        m: &Manifest,
+        manifest_list: String,
+        list: &[ManifestFile],
+        (deleted_files, deleted_rows): (u64, u64),
+    ) -> TableMetadata {
+        let now = millis(self.now());
+        let base = match head {
+            Some(h) => h.metadata.clone(),
+            None => TableMetadata::new(self.layout.location(), schema.clone(), now),
+        };
+        let sum = |f: fn(&ManifestFile) -> i64| -> u64 {
+            list.iter().map(|m| u64::try_from(f(m)).unwrap_or(0)).sum()
+        };
+        base.publish(
+            head.map(|h| h.uri.as_str()),
+            &Publish {
+                commit_id: m.commit_id.clone(),
+                cursor: m.cursor_to.clone(),
+                mode: m.mode,
+                manifest_list,
+                now_ms: now,
+                expire_before_ms: millis(self.cutoff()),
+                added_files: m.files.len() as u64,
+                added_rows: m.rows,
+                deleted_files,
+                deleted_rows,
+                total_files: sum(|f| i64::from(f.added_files) + i64::from(f.existing_files)),
+                total_rows: sum(|f| f.added_rows + f.existing_rows),
+            },
+        )
+    }
+
+    /// Fails unless the table at `head` can take files of `schema`.
+    fn check_schema(head: Option<&Head>, schema: &TableSchema) -> Result<(), Error> {
+        match head.and_then(|h| h.metadata.schema()) {
+            Some(current) if !current.same_columns(schema) => Err(Error::SchemaMismatch(
+                "the table has other columns; the sink does not evolve a table schema yet".into(),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// [`Self::decide`], and when the commit is already applied, the head
+    /// announced again: the commit that published it may have died before
+    /// it did.
+    async fn decided(
+        &self,
+        head: Option<&Head>,
+        m: &Manifest,
+    ) -> Result<Option<CommitOutcome>, Error> {
+        let outcome = Self::decide(head, m)?;
+        if let (Some(CommitOutcome::AlreadyApplied), Some(h)) = (&outcome, head) {
+            self.pointer.announce(h).await;
+        }
+        Ok(outcome)
+    }
+
+    /// What the precondition and the replay check see in `head`.
+    fn decide(head: Option<&Head>, m: &Manifest) -> Result<Option<CommitOutcome>, Error> {
+        let table = head.map(|h| &h.metadata);
+        if table.is_some_and(|t| t.made_by(&m.commit_id)) {
+            return Ok(Some(CommitOutcome::AlreadyApplied));
+        }
+        let current = table.map(TableMetadata::head).transpose()?.flatten();
+        if !m.expected.holds(current.as_ref()) {
+            return Err(Error::Conflict);
+        }
+        Ok(None)
+    }
+
+    /// The manifest list entries of the snapshot `m` makes on top of
+    /// `head` at data `sequence`, writing the Avro files they need. Returns them with the
+    /// files and rows the publish removed.
+    async fn snapshot_manifests(
+        &self,
+        head: Option<&Head>,
+        sequence: i64,
+        m: &Manifest,
+        added: &ManifestFile,
+        table_schema: &str,
+    ) -> Result<(Vec<ManifestFile>, u64, u64), Error> {
+        let on = head.map_or(0, |h| h.version);
+        let id = snapshot_id(&m.commit_id);
+        let mut list = vec![ManifestFile {
+            sequence,
+            min_sequence: sequence,
+            ..added.clone()
+        }];
+        let live = match head {
+            Some(h) => self.live(&h.metadata).await?,
+            None => Vec::new(),
+        };
+        let mut deleted = (0u64, 0u64);
+        if m.mode == LoadMode::Replace {
+            let gone: Vec<Entry> = live
+                .into_iter()
+                .flat_map(|r| r.entries)
+                .filter(|e| e.status != Status::Deleted)
+                .map(|e| Entry {
+                    status: Status::Deleted,
+                    snapshot_id: Some(id),
+                    ..e
+                })
+                .collect();
+            if !gone.is_empty() {
+                let rel = Layout::deleted_manifest(&m.commit_id, on);
+                let uri = self.layout.uri(&rel);
+                deleted = (gone.len() as u64, gone.iter().map(|e| e.file.records).sum());
+                let length = self
+                    .write_avro(&rel, avro::write_manifest(table_schema, &gone)?)
+                    .await?;
+                list.push(ManifestFile {
+                    path: uri,
+                    length,
+                    sequence,
+                    min_sequence: gone
+                        .iter()
+                        .filter_map(|e| e.sequence)
+                        .min()
+                        .unwrap_or(sequence),
+                    added_snapshot_id: id,
+                    added_files: 0,
+                    existing_files: 0,
+                    deleted_files: count(deleted.0)?,
+                    added_rows: 0,
+                    existing_rows: 0,
+                    deleted_rows: rows(deleted.1)?,
+                });
+            }
+        } else if live.len() >= MERGE_AT {
+            let kept: Vec<Entry> = live
+                .into_iter()
+                .flat_map(|r| r.entries)
+                .filter(|e| e.status != Status::Deleted)
+                .map(|e| Entry {
+                    status: Status::Existing,
+                    ..e
+                })
+                .collect();
+            let rel = Layout::merged_manifest(&m.commit_id, on);
+            let uri = self.layout.uri(&rel);
+            let length = self
+                .write_avro(&rel, avro::write_manifest(table_schema, &kept)?)
+                .await?;
+            list.push(ManifestFile {
+                path: uri,
+                length,
+                sequence,
+                min_sequence: kept
+                    .iter()
+                    .filter_map(|e| e.sequence)
+                    .min()
+                    .unwrap_or(sequence),
+                added_snapshot_id: id,
+                added_files: 0,
+                existing_files: count(kept.len() as u64)?,
+                deleted_files: 0,
+                added_rows: 0,
+                existing_rows: rows(kept.iter().map(|e| e.file.records).sum())?,
+                deleted_rows: 0,
+            });
+        } else {
+            list.extend(live.into_iter().map(|r| r.file));
+        }
+        Ok((list, deleted.0, deleted.1))
+    }
+}
+
+impl Sink for ParquetSink {
+    type Writer = ParquetWriter;
+
+    fn class(&self, _mode: LoadMode) -> SinkClass {
+        SinkClass::Idempotent
+    }
+
+    fn open(
+        &self,
+        stream: &StreamRef,
+        generation: &Generation,
+        attempt: &Attempt,
+        schema: SchemaRef,
+    ) -> impl std::future::Future<Output = Result<ParquetWriter, Error>> + Send {
+        std::future::ready(ParquetWriter::new(
+            WriterParts {
+                store: Arc::clone(&self.store),
+                layout: self.layout.clone(),
+                options: self.options.clone(),
+                observer: Arc::clone(&self.observer),
+            },
+            stream,
+            generation,
+            attempt,
+            schema,
+        ))
+    }
+
+    async fn read_marker(&self, location: &str) -> Result<DoneMarker, Error> {
+        let (key, task, segment) = Layout::parse_marker(location)?;
+        let m: DoneMarker = self
+            .get_json(location)
+            .await?
+            .ok_or_else(|| Error::Invalid(format!("marker {location} does not exist")))?;
+        if m.generation.key() != key
+            || m.attempt.task_id() != task
+            || m.attempt.segment() != segment
+        {
+            return Err(Error::Invalid(format!(
+                "marker {location} describes another attempt"
+            )));
+        }
+        let dir = Layout::attempt_dir(&m.generation, &m.attempt);
+        if let Some(f) = m.files.iter().find(|f| !Layout::is_part_of(&dir, &f.path)) {
+            return Err(Error::Invalid(format!(
+                "marker {location} lists {} outside its attempt",
+                f.path
+            )));
+        }
+        Ok(m)
+    }
+
+    async fn read_cursor(&self) -> Result<Option<SinkHead>, Error> {
+        match self.pointer.current().await? {
+            Some(h) => {
+                // Every run plans from here, so a hint a killed commit left
+                // behind is repaired at the latest by the next run.
+                self.pointer.announce(&h).await;
+                h.metadata.head()
+            }
+            None => Ok(None),
+        }
+    }
+
+    async fn commit(&self, manifest: &Manifest) -> Result<CommitOutcome, Error> {
+        if manifest.format != FORMAT
+            || manifest.commit_id != CommitId::of(&manifest.stream, &manifest.generation)
+        {
+            return Err(Error::Invalid(
+                "manifest commit id does not match its generation".into(),
+            ));
+        }
+        let mut head = self.pointer.current().await?;
+        if let Some(outcome) = self.decided(head.as_ref(), manifest).await? {
+            return Ok(outcome);
+        }
+        // The engine manifest goes first, so the sweep sees what this commit
+        // is about to publish; the files are checked after it.
+        let published = self.write_manifest(manifest).await?;
+        self.verify(&published.files).await?;
+        let verified_at = self.now();
+        // A generation whose data tasks wrote no marker at all carries no
+        // schema; it can only publish into a table that has one.
+        let schema = if manifest.table_schema.is_empty() {
+            head.as_ref()
+                .and_then(|h| h.metadata.schema().cloned())
+                .ok_or_else(|| {
+                    Error::Invalid(
+                        "the first publish of a table needs the schema of its data tasks".into(),
+                    )
+                })?
+        } else {
+            TableSchema::from_json(&manifest.table_schema)?
+        };
+        Self::check_schema(head.as_ref(), &schema)?;
+        let table_schema = schema.to_json()?;
+        let id = snapshot_id(&published.commit_id);
+        let added = self.write_added(&published, &table_schema).await?;
+        for _ in 0..MAX_RACES {
+            if self.older_than(verified_at, self.publish_window() / 2) {
+                return Err(Error::Stale(
+                    "too long passed since the files were verified".into(),
+                ));
+            }
+            let sequence = head.as_ref().map_or(0, |h| h.metadata.last_sequence_number) + 1;
+            let (list, deleted_files, deleted_rows) = self
+                .snapshot_manifests(head.as_ref(), sequence, &published, &added, &table_schema)
+                .await?;
+            let on = head.as_ref().map_or(0, |h| h.version);
+            let list_rel = Layout::manifest_list(&published.commit_id, on);
+            let list_uri = self.layout.uri(&list_rel);
+            let parent = head.as_ref().and_then(|h| h.metadata.current_snapshot_id);
+            self.write_avro(
+                &list_rel,
+                avro::write_manifest_list(id, parent, sequence, &list)?,
+            )
+            .await?;
+            let next = self.next_metadata(
+                head.as_ref(),
+                &schema,
+                &published,
+                list_uri,
+                &list,
+                (deleted_files, deleted_rows),
+            );
+            self.observer.reached(Step::SnapshotWritten);
+            if let Some(new) = self.pointer.swap(head.as_ref(), &next).await? {
+                self.observer.reached(Step::Published);
+                self.pointer.announce(&new).await;
+                return Ok(CommitOutcome::Applied);
+            }
+            // Lost the race for this version: read the winner's table.
+            head = self.pointer.current().await?;
+            if let Some(outcome) = self.decided(head.as_ref(), &published).await? {
+                return Ok(outcome);
+            }
+            Self::check_schema(head.as_ref(), &schema)?;
+        }
+        Err(Error::store(format!(
+            "lost the race for the table metadata {MAX_RACES} times in a row"
+        )))
+    }
+
+    async fn status(&self, commit_id: &CommitId) -> Result<CommitStatus, Error> {
+        match self.pointer.current().await? {
+            Some(h) if h.metadata.made_by(commit_id) => {
+                // A retried commit task stops here, so this is where the
+                // hint its killed attempt never wrote gets written.
+                self.pointer.announce(&h).await;
+                Ok(CommitStatus::Applied)
+            }
+            _ => Ok(CommitStatus::Absent),
+        }
+    }
+
+    async fn abort(&self, generation: &Generation, attempt: &Attempt) -> Result<(), Error> {
+        let paths = self
+            .list_under(&Layout::attempt_dir(generation, attempt))
+            .await?;
+        self.delete_all(paths).await.map(|_| ())
+    }
+
+    async fn cleanup(&self, generation: &Generation, commit_id: &CommitId) -> Result<u64, Error> {
+        if self.status(commit_id).await? != CommitStatus::Applied {
+            return Err(Error::Invalid(format!(
+                "commit {commit_id} is not published"
+            )));
+        }
+        let m: Manifest = self
+            .get_json(&Layout::manifest(commit_id))
+            .await?
+            .ok_or_else(|| Error::store(format!("manifest of {commit_id} vanished")))?;
+        if m.generation != *generation {
+            return Err(Error::Invalid(format!(
+                "commit {commit_id} belongs to another generation"
+            )));
+        }
+        let keep: HashSet<String> = m.files.into_iter().map(|f| f.path).collect();
+        let paths: Vec<Path> = self
+            .list_under(&Layout::generation_dir(generation))
+            .await?
+            .into_iter()
+            .filter(|p| self.layout.rel(p).is_some_and(|r| !keep.contains(&r)))
+            .collect();
+        self.delete_all(paths).await
+    }
+}
