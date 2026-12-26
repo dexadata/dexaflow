@@ -331,3 +331,61 @@ func TestDeployStreamsOnlyWithNoPython(t *testing.T) {
 		t.Fatalf("registered image %q, %d tasks", spec.Image, len(spec.Tasks))
 	}
 }
+
+// A stream with data_tasks compiles to that many data tasks through the
+// documented command (the static fan out of ADR 0126 item 11). An override
+// of <stream>.data reaches every one of them, so raising data_tasks never
+// breaks a project that tuned its data task, and an override of one data
+// task by its own id wins over it.
+func TestCompileStreamFanOut(t *testing.T) {
+	isolateCLIEnv(t)
+	noPython(t)
+	t.Setenv("DEXAFLOW_EXPERIMENTAL_ENGINE", "1")
+	yaml := strings.Replace(streamsYAML, "      path: orders/\n", "      path: orders/\n    data_tasks: 3\n", 1)
+	yaml += "  orders.data_1:\n    retries: 7\n"
+	dir := streamsProject(t, "dexaflow.yaml", yaml)
+
+	stdout, stderr, err := run(t, "compile", dir, "--image", "reg/lake:v1", "--dag-version", "v1")
+	if err != nil {
+		t.Fatalf("compile: %v\n%s\n%s", err, stdout, stderr)
+	}
+	spec := readStreamSpec(t, filepath.Join(dir, "dag.json"))
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("dag.json does not validate: %v", err)
+	}
+	byID := map[string]domain.TaskSpec{}
+	var ids []string
+	for _, task := range spec.Tasks {
+		byID[task.TaskID] = task
+		ids = append(ids, task.TaskID)
+	}
+	want := []string{
+		"customers.plan", "customers.data", "customers.commit",
+		"orders.plan", "orders.data_0", "orders.data_1", "orders.data_2", "orders.commit",
+	}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("tasks %v, want %v", ids, want)
+	}
+	for id, retries := range map[string]int{"orders.data_0": 4, "orders.data_1": 7, "orders.data_2": 4} {
+		if r := byID[id].Retries; r == nil || *r != retries {
+			t.Errorf("%s retries %v, want %d", id, r, retries)
+		}
+	}
+	if r := byID["orders.plan"].Retries; r != nil {
+		t.Errorf("the data override reached the plan: %v", *r)
+	}
+	if byID["orders.commit"].TriggerRule != domain.TriggerRuleNoneFailedMinOneSuccess {
+		t.Errorf("commit trigger rule %q", byID["orders.commit"].TriggerRule)
+	}
+	if spec.Streams["orders"].DataTasks != 3 || spec.Streams["customers"].DataTasks != 0 {
+		t.Errorf("data_tasks %d %d", spec.Streams["orders"].DataTasks, spec.Streams["customers"].DataTasks)
+	}
+
+	// The shared key exists only for a stream with several data tasks: a
+	// typo or a stream of one data task still fails the compile.
+	bad := streamsProject(t, "dexaflow.yaml", streamsYAML+"  customers.data_0:\n    retries: 1\n")
+	if _, _, err := run(t, "compile", bad, "--image", "reg/lake:v1", "--dag-version", "v1"); err == nil ||
+		!strings.Contains(err.Error(), `unknown task_id "customers.data_0"`) {
+		t.Errorf("override of a data task id the stream does not have: %v", err)
+	}
+}
