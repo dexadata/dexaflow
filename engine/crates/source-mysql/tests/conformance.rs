@@ -433,6 +433,46 @@ async fn a_changed_schema_fails_the_read() {
         );
         session.close().await.unwrap();
     }
+    // Outside a snapshot a dropped column fails the statement itself; the
+    // connection stays usable and goes back to the session.
+    let mut r = full(db.table("s"));
+    r.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::ZERO,
+        previous_bound: None,
+    };
+    let windowed = db.source(ConnectionLimits {
+        max_connections: 1,
+        read_bytes_per_second: 1,
+        ..ConnectionLimits::default()
+    });
+    let plan = windowed.plan(&r).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    let session = windowed.open(&plan).await.unwrap();
+    let col = plan.columns.last().unwrap().name.clone();
+    db.exec(&format!("ALTER TABLE s DROP COLUMN `{col}`")).await;
+    for _ in 0..2 {
+        let e = session.read(&plan.splits[0]).await.unwrap_err();
+        assert_eq!(e.server_code(), Some(1054), "{e}");
+    }
+    assert_eq!(session.close().await.unwrap().unmeasured_connections, 0);
+    // A table gone before the readers lock it: the error, not a fallback.
+    db.exec(
+        "CREATE TABLE g (id int PRIMARY KEY);
+         INSERT INTO g WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+           SELECT i FROM n",
+    )
+    .await;
+    let many = db.source(ConnectionLimits {
+        max_connections: 4,
+        target_split_bytes: 1,
+        ..ConnectionLimits::default()
+    });
+    let plan = many.plan(&full(db.table("g"))).await.unwrap();
+    assert_eq!(plan.view, ViewKind::SessionSnapshot);
+    db.exec("DROP TABLE g").await;
+    let e = many.open(&plan).await.unwrap_err();
+    assert_eq!(e.server_code(), Some(1146), "{e}");
     db.drop().await;
 }
 
@@ -627,6 +667,12 @@ async fn key_ranges_cover_every_row_once() {
     );
     let plan = source.plan(&full(db.table("uk"))).await.unwrap();
     assert_eq!(plan.splits, vec![Split::Whole], "{}", plan.split_reason);
+    assert!(
+        plan.split_reason
+            .contains("no unique, not null integer key"),
+        "{}",
+        plan.split_reason
+    );
     let mut r = full(db.table("uk"));
     r.split_key = Some("u".into());
     let plan = source.plan(&r).await.unwrap();
@@ -656,6 +702,11 @@ async fn reads_never_exceed_the_connection_limit() {
         let source = MySqlSource::new(config.clone(), limits);
         let plan = source.plan(&full(db.table("r"))).await.unwrap();
         assert!(plan.connections <= max, "{max}: {plan:?}");
+        // Per reader: four batches of 16 MiB and the 1 MiB read buffer.
+        assert_eq!(
+            source.declared_memory_bytes(&plan),
+            u64::try_from(plan.connections.max(1)).unwrap() * 68_157_440
+        );
         let session = source.open(&plan).await.unwrap();
         let open = db
             .query(&format!(
@@ -690,11 +741,12 @@ async fn a_user_without_lock_or_measure_privileges_still_reads() {
         target_split_bytes: 1,
         ..ConnectionLimits::default()
     };
-    let source = MySqlSource::new(config, limits);
+    let source = MySqlSource::new(config.clone(), limits);
     let plan = source.plan(&full(db.table("q"))).await.unwrap();
     assert!(plan.splits.len() > 1);
     let session = source.open(&plan).await.unwrap();
     assert_eq!(session.readers(), 1);
+    assert!(format!("{session:?}").contains("readers: 1"), "{session:?}");
     assert!(
         session.note().unwrap().contains("one connection"),
         "{:?}",
@@ -703,14 +755,53 @@ async fn a_user_without_lock_or_measure_privileges_still_reads() {
     let mut n = 0;
     for s in &plan.splits {
         let mut r = session.read(s).await.unwrap();
+        let mut here = 0;
         while let Some(b) = r.next_batch().await.unwrap() {
-            n += b.num_rows();
+            here += b.num_rows();
         }
-        assert!(r.rows() > 0);
+        assert_eq!(r.rows(), u64::try_from(here).unwrap());
+        assert!(format!("{r:?}").contains(&format!("rows: {here}")), "{r:?}");
+        n += here;
     }
     assert_eq!(n, 3000);
     let cost = session.close().await.unwrap();
     assert_eq!(cost.unmeasured_connections, 1);
+    // Without a lock to take, nothing falls back: one snapshot reader, or
+    // several readers outside a snapshot.
+    let one = MySqlSource::new(
+        config.clone(),
+        ConnectionLimits {
+            max_connections: 2,
+            target_split_bytes: 1,
+            ..ConnectionLimits::default()
+        },
+    );
+    let plan = one.plan(&full(db.table("q"))).await.unwrap();
+    let session = one.open(&plan).await.unwrap();
+    assert_eq!(session.readers(), 1);
+    assert!(session.note().is_none(), "{:?}", session.note());
+    session.close().await.unwrap();
+    let mut r = full(db.table("q"));
+    r.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::ZERO,
+        previous_bound: None,
+    };
+    let windowed = MySqlSource::new(
+        config.clone(),
+        ConnectionLimits {
+            max_connections: 4,
+            target_split_bytes: 1,
+            read_bytes_per_second: 1,
+            ..ConnectionLimits::default()
+        },
+    );
+    let plan = windowed.plan(&r).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow, "{plan:?}");
+    let session = windowed.open(&plan).await.unwrap();
+    assert!(session.readers() > 1, "{plan:?}");
+    assert!(session.note().is_none(), "{:?}", session.note());
+    session.close().await.unwrap();
     db.exec("DROP USER 'conf_reader'@'%'").await;
     db.drop().await;
 }

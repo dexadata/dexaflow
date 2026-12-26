@@ -361,7 +361,9 @@ fn bits(v: &[u8]) -> std::result::Result<u64, Fault> {
     if v.len() > 8 {
         return Err(format!("bit value of {} bytes", v.len()));
     }
-    Ok(v.iter().fold(0u64, |acc, b| acc << 8 | u64::from(*b)))
+    let mut be = [0u8; 8];
+    be[8 - v.len()..].copy_from_slice(v);
+    Ok(u64::from_be_bytes(be))
 }
 
 /// The digits of a decimal as MySQL prints it: an optional sign, digits,
@@ -500,6 +502,7 @@ fn time(cur: &mut Cursor<'_>) -> std::result::Result<i64, Fault> {
 #[cfg(test)]
 mod tests {
     use arrow_array::Array;
+    use arrow_array::builder::{BinaryBuilder, StringBuilder};
     use arrow_array::cast::AsArray;
     use arrow_array::types::{
         Date32Type, Decimal128Type, Decimal256Type, DurationMicrosecondType, Int16Type, Int64Type,
@@ -917,5 +920,48 @@ mod tests {
         assert!(d.push(&r).unwrap(), "limits of zero mean one row per batch");
         assert_eq!(d.rows(), 1);
         assert_eq!(d.schema().fields().len(), 1);
+    }
+
+    #[test]
+    fn bits_are_big_endian_of_any_width() {
+        assert_eq!(bits(&[]), Ok(0));
+        assert_eq!(bits(&[0x01, 0x02]), Ok(0x0102));
+        assert_eq!(bits(&[0xff; 8]), Ok(u64::MAX));
+        assert_eq!(
+            bits(&[0x80, 0, 0, 0, 0, 0, 0, 1]),
+            Ok(0x8000_0000_0000_0001)
+        );
+        assert!(bits(&[0; 9]).is_err());
+    }
+
+    #[test]
+    fn times_check_each_field_alone() {
+        let t = |h: u8, mi: u8, s: u8| {
+            let mut p = vec![8u8, 0];
+            p.extend_from_slice(&0u32.to_le_bytes());
+            p.extend_from_slice(&[h, mi, s]);
+            time(&mut Cursor { p: &p, at: 0 })
+        };
+        assert_eq!(t(23, 59, 59), Ok(86_399 * MICROS_PER_SECOND));
+        assert!(t(24, 0, 0).is_err());
+        assert!(t(0, 60, 0).is_err());
+        assert!(t(0, 0, 60).is_err());
+    }
+
+    #[test]
+    fn variable_width_builders_report_their_bytes() {
+        let mut s = StringBuilder::new();
+        s.append_value("abcd");
+        assert_eq!(Builder::Str(s).value_bytes(), 4);
+        let mut b = BinaryBuilder::new();
+        b.append_value(b"xyz");
+        assert_eq!(Builder::Bin(b).value_bytes(), 3);
+        assert_eq!(Builder::I8(Int8Builder::new()).value_bytes(), 0);
+        let d = RowDecoder::new(&[col("named", Decoder::Text)], BatchLimits::default());
+        let shown = format!("{d:?}");
+        assert!(
+            shown.contains("RowDecoder") && shown.contains("named"),
+            "{shown}"
+        );
     }
 }

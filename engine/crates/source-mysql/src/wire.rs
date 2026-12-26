@@ -35,6 +35,17 @@ use crate::error::{Error, Result};
 const MAX_PAYLOAD: usize = 0x00FF_FFFF;
 /// Initial size of the read buffer.
 const READ_BUFFER: usize = 256 << 10;
+/// What the client asks for; the server's own flags narrow it.
+const CLIENT_CAPS: [CapabilityFlags; 8] = [
+    CapabilityFlags::CLIENT_PROTOCOL_41,
+    CapabilityFlags::CLIENT_SECURE_CONNECTION,
+    CapabilityFlags::CLIENT_PLUGIN_AUTH,
+    CapabilityFlags::CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA,
+    CapabilityFlags::CLIENT_DEPRECATE_EOF,
+    CapabilityFlags::CLIENT_TRANSACTIONS,
+    CapabilityFlags::CLIENT_LONG_PASSWORD,
+    CapabilityFlags::CLIENT_LONG_FLAG,
+];
 /// `utf8mb4_0900_ai_ci`, the default collation of MySQL 8 and later.
 const UTF8MB4_COLLATION: u8 = 255;
 
@@ -59,6 +70,10 @@ pub struct Config {
     pub database: Option<String>,
     /// Longest a connection attempt may take.
     pub connect_timeout: Duration,
+    /// Longest the client waits for the server's next bytes once
+    /// connected; a server that stays silent longer fails the statement
+    /// with a timeout instead of holding the read forever.
+    pub read_timeout: Duration,
 }
 
 impl std::fmt::Debug for Config {
@@ -85,6 +100,7 @@ impl Config {
             password: String::new(),
             database: None,
             connect_timeout: Duration::from_secs(10),
+            read_timeout: Duration::from_mins(30),
         }
     }
 
@@ -181,13 +197,13 @@ enum At {
 /// for tools and tests that need the control path (DDL, text queries).
 pub struct Conn {
     stream: TcpStream,
+    read_timeout: Duration,
     buf: Vec<u8>,
     start: usize,
     end: usize,
     joined: Vec<u8>,
     out: Vec<u8>,
     seq: u8,
-    caps: CapabilityFlags,
     connection_id: u32,
     server_version: (u16, u16, u16),
     /// Rows of an executed statement are still on the wire.
@@ -206,7 +222,6 @@ impl std::fmt::Debug for Conn {
 struct AuthCtx<'a> {
     pass: &'a [u8],
     scramble: &'a [u8],
-    key: Option<&'a [u8]>,
 }
 
 impl Context for AuthCtx<'_> {
@@ -222,8 +237,10 @@ impl Context for AuthCtx<'_> {
     fn scramble(&self) -> &[u8] {
         self.scramble
     }
+    /// No key is known up front: `caching_sha2_password` then asks the
+    /// server for it.
     fn server_key_pem(&self) -> Option<&[u8]> {
-        self.key
+        None
     }
 }
 
@@ -252,13 +269,13 @@ impl Conn {
         stream.set_nodelay(true)?;
         let mut conn = Self {
             stream,
+            read_timeout: config.read_timeout,
             buf: vec![0; READ_BUFFER],
             start: 0,
             end: 0,
             joined: Vec::new(),
             out: Vec::with_capacity(256),
             seq: 0,
-            caps: CapabilityFlags::empty(),
             connection_id: 0,
             server_version: (0, 0, 0),
             streaming: false,
@@ -287,14 +304,7 @@ impl Conn {
     }
 
     fn client_caps() -> CapabilityFlags {
-        CapabilityFlags::CLIENT_PROTOCOL_41
-            | CapabilityFlags::CLIENT_SECURE_CONNECTION
-            | CapabilityFlags::CLIENT_PLUGIN_AUTH
-            | CapabilityFlags::CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA
-            | CapabilityFlags::CLIENT_DEPRECATE_EOF
-            | CapabilityFlags::CLIENT_TRANSACTIONS
-            | CapabilityFlags::CLIENT_LONG_PASSWORD
-            | CapabilityFlags::CLIENT_LONG_FLAG
+        CLIENT_CAPS.into_iter().collect()
     }
 
     async fn handshake(&mut self, config: &Config) -> Result<()> {
@@ -319,15 +329,14 @@ impl Conn {
         };
         self.connection_id = id;
         self.server_version = version;
-        let mut caps = Self::client_caps() & server_caps;
-        if !caps.contains(CapabilityFlags::CLIENT_PROTOCOL_41 | CapabilityFlags::CLIENT_PLUGIN_AUTH)
+        // `HandshakeResponse` adds `CLIENT_CONNECT_WITH_DB` when a database
+        // is given.
+        let caps = Self::client_caps() & server_caps;
+        if !(caps.contains(CapabilityFlags::CLIENT_PROTOCOL_41)
+            && caps.contains(CapabilityFlags::CLIENT_PLUGIN_AUTH))
         {
             return Err(protocol("the server speaks a protocol older than 4.1"));
         }
-        if config.database.is_some() {
-            caps |= CapabilityFlags::CLIENT_CONNECT_WITH_DB & server_caps;
-        }
-        self.caps = caps;
         let pass = config.password.as_bytes();
         let mut proc = plugin.init().map_err(|e| Error::Auth(e.to_string()))?;
         let first = proc
@@ -335,7 +344,6 @@ impl Conn {
                 AuthCtx {
                     pass,
                     scramble: &nonce,
-                    key: None,
                 },
                 &nonce,
             )
@@ -388,7 +396,6 @@ impl Conn {
                             AuthCtx {
                                 pass,
                                 scramble: &nonce,
-                                key: None,
                             },
                             &nonce,
                         )
@@ -400,7 +407,6 @@ impl Conn {
                             AuthCtx {
                                 pass,
                                 scramble: &nonce,
-                                key: None,
                             },
                             more.data(),
                         )
@@ -461,16 +467,27 @@ impl Conn {
         if self.end - self.start >= need {
             return Ok(());
         }
-        if self.start > 0 {
+        if self.start != 0 {
             self.buf.copy_within(self.start..self.end, 0);
             self.end -= self.start;
             self.start = 0;
         }
-        if self.buf.len() < need {
-            self.buf.resize(need, 0);
-        }
+        self.buf.resize(self.buf.len().max(need), 0);
         while self.end < need {
-            let n = self.stream.read(&mut self.buf[self.end..]).await?;
+            let n = tokio::time::timeout(
+                self.read_timeout,
+                self.stream.read(&mut self.buf[self.end..]),
+            )
+            .await
+            .map_err(|_| {
+                Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!(
+                        "the server sent nothing for {} s",
+                        self.read_timeout.as_secs()
+                    ),
+                ))
+            })??;
             if n == 0 {
                 return Err(Error::Io(std::io::Error::new(
                     std::io::ErrorKind::UnexpectedEof,
@@ -746,10 +763,8 @@ fn push_header(out: &mut Vec<u8>, len: usize, seq: u8) {
 }
 
 fn header(h: &[u8]) -> (usize, u8) {
-    (
-        usize::from(h[0]) | usize::from(h[1]) << 8 | usize::from(h[2]) << 16,
-        h[3],
-    )
+    let len = u32::from_le_bytes([h[0], h[1], h[2], 0]);
+    (usize::try_from(len).unwrap_or(usize::MAX), h[3])
 }
 
 /// The error a server sent in an ERR packet.
@@ -868,9 +883,11 @@ mod tests {
     }
 
     fn server() -> Option<Config> {
-        std::env::var("DEXAFLOW_ENGINE_TEST_MYSQL")
-            .ok()
-            .map(|u| Config::from_url(&u).unwrap())
+        std::env::var("DEXAFLOW_ENGINE_TEST_MYSQL").ok().map(|u| {
+            let mut c = Config::from_url(&u).unwrap();
+            c.read_timeout = Duration::from_secs(20);
+            c
+        })
     }
 
     #[tokio::test]
@@ -955,5 +972,349 @@ mod tests {
             Conn::connect(&config).await.unwrap_err(),
             Error::Io(_)
         ));
+    }
+
+    /// A server that plays a script, for the replies a real server sends
+    /// only in rare cases.
+    enum Step {
+        /// Sends one payload, continuing the sequence.
+        Send(Vec<u8>),
+        /// Reads one payload from the client; the sequence follows it.
+        Recv,
+    }
+
+    async fn scripted(steps: Vec<Step>) -> (Config, tokio::task::JoinHandle<Vec<Vec<u8>>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut seq = 0u8;
+            let mut got = Vec::new();
+            for step in steps {
+                match step {
+                    Step::Send(p) => {
+                        // A payload of 16 MiB or more goes as several
+                        // packets, as a server sends it.
+                        let mut framed = Vec::new();
+                        let mut rest = &p[..];
+                        loop {
+                            let n = rest.len().min(MAX_PAYLOAD);
+                            push_header(&mut framed, n, seq);
+                            framed.extend_from_slice(&rest[..n]);
+                            seq = seq.wrapping_add(1);
+                            rest = &rest[n..];
+                            if n < MAX_PAYLOAD {
+                                break;
+                            }
+                        }
+                        s.write_all(&framed).await.unwrap();
+                    }
+                    Step::Recv => {
+                        // A client that sends nothing ends the script, so
+                        // a test of a broken client fails instead of
+                        // hanging.
+                        let mut h = [0u8; 4];
+                        let read = s.read_exact(&mut h);
+                        if tokio::time::timeout(Duration::from_secs(5), read)
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                        let (len, at) = header(&h);
+                        let mut p = vec![0; len];
+                        s.read_exact(&mut p).await.unwrap();
+                        got.push(p);
+                        seq = at.wrapping_add(1);
+                    }
+                }
+            }
+            got
+        });
+        let mut config = Config::new("127.0.0.1", port, "u");
+        config.password = "pw".into();
+        config.read_timeout = Duration::from_secs(10);
+        (config, task)
+    }
+
+    fn greeting(caps: CapabilityFlags, plugin: &[u8], id: u32) -> Vec<u8> {
+        let hs = HandshakePacket::new(
+            10,
+            &b"8.4.0-scripted"[..],
+            id,
+            *b"abcdefgh",
+            Some(&b"ijklmnopqrst\0"[..]),
+            caps,
+            255,
+            mysql_common::constants::StatusFlags::empty(),
+            Some(plugin),
+        );
+        let mut v = Vec::new();
+        hs.serialize(&mut v);
+        v
+    }
+
+    const OK: [u8; 7] = [0x00, 0, 0, 2, 0, 0, 0];
+    const DONE: [u8; 7] = [0xFE, 0, 0, 2, 0, 0, 0];
+
+    fn err(code: u16) -> Vec<u8> {
+        let mut v = vec![0xFF];
+        v.extend_from_slice(&code.to_le_bytes());
+        v.extend_from_slice(b"#HY000scripted");
+        v
+    }
+
+    /// Greeting, response and OK.
+    fn login(caps: CapabilityFlags) -> Vec<Step> {
+        vec![
+            Step::Send(greeting(caps, b"mysql_native_password", 4242)),
+            Step::Recv,
+            Step::Send(OK.to_vec()),
+        ]
+    }
+
+    fn caps_of(response: &[u8]) -> CapabilityFlags {
+        CapabilityFlags::from_bits_retain(u32::from_le_bytes(response[..4].try_into().unwrap()))
+    }
+
+    #[tokio::test]
+    async fn the_response_asks_for_the_client_flags_the_server_has() {
+        let (config, server) = scripted(login(CapabilityFlags::all())).await;
+        let c = Conn::connect(&config).await.unwrap();
+        assert_eq!(c.connection_id(), 4242);
+        assert_eq!(c.server_version(), (8, 4, 0));
+        assert_eq!(c.buf.len(), 262_144);
+        assert!(format!("{c:?}").contains("connection_id: 4242"));
+        let response = server.await.unwrap().remove(0);
+        let wanted = CapabilityFlags::CLIENT_PROTOCOL_41
+            .union(CapabilityFlags::CLIENT_SECURE_CONNECTION)
+            .union(CapabilityFlags::CLIENT_PLUGIN_AUTH)
+            .union(CapabilityFlags::CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA)
+            .union(CapabilityFlags::CLIENT_DEPRECATE_EOF)
+            .union(CapabilityFlags::CLIENT_TRANSACTIONS)
+            .union(CapabilityFlags::CLIENT_LONG_PASSWORD)
+            .union(CapabilityFlags::CLIENT_LONG_FLAG);
+        assert_eq!(caps_of(&response), wanted);
+        assert_eq!(response[4..8], 1_073_741_824u32.to_le_bytes());
+        assert_eq!(response[8], 255);
+        let scramble = mysql_common::auth::plugins::mysql_native_password::scramble_native(
+            b"abcdefghijklmnopqrst",
+            b"pw",
+        )
+        .unwrap();
+        assert!(response.windows(20).any(|w| w == scramble));
+
+        // A database is asked for only when the server takes one.
+        let (mut config, server) = scripted(login(CapabilityFlags::all())).await;
+        config.database = Some("app".into());
+        Conn::connect(&config).await.unwrap();
+        let caps = caps_of(&server.await.unwrap()[0]);
+        assert_eq!(caps, wanted.union(CapabilityFlags::CLIENT_CONNECT_WITH_DB));
+        let narrow = CapabilityFlags::all().difference(CapabilityFlags::CLIENT_LONG_FLAG);
+        let (config, server) = scripted(login(narrow)).await;
+        Conn::connect(&config).await.unwrap();
+        assert_eq!(
+            caps_of(&server.await.unwrap()[0]),
+            wanted.difference(CapabilityFlags::CLIENT_LONG_FLAG)
+        );
+    }
+
+    #[tokio::test]
+    async fn old_servers_and_error_greetings_are_refused() {
+        for missing in [
+            CapabilityFlags::CLIENT_PLUGIN_AUTH,
+            CapabilityFlags::CLIENT_PROTOCOL_41,
+        ] {
+            let caps = CapabilityFlags::all().difference(missing);
+            let (config, _server) = scripted(vec![Step::Send(greeting(
+                caps,
+                b"mysql_native_password",
+                1,
+            ))])
+            .await;
+            let e = Conn::connect(&config).await.unwrap_err();
+            assert!(e.to_string().contains("older than 4.1"), "{e}");
+        }
+        let (config, _server) = scripted(vec![Step::Send(err(1040))]).await;
+        let e = Conn::connect(&config).await.unwrap_err();
+        assert_eq!(e.server_code(), Some(1040), "{e}");
+    }
+
+    #[tokio::test]
+    async fn an_auth_switch_is_answered_with_the_new_plugin() {
+        let mut switch = vec![0xFE];
+        switch.extend_from_slice(b"mysql_native_password\0");
+        switch.extend_from_slice(b"ABCDEFGHIJKLMNOPQRST\0");
+        let (config, server) = scripted(vec![
+            Step::Send(greeting(
+                CapabilityFlags::all(),
+                b"caching_sha2_password",
+                7,
+            )),
+            Step::Recv,
+            Step::Send(switch),
+            Step::Recv,
+            Step::Send(OK.to_vec()),
+        ])
+        .await;
+        Conn::connect(&config).await.unwrap();
+        let got = server.await.unwrap();
+        let scramble = mysql_common::auth::plugins::mysql_native_password::scramble_native(
+            b"ABCDEFGHIJKLMNOPQRST",
+            b"pw",
+        )
+        .unwrap();
+        assert_eq!(got[1], scramble);
+    }
+
+    /// Login, then for each reply: read the command and send the reply.
+    fn session(replies: Vec<Vec<Vec<u8>>>) -> Vec<Step> {
+        let mut steps = login(CapabilityFlags::all());
+        for reply in replies {
+            steps.push(Step::Recv);
+            steps.extend(reply.into_iter().map(Step::Send));
+        }
+        steps
+    }
+
+    #[tokio::test]
+    async fn rare_replies_to_queries_and_statements() {
+        let mut prepared = vec![0x00];
+        prepared.extend_from_slice(&9u32.to_le_bytes());
+        prepared.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0]);
+        let (config, server) = scripted(session(vec![
+            vec![b"\xFBfile.csv".to_vec()],
+            vec![OK.to_vec()],
+            vec![err(1064)],
+            vec![vec![0x00, 1, 2]],
+            vec![prepared],
+            vec![OK.to_vec()],
+            vec![err(1412)],
+            vec![],
+            vec![],
+        ]))
+        .await;
+        let mut c = Conn::connect(&config).await.unwrap();
+        let e = c
+            .query("LOAD DATA LOCAL INFILE 'file.csv'")
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("local file"), "{e}");
+        assert_eq!(c.query("DO 1").await.unwrap(), TextRows::new());
+        let e = c.prepare("SELEC").await.unwrap_err();
+        assert_eq!(e.server_code(), Some(1064), "{e}");
+        let e = c.prepare("SELECT 1").await.unwrap_err();
+        assert!(e.to_string().contains("bad prepare response"), "{e}");
+        let (id, cols) = c.prepare("DO 1").await.unwrap();
+        assert_eq!((id, cols.len()), (9, 0));
+        assert_eq!(c.execute(id).await.unwrap().len(), 0);
+        assert!(c.next_row().await.unwrap().is_none());
+        let e = c.execute(id).await.unwrap_err();
+        assert_eq!(e.server_code(), Some(1412), "{e}");
+        c.close_stmt(id).await.unwrap();
+        c.quit().await.unwrap();
+        let got = server.await.unwrap();
+        assert_eq!(got[1], b"\x03LOAD DATA LOCAL INFILE 'file.csv'");
+        assert_eq!(got[6][..5], [0x17, 9, 0, 0, 0]);
+        assert_eq!(got[8], [0x19, 9, 0, 0, 0]);
+        assert_eq!(got[9], [0x01]);
+    }
+
+    #[tokio::test]
+    async fn rows_past_the_buffer_compact_it_and_small_packets_stay_in_it() {
+        let mut def = Vec::new();
+        Column::new(ColumnType::MYSQL_TYPE_VAR_STRING)
+            .with_name(b"v")
+            .serialize(&mut def);
+        let row = {
+            let mut r = vec![0xFC, 0xE8, 0x03];
+            r.extend(std::iter::repeat_n(b'r', 1000));
+            r
+        };
+        let mut reply = vec![vec![1], def];
+        reply.extend(std::iter::repeat_n(row, 600));
+        reply.push(DONE.to_vec());
+        let mut steps = session(vec![reply]);
+        steps.push(Step::Send(vec![0x00, 5]));
+        let (config, _server) = scripted(steps).await;
+        let mut c = Conn::connect(&config).await.unwrap();
+        let rows = c.query("SELECT v").await.unwrap();
+        assert_eq!(rows.len(), 600);
+        assert!(
+            rows.iter()
+                .all(|r| r[0].as_ref().is_some_and(|v| v.len() == 1000))
+        );
+        assert_eq!(c.buf.len(), 262_144);
+        // An unasked packet, to look at where a small payload lands.
+        // 603 packets answered the query from sequence 1.
+        c.seq = 92;
+        let at = c.read_at().await.unwrap();
+        assert!(matches!(at, At::Buf(_, _)));
+        assert_eq!(c.slice(&at), [0x00, 5]);
+    }
+
+    #[tokio::test]
+    async fn payloads_past_one_packet_are_joined_from_a_script() {
+        for len in [
+            MAX_PAYLOAD - 1,
+            MAX_PAYLOAD,
+            MAX_PAYLOAD + 5,
+            2 * MAX_PAYLOAD,
+        ] {
+            let mut def = Vec::new();
+            Column::new(ColumnType::MYSQL_TYPE_VAR_STRING)
+                .with_name(b"v")
+                .serialize(&mut def);
+            let (mut row, value) = if len - 4 <= 0xFF_FFFF {
+                let mut r = vec![0xFD];
+                r.extend_from_slice(&u32::try_from(len - 4).unwrap().to_le_bytes()[..3]);
+                (r, len - 4)
+            } else {
+                let mut r = vec![0xFE];
+                r.extend_from_slice(&u64::try_from(len - 9).unwrap().to_le_bytes());
+                (r, len - 9)
+            };
+            row.resize(len, b'j');
+            let (config, _server) =
+                scripted(session(vec![vec![vec![1], def, row, DONE.to_vec()]])).await;
+            let mut c = Conn::connect(&config).await.unwrap();
+            let rows = c.query("SELECT v").await.unwrap();
+            assert_eq!(rows[0][0].as_ref().map(String::len), Some(value), "{len}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_times_out() {
+        let mut steps = login(CapabilityFlags::all());
+        steps.push(Step::Recv);
+        steps.push(Step::Recv);
+        let (mut config, _server) = scripted(steps).await;
+        config.read_timeout = Duration::from_millis(200);
+        let mut c = Conn::connect(&config).await.unwrap();
+        let e = c.query("SELECT 1").await.unwrap_err();
+        assert!(
+            matches!(&e, Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn short_and_odd_error_packets() {
+        assert!(matches!(
+            server_error(b"\xFF\x01\x02"),
+            Error::Server { code: 0x0201, ref state, ref message } if state.is_empty() && message.is_empty()
+        ));
+        assert!(matches!(
+            server_error(b"\xFF\x01\x02#ab"),
+            Error::Server { ref state, ref message, .. } if state.is_empty() && message == "#ab"
+        ));
+        let long = {
+            let mut v = vec![0xFE];
+            v.resize(MAX_PAYLOAD, 0);
+            v
+        };
+        assert!(!is_terminator(&long));
+        assert!(is_terminator(&long[..MAX_PAYLOAD - 1]));
+        assert!(format!("{:?}", Config::new("h", 1, "u")).contains("port: 1"));
     }
 }

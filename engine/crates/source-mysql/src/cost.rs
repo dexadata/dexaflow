@@ -114,6 +114,20 @@ async fn read(c: &mut Conn) -> Result<Option<u64>> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_failure_other_than_a_privilege_is_an_error() {
+        // A real server, as in the conformance kit; skipped without one.
+        let Ok(url) = std::env::var("DEXAFLOW_ENGINE_TEST_MYSQL") else {
+            return;
+        };
+        let mut config = crate::wire::Config::from_url(&url).unwrap();
+        config.read_timeout = std::time::Duration::from_secs(20);
+        let mut c = Conn::connect(&config).await.unwrap();
+        // The server ends the connection: the next read fails with I/O.
+        let _ = c.exec("KILL CONNECTION_ID()").await;
+        assert!(read(&mut c).await.is_err());
+    }
+
     #[test]
     fn picoseconds_become_seconds() {
         assert!((picos_to_seconds(1_500_000_000_000) - 1.5).abs() < 1e-9);

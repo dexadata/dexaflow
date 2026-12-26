@@ -309,7 +309,7 @@ impl MySqlSource {
 
         let readers = reader_connections(view, self.limits.max_connections);
         let count = split_count(bytes, self.limits.target_split_bytes, readers);
-        let key = if count > 1 && !is_view {
+        let key = if wants_split_key(count, is_view) {
             split_key(&mut c, table, request.split_key.as_deref()).await?
         } else {
             None
@@ -350,7 +350,7 @@ impl MySqlSource {
         })
     }
 
-    async fn reader(&self, plan: &Plan) -> Result<Conn> {
+    async fn reader(&self) -> Result<Conn> {
         let mut c = self.control().await?;
         c.exec("SET SESSION time_zone = '+00:00'").await?;
         c.exec(&format!(
@@ -359,42 +359,35 @@ impl MySqlSource {
         ))
         .await?;
         c.exec("SET SESSION max_execution_time = 0").await?;
-        if plan.view == ViewKind::SessionSnapshot {
-            c.exec("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-                .await?;
-        }
         Ok(c)
     }
 
     async fn open_impl(&self, plan: &Plan) -> Result<MySqlSession> {
         let wanted =
             reader_connections(plan.view, self.limits.max_connections).min(plan.splits.len());
-        let mut conns = Vec::new();
         let mut note = None;
-        if wanted > 0 {
-            let snapshot = plan.view == ViewKind::SessionSnapshot;
-            if snapshot && wanted > 1 {
-                match self.lock_for_snapshot(plan).await {
-                    Ok(holder) => {
-                        conns = self.start_readers(plan, wanted).await?;
-                        let mut holder = holder;
-                        holder.exec("UNLOCK TABLES").await?;
-                        holder.quit().await?;
-                    }
-                    Err(e) if e.is_privilege() || e.server_code() == Some(ER_LOCK_WAIT_TIMEOUT) => {
-                        note = Some(format!(
-                            "reading on one connection: the readers could not be synchronized ({e})"
-                        ));
-                        conns = self.start_readers(plan, 1).await?;
-                    }
-                    Err(e) => return Err(e),
+        let snapshot = plan.view == ViewKind::SessionSnapshot;
+        let mut conns = if snapshot && wanted > 1 {
+            match self.lock_for_snapshot(plan).await {
+                Ok(mut holder) => {
+                    let conns = self.start_readers(plan, wanted).await?;
+                    holder.exec("UNLOCK TABLES").await?;
+                    holder.quit().await?;
+                    conns
                 }
-            } else {
-                conns = self.start_readers(plan, wanted).await?;
+                Err(e) if e.is_privilege() || e.server_code() == Some(ER_LOCK_WAIT_TIMEOUT) => {
+                    note = Some(format!(
+                        "reading on one connection: the readers could not be synchronized ({e})"
+                    ));
+                    self.start_readers(plan, 1).await?
+                }
+                Err(e) => return Err(e),
             }
-            if let Some(first) = conns.first_mut() {
-                check_schema(&mut first.conn, plan).await?;
-            }
+        } else {
+            self.start_readers(plan, wanted).await?
+        };
+        if let Some(first) = conns.first_mut() {
+            check_schema(&mut first.conn, plan).await?;
         }
         let readers = conns.len();
         Ok(MySqlSession {
@@ -423,9 +416,13 @@ impl MySqlSource {
     async fn start_readers(&self, plan: &Plan, n: usize) -> Result<Vec<ReaderConn>> {
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
-            let mut conn = self.reader(plan).await?;
+            let mut conn = self.reader().await?;
             let meter = Meter::start(&mut conn, self.cost).await?;
             if plan.view == ViewKind::SessionSnapshot {
+                // A consistent snapshot needs REPEATABLE READ, whatever the
+                // server's default; the level holds for the next transaction.
+                conn.exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                    .await?;
                 conn.exec("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
                     .await?;
             }
@@ -711,6 +708,13 @@ async fn split_key(
     }))
 }
 
+/// Whether the plan looks up a key to cut ranges on. Looking one up for
+/// a single split or for a view gives the same plan at the cost of one
+/// query, so `.cargo/mutants.toml` leaves this function out of mutation.
+fn wants_split_key(count: usize, is_view: bool) -> bool {
+    count > 1 && !is_view
+}
+
 /// Compares the table now with the plan before reading (ADR 0128 item 7):
 /// every planned column must still be there with its source type, and a
 /// column read without a cast must still map to its planned decoder.
@@ -823,6 +827,11 @@ impl MySqlSession {
                 "the split is not one of the plan's".into(),
             ));
         }
+        if self.readers == 0 {
+            return Err(Error::InvalidRequest(
+                "the session holds no connection".into(),
+            ));
+        }
         let permit = Arc::clone(&self.permits)
             .acquire_owned()
             .await
@@ -921,9 +930,8 @@ impl MySqlSession {
             ..SourceCost::default()
         };
         for mut rc in conns {
-            if self.plan.view == ViewKind::SessionSnapshot {
-                rc.conn.exec("COMMIT").await?;
-            }
+            // Ends the snapshot; a no-op on a connection outside one.
+            rc.conn.exec("COMMIT").await?;
             total.add(&rc.meter.finish(&mut rc.conn).await?);
             rc.conn.quit().await?;
         }

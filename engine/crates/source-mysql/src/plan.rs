@@ -109,7 +109,7 @@ fn key_splits(key: &KeyStats, count: usize, rows: u64) -> Result<Vec<Split>, Str
 }
 
 fn to_i64(v: i128) -> i64 {
-    i64::try_from(v).unwrap_or(if v < 0 { i64::MIN } else { i64::MAX })
+    i64::try_from(v).unwrap_or(if v.is_negative() { i64::MIN } else { i64::MAX })
 }
 
 #[cfg(test)]

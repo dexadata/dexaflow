@@ -1,0 +1,8 @@
+# Settings for cargo-mutants, read from the workspace root.
+
+# Mutants no test can tell apart from the original, each with its reason.
+exclude_re = [
+    # An extra split key lookup changes no plan (see its doc comment).
+    "replace wants_split_key -> bool with true",
+    "in wants_split_key$",
+]

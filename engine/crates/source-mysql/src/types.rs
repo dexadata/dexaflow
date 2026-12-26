@@ -226,8 +226,12 @@ pub(crate) fn map_column(c: &SourceColumn) -> Result<Decoder, String> {
         "float" => Decoder::Float32,
         "double" | "real" => Decoder::Float64,
         "decimal" | "numeric" => {
-            let p = c.precision.and_then(|p| u8::try_from(p).ok()).unwrap_or(0);
-            let s = c.scale.and_then(|s| i8::try_from(s).ok()).unwrap_or(-1);
+            let (Some(p), Some(s)) = (
+                c.precision.and_then(|p| u8::try_from(p).ok()),
+                c.scale.and_then(|s| i8::try_from(s).ok()),
+            ) else {
+                return Err("a decimal without precision and scale".into());
+            };
             decimal(p, s).ok_or_else(|| {
                 format!("precision {p} and scale {s} are outside what MySQL defines")
             })?
@@ -490,6 +494,11 @@ mod tests {
         assert!(map_column(&c).is_err());
         c.scale = Some(5);
         assert!(map_column(&c).is_ok());
+        c.scale = None;
+        assert_eq!(
+            map_column(&c),
+            Err("a decimal without precision and scale".into())
+        );
     }
 
     #[test]
