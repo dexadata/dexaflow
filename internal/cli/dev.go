@@ -308,8 +308,9 @@ func warnIfExposed(out io.Writer, host, adminHash string) {
 
 // announceReady prints, once the control plane is up, a prominent block with the
 // URL to open, the login, and the watched project path — so they are not lost
-// above the provisioning output. When the friendly name leoflow.local resolves it
-// is shown too; otherwise a one-line tip explains how to enable it.
+// above the provisioning output. When the friendly name dexaflow.local (or the
+// leoflow.local of an older setup) resolves it is shown too; otherwise a
+// one-line tip explains how to enable it.
 //
 // inherited is how many DAGs were already registered in the local database when
 // this session started — leftovers from earlier runs, which keep scheduling and
@@ -331,8 +332,9 @@ func announceReady(out io.Writer, host string, port int, adminEmail, dir string,
 	devPrintf(out, "      open:    %s\n", displayURL(host, port))
 	// Without an admin the server answers loopback names only (no-auth mode),
 	// so the friendly name would be refused.
-	if adminEmail != "" && friendlyResolves() {
-		devPrintf(out, "      or:      %s\n", fmt.Sprintf("http://%s:%d", friendlyHost, port))
+	friendly, resolves := resolvedFriendlyHost()
+	if adminEmail != "" && resolves {
+		devPrintf(out, "      or:      %s\n", fmt.Sprintf("http://%s:%d", friendly, port))
 	}
 	devPrintf(out, "      login:   %s\n", login)
 	devPrintf(out, "      project: %s\n", project)
@@ -343,7 +345,7 @@ func announceReady(out io.Writer, host string, port int, adminEmail, dir string,
 		}
 		devPrintf(out, "      state:   %d %s registered by earlier sessions (they still run; --fresh starts empty)\n", inherited, noun)
 	}
-	if !friendlyResolves() {
+	if !resolves {
 		devPrintf(out, "      tip: for %s, add '127.0.0.1 %s' to /etc/hosts (sudo).\n",
 			friendlyHost, friendlyHost)
 	}
@@ -351,15 +353,32 @@ func announceReady(out io.Writer, host string, port int, adminEmail, dir string,
 }
 
 // friendlyHost is the convenience hostname Dexaflow suggests for the local UI.
-const friendlyHost = "leoflow.local"
+const friendlyHost = "dexaflow.local"
 
-// friendlyResolves reports whether leoflow.local resolves on this machine, so the
-// ready banner only offers it when it actually works (a hosts entry or mDNS).
-// A variable so tests can pin the answer.
-var friendlyResolves = func() bool {
+// legacyFriendlyHost is the name suggested before the rename. A machine whose
+// hosts file already maps it keeps being offered it, so nobody has to edit
+// /etc/hosts again.
+const legacyFriendlyHost = "leoflow.local"
+
+// resolvedFriendlyHost returns the friendly name to offer: friendlyHost when it
+// resolves, else legacyFriendlyHost when that one does. The bool is false
+// when neither resolves.
+func resolvedFriendlyHost() (string, bool) {
+	for _, h := range []string{friendlyHost, legacyFriendlyHost} {
+		if friendlyResolves(h) {
+			return h, true
+		}
+	}
+	return friendlyHost, false
+}
+
+// friendlyResolves reports whether host resolves on this machine, so the ready
+// banner only offers a friendly name when it actually works (a hosts entry or
+// mDNS). A variable so tests can pin the answer.
+var friendlyResolves = func(host string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	addrs, err := net.DefaultResolver.LookupHost(ctx, friendlyHost)
+	addrs, err := net.DefaultResolver.LookupHost(ctx, host)
 	return err == nil && len(addrs) > 0
 }
 
