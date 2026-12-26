@@ -42,10 +42,6 @@ exceptions = [
     # of TLS to a Postgres source. CDLA-Permissive-2.0 is a permissive data
     # license.
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
-    # webpki-root-certs: the same Mozilla roots as certificates, which
-    # object_store's HTTP client falls back to where the platform has no
-    # store.
-    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
 ]
 
 [bans]

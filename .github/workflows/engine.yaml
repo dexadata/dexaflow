@@ -84,20 +84,10 @@ jobs:
     # 7); their tests fail under CI when a server is missing. The Postgres
     # kit connects in plain text; its TLS test reaches the same server as
     # localhost, with the root the first step makes; the MySQL kit does the
-    # same. MySQL 8.4 is the long term release; the kit also passed on 9.7. RustFS
-    # stands in for S3: the object storage kit runs on it and on a local
-    # folder.
-    services:
-      s3:
-        image: mirror.gcr.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
-        env:
-          RUSTFS_ACCESS_KEY: engine
-          RUSTFS_SECRET_KEY: engine-secret
-        ports: [9000:9000]
+    # same. MySQL 8.4 is the long term release; the kit also passed on 9.7.
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
       DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED
-      DEXAFLOW_ENGINE_TEST_S3: http://engine:engine-secret@127.0.0.1:9000/engine-test
     defaults:
       run:
         working-directory: engine
@@ -209,19 +199,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/readers"
           "$RUNNER_TEMP/readers/bin/pip" install --quiet duckdb==2.0.1 'pyiceberg[pyarrow]==0.12.0'
           echo "DEXAFLOW_ICEBERG_READERS=$RUNNER_TEMP/readers/bin/python" >> "$GITHUB_ENV"
-
-      - name: Create the S3 test bucket
-        run: |
-          # The service has no health command of its own: wait for it, then
-          # create the bucket the kit writes under, one prefix per test.
-          for _ in $(seq 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 "aws:amz:us-east-1:s3" \
-              --user engine:engine-secret -X PUT http://127.0.0.1:9000/engine-test || true)
-            case "$code" in 200|409) exit 0 ;; esac
-            sleep 2
-          done
-          echo "the S3 service did not answer" >&2
-          exit 1
 
       - name: Format
         run: cargo fmt --all -- --check
