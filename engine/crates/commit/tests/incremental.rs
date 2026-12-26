@@ -490,3 +490,59 @@ async fn a_broken_copy_never_stops_the_plan() {
         sink.read_cursor().await.unwrap()
     );
 }
+
+/// A copy whose first write lets a later generation publish before the
+/// commit task reads the head again, as a slow copy store would.
+struct RacedCopy<'a> {
+    sink: &'a ParquetSink,
+    inner: MemoryCopy,
+    raced: Mutex<bool>,
+}
+
+impl CursorCopy for RacedCopy<'_> {
+    async fn read(&self, stream: &StreamRef) -> Result<Option<SinkHead>, Error> {
+        self.inner.read(stream).await
+    }
+
+    async fn write(&self, stream: &StreamRef, head: Option<&SinkHead>) -> Result<(), Error> {
+        let first = !std::mem::replace(&mut *self.raced.lock().unwrap(), true);
+        if first {
+            run_once(self.sink, &self.inner, &[1, 2, 3], "r2").await;
+        }
+        self.inner.write(stream, head).await
+    }
+}
+
+/// The commit task reads the head again after writing the copy, so a
+/// generation that published meanwhile is what the copy ends with.
+#[tokio::test]
+async fn a_head_that_moves_while_the_copy_is_written_is_copied_again() {
+    let (_, sink) = fixture();
+    let copy = RacedCopy {
+        sink: &sink,
+        inner: MemoryCopy::default(),
+        raced: Mutex::new(false),
+    };
+    let first = plan(&sink, &copy.inner, &[1, 2], "r1").await;
+    let marker = stage(&sink, &first).await;
+    let report = run_commit_task_with_copy(
+        &sink,
+        first.commit_plan(),
+        &[marker],
+        &AssumeLive,
+        &copy,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, CommitOutcome::Applied);
+    assert!(report.copied);
+    assert_eq!(
+        copy.read(&stream()).await.unwrap(),
+        sink.read_cursor().await.unwrap()
+    );
+    assert_eq!(
+        copy.read(&stream()).await.unwrap().unwrap().cursor,
+        Some(Cursor("3".into()))
+    );
+}
