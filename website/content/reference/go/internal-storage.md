@@ -2190,14 +2190,19 @@ type RedisSentinelOptions struct {
 ```
 
 <a name="ReencryptResult"></a>
-## type [ReencryptResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L13-L21>)
+## type [ReencryptResult](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L13-L26>)
 
 ReencryptResult counts what one boot\-time re\-encryption pass did.
 
 ```go
 type ReencryptResult struct {
-    // Migrated is the number of rows rewritten under the primary key.
+    // Migrated is the number of rows rewritten because a previous key opened
+    // them: what a key rotation moves.
     Migrated int
+    // Converted is the number of rows rewritten only into the configured
+    // ciphertext format (secret_ciphertext_format, #2808), under the key that
+    // already opened them. No key moved, so they do not finish a rotation.
+    Converted int
     // Skipped is the number of rows a concurrent writer changed between the
     // pass's read and its write; they were left to that writer.
     Skipped int
@@ -2207,7 +2212,7 @@ type ReencryptResult struct {
 ```
 
 <a name="ReencryptResult.Clean"></a>
-### func \(ReencryptResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L25>)
+### func \(ReencryptResult\) [Clean](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L30>)
 
 ```go
 func (r ReencryptResult) Clean() bool
@@ -3083,7 +3088,7 @@ func (r *Repository) RecordUserCreatedAudit(ctx context.Context, tenant, actorUs
 RecordUserCreatedAudit logs an account creation with the acting admin as the owner and the new account's email and granted roles in metadata, scoped to the "user" resource so account\-management actions are visible in the Audit Log. The roles arrive as a single comma\-joined string \(empty when none were granted\).
 
 <a name="Repository.ReencryptSecrets"></a>
-### func \(\*Repository\) [ReencryptSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L47>)
+### func \(\*Repository\) [ReencryptSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/reencrypt.go#L52>)
 
 ```go
 func (r *Repository) ReencryptSecrets(ctx context.Context) (ReencryptResult, error)
