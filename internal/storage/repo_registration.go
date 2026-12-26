@@ -262,19 +262,30 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 	if err := qtx.SetCurrentDagVersion(ctx, queries.SetCurrentDagVersionParams{ID: dag.ID, CurrentVersionID: version.ID, TenantID: tid}); err != nil {
 		return registerOutcome{}, fmt.Errorf("setting current version: %w", err)
 	}
-	created, err := createConnectionPools(ctx, qtx, tid, spec, reg.connectionPoolSlots)
+	created, perr := createPoolsAndAudit(ctx, qtx, tid, actor, reg)
+	if perr != nil {
+		return registerOutcome{}, perr
+	}
+	out.Created, out.wrote, out.CreatedPools = true, true, created
+	return out, nil
+}
+
+// createPoolsAndAudit ends the register of a new version: it creates the
+// connection pools the version reads that the tenant lacks, and writes the
+// register's audit entry, which names the pools it created.
+func createPoolsAndAudit(ctx context.Context, qtx *queries.Queries, tid, actor pgtype.UUID, reg registration) ([]string, error) {
+	created, err := createConnectionPools(ctx, qtx, tid, reg.spec, reg.connectionPoolSlots)
 	if err != nil {
-		return registerOutcome{}, err
+		return nil, err
 	}
 	fields := reg.auditFields()
 	if len(created) > 0 {
 		fields["created_pools"] = created
 	}
-	if err := writeDagAudit(ctx, qtx, tid, actor, "dag.version.register", spec.DagID, fields); err != nil {
-		return registerOutcome{}, err
+	if err := writeDagAudit(ctx, qtx, tid, actor, "dag.version.register", reg.spec.DagID, fields); err != nil {
+		return nil, err
 	}
-	out.Created, out.wrote, out.CreatedPools = true, true, created
-	return out, nil
+	return created, nil
 }
 
 // createConnectionPools creates, with slots slots, the pool of every

@@ -371,12 +371,7 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 	if got.SpecHash != "" {
 		hash = got.SpecHash
 	}
-	for _, pool := range got.CreatedPools {
-		warnings = append(warnings, fmt.Sprintf("created pool %s with %d slots: it limits the concurrent reads of every stream on that connection; edit the pool to change the limit", pool, admission.connectionPoolSlots))
-	}
-	for _, kind := range *marked {
-		warnings = append(warnings, fmt.Sprintf("this version's tasks receive only the %s they declare: without use:%s a deploy cannot give the DAG the whole %s vault its current version does not receive", kind, strings.TrimSuffix(kind, "s"), strings.TrimSuffix(kind, "s")))
-	}
+	warnings = append(warnings, registerNotes(got.CreatedPools, admission.connectionPoolSlots, *marked)...)
 	resp := versionResponse{DagID: spec.DagID, Version: spec.DagVersion, SpecHash: hash, Created: got.Created, DagCreated: got.DagCreated, IsPaused: got.IsPaused,
 		Execution: execution.report(&spec, got.Created && !got.DagCreated, got.IsPaused), Warnings: warnings}
 	if dryRun != nil {
@@ -389,6 +384,20 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 		status = http.StatusCreated
 	}
 	c.JSON(status, resp)
+}
+
+// registerNotes are the warnings a register adds once it ran: each
+// connection pool it created with slots slots (ADR 0128 item 4), then each
+// secret kind its secret-use gate held the version to.
+func registerNotes(createdPools []string, slots int, marked []string) []string {
+	notes := make([]string, 0, len(createdPools)+len(marked))
+	for _, pool := range createdPools {
+		notes = append(notes, fmt.Sprintf("created pool %s with %d slots: it limits the concurrent reads of every stream on that connection; edit the pool to change the limit", pool, slots))
+	}
+	for _, kind := range marked {
+		notes = append(notes, fmt.Sprintf("this version's tasks receive only the %s they declare: without use:%s a deploy cannot give the DAG the whole %s vault its current version does not receive", kind, strings.TrimSuffix(kind, "s"), strings.TrimSuffix(kind, "s")))
+	}
+	return notes
 }
 
 // secretStamp is the register's SecretGate for gate, nil when the gate lets
