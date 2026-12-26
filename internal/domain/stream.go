@@ -104,8 +104,9 @@ type StreamSpec struct {
 // TaskStream is a stream task's dag.json `stream` property: which stream of
 // the DAG the task belongs to and its part of the commit protocol.
 type TaskStream struct {
-	// Name is the stream, a key of DAGSpec.Streams and the id of its task
-	// group.
+	// Name is the stream, a key of DAGSpec.Streams. It is not always the id
+	// of the stream's task group: inside a dag.py TaskGroup the group id is
+	// prefixed ("load.orders") while Name stays "orders".
 	Name string `json:"name"`
 	// Role is the part of the commit protocol this task performs.
 	Role StreamRole `json:"role"`

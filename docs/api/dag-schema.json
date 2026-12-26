@@ -378,7 +378,7 @@
           "required": ["name", "role"],
           "additionalProperties": false,
           "properties": {
-            "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$", "description": "A key of streams, also the id of the stream's task group." },
+            "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$", "description": "A key of streams. The stream's task group id may differ, prefixed by an enclosing task group." },
             "role": { "type": "string", "enum": ["plan", "data", "commit"] }
           }
         },
