@@ -1300,6 +1300,11 @@ func applyTaskOverride(task *domain.TaskSpec, o *domain.TaskConfig) {
 		if conn := dbtProfileConn(task.Entrypoint); conn != "" && !containsString(task.Connections, conn) {
 			task.Connections = append(task.Connections, conn)
 		}
+		// A remote task submits through its own connection (ADR 0130 item 7),
+		// a dependency of the same kind: re-add it too.
+		if task.Remote != nil && !containsString(task.Connections, task.Remote.ConnID) {
+			task.Connections = append(task.Connections, task.Remote.ConnID)
+		}
 	}
 	if len(o.Variables) > 0 {
 		task.Variables = o.Variables
@@ -1371,7 +1376,7 @@ func validateDAGFile(path string) error {
 	if err := spec.ValidateSchedule(); err != nil {
 		return fmt.Errorf("produced %s is invalid: %w", path, err)
 	}
-	return nil
+	return checkEngineTasksCompile(&spec)
 }
 
 // embedSource reads the produced dag.json and the original dag.py and stores the
