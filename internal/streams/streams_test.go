@@ -178,7 +178,7 @@ func TestRenderTasks(t *testing.T) {
 	s.SafetyLagSeconds = &lag
 	s.OnSchemaChange = "add_columns"
 	s.Sink.Format = ""
-	tasks, group := Render(Input{Name: "orders", Config: s, SQL: "select 1", Upstream: []string{"extract"}})
+	tasks, group, def := Render(Input{Name: "orders", Config: s, SQL: "select 1", Upstream: []string{"extract"}})
 
 	if !reflect.DeepEqual(group, domain.TaskGroupSpec{GroupID: "orders"}) {
 		t.Fatalf("group = %+v", group)
@@ -199,52 +199,52 @@ func TestRenderTasks(t *testing.T) {
 		if !reflect.DeepEqual(task.Connections, []string{"lake", "pg"}) {
 			t.Errorf("%s connections %v", task.TaskID, task.Connections)
 		}
-		var transform *domain.StreamTransform
-		if wantRoles[i] == domain.StreamRoleData {
-			transform = &domain.StreamTransform{SQL: "select 1"}
-		}
-		want := &domain.StreamSpec{
-			Name: "orders", Role: wantRoles[i],
-			Source:       domain.StreamSource{ConnID: "pg", Table: "public.orders"},
-			Transform:    transform,
-			Sink:         domain.StreamSink{ConnID: "lake", Path: "orders/", Format: "parquet"},
-			Mode:         domain.StreamModeMerge,
-			Key:          []string{"id"},
-			CursorColumn: "updated_at", SafetyLagSeconds: &lag, OnSchemaChange: "add_columns",
-		}
-		if !reflect.DeepEqual(task.Stream, want) {
-			t.Errorf("%s stream = %+v\nwant %+v", task.TaskID, task.Stream, want)
+		if want := (&domain.TaskStream{Name: "orders", Role: wantRoles[i]}); !reflect.DeepEqual(task.Stream, want) {
+			t.Errorf("%s stream = %+v, want %+v", task.TaskID, task.Stream, want)
 		}
 	}
-	// Each task owns its spec: changing one never changes another.
-	tasks[0].Stream.Key[0] = "changed"
-	if tasks[1].Stream.Key[0] != "id" || s.Key[0] != "id" {
-		t.Fatal("tasks share the key slice")
+	want := domain.StreamSpec{
+		Source:       domain.StreamSource{ConnID: "pg", Table: "public.orders"},
+		Transform:    &domain.StreamTransform{SQL: "select 1"},
+		Sink:         domain.StreamSink{ConnID: "lake", Path: "orders/", Format: "parquet"},
+		Mode:         domain.StreamModeMerge,
+		Key:          []string{"id"},
+		CursorColumn: "updated_at", SafetyLagSeconds: &lag, OnSchemaChange: "add_columns",
+	}
+	if !reflect.DeepEqual(def, want) {
+		t.Errorf("definition = %+v\nwant %+v", def, want)
+	}
+	// The definition owns its slices and pointers: changing it never
+	// changes the config.
+	def.Key[0] = "changed"
+	*def.SafetyLagSeconds = 1
+	if s.Key[0] != "id" || *s.SafetyLagSeconds != 60 {
+		t.Fatal("the definition shares memory with the config")
 	}
 }
 
 func TestRenderDefaults(t *testing.T) {
 	s := stream()
 	s.Sink.Connection = "pg"
-	tasks, _ := Render(Input{Name: "o", Config: s, Parent: "outer"})
+	tasks, _, def := Render(Input{Name: "o", Config: s, Parent: "outer"})
 	plan := tasks[0]
 	if plan.DependsOn != nil {
 		t.Errorf("plan with no upstream depends on %v", plan.DependsOn)
 	}
-	if plan.Stream.Transform != nil {
+	if def.Transform != nil {
 		t.Error("no SQL must render no transform")
 	}
-	if plan.Stream.Mode != domain.StreamModeReplace || plan.Stream.OnSchemaChange != "fail" || plan.Stream.Sink.Format != "parquet" {
-		t.Errorf("defaults not applied: %+v", plan.Stream)
+	if def.Mode != domain.StreamModeReplace || def.OnSchemaChange != "fail" || def.Sink.Format != "parquet" {
+		t.Errorf("defaults not applied: %+v", def)
 	}
 	if !reflect.DeepEqual(plan.Connections, []string{"pg"}) {
 		t.Errorf("one connection used twice must be declared once: %v", plan.Connections)
 	}
-	_, group := Render(Input{Name: "o", ID: "outer.o", Config: s, Parent: "outer"})
+	_, group, _ := Render(Input{Name: "o", ID: "outer.o", Config: s, Parent: "outer"})
 	if group.GroupID != "outer.o" || group.Parent != "outer" {
 		t.Errorf("group = %+v", group)
 	}
-	nested, _ := Render(Input{Name: "o", ID: "outer.o", Config: s, Parent: "outer"})
+	nested, _, _ := Render(Input{Name: "o", ID: "outer.o", Config: s, Parent: "outer"})
 	if nested[2].TaskID != "outer.o.commit" || nested[2].Stream.Name != "o" || nested[1].DependsOn[0] != "outer.o.plan" {
 		t.Errorf("nested ids: %s %s %v", nested[2].TaskID, nested[2].Stream.Name, nested[1].DependsOn)
 	}

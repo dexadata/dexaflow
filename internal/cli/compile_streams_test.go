@@ -114,10 +114,10 @@ func TestCompileStreamsOnlyWithNoPython(t *testing.T) {
 			if spec.Schedule == nil || *spec.Schedule != "@hourly" || spec.StartDate != "2026-01-01T00:00:00Z" || spec.MaxActiveRuns != 1 {
 				t.Errorf("DAG fields: %v %q %d", spec.Schedule, spec.StartDate, spec.MaxActiveRuns)
 			}
-			if got := spec.Tasks[1].Stream.Transform.SQL; got != "select id, name from input\n" {
+			if got := spec.Streams["customers"].Transform.SQL; got != "select id, name from input\n" {
 				t.Errorf("sql_file not carried: %q", got)
 			}
-			if got := spec.Tasks[4].Stream.Transform.SQL; got != "select * from input where id > 0\n" {
+			if got := spec.Streams["orders"].Transform.SQL; got != "select * from input where id > 0\n" {
 				t.Errorf("convention SQL not carried: %q", got)
 			}
 			if r := spec.Tasks[4].Retries; r == nil || *r != 4 {

@@ -134,10 +134,11 @@ type Input struct {
 }
 
 // Render returns the plan, data and commit tasks of one stream, in that
-// order and chained, and its task group (ADR 0126 item 12). Every task
-// declares the stream's connections, sorted and once each, and carries its
-// own copy of the stream spec; the SQL rides on the data task only.
-func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec) {
+// order and chained, its task group (ADR 0126 item 12) and its definition,
+// the entry of DAGSpec.Streams under in.Name. Every task declares the
+// stream's connections, sorted and once each, and names the stream and its
+// role only, so dag.json holds the definition and its SQL once per stream.
+func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec, domain.StreamSpec) {
 	id := in.ID
 	if id == "" {
 		id = in.Name
@@ -153,11 +154,11 @@ func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec) {
 			DependsOn:   slices.Clone(prev),
 			TaskGroup:   id,
 			Connections: slices.Clone(conns),
-			Stream:      spec(in.Name, role, in.Config, in.SQL),
+			Stream:      &domain.TaskStream{Name: in.Name, Role: role},
 		})
 		prev = []string{taskID}
 	}
-	return tasks, domain.TaskGroupSpec{GroupID: id, Parent: in.Parent}
+	return tasks, domain.TaskGroupSpec{GroupID: id, Parent: in.Parent}, spec(in.Config, in.SQL)
 }
 
 // Connections returns the managed connections a stream uses, sorted, each
@@ -168,10 +169,8 @@ func Connections(s *domain.StreamConfig) []string {
 	return slices.Compact(conns)
 }
 
-func spec(name string, role domain.StreamRole, s *domain.StreamConfig, sql string) *domain.StreamSpec {
-	out := &domain.StreamSpec{
-		Name: name,
-		Role: role,
+func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
+	out := domain.StreamSpec{
 		Source: domain.StreamSource{
 			ConnID: s.Source.Connection,
 			Table:  s.Source.Table,
@@ -188,9 +187,7 @@ func spec(name string, role domain.StreamRole, s *domain.StreamConfig, sql strin
 		OnSchemaChange:   orDefault(s.OnSchemaChange, domain.StreamSchemaFail),
 		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
 	}
-	// Only the data task applies the transform, so only it carries the SQL:
-	// the text is in dag.json once per stream, not once per task.
-	if sql != "" && role == domain.StreamRoleData {
+	if sql != "" {
 		out.Transform = &domain.StreamTransform{SQL: sql}
 	}
 	return out
