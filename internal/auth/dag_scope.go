@@ -59,7 +59,8 @@ var everyDAGProbes = []string{"a", "Z", "0", "_", ".", "-", "a.b-c_9"}
 // alone matches only one-character ids, so it is not refused.
 func matchesEveryDAG(p string) bool {
 	for _, id := range everyDAGProbes {
-		if ok, _ := path.Match(p, id); !ok {
+		// A malformed pattern is refused by the check before this one.
+		if ok, err := path.Match(p, id); err != nil || !ok {
 			return false
 		}
 	}
