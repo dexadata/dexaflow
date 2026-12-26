@@ -85,6 +85,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d \*DAGSpec\) DeclaresCallback\(kind string\) bool](<#DAGSpec.DeclaresCallback>)
   - [func \(d DAGSpec\) RunParams\(task TaskSpec, conf json.RawMessage\) \(json.RawMessage, error\)](<#DAGSpec.RunParams>)
   - [func \(d \*DAGSpec\) SecretReach\(kind, policy string\) SecretReach](<#DAGSpec.SecretReach>)
+  - [func \(d \*DAGSpec\) TaskGroupLeaves\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupLeaves>)
   - [func \(d \*DAGSpec\) TaskGroupRoots\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupRoots>)
   - [func \(d \*DAGSpec\) Validate\(\) error](<#DAGSpec.Validate>)
   - [func \(d \*DAGSpec\) ValidateSchedule\(\) error](<#DAGSpec.ValidateSchedule>)
@@ -1180,7 +1181,7 @@ type CIOIDCIssuer struct {
 ```
 
 <a name="CalendarBucket"></a>
-## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L279-L283>)
+## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L285-L289>)
 
 CalendarBucket counts a DAG's runs in one state over one day or hour of their logical date, for the calendar tab \(\#1929\).
 
@@ -1193,7 +1194,7 @@ type CalendarBucket struct {
 ```
 
 <a name="CalendarRange"></a>
-## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L287-L289>)
+## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L293-L295>)
 
 CalendarRange bounds the logical dates a calendar reads; a nil bound is open.
 
@@ -1600,6 +1601,15 @@ func (d *DAGSpec) SecretReach(kind, policy string) SecretReach
 
 SecretReach is what this version's tasks receive of kind \(SecretKindVariables or SecretKindConnections\) under policy, mirroring the agent's delivery: off delivers the whole vault; permissive delivers it to a task that declares nothing of the kind, unless the version is marked declared\-only for it; enforce delivers only declared names. A task's own declaration wins over the DAG's, which it inherits when it declares none. The DAG\-level declaration counts as reached too: a privileged deploy declared it for the DAG, so a task may take it up later.
 
+<a name="DAGSpec.TaskGroupLeaves"></a>
+### func \(\*DAGSpec\) [TaskGroupLeaves](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_group.go#L101>)
+
+```go
+func (d *DAGSpec) TaskGroupLeaves() map[string][]string
+```
+
+TaskGroupLeaves maps each task group of the DAG to its leaf tasks, as Airflow's TaskGroup.leaves: the tasks in the group or in a group nested in it that no task of the group depends on, in the DAG's task order. The graph view joins a group's downstream edges on them. Nil when the DAG declares no group.
+
 <a name="DAGSpec.TaskGroupRoots"></a>
 ### func \(\*DAGSpec\) [TaskGroupRoots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_group.go#L67>)
 
@@ -1700,7 +1710,7 @@ type DagPromotion struct {
 ```
 
 <a name="DagRegistered"></a>
-## type [DagRegistered](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L193-L200>)
+## type [DagRegistered](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L193-L206>)
 
 DagRegistered is the outcome of a register: whether a new version was created \(false when the content was already registered\), whether the register created the DAG itself \(its first version\), and the DAG's is\_paused afterwards. For a dry run each field is what the register would have done.
 
@@ -1712,6 +1722,12 @@ type DagRegistered struct {
     // SpecHash is the hash the version is stored under: the request's, or
     // the hash after SecretGate marked the spec.
     SpecHash string
+    // Current reports whether the registered content is the DAG's current
+    // version afterwards; CurrentVersion is that current version's label.
+    // A register of content an older version already holds creates nothing
+    // and leaves another version current.
+    Current        bool
+    CurrentVersion string
 }
 ```
 
@@ -1738,7 +1754,7 @@ type DagRegistration struct {
 ```
 
 <a name="DagRun"></a>
-## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L203-L225>)
+## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L209-L231>)
 
 DagRun is an execution of a DAG, identified by dag\_id \+ run\_id.
 
@@ -2935,7 +2951,7 @@ type Resources struct {
 ```
 
 <a name="RunTaskInstance"></a>
-## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L271-L275>)
+## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L277-L281>)
 
 RunTaskInstance is a task instance listed across a DAG's runs \(\#1929\), with what its run adds: the run's logical date and the label of the version the run is pinned to.
 
@@ -3184,7 +3200,7 @@ type TaskGroupSpec struct {
 ```
 
 <a name="TaskInstance"></a>
-## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L228-L266>)
+## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L234-L272>)
 
 TaskInstance is an execution of a task within a DagRun.
 

@@ -162,6 +162,9 @@ func (r *Repository) RegisterDagVersionAs(ctx context.Context, tenant string, re
 	// Rollback after a successful commit is a no-op; on any early return (409,
 	// identical hash, failed write) it undoes everything this register wrote.
 	defer func() { _ = tx.Rollback(ctx) }() //nolint:errcheck // best-effort; the commit path returns the meaningful error
+	if herr := holdMaxDags(ctx, r.q.WithTx(tx), tid, spec.DagID); herr != nil {
+		return domain.DagRegistered{}, herr
+	}
 	got, err := registerDagVersionTx(ctx, r.q.WithTx(tx), tid, registration{
 		spec: spec, specHash: reg.SpecHash, specJSON: specJSON,
 		paused: paused, pausedOverride: reg.IsPaused != nil, actor: actorUUID(reg.ActorUserID),
@@ -221,10 +224,12 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 		}
 		out.IsPaused, out.wrote = reg.paused, true
 	}
-	if _, verr := qtx.GetDagVersionByHash(ctx, queries.GetDagVersionByHashParams{DagID: dag.ID, SpecHash: specHash, TenantID: tid}); verr == nil {
+	found, err := sameContentRegistered(ctx, qtx, tid, dag, specHash, &out)
+	if err != nil {
+		return registerOutcome{}, err
+	}
+	if found {
 		return out, nil
-	} else if !errors.Is(verr, pgx.ErrNoRows) {
-		return registerOutcome{}, fmt.Errorf("checking existing version: %w", verr)
 	}
 	buildInfo, err := reg.buildInfoJSON()
 	if err != nil {
@@ -241,19 +246,7 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 		BuildInfo:      buildInfo,
 	})
 	if err != nil {
-		// A collision on dag_versions_unique (dag_id, version) means the same
-		// version string was pushed with different content, the hash dedup above
-		// only short-circuits identical re-pushes. Versions are immutable, so this
-		// is a genuine conflict, not an overwrite: map it to domain.ErrConflict
-		// so the API answers 409 instead of 500 (#746, where it also leaked the
-		// raw 23505, which #961 closed for every code). Bump --dag-version to
-		// push new content.
-		if errors.Is(mapConflict(err), domain.ErrConflict) {
-			return registerOutcome{}, domain.Safef(domain.ErrConflict,
-				"version %q of dag %q is already registered with other content (another spec or image); versions are immutable, so register this content under a new label",
-				spec.DagVersion, spec.DagID)
-		}
-		return registerOutcome{}, fmt.Errorf("inserting version: %w", err)
+		return registerOutcome{}, insertVersionError(err, spec)
 	}
 	meta.ID, meta.TenantID = dag.ID, tid
 	if err := qtx.UpdateDagMetadata(ctx, meta); err != nil {
@@ -266,7 +259,57 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 		return registerOutcome{}, err
 	}
 	out.Created, out.wrote = true, true
+	out.Current, out.CurrentVersion = true, spec.DagVersion
 	return out, nil
+}
+
+// insertVersionError is the error of a failed version insert. A collision on
+// dag_versions_unique (dag_id, version) means the same version string was
+// pushed with different content, the hash dedup above only short-circuits
+// identical re-pushes. Versions are immutable, so this is a genuine conflict,
+// not an overwrite: it maps to domain.ErrConflict so the API answers 409
+// instead of 500 (#746, where it also leaked the raw 23505, which #961 closed
+// for every code). Bump --dag-version to push new content.
+func insertVersionError(err error, spec domain.DAGSpec) error {
+	if errors.Is(mapConflict(err), domain.ErrConflict) {
+		return domain.Safef(domain.ErrConflict,
+			"version %q of dag %q is already registered with other content (another spec or image); versions are immutable, so register this content under a new label",
+			spec.DagVersion, spec.DagID)
+	}
+	return fmt.Errorf("inserting version: %w", err)
+}
+
+// sameContentRegistered reports whether dag already has a version with
+// specHash, and if so fills out with whether that version is current and the
+// current version's label: a register of content already there writes
+// nothing.
+func sameContentRegistered(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, dag queries.Dag, specHash string, out *registerOutcome) (bool, error) {
+	existing, err := qtx.GetDagVersionByHash(ctx, queries.GetDagVersionByHashParams{DagID: dag.ID, SpecHash: specHash, TenantID: tid})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("checking existing version: %w", err)
+	}
+	out.Current = existing.ID == dag.CurrentVersionID
+	label, err := currentLabel(ctx, qtx, tid, dag)
+	if err != nil {
+		return false, err
+	}
+	out.CurrentVersion = label
+	return true, nil
+}
+
+// currentLabel is the label of dag's current version, "" when it has none.
+func currentLabel(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, dag queries.Dag) (string, error) {
+	if !dag.CurrentVersionID.Valid {
+		return "", nil
+	}
+	label, err := qtx.GetDagVersionLabel(ctx, queries.GetDagVersionLabelParams{ID: dag.CurrentVersionID, TenantID: tid})
+	if err != nil {
+		return "", fmt.Errorf("reading the current version: %w", err)
+	}
+	return label, nil
 }
 
 // setPausedByRegister sets is_paused of an existing DAG for a register that

@@ -1,0 +1,39 @@
+# engine
+
+The Rust workspace of Dexa Engine, the native runtime of Dexaflow for
+`stream` and `remote` tasks. The design is in ADR 0126 to ADR 0129 under
+`website/content/project/adrs/`.
+
+It is experimental and nothing in Dexaflow calls it yet. The binary,
+`dexaflow-engine`, reports its version and refuses every other invocation.
+
+## Working here
+
+The toolchain is pinned in `rust-toolchain.toml`; `rustup` installs it on the
+first `cargo` command run in this directory.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo llvm-cov --workspace --locked --fail-under-lines 90
+cargo mutants --workspace
+cargo deny check
+```
+
+These are the checks of `.github/workflows/engine.yaml`, which runs them only
+when a pull request touches this directory.
+
+## Rules
+
+The bar is the one the Go code has (ADR 0126 item 7).
+
+- Tests are written first, in their own commit (ADR 0011).
+- Mutation testing measures the tests (ADR 0101). A surviving mutant is a
+  missing test.
+- A pull request that adds or changes a data structure or an algorithm on a
+  data path states its time and memory cost in the description, and that
+  choice is reviewed before merge.
+- `unsafe` is forbidden at the workspace level. A module that needs it says
+  why at the top and is reviewed for it.
+- Dependencies start on their newest release and stay there; `deny.toml` is
+  the policy for advisories, licenses and sources.

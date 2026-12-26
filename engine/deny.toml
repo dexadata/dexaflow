@@ -1,0 +1,40 @@
+# Dependency policy of engine/ (ADR 0126 item 7), checked by `cargo deny check`
+# on every change and on a schedule: known advisories, licenses and where a
+# crate may come from.
+
+[graph]
+all-features = true
+
+[advisories]
+# Every advisory fails, unmaintained crates included. An exception is an entry
+# in `ignore` with the reason and the issue that tracks it.
+unmaintained = "all"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Licenses compatible with shipping inside an Apache-2.0 project. A crate
+# under anything else needs a decision, not a silent addition.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.93
+# The list is the policy, not a mirror of what is used today.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

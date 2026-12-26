@@ -14,6 +14,22 @@ updates:
     labels: ["dependencies", "go"]
     open-pull-requests-limit: 10
 
+  # Cargo, the Rust workspace of engine/ (ADR 0126). The engine starts on the
+  # newest release of every crate and stays there: weekly, one grouped pull
+  # request for compatible updates, and a pull request per major.
+  - package-ecosystem: cargo
+    directory: "/engine"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: "UTC"
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    labels: ["dependencies"]
+    open-pull-requests-limit: 10
+
   # GitHub Actions. "/" covers .github/workflows only; the composite action
   # users pin (setup-dexaflow) uses actions of its own, so its directory is
   # listed too.

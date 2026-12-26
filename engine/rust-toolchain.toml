@@ -1,0 +1,7 @@
+# The toolchain every build and every CI job of engine/ uses. Bumped by a
+# pull request like any other dependency; scripts and workflows read it from
+# here and pin nothing themselves.
+[toolchain]
+channel = "1.101.0"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
+profile = "minimal"

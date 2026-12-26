@@ -1,0 +1,12 @@
+[package]
+name = "dexaflow-engine"
+version = "0.0.0"
+description = "Dexa Engine: the native runtime of Dexaflow for stream and remote tasks"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
