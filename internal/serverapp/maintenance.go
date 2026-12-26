@@ -427,6 +427,17 @@ func startStagingGC(ctx context.Context, cs kubernetes.Interface, namespace stri
 	})
 }
 
+// startLiteStagingGC frees the Lite runs' staging directories on the
+// lifecycle startStagingGC frees the pod path's PVCs on: a succeeded run's at
+// once, a failed run's after stagingTTL.
+func startLiteStagingGC(ctx context.Context, exec *executor.SubprocessExecutor, leading func() bool, logger *slog.Logger) {
+	gatedtick.Start(ctx, "lite-staging-gc", stagingGCInterval, leading, logger, func() {
+		gatedtick.RunLeaderTick(ctx, "lite staging gc", stagingGCInterval, gatedtick.LeaderTickPoll, leading, logger, func(tctx context.Context) error {
+			return exec.GCStagingDirs(tctx, stagingTTL)
+		})
+	})
+}
+
 // alertHTTPTimeout bounds each on-failure alert POST so a slow or hung channel
 // endpoint cannot pile up detached alert goroutines (#424).
 const alertHTTPTimeout = 10 * time.Second
