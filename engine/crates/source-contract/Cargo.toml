@@ -1,7 +1,7 @@
 [package]
 name = "dexaflow-source-contract"
 version = "0.0.0"
-description = "Dexa Engine: the source side of the connector contract shared by the sources (ADR 0128, ADR 0129)"
+description = "Dexa Engine: what the sources share beside the core connector contract (ADR 0128, ADR 0129)"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,8 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-arrow-array = { version = "60.3.0", default-features = false }
-arrow-schema = { version = "60.3.0", default-features = false }
+dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 serde = { version = "1.0.230", features = ["derive"] }
 
 [dev-dependencies]

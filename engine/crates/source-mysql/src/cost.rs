@@ -10,7 +10,7 @@
 //! Schema, or a server with the consumer off, counts as unmeasured; any
 //! other error fails, it does not hide a fault.
 
-use dexaflow_source_contract::SourceCost;
+use dexaflow_engine_core::SourceCost;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
@@ -65,9 +65,11 @@ impl Meter {
             Self::Unmeasured => unmeasured(),
             Self::From(start) => match read(c).await? {
                 Some(end) => SourceCost {
-                    cpu_seconds: picos_to_seconds(end.saturating_sub(start)),
+                    // The Performance Schema does not split user and
+                    // system time: all of it is counted as user time.
+                    user_seconds: picos_to_seconds(end.saturating_sub(start)),
                     statements: 1,
-                    unmeasured_connections: 0,
+                    ..SourceCost::default()
                 },
                 None => unmeasured(),
             },

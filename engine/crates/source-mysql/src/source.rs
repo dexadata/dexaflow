@@ -30,16 +30,21 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
+use dexaflow_engine_core::{Estimate, SourceCost, SourcePlan, ViewKind};
 use dexaflow_source_contract::{
-    BatchLimits, ConnectionLimits, CursorValue, Estimate, Mode, OnSchemaChange, SchemaChange,
-    SourceCost, SplitRead, ViewKind, Window, choose_view, estimate_seconds, first_difference,
-    lower_bound, reader_connections, reconcile_schema, split_count, task_connections, upper_bound,
+    BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, SchemaChange, Window,
+    choose_view, estimate_seconds, first_difference, lower_bound, reader_connections,
+    reconcile_schema, split_count, task_connections, upper_bound,
 };
+use futures_util::Stream;
+use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -756,7 +761,35 @@ async fn check_schema(c: &mut Conn, plan: &Plan) -> Result<()> {
     }
 }
 
-impl dexaflow_source_contract::Source for MySqlSource {
+impl SourcePlan for Plan {
+    type Split = Split;
+
+    fn view(&self) -> ViewKind {
+        self.view
+    }
+
+    fn splits(&self) -> &[Split] {
+        &self.splits
+    }
+
+    fn max_data_tasks(&self) -> usize {
+        self.max_data_tasks
+    }
+
+    fn connections(&self) -> usize {
+        self.connections
+    }
+
+    fn estimate(&self) -> Estimate {
+        self.estimate
+    }
+
+    fn planning_cost(&self) -> SourceCost {
+        self.planning_cost
+    }
+}
+
+impl dexaflow_engine_core::Source for MySqlSource {
     type Request = PlanRequest;
     type Relation = Relation;
     type Plan = Plan;
@@ -890,7 +923,7 @@ impl MySqlSession {
                 ));
             }
         }
-        Ok(SplitReader {
+        Ok(SplitReader::new(Rows {
             decoder: RowDecoder::new(&self.plan.columns, self.batch),
             conn: Some(rc),
             stmt: id,
@@ -898,7 +931,7 @@ impl MySqlSession {
             table: self.plan.table.quoted(),
             done: false,
             _permit: permit,
-        })
+        }))
     }
 
     fn give_back(&self, rc: ReaderConn) {
@@ -939,6 +972,20 @@ impl MySqlSession {
     }
 }
 
+impl dexaflow_engine_core::Session for MySqlSession {
+    type Split = Split;
+    type Error = Error;
+    type Reader = SplitReader;
+
+    fn read(&self, split: &Split) -> impl Future<Output = Result<SplitReader>> + Send {
+        MySqlSession::read(self, split)
+    }
+
+    fn close(self) -> impl Future<Output = Result<SourceCost>> + Send {
+        MySqlSession::close(self)
+    }
+}
+
 fn map_read_error(table: &str, e: Error) -> Error {
     if e.server_code() == Some(ER_TABLE_DEF_CHANGED) {
         Error::DefinitionChanged {
@@ -949,8 +996,27 @@ fn map_read_error(table: &str, e: Error) -> Error {
     }
 }
 
-/// The read of one split.
+/// The read of one split: a stream of batches, pulled one at a time, so
+/// the caller sets the pace and the reader never holds more than its
+/// declared memory.
 pub struct SplitReader {
+    schema: SchemaRef,
+    table: String,
+    rows: u64,
+    state: ReaderState,
+}
+
+enum ReaderState {
+    /// Waiting for the next pull.
+    Idle(Box<Rows>),
+    /// Reading the next batch.
+    Busy(BoxFuture<'static, (Box<Rows>, Result<Option<RecordBatch>>)>),
+    /// The split ended or failed.
+    Done,
+}
+
+/// What the reading of a split holds between batches.
+struct Rows {
     decoder: RowDecoder,
     conn: Option<ReaderConn>,
     stmt: u32,
@@ -964,12 +1030,71 @@ impl std::fmt::Debug for SplitReader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SplitReader")
             .field("table", &self.table)
-            .field("rows", &self.decoder.rows())
+            .field("rows", &self.rows)
             .finish_non_exhaustive()
     }
 }
 
 impl SplitReader {
+    fn new(rows: Rows) -> Self {
+        Self {
+            schema: rows.decoder.schema(),
+            table: rows.table.clone(),
+            rows: 0,
+            state: ReaderState::Idle(Box::new(rows)),
+        }
+    }
+
+    /// The schema of every batch: the plan's.
+    #[must_use]
+    pub fn schema(&self) -> SchemaRef {
+        SchemaRef::clone(&self.schema)
+    }
+
+    /// Rows handed out so far.
+    #[must_use]
+    pub fn rows(&self) -> u64 {
+        self.rows
+    }
+}
+
+impl Stream for SplitReader {
+    type Item = Result<RecordBatch>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        loop {
+            match std::mem::replace(&mut this.state, ReaderState::Done) {
+                ReaderState::Done => return Poll::Ready(None),
+                ReaderState::Idle(mut rows) => {
+                    this.state = ReaderState::Busy(Box::pin(async move {
+                        let r = rows.next().await;
+                        (rows, r)
+                    }));
+                }
+                ReaderState::Busy(mut f) => match f.as_mut().poll(cx) {
+                    Poll::Pending => {
+                        this.state = ReaderState::Busy(f);
+                        return Poll::Pending;
+                    }
+                    Poll::Ready((rows, r)) => {
+                        this.rows = rows.decoder.rows();
+                        return Poll::Ready(match r {
+                            Ok(Some(batch)) => {
+                                this.state = ReaderState::Idle(rows);
+                                Some(Ok(batch))
+                            }
+                            Ok(None) => None,
+                            Err(e) => Some(Err(e)),
+                        });
+                    }
+                },
+            }
+        }
+    }
+}
+
+impl Rows {
     async fn next(&mut self) -> Result<Option<RecordBatch>> {
         if self.done {
             return Ok(None);
@@ -1008,22 +1133,6 @@ impl SplitReader {
                 }
             }
         }
-    }
-}
-
-impl SplitRead for SplitReader {
-    type Error = Error;
-
-    fn schema(&self) -> SchemaRef {
-        self.decoder.schema()
-    }
-
-    fn next_batch(&mut self) -> impl Future<Output = Result<Option<RecordBatch>>> + Send {
-        self.next()
-    }
-
-    fn rows(&self) -> u64 {
-        self.decoder.rows()
     }
 }
 

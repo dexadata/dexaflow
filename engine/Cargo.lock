@@ -732,8 +732,7 @@ dependencies = [
 name = "dexaflow-source-contract"
 version = "0.0.0"
 dependencies = [
- "arrow-array",
- "arrow-schema",
+ "dexaflow-engine-core",
  "serde",
  "serde_json",
 ]
@@ -747,8 +746,10 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "cap",
+ "dexaflow-engine-core",
  "dexaflow-source-contract",
  "flate2",
+ "futures-util",
  "mysql_common",
  "serde",
  "serde_json",
@@ -768,6 +769,7 @@ dependencies = [
  "bytes",
  "cap",
  "chrono",
+ "dexaflow-engine-core",
  "dexaflow-source-contract",
  "futures-util",
  "object_store",
@@ -788,6 +790,7 @@ dependencies = [
  "bytes",
  "cap",
  "dexaflow-engine-core",
+ "dexaflow-source-contract",
  "futures-util",
  "rustls",
  "serde",

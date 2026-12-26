@@ -23,8 +23,9 @@ use dexaflow_source_object_store::object_store::path::Path;
 use dexaflow_source_object_store::object_store::prefix::PrefixStore;
 use dexaflow_source_object_store::object_store::{ObjectStore, ObjectStoreExt, PutPayload};
 use dexaflow_source_object_store::{
-    ConnectionLimits, ObjectStoreSource, Plan, PlanRequest, Source, SplitRead,
+    ConnectionLimits, ObjectStoreSource, Plan, PlanRequest, Source,
 };
+use futures_util::TryStreamExt;
 use parquet::arrow::ArrowWriter;
 use parquet::file::properties::WriterProperties;
 
@@ -157,7 +158,7 @@ pub async fn read_all(
     let mut out = Vec::new();
     for split in &plan.splits {
         let mut r = session.read(split).await?;
-        while let Some(b) = r.next_batch().await? {
+        while let Some(b) = r.try_next().await? {
             assert_eq!(b.schema(), plan.arrow_schema());
             out.push(b);
         }

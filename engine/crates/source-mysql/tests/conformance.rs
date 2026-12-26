@@ -29,8 +29,9 @@ use arrow_schema::{DataType, TimeUnit};
 use common::{Db, full, one_conn, read_all, rows};
 use dexaflow_source_mysql::{
     ConnectionLimits, CursorValue, Error, Mode, MySqlSource, OnSchemaChange, Source, Split,
-    SplitRead, ViewKind,
+    ViewKind,
 };
+use futures_util::TryStreamExt;
 
 fn concat(batches: &[RecordBatch]) -> RecordBatch {
     arrow_select::concat::concat_batches(&batches[0].schema(), batches).unwrap()
@@ -233,7 +234,7 @@ async fn values_a_column_cannot_hold_fail_the_read_with_their_row() {
     let plan = source.plan(&full(db.table("z"))).await.unwrap();
     let session = source.open(&plan).await.unwrap();
     let mut r = session.read(&plan.splits[0]).await.unwrap();
-    let e = r.next_batch().await.unwrap_err();
+    let e = r.try_next().await.unwrap_err();
     assert!(
         matches!(e, Error::Value { ref column, row: 1, ref reason } if column == "d" && reason.contains("zero date")),
         "{e}"
@@ -334,7 +335,7 @@ async fn a_session_snapshot_reads_one_state_under_concurrent_writes() {
             let mut r = session.read(&split).await.unwrap();
             let mut sum = 0i64;
             let mut n = 0usize;
-            while let Some(b) = r.next_batch().await.unwrap() {
+            while let Some(b) = r.try_next().await.unwrap() {
                 let c = b.column(1).as_primitive::<Int64Type>();
                 sum += c.values().iter().sum::<i64>();
                 n += b.num_rows();
@@ -376,14 +377,14 @@ async fn the_source_cost_covers_the_read_itself() {
     .await;
     let source = db.source(one_conn());
     let plan = source.plan(&full(db.table("c"))).await.unwrap();
-    assert!(plan.planning_cost.cpu_seconds > 0.0);
+    assert!(plan.planning_cost.user_seconds > 0.0);
     let session = source.open(&plan).await.unwrap();
     let mut r = session.read(&plan.splits[0]).await.unwrap();
-    while r.next_batch().await.unwrap().is_some() {}
+    while r.try_next().await.unwrap().is_some() {}
     drop(r);
     let cost = session.close().await.unwrap();
     assert!(
-        cost.cpu_seconds > plan.planning_cost.cpu_seconds,
+        cost.user_seconds > plan.planning_cost.user_seconds,
         "{cost:?}"
     );
     assert_eq!(cost.unmeasured_connections, 0);
@@ -391,7 +392,7 @@ async fn the_source_cost_covers_the_read_itself() {
         .clone()
         .with_cost_mode(dexaflow_source_mysql::CostMode::Off);
     let plan = off.plan(&full(db.table("c"))).await.unwrap();
-    assert!(plan.planning_cost.cpu_seconds.abs() < f64::EPSILON);
+    assert!(plan.planning_cost.user_seconds.abs() < f64::EPSILON);
     db.drop().await;
 }
 
@@ -425,7 +426,7 @@ async fn a_changed_schema_fails_the_read() {
         .await;
         let e = match session.read(&plan.splits[0]).await {
             Err(e) => e,
-            Ok(mut r) => r.next_batch().await.unwrap_err(),
+            Ok(mut r) => r.try_next().await.unwrap_err(),
         };
         assert!(
             matches!(e, Error::DefinitionChanged { .. }),
@@ -756,7 +757,7 @@ async fn a_user_without_lock_or_measure_privileges_still_reads() {
     for s in &plan.splits {
         let mut r = session.read(s).await.unwrap();
         let mut here = 0;
-        while let Some(b) = r.next_batch().await.unwrap() {
+        while let Some(b) = r.try_next().await.unwrap() {
             here += b.num_rows();
         }
         assert_eq!(r.rows(), u64::try_from(here).unwrap());

@@ -19,8 +19,9 @@ use crate::common::Fixture;
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
 use cap::Cap;
 use dexaflow_source_object_store::{
-    BatchLimits, ConnectionLimits, ObjectStoreSource, PlanRequest, Source, SplitRead,
+    BatchLimits, ConnectionLimits, ObjectStoreSource, PlanRequest, Source,
 };
+use futures_util::TryStreamExt;
 use parquet::arrow::ArrowWriter;
 use parquet::file::properties::WriterProperties;
 
@@ -74,7 +75,7 @@ pub async fn read_under_budget(
         handles.push(tokio::spawn(async move {
             let mut r = s.read(&split).await.unwrap();
             let mut n = 0usize;
-            while let Some(b) = r.next_batch().await.unwrap() {
+            while let Some(b) = r.try_next().await.unwrap() {
                 n += b.num_rows();
                 // A slow consumer: the reader must not run ahead of it.
                 tokio::time::sleep(std::time::Duration::from_millis(2)).await;

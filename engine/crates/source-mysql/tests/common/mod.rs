@@ -19,8 +19,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use arrow_array::RecordBatch;
 use dexaflow_source_mysql::{
-    Config, Conn, ConnectionLimits, MySqlSource, Plan, PlanRequest, Source, SplitRead, TableRef,
+    Config, Conn, ConnectionLimits, MySqlSource, Plan, PlanRequest, Source, TableRef,
 };
+use futures_util::TryStreamExt;
 
 /// Environment variable with the test server's URL.
 pub const ENV: &str = "DEXAFLOW_ENGINE_TEST_MYSQL";
@@ -143,7 +144,7 @@ pub async fn read_all(source: &MySqlSource, plan: &Plan) -> Vec<RecordBatch> {
     let mut out = Vec::new();
     for split in &plan.splits {
         let mut r = session.read(split).await.unwrap();
-        while let Some(b) = r.next_batch().await.unwrap() {
+        while let Some(b) = r.try_next().await.unwrap() {
             out.push(b);
         }
     }

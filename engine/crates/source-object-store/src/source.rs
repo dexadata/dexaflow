@@ -6,17 +6,21 @@
 //! a file written later waits for the next plan, and a file rewritten or
 //! deleted after the plan fails the read instead of changing it.
 
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
+use dexaflow_engine_core::{Estimate, SourceCost, SourcePlan, ViewKind};
 use dexaflow_source_contract::{
-    BatchLimits, ConnectionLimits, CursorValue, Estimate, Mode, OnSchemaChange, SourceCost,
-    SplitRead, ViewKind, Window, estimate_seconds, first_difference, lower_bound,
-    reader_connections, reconcile_schema, task_connections, upper_bound,
+    BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, Window, estimate_seconds,
+    first_difference, lower_bound, reader_connections, reconcile_schema, task_connections,
+    upper_bound,
 };
-use futures_util::stream::{self, StreamExt, TryStreamExt};
+use futures_util::future::BoxFuture;
+use futures_util::stream::{self, Stream, StreamExt, TryStreamExt};
 use object_store::ObjectStore;
 use object_store::path::Path;
 use parquet::arrow::ProjectionMask;
@@ -113,7 +117,7 @@ impl PlanRequest {
 }
 
 /// What a plan fixed for every read of the stream.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     /// The prefix of the dataset.
     pub dataset: String,
@@ -124,7 +128,7 @@ pub struct Plan {
     /// The columns of every file, in file order (CSV only; Parquet files
     /// are read by name).
     pub file_columns: Vec<String>,
-    /// Always [`ViewKind::ImmutableInput`].
+    /// Always [`ViewKind::Immutable`].
     pub view: ViewKind,
     /// The window of an incremental stream; its top is the bound to commit.
     pub window: Option<Window>,
@@ -143,6 +147,37 @@ pub struct Plan {
     /// (the Parquet reader fetches a row group's chunks whole); for CSV the
     /// ranges in flight and the one being decoded.
     pub largest_buffer: u64,
+    /// The store requests planning made; object storage has no CPU to
+    /// measure, so the plan counts as one unmeasured connection.
+    pub planning_cost: SourceCost,
+}
+
+impl SourcePlan for Plan {
+    type Split = Split;
+
+    fn view(&self) -> ViewKind {
+        self.view
+    }
+
+    fn splits(&self) -> &[Split] {
+        &self.splits
+    }
+
+    fn max_data_tasks(&self) -> usize {
+        self.max_data_tasks
+    }
+
+    fn connections(&self) -> usize {
+        self.connections
+    }
+
+    fn estimate(&self) -> Estimate {
+        self.estimate
+    }
+
+    fn planning_cost(&self) -> SourceCost {
+        self.planning_cost
+    }
 }
 
 impl Plan {
@@ -397,6 +432,7 @@ impl ObjectStoreSource {
     }
 
     async fn plan_impl(&self, request: &PlanRequest) -> Result<Plan> {
+        let first_request = self.store.requests();
         let kind = request.format.kind();
         let mut prefix = request.dataset.trim_start_matches('/').to_owned();
         if !prefix.is_empty() && !prefix.ends_with('/') {
@@ -435,7 +471,7 @@ impl ObjectStoreSource {
         };
         let splits = pack(parts, self.limits.target_split_bytes);
         let bytes: u64 = splits.iter().map(Split::bytes).sum();
-        let view = ViewKind::ImmutableInput;
+        let view = ViewKind::Immutable;
         let readers =
             reader_connections(view, self.limits.max_connections).min(splits.len().max(1));
         Ok(Plan {
@@ -455,6 +491,11 @@ impl ObjectStoreSource {
             },
             splits,
             largest_buffer: largest,
+            planning_cost: SourceCost {
+                statements: self.store.requests() - first_request,
+                unmeasured_connections: 1,
+                ..SourceCost::default()
+            },
         })
     }
 
@@ -612,7 +653,7 @@ struct ParquetFile {
     rows: u64,
 }
 
-impl dexaflow_source_contract::Source for ObjectStoreSource {
+impl dexaflow_engine_core::Source for ObjectStoreSource {
     type Request = PlanRequest;
     type Relation = Relation;
     type Plan = Plan;
@@ -629,7 +670,7 @@ impl dexaflow_source_contract::Source for ObjectStoreSource {
 
     #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     async fn open(&self, plan: &Plan) -> Result<ObjectStoreSession> {
-        if plan.view != ViewKind::ImmutableInput {
+        if plan.view != ViewKind::Immutable {
             return Err(Error::InvalidRequest(format!(
                 "a file plan reads an immutable input, not {:?}",
                 plan.view
@@ -670,14 +711,20 @@ impl ObjectStoreSession {
             .acquire_owned()
             .await
             .map_err(|_| Error::InvalidRequest("the session is closed".into()))?;
+        let schema = self.plan.arrow_schema();
         Ok(SplitReader {
-            source: self.source.clone(),
-            plan: Arc::clone(&self.plan),
-            schema: self.plan.arrow_schema(),
-            parts: split.parts.clone().into_iter().rev().collect(),
-            current: None,
+            schema: SchemaRef::clone(&schema),
             rows: 0,
-            _permit: permit,
+            parts_left: split.parts.len(),
+            state: ReaderState::Idle(Box::new(Reading {
+                source: self.source.clone(),
+                plan: Arc::clone(&self.plan),
+                schema,
+                parts: split.parts.clone().into_iter().rev().collect(),
+                current: None,
+                rows: 0,
+                _permit: permit,
+            })),
         })
     }
 
@@ -691,10 +738,24 @@ impl ObjectStoreSession {
     pub async fn close(self) -> Result<SourceCost> {
         self.slots.close();
         Ok(SourceCost {
-            cpu_seconds: 0.0,
             statements: self.source.store.requests() - self.first_request,
             unmeasured_connections: u64::try_from(self.plan.connections).unwrap_or(u64::MAX),
+            ..SourceCost::default()
         })
+    }
+}
+
+impl dexaflow_engine_core::Session for ObjectStoreSession {
+    type Split = Split;
+    type Error = Error;
+    type Reader = SplitReader;
+
+    fn read(&self, split: &Split) -> impl Future<Output = Result<SplitReader>> + Send {
+        ObjectStoreSession::read(self, split)
+    }
+
+    fn close(self) -> impl Future<Output = Result<SourceCost>> + Send {
+        ObjectStoreSession::close(self)
     }
 }
 
@@ -707,8 +768,27 @@ enum Current {
     Csv(Box<CsvPart>),
 }
 
-/// The read of one split.
+/// The read of one split: a stream of batches, pulled one at a time, so
+/// the caller sets the pace and the reader never holds more than its
+/// declared memory.
 pub struct SplitReader {
+    schema: SchemaRef,
+    rows: u64,
+    parts_left: usize,
+    state: ReaderState,
+}
+
+enum ReaderState {
+    /// Waiting for the next pull.
+    Idle(Box<Reading>),
+    /// Reading the next batch.
+    Busy(BoxFuture<'static, (Box<Reading>, Result<Option<RecordBatch>>)>),
+    /// The split ended or failed.
+    Done,
+}
+
+/// What the reading of a split holds between batches.
+struct Reading {
     source: ObjectStoreSource,
     plan: Arc<Plan>,
     schema: SchemaRef,
@@ -721,9 +801,60 @@ pub struct SplitReader {
 impl std::fmt::Debug for SplitReader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SplitReader")
-            .field("parts_left", &self.parts.len())
+            .field("parts_left", &self.parts_left)
             .field("rows", &self.rows)
             .finish_non_exhaustive()
+    }
+}
+
+impl SplitReader {
+    /// The schema of every batch: the plan's.
+    #[must_use]
+    pub fn schema(&self) -> SchemaRef {
+        SchemaRef::clone(&self.schema)
+    }
+
+    /// Rows handed out so far.
+    #[must_use]
+    pub fn rows(&self) -> u64 {
+        self.rows
+    }
+}
+
+impl Stream for SplitReader {
+    type Item = Result<RecordBatch>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        loop {
+            match std::mem::replace(&mut this.state, ReaderState::Done) {
+                ReaderState::Done => return Poll::Ready(None),
+                ReaderState::Idle(mut parts) => {
+                    this.state = ReaderState::Busy(Box::pin(async move {
+                        let r = parts.next_impl().await;
+                        (parts, r)
+                    }));
+                }
+                ReaderState::Busy(mut f) => match f.as_mut().poll(cx) {
+                    Poll::Pending => {
+                        this.state = ReaderState::Busy(f);
+                        return Poll::Pending;
+                    }
+                    Poll::Ready((parts, r)) => {
+                        this.rows = parts.rows;
+                        this.parts_left = parts.parts.len() + usize::from(parts.current.is_some());
+                        return Poll::Ready(match r {
+                            Ok(Some(batch)) => {
+                                this.state = ReaderState::Idle(parts);
+                                Some(Ok(batch))
+                            }
+                            Ok(None) => None,
+                            Err(e) => Some(Err(e)),
+                        });
+                    }
+                },
+            }
+        }
     }
 }
 
@@ -814,7 +945,7 @@ async fn start(
     }
 }
 
-impl SplitReader {
+impl Reading {
     /// Puts a Parquet batch in the plan's schema and column order.
     fn reshape(&self, batch: &RecordBatch, path: &str) -> Result<RecordBatch> {
         let columns =
@@ -866,21 +997,5 @@ impl SplitReader {
                 None => self.current = None,
             }
         }
-    }
-}
-
-impl SplitRead for SplitReader {
-    type Error = Error;
-
-    fn schema(&self) -> SchemaRef {
-        Arc::clone(&self.schema)
-    }
-
-    async fn next_batch(&mut self) -> Result<Option<RecordBatch>> {
-        self.next_impl().await
-    }
-
-    fn rows(&self) -> u64 {
-        self.rows
     }
 }

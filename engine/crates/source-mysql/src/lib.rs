@@ -23,9 +23,10 @@ pub mod types;
 pub mod wire;
 
 pub use cost::CostMode;
+/// The connector contract of the engine core, which this crate implements.
+pub use dexaflow_engine_core::{Estimate, Session, Source, SourceCost, SourcePlan, ViewKind};
 pub use dexaflow_source_contract::{
-    BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, Source, SourceCost,
-    SplitRead, ViewKind, Window,
+    BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, Window,
 };
 pub use error::{Error, Result};
 pub use plan::Split;

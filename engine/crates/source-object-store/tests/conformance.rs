@@ -32,8 +32,9 @@ use common::{Backend, Fixture, concat, parquet_bytes, plan_and_read, read_all};
 use dexaflow_source_object_store::{
     BatchLimits, ConnectionLimits, CsvOptions, CsvType, CursorValue, Error, FileKind, Format,
     LAST_MODIFIED, Mode, ObjectStoreSource, OnSchemaChange, PlanRequest, PlannedColumn, Source,
-    SplitRead, ViewKind,
+    ViewKind,
 };
+use futures_util::TryStreamExt as _;
 
 fn batch(columns: Vec<(&str, ArrayRef)>) -> RecordBatch {
     RecordBatch::try_from_iter(columns).unwrap()
@@ -181,7 +182,7 @@ async fn parquet_types_round_trip_unchanged() {
         assert_eq!(source.requests(), 2);
         drop(plan);
         let (plan, got) = plan_and_read(&source, &PlanRequest::full("t", Format::Parquet)).await;
-        assert_eq!(plan.view, ViewKind::ImmutableInput);
+        assert_eq!(plan.view, ViewKind::Immutable);
         assert_eq!(plan.dataset, "t/");
         assert_eq!(plan.estimate.rows, 3);
         assert_eq!(got.num_rows(), 3);
@@ -470,7 +471,7 @@ async fn hidden_files_are_skipped_and_strays_refused() {
         let session = source.open(&plan).await.unwrap();
         for _ in 0..2 {
             let mut r = session.read(&plan.splits[0]).await.unwrap();
-            while r.next_batch().await.unwrap().is_some() {}
+            while r.try_next().await.unwrap().is_some() {}
             assert_eq!(r.rows(), 1);
         }
         assert_eq!(session.close().await.unwrap().statements, 2);
@@ -642,14 +643,14 @@ async fn splits_cut_row_groups_and_pack_small_files() {
         assert!(fourth.is_err(), "a fourth read waits for a slot");
         let mut r = readers.pop().unwrap();
         let mut seen = 0;
-        while let Some(b) = r.next_batch().await.unwrap() {
+        while let Some(b) = r.try_next().await.unwrap() {
             seen += b.num_rows() as u64;
         }
         assert_eq!(r.rows(), seen);
         assert!(seen > 1);
         drop(r);
         let mut fourth = session.read(&plan.splits[3]).await.unwrap();
-        assert!(fourth.next_batch().await.unwrap().is_some());
+        assert!(fourth.try_next().await.unwrap().is_some());
         assert_eq!(fourth.schema(), plan.arrow_schema());
         drop((readers, fourth));
         let foreign = dexaflow_source_object_store::Split { parts: vec![] };

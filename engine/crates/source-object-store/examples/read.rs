@@ -18,8 +18,8 @@ use std::time::Instant;
 use dexaflow_source_object_store::object_store::local::LocalFileSystem;
 use dexaflow_source_object_store::{
     ConnectionLimits, CsvOptions, CsvType, Format, ObjectStoreSource, PlanRequest, Source,
-    SplitRead,
 };
+use futures_util::TryStreamExt;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -91,7 +91,7 @@ async fn run(
                 let Some(split) = next else { break };
                 let mut r = s.read(&split).await?;
                 let (mut rows, mut bytes) = (0u64, 0u64);
-                while let Some(b) = r.next_batch().await? {
+                while let Some(b) = r.try_next().await? {
                     rows += b.num_rows() as u64;
                     bytes += b.get_array_memory_size() as u64;
                 }

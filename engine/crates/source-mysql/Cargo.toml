@@ -12,10 +12,12 @@ publish.workspace = true
 arrow-array = { version = "60.3.0", default-features = false }
 arrow-buffer = { version = "60.3.0", default-features = false }
 arrow-schema = { version = "60.3.0", default-features = false }
+dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
 # mysql_common always links flate2 (for compressed connections, which this
 # crate does not use) and leaves the backend to the caller: the pure Rust one.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 mysql_common = { version = "0.38.2", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.24"

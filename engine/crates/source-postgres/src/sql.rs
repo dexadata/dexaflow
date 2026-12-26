@@ -205,26 +205,11 @@ pub fn copy_binary(query: &str) -> String {
 pub fn timestamp_literal(micros: i64) -> String {
     let days = micros.div_euclid(86_400_000_000);
     let in_day = micros.rem_euclid(86_400_000_000);
-    let (y, m, d) = civil_from_days(days);
+    let (y, m, d) = dexaflow_source_contract::civil::civil_from_days(days);
     let (secs, frac) = (in_day / 1_000_000, in_day % 1_000_000);
     let (hh, mm, ss) = (secs / 3600, secs / 60 % 60, secs % 60);
     let (year, era) = if y <= 0 { (1 - y, " BC") } else { (y, "") };
     format!("{year:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}.{frac:06}{era}")
-}
-
-/// Proleptic Gregorian date of a day count from 1970-01-01, with year 0
-/// meaning 1 BC (H. Hinnant's `civil_from_days`).
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 #[cfg(test)]
@@ -306,63 +291,6 @@ mod tests {
             copy_binary("SELECT 1"),
             "COPY (SELECT 1) TO STDOUT (FORMAT binary)"
         );
-    }
-
-    /// Days from 1970-01-01 of a proleptic Gregorian date, by counting
-    /// whole years and months: a reference independent of the era
-    /// arithmetic it checks.
-    fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-        let leap = |y: i64| (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-        let year_days = |y: i64| if leap(y) { 366 } else { 365 };
-        let month_days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-        let mut days = 0i64;
-        if y >= 1970 {
-            for yy in 1970..y {
-                days += year_days(yy);
-            }
-        } else {
-            for yy in y..1970 {
-                days -= year_days(yy);
-            }
-        }
-        for mm in 1..m {
-            days += month_days[usize::try_from(mm - 1).unwrap()];
-            if mm == 2 && leap(y) {
-                days += 1;
-            }
-        }
-        days + d - 1
-    }
-
-    #[test]
-    fn civil_dates_match_a_reference_across_four_centuries() {
-        // Every day from 1599-01-01 to 2401-12-31 crosses each kind of
-        // leap rule and both era boundaries around 1600 and 2000.
-        let start = days_from_civil(1599, 1, 1);
-        let end = days_from_civil(2401, 12, 31);
-        let (mut y, mut m, mut d) = (1599, 1, 1);
-        for z in start..=end {
-            assert_eq!(civil_from_days(z), (y, m, d), "day {z}");
-            let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-            let len = match m {
-                2 if leap => 29,
-                2 => 28,
-                4 | 6 | 9 | 11 => 30,
-                _ => 31,
-            };
-            d += 1;
-            if d > len {
-                d = 1;
-                m += 1;
-                if m > 12 {
-                    m = 1;
-                    y += 1;
-                }
-            }
-        }
-        assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(days_from_civil(2000, 3, 1), 11_017);
-        assert_eq!(civil_from_days(-719_468), (0, 3, 1));
     }
 
     #[test]

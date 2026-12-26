@@ -13,9 +13,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
-use dexaflow_source_mysql::{
-    Config, ConnectionLimits, MySqlSource, PlanRequest, Source, SplitRead, TableRef,
-};
+use dexaflow_source_mysql::{Config, ConnectionLimits, MySqlSource, PlanRequest, Source, TableRef};
+use futures_util::TryStreamExt;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -59,7 +58,7 @@ async fn run(
         tasks.push(tokio::spawn(async move {
             let mut reader = session.read(&split).await?;
             let mut bytes = 0usize;
-            while let Some(batch) = reader.next_batch().await? {
+            while let Some(batch) = reader.try_next().await? {
                 bytes += batch.get_array_memory_size();
             }
             Ok::<_, dexaflow_source_mysql::Error>((reader.rows(), bytes))
@@ -79,7 +78,7 @@ async fn run(
         plan.splits.len(),
         bytes >> 20,
         started.elapsed().as_secs_f64(),
-        cost.cpu_seconds,
+        cost.user_seconds,
         cost.unmeasured_connections
     );
     Ok(())

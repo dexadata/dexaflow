@@ -17,7 +17,8 @@ use std::sync::Arc;
 
 use cap::Cap;
 use common::{Db, full};
-use dexaflow_source_mysql::{BatchLimits, ConnectionLimits, Source, SplitRead, ViewKind};
+use dexaflow_source_mysql::{BatchLimits, ConnectionLimits, Source, ViewKind};
+use futures_util::TryStreamExt;
 
 /// Counts the process's heap and enforces a hard limit once set.
 #[global_allocator]
@@ -65,7 +66,7 @@ async fn peak_memory_stays_under_the_declared_budget() {
         handles.push(tokio::spawn(async move {
             let mut r = s.read(&split).await.unwrap();
             let mut rows = 0usize;
-            while let Some(b) = r.next_batch().await.unwrap() {
+            while let Some(b) = r.try_next().await.unwrap() {
                 rows += b.num_rows();
                 // A slow consumer: the reader must not run ahead of it.
                 tokio::time::sleep(std::time::Duration::from_millis(2)).await;

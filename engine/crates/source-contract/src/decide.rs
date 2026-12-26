@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use crate::values::{CursorValue, ViewKind};
+use dexaflow_engine_core::ViewKind;
+
+use crate::values::CursorValue;
 
 /// Connections that read splits: a session snapshot keeps one connection to
 /// hold it, unless the limit is one, in which case that connection reads
@@ -105,7 +107,7 @@ mod tests {
         assert_eq!(reader_connections(ViewKind::SessionSnapshot, 2), 1);
         assert_eq!(reader_connections(ViewKind::SessionSnapshot, 4), 3);
         assert_eq!(reader_connections(ViewKind::BoundedWindow, 4), 4);
-        assert_eq!(reader_connections(ViewKind::ImmutableInput, 0), 1);
+        assert_eq!(reader_connections(ViewKind::Immutable, 0), 1);
     }
 
     #[test]
@@ -114,7 +116,7 @@ mod tests {
         assert_eq!(task_connections(ViewKind::SessionSnapshot, 4, 2), 3);
         assert_eq!(task_connections(ViewKind::SessionSnapshot, 4, 9), 4);
         assert_eq!(task_connections(ViewKind::BoundedWindow, 4, 2), 2);
-        assert_eq!(task_connections(ViewKind::ImmutableInput, 4, 0), 1);
+        assert_eq!(task_connections(ViewKind::Immutable, 4, 0), 1);
     }
 
     #[test]
