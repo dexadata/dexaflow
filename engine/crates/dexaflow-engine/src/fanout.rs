@@ -150,6 +150,16 @@ impl Assignment {
         (0..self.data_tasks()).filter(|&i| matches!(self.work(i), Ok(Work::Read(_))))
     }
 
+    /// The connections each reading data task may open when nothing outside
+    /// the tasks bounds them together (the Local edition has no pools, ADR
+    /// 0128 item 4): `limit`, the connection's limit, split evenly over the
+    /// tasks that read, rounded down, at least one.
+    #[must_use]
+    pub fn connection_share(&self, limit: u32) -> u32 {
+        let readers = u32::try_from(self.expected_markers().count()).unwrap_or(u32::MAX);
+        (limit / readers.max(1)).max(1)
+    }
+
     /// The commit's check before it publishes (ADR 0127 item 4): `present`
     /// are the indexes of the data tasks whose done marker it was given.
     /// Every task with work must be among them, since a missing one would

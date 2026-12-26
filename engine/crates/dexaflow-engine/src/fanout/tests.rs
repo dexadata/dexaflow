@@ -183,3 +183,22 @@ fn errors_say_what_is_wrong() {
         "data task 3 returned a done marker but the plan gave it no split; clear the plan to start a new generation"
     );
 }
+
+#[test]
+fn the_connection_limit_is_shared_by_the_tasks_that_read() {
+    // Where no pool bounds the data tasks (the Local edition, ADR 0128 item
+    // 4), each task that reads gets an equal share of the connection's
+    // limit, at least one, so N tasks never open N times the limit.
+    let spread = assign(View::Durable, &[1, 1, 1, 1], 4).unwrap_or_else(|_| Assignment::empty());
+    assert_eq!(spread.connection_share(8), 2);
+    assert_eq!(spread.connection_share(10), 2);
+    assert_eq!(spread.connection_share(3), 1);
+    // Two of four tasks read: each gets half.
+    let two = assign(View::Durable, &[1, 1], 4).unwrap_or_else(|_| Assignment::empty());
+    assert_eq!(two.connection_share(8), 4);
+    // Under a session snapshot only the first task reads, with the whole
+    // limit.
+    let one = assign(View::Session, &[1, 1, 1], 4).unwrap_or_else(|_| Assignment::empty());
+    assert_eq!(one.connection_share(8), 8);
+    assert_eq!(one.connection_share(0), 1);
+}

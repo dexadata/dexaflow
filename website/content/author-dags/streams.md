@@ -116,7 +116,8 @@ skip. An incremental Postgres stream reads a bounded window, which the plan
 spreads.
 
 Each data task holds its own source connections, so N data tasks can open N
-times the connections of one. `pool` and `pool_slots` set on `stream(...)`
+times the connections of one. In `dexaflow local`, which has no pools, the
+data tasks that read split the connection's limit evenly between them. `pool` and `pool_slots` set on `stream(...)`
 reach every data task, and a `tasks:` override of `orders.data` applies to
 each of them before an override of one of them by its own id, such as
 `orders.data_2`.
