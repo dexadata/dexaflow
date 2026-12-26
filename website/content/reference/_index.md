@@ -41,7 +41,7 @@ from the registered collectors, and a test fails while either page is stale.
   <a class="lf-card" href="/reference/python-api/">
     <span class="lf-card__icon"><i class="fa-brands fa-python"></i></span>
     <span class="lf-card__title">Python runtime API</span>
-    <span class="lf-card__desc">The <code>leoflow_runtime</code> helpers your DAG code imports (XCom, staging paths) — plus the full generated docstring reference.</span>
+    <span class="lf-card__desc">The <code>leoflow_runtime</code> package that runs your task callable in the container and bridges its result to XCom, plus the full generated docstring reference.</span>
     <span class="lf-card__more">Python runtime →</span>
   </a>
   <a class="lf-card" href="/reference/configuration/">

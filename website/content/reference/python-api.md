@@ -14,6 +14,11 @@ bridges its return value to XCom. It is installed in the DAG image (and the dev
 venv); your `dag.py` uses the **Apache Airflow Task SDK** (`from airflow.sdk import
 DAG, task`), and the agent invokes `leoflow_runtime` to execute the callable.
 
+Your DAG code does not import it. It keeps the name from before the rename on
+purpose: task images built by earlier releases run `python -m leoflow_runtime`,
+and the agent of every release starts it under that name (see
+[Names from before the rename](/reference/configuration/#names-from-before-the-rename)).
+
 <div class="lf-cards">
   <a class="lf-card lf-card--hero" href="/python-api/leoflow_runtime.html">
     <span class="lf-card__badge">Docstrings</span>
