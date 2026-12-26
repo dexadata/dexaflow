@@ -1628,9 +1628,11 @@ mod tests {
         let mut row = vec![0xFE];
         row.extend_from_slice(&u64::try_from(3 * MAX_PAYLOAD).unwrap().to_le_bytes());
         row.resize(3 * MAX_PAYLOAD + 9, b'x');
-        let (mut config, _server) =
-            scripted(session(vec![vec![vec![1], def, row, DONE.to_vec()]])).await;
-        config.max_payload = 2 * MAX_PAYLOAD;
+        let reply = vec![vec![1], def, row.clone(), DONE.to_vec()];
+        // One byte over two packets' worth: refused at the third packet,
+        // before it is read.
+        let (mut config, _server) = scripted(session(vec![reply.clone()])).await;
+        config.max_payload = 2 * MAX_PAYLOAD + 1;
         let mut c = Conn::connect(&config).await.unwrap();
         let e = c.query("SELECT v").await.unwrap_err();
         assert!(e.to_string().contains("larger than"), "{e}");
@@ -1639,6 +1641,12 @@ mod tests {
             "{}",
             c.joined.capacity()
         );
+        // A payload of exactly the limit is read.
+        let (mut config, _server) = scripted(session(vec![reply])).await;
+        config.max_payload = row.len();
+        let mut c = Conn::connect(&config).await.unwrap();
+        let rows = c.query("SELECT v").await.unwrap();
+        assert_eq!(rows.len(), 1);
     }
 
     #[test]
