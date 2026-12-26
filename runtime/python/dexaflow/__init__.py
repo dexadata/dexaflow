@@ -48,3 +48,30 @@ def dbt_group(name: str) -> _DbtGroup:
     as a task group. Returns the placeholder operator for ``>>`` wiring; its
     ``task_id`` is the group name."""
     return _DbtGroup(task_id=name)
+
+
+class _Stream(BaseOperator):
+    """Placeholder for a stream declared under ``dexaflow.yaml`` ``streams:`` (ADR
+    0126). It registers into the active DAG and takes part in ``>>`` wiring; the
+    Go compiler replaces it with the stream's plan, data and commit tasks, so this
+    object itself is never scheduled."""
+
+    __dexaflow_stream__ = True
+
+    def __init__(self, name: str, **kwargs):
+        super().__init__(task_id=name, **kwargs)
+        self.stream_name = name
+
+    def execute(self, context):  # noqa: ARG002 - the SDK passes it; we never use it
+        raise RuntimeError(
+            "dexaflow: stream is replaced at compile time by the stream's plan, data "
+            "and commit tasks; this placeholder should never execute. Reaching it "
+            "means the compiled DAG was not produced by `dexaflow compile`."
+        )
+
+
+def stream(name: str) -> _Stream:
+    """Place the stream ``name`` (configured under ``dexaflow.yaml`` ``streams:
+    <name>``) in this DAG. Returns the placeholder operator for ``>>`` wiring;
+    its ``task_id`` is the stream name."""
+    return _Stream(name=name)
