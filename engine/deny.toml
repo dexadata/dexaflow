@@ -38,6 +38,10 @@ exceptions = [
     # tiny-keccak: a build time dependency of const-random-macro, through
     # ahash and arrow-array. CC0-1.0 is a public domain dedication.
     { allow = ["CC0-1.0"], crate = "tiny-keccak" },
+    # webpki-roots: the Mozilla set of root certificates, the trust anchors
+    # of TLS to a Postgres source. CDLA-Permissive-2.0 is a permissive data
+    # license.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
 ]
 
 [bans]
