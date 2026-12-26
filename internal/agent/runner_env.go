@@ -105,6 +105,13 @@ func (r *Runner) buildEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string
 		// decodes this and instantiates the captured provider operator with it.
 		env = append(env, "LEOFLOW_OPERATOR_ARGS="+opArgs)
 	}
+	return r.finishEnv(ctx, spec, env)
+}
+
+// finishEnv adds what depends on the runtime that runs the task: the
+// secrets, the output paths and the branch files for the Python runtime and
+// bash, the contract files for the engine.
+func (r *Runner) finishEnv(ctx context.Context, spec *agentv1.TaskSpec, env []string) ([]string, error) {
 	if spec.GetOperator() == streamOperator {
 		return r.engineEnv(ctx, spec, env)
 	}

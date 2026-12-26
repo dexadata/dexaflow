@@ -2433,6 +2433,41 @@ environment:
       declares `termination_grace_period_seconds`, to that value less 20 s;
       `0` kills at once; capped at 40
       ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)).
+  - name: ENGINE_BINARY
+    group: task
+    default: dexaflow-engine
+    description: >-
+      Read by the agent: the Dexa Engine binary it starts for an experimental
+      `stream` task ([ADR 0126](/project/adrs/0126-native-engine-runtime/)),
+      looked up on `PATH` when it is a bare name.
+  - name: STREAM_TASK_FILE
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: the path of
+      the file with the attempt's identity and the stream spec the engine
+      reads. Removed when the engine exits.
+  - name: STREAM_CONNECTIONS_FILE
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: the path of a
+      file only the task's user can read, with the typed fields (host, port,
+      database, user, secret, extras) of exactly the connections the stream
+      names ([ADR 0129](/project/adrs/0129-connector-contract-and-conformance/)).
+      The engine gets no `AIRFLOW_CONN_*` or `AIRFLOW_VAR_*` variable. Removed
+      when the engine exits.
+  - name: STREAM_RESULT_FILE
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: where the
+      engine writes its result, which the agent pushes as the task's return
+      value.
+  - name: ATTEMPT_EPOCH
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: the attempt
+      epoch of the try ([ADR 0051](/project/adrs/0051-separate-orchestration-and-execution-state-machines/)),
+      part of the staging path of the stream commit protocol
+      ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)).
   - name: CONTROL_PLANE_ADDR
     group: task
     description: >-
