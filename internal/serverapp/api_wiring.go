@@ -675,9 +675,12 @@ var (
 
 // connectionPoolSlots is the slots the register creates a connection pool
 // with (ADR 0128 item 4): scheduler.pools.connection_slots while pools are on,
-// else 0, since without pools no gate reads it.
+// else 0, since without pools no gate reads it. With server.pools_read_only
+// the platform sizes every pool, and a pool a register created would be a
+// budget outside the tenant's default_pool, so it is 0 too: the readers of
+// a connection pool the platform has not defined then share default_pool.
 func connectionPoolSlots(cfg *config.ServerConfig) int {
-	if !cfg.PoolsEnabled() {
+	if !cfg.PoolsEnabled() || cfg.Server.PoolsReadOnly {
 		return 0
 	}
 	return cfg.Scheduler.Pools.ConnectionSlots

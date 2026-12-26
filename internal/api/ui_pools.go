@@ -74,14 +74,16 @@ type poolBody struct {
 // poolUsage loads the tenant's per-pool occupancy. With confine (pools locked by
 // server.pools_read_only) the scheduler admits a task that names a pool the
 // tenant has not defined against default_pool, so its occupancy is folded into
-// default_pool here too, keeping the Pools screen in step with admission.
+// default_pool here too, keeping the Pools screen in step with admission. A
+// connection pool (ADR 0128 item 4) is always confined, so an undefined one
+// is folded with or without the lock.
 func poolUsage(ctx context.Context, store PoolStore, tenant string, confine bool) (map[string]domain.PoolUsage, error) {
 	usage, err := store.PoolSlotUsage(ctx, tenant)
-	if err != nil || !confine {
-		return usage, err
+	if err != nil {
+		return nil, err
 	}
 	for name, u := range usage {
-		if name == domain.DefaultPoolName {
+		if name == domain.DefaultPoolName || (!confine && !domain.IsConnectionPool(name)) {
 			continue
 		}
 		_, gerr := store.GetPool(ctx, tenant, name)

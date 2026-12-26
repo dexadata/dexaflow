@@ -1206,7 +1206,8 @@ settings:
       limit is set by editing its pool. `0` creates none, and the readers of an
       undefined connection pool then share `default_pool` (they never run
       unlimited). Negative fails boot. Only with `scheduler.pools.enabled` and
-      `experimental.engine`.
+      `experimental.engine`; with `server.pools_read_only` the register creates no
+      pool, since the platform sizes every pool.
   scheduler.pool_starvation_threshold:
     edition: Cluster
     description: >-

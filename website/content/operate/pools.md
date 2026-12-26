@@ -172,6 +172,37 @@ behind it. Within one run,
 `GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances?pool=warehouse`
 lists that run's tasks in one pool.
 
+## The read limit of a connection
+
+A `stream` task of the experimental engine runtime reads a source the
+project usually does not own, a production database for example, so its
+reads are limited per connection
+([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). The
+plan and data tasks of a stream draw on the pool named `connection:<conn_id>`
+of their source connection, and a data task takes as many slots as the
+connections it opens. Every stream that reads one connection, in any DAG of
+the tenant, shares that pool: a pool of 4 slots allows four connections to the
+source at once, however many streams read it. The commit task writes only to
+the sink and takes no slot there.
+
+The server sets the pool when the version is registered; a stream task that
+names another pool is refused. A register that reads a connection with no such
+pool creates it with `scheduler.pools.connection_slots` slots (4 by default)
+and says so in its answer. It never changes a pool that exists, so set a
+source's limit by resizing its pool:
+
+```bash
+curl -X PATCH "$DEXAFLOW_URL/api/v2/pools/connection:pg_main" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"slots": 2, "description": "production replica"}'
+```
+
+A connection pool the tenant has not defined (it was deleted, or
+`connection_slots` is `0`, or the pools are read-only) is never unlimited: its
+tasks are admitted against the tenant's `default_pool`, as an undefined pool
+is under `server.pools_read_only`. With `server.pools_read_only` the register
+creates no pool; the platform defines the connection pools it wants.
+
 ## Pools a platform sizes
 
 When one engine serves many tenants, a tenant's pools are a share of the
