@@ -22,14 +22,16 @@
 # on the Rust dependencies and the SBOM lists them. Without it a Rust binary is
 # opaque to both, and the image scan would only see the six distroless
 # packages.
+#
+# cargo-auditable is pinned to an exact version, written in the
+# `cargo install` line below, with `--locked` so its own dependencies come
+# from its lock file. Dependabot does not read that line: whoever bumps
+# engine/rust-toolchain.toml checks for a newer cargo-auditable in the same
+# pull request.
 
 # Debian 13 (trixie) on both stages, so the glibc the binary links against is
 # the one distroless cc-debian13 ships.
 FROM rust:1-slim-trixie AS build
-
-# The version cargo-auditable is installed at. Bumped by hand with the
-# toolchain; `cargo install --locked` uses its own lock file.
-ARG CARGO_AUDITABLE_VERSION=0.7.8
 
 WORKDIR /src
 
@@ -40,7 +42,7 @@ RUN set -eux; \
 	test -n "$channel"; \
 	rustup toolchain install "$channel" --profile minimal; \
 	rustup default "$channel"; \
-	cargo install --locked cargo-auditable --version "${CARGO_AUDITABLE_VERSION}"
+	cargo install --locked cargo-auditable@0.7.8
 
 COPY . .
 

@@ -114,6 +114,24 @@ jobs:
           base="$(bash scripts/release-base.sh "${GITHUB_REF_NAME#v}")"
           bash scripts/release-ci-gate.sh "$GITHUB_SHA" "$base" --wait 900
 
+      # The image must hold the code the Rust pipeline passed (ADR 0126 item
+      # 7), and `Engine (Rust)` is not one of the base branch's required
+      # checks, so the gate above does not read it. RELEASE_CI_REQUIRED makes
+      # the same gate judge that one check on the tagged commit: green, or
+      # this image is not built. On a push where engine/ did not change the
+      # aggregate passes at once; the code was checked by the run of the pull
+      # request and the merge queue that changed it.
+      - name: Gate, the Engine (Rust) check passed on the tagged commit
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CI_REPO: ${{ github.repository }}
+          RELEASE_CI_REQUIRED: Engine (Rust)
+        run: |
+          set -euo pipefail
+          base="$(bash scripts/release-base.sh "${GITHUB_REF_NAME#v}")"
+          bash scripts/release-ci-gate.sh "$GITHUB_SHA" "$base" --wait 900
+
   # One leg per architecture, each on a native runner: a Rust build under QEMU
   # emulation takes many times longer, and cross compiling to arm64 needs a
   # second C toolchain in the image.

@@ -105,6 +105,13 @@ cosign verify ghcr.io/dexadata/dexaflow-server:{{< latest-version >}} \
 
 ### The engine image
 
+The image holds the `dexaflow-engine` binary on distroless and nothing else:
+no shell, no Python and no task runtime. It is meant for the engine's own task
+kinds, `stream` and `remote`, once they exist. It is not a task image: a task
+that runs a shell command through the engine needs the binary inside the
+task's own image, which a later release adds. Until then the image is only
+published, so that each release has it.
+
 `dexaflow-engine` is published by its own workflow, apart from the rest of the
 release, because the engine is experimental and never delays a release. A
 release may therefore exist without an engine image of the same version, and
