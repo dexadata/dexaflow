@@ -167,6 +167,11 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type RegistryConfig](<#RegistryConfig>)
 - [type RemoteBuilderConfig](<#RemoteBuilderConfig>)
   - [func \(r \*RemoteBuilderConfig\) Validate\(prefix string\) error](<#RemoteBuilderConfig.Validate>)
+- [type RemoteHTTP](<#RemoteHTTP>)
+- [type RemoteSpec](<#RemoteSpec>)
+  - [func \(r RemoteSpec\) CancelsOnStop\(\) bool](<#RemoteSpec.CancelsOnStop>)
+  - [func \(r RemoteSpec\) PollIntervals\(\) \(interval, maxInterval int\)](<#RemoteSpec.PollIntervals>)
+  - [func \(r RemoteSpec\) PollWaitSeconds\(n int\) int](<#RemoteSpec.PollWaitSeconds>)
 - [type ResourceQuantity](<#ResourceQuantity>)
 - [type ResourceUnit](<#ResourceUnit>)
   - [func ParseResourceUnit\(c ResourceUnitConfig\) \(\*ResourceUnit, error\)](<#ParseResourceUnit>)
@@ -208,6 +213,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(t TaskSpec\) EffectivePoolSlots\(\) int](<#TaskSpec.EffectivePoolSlots>)
   - [func \(t TaskSpec\) IsEngineTask\(\) bool](<#TaskSpec.IsEngineTask>)
   - [func \(t TaskSpec\) OperatorName\(\) string](<#TaskSpec.OperatorName>)
+  - [func \(t TaskSpec\) RemoteJSON\(\) \(\[\]byte, error\)](<#TaskSpec.RemoteJSON>)
   - [func \(t TaskSpec\) WaitsOnPast\(\) bool](<#TaskSpec.WaitsOnPast>)
 - [type TaskState](<#TaskState>)
   - [func \(s TaskState\) IsTerminal\(\) bool](<#TaskState.IsTerminal>)
@@ -308,6 +314,29 @@ const (
     MaxExternalWaitSeconds = 10 * 365 * 24 * 60 * 60
     // MaxExternalWaitTaskIDs bounds external_task_ids.
     MaxExternalWaitTaskIDs = 100
+)
+```
+
+<a name="MaxRemoteSQLBytes"></a>The bounds of a remote task's spec \(ADR 0130 item 1\).
+
+```go
+const (
+    // MaxRemoteSQLBytes bounds a statement, the same bound as a stream's
+    // inline SQL.
+    MaxRemoteSQLBytes = 256 << 10
+    // MaxRemotePayloadBytes bounds an HTTP body and a job's parameters.
+    MaxRemotePayloadBytes = 64 << 10
+    // MinRemotePollIntervalSeconds is the shortest wait between two pokes.
+    MinRemotePollIntervalSeconds = 5
+    // MaxRemotePollIntervalSeconds is the longest wait between two pokes,
+    // one day.
+    MaxRemotePollIntervalSeconds = 24 * 60 * 60
+    // DefaultRemotePollIntervalSeconds is the wait when the task sets none.
+    DefaultRemotePollIntervalSeconds = 60
+    // DefaultRemotePollBackoff is how many intervals the wait grows to when
+    // the task sets no cap, so many waiting tasks do not start a pod each
+    // interval (ADR 0130 item 1).
+    DefaultRemotePollBackoff = 10
 )
 ```
 
@@ -656,7 +685,7 @@ CheckDockerfileWord refuses a value the Dockerfile format would split into new w
 The value is named in the error because a stray newline in YAML is invisible in the source.
 
 <a name="CheckEngineTasks"></a>
-## func [CheckEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L146>)
+## func [CheckEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L147>)
 
 ```go
 func CheckEngineTasks(enabled bool, d *DAGSpec) error
@@ -775,7 +804,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L429>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L432>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -1596,7 +1625,7 @@ func (d *DAGSpec) DeclaresCallback(kind string) bool
 DeclaresCallback reports whether the DAG declares the DAG\-level callback kind \(DagCallbackOnFailure or DagCallbackOnSuccess\).
 
 <a name="DAGSpec.HasEngineTasks"></a>
-### func \(\*DAGSpec\) [HasEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L140>)
+### func \(\*DAGSpec\) [HasEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L141>)
 
 ```go
 func (d *DAGSpec) HasEngineTasks() bool
@@ -1634,7 +1663,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
 <a name="DAGSpec.TaskStreamJSON"></a>
-### func \(\*DAGSpec\) [TaskStreamJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L163>)
+### func \(\*DAGSpec\) [TaskStreamJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L164>)
 
 ```go
 func (d *DAGSpec) TaskStreamJSON(t TaskSpec) ([]byte, error)
@@ -1643,7 +1672,7 @@ func (d *DAGSpec) TaskStreamJSON(t TaskSpec) ([]byte, error)
 TaskStreamJSON is the stream spec the agent hands the engine for task t \(ADR 0126 item 3\): its stream's definition with the stream's name and the task's role, one JSON object. It is nil for a task that is not a stream task.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L451>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L454>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -2222,7 +2251,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L381-L418>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L384-L421>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2839,8 +2868,81 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
+<a name="RemoteHTTP"></a>
+## type [RemoteHTTP](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L70-L76>)
+
+RemoteHTTP is the request of an http action. Endpoint is a path under the connection's host, so a DAG cannot point the task at another host; credentials come from the connection, never from Headers.
+
+```go
+type RemoteHTTP struct {
+    // Method is GET, POST, PUT, PATCH or DELETE; empty is GET.
+    Method   string            `json:"method,omitempty"`
+    Endpoint string            `json:"endpoint"`
+    Headers  map[string]string `json:"headers,omitempty"`
+    Body     string            `json:"body,omitempty"`
+}
+```
+
+<a name="RemoteSpec"></a>
+## type [RemoteSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L43-L65>)
+
+RemoteSpec is a remote task's dag.json \`remote\` property \(ADR 0130 item 1\): the connection of the external system and exactly one action. It carries a connection id, never a credential.
+
+```go
+type RemoteSpec struct {
+    // ConnID is the managed connection of the external system; its
+    // conn_type picks the remote connector (ADR 0129).
+    ConnID string `json:"conn_id"`
+    // SQL is a statement the warehouse runs.
+    SQL string `json:"sql,omitempty"`
+    // HTTP is a request to the connection's host.
+    HTTP *RemoteHTTP `json:"http,omitempty"`
+    // Job is a JSON object the connector defines, such as a job id and its
+    // parameters.
+    Job json.RawMessage `json:"job,omitempty"`
+    // PollIntervalSeconds is the wait after the first poll; nil is
+    // DefaultRemotePollIntervalSeconds.
+    PollIntervalSeconds *int `json:"poll_interval_seconds,omitempty"`
+    // MaxPollIntervalSeconds caps the wait as it doubles; nil is ten times
+    // the interval, at most a day. Equal to the interval keeps it fixed.
+    MaxPollIntervalSeconds *int `json:"max_poll_interval_seconds,omitempty"`
+    // TimeoutSeconds is how long the job may run from its first submit; nil
+    // is no limit.
+    TimeoutSeconds *int `json:"timeout_seconds,omitempty"`
+    // CancelOnStop is whether a stop cancels the job; nil is true.
+    CancelOnStop *bool `json:"cancel_on_stop,omitempty"`
+}
+```
+
+<a name="RemoteSpec.CancelsOnStop"></a>
+### func \(RemoteSpec\) [CancelsOnStop](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L115>)
+
+```go
+func (r RemoteSpec) CancelsOnStop() bool
+```
+
+CancelsOnStop reports whether a stop cancels the job \(ADR 0130 item 6\).
+
+<a name="RemoteSpec.PollIntervals"></a>
+### func \(RemoteSpec\) [PollIntervals](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L90>)
+
+```go
+func (r RemoteSpec) PollIntervals() (interval, maxInterval int)
+```
+
+PollIntervals returns the interval and the cap with the defaults of ADR 0130 item 1 filled in: the interval defaults to 60 seconds and the cap to ten times the interval, at most a day. A cap equal to the interval keeps the wait fixed.
+
+<a name="RemoteSpec.PollWaitSeconds"></a>
+### func \(RemoteSpec\) [PollWaitSeconds](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L105>)
+
+```go
+func (r RemoteSpec) PollWaitSeconds(n int) int
+```
+
+PollWaitSeconds is the wait after the n\-th poll, counted from 0: min\(interval x 2^n, max\). It doubles in a loop that stops at the cap, so a large n costs at most log2\(max/interval\) steps and never overflows.
+
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L368-L376>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L371-L379>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2943,7 +3045,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L354-L364>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L357-L367>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3419,7 +3521,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L237-L351>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L237-L354>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3451,6 +3553,9 @@ type TaskSpec struct {
     // and its part of the commit protocol (ADR 0126, ADR 0127); set only on
     // that type.
     Stream *TaskStream `json:"stream,omitempty"`
+    // Remote is what a remote task submits to an external system and how it
+    // follows it (ADR 0130); set only on that type.
+    Remote *RemoteSpec `json:"remote,omitempty"`
     // TaskGroup is the GroupID of the innermost task group the task was
     // declared in (#2338), empty outside any group. Display only.
     TaskGroup string `json:"task_group,omitempty"`
@@ -3553,7 +3658,7 @@ AirflowClass is the Airflow operator or sensor a task stands for, as the module 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L435>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L438>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3562,13 +3667,13 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.IsEngineTask"></a>
-### func \(TaskSpec\) [IsEngineTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L137>)
+### func \(TaskSpec\) [IsEngineTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L138>)
 
 ```go
 func (t TaskSpec) IsEngineTask() bool
 ```
 
-IsEngineTask reports whether the engine runtime runs t \(ADR 0126 item 1\).
+IsEngineTask reports whether the engine runtime runs t \(ADR 0126 item 1\): a stream or a remote task.
 
 <a name="TaskSpec.OperatorName"></a>
 ### func \(TaskSpec\) [OperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L97>)
@@ -3579,8 +3684,17 @@ func (t TaskSpec) OperatorName() string
 
 OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
 
+<a name="TaskSpec.RemoteJSON"></a>
+### func \(TaskSpec\) [RemoteJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L119>)
+
+```go
+func (t TaskSpec) RemoteJSON() ([]byte, error)
+```
+
+RemoteJSON is the remote spec the agent hands the engine for task t \(ADR 0130 item 7\), one JSON object; nil for a task that is not a remote task.
+
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L445>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L448>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -3720,6 +3834,12 @@ const (
 
 ```go
 const TaskTypeExternalWait TaskType = "external_wait"
+```
+
+<a name="TaskTypeRemote"></a>TaskTypeRemote is a task the engine runtime runs \(ADR 0126 item 2, ADR 0130\): it submits work to an external system \(a warehouse statement, an HTTP request or a job\) and follows it from short pokes that end in a reschedule, so it holds no pod while the work runs. Experimental: refused at register unless the operator enables experimental.engine \(CheckEngineTasks\).
+
+```go
+const TaskTypeRemote TaskType = "remote"
 ```
 
 <a name="TaskTypeStream"></a>TaskTypeStream is a task the engine runtime runs \(ADR 0126 item 2\): it extracts from a source connection, applies an optional SQL transform and loads a sink connection. A stream compiles to a plan task, one or more data tasks and one commit task \(ADR 0127 item 1\); each carries the same StreamSpec with its own role. Experimental: refused at register unless the operator enables experimental.engine \(CheckEngineTasks\).

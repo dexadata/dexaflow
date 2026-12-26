@@ -1792,6 +1792,11 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         entry["time_wait"] = _time_wait_spec(task, dag, *_time_sensor(task))
     elif task_type == "time_branch":
         entry["time_branch"] = _time_branch_spec(task, dag, _time_branch(task))
+    elif task_type == "remote":
+        entry["remote"] = dict(task.remote_spec)
+        # The engine receives exactly the connections the task declares (ADR
+        # 0129 item 5): the remote task's own.
+        entry["connections"] = [task.remote_spec["conn_id"]]
     _check_callbacks(task, task_type, entry, dag)
     if task_type == "airflow_operator" and entry.get(_ON_FAILURE_CALLBACK):
         # The callable cannot travel in operator_args, so the runtime imports
@@ -1827,6 +1832,9 @@ _DEFAULT_POOL = "default_pool"
 # on_failure_callback can run in-process on the task's final failure (#424). A
 # bash task execs bash in place (os.execvp), leaving no Python to run it.
 _CALLBACK_CAPABLE_TYPES = ("airflow_operator", "python")
+# Why a task type that is not callback capable cannot run a Python callback,
+# for the refusal's message. A type not listed is a bash task.
+_NO_PYTHON_REASON = {"remote": "the engine runtime runs no Python (ADR 0130)"}
 
 
 def _is_callback(value) -> bool:
@@ -1933,8 +1941,9 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
     if inherited:
         raise ValueError(
             f"on_failure_callback from the DAG's default_args applies to task "
-            f"{task.task_id!r} (type {task_type}), which cannot run it: a bash task "
-            "leaves no Python to call it. Pass on_failure_callback=None on that task "
+            f"{task.task_id!r} (type {task_type}), which cannot run it: "
+            f"{_NO_PYTHON_REASON.get(task_type, 'a bash task leaves no Python to call it')}. "
+            "Pass on_failure_callback=None on that task "
             "to opt it out, or use an alerts: block in dexaflow.yaml, or a downstream "
             "@task with trigger_rule='one_failed'.")
     raise ValueError(
@@ -2117,6 +2126,9 @@ def _operator_type(task) -> str:
     # per dbt node after parsing. It carries no operator semantics here.
     if getattr(type(task), "__leoflow_dbt_group__", False):
         return "dbt_group"
+    # A Dexa Engine remote task (ADR 0130): the engine submits and polls it.
+    if getattr(type(task), "__dexaflow_remote__", False):
+        return "remote"
     # EmptyOperator (#2337) does nothing, so it compiles to a bash task that runs
     # `true`: one short pod, and no new task type for the scheduler to learn.
     if _is_empty_operator(task):

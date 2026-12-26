@@ -351,9 +351,10 @@
             "latest_only",
             "time_wait",
             "time_branch",
-            "stream"
+            "stream",
+            "remote"
           ],
-          "description": "stream is a task of the experimental engine runtime (ADR 0126), refused at register unless the operator enables experimental.engine: the plan, data or commit task of a stream that extracts from a source connection and loads a sink connection. latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one. time_wait is one of the standard time sensors, waited by the scheduler with no pod (ADR 0103 item 8, #2345). time_branch is BranchDateTimeOperator or BranchDayOfWeekOperator, answered by the scheduler with no pod (#2349)."
+          "description": "remote is a task of the experimental engine runtime (ADR 0130), refused at register unless the operator enables experimental.engine: it submits a statement, an HTTP request or a job to an external system and follows it from short pokes, holding no pod while it waits. stream is a task of the experimental engine runtime (ADR 0126), refused at register unless the operator enables experimental.engine: the plan, data or commit task of a stream that extracts from a source connection and loads a sink connection. latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one. time_wait is one of the standard time sensors, waited by the scheduler with no pod (ADR 0103 item 8, #2345). time_branch is BranchDateTimeOperator or BranchDayOfWeekOperator, answered by the scheduler with no pod (#2349)."
         },
         "external_wait": {
           "type": "object",
@@ -380,6 +381,33 @@
           "properties": {
             "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$", "description": "A key of streams. The stream's task group id may differ, prefixed by an enclosing task group." },
             "role": { "type": "string", "enum": ["plan", "data", "commit"] }
+          }
+        },
+        "remote": {
+          "type": "object",
+          "description": "For type=remote: the connection of the external system and exactly one action, sql, http or job (ADR 0130). A connection id only, never a credential; the task must declare it under connections.",
+          "required": ["conn_id"],
+          "additionalProperties": false,
+          "properties": {
+            "conn_id": { "type": "string", "minLength": 1, "maxLength": 250, "description": "The managed connection; its conn_type picks the remote connector." },
+            "sql": { "type": "string", "maxLength": 262144, "description": "A statement the warehouse runs." },
+            "http": {
+              "type": "object",
+              "description": "A request to the connection's host: endpoint is a path, credentials come from the connection.",
+              "required": ["endpoint"],
+              "additionalProperties": false,
+              "properties": {
+                "method": { "type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "description": "Default GET." },
+                "endpoint": { "type": "string", "pattern": "^/", "maxLength": 2048 },
+                "headers": { "type": "object", "maxProperties": 50, "additionalProperties": { "type": "string", "maxLength": 8192 } },
+                "body": { "type": "string" }
+              }
+            },
+            "job": { "type": "object", "description": "Parameters the connector defines, such as a job id." },
+            "poll_interval_seconds": { "type": "integer", "minimum": 5, "maximum": 86400, "description": "The wait after the first poll. Default 60." },
+            "max_poll_interval_seconds": { "type": "integer", "minimum": 5, "maximum": 86400, "description": "The cap of the wait as it doubles after each poll. Default ten times the interval, at most 86400; equal to the interval keeps the wait fixed." },
+            "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 315360000, "description": "How long the job may run from its first submit; the poke then cancels it and fails. Unset is no limit." },
+            "cancel_on_stop": { "type": "boolean", "description": "Whether a requested stop or a timeout during a poke cancels the job. Default true." }
           }
         },
         "time_branch": {
@@ -807,6 +835,20 @@
           "then": {
             "required": [
               "stream"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "remote"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "remote"
             ]
           }
         }
