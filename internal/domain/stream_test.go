@@ -138,7 +138,7 @@ func TestStreamFanOutRefusals(t *testing.T) {
 		"index repeated": {func(d *DAGSpec) { d.Tasks[2].Stream.Index = 0 }, "index 0 twice"},
 		"index out of range": {func(d *DAGSpec) {
 			d.Tasks[3].Stream.Index = 3
-		}, "index 3"},
+		}, "index 3, outside 0 to 2"},
 		"negative index": {func(d *DAGSpec) { d.Tasks[1].Stream.Index = -1 }, "index -1"},
 		"index on the plan": {func(d *DAGSpec) {
 			d.Tasks[0].Stream.Index = 1
