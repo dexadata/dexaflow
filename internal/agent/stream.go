@@ -21,12 +21,16 @@ import (
 const streamOperator = "stream"
 
 // The variables of the engine's child contract (ADR 0126 item 3): the paths
-// of the files the agent writes before the engine starts, and of the result
-// the engine writes. The result is the task's return value.
+// of the files the agent writes before the engine starts, of the result the
+// engine writes, which is the task's return value, and of the skip file. A
+// data task the plan left without a split (the static fan out of ADR 0126
+// item 11) writes its reason there and exits with skipExitCode, and the
+// agent reports the attempt skipped, as for AirflowSkipException.
 const (
 	streamTaskFileEnv        = "DEXAFLOW_STREAM_TASK_FILE"
 	streamConnectionsFileEnv = "DEXAFLOW_STREAM_CONNECTIONS_FILE"
 	streamResultFileEnv      = "DEXAFLOW_STREAM_RESULT_FILE"
+	streamSkipFileEnv        = "DEXAFLOW_STREAM_SKIP_FILE"
 	attemptEpochEnv          = "DEXAFLOW_ATTEMPT_EPOCH"
 )
 
@@ -100,7 +104,8 @@ var engineEnvNames = map[string]bool{
 	"AWS_STS_REGIONAL_ENDPOINTS": true, "AWS_CONTAINER_CREDENTIALS_FULL_URI": true,
 	"AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": true,
 	"AZURE_CLIENT_ID":                        true, "AZURE_TENANT_ID": true, "AZURE_FEDERATED_TOKEN_FILE": true, "AZURE_AUTHORITY_HOST": true,
-	streamTaskFileEnv: true, streamConnectionsFileEnv: true, streamResultFileEnv: true, attemptEpochEnv: true,
+	streamTaskFileEnv: true, streamConnectionsFileEnv: true, streamResultFileEnv: true, streamSkipFileEnv: true,
+	attemptEpochEnv:    true,
 	TaskStateSocketEnv: true,
 	// The trace the engine's spans join and the OTLP exporter's settings.
 	// The OTEL_EXPORTER_OTLP_*HEADERS variables stay out: they usually carry
@@ -156,7 +161,7 @@ func allowedEngineEnv(base []string) []string {
 // the agent only checks it is JSON. The files go in a fresh 0700 directory
 // under tmpRoot (the system's when empty); the caller removes dir after the
 // engine exits.
-func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, upstream map[string]json.RawMessage, tmpRoot, resultPath string) (env []string, dir string, err error) {
+func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, upstream map[string]json.RawMessage, tmpRoot string, out streamOutputs) (env []string, dir string, err error) {
 	raw := strings.TrimSpace(spec.GetStreamJson())
 	if raw == "" {
 		return nil, "", fmt.Errorf("%w %q has no stream spec", errStreamSpec, spec.GetTaskId())
@@ -191,8 +196,11 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, u
 		streamConnectionsFileEnv+"="+connPath,
 		attemptEpochEnv+"="+strconv.FormatInt(spec.GetAttemptEpoch(), 10),
 	)
-	if resultPath != "" {
-		env = append(env, streamResultFileEnv+"="+resultPath)
+	if out.result != "" {
+		env = append(env, streamResultFileEnv+"="+out.result)
+	}
+	if out.skip != "" {
+		env = append(env, streamSkipFileEnv+"="+out.skip)
 	}
 	return env, dir, nil
 }
@@ -216,6 +224,13 @@ func streamUpstream(ctx context.Context, fetcher xcomFetcher, spec *agentv1.Task
 		}
 	}
 	return out, nil
+}
+
+// streamOutputs are the files the engine may write for the agent: the
+// result, pushed as the return value, and the skip reason. An empty path
+// leaves its variable unset.
+type streamOutputs struct {
+	result, skip string
 }
 
 // typedConnections parses the declared connections into their typed fields.
