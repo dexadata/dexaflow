@@ -1101,7 +1101,7 @@ func TestTaskInstanceActionMapIndexSubresources(t *testing.T) {
 		t.Errorf("GET {map_index} = %d, want 200", rec.Code)
 	}
 	// A genuinely unknown action must NOT masquerade as a map_index error.
-	rec := authGet(srv, http.MethodGet, base+"/dependencies", "")
+	rec := authGet(srv, http.MethodGet, base+"/nosuchaction", "")
 	if strings.Contains(rec.Body.String(), "map_index must be an integer") {
 		t.Errorf("unknown action misreported as a map_index error: %s", rec.Body.String())
 	}
@@ -1457,6 +1457,24 @@ func TestPatchDagWithoutIsPausedIsRefused(t *testing.T) {
 		}
 		if repo.calls != 0 {
 			t.Errorf("PATCH %s called SetPaused %d times, want 0", body, repo.calls)
+		}
+	}
+}
+
+// TestTaskInstanceDependenciesAnswersAnEmptyList: every task instance page of
+// the 3.3 SPA polls "{map_index}/dependencies" for its "Dependencies blocking
+// this task" panel. The catch-all knew no such action and answered 404 on
+// each poll; Airflow answers the blocking reasons, an empty list when none.
+func TestTaskInstanceDependenciesAnswersAnEmptyList(t *testing.T) {
+	srv := authedServer()
+	base := "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract"
+	for _, path := range []string{base + "/-1/dependencies", base + "/dependencies"} {
+		rec := authGet(srv, http.MethodGet, path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200: %s", path, rec.Code, rec.Body.String())
+		}
+		if got := strings.TrimSpace(rec.Body.String()); got != `{"dependencies":[]}` {
+			t.Errorf("GET %s body = %s, want {\"dependencies\":[]}", path, got)
 		}
 	}
 }

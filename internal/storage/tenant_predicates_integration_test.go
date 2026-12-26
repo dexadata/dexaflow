@@ -165,6 +165,9 @@ func TestLeafQueriesCarryTheTenantPredicateIntegration(t *testing.T) {
 				"CountDagRunsByDagStates": func() (int64, error) {
 					return q.CountDagRunsByDagStates(ctx, queries.CountDagRunsByDagStatesParams{TenantID: tc.as, DagID: f.dagUUID, States: []string{"queued"}})
 				},
+				"CountTenantTaskInstancesAcrossRuns": func() (int64, error) {
+					return q.CountTenantTaskInstancesAcrossRuns(ctx, queries.CountTenantTaskInstancesAcrossRunsParams{TenantID: tc.as, States: []string{}, DagIDPattern: &f.dagIDTxt})
+				},
 			}
 			for name, count := range counts {
 				n, cerr := count()
@@ -187,6 +190,12 @@ func TestLeafQueriesCarryTheTenantPredicateIntegration(t *testing.T) {
 						TenantID: tc.as, DagID: f.dagUUID, States: []string{},
 						AfterLogicalDate: pgtype.Timestamptz{Time: time.Now().Add(24 * time.Hour), Valid: true},
 						AfterRunID:       "~", RowLimit: 10,
+					})
+					return len(rows), lerr
+				},
+				"ListTenantTaskInstancesAcrossRuns": func() (int, error) {
+					rows, lerr := q.ListTenantTaskInstancesAcrossRuns(ctx, queries.ListTenantTaskInstancesAcrossRunsParams{
+						TenantID: tc.as, States: []string{}, DagIDPattern: &f.dagIDTxt, RowLimit: 10,
 					})
 					return len(rows), lerr
 				},

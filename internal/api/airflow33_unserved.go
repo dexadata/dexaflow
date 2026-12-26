@@ -68,10 +68,6 @@ func registerAirflow33Unserved(r gin.IRouter) {
 	r.PATCH("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances", notAvailable(featureBulkTaskInstances))
 	r.DELETE("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id", notAvailable(featureDeleteTaskInstance))
 
-	// Variables and connections bulk actions.
-	r.PATCH("/api/v2/variables", notAvailable(featureBulkVariables))
-	r.PATCH("/api/v2/connections", notAvailable(featureBulkConnections))
-
 	// XCom entries mutations under a task instance.
 	r.POST("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/xcomEntries", notAvailable(featureCreateXCom))
 	r.DELETE("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/xcomEntries/:key", notAvailable(featureDeleteXCom))

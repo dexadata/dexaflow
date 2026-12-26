@@ -918,11 +918,17 @@ func listTaskInstancesHandler(repo TaskInstanceRepository, runs DagRunRepository
 		}
 		// "~" wildcards "all runs"; the UI overview polls
 		// dagRuns/~/taskInstances?state=failed for its failed tasks, served
-		// across the DAG's runs (#1929). A store without that query, or "~"
-		// for the DAG too, answers empty (200) rather than 404, which would
-		// resolve "~" as a missing run.
+		// across the DAG's runs (#1929). "~" for the DAG too is the Task
+		// Instances page and the home dashboard's task counts, served across
+		// every DAG of the tenant. A store without the query answers empty
+		// (200) rather than 404, which would resolve "~" as a missing run.
 		if c.Param("dag_run_id") == "~" {
-			if lister, ok := repo.(CrossRunTaskInstanceLister); ok && c.Param("dag_id") != "~" {
+			if c.Param("dag_id") == "~" {
+				if lister, ok := repo.(TenantTaskInstanceLister); ok {
+					listTenantTaskInstances(c, lister, versions, filter)
+					return
+				}
+			} else if lister, ok := repo.(CrossRunTaskInstanceLister); ok {
 				listCrossRunTaskInstances(c, lister, versions, filter)
 				return
 			}
@@ -1162,25 +1168,15 @@ func taskInstanceActionHandler(tasks TaskInstanceRepository, logs LogReader, xco
 			serveExtraLinks(c, xcoms)
 			return
 		}
-		if action == "tries" || strings.HasPrefix(action, "tries/") {
-			serveTaskTries(c, tasks, runs, versions, strings.TrimPrefix(action, "tries"))
-			return
-		}
 		// The SPA also addresses sub-resources under an explicit map_index, e.g.
-		// "{map_index}/tries" — the attempts list for one instance, requested right
+		// "{map_index}/tries", the attempts list for one instance, requested right
 		// after a Clear (captured live from the 3.2 UI). The leading integer is the
 		// map_index (-1 for the single unmapped instance); route the sub-resource.
-		// TODO(#103): this handles only "{map_index}/tries" and serveTaskTries
-		// ignores the map_index. Correct while tasks are unmapped (map_index always
-		// -1); generalize the {map_index}/{subresource} routing + filter by
-		// map_index before dynamic task mapping lands.
-		if slash := strings.IndexByte(action, '/'); slash > 0 {
-			if _, err := strconv.Atoi(action[:slash]); err == nil {
-				if sub := action[slash+1:]; sub == "tries" || strings.HasPrefix(sub, "tries/") {
-					serveTaskTries(c, tasks, runs, versions, strings.TrimPrefix(sub, "tries"))
-					return
-				}
-			}
+		// TODO(#103): serveTaskTries ignores the map_index. Correct while tasks
+		// are unmapped (map_index always -1); filter by map_index before dynamic
+		// task mapping lands.
+		if serveTaskSubresource(c, tasks, runs, versions, withoutMapIndex(action)) {
+			return
 		}
 		if action == "" {
 			// A bare path is the single (unmapped) instance.
@@ -1198,6 +1194,35 @@ func taskInstanceActionHandler(tasks TaskInstanceRepository, logs LogReader, xco
 		}
 		serveSingleTaskInstance(c, tasks, runs, versions, specs, mapIndex)
 	}
+}
+
+// withoutMapIndex drops a leading "{map_index}/" from a task instance
+// sub-resource path; any other action comes back unchanged.
+func withoutMapIndex(action string) string {
+	if slash := strings.IndexByte(action, '/'); slash > 0 {
+		if _, err := strconv.Atoi(action[:slash]); err == nil {
+			return action[slash+1:]
+		}
+	}
+	return action
+}
+
+// serveTaskSubresource answers the attempts list ("tries", "tries/{n}") and
+// the blocking dependencies ("dependencies") of a task instance, and reports
+// whether sub was one of them. The dependencies are Airflow's "Dependencies
+// blocking this task" panel, polled by every task instance page: Dexaflow
+// does not report blocking reasons yet, so the list is empty, which the SPA
+// shows as no panel.
+func serveTaskSubresource(c *gin.Context, tasks TaskInstanceRepository, runs DagRunRepository, versions DagVersionLister, sub string) bool {
+	switch {
+	case sub == "tries" || strings.HasPrefix(sub, "tries/"):
+		serveTaskTries(c, tasks, runs, versions, strings.TrimPrefix(sub, "tries"))
+	case sub == "dependencies":
+		c.JSON(http.StatusOK, gin.H{"dependencies": []any{}})
+	default:
+		return false
+	}
+	return true
 }
 
 // serveXComAction answers the xcomEntries list and value reads of the task

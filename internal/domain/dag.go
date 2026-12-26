@@ -87,12 +87,14 @@ const (
 // DAGSpec is the canonical serialized representation of a DAG consumed by the
 // control plane. It mirrors docs/api/dag-schema.json.
 type DAGSpec struct {
-	SchemaVersion string   `json:"schema_version"`
-	DagID         string   `json:"dag_id"`
-	DagVersion    string   `json:"dag_version"`
-	Image         string   `json:"image"`
-	Description   string   `json:"description,omitempty"`
-	Owner         string   `json:"owner,omitempty"`
+	SchemaVersion string `json:"schema_version"`
+	DagID         string `json:"dag_id"`
+	DagVersion    string `json:"dag_version"`
+	Image         string `json:"image"`
+	Description   string `json:"description,omitempty"`
+	Owner         string `json:"owner,omitempty"`
+	// DocMd is the DAG's doc_md, shown behind the UI's "Dag Docs" button.
+	DocMd         string   `json:"doc_md,omitempty"`
 	Tags          []string `json:"tags,omitempty"`
 	Schedule      *string  `json:"schedule,omitempty"`
 	ScheduleTZ    string   `json:"schedule_timezone,omitempty"`
