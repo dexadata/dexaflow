@@ -123,6 +123,10 @@ fn debug_output_never_shows_a_secret_or_an_extra_value() {
         shown.contains("region_name"),
         "extras keys are shown: {shown}"
     );
+    assert!(
+        shown.contains("Secret(***)"),
+        "a secret shows as redacted: {shown}"
+    );
 }
 
 #[test]
