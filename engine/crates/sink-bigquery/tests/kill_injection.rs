@@ -1,0 +1,369 @@
+//! The kill injection suite of ADR 0127 item 13 for the BigQuery sink,
+//! against the file warehouse of `common`. A commit task runs as a child
+//! process (this binary, started again in child mode), freezes at the named
+//! step and is killed with SIGKILL; the parent retries it with the next try
+//! number, as the scheduler would, and checks that the target holds every
+//! row exactly once and that the stored cursor never moved backward.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests"
+)]
+
+mod common;
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path as FsPath, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+use arrow_array::{Int64Array, RecordBatch};
+use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use common::FileWarehouse;
+use dexaflow_engine_commit::{
+    AssumeLive, CursorCopy, DataTask, FileCursorCopy, run_commit_task_with_copy, run_data_task,
+};
+use dexaflow_engine_core::{
+    Attempt, CommitOutcome, CommitPlan, Cursor, Error, Expected, Generation, LoadMode, NoObserver,
+    Step, StepObserver, StreamRef,
+};
+use dexaflow_sink_bigquery::{BigQuerySink, TableId};
+use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
+use object_store::local::LocalFileSystem;
+use object_store::path::Path;
+use serde::{Deserialize, Serialize};
+
+const SPEC_ENV: &str = "DEXAFLOW_BQ_KILL_SPEC";
+const TAG: &str = "BQKILL";
+
+const COMMIT_STEPS: [&str; 6] = [
+    "commit_started",
+    "markers_read",
+    "snapshot_written",
+    "published",
+    "cleaned_up",
+    "cursor_copied",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Spec {
+    root: PathBuf,
+    kill_at: Option<String>,
+    try_number: u32,
+    generation: Generation,
+    expected: Expected,
+    cursor_to: String,
+    markers: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+enum Outcome {
+    Applied,
+    AlreadyApplied,
+    Conflict,
+    Failed(String),
+}
+
+fn schema() -> SchemaRef {
+    Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]))
+}
+
+fn stream() -> StreamRef {
+    StreamRef::new("t", "d", "orders").unwrap()
+}
+
+fn target() -> TableId {
+    TableId::new("proj", "lake", "orders").unwrap()
+}
+
+fn generation(run: &str) -> Generation {
+    Generation {
+        run_id: run.into(),
+        plan_try: 1,
+        plan_epoch: 1,
+    }
+}
+
+fn sink(
+    root: &FsPath,
+    try_number: u32,
+    observer: Arc<dyn StepObserver>,
+) -> BigQuerySink<FileWarehouse> {
+    let bucket = root.join("bucket");
+    std::fs::create_dir_all(&bucket).unwrap();
+    let store = Arc::new(LocalFileSystem::new_with_prefix(&bucket).unwrap());
+    let staging = ParquetStaging::new(
+        store,
+        Path::from("staging"),
+        bucket.join("staging").to_str().unwrap(),
+        WriterOptions::default(),
+    );
+    BigQuerySink::new(FileWarehouse::new(&root.join("bq")), staging, target())
+        .unwrap()
+        .with_commit_attempt(try_number, 1)
+        .with_observer(observer)
+}
+
+async fn execute(spec: &Spec, observer: Arc<dyn StepObserver>) -> Outcome {
+    let sink = sink(&spec.root, spec.try_number, Arc::clone(&observer));
+    let plan = CommitPlan {
+        stream: stream(),
+        generation: spec.generation.clone(),
+        mode: LoadMode::Append,
+        expected: spec.expected.clone(),
+        cursor_to: Some(Cursor(spec.cursor_to.clone())),
+    };
+    let copy = FileCursorCopy::new(&spec.root.join("copy"));
+    match run_commit_task_with_copy(
+        &sink,
+        plan,
+        &spec.markers,
+        &AssumeLive,
+        &copy,
+        observer.as_ref(),
+    )
+    .await
+    {
+        Ok(r) if r.outcome == CommitOutcome::Applied => Outcome::Applied,
+        Ok(_) => Outcome::AlreadyApplied,
+        Err(Error::Conflict) => Outcome::Conflict,
+        Err(e) => Outcome::Failed(e.to_string()),
+    }
+}
+
+struct Freeze(Option<String>);
+
+impl StepObserver for Freeze {
+    fn reached(&self, step: Step) {
+        let name = step.to_string();
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "{TAG} STEP {name}");
+        if self.0.as_deref() == Some(name.as_str()) {
+            let _ = writeln!(out, "{TAG} HALT {name}");
+            let _ = out.flush();
+            drop(out);
+            loop {
+                std::thread::park();
+            }
+        }
+    }
+}
+
+#[test]
+fn child_process() {
+    let Ok(raw) = std::env::var(SPEC_ENV) else {
+        return;
+    };
+    let spec: Spec = serde_json::from_str(&raw).unwrap();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let outcome = rt.block_on(execute(&spec, Arc::new(Freeze(spec.kill_at.clone()))));
+    let mut out = std::io::stdout().lock();
+    writeln!(
+        out,
+        "{TAG} RESULT {}",
+        serde_json::to_string(&outcome).unwrap()
+    )
+    .unwrap();
+    out.flush().unwrap();
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum End {
+    Killed(String),
+    Done(Outcome),
+}
+
+fn spawn(spec: &Spec) -> std::process::Child {
+    Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "child_process",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(SPEC_ENV, serde_json::to_string(spec).unwrap())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .unwrap()
+}
+
+fn end(mut child: std::process::Child) -> End {
+    let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let prefix = format!("{TAG} ");
+    for line in lines {
+        let line = line.unwrap();
+        let Some(rest) = line.strip_prefix(&prefix) else {
+            continue;
+        };
+        if let Some(step) = rest.strip_prefix("HALT ") {
+            child.kill().unwrap();
+            assert!(!child.wait().unwrap().success());
+            return End::Killed(step.to_owned());
+        }
+        if let Some(json) = rest.strip_prefix("RESULT ") {
+            assert!(child.wait().unwrap().success());
+            return End::Done(serde_json::from_str(json).unwrap());
+        }
+    }
+    panic!("child ended with {} and no result", child.wait().unwrap());
+}
+
+fn run(spec: &Spec) -> End {
+    end(spawn(spec))
+}
+
+async fn stage(root: &FsPath, g: &Generation, ids: std::ops::Range<i64>) -> String {
+    let s = sink(root, 0, Arc::new(NoObserver));
+    let batch =
+        RecordBatch::try_new(schema(), vec![Arc::new(Int64Array::from_iter_values(ids))]).unwrap();
+    run_data_task(
+        &s,
+        &DataTask {
+            stream: stream(),
+            generation: g.clone(),
+            attempt: Attempt::new("orders.data", 1, 1).unwrap(),
+            schema: schema(),
+        },
+        futures::stream::iter([Ok(batch)]),
+        futures::future::pending(),
+        &NoObserver,
+    )
+    .await
+    .unwrap()
+}
+
+fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(f)
+}
+
+fn spec(root: &FsPath, g: &Generation, expected: Expected, to: &str, markers: Vec<String>) -> Spec {
+    Spec {
+        root: root.to_owned(),
+        kill_at: None,
+        try_number: 1,
+        generation: g.clone(),
+        expected,
+        cursor_to: to.into(),
+        markers,
+    }
+}
+
+fn ids(root: &FsPath) -> Vec<i64> {
+    FileWarehouse::new(&root.join("bq")).ids(&target())
+}
+
+fn cursor_history(root: &FsPath) -> Vec<i64> {
+    let s = sink(root, 0, Arc::new(NoObserver));
+    FileWarehouse::new(&root.join("bq"))
+        .cursors(s.tables())
+        .into_iter()
+        .map(|c| c.unwrap().parse().unwrap())
+        .collect()
+}
+
+fn assert_never_backward(root: &FsPath) {
+    let h = cursor_history(root);
+    assert!(h.windows(2).all(|w| w[0] < w[1]), "{h:?}");
+}
+
+#[test]
+fn a_commit_killed_at_any_step_then_retried_publishes_once() {
+    let published = COMMIT_STEPS.iter().position(|s| *s == "published").unwrap();
+    for (i, at) in COMMIT_STEPS.iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let g1 = generation("r1");
+        let m = block_on(stage(root, &g1, 0..100));
+        let first = spec(root, &g1, Expected::Cursor(None), "100", vec![m]);
+        assert_eq!(run(&first), End::Done(Outcome::Applied));
+
+        let g2 = generation("r2");
+        let m = block_on(stage(root, &g2, 100..250));
+        let mut second = spec(
+            root,
+            &g2,
+            Expected::Cursor(Some(Cursor("100".into()))),
+            "250",
+            vec![m],
+        );
+        second.kill_at = Some((*at).into());
+        assert_eq!(run(&second), End::Killed((*at).into()), "kill at {at}");
+
+        // The scheduler retries with the next try number.
+        second.kill_at = None;
+        second.try_number = 2;
+        let want = if i >= published {
+            Outcome::AlreadyApplied
+        } else {
+            Outcome::Applied
+        };
+        assert_eq!(run(&second), End::Done(want), "kill at {at}");
+        assert_eq!(ids(root), (0..250).collect::<Vec<_>>(), "kill at {at}");
+        assert_eq!(cursor_history(root), [100, 250], "kill at {at}");
+        let copied = block_on(FileCursorCopy::new(&root.join("copy")).read(&stream()))
+            .unwrap()
+            .and_then(|h| h.cursor);
+        assert_eq!(copied, Some(Cursor("250".into())), "kill at {at}");
+        assert_never_backward(root);
+    }
+}
+
+#[test]
+fn commit_processes_racing_on_one_generation_publish_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let g = generation("r1");
+    let m = block_on(stage(root, &g, 0..300));
+    let children: Vec<_> = (1..=4)
+        .map(|t| {
+            let mut s = spec(root, &g, Expected::Cursor(None), "300", vec![m.clone()]);
+            s.try_number = t;
+            spawn(&s)
+        })
+        .collect();
+    let outcomes: Vec<End> = children.into_iter().map(end).collect();
+    let applied = outcomes
+        .iter()
+        .filter(|o| **o == End::Done(Outcome::Applied))
+        .count();
+    assert_eq!(applied, 1, "{outcomes:?}");
+    assert!(
+        outcomes.iter().all(|o| matches!(
+            o,
+            End::Done(Outcome::Applied | Outcome::AlreadyApplied | Outcome::Failed(_))
+        )),
+        "{outcomes:?}"
+    );
+    assert_eq!(ids(root), (0..300).collect::<Vec<_>>());
+    assert_eq!(cursor_history(root), [300]);
+}
+
+#[test]
+fn two_runs_of_one_stream_at_once_publish_one_window_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (ga, gb) = (generation("ra"), generation("rb"));
+    let ma = block_on(stage(root, &ga, 0..100));
+    let mb = block_on(stage(root, &gb, 0..100));
+    let a = spawn(&spec(root, &ga, Expected::Cursor(None), "100", vec![ma]));
+    let b = spawn(&spec(root, &gb, Expected::Cursor(None), "100", vec![mb]));
+    let outcomes = [end(a), end(b)];
+    assert!(
+        outcomes.contains(&End::Done(Outcome::Applied))
+            && outcomes.contains(&End::Done(Outcome::Conflict)),
+        "{outcomes:?}"
+    );
+    assert_eq!(ids(root), (0..100).collect::<Vec<_>>());
+    assert_eq!(cursor_history(root), [100]);
+}

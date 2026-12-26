@@ -1,0 +1,485 @@
+//! The BigQuery sink through the task drivers, against the file warehouse
+//! of `common`: incremental appends, a full refresh, conflicts, a commit
+//! found applied, the row count check, transient failures inside one
+//! attempt and across attempts, and the cleanup.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests"
+)]
+#![allow(
+    clippy::similar_names,
+    clippy::many_single_char_names,
+    reason = "short names for tables and generations"
+)]
+
+mod common;
+
+use std::path::Path as FsPath;
+use std::sync::Arc;
+
+use arrow_array::{Int64Array, RecordBatch};
+use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use common::FileWarehouse;
+use dexaflow_engine_commit::{AssumeLive, DataTask, NoCopy, run_commit_task, run_data_task};
+use dexaflow_engine_core::{
+    Attempt, CommitId, CommitOutcome, CommitPlan, CommitStatus, Cursor, Error, Expected,
+    Generation, LoadMode, NoObserver, Sink, SinkClass, StreamRef,
+};
+use dexaflow_sink_bigquery::{BigQuerySink, TableId};
+use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
+use object_store::local::LocalFileSystem;
+use object_store::path::Path;
+
+fn schema() -> SchemaRef {
+    Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]))
+}
+
+fn stream() -> StreamRef {
+    StreamRef::new("t", "d", "orders").unwrap()
+}
+
+fn generation(run: &str) -> Generation {
+    Generation {
+        run_id: run.into(),
+        plan_try: 1,
+        plan_epoch: 1,
+    }
+}
+
+fn target() -> TableId {
+    TableId::new("proj", "lake", "orders").unwrap()
+}
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    root: std::path::PathBuf,
+    warehouse: FileWarehouse,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        std::fs::create_dir_all(root.join("bucket")).unwrap();
+        Self {
+            warehouse: FileWarehouse::new(&root.join("bq")),
+            root,
+            _dir: dir,
+        }
+    }
+
+    /// The sink of one commit task attempt.
+    fn sink(&self, try_number: u32) -> BigQuerySink<FileWarehouse> {
+        sink_at(&self.root, try_number)
+    }
+}
+
+fn sink_at(root: &FsPath, try_number: u32) -> BigQuerySink<FileWarehouse> {
+    let bucket = root.join("bucket");
+    let store = Arc::new(LocalFileSystem::new_with_prefix(&bucket).unwrap());
+    let location = bucket.join("staging/orders");
+    let staging = ParquetStaging::new(
+        store,
+        Path::from("staging/orders"),
+        location.to_str().unwrap(),
+        WriterOptions::default(),
+    );
+    BigQuerySink::new(FileWarehouse::new(&root.join("bq")), staging, target())
+        .unwrap()
+        .with_commit_attempt(try_number, 1)
+}
+
+async fn stage(sink: &BigQuerySink<FileWarehouse>, g: &Generation, ids: &[i64]) -> String {
+    let batch =
+        RecordBatch::try_new(schema(), vec![Arc::new(Int64Array::from(ids.to_vec()))]).unwrap();
+    run_data_task(
+        sink,
+        &DataTask {
+            stream: stream(),
+            generation: g.clone(),
+            attempt: Attempt::new("orders.data", 1, 1).unwrap(),
+            schema: schema(),
+        },
+        futures::stream::iter([Ok(batch)]),
+        futures::future::pending(),
+        &NoObserver,
+    )
+    .await
+    .unwrap()
+}
+
+fn plan(g: &Generation, mode: LoadMode, expected: Expected, to: Option<&str>) -> CommitPlan {
+    CommitPlan {
+        stream: stream(),
+        generation: g.clone(),
+        mode,
+        expected,
+        cursor_to: to.map(|c| Cursor(c.into())),
+    }
+}
+
+fn cursor(c: &str) -> Expected {
+    Expected::Cursor(Some(Cursor(c.into())))
+}
+
+#[tokio::test]
+async fn incremental_appends_publish_each_window_once_with_its_cursor() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    assert_eq!(sink.class(LoadMode::Append), SinkClass::Transactional);
+    assert_eq!(sink.read_cursor().await.unwrap(), None);
+
+    let g1 = generation("r1");
+    let m = stage(&sink, &g1, &[1, 2, 3]).await;
+    let r = run_commit_task(
+        &sink,
+        plan(&g1, LoadMode::Append, Expected::Cursor(None), Some("3")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.outcome, CommitOutcome::Applied);
+    assert_eq!(r.cleaned, 2, "one part file and the marker");
+
+    let g2 = generation("r2");
+    let m = stage(&sink, &g2, &[4, 5]).await;
+    run_commit_task(
+        &sink,
+        plan(&g2, LoadMode::Append, cursor("3"), Some("5")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(f.warehouse.ids(&target()), [1, 2, 3, 4, 5]);
+    let head = sink.read_cursor().await.unwrap().unwrap();
+    assert_eq!(head.cursor, Some(Cursor("5".into())));
+    assert_eq!(head.commit_id, CommitId::of(&stream(), &g2));
+    assert_eq!(
+        f.warehouse.cursors(sink.tables()),
+        [Some("3".into()), Some("5".into())]
+    );
+    // The stages are dropped and the staging is empty.
+    let stage1 = sink.tables().stage(&CommitId::of(&stream(), &g1)).unwrap();
+    assert!(!f.warehouse.has_table(&stage1));
+    assert_eq!(walk(&f.root.join("bucket/staging")), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_commit_on_a_moved_cursor_is_a_conflict_and_loads_nothing() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g1 = generation("r1");
+    let m = stage(&sink, &g1, &[1]).await;
+    run_commit_task(
+        &sink,
+        plan(&g1, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let g2 = generation("r2");
+    let m = stage(&sink, &g2, &[2]).await;
+    let err = run_commit_task(
+        &sink,
+        plan(&g2, LoadMode::Append, Expected::Cursor(None), Some("2")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await;
+    assert!(matches!(err, Err(Error::Conflict)), "{err:?}");
+    assert_eq!(f.warehouse.ids(&target()), [1]);
+    assert!(
+        f.warehouse
+            .read()
+            .jobs
+            .keys()
+            .all(|j| !j.contains(&CommitId::of(&stream(), &g2).to_string())),
+        "a commit that cannot apply starts no job"
+    );
+}
+
+/// Two generations planned from the same cursor, committed at once: one
+/// publishes, the other is a conflict.
+#[tokio::test]
+async fn two_commits_racing_on_one_cursor_publish_one_window() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let (ga, gb) = (generation("ra"), generation("rb"));
+    let ma = stage(&sink, &ga, &[1]).await;
+    let mb = stage(&sink, &gb, &[1]).await;
+    let builda = dexaflow_engine_core::Manifest::build(
+        plan(&ga, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        vec![sink.read_marker(&ma).await.unwrap()],
+    )
+    .unwrap();
+    let buildb = dexaflow_engine_core::Manifest::build(
+        plan(&gb, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        vec![sink.read_marker(&mb).await.unwrap()],
+    )
+    .unwrap();
+    let (a, b) = tokio::join!(sink.commit(&builda), sink.commit(&buildb));
+    let outcomes = [a, b];
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|o| matches!(o, Ok(CommitOutcome::Applied)))
+            .count(),
+        1,
+        "{outcomes:?}"
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|o| matches!(o, Err(Error::Conflict)))
+            .count(),
+        1,
+        "{outcomes:?}"
+    );
+    assert_eq!(f.warehouse.ids(&target()), [1]);
+}
+
+#[tokio::test]
+async fn a_full_refresh_replaces_in_one_publish() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g1 = generation("r1");
+    let m = stage(&sink, &g1, &[1, 2]).await;
+    run_commit_task(
+        &sink,
+        plan(&g1, LoadMode::Replace, Expected::Replaces(None), None),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let g2 = generation("r2");
+    let m = stage(&sink, &g2, &[7]).await;
+    run_commit_task(
+        &sink,
+        plan(
+            &g2,
+            LoadMode::Replace,
+            Expected::Replaces(Some(CommitId::of(&stream(), &g1))),
+            None,
+        ),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(f.warehouse.ids(&target()), [7]);
+    assert_eq!(sink.read_cursor().await.unwrap().unwrap().cursor, None);
+}
+
+#[tokio::test]
+async fn a_rerun_of_an_applied_commit_changes_nothing() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1, 2]).await;
+    let p = plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2"));
+    let manifest =
+        dexaflow_engine_core::Manifest::build(p.clone(), vec![sink.read_marker(&m).await.unwrap()])
+            .unwrap();
+    assert_eq!(
+        sink.commit(&manifest).await.unwrap(),
+        CommitOutcome::Applied
+    );
+    // The same call again, and a later attempt of the commit task.
+    assert_eq!(
+        sink.commit(&manifest).await.unwrap(),
+        CommitOutcome::AlreadyApplied
+    );
+    let later = f.sink(2);
+    let r = run_commit_task(&later, p, &[m], &AssumeLive, &NoObserver)
+        .await
+        .unwrap();
+    assert_eq!(r.outcome, CommitOutcome::AlreadyApplied);
+    assert_eq!(f.warehouse.ids(&target()), [1, 2]);
+    assert_eq!(
+        sink.status(&CommitId::of(&stream(), &g)).await.unwrap(),
+        CommitStatus::Applied
+    );
+}
+
+#[tokio::test]
+async fn a_transaction_that_lost_to_a_concurrent_one_runs_again_under_a_new_job_id() {
+    let f = Fixture::new();
+    f.warehouse.with(|db| db.concurrent_aborts = 2);
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1]).await;
+    run_commit_task(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let jobs: Vec<String> = f
+        .warehouse
+        .read()
+        .jobs
+        .keys()
+        .filter(|j| j.starts_with("dexaflow_publish_"))
+        .cloned()
+        .collect();
+    assert_eq!(jobs.len(), 3, "{jobs:?}");
+    assert_eq!(f.warehouse.ids(&target()), [1]);
+}
+
+#[tokio::test]
+async fn too_many_lost_transactions_fail_the_attempt_for_a_retry() {
+    let f = Fixture::new();
+    f.warehouse
+        .with(|db| db.concurrent_aborts = dexaflow_sink_bigquery::MAX_PUBLISH_RUNS + 1);
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1]).await;
+    let p = plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1"));
+    let err = run_commit_task(
+        &sink,
+        p.clone(),
+        std::slice::from_ref(&m),
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(err.is_retryable(), "{err}");
+    // The next try starts new jobs and publishes.
+    let r = run_commit_task(&f.sink(2), p, &[m], &AssumeLive, &NoObserver)
+        .await
+        .unwrap();
+    assert_eq!(r.outcome, CommitOutcome::Applied);
+    assert_eq!(f.warehouse.ids(&target()), [1]);
+}
+
+/// A failed job's id cannot be reused: the same attempt fails again, the
+/// next attempt's load has an id of its own.
+#[tokio::test]
+async fn a_failed_load_fails_its_attempt_and_the_next_try_loads_again() {
+    let f = Fixture::new();
+    f.warehouse.with(|db| db.load_failures = 1);
+    let g = generation("r1");
+    let m = stage(&f.sink(1), &g, &[1, 2]).await;
+    let p = plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2"));
+    for _ in 0..2 {
+        let err = run_commit_task(
+            &f.sink(1),
+            p.clone(),
+            std::slice::from_ref(&m),
+            &AssumeLive,
+            &NoObserver,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(err.is_retryable(), "{err}");
+    }
+    run_commit_task(&f.sink(2), p, &[m], &AssumeLive, &NoObserver)
+        .await
+        .unwrap();
+    assert_eq!(f.warehouse.ids(&target()), [1, 2]);
+}
+
+#[tokio::test]
+async fn a_load_that_reads_other_rows_than_the_markers_list_is_refused() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1, 2]).await;
+    let mut manifest = dexaflow_engine_core::Manifest::build(
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2")),
+        vec![sink.read_marker(&m).await.unwrap()],
+    )
+    .unwrap();
+    manifest.rows = 3;
+    let err = sink.commit(&manifest).await;
+    assert!(matches!(err, Err(Error::Invalid(_))), "{err:?}");
+    assert_eq!(f.warehouse.ids(&target()), Vec::<i64>::new());
+}
+
+#[tokio::test]
+async fn an_empty_window_moves_the_cursor_of_an_existing_table_only() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    // The first publish needs rows to give the target its schema.
+    let g0 = generation("r0");
+    let empty = dexaflow_engine_core::Manifest::build(
+        plan(&g0, LoadMode::Append, Expected::Cursor(None), Some("0")),
+        vec![],
+    )
+    .unwrap();
+    assert!(matches!(sink.commit(&empty).await, Err(Error::Invalid(_))));
+    let g1 = generation("r1");
+    let m = stage(&sink, &g1, &[1]).await;
+    run_commit_task(
+        &sink,
+        plan(&g1, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let g2 = generation("r2");
+    let r = run_commit_task(
+        &sink,
+        plan(&g2, LoadMode::Append, cursor("1"), Some("2")),
+        &[],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.outcome, CommitOutcome::Applied);
+    assert_eq!(f.warehouse.ids(&target()), [1]);
+    assert_eq!(
+        sink.read_cursor().await.unwrap().unwrap().cursor,
+        Some(Cursor("2".into()))
+    );
+}
+
+#[tokio::test]
+async fn cleanup_before_the_publish_deletes_nothing() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    stage(&sink, &g, &[1]).await;
+    let err = sink.cleanup(&g, &CommitId::of(&stream(), &g)).await;
+    assert!(matches!(err, Err(Error::Invalid(_))), "{err:?}");
+    assert_eq!(walk(&f.root.join("bucket/staging")).len(), 2);
+    let _ = NoCopy;
+}
+
+fn walk(dir: &FsPath) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for e in entries {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p.display().to_string());
+        }
+    }
+    out
+}
