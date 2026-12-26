@@ -12,3 +12,5 @@
 #
 # Example:
 # internal/retention/janitor.go:352:8 CONDITIONALS_BOUNDARY the cutoff is a whole day and never equals a row's timestamp
+internal/agent/runner_env.go:157:43 CONDITIONALS_NEGATION only decides whether a failed removal of the stream files is logged; the removal itself and its test are unchanged
+internal/agent/stream.go:144:35 ARITHMETIC_BASE the capacity hint of the engine environment slice; append grows it either way (equivalent)
