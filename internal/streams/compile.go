@@ -49,7 +49,7 @@ func Compile(dir string, cfg *domain.LeoflowConfig, meta Meta) (domain.DAGSpec, 
 	}
 	for _, name := range cfg.StreamNames() {
 		s := cfg.Streams[name]
-		sql, err := ResolveSQL(dir, name, s)
+		sql, err := prepare(dir, name, s, spec.MaxActiveRuns)
 		if err != nil {
 			return domain.DAGSpec{}, err
 		}
@@ -117,7 +117,7 @@ func Expand(dir string, cfg *domain.LeoflowConfig, spec *domain.DAGSpec) error {
 		if !ok || s == nil {
 			return fmt.Errorf("the DAG file places stream(%q) but dexaflow.yaml has no streams.%s", name, name)
 		}
-		sql, err := ResolveSQL(dir, name, s)
+		sql, err := prepare(dir, name, s, spec.MaxActiveRuns)
 		if err != nil {
 			return err
 		}
@@ -140,6 +140,11 @@ func Expand(dir string, cfg *domain.LeoflowConfig, spec *domain.DAGSpec) error {
 			"add stream(\"<name>\") from dexaflow to the DAG file, or remove the stream",
 			strings.Join(missing, ", "))
 	}
+	// The DAG file left the limit unset (the server would take 16): a
+	// stream asks for one active run, as a streams-only DAG gets.
+	if len(placed) > 0 && spec.MaxActiveRuns == 0 {
+		spec.MaxActiveRuns = DefaultMaxActiveRuns
+	}
 	for i := range out {
 		out[i].DependsOn = replaceIDs(out[i].DependsOn, commits)
 	}
@@ -152,11 +157,29 @@ func Expand(dir string, cfg *domain.LeoflowConfig, spec *domain.DAGSpec) error {
 	return nil
 }
 
+// prepare runs the checks a stream must pass before it renders, the sink's
+// class and the active run limit, and resolves its SQL. runs is the DAG's
+// max_active_runs, zero when unset.
+func prepare(dir, name string, s *domain.StreamConfig, runs int) (string, error) {
+	if err := CheckSink(name, s); err != nil {
+		return "", err
+	}
+	if s.CursorColumn != "" && runs > 1 {
+		return "", fmt.Errorf("%w: streams.%s is incremental, and two active runs of it cannot both commit (ADR 0127); "+
+			"set max_active_runs to 1 for this DAG", domain.ErrInvalidStream, name)
+	}
+	return ResolveSQL(dir, name, s)
+}
+
 // inherit copies to a stream's tasks what dag.py set on its placeholder:
-// the trigger rule on the plan, which takes the placeholder's upstream, and
-// the retry and timeout settings on every task, each with its own copy.
+// the trigger rule on the plan, which takes the placeholder's upstream, the
+// pool and pool slots on the data task, which holds the source connections
+// (ADR 0128 item 4), and the retry and timeout settings on every task, each
+// with its own copy. Anything else set on the placeholder is not carried.
 func inherit(tasks []domain.TaskSpec, p domain.TaskSpec) {
 	tasks[0].TriggerRule = p.TriggerRule
+	tasks[1].Pool = p.Pool
+	tasks[1].PoolSlots = p.PoolSlots
 	for i := range tasks {
 		tasks[i].Retries = cloneInt(p.Retries)
 		tasks[i].RetryDelaySeconds = cloneInt(p.RetryDelaySeconds)

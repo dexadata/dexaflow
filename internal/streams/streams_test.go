@@ -199,10 +199,14 @@ func TestRenderTasks(t *testing.T) {
 		if !reflect.DeepEqual(task.Connections, []string{"lake", "pg"}) {
 			t.Errorf("%s connections %v", task.TaskID, task.Connections)
 		}
+		var transform *domain.StreamTransform
+		if wantRoles[i] == domain.StreamRoleData {
+			transform = &domain.StreamTransform{SQL: "select 1"}
+		}
 		want := &domain.StreamSpec{
 			Name: "orders", Role: wantRoles[i],
 			Source:       domain.StreamSource{ConnID: "pg", Table: "public.orders"},
-			Transform:    &domain.StreamTransform{SQL: "select 1"},
+			Transform:    transform,
 			Sink:         domain.StreamSink{ConnID: "lake", Path: "orders/", Format: "parquet"},
 			Mode:         domain.StreamModeMerge,
 			Key:          []string{"id"},
@@ -214,9 +218,8 @@ func TestRenderTasks(t *testing.T) {
 	}
 	// Each task owns its spec: changing one never changes another.
 	tasks[0].Stream.Key[0] = "changed"
-	tasks[0].Stream.Transform.SQL = "changed"
-	if tasks[1].Stream.Key[0] != "id" || tasks[1].Stream.Transform.SQL != "select 1" || s.Key[0] != "id" {
-		t.Fatal("tasks share the key slice or the transform")
+	if tasks[1].Stream.Key[0] != "id" || s.Key[0] != "id" {
+		t.Fatal("tasks share the key slice")
 	}
 }
 

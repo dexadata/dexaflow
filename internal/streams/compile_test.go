@@ -56,8 +56,11 @@ func TestCompileStreamsOnly(t *testing.T) {
 	if spec.Tasks[3].DependsOn != nil {
 		t.Errorf("streams are independent; orders.plan depends on %v", spec.Tasks[3].DependsOn)
 	}
-	if got := spec.Tasks[3].Stream.Transform; got == nil || got.SQL != "select id from input" {
-		t.Errorf("convention SQL not carried: %+v", got)
+	if got := spec.Tasks[4].Stream.Transform; got == nil || got.SQL != "select id from input" {
+		t.Errorf("convention SQL not carried on the data task: %+v", got)
+	}
+	if spec.Tasks[3].Stream.Transform != nil || spec.Tasks[5].Stream.Transform != nil {
+		t.Error("the SQL must ride on the data task only")
 	}
 	if spec.Tasks[0].Stream.Transform != nil {
 		t.Error("a stream with no SQL must carry no transform")
@@ -85,6 +88,11 @@ func TestCompileDefaults(t *testing.T) {
 	}
 	if spec.Schedule != nil || spec.StartDate != "" || spec.Catchup || spec.MaxActiveRuns != DefaultMaxActiveRuns {
 		t.Fatalf("defaults: schedule %v start %q catchup %v runs %d", spec.Schedule, spec.StartDate, spec.Catchup, spec.MaxActiveRuns)
+	}
+	empty := streamsOnly()
+	empty.DAG = &domain.DAGConfig{}
+	if spec, err = Compile(t.TempDir(), empty, Meta{}); err != nil || spec.MaxActiveRuns != DefaultMaxActiveRuns {
+		t.Fatalf("an empty dag block keeps the default runs: %d %v", spec.MaxActiveRuns, err)
 	}
 	off := false
 	cfg := streamsOnly()
@@ -236,8 +244,9 @@ func TestReplaceIDs(t *testing.T) {
 // rule on the plan, which is where the placeholder's upstream lands, and the
 // retry and timeout settings on all three.
 func TestExpandCarriesThePlaceholdersSchedulingAttributes(t *testing.T) {
-	retries, delay, maxDelay, timeout := 3, 30, 600, 3600
+	retries, delay, maxDelay, timeout, slots := 3, 30, 600, 3600, 2
 	p := placeholder("orders", "", "extract")
+	p.Pool, p.PoolSlots = "pg_pool", slots
 	p.TriggerRule = domain.TriggerRule("all_done")
 	p.Retries, p.RetryDelaySeconds, p.MaxRetryDelaySeconds, p.ExecutionTimeoutSeconds = &retries, &delay, &maxDelay, &timeout
 	p.RetryExponentialBackoff = 2
@@ -260,8 +269,140 @@ func TestExpandCarriesThePlaceholdersSchedulingAttributes(t *testing.T) {
 			t.Errorf("%s did not inherit retries and timeout: %+v", task.TaskID, task)
 		}
 	}
+	for i, task := range spec.Tasks[1:] {
+		wantPool, wantSlots := "", 0
+		if i == 1 {
+			wantPool, wantSlots = "pg_pool", 2
+		}
+		if task.Pool != wantPool || task.PoolSlots != wantSlots {
+			t.Errorf("%s pool %q slots %d, want %q %d (the data task holds the connections)", task.TaskID, task.Pool, task.PoolSlots, wantPool, wantSlots)
+		}
+	}
 	*spec.Tasks[1].Retries = 9
 	if *spec.Tasks[2].Retries != 3 {
 		t.Fatal("the stream's tasks share one retries value")
+	}
+}
+
+func incremental() *domain.StreamConfig {
+	s := stream()
+	s.Mode = domain.StreamModeAppend
+	s.CursorColumn = "updated_at"
+	return s
+}
+
+// Two active runs of one stream cannot both commit (ADR 0127), so a DAG
+// file that leaves the limit unset gets 1, and one that sets more than 1
+// with an incremental stream is refused, naming the stream.
+func TestExpandActiveRuns(t *testing.T) {
+	cases := []struct {
+		name   string
+		s      *domain.StreamConfig
+		runs   int
+		want   int
+		refuse string
+	}{
+		{"unset gets one", stream(), 0, 1, ""},
+		{"unset incremental gets one", incremental(), 0, 1, ""},
+		{"explicit one", incremental(), 1, 1, ""},
+		{"explicit more with replace", stream(), 4, 4, ""},
+		{"explicit more with incremental", incremental(), 2, 0, "orders"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": tc.s}}
+			spec := &domain.DAGSpec{MaxActiveRuns: tc.runs, Tasks: []domain.TaskSpec{placeholder("orders", "")}}
+			err := Expand(t.TempDir(), cfg, spec)
+			if tc.refuse != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refuse) || !strings.Contains(err.Error(), "max_active_runs") {
+					t.Fatalf("want a refusal naming %q and max_active_runs, got %v", tc.refuse, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.MaxActiveRuns != tc.want {
+				t.Fatalf("max_active_runs %d, want %d", spec.MaxActiveRuns, tc.want)
+			}
+		})
+	}
+	// A DAG with no stream keeps the limit it had.
+	spec := &domain.DAGSpec{Tasks: []domain.TaskSpec{{TaskID: "a", Type: domain.TaskTypeBash}}}
+	if err := Expand(t.TempDir(), &domain.LeoflowConfig{DagID: "m"}, spec); err != nil || spec.MaxActiveRuns != 0 {
+		t.Fatalf("a DAG with no stream changed: %d %v", spec.MaxActiveRuns, err)
+	}
+}
+
+// A streams-only DAG with an incremental stream and more than one active
+// run is refused the same way.
+func TestCompileRefusesConcurrentIncrementalRuns(t *testing.T) {
+	cfg := &domain.LeoflowConfig{DagID: "d", DAG: &domain.DAGConfig{MaxActiveRuns: 2},
+		Streams: map[string]*domain.StreamConfig{"orders": incremental()}}
+	if _, err := Compile(t.TempDir(), cfg, Meta{}); err == nil || !strings.Contains(err.Error(), "orders") {
+		t.Fatalf("want a refusal naming the stream, got %v", err)
+	}
+	cfg.Streams["orders"] = stream()
+	if spec, err := Compile(t.TempDir(), cfg, Meta{}); err != nil || spec.MaxActiveRuns != 2 {
+		t.Fatalf("replace with 2 runs: %d %v", spec.MaxActiveRuns, err)
+	}
+}
+
+// ADR 0127 item 7: merge and incremental modes are refused on an at least
+// once sink, from the table of sink classes, so a new sink cannot skip it.
+func TestSinkClassRefusals(t *testing.T) {
+	saved := sinkClasses
+	t.Cleanup(func() { sinkClasses = saved })
+	sinkClasses = map[domain.StreamFormat]map[domain.StreamMode]sinkClass{
+		"weak":   {domain.StreamModeReplace: atLeastOnce, domain.StreamModeAppend: atLeastOnce, domain.StreamModeMerge: atLeastOnce},
+		"strong": {domain.StreamModeMerge: transactional},
+	}
+	weak := func(mutate func(*domain.StreamConfig)) *domain.StreamConfig {
+		s := stream()
+		s.Sink.Format = "weak"
+		mutate(s)
+		return s
+	}
+	cases := map[string]struct {
+		s    *domain.StreamConfig
+		want string
+	}{
+		"replace allowed":     {weak(func(*domain.StreamConfig) {}), ""},
+		"append allowed":      {weak(func(s *domain.StreamConfig) { s.Mode = domain.StreamModeAppend }), ""},
+		"merge refused":       {weak(func(s *domain.StreamConfig) { s.Mode = domain.StreamModeMerge; s.Key = []string{"id"} }), "at least once"},
+		"incremental refused": {weak(func(s *domain.StreamConfig) { s.Mode = domain.StreamModeAppend; s.CursorColumn = "u" }), "at least once"},
+		"unknown format":      {func() *domain.StreamConfig { s := stream(); s.Sink.Format = "csv"; return s }(), "no sink"},
+		"unknown mode":        {func() *domain.StreamConfig { s := stream(); s.Sink.Format = "strong"; return s }(), "no sink"},
+		"transactional merge": {func() *domain.StreamConfig {
+			s := stream()
+			s.Sink.Format, s.Mode, s.Key, s.CursorColumn = "strong", domain.StreamModeMerge, []string{"id"}, "u"
+			return s
+		}(), ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := CheckSink("orders", tc.s)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "streams.orders") {
+				t.Fatalf("want %q naming streams.orders, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestParquetSinkClassTable(t *testing.T) {
+	for _, m := range []domain.StreamMode{domain.StreamModeReplace, domain.StreamModeAppend, domain.StreamModeMerge} {
+		if got := sinkClasses[domain.StreamFormatParquet][m]; got != idempotent {
+			t.Errorf("parquet %s: class %v, want idempotent (ADR 0127 consequences)", m, got)
+		}
+	}
+	s := incremental()
+	if err := CheckSink("orders", s); err != nil {
+		t.Fatalf("default format must be parquet: %v", err)
 	}
 }

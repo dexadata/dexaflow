@@ -136,7 +136,7 @@ type Input struct {
 // Render returns the plan, data and commit tasks of one stream, in that
 // order and chained, and its task group (ADR 0126 item 12). Every task
 // declares the stream's connections, sorted and once each, and carries its
-// own copy of the stream spec.
+// own copy of the stream spec; the SQL rides on the data task only.
 func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec) {
 	id := in.ID
 	if id == "" {
@@ -188,7 +188,9 @@ func spec(name string, role domain.StreamRole, s *domain.StreamConfig, sql strin
 		OnSchemaChange:   orDefault(s.OnSchemaChange, domain.StreamSchemaFail),
 		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
 	}
-	if sql != "" {
+	// Only the data task applies the transform, so only it carries the SQL:
+	// the text is in dag.json once per stream, not once per task.
+	if sql != "" && role == domain.StreamRoleData {
 		out.Transform = &domain.StreamTransform{SQL: sql}
 	}
 	return out

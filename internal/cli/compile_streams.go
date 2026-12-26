@@ -118,6 +118,9 @@ func checkStreamsResolve(dir string, cfg *domain.LeoflowConfig) error {
 	}
 	if !isStreamsOnly(dir, cfg) {
 		for _, name := range cfg.StreamNames() {
+			if err := streams.CheckSink(name, cfg.Streams[name]); err != nil {
+				return err
+			}
 			if _, err := streams.ResolveSQL(dir, name, cfg.Streams[name]); err != nil {
 				return err
 			}
