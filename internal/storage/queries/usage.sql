@@ -70,7 +70,8 @@ WHERE s.id AND p.id;
 -- the tenant or the run is deleted.
 SELECT e.id, e.xid, COALESCE(t.name, '')::text AS tenant, COALESCE(d.dag_id, '')::text AS dag_id, COALESCE(r.run_id, '')::text AS run_id,
        e.task_instance_id, e.task_id, e.map_index, e.try_number, e.attempt_epoch, e.revision,
-       e.state, e.previous_state, e.pool_slots, e.started_at, e.ended_at, e.last_failure_kind, e.recorded_at
+       e.state, e.previous_state, e.pool_slots, e.started_at, e.ended_at, e.last_failure_kind, e.recorded_at,
+       e.rows_read, e.rows_written, e.bytes_read, e.bytes_written, e.cpu_seconds, e.peak_memory_bytes
 FROM usage_events e
 LEFT JOIN tenants t ON t.id = e.tenant_id
 LEFT JOIN dag_runs r ON r.id = e.dag_run_id

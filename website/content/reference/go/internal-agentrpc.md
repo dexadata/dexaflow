@@ -39,6 +39,7 @@ Package agentrpc implements the control\-plane side of the agent gRPC protocol: 
 - [type LogResumer](<#LogResumer>)
 - [type LogSink](<#LogSink>)
 - [type LogSubscriberProbe](<#LogSubscriberProbe>)
+- [type OutcomeMetricsRecorder](<#OutcomeMetricsRecorder>)
 - [type PodTaskResolver](<#PodTaskResolver>)
 - [type ReclaimEvent](<#ReclaimEvent>)
 - [type ReclaimReason](<#ReclaimReason>)
@@ -468,7 +469,7 @@ type LogPublisher interface {
 ```
 
 <a name="LogResumer"></a>
-## type [LogResumer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L822>)
+## type [LogResumer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L825>)
 
 LogResumer is implemented by log sinks that can continue an attempt's stored log \(logs.DiskSink, logs.ObjectSink\): Resume opens a writer that keeps what is already stored, where Open may start the attempt over.
 
@@ -495,6 +496,17 @@ LogSubscriberProbe is implemented by a LogPublisher that can tell whether anyone
 ```go
 type LogSubscriberProbe interface {
     HasSubscribers(ctx context.Context, ref logs.Ref) (bool, error)
+}
+```
+
+<a name="OutcomeMetricsRecorder"></a>
+## type [OutcomeMetricsRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/outcome_metrics.go#L18-L20>)
+
+OutcomeMetricsRecorder keeps what a task's process measured about one attempt \(ADR 0126\), keyed by the attempt of the agent's token. It is called before the report's state write, so the usage event that write produces \(ADR 0096\) carries the metrics. A write for an attempt that is no longer active returns ErrStaleReport. A store that is not one drops the metrics.
+
+```go
+type OutcomeMetricsRecorder interface {
+    RecordOutcomeMetrics(ctx context.Context, id auth.AgentIdentity, m domain.TaskOutcomeMetrics) error
 }
 ```
 
@@ -705,7 +717,7 @@ ExchangeToken validates the agent's projected ServiceAccount token \(bootstrap b
 It fails closed at every step: Unimplemented when the exchange is not wired, PermissionDenied on an insecure channel, Unauthenticated on a missing or rejected projected token, and Internal when the reviewed pod cannot be resolved to an attempt \(never mint an unscoped or misattributed token\). The minted token and the presented projected token are never logged.
 
 <a name="Server.FetchXCom"></a>
-### func \(\*Server\) [FetchXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L646>)
+### func \(\*Server\) [FetchXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L649>)
 
 ```go
 func (s *Server) FetchXCom(ctx context.Context, req *agentv1.FetchXComRequest) (*agentv1.FetchXComResponse, error)
@@ -759,7 +771,7 @@ func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesReques
 GetVariables returns the calling task's tenant Variables for the agent to export as AIRFLOW\_VAR\_\<KEY\>.
 
 <a name="Server.Heartbeat"></a>
-### func \(\*Server\) [Heartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L534>)
+### func \(\*Server\) [Heartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L537>)
 
 ```go
 func (s *Server) Heartbeat(ctx context.Context, _ *agentv1.HeartbeatRequest) (*agentv1.HeartbeatResponse, error)
@@ -768,7 +780,7 @@ func (s *Server) Heartbeat(ctx context.Context, _ *agentv1.HeartbeatRequest) (*a
 Heartbeat stamps the per\-TI liveness signal \(\#128\) and returns the server clock so the agent can detect skew. A storage error stamping the heartbeat is logged but does not fail the RPC — failing the call would risk the agent terminating itself unnecessarily on a transient DB blip. The scheduler reaper would, in the worst case, fail the TI as agent\_lost on the next tick; correct under "do no harm" \(ADR 0031\).
 
 <a name="Server.PushXCom"></a>
-### func \(\*Server\) [PushXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L606>)
+### func \(\*Server\) [PushXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L609>)
 
 ```go
 func (s *Server) PushXCom(ctx context.Context, req *agentv1.PushXComRequest) (*agentv1.PushXComResponse, error)
@@ -984,7 +996,7 @@ func (s *Server) SetWarmPools(reg *WorkerRegistry)
 SetWarmPools wires a prebuilt warm\-worker assignment registry \(ADR 0058 N1b\). A nil registry \(the default\) leaves AwaitAssignment inert — it returns FailedPrecondition — so with execution.warm\_pools\_enabled off the transport is completely dormant and no running path changes. Used by tests to inject a registry with a deterministic lease; callers wire it via EnableWarmPools.
 
 <a name="Server.StreamLogBatches"></a>
-### func \(\*Server\) [StreamLogBatches](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L699>)
+### func \(\*Server\) [StreamLogBatches](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L702>)
 
 ```go
 func (s *Server) StreamLogBatches(stream agentv1.AgentService_StreamLogBatchesServer) error
@@ -993,7 +1005,7 @@ func (s *Server) StreamLogBatches(stream agentv1.AgentService_StreamLogBatchesSe
 StreamLogBatches is StreamLogs with several lines per message \(\#2328\).
 
 <a name="Server.StreamLogs"></a>
-### func \(\*Server\) [StreamLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L686>)
+### func \(\*Server\) [StreamLogs](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L689>)
 
 ```go
 func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) error

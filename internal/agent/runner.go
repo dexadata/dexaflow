@@ -83,6 +83,10 @@ type Runner struct {
 	// then reports the failure as final, so no retry follows, as on Airflow.
 	// Empty disables it, and such a failure keeps the task's retries.
 	FinalFailurePath string
+	// MetricsPath is the file a task process may write its outcome metrics
+	// to (ADR 0126), exported as DEXAFLOW_TASK_METRICS_PATH. Empty exports
+	// none and reads none. See outcome_metrics.go.
+	MetricsPath string
 	// BranchPath is the file the runtime of a branch or short-circuit task
 	// writes its decision to (ADR 0064 D1); empty disables branching, and a
 	// branch task then reports its success without a decision.
@@ -193,6 +197,10 @@ type Runner struct {
 	// finalFailure marks the FAILED report about to be sent as final: the
 	// task's code asked to fail without a retry (FinalFailurePath).
 	finalFailure bool
+	// metrics is what the task process reported about its work, read from
+	// MetricsPath once it exited; nil when it wrote nothing. Every later
+	// report of the attempt but RUNNING carries it.
+	metrics *agentv1.TaskOutcomeMetrics
 	// Resolver resolves a declared secret name from an external backend, pod-side
 	// (ADR 0060). Nil = no external backend configured: the resolution chain is the
 	// vault only, byte-identical to the pre-0060 env-export. SecretBackend is the
@@ -241,6 +249,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 	r.branchTask = false
 	r.holdable, r.unlanded = false, nil
 	r.finalFailure = false
+	r.metrics = nil
 	r.startPhase, r.outputPhase = retryPhase{}, retryPhase{budget: outputRetryBudget}
 	var spec *agentv1.TaskSpec
 	err := r.withTransientRetry(ctx, &r.startPhase, "GetTaskSpec", func(ctx context.Context) error {
@@ -353,8 +362,13 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	emitTaskBoot(r.Sink, argv, env)
 	// The task state store (ADR 0124): the bridge lives for the attempt.
 	stateBridge := startTaskStateBridge(runCtx, r.Client)
-	exitCode, runErr := r.Cmd.Run(timeoutCtx, argv, append(env, stateBridge.env()...), stdout, stderr)
+	// The CPU time and peak memory of the process, measured by the agent
+	// for every task kind (ADR 0126): they do not depend on what the process
+	// chose to report.
+	var usage *processUsage
+	exitCode, runErr := r.Cmd.Run(withUsageSink(timeoutCtx, &usage), argv, append(env, stateBridge.env()...), stdout, stderr)
 	stateBridge.close()
+	r.metrics = withMeasuredUsage(r.loadOutcomeMetrics(), usage)
 	stdout.flush()
 	stderr.flush()
 	emitTaskEnded(r.Sink, exitCode, runErr, time.Since(start))

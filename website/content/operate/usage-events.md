@@ -51,6 +51,32 @@ The size is `pool_slots` (the task's `size` in `dexaflow.yaml`). The run time
 is `ended_at` minus `started_at` when both are set; a task skipped or failed
 upstream never started.
 
+An attempt whose process ran also carries what it cost. The agent measures
+`cpu_seconds` (user plus system time) and `peak_memory_bytes` for every task,
+Python and Bash included, from the kernel's accounting when it waits for the
+process: they cover the task's process and the descendants it waited for,
+and the peak is that of the largest single process among them, not their
+sum. A descendant that was not waited for, or that left the task's process
+group, is not counted. A process that reports its volume, as the native
+engine will ([ADR 0126](/project/adrs/0126-native-engine-runtime/)), also
+gives `rows_read`, `rows_written`, `bytes_read` and `bytes_written`. A key
+that is left out was not measured, which is not the same as `0`: an empty
+load read and wrote zero rows. An attempt that never started, or that an
+agent older than 0.6.4 ran, has none of these keys. A later revision of the
+attempt carries the same numbers again.
+
+A process reports its volume by writing one JSON object to the file named by
+`DEXAFLOW_TASK_METRICS_PATH` before it exits, with any of the four volume
+keys. Counts and sizes are whole numbers from 0. The file may also carry
+`cpu_seconds` and `peak_memory_bytes`, used only when the agent measured
+nothing; otherwise the agent's numbers win. The agent reads the file after
+the process exits; a file it cannot trust (not an object, a negative or
+fractional count, a number written as a string, more than 4 KiB) is dropped
+whole and logged, and never changes the task's outcome. Unknown keys are
+ignored. The agent clears the file before every attempt, so on a warm pod an
+attempt never reports what the one before it wrote. `DEXAFLOW_ATTEMPT_EPOCH`,
+with `LEOFLOW_TRY_NUMBER`, names the attempt the process is.
+
 ## Read them
 
 `GET /api/v2/service/usage` with the service token returns pages of events

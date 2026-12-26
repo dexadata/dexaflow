@@ -18,7 +18,7 @@ var RowSecurityTables = []string{
 	"api_tokens", "audit_log", "cli_device_authorizations", "connections",
 	"dag_favorites", "dag_runs", "dags", "import_errors", "pools", "roles",
 	"staging_volumes", "task_instances", "usage_events", "users", "variables",
-	"task_state_store", "xcom_index", "xcom_values",
+	"task_state_store", "task_attempt_metrics", "xcom_index", "xcom_values",
 	"xcom_values_s00", "xcom_values_s01", "xcom_values_s02", "xcom_values_s03",
 	"xcom_values_s04", "xcom_values_s05", "xcom_values_s06", "xcom_values_s07",
 	"xcom_values_s08", "xcom_values_s09", "xcom_values_s10", "xcom_values_s11",

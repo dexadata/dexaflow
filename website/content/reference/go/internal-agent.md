@@ -330,7 +330,7 @@ func (NoopLogSink) Send(*agentv1.LogLine) error
 Send discards the line.
 
 <a name="Runner"></a>
-## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L203>)
+## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L211>)
 
 Runner orchestrates a single task execution inside the worker container: it registers with the control plane, fetches the task spec and XCom inputs, runs the user process while streaming logs, pushes the return value, and reports the terminal state.
 
@@ -357,6 +357,10 @@ type Runner struct {
     // then reports the failure as final, so no retry follows, as on Airflow.
     // Empty disables it, and such a failure keeps the task's retries.
     FinalFailurePath string
+    // MetricsPath is the file a task process may write its outcome metrics
+    // to (ADR 0126), exported as DEXAFLOW_TASK_METRICS_PATH. Empty exports
+    // none and reads none. See outcome_metrics.go.
+    MetricsPath string
     // BranchPath is the file the runtime of a branch or short-circuit task
     // writes its decision to (ADR 0064 D1); empty disables branching, and a
     // branch task then reports its success without a decision.
@@ -432,7 +436,7 @@ type Runner struct {
 ```
 
 <a name="Runner.Run"></a>
-### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L226>)
+### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L234>)
 
 ```go
 func (r *Runner) Run(ctx context.Context) error

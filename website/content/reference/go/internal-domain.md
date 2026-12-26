@@ -192,6 +192,10 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskGroupSpec](<#TaskGroupSpec>)
 - [type TaskInstance](<#TaskInstance>)
 - [type TaskInstanceFilter](<#TaskInstanceFilter>)
+- [type TaskOutcomeMetrics](<#TaskOutcomeMetrics>)
+  - [func \(m TaskOutcomeMetrics\) Equal\(o TaskOutcomeMetrics\) bool](<#TaskOutcomeMetrics.Equal>)
+  - [func \(m TaskOutcomeMetrics\) IsZero\(\) bool](<#TaskOutcomeMetrics.IsZero>)
+  - [func \(m TaskOutcomeMetrics\) Validate\(\) error](<#TaskOutcomeMetrics.Validate>)
 - [type TaskSpec](<#TaskSpec>)
   - [func \(t TaskSpec\) AirflowClass\(\) \(module, class string\)](<#TaskSpec.AirflowClass>)
   - [func \(t TaskSpec\) EffectivePoolSlots\(\) int](<#TaskSpec.EffectivePoolSlots>)
@@ -523,6 +527,12 @@ var ErrInvalidBuildDockerfile = errors.New("invalid build.dockerfile")
 
 ```go
 var ErrInvalidDbtProject = errors.New("invalid dbt.project")
+```
+
+<a name="ErrInvalidOutcomeMetrics"></a>ErrInvalidOutcomeMetrics is returned by Validate for a value no process could have measured.
+
+```go
+var ErrInvalidOutcomeMetrics = errors.New("invalid task outcome metrics")
 ```
 
 <a name="ErrInvalidRunID"></a>ErrInvalidRunID reports a dag\_run\_id a caller may not use.
@@ -3216,6 +3226,49 @@ type TaskInstanceFilter struct {
 }
 ```
 
+<a name="TaskOutcomeMetrics"></a>
+## type [TaskOutcomeMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/outcome_metrics.go#L15-L22>)
+
+TaskOutcomeMetrics is what a task's process measured about its own work in one attempt \(ADR 0126\): rows and bytes read and written, CPU seconds and peak resident memory. A nil field was not measured, which is not the same as zero: an empty load read and wrote zero rows. The agent measures CPU seconds and peak memory for every task; rows and bytes come from a process that reports them, such as the engine.
+
+```go
+type TaskOutcomeMetrics struct {
+    RowsRead        *int64
+    RowsWritten     *int64
+    BytesRead       *int64
+    BytesWritten    *int64
+    CPUSeconds      *float64
+    PeakMemoryBytes *int64
+}
+```
+
+<a name="TaskOutcomeMetrics.Equal"></a>
+### func \(TaskOutcomeMetrics\) [Equal](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/outcome_metrics.go#L59>)
+
+```go
+func (m TaskOutcomeMetrics) Equal(o TaskOutcomeMetrics) bool
+```
+
+Equal reports whether m and o measured the same fields with the same values.
+
+<a name="TaskOutcomeMetrics.IsZero"></a>
+### func \(TaskOutcomeMetrics\) [IsZero](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/outcome_metrics.go#L29>)
+
+```go
+func (m TaskOutcomeMetrics) IsZero() bool
+```
+
+IsZero reports whether no field was measured.
+
+<a name="TaskOutcomeMetrics.Validate"></a>
+### func \(TaskOutcomeMetrics\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/outcome_metrics.go#L36>)
+
+```go
+func (m TaskOutcomeMetrics) Validate() error
+```
+
+Validate refuses a negative count or size and a CPU time that is negative, infinite or not a number.
+
 <a name="TaskSpec"></a>
 ## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L233-L343>)
 
@@ -3933,7 +3986,7 @@ func (c UsageCursor) Before(o UsageCursor) bool
 Before reports whether c sorts before o.
 
 <a name="UsageEvent"></a>
-## type [UsageEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/usage.go#L21-L42>)
+## type [UsageEvent](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/usage.go#L21-L46>)
 
 UsageEvent is one finished task attempt, or a later revision of it, as the service API serves it. An attempt is \(TaskInstanceID, TryNumber, AttemptEpoch\); with Revision it is the key a consumer dedupes on.
 
@@ -3959,11 +4012,15 @@ type UsageEvent struct {
     StartedAt, EndedAt *time.Time
     LastFailureKind    string
     RecordedAt         time.Time
+    // Metrics is what the attempt's process reported about its work (ADR
+    // 0126); nil when nothing was measured, as for an attempt an older agent
+    // ran or one that never started.
+    Metrics *TaskOutcomeMetrics
 }
 ```
 
 <a name="UsagePage"></a>
-## type [UsagePage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/usage.go#L45-L54>)
+## type [UsagePage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/usage.go#L49-L58>)
 
 UsagePage is one read of the usage events after a cursor.
 

@@ -53,6 +53,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(s \*ExecutionStore\) IsTaskInstanceLive\(ctx context.Context, id auth.AgentIdentity\) \(bool, error\)](<#ExecutionStore.IsTaskInstanceLive>)
   - [func \(s \*ExecutionStore\) OnPool\(pg \*Postgres\) \*ExecutionStore](<#ExecutionStore.OnPool>)
   - [func \(s \*ExecutionStore\) RecordHeartbeat\(ctx context.Context, id auth.AgentIdentity\) error](<#ExecutionStore.RecordHeartbeat>)
+  - [func \(s \*ExecutionStore\) RecordOutcomeMetrics\(ctx context.Context, id auth.AgentIdentity, m domain.TaskOutcomeMetrics\) error](<#ExecutionStore.RecordOutcomeMetrics>)
   - [func \(s \*ExecutionStore\) ReportBranchSuccess\(ctx context.Context, id auth.AgentIdentity, decision domain.BranchDecision\) error](<#ExecutionStore.ReportBranchSuccess>)
   - [func \(s \*ExecutionStore\) ReportFinalFailure\(ctx context.Context, id auth.AgentIdentity, exitCode int, errMsg string\) error](<#ExecutionStore.ReportFinalFailure>)
   - [func \(s \*ExecutionStore\) ReportState\(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string\) error](<#ExecutionStore.ReportState>)
@@ -979,6 +980,15 @@ func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdent
 ```
 
 RecordHeartbeat stamps last\_heartbeat\_at on the agent's TI so the scheduler's heartbeat reaper \(\#128\) can tell a live task from one whose agent has gone silent. The SQL guard skips terminal rows — a late heartbeat after a terminal report is a no\-op, not a regression.
+
+<a name="ExecutionStore.RecordOutcomeMetrics"></a>
+### func \(\*ExecutionStore\) [RecordOutcomeMetrics](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/outcome_metrics_store.go#L18>)
+
+```go
+func (s *ExecutionStore) RecordOutcomeMetrics(ctx context.Context, id auth.AgentIdentity, m domain.TaskOutcomeMetrics) error
+```
+
+RecordOutcomeMetrics keeps what the task's process measured about the token's attempt \(ADR 0126\), for the usage event of the state write that follows \(migration 076\). The write is guarded on the attempt like ReportState: a superseded or settled attempt writes nothing and returns agentrpc.ErrStaleReport. It implements agentrpc.OutcomeMetricsRecorder.
 
 <a name="ExecutionStore.ReportBranchSuccess"></a>
 ### func \(\*ExecutionStore\) [ReportBranchSuccess](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L391>)
@@ -4570,7 +4580,7 @@ func NewUsageStore(pg *Postgres) *UsageStore
 NewUsageStore builds a UsageStore over the given Postgres connection.
 
 <a name="UsageStore.EventsLag"></a>
-### func \(\*UsageStore\) [EventsLag](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/usage_store.go#L102>)
+### func \(\*UsageStore\) [EventsLag](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/usage_store.go#L109>)
 
 ```go
 func (s *UsageStore) EventsLag(ctx context.Context) (time.Duration, error)
@@ -4579,7 +4589,7 @@ func (s *UsageStore) EventsLag(ctx context.Context) (time.Duration, error)
 EventsLag is the age of the oldest usage event the route cannot serve yet because a transaction older than it is still open, or 0 when there is none.
 
 <a name="UsageStore.Horizon"></a>
-### func \(\*UsageStore\) [Horizon](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/usage_store.go#L112>)
+### func \(\*UsageStore\) [Horizon](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/usage_store.go#L119>)
 
 ```go
 func (s *UsageStore) Horizon(ctx context.Context) (domain.UsageCursor, error)

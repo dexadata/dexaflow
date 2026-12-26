@@ -1398,6 +1398,14 @@ type Querier interface {
 	// run recreates the same deterministic PVC after GC freed it; left deleted, the
 	// orphan sweep would take the live claim for an unrecorded one.
 	RecordStagingVolume(ctx context.Context, arg RecordStagingVolumeParams) error
+	// Keeps what a task's process measured about one attempt (ADR 0126), just
+	// before the report that ends it. Guarded like ReportTaskResult: the row must
+	// still be on the token's try and attempt epoch and in an active state, so a
+	// superseded pod never writes for its replacement and a late report never
+	// writes after the attempt settled. A repeated report of the same attempt (a
+	// retry after a lost answer) overwrites the row with its own values. Zero rows
+	// is a stale report.
+	RecordTaskAttemptMetrics(ctx context.Context, arg RecordTaskAttemptMetricsParams) (int64, error)
 	// Stamps last_heartbeat_at on the active TI of an attempt. Bounded by the
 	// (dag_run_id, task_id, try_number) tuple to match the agent's identity. The
 	// state IN guard avoids stamping a heartbeat on a TI the scheduler already

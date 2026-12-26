@@ -241,6 +241,8 @@ func run() int {
 		// AirflowFailException / AirflowSensorTimeout mark, same per-task temp dir.
 		FinalFailurePath: filepath.Join(filepath.Dir(returnPath), "final_failure.txt"),
 		BranchPath:       filepath.Join(filepath.Dir(returnPath), "branch.json"),
+		// What the task process measured about its work (ADR 0126), cleared per attempt.
+		MetricsPath: filepath.Join(filepath.Dir(returnPath), "outcome_metrics.json"),
 		// A failing on_failure_callback, same per-task temp dir (#2565).
 		CallbackErrorPath: filepath.Join(filepath.Dir(returnPath), "callback_error.txt"),
 		// XCom inputs too large for the environment, same per-task temp dir (#2455).

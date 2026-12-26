@@ -403,6 +403,20 @@ type StagingVolume struct {
 	DeleteReason *string            `json:"delete_reason"`
 }
 
+type TaskAttemptMetric struct {
+	TenantID        pgtype.UUID        `json:"tenant_id"`
+	TaskInstanceID  pgtype.UUID        `json:"task_instance_id"`
+	TryNumber       int32              `json:"try_number"`
+	AttemptEpoch    int32              `json:"attempt_epoch"`
+	RowsRead        *int64             `json:"rows_read"`
+	RowsWritten     *int64             `json:"rows_written"`
+	BytesRead       *int64             `json:"bytes_read"`
+	BytesWritten    *int64             `json:"bytes_written"`
+	CpuSeconds      *float64           `json:"cpu_seconds"`
+	PeakMemoryBytes *int64             `json:"peak_memory_bytes"`
+	RecordedAt      pgtype.Timestamptz `json:"recorded_at"`
+}
+
 type TaskInstance struct {
 	ID                       pgtype.UUID        `json:"id"`
 	TenantID                 pgtype.UUID        `json:"tenant_id"`
@@ -509,6 +523,12 @@ type UsageEvent struct {
 	EndedAt         pgtype.Timestamptz `json:"ended_at"`
 	LastFailureKind *string            `json:"last_failure_kind"`
 	RecordedAt      pgtype.Timestamptz `json:"recorded_at"`
+	RowsRead        *int64             `json:"rows_read"`
+	RowsWritten     *int64             `json:"rows_written"`
+	BytesRead       *int64             `json:"bytes_read"`
+	BytesWritten    *int64             `json:"bytes_written"`
+	CpuSeconds      *float64           `json:"cpu_seconds"`
+	PeakMemoryBytes *int64             `json:"peak_memory_bytes"`
 }
 
 type UsageEventRevision struct {
