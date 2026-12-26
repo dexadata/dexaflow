@@ -5,9 +5,9 @@ weight: 1260
 description: "ADR 0126: Dexaflow gains a second runtime. Dexa Engine is a native binary the agent starts for the task kinds stream and remote. It lives in this repository under engine/, ships with every release as one shared image, stays experimental and off by default, and changes nothing in the scheduler or the executor before 1.0."
 ---
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-26)
 **Date:** 2026-12-26
-**Relates:** ADR 0001 (one Go control plane), ADR 0003 (a DAG is a `dag.json` and an image), ADR 0004 (thin agent), ADR 0016 (deferrable tasks), ADR 0043 (dbt groups expand at compile), ADR 0048 (no user code in the control plane), ADR 0058 and ADR 0089 (warm pools), ADR 0067 and ADR 0095 (source mode), ADR 0124 (task state store), ADR 0127, ADR 0128, ADR 0129
+**Relates:** ADR 0001 (one Go control plane), ADR 0003 (a DAG is a `dag.json` and an image), ADR 0004 (thin agent), ADR 0016 (deferrable tasks), ADR 0043 (dbt groups expand at compile), ADR 0014 (supply chain), ADR 0048 (no user code in the control plane), ADR 0067 and ADR 0095 (source mode), ADR 0108 (findings between rc and GA), ADR 0124 (task state store), ADR 0127, ADR 0128, ADR 0129
 
 ## Context
 
@@ -48,12 +48,18 @@ Three words are already taken and keep their meaning:
    - `remote`: submit work to an external system (SQL in a warehouse, an
      HTTP call, an external job) and follow it. It holds no pod while it
      waits: it stores the job handle in the task state store (ADR 0124),
-     reports a reschedule, and reattaches on the next poke. No long lived
-     shared worker is introduced, so ADR 0016 stands.
+     reports a reschedule, and reattaches on the next poke. Clearing the
+     task wipes the handle, so a rerun submits again while the earlier
+     job may still be running; a `remote` task therefore cancels its job
+     on stop where the external system allows it, and the handle is bound
+     by the store's size and retention limits. No long lived shared
+     worker is introduced, so ADR 0016 stands.
 3. **Launch.** The agent starts the engine as a child process, as it starts
-   `bash` today. The child contract stays files, environment variables and
-   exit codes; the engine needs no gRPC client. The agent passes the task
-   spec and typed connection fields, and reads back a result file.
+   `bash` today. The child contract stays what it is: files, environment
+   variables, exit codes, and the local socket the agent already serves
+   for the task state store. The engine needs no gRPC client. The agent
+   passes the task spec and typed connection fields, and reads back a
+   result file.
 4. **Never in the control plane.** Both kinds touch user influenced
    systems, so both run in a task pod under the tenant's ServiceAccount and
    NetworkPolicy (ADR 0048). The scheduler never submits a remote job
@@ -121,7 +127,7 @@ Three words are already taken and keep their meaning:
 - The engine must never delay a release. An engine change that threatens a
   cut is removed from the cut.
 
-## Alternatives rejected
+## Alternatives considered
 
 - **Embed the engine in the Go control plane or the Go agent.** A query
   kernel in Go means writing one or binding DuckDB through cgo, and it
@@ -130,8 +136,10 @@ Three words are already taken and keep their meaning:
   the agent and the engine then spans two release trains. Path filtered CI
   answers the weight.
 - **A long lived per tenant worker for remote tasks.** It is the cheapest
-  way to wait, and it is the deferrable design ADR 0016 rejected. Reschedule
-  plus the state store gives most of the saving with mechanisms that exist.
+  way to wait. ADR 0016 rejected a shared triggerer and names a per tenant
+  isolated design, backed by a measured workload, as the condition to
+  revisit; that workload does not exist yet. Reschedule plus the state
+  store gives most of the saving with mechanisms that exist.
 - **Polars or DuckDB as the kernel now.** Polars materializes a database
   read in memory. DuckDB is a strong option and stays the bar; it is less
   open to a custom split protocol and memory accounting.

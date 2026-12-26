@@ -5,7 +5,7 @@ weight: 1290
 description: "ADR 0129: the contract every Dexa Engine source and sink implements (discover, plan, read as Arrow batches, stage, prepare, commit), the two ways to ship one (compiled in or as a child process), how connections map to connectors, and the conformance kit that gates each connector on correctness and cost."
 ---
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-26)
 **Date:** 2026-12-26
 **Relates:** ADR 0021 (connections reach the pod), ADR 0038 (connector names expand to provider packages), ADR 0045 (declared secret delivery), ADR 0048 (no user code in the control plane), ADR 0126, ADR 0127, ADR 0128
 
@@ -17,7 +17,8 @@ and that list is where such tools spend most of their effort. The engine
 bounded memory, the commit protocol of ADR 0127, and the read consistency
 of ADR 0128.
 
-A measurement showed where the cost lives. Replacing a client library's
+A measurement on a prototype, on one machine and one table shape, showed
+where the cost lives. Replacing a client library's
 generic row API with a decoder that writes the wire format straight into
 Arrow builders halved the CPU of reading Postgres. The standard therefore
 fixes what crosses the boundary, Arrow record batches, and leaves how a
@@ -32,16 +33,24 @@ the connection they use.
 
 1. **Source contract.** A source implements:
    - `discover`: list tables or objects and their schemas.
-   - `plan`: given a stream, fix the view (ADR 0128) and return splits.
-   - `read`: given one split, yield Arrow record batches under
-     backpressure, never holding more than its declared memory.
-   - `cursor`: report the high value reached.
+   - `plan`: given a stream and the sink's stored cursor, fix the view
+     and the schema (ADR 0128), choose the upper bound, and return splits.
+   - `read`: given one split and the plan's view and schema, yield Arrow
+     record batches under backpressure, never holding more than its
+     declared memory. It fails if the source schema differs from the
+     plan's.
+   The cursor a stream commits is the plan's bound, never a value a read
+   happened to reach.
 2. **Sink contract.** A sink implements:
    - `open`: prepare staging for one data task attempt.
    - `write`: accept Arrow record batches under backpressure.
    - `prepare`: finish staged files and write the done marker.
-   - `commit` and `status`: publish under a commit id, and answer whether
-     a commit id is already applied (ADR 0127).
+   - `read_cursor`: return the cursor stored in the sink for the stream.
+   - `commit(manifest, commit id, expected cursor)`: publish in one atomic
+     step that applies only if the commit id is new and the stored cursor
+     equals the expected one (ADR 0127).
+   - `status(commit id)`: answer applied, failed or absent.
+   - `abort`: discard the staging of one attempt.
    - its class per load mode (transactional, idempotent, at least once).
 3. **Two ways to ship.**
    - *Native*: compiled into the engine. Used for the high volume sources
@@ -92,7 +101,7 @@ the connection they use.
   row oriented JSON protocol gives up the memory and CPU properties the
   engine exists for.
 
-## Alternatives rejected
+## Alternatives considered
 
 - **Adopt an existing connector protocol.** A large catalog on day one,
   at the cost of a container and a JSON stream per connector.

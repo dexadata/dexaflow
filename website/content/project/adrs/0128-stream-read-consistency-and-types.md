@@ -5,7 +5,7 @@ weight: 1280
 description: "ADR 0128: how a stream's plan task fixes what every data task reads (a snapshot or a bounded window), how splits are cut so the source is not overloaded, and the rule that every source and sink ships a type mapping table and a schema change policy."
 ---
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-26)
 **Date:** 2026-12-26
 **Relates:** ADR 0066 (pools and slots), ADR 0126, ADR 0127, ADR 0129
 
@@ -17,9 +17,10 @@ sees the source as it is at that moment, a row updated in between appears
 twice or not at all, and no commit protocol (ADR 0127) can repair that.
 
 The source is usually a production database that Dexaflow does not own.
-A measurement on Postgres showed the source spending more CPU serving the
-extract than the engine spent processing it, and sixteen small key range
-splits doubling the wall time because each became an index scan. How the
+A measurement on a prototype, on one machine and one table shape, showed
+Postgres spending more CPU serving the extract than the engine spent
+processing it, and sixteen small key range splits doubling the wall time
+because each became an index scan. How the
 plan cuts the work is a cost paid by someone else's database.
 
 Types are the other quiet source of wrong data: a numeric that loses
@@ -31,30 +32,49 @@ text.
 1. **The plan fixes the view.** The plan task records in the manifest the
    view every data task and every retry must read. A source connector
    supports at least one of:
-   - *snapshot*: an identifier all reads attach to (an exported snapshot,
-     a system change number, a table version). It has a lifetime; a data
-     task that finds it expired fails the stream with a clear error, and
-     the stream restarts from a new plan.
-   - *bounded window*: an upper bound taken once at plan time on the
-     cursor column, with a stated tolerance for transactions that commit
-     late. Reads select only rows at or below the bound.
+   - *durable snapshot*: an identifier that outlives the plan pod and that
+     any later connection can read at (a system change number, a table
+     version, a time travel timestamp). All data tasks and retries read
+     at it. If it has expired the data task fails without retry, and a
+     new plan requires clearing the stream.
+   - *session snapshot*: a snapshot that lives only as long as the
+     transaction that exported it, as in Postgres. It cannot cross pods
+     or survive a retry. A stream in this mode has one data task, which
+     holds the exporting transaction and reads its splits on parallel
+     connections inside it. A retry takes a new snapshot; the commit
+     publishes only the winning attempt (ADR 0127), so the result is one
+     consistent view.
+   - *bounded window*: an upper bound fixed once at plan time on the
+     cursor column (item 3). Reads select only rows at or below it. Rows
+     changed while the read runs may be seen in their old or new version;
+     incremental streams converge on the next run.
    - *immutable input*: files or objects listed with their versions or
      checksums at plan time.
    A connector with none of these supports one data task only.
 2. **Snapshot cost is bounded.** A snapshot that pins the source (holds
    back cleanup) has a maximum age set per connection, with a conservative
-   default. The plan estimates the read time and refuses a split plan that
-   cannot finish inside it, falling back to the bounded window.
-3. **Cursor rules.** An incremental stream states its cursor column, that
-   the bound is inclusive at the top and exclusive at the bottom, and a
-   lookback interval reread on every run to catch late commits; reread
-   rows are deduplicated by key in the sink's merge or are documented as
-   repeats in append mode. Deletes at the source are not seen by a cursor
-   and the documentation says so.
+   default. The plan estimates the read time and refuses a plan that
+   cannot finish inside it: an incremental stream falls back to the
+   bounded window, and a full refresh, which has no cursor, fails at plan
+   time with the estimate.
+3. **Cursor rules.** An incremental stream states its cursor column and
+   one setting, the *safety lag*: the longest time a source transaction
+   may stay open. The upper bound is the smaller of the highest cursor
+   value seen and the source's clock minus the safety lag, so a row whose
+   transaction is still open is left for the next run instead of being
+   skipped forever. Each run rereads from the previous bound minus the
+   same lag. The window is exclusive at the bottom and inclusive at the
+   top. Reread rows are deduplicated by key in the sink's merge, or are
+   documented as repeats in append mode. Deletes at the source are not
+   seen by a cursor and the documentation says so.
 4. **Splits respect the source.** The plan prefers few large ranges, and
    physical ranges where the source has them, over many small key ranges.
-   It never plans more concurrent reads than the connection's pool allows
-   (ADR 0066 pools are the limit; one pool per connection). Skewed, sparse,
+   It never plans more concurrent reads than the connection allows. The
+   limit is a pool named for the connection, which this ADR introduces as
+   a convention on top of the weighted slots of ADR 0066: a data task
+   takes as many slots as the connections it opens. Where pools do not
+   exist (the Local edition) the limit is enforced inside the task.
+   Skewed, sparse,
    null or non numeric split keys fall back to a single read rather than
    to a guess.
 5. **Source cost is reported.** Where the source exposes it, the plan and
@@ -74,8 +94,10 @@ text.
 
 ## Consequences
 
-- Parallel reads are safe only on connectors that implement a view; the
-  first source, Postgres, implements snapshot and bounded window.
+- Parallel reads across pods are safe only on a durable snapshot, a
+  bounded window or immutable input. The first source, Postgres,
+  implements the session snapshot (one data task, parallel connections)
+  and the bounded window.
 - Some streams will run on one data task because their source offers
   nothing better. That is slower and correct.
 - The type table is part of the connector conformance kit (ADR 0129):
@@ -83,11 +105,14 @@ text.
 - Long extracts from a busy database are limited by the snapshot age and
   surface as a planning error, not as source bloat.
 
-## Alternatives rejected
+## Alternatives considered
 
 - **Independent reads per split.** It is what the prototype did, and it
   is wrong under concurrent writes.
 - **Always one snapshot, no limit.** Correct, and it can hold back cleanup
   on the source for hours.
+- **Share a Postgres exported snapshot across pods.** It dies with the
+  exporting transaction, and the plan pod is gone before the data tasks
+  start.
 - **Best effort type coercion.** It hides data loss until someone
   reconciles totals.
