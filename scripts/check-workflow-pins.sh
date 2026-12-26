@@ -21,7 +21,9 @@
 #      for the same package (one fact, one value), or an exact vX.Y.Z (or a Go
 #      pseudo-version, for modules with no tags such as golang.org/x/exp) when
 #      the Makefile does not install it;
-#   5. a workflow `npm install -g <pkg>@<ver>` names an exact X.Y.Z;
+#   5. a workflow `npm install -g <pkg>@<ver>` and a workflow
+#      `cargo install <crate>@<ver>` name an exact X.Y.Z, written in the line
+#      (a version passed in a variable cannot be read here);
 #   6. every `actions/checkout` step sets `persist-credentials` explicitly.
 #      `false` unless the job pushes with git: a token left in .git/config is
 #      readable by every later step, including third-party actions.
@@ -73,10 +75,13 @@ def code(line):
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s'\"#]+)['\"]?\s*(#.*)?$")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^#\s*v?\d+(\.\d+)*\S*\s*$")
-GO_INSTALL = re.compile(r"go install\s+(?:-\S+\s+(?:'[^']*'\s+|\"[^\"]*\"\s+|\S+\s+)?)*[\"']?([^\s@\"']+)@(\$\([^)]*\)|[^\s\"';)]+)")
+GO_INSTALL = re.compile(r"(?<![A-Za-z])go install\s+(?:-\S+\s+(?:'[^']*'\s+|\"[^\"]*\"\s+|\S+\s+)?)*[\"']?([^\s@\"']+)@(\$\([^)]*\)|[^\s\"';)]+)")
 # A version read from go.mod at run time is a pin: go.mod is reviewed, and
 # Dependabot bumps it.
 FROM_GO_MOD = re.compile(r"^\$\(go list -m ")
+# `cargo install [flags] <crate>[@<ver>]`. Flags that take a value are not
+# used with a crate name here; a new one needs a case in the self-test.
+CARGO_INSTALL = re.compile(r"cargo install\s+(?:--?[A-Za-z][\w-]*\s+)*[\"']?([^\s@\"'-][^\s@\"']*)(?:@([^\s\"';)]+))?")
 NPM_GLOBAL = re.compile(r"npm (?:install|i) +(?:-g|--global) +((?:@[^\s/]+/)?[^\s@]+)(?:@(\S+))?")
 # An exact vX.Y.Z, or a Go pseudo-version (vX.Y.Z-[pre.]yyyymmddhhmmss-<12 hex>):
 # it names one commit, so it is as fixed as a tag.
@@ -124,6 +129,9 @@ for path in files:
 				problems.append(f"  {where}\n    go install {pkg}@{ver}, the Makefile pins {want}")
 			elif want is None and not (EXACT_GO.match(ver) or FROM_GO_MOD.match(ver)):
 				problems.append(f"  {where}\n    go install {pkg}@{ver} is not an exact vX.Y.Z or a Go pseudo-version")
+		k = CARGO_INSTALL.search(c)
+		if k and not (k.group(2) and EXACT_NPM.match(k.group(2))):
+			problems.append(f"  {where}\n    cargo install without an exact X.Y.Z: {line.strip()}")
 		n = NPM_GLOBAL.search(c)
 		if n and not (n.group(2) and EXACT_NPM.match(n.group(2))):
 			problems.append(f"  {where}\n    npm global install without an exact X.Y.Z: {line.strip()}")
