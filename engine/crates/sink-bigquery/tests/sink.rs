@@ -527,3 +527,49 @@ fn walk(dir: &FsPath) -> Vec<String> {
     }
     out
 }
+
+/// A manifest whose format is unknown, or whose commit id is not the one
+/// of its generation, is refused before anything reaches the warehouse.
+#[tokio::test]
+async fn a_manifest_that_does_not_match_its_generation_is_refused() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1, 2]).await;
+    let marker = sink.read_marker(&m).await.unwrap();
+    let good = dexaflow_engine_core::Manifest::build(
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2")),
+        vec![marker],
+    )
+    .unwrap();
+
+    let mut wrong_format = good.clone();
+    wrong_format.format += 1;
+    let err = sink.commit(&wrong_format).await.unwrap_err();
+    assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+
+    let mut wrong_id = good.clone();
+    wrong_id.commit_id = CommitId::of(&stream(), &generation("other"));
+    let err = sink.commit(&wrong_id).await.unwrap_err();
+    assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+    assert_eq!(sink.read_cursor().await.unwrap(), None);
+
+    assert_eq!(sink.commit(&good).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(f.warehouse.ids(&target()), vec![1, 2]);
+}
+
+/// Abort discards the staged files of one attempt.
+#[tokio::test]
+async fn abort_discards_the_attempt_staging() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1]).await;
+    let files = sink.read_marker(&m).await.unwrap().files;
+    let staged = f.root.join("bucket/staging/orders").join(&files[0].path);
+    assert!(staged.exists());
+    sink.abort(&g, &Attempt::new("orders.data", 1, 1).unwrap())
+        .await
+        .unwrap();
+    assert!(!staged.exists());
+}
