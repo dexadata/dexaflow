@@ -125,6 +125,20 @@ type Record struct {
 	// only applies it to a pod labeled as a branch task, and the decision
 	// can only name tasks of the run's own DAG.
 	Branch *BranchDecision `json:"branch,omitempty"`
+	// Final marks a failure record whose task asked to fail without a retry
+	// (AirflowFailException, or a sensor's AirflowSensorTimeout), so a failure
+	// the reconciler recovers spends the retry budget as the report would have.
+	// Optional and additive like Infra: v stays 1, every other record keeps
+	// today's bytes, and a reader that does not know it settles a plain
+	// failure that keeps its retries. The task can write it too, which buys
+	// nothing it could not get by raising AirflowFailException.
+	Final bool `json:"final,omitempty"`
+}
+
+// AsFinal returns the failure record marked final: no retry follows it.
+func (r Record) AsFinal() Record {
+	r.Final = true
+	return r
 }
 
 // BranchDecision mirrors domain.BranchDecision in the record: the task ids a

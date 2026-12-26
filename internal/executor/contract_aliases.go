@@ -44,6 +44,8 @@ type (
 	BranchOutcomeReporter = execution.BranchOutcomeReporter
 	// SkipOutcomeReporter is execution.SkipOutcomeReporter.
 	SkipOutcomeReporter = execution.SkipOutcomeReporter
+	// FinalFailureReporter is execution.FinalFailureReporter.
+	FinalFailureReporter = execution.FinalFailureReporter
 	// AttemptState is execution.AttemptState.
 	AttemptState = execution.AttemptState
 	// RunRef is execution.RunRef.

@@ -24,6 +24,7 @@ Package execution is the contract between the orchestration layer \(the schedule
 - [type Disposition](<#Disposition>)
   - [func \(d Disposition\) String\(\) string](<#Disposition.String>)
 - [type Executor](<#Executor>)
+- [type FinalFailureReporter](<#FinalFailureReporter>)
 - [type HeartbeatFleet](<#HeartbeatFleet>)
 - [type HeartbeatFleetCounter](<#HeartbeatFleetCounter>)
 - [type InfraOverride](<#InfraOverride>)
@@ -141,7 +142,7 @@ type Attempt struct {
 ```
 
 <a name="AttemptState"></a>
-## type [AttemptState](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L68-L72>)
+## type [AttemptState](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L76-L80>)
 
 AttemptState is what the database holds for one task instance: the attempt it is on and whether that attempt may still run \(state queued or running\).
 
@@ -255,6 +256,17 @@ Executor runs or dispatches a task. For asynchronous executors \(Kubernetes/Dock
 ```go
 type Executor interface {
     Execute(ctx context.Context, req Request) (Disposition, error)
+}
+```
+
+<a name="FinalFailureReporter"></a>
+## type [FinalFailureReporter](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L70-L72>)
+
+FinalFailureReporter settles a recovered failure whose record is final \(AirflowFailException, or a sensor's AirflowSensorTimeout\) and spends the retry budget, guarded like FailTask. A reporter that is not one settles it with FailTask, and the task keeps its retries.
+
+```go
+type FinalFailureReporter interface {
+    FailTaskFinal(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
 }
 ```
 
@@ -673,7 +685,7 @@ type Request struct {
 ```
 
 <a name="RunRef"></a>
-## type [RunRef](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L75-L78>)
+## type [RunRef](<https://github.com/dexadata/dexaflow/blob/main/internal/execution/outcome.go#L83-L86>)
 
 RunRef names a run in its tenant, as the pod labels carry them.
 

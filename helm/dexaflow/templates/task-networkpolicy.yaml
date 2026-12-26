@@ -5,6 +5,8 @@ where the "a pod can reach cloud metadata / the apiserver / other services" risk
 is contained — not in the control plane (ADR 0048). The control-plane policy
 (networkpolicy.yaml) does NOT cover task pods; this one selects them by the
 leoflow.io/run-id label every task pod carries (executor/kubernetes.go).
+Warm workers do not carry that label; warm-worker-networkpolicy.yaml applies
+the same body (_task-networkpolicy.tpl) to them by leoflow.io/warm-worker.
 
 On by default since 0.6.0 (#539; `enabled: false` opts out) and, like the
 control-plane policy, enforced only by a CNI that enforces NetworkPolicy. When
@@ -20,73 +22,5 @@ enabled:
   agent still reports.
 */ -}}
 {{- if .Values.taskNetworkPolicy.enabled }}
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: {{ include "leoflow.fullname" . }}-tasks
-  namespace: {{ include "leoflow.taskNamespace" . }}
-  labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
-spec:
-  podSelector:
-    matchExpressions:
-      - key: leoflow.io/run-id
-        operator: Exists
-  policyTypes:
-    - Ingress
-    - Egress
-  # Ingress: none. Nothing connects into a task pod (the agent dials OUT).
-  ingress: []
-  egress:
-    # DNS — always required.
-    - ports:
-        - port: 53
-          protocol: UDP
-        - port: 53
-          protocol: TCP
-    # The control-plane gRPC: the agent dials back to report state (ADR 0004).
-    # Explicit so it survives blockPrivateNetworks (the control plane is in-cluster).
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Release.Namespace }}
-          podSelector:
-            matchLabels:
-              {{- include "leoflow.selectorLabels" . | nindent 14 }}
-      ports:
-        - port: {{ .Values.ports.grpc }}
-          protocol: TCP
-    # All other egress, EXCEPT the blocked ranges. cloud metadata is always
-    # blocked; private/apiserver only when blockPrivateNetworks is set.
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-            except:
-              # Cloud metadata is always blocked while this policy is on — never a
-              # legitimate http_api destination, the classic SSRF crown jewel.
-              - 169.254.0.0/16
-              {{- if .Values.taskNetworkPolicy.blockPrivateNetworks }}
-              - 10.0.0.0/8
-              - 172.16.0.0/12
-              - 192.168.0.0/16
-              {{- end }}
-              {{- with .Values.taskNetworkPolicy.extraExcept }}
-              {{- toYaml . | nindent 14 }}
-              {{- end }}
-    {{- with .Values.taskNetworkPolicy.extraEgress }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-    {{- if .Values.taskNetworkPolicy.allowMetadataEgress }}
-    # Scoped exceptions to the always-blocked cloud-metadata range, one host each,
-    # for keyless external-secrets auth via a metadata/link-local endpoint (GKE
-    # Workload Identity, EKS Pod Identity). NetworkPolicy egress is additive, so a
-    # /32 allow here re-permits exactly that host without opening 169.254.0.0/16 —
-    # and by the same additivity a broader entry would REMOVE the block above
-    # rather than widen the hatch, so leoflow.taskMetadataEgressPeers refuses
-    # anything wider than one host at render time (#958). The peers render only
-    # through that helper: the guard cannot be left behind by a template that
-    # stops calling it.
-    - to:
-        {{- include "leoflow.taskMetadataEgressPeers" . | nindent 8 }}
-    {{- end }}
+{{ include "leoflow.taskNetworkPolicy" (dict "ctx" . "suffix" "tasks" "selectorKey" "leoflow.io/run-id") }}
 {{- end }}

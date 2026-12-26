@@ -1331,6 +1331,18 @@ WHERE id = sqlc.arg(id) AND try_number = sqlc.arg(try_number)
   AND attempt_epoch = sqlc.arg(attempt_epoch)
   AND state IN ('scheduled', 'queued', 'running');
 
+-- name: FailTaskInstanceFinalIfActive :exec
+-- FailTaskInstanceIfActive for a recovered final failure: the task's code
+-- raised AirflowFailException or a sensor's AirflowSensorTimeout, so the retry
+-- budget is spent in the same write, as on Airflow, and the planner does not
+-- move the task to up_for_retry. A clear restores it. Guarded the same way.
+UPDATE task_instances
+SET state = 'failed', ended_at = now(), error_message = sqlc.arg(error_message),
+    max_tries = LEAST(max_tries, try_number)
+WHERE id = sqlc.arg(id) AND try_number = sqlc.arg(try_number)
+  AND attempt_epoch = sqlc.arg(attempt_epoch)
+  AND state IN ('scheduled', 'queued', 'running');
+
 -- name: FailTaskInstanceInfraIfActive :exec
 -- Settle a task instance failed for an infrastructure reason from the pod
 -- reconciler (ADR 0051, #1595): the cluster stopped the pod (an eviction, a
@@ -1484,7 +1496,9 @@ RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark,
 UPDATE task_instances ti
 SET ended_at = now(), exit_code = sqlc.arg(exit_code),
     error_message = sqlc.narg(error_message),
-    last_failure_kind = NULL, infra_confirmed_at = NULL
+    last_failure_kind = NULL, infra_confirmed_at = NULL,
+    -- A held final failure spends the retry budget, as its report would have.
+    max_tries = CASE WHEN sqlc.arg(final)::boolean THEN LEAST(ti.max_tries, ti.try_number) ELSE ti.max_tries END
 FROM dag_runs dr,
      (SELECT p.id, p.error_message FROM task_instances p WHERE p.id = sqlc.arg(id)) prev
 WHERE ti.id = sqlc.arg(id) AND prev.id = ti.id
@@ -1567,6 +1581,11 @@ SET state = $3::task_state,
     -- becomes true in the same guarded write. Every other report leaves the
     -- column NULL, which it already is on an active row.
     branch_decision = CASE WHEN $3::task_state = 'success' THEN sqlc.narg(branch_decision)::jsonb END,
+    -- A final failure (AirflowFailException, a sensor's AirflowSensorTimeout)
+    -- spends the retry budget in the same write, as on Airflow, so the planner
+    -- does not move the task to up_for_retry. A clear restores it.
+    max_tries = CASE WHEN $3::task_state = 'failed' AND sqlc.arg(final)::boolean
+        THEN LEAST(ti.max_tries, ti.try_number) ELSE ti.max_tries END,
     started_at = CASE WHEN $3::task_state = 'running' AND ti.started_at IS NULL THEN now() ELSE ti.started_at END,
     ended_at = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped', 'upstream_failed') THEN now() ELSE ti.ended_at END,
     duration_seconds = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped') AND ti.started_at IS NOT NULL

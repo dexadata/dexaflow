@@ -57,6 +57,9 @@ type WarmOutcome struct {
 	ErrorMessage string
 	// Branch is the decision of a branch task's SUCCESS, nil otherwise.
 	Branch *domain.BranchDecision
+	// Final marks a FAILED whose task asked to fail without a retry, so the
+	// write spends the retry budget (FinalFailureReporter).
+	Final bool
 	// Judge, when set, is what the store runs on the outcome once the row
 	// passed every guard and before it writes: it judges a branch task's
 	// decision against the task's spec, as ReportState does. An error
@@ -130,6 +133,7 @@ func heldOutcomes(reg *agentv1.WorkerRegister) []WarmOutcome {
 		out = append(out, WarmOutcome{
 			Attempt: key, State: state, ExitCode: int(p.GetExitCode()),
 			ErrorMessage: cutReason(p.GetErrorMessage()),
+			Final:        state == domain.TaskStateFailed && p.GetFinal(),
 		})
 		if b := p.GetBranch(); b != nil {
 			out[len(out)-1].Branch = &domain.BranchDecision{FollowTaskIDs: b.GetFollowTaskIds(), ShortCircuitFalsy: b.GetShortCircuitFalsy()}

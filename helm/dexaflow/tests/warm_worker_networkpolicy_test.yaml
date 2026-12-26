@@ -1,0 +1,64 @@
+suite: warm worker egress NetworkPolicy (ADR 0058, same body as the task policy)
+templates:
+  - warm-worker-networkpolicy.yaml
+set:
+  database.url: postgres://h/d
+  redis.url: redis://h/0
+  auth.jwtSecret: jwt
+tests:
+  - it: not rendered when taskNetworkPolicy.enabled is false
+    set:
+      taskNetworkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # Rendered by default, with warm pools off: a policy that selects nothing
+  # costs nothing, and warm pods are never created unconfined.
+  - it: rendered by default, selecting warm workers and blocking the metadata range
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-dexaflow-warm-workers
+      - equal:
+          path: spec.podSelector.matchExpressions[0].key
+          value: leoflow.io/warm-worker
+      - equal:
+          path: spec.podSelector.matchExpressions[0].operator
+          value: Exists
+      - equal:
+          path: spec.ingress
+          value: []
+      - contains:
+          path: spec.egress[2].to[0].ipBlock.except
+          content: 169.254.0.0/16
+
+  - it: rendered with warm pools on, in taskNamespace, with every task policy knob
+    set:
+      execution.warmPoolsEnabled: true
+      auth.agentTokenTransport: exchange
+      auth.secretLivenessMode: enforce
+      taskNamespace: tasks-ns
+      taskNetworkPolicy.blockPrivateNetworks: true
+      taskNetworkPolicy.extraExcept: [100.64.0.0/10]
+      taskNetworkPolicy.allowMetadataEgress: [169.254.169.252/32]
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: tasks-ns
+      - equal:
+          path: spec.egress[2].to[0].ipBlock.except
+          value: [169.254.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10]
+      - equal:
+          path: spec.egress[3].to[0].ipBlock.cidr
+          value: 169.254.169.252/32
+
+  - it: refuses a metadata hatch wider than one host, like the task policy
+    set:
+      taskNetworkPolicy.allowMetadataEgress: [169.254.0.0/16]
+    asserts:
+      - failedTemplate: {}

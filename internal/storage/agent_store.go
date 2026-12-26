@@ -296,16 +296,31 @@ func maxTries(task domain.TaskSpec) int {
 // ReportState records a state transition reported by the agent, persisting the
 // exit code and error message and stamping started/ended/duration timestamps.
 func (s *ExecutionStore) ReportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string) error {
-	return s.reportState(ctx, id, state, exitCode, errMsg, nil, false)
+	return s.reportState(ctx, id, state, exitCode, errMsg, nil, reportFlags{})
+}
+
+// ReportFinalFailure records a FAILED report whose task asked to fail without
+// a retry (AirflowFailException, or a sensor's AirflowSensorTimeout): the
+// attempt-guarded write of ReportState that also spends the retry budget, so
+// the planner does not move the task to up_for_retry, as on Airflow. A clear
+// restores the budget. It implements agentrpc.FinalFailureReporter.
+func (s *ExecutionStore) ReportFinalFailure(ctx context.Context, id auth.AgentIdentity, exitCode int, errMsg string) error {
+	return s.reportState(ctx, id, domain.TaskStateFailed, exitCode, errMsg, nil, reportFlags{final: true})
+}
+
+// reportFlags qualify a report. held is set for a warm worker's held outcome
+// (ADR 0116), the one origin whose FAILED may land over its attempt's infra
+// mark: the worker keeps a FAILED only when the attempt's code exited on its
+// own, while the report path also carries failures for code that never
+// started, a watchdog kill or a teardown, which the re-place must decide.
+// final is set for a FAILED that spends the retry budget (ReportFinalFailure).
+type reportFlags struct {
+	held, final bool
 }
 
 // reportState is ReportState carrying a success's branch decision, nil for
-// every other report. held is set for a warm worker's held outcome (ADR
-// 0116), the one origin whose FAILED may land over its attempt's infra mark:
-// the worker keeps a FAILED only when the attempt's code exited on its own,
-// while the report path also carries failures for code that never started,
-// a watchdog kill or a teardown, which the re-place must decide.
-func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string, branch []byte, held bool) error {
+// every other report, and the report's flags (reportFlags).
+func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string, branch []byte, flags reportFlags) error {
 	tid, rid, err := agentAttemptRef(id)
 	if err != nil {
 		return err
@@ -320,6 +335,7 @@ func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity,
 		TryNumber:      toInt32(id.TryNumber),
 		AttemptEpoch:   attemptEpochArg(id),
 		BranchDecision: branch,
+		Final:          flags.final && state == domain.TaskStateFailed,
 	}
 	if errMsg != "" {
 		params.ErrorMessage = &errMsg
@@ -335,10 +351,10 @@ func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity,
 	// other is surfaced as a distinct condition so the caller can acknowledge
 	// the agent without pretending the write happened.
 	if len(rows) == 0 {
-		if state == domain.TaskStateFailed && !held {
+		if state == domain.TaskStateFailed && !flags.held {
 			return agentrpc.ErrStaleReport
 		}
-		return s.reportOverInfraMark(ctx, id, tid, state, exitCode, errMsg, branch)
+		return s.reportOverInfraMark(ctx, id, tid, state, exitCode, errMsg, branch, flags.final)
 	}
 	if row := rows[0]; row.FirstStart && s.queueWait != nil {
 		s.queueWait(row.TenantName, row.QueueWaitSeconds)
@@ -351,12 +367,12 @@ func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity,
 // 1), so a report that outlived the agent-lost reaper still settles its own
 // attempt instead of letting the planner run the task's code again. It
 // returns agentrpc.ErrStaleReport when there is no such mark, as before.
-func (s *ExecutionStore) reportOverInfraMark(ctx context.Context, id auth.AgentIdentity, tenant pgtype.UUID, state domain.TaskState, exitCode int, errMsg string, branch []byte) error {
+func (s *ExecutionStore) reportOverInfraMark(ctx context.Context, id auth.AgentIdentity, tenant pgtype.UUID, state domain.TaskState, exitCode int, errMsg string, branch []byte, final bool) error {
 	t, ok := overMarkTargetOf(id, tenant)
 	if !ok {
 		return agentrpc.ErrStaleReport
 	}
-	mark, applied, err := s.applyOverInfraMark(ctx, t, state, exitCode, errMsg, branch)
+	mark, applied, err := s.applyOverInfraMark(ctx, t, state, exitCode, errMsg, branch, final)
 	if err != nil {
 		return err
 	}
@@ -377,7 +393,7 @@ func (s *ExecutionStore) ReportBranchSuccess(ctx context.Context, id auth.AgentI
 	if err != nil {
 		return fmt.Errorf("encoding branch decision: %w", err)
 	}
-	return s.reportState(ctx, id, domain.TaskStateSuccess, 0, "", raw, false)
+	return s.reportState(ctx, id, domain.TaskStateSuccess, 0, "", raw, reportFlags{})
 }
 
 // Reschedule parks an active task instance in up_for_reschedule with its next-poke
@@ -521,6 +537,24 @@ func (s *ExecutionStore) FailTask(ctx context.Context, taskInstanceID string, tr
 	}
 	msg := reason
 	return s.q.FailTaskInstanceIfActive(ctx, queries.FailTaskInstanceIfActiveParams{
+		ID:           tid,
+		TryNumber:    toInt32(tryNumber),
+		AttemptEpoch: toInt32(attemptEpoch),
+		ErrorMessage: &msg,
+	})
+}
+
+// FailTaskFinal is FailTask for a recovered final failure (the record's
+// Final, AirflowFailException or a sensor's AirflowSensorTimeout): the same
+// guarded write, which also spends the retry budget, as on Airflow. It
+// implements execution.FinalFailureReporter.
+func (s *ExecutionStore) FailTaskFinal(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error {
+	tid, err := parseUUID(taskInstanceID)
+	if err != nil {
+		return err
+	}
+	msg := reason
+	return s.q.FailTaskInstanceFinalIfActive(ctx, queries.FailTaskInstanceFinalIfActiveParams{
 		ID:           tid,
 		TryNumber:    toInt32(tryNumber),
 		AttemptEpoch: toInt32(attemptEpoch),

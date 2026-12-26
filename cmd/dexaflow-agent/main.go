@@ -248,7 +248,9 @@ func run() int {
 		// A reschedule-mode sensor's next-poke time, same per-task temp dir (#380).
 		ReschedulePath: filepath.Join(filepath.Dir(returnPath), "reschedule.txt"),
 		SkipPath:       filepath.Join(filepath.Dir(returnPath), "skip.txt"),
-		BranchPath:     filepath.Join(filepath.Dir(returnPath), "branch.json"),
+		// AirflowFailException / AirflowSensorTimeout mark, same per-task temp dir.
+		FinalFailurePath: filepath.Join(filepath.Dir(returnPath), "final_failure.txt"),
+		BranchPath:       filepath.Join(filepath.Dir(returnPath), "branch.json"),
 		// A failing on_failure_callback, same per-task temp dir (#2565).
 		CallbackErrorPath: filepath.Join(filepath.Dir(returnPath), "callback_error.txt"),
 		// XCom inputs too large for the environment, same per-task temp dir (#2455).

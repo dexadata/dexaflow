@@ -106,7 +106,10 @@ hybrid DAG whose dbt models materialized normally.
 ## Task-pod network policy
 
 `taskNetworkPolicy.enabled` renders a NetworkPolicy in the task namespace that
-selects every task pod by its `leoflow.io/run-id` label. It is on by default
+selects every task pod by its `leoflow.io/run-id` label, and a second one with
+the same rules that selects every warm worker (`execution.warmPoolsEnabled`) by
+its `leoflow.io/warm-worker` label, since a warm worker runs the same task code
+but carries no run label. It is on by default
 since v0.6.0 ([#539](https://github.com/dexadata/dexaflow/issues/539)), and
 `enabled: false` opts out. Task pods run code your DAG authors wrote, and this
 is the network-layer control for it. It:
