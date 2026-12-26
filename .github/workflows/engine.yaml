@@ -83,9 +83,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    # The conformance kit of the Postgres source reads a real server (ADR
-    # 0129 item 7); its tests fail under CI when this server is missing.
+    # A full mutation run of the workspace takes most of this.
+    timeout-minutes: 90
+    # The conformance kits of the sources read real servers (ADR 0129 item
+    # 7); their tests fail under CI when a server is missing. MySQL 8.4 is
+    # the long term release; the kit also passed on 9.7 when it was written.
+    # RustFS stands in for S3: the object storage kit runs on it and on a
+    # local folder.
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:18
@@ -96,8 +100,23 @@ jobs:
         ports: [5432:5432]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+      mysql:
+        image: mirror.gcr.io/library/mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: [3306:3306]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot" --health-interval 5s --health-timeout 3s --health-retries 20
+      s3:
+        image: mirror.gcr.io/rustfs/rustfs:1.1.0
+        env:
+          RUSTFS_ACCESS_KEY: engine
+          RUSTFS_SECRET_KEY: engine-secret
+        ports: [9000:9000]
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres
+      DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306
+      DEXAFLOW_ENGINE_TEST_S3: http://engine:engine-secret@127.0.0.1:9000/engine-test
     defaults:
       run:
         working-directory: engine
@@ -142,6 +161,19 @@ jobs:
           want cargo-deny cargo-deny "$CARGO_DENY_VERSION"
           want cargo-mutants cargo-mutants "$CARGO_MUTANTS_VERSION"
 
+      - name: Create the S3 test bucket
+        run: |
+          # The service has no health command of its own: wait for it, then
+          # create the bucket the kit writes under, one prefix per test.
+          for _ in $(seq 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 "aws:amz:us-east-1:s3" \
+              --user engine:engine-secret -X PUT http://127.0.0.1:9000/engine-test || true)
+            case "$code" in 200|409) exit 0 ;; esac
+            sleep 2
+          done
+          echo "the S3 service did not answer" >&2
+          exit 1
+
       - name: Format
         run: cargo fmt --all -- --check
 
@@ -155,15 +187,22 @@ jobs:
         env:
           # A mutant that turns a loop infinite can allocate without bound;
           # each test process gets 6 GiB of address space so it fails alone
-          # instead of starving the runner and the Postgres service.
+          # instead of starving the runner and the services.
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Every mutant of the workspace while it is small. When a full run
-          # stops fitting a pull request, this becomes `--in-diff` here and
-          # the full run moves to a schedule, as the Go side did (ADR 0101).
-          # Three jobs on the four cores of the runner: about 680 mutants of
-          # the Postgres source take 13 minutes that way.
-          cargo mutants --workspace --jobs 3 --timeout 30
+          # A pull request mutates the lines it changes; pushes, the weekly
+          # run and manual runs mutate the whole workspace, as the Go side
+          # does (ADR 0101). With three sources the whole workspace no longer
+          # fits a pull request. Three jobs on the four cores of the runner.
+          if [ "$EVENT" = "pull_request" ]; then
+            git diff --relative "$BASE...$HEAD" -- . > "$RUNNER_TEMP/pr.diff"
+            cargo mutants --workspace --jobs 3 --timeout 30 --in-diff "$RUNNER_TEMP/pr.diff"
+          else
+            cargo mutants --workspace --jobs 3 --timeout 30
+          fi
 
       - name: Dependency policy (advisories, licenses, sources)
         run: cargo deny check

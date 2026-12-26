@@ -10,6 +10,9 @@ It is experimental and nothing in Dexaflow calls it yet. The binary,
 | Crate | What it is |
 |---|---|
 | `crates/dexaflow-engine` | The binary the agent starts. |
+| `crates/source-contract` | What every source shares: the values a plan records (views, cursor windows, limits, cost), the pure decisions of ADR 0128 (snapshot budget, window bounds, schema policy), and the `Source` and `SplitRead` traits. |
+| `crates/source-mysql` | The MySQL source: its own client of the MySQL protocol, rows of the binary protocol decoded straight into Arrow, consistent snapshots across connections, the type mapping table. |
+| `crates/source-object-store` | Parquet and CSV files on S3, GCS, Azure or a local folder: reads pinned to the versions the plan listed, strict CSV types, splits by row groups and files. |
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
 
 ## Working here
@@ -35,6 +38,19 @@ it those tests skip locally and fail under CI:
 
 ```sh
 export DEXAFLOW_ENGINE_TEST_PG="host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres"
+```
+
+The MySQL kit needs `DEXAFLOW_ENGINE_TEST_MYSQL`, the URL of a server where
+the user may create databases and users (root of a throwaway instance, 8.4
+or newer). The object storage kit always runs on a local folder, and also on
+an S3 compatible server when `DEXAFLOW_ENGINE_TEST_S3` names a bucket there:
+
+```sh
+docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.4
+export DEXAFLOW_ENGINE_TEST_MYSQL="mysql://root:root@127.0.0.1:3306"
+docker run -d -p 9000:9000 -e RUSTFS_ACCESS_KEY=engine -e RUSTFS_SECRET_KEY=engine-secret rustfs/rustfs:1.1.0
+curl --aws-sigv4 "aws:amz:us-east-1:s3" --user engine:engine-secret -X PUT http://127.0.0.1:9000/engine-test
+export DEXAFLOW_ENGINE_TEST_S3="http://engine:engine-secret@127.0.0.1:9000/engine-test"
 ```
 
 ## Rules

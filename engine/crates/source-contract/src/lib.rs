@@ -12,6 +12,7 @@
 //! Experimental: nothing in Dexaflow calls it yet.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod civil;
 mod decide;
 mod schema;
 mod values;

@@ -29,7 +29,9 @@ const SLACK: usize = 4 << 20;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn peak_memory_stays_under_the_declared_budget() {
-    let Some(mut db) = Db::new().await else { return };
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
     db.exec(
         "CREATE TABLE m (id bigint PRIMARY KEY, a double, b varchar(200), c timestamp(6) NULL);
          INSERT INTO m WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400000)
@@ -90,7 +92,10 @@ async fn peak_memory_stays_under_the_declared_budget() {
         SLACK >> 10
     );
     assert_eq!(rows, 400_000);
-    assert!(peak <= budget + SLACK, "peak {peak} over {budget} + {SLACK}");
+    assert!(
+        peak <= budget + SLACK,
+        "peak {peak} over {budget} + {SLACK}"
+    );
     Arc::into_inner(session).unwrap().close().await.unwrap();
     db.drop().await;
 }
