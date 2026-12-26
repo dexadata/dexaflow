@@ -810,6 +810,14 @@ JSON
   _eq "$(runs_started '[{"status":"completed","conclusion":"success"}]')" "yes" "a finished run has started"
   _eq "$(runs_started '[]')" "no" "no runs yet is not started"
   _eq "$(runs_started 'garbage')" "no" "an unreadable payload is not started"
+  # release_runs: the engine image workflow is not part of the cut (ADR 0126).
+  _eq "$(release_runs '[{"workflowName":"Release","status":"completed","conclusion":"success"},{"workflowName":"Release engine image","status":"completed","conclusion":"failure"}]' | jq -c '[.[].workflowName]')" '["Release"]' "the engine image run is left out of the tag's runs"
+  _eq "$(release_verdict "$(release_runs '[{"workflowName":"Release","createdAt":"2026-12-26T00:00:00Z","status":"completed","conclusion":"success"},{"workflowName":"Release engine image","createdAt":"2026-12-26T00:00:01Z","status":"completed","conclusion":"failure"}]')")" "GREEN" "a red engine image run does not make the release red"
+  _eq "$(release_verdict "$(release_runs '[{"workflowName":"Release","createdAt":"2026-12-26T00:00:00Z","status":"completed","conclusion":"success"},{"workflowName":"Release engine image","createdAt":"2026-12-26T00:00:01Z","status":"in_progress","conclusion":""}]')")" "GREEN" "a running engine image run does not keep the watch waiting"
+  _eq "$(runs_started "$(release_runs '[{"workflowName":"Release","status":"queued"},{"workflowName":"Release engine image","status":"in_progress"}]')")" "no" "an engine image run with a runner does not start the release clock"
+  _eq "$(release_runs '[{"status":"completed","conclusion":"failure"}]' | jq -c 'length')" "1" "a run without a workflow name is kept and judged"
+  _eq "$(release_runs 'garbage')" "garbage" "an unreadable payload is passed through for run_verdict to judge"
+  _eq "$(sed -n 's/^name: //p' "$ROOT/.github/workflows/release-engine.yaml")" "$ENGINE_IMAGE_WORKFLOW" "ENGINE_IMAGE_WORKFLOW is the name of release-engine.yaml"
 
   # The prepare commit carries its author's DCO sign-off: the "DCO" check runs
   # on the prepare PR like on any other, and the cut waits for it green.
@@ -961,6 +969,23 @@ runs_started() { # <runs-json>
         (any(.[]; (.status // "queued") as $s | ["queued","waiting","pending","requested"] | index($s) | not) | if . then "yes" else "no" end)
       else "no" end' 2>/dev/null) || r=no
   echo "${r:-no}"
+}
+
+# ENGINE_IMAGE_WORKFLOW: the `name:` of .github/workflows/release-engine.yaml,
+# which publishes the Dexa Engine image on the same tag. The engine is
+# experimental and must never delay a release (ADR 0126), so the cut does not
+# watch that run: a red or slow engine image never drafts a release or keeps
+# the watch waiting. The self-test checks the name against the workflow file.
+ENGINE_IMAGE_WORKFLOW="Release engine image"
+
+# release_runs <runs-json>: the tag's runs the cut judges, every run but the
+# engine image's. A payload that is not a list is passed through unchanged, so
+# run_verdict still reads it as unreadable. Pure, for --self-test.
+release_runs() { # <runs-json>
+  local r
+  r=$(printf '%s' "$1" | jq -c --arg skip "$ENGINE_IMAGE_WORKFLOW" \
+        'if type == "array" then [.[] | select((.workflowName // "") != $skip)] else . end' 2>/dev/null) || r="$1"
+  printf '%s' "${r:-$1}"
 }
 
 # latest_runs <runs-json>: keeps the newest run of each workflow. A pull
@@ -1701,6 +1726,7 @@ main() {
     # --branch filters server-side, same window problem as wait_sha_green.
     j=$(gh run list --branch "$tag" --limit 100 --json databaseId,status,conclusion,workflowName,createdAt 2>/dev/null \
           | jq '[.[]]' 2>/dev/null)
+    j="$(release_runs "$j")"
     if [ "$started" = no ] && [ "$(runs_started "$j")" = yes ]; then
       started=yes; rstart=$SECONDS
       log "$tag release jobs started after $((SECONDS - qstart))s in the queue"
