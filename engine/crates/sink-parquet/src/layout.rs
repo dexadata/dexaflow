@@ -81,6 +81,10 @@ impl Layout {
         format!("{META}/manifests/{id}.json")
     }
 
+    pub(crate) fn manifest_dir() -> String {
+        format!("{META}/manifests")
+    }
+
     pub(crate) fn log_dir() -> String {
         format!("{META}/log")
     }
@@ -180,6 +184,7 @@ mod tests {
     #[test]
     fn log_entries_sort_by_name_and_parse_back() {
         assert_eq!(Layout::log_dir(), "_dexaflow/log");
+        assert_eq!(Layout::manifest_dir(), "_dexaflow/manifests");
         assert_eq!(
             Layout::log_entry(42),
             "_dexaflow/log/00000000000000000042.json"

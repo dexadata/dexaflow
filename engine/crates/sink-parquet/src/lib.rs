@@ -12,5 +12,5 @@ mod layout;
 mod sink;
 mod writer;
 
-pub use sink::ParquetSink;
+pub use sink::{Clock, DEFAULT_RETENTION, MIN_RETENTION, ParquetSink};
 pub use writer::{Codec, ParquetWriter, WriterOptions};
