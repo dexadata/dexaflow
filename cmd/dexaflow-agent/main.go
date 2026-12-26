@@ -231,6 +231,9 @@ func run() int {
 		Version:    version.Get().Version,
 		Env:        os.Environ(),
 		ReturnPath: returnPath,
+		// Lite names a dir it removes once this process exits, however it
+		// exits, for a stream task's contract files; empty in a pod.
+		EngineDir: os.Getenv("DEXAFLOW_ENGINE_SCRATCH_DIR"),
 		// Operator extra-links share the return value's per-task temp dir (#375).
 		LinksPath: filepath.Join(filepath.Dir(returnPath), "extra_links.json"),
 		// Custom-keyed XCom pushes, same per-task temp dir (multi-key XCom).

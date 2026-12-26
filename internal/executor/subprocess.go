@@ -226,6 +226,38 @@ func dbtScratchEnv(scratch string) []string {
 	}
 }
 
+// engineScratchEnv names the agent's root for a stream task's contract
+// files; the agent's Runner.EngineDir.
+const engineScratchEnv = "DEXAFLOW_ENGINE_SCRATCH_DIR"
+
+// agentScratch is the private per-dispatch dirs this server makes for an
+// agent and removes once the agent process exits: the dbt scratch (#882) and
+// the engine's contract files root.
+type agentScratch struct{ dbt, engine string }
+
+// newAgentScratch makes both dirs (MkdirTemp is 0700).
+func newAgentScratch() (agentScratch, error) {
+	dbt, err := os.MkdirTemp("", "leoflow-dbt-")
+	if err != nil {
+		return agentScratch{}, err
+	}
+	engine, err := os.MkdirTemp("", "dexaflow-engine-")
+	if err != nil {
+		_ = os.RemoveAll(dbt) //nolint:errcheck // best-effort cleanup of the dbt scratch dir
+		return agentScratch{}, err
+	}
+	return agentScratch{dbt: dbt, engine: engine}, nil
+}
+
+// remove deletes both dirs, best effort.
+func (s agentScratch) remove() {
+	for _, dir := range []string{s.dbt, s.engine} {
+		if err := os.RemoveAll(dir); err != nil {
+			slog.Warn("removing task scratch dir", "dir", dir, "error", err)
+		}
+	}
+}
+
 // dbtResumeDir is the Lite stand-in for the Kubernetes staging volume as far as
 // dbt resumption goes (#569): a directory per run, outside the per-task
 // scratch, so a retry of a fused dbt group finds what the attempt before left.
@@ -280,17 +312,23 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	// user's working tree), where the generated profiles.yml would clobber the
 	// repo's versioned one with the connection secret in clear. A private per-TI
 	// dir (MkdirTemp is 0700), removed with the workdir when the task exits.
-	dbtScratch, err := os.MkdirTemp("", "leoflow-dbt-")
+	//
+	// A stream task's contract files, its connection credentials among them
+	// (ADR 0126 item 3), go under a second private dir removed the same way:
+	// the agent removes its files when the engine exits, and this server
+	// removes the dir once the agent process exits, a SIGKILL included.
+	scratch, err := newAgentScratch()
 	if err != nil {
 		cleanupWorkDir()
-		e.logger.Error("creating dbt scratch dir failed", "task", req.TaskID, "error", err)
-		return Rejected, fmt.Errorf("creating dbt scratch for task %s: %w", req.TaskID, err)
+		e.logger.Error("creating task scratch dirs failed", "task", req.TaskID, "error", err)
+		return Rejected, fmt.Errorf("creating scratch for task %s: %w", req.TaskID, err)
 	}
 
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), e.agentPath) //nolint:gosec // dev-only executor running the trusted agent binary
 	cmd.Env = append(os.Environ(), agentEnv(req)...)
-	cmd.Env = append(cmd.Env, dbtScratchEnv(dbtScratch)...)
-	cmd.Env = append(cmd.Env, "LEOFLOW_DBT_RESUME_DIR="+dbtResumeDir(req.TenantID, req.DagID, req.RunID))
+	cmd.Env = append(cmd.Env, dbtScratchEnv(scratch.dbt)...)
+	cmd.Env = append(cmd.Env, engineScratchEnv+"="+scratch.engine,
+		"LEOFLOW_DBT_RESUME_DIR="+dbtResumeDir(req.TenantID, req.DagID, req.RunID))
 	// Lite-only: when a per-DAG venv exists, override the inherited
 	// LEOFLOW_PYTHON so the agent's `python -m leoflow_runtime` resolves the
 	// DAG's own dependencies. Last write wins in os/exec, so appending here
@@ -308,7 +346,7 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	// before recordPID below runs.
 	if derr := e.ensurePIDDir(); derr != nil {
 		cleanupWorkDir()
-		_ = os.RemoveAll(dbtScratch) //nolint:errcheck // best-effort cleanup of the dbt scratch dir
+		scratch.remove()
 		e.logger.Error("preparing agent pid dir failed", "task", req.TaskID, "error", derr)
 		return Rejected, fmt.Errorf("preparing agent pid dir for task %s: %w", req.TaskID, derr)
 	}
@@ -330,7 +368,7 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		cleanupWorkDir()
-		_ = os.RemoveAll(dbtScratch) //nolint:errcheck // best-effort cleanup of the dbt scratch dir
+		scratch.remove()
 		e.logger.Error("agent subprocess failed to start",
 			"task", req.TaskID, "agent_path", e.agentPath, "error", err)
 		return Rejected, fmt.Errorf("starting agent subprocess for task %s: %w", req.TaskID, err)
@@ -347,7 +385,7 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 		_ = cmd.Process.Kill() //nolint:errcheck // best-effort: Wait below collects the exit either way
 		_ = cmd.Wait()         //nolint:errcheck // the agent was killed on purpose; its exit status is noise
 		cleanupWorkDir()
-		_ = os.RemoveAll(dbtScratch) //nolint:errcheck // best-effort cleanup of the dbt scratch dir
+		scratch.remove()
 		e.logger.Error("recording agent pid failed; agent stopped",
 			"task", req.TaskID, "run", req.RunID, "pid", pid, "error", rerr)
 		return Rejected, fmt.Errorf("recording agent pid for task %s: %w", req.TaskID, rerr)
@@ -355,7 +393,7 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	go func() {
 		defer e.forgetPID(req.RunID, req.TaskID, req.TryNumber, pid)
 		defer cleanupWorkDir()
-		defer func() { _ = os.RemoveAll(dbtScratch) }() //nolint:errcheck // best-effort cleanup of the dbt scratch dir
+		defer scratch.remove()
 		werr := cmd.Wait()
 		if werr != nil {
 			e.logger.Warn("agent subprocess exited non-zero (the agent reports task state over gRPC)",

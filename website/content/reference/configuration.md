@@ -1187,6 +1187,19 @@ default. See [OpenLineage](/operate/openlineage/).
 
 <!-- END GENERATED configref -->
 
+### Experimental (`experimental.*`)
+
+Switches for features that may change without a deprecation period and sit
+outside the compatibility promises. Each is off by default.
+
+<!-- BEGIN GENERATED configref settings experimental. -->
+
+| Variable | Key | Type | Default | Edition | Purpose |
+|---|---|---|---|---|---|
+| `DEXAFLOW_EXPERIMENTAL_ENGINE` | `experimental.engine` | bool | `false` | both | Admit the task kinds of Dexa Engine, the native runtime ([ADR 0126](/project/adrs/0126-native-engine-runtime/)): while it is off, registering a DAG version with a `stream` task, or making one current, answers 400 naming this setting. Experimental: the task kinds may change without a deprecation period and are outside the compatibility promises. Off by default. |
+
+<!-- END GENERATED configref -->
+
 ### UI (`ui.*`)
 
 <!-- BEGIN GENERATED configref settings ui. -->
@@ -1891,6 +1904,12 @@ when debugging a task; do not set them yourself.
 | `DEXAFLOW_TASK_STATE_SOCKET` | _(empty)_ | Set by the agent on every task it runs, never by an operator: the Unix socket the Python runtime sends `context["task_state_store"]` requests to. The agent forwards each with the attempt's credential, which the task never sees ([ADR 0124](/project/adrs/0124-task-state-store/)). |
 | `DEXAFLOW_LOG_EVENTS` | _(empty)_ | Set to `1` by the agent on every task it runs, never by an operator: the Python runtime then writes each logging record and the task's error as one structured line, which the control plane stores with its level, logger, source and traceback for the log viewer. |
 | `DEXAFLOW_TASK_STOP_GRACE_SECONDS` | `10` | Read by the agent: the seconds a task it stops (pod deletion or preemption, `execution_timeout`, mark failed, a clear) gets between SIGTERM and the SIGKILL of its process group, so an operator's `on_kill` can cancel its external job. The executor sets it on a task pod that declares `termination_grace_period_seconds`, to that value less 20 s; `0` kills at once; capped at 40 ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)). |
+| `DEXAFLOW_ENGINE_BINARY` | `dexaflow-engine` | Read by the agent: the Dexa Engine binary it starts for an experimental `stream` task ([ADR 0126](/project/adrs/0126-native-engine-runtime/)), looked up on `PATH` when it is a bare name. |
+| `DEXAFLOW_STREAM_TASK_FILE` | _(empty)_ | Set by the agent on a `stream` task, never by an operator: the path of the file with the attempt's identity and the stream spec the engine reads. Removed when the engine exits. |
+| `DEXAFLOW_STREAM_CONNECTIONS_FILE` | _(empty)_ | Set by the agent on a `stream` task, never by an operator: the path of a file only the task's user can read, with the typed fields (host, port, database, user, secret, extras) of the connections the task declares ([ADR 0129](/project/adrs/0129-connector-contract-and-conformance/)). The engine starts from an allow list of variables, so it gets no `AIRFLOW_CONN_*`, `AIRFLOW_VAR_*`, agent token or other secret of the agent's environment. Removed when the engine exits. |
+| `DEXAFLOW_STREAM_RESULT_FILE` | _(empty)_ | Set by the agent on a `stream` task, never by an operator: where the engine writes its result, which the agent pushes as the task's return value. |
+| `DEXAFLOW_ENGINE_SCRATCH_DIR` | _(empty)_ | Set by the Local edition on the agent, never by an operator: a private directory for the contract files of a `stream` task, which the server removes once the agent process exits, however it exits. |
+| `DEXAFLOW_ATTEMPT_EPOCH` | _(empty)_ | Set by the agent on a `stream` task, never by an operator: the attempt epoch of the try ([ADR 0051](/project/adrs/0051-separate-orchestration-and-execution-state-machines/)), part of the staging path of the stream commit protocol ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). |
 | `DEXAFLOW_CONTROL_PLANE_ADDR` | _(empty)_ | gRPC address of the control plane the agent dials, from `executor.agent_control_plane_addr` (or `server.grpc_addr`). |
 | `DEXAFLOW_AGENT_TOKEN` | _(empty)_ | The agent's bearer token under the `envvar` agent token transport. |
 | `DEXAFLOW_AGENT_TOKEN_TRANSPORT` | _(empty)_ | `exchange` when `auth.agent_token_transport` is `exchange`: the agent then reads a projected ServiceAccount token from `DEXAFLOW_AGENT_TOKEN_PATH` and exchanges it for its bearer. |

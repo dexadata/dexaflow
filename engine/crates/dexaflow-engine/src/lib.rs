@@ -5,9 +5,12 @@
 //! whole binary behind a function that takes its arguments and its output
 //! streams, so every path is tested without starting a process.
 //!
-//! Today the engine only reports its version. Nothing in Dexaflow calls it.
+//! It reports its version, and runs the stream mode the agent starts for a
+//! `stream` task ([`stream`]).
 
 use std::io::Write;
+
+pub mod stream;
 
 /// The version this binary reports.
 ///
@@ -26,7 +29,7 @@ pub const EXIT_OK: u8 = 0;
 /// treats it like any other failed task; 2 is the conventional usage error.
 pub const EXIT_USAGE: u8 = 2;
 
-const USAGE: &str = "usage: dexaflow-engine --version";
+const USAGE: &str = "usage: dexaflow-engine --version | stream";
 
 /// Runs one invocation of the engine and returns its exit code.
 ///
@@ -49,11 +52,12 @@ where
             writeln!(stdout, "dexaflow-engine {VERSION}")?;
             Ok(EXIT_OK)
         }
+        (Some("stream"), None) => stream::run(&|k| std::env::var(k).ok(), stderr),
         (None, _) => {
             writeln!(stderr, "{USAGE}")?;
             Ok(EXIT_USAGE)
         }
-        (Some("--version"), Some(extra)) => {
+        (Some("--version" | "stream"), Some(extra)) => {
             writeln!(stderr, "unknown argument: {}", extra.as_ref())?;
             writeln!(stderr, "{USAGE}")?;
             Ok(EXIT_USAGE)
@@ -98,7 +102,7 @@ mod tests {
         let (code, out, err) = call(&[]);
         assert_eq!(code, EXIT_USAGE);
         assert_eq!(out, "");
-        assert_eq!(err, "usage: dexaflow-engine --version\n");
+        assert_eq!(err, "usage: dexaflow-engine --version | stream\n");
     }
 
     #[test]
@@ -108,7 +112,7 @@ mod tests {
         assert_eq!(out, "");
         assert_eq!(
             err,
-            "unknown argument: run\nusage: dexaflow-engine --version\n"
+            "unknown argument: run\nusage: dexaflow-engine --version | stream\n"
         );
     }
 
@@ -119,7 +123,7 @@ mod tests {
         assert_eq!(out, "");
         assert_eq!(
             err,
-            "unknown argument: --json\nusage: dexaflow-engine --version\n"
+            "unknown argument: --json\nusage: dexaflow-engine --version | stream\n"
         );
     }
 

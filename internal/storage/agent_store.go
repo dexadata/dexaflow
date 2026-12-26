@@ -123,6 +123,13 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		}
 		operatorArgsJSON = string(b)
 	}
+	// A stream task's spec (ADR 0126 item 3) goes to the agent as one JSON
+	// object: its stream's definition with the task's role. The agent hands
+	// it to the engine runtime unchanged.
+	streamJSON, err := spec.TaskStreamJSON(task)
+	if err != nil {
+		return agentrpc.TaskSpec{}, err
+	}
 	return agentrpc.TaskSpec{
 		Operator:          string(task.Type),
 		Entrypoint:        task.Entrypoint,
@@ -134,6 +141,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		CallArgsJSON:      callArgsJSON,
 		OperatorClass:     task.OperatorClass,
 		OperatorArgsJSON:  operatorArgsJSON,
+		StreamJSON:        string(streamJSON),
 		LogicalDate:       logicalDate,
 		DependsOn:         task.DependsOn,
 		XComAncestors:     xcomAncestors(task, spec),

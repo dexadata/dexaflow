@@ -444,6 +444,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			SourceModeImage:    cfg.Execution.SourceMode.RuntimeImage(),
 			SourceModePrevious: cfg.Execution.SourceMode.PreviousRuntimeImages(),
 			SecretScoping:      cfg.Auth.SecretScoping,
+			EngineTasks:        cfg.Experimental.Engine,
 			ExecutionPolicy:    executionPolicy(cfg.Executor.Defaults),
 			DeployDefaults:     cfg.AdvertisedDeployDefaults(),
 			RequireDigest:      cfg.Deploy.RequireDigest,

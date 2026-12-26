@@ -105,6 +105,13 @@ type Runner struct {
 	// leaves TMPDIR untouched: a single-shot pod is already destroyed per task, so
 	// its /tmp needs no in-process reset.
 	TmpDir string
+	// EngineDir, when set, is where a stream task's contract files go, the
+	// connections file with its credentials among them (ADR 0126 item 3). The
+	// Local edition points it at a directory the server removes once the
+	// agent process exits, however it exits. Empty uses TmpDir, which a warm
+	// worker wipes between attempts, then the system's temp directory (a
+	// single-shot pod is destroyed with the task).
+	EngineDir string
 	// HomeDir, when set, is exported to the task as HOME, with the XDG base dirs
 	// under it, so the child's dotfiles, caches and user site-packages land in a
 	// per-attempt directory the caller wipes between attempts. A warm worker on a
@@ -193,6 +200,9 @@ type Runner struct {
 	// finalFailure marks the FAILED report about to be sent as final: the
 	// task's code asked to fail without a retry (FinalFailurePath).
 	finalFailure bool
+	// streamDir is the directory of a stream task's contract files, removed
+	// once the engine exits (removeStreamFiles); empty for any other task.
+	streamDir string
 	// Resolver resolves a declared secret name from an external backend, pod-side
 	// (ADR 0060). Nil = no external backend configured: the resolution chain is the
 	// vault only, byte-identical to the pre-0060 env-export. SecretBackend is the
@@ -281,6 +291,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 		return r.failWithReason(ctx, 1, err.Error(), classifyEnvFailure(err))
 	}
 	slog.Info("agent startup", "phase", "environment built")
+	defer r.removeStreamFiles()
 	return r.execute(ctx, argv, env, time.Duration(spec.GetExecutionTimeoutSeconds())*time.Second)
 }
 
