@@ -50,7 +50,7 @@ env:
 
   # The gates both legs honour, under the DEXAFLOW_ names the configuration
   # reference documents (the server binds the legacy LEOFLOW_ names too). The
-  # scripts start the control plane with their own LEOFLOW_* variables for
+  # scripts start the control plane with variables of their own for
   # other keys and inherit these from the job, so no script is edited to set a
   # gate. Each value is what the docs recommend for a small cluster.
   #
@@ -242,22 +242,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        run: make build
+      - uses: ./.github/actions/k3d-e2e
 
       # The bucket is created with curl's own SigV4 signing (LocalStack accepts
       # any key pair), so no aws CLI and no extra image is needed; the listing
@@ -412,22 +397,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate (+ psql when missing)
+      - uses: ./.github/actions/k3d-e2e
+      - name: Install psql when missing
         run: |
           set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
           command -v psql >/dev/null || { sudo apt-get -o Acquire::Retries=5 update -q && sudo apt-get -o Acquire::Retries=5 install -yq postgresql-client; }
-      - name: Apply migrations
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        run: make build
       - name: Run the k3d warm pool e2e
         run: bash test/e2e/warm-pool-e2e.sh
