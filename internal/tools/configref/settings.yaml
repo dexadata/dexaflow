@@ -2373,6 +2373,20 @@ project:
     notes: >-
       dbt projects embedded as task groups in a `dag.py` (ADR 0043), each key
       the name passed to `dbt_group(name)`; see [dbt](/author-dags/dbt/).
+  streams:
+    type: object, keyed by stream name
+    notes: >-
+      Experimental. Dexa Engine streams (ADR 0126): each has a `source`, an
+      optional SQL `transform` and a `sink`, and compiles to a task group of
+      its name with a plan, a data and a commit task. Refused unless
+      `DEXAFLOW_EXPERIMENTAL_ENGINE` is set; see
+      [Streams](/author-dags/streams/).
+  dag:
+    notes: >-
+      The DAG fields of a [streams-only](/author-dags/streams/#a-project-with-only-streams)
+      project, which has no DAG file: `schedule`, `start_date` (`YYYY-MM-DD` or
+      RFC 3339), `catchup` (default false) and `max_active_runs` (default 1).
+      Refused next to a `dag.py` or a `dbt:` block, which declare their own.
   alerts:
     notes: >-
       On-failure alerts the scheduler sends when a run fails, with no task pod;
@@ -2682,6 +2696,13 @@ environment:
       and `Authorization` keeps carrying the Dexaflow token (ADR 0120). For a
       service account: `gcloud auth print-identity-token --audiences=OAUTH_CLIENT_ID
       --include-email`. See [Run on GKE behind Identity-Aware Proxy](/operate/gke-iap/).
+  - name: EXPERIMENTAL_ENGINE
+    group: cli
+    description: >-
+      Set to `1` to compile `streams:` in dexaflow.yaml, which run on Dexa
+      Engine, an experimental runtime (ADR 0126). Unset, `compile`,
+      `validate` and `deploy` refuse a project with streams. The server needs
+      the same setting to accept them. See [Streams](/author-dags/streams/).
   - name: TARGET
     group: cli
     description: >-
