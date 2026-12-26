@@ -225,14 +225,18 @@ func TestRemoteIsAnEngineTask(t *testing.T) {
 	}
 }
 
-// The effective poll settings fill the defaults of ADR 0130 item 1.
+// The effective poll settings fill the defaults of ADR 0130 item 1: the
+// wait backs off by default, to ten times the interval within a day.
 func TestRemotePollDefaults(t *testing.T) {
 	cases := map[string]struct {
 		r             RemoteSpec
 		interval, max int
 	}{
-		"defaults":      {RemoteSpec{}, DefaultRemotePollIntervalSeconds, DefaultRemotePollIntervalSeconds},
-		"interval only": {RemoteSpec{PollIntervalSeconds: intPtr(30)}, 30, 30},
+		"defaults":      {RemoteSpec{}, DefaultRemotePollIntervalSeconds, 600},
+		"interval only": {RemoteSpec{PollIntervalSeconds: intPtr(30)}, 30, 300},
+		"cap at a day":  {RemoteSpec{PollIntervalSeconds: intPtr(MaxRemotePollIntervalSeconds / 2)}, MaxRemotePollIntervalSeconds / 2, MaxRemotePollIntervalSeconds},
+		"longest":       {RemoteSpec{PollIntervalSeconds: intPtr(MaxRemotePollIntervalSeconds)}, MaxRemotePollIntervalSeconds, MaxRemotePollIntervalSeconds},
+		"fixed by hand": {RemoteSpec{PollIntervalSeconds: intPtr(30), MaxPollIntervalSeconds: intPtr(30)}, 30, 30},
 		"max only":      {RemoteSpec{MaxPollIntervalSeconds: intPtr(900)}, DefaultRemotePollIntervalSeconds, 900},
 		"both":          {RemoteSpec{PollIntervalSeconds: intPtr(10), MaxPollIntervalSeconds: intPtr(640)}, 10, 640},
 	}
@@ -255,10 +259,16 @@ func TestRemotePollWait(t *testing.T) {
 			t.Errorf("PollWaitSeconds(%d) = %d, want %d", n, got, want)
 		}
 	}
-	fixed := RemoteSpec{PollIntervalSeconds: intPtr(30)}
+	fixed := RemoteSpec{PollIntervalSeconds: intPtr(30), MaxPollIntervalSeconds: intPtr(30)}
 	for _, n := range []int{0, 1, 7} {
 		if got := fixed.PollWaitSeconds(n); got != 30 {
 			t.Errorf("fixed PollWaitSeconds(%d) = %d, want 30", n, got)
+		}
+	}
+	byDefault := RemoteSpec{}
+	for n, want := range map[int]int{0: 60, 1: 120, 2: 240, 3: 480, 4: 600, 9: 600} {
+		if got := byDefault.PollWaitSeconds(n); got != want {
+			t.Errorf("default PollWaitSeconds(%d) = %d, want %d", n, got, want)
 		}
 	}
 	big := RemoteSpec{PollIntervalSeconds: intPtr(MaxRemotePollIntervalSeconds - 1), MaxPollIntervalSeconds: intPtr(MaxRemotePollIntervalSeconds)}
