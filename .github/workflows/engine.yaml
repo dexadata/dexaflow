@@ -38,11 +38,6 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  # Tools are pinned here and moved by a pull request, like the toolchain in
-  # engine/rust-toolchain.toml.
-  CARGO_LLVM_COV_VERSION: "0.9.4"
-  CARGO_DENY_VERSION: "0.22.3"
-  CARGO_MUTANTS_VERSION: "27.1.0"
   # Line coverage floor of the workspace (ADR 0011, ADR 0101).
   COVERAGE_FLOOR: "90"
 
@@ -150,22 +145,30 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             engine/target
-          key: engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml') }}-${{ env.CARGO_LLVM_COV_VERSION }}-${{ env.CARGO_DENY_VERSION }}-${{ env.CARGO_MUTANTS_VERSION }}-${{ hashFiles('engine/Cargo.lock') }}
+          # The tool versions live in this file, so the file is part of the key.
+          key: engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml', '.github/workflows/engine.yaml') }}-${{ hashFiles('engine/Cargo.lock') }}
           restore-keys: |
-            engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml') }}-${{ env.CARGO_LLVM_COV_VERSION }}-${{ env.CARGO_DENY_VERSION }}-${{ env.CARGO_MUTANTS_VERSION }}-
+            engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml', '.github/workflows/engine.yaml') }}-
 
       - name: Install cargo-llvm-cov, cargo-deny and cargo-mutants
         run: |
-          # Built from source at a fixed version with the lock file each tool
-          # publishes; the cache above makes this a no-op after the first run.
-          want() { # want <binary> <crate> <version>
-            if ! command -v "$1" >/dev/null 2>&1 || ! "$1" --version 2>/dev/null | grep -qF "$3"; then
-              cargo install --locked "$2@$3"
-            fi
-          }
-          want cargo-llvm-cov cargo-llvm-cov "$CARGO_LLVM_COV_VERSION"
-          want cargo-deny cargo-deny "$CARGO_DENY_VERSION"
-          want cargo-mutants cargo-mutants "$CARGO_MUTANTS_VERSION"
+          # Built from source at an exact version with the lock file each tool
+          # publishes. The versions are written in the install lines so
+          # scripts/check-workflow-pins.sh can read them. The cache above
+          # makes this a no-op after the first run.
+          have() { cargo "$1" --version 2>/dev/null | grep -qF "$2"; }
+          have llvm-cov 0.9.4 || cargo install --locked cargo-llvm-cov@0.9.4
+          have deny 0.22.3 || cargo install --locked cargo-deny@0.22.3
+          have mutants 27.1.0 || cargo install --locked cargo-mutants@27.1.0
+
+      - name: Install the Iceberg readers the kill injection suite checks against
+        run: |
+          # Two independent readers of the table the Parquet sink publishes
+          # (ADR 0127 consequences). The suite reads it back with both when
+          # DEXAFLOW_ICEBERG_READERS names this interpreter.
+          python3 -m venv "$RUNNER_TEMP/readers"
+          "$RUNNER_TEMP/readers/bin/pip" install --quiet duckdb==2.0.1 'pyiceberg[pyarrow]==0.12.0'
+          echo "DEXAFLOW_ICEBERG_READERS=$RUNNER_TEMP/readers/bin/python" >> "$GITHUB_ENV"
 
       - name: Format
         run: cargo fmt --all -- --check
