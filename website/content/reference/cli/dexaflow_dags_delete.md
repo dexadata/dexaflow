@@ -11,7 +11,7 @@ Clear a DAG's run history, or fully deregister it with --deregister.
 
 ### Synopsis
 
-By default this clears the DAG's run history (runs, task instances and XCom) but keeps the DAG and its versions registered, the same as the UI's "Clear Dag history" action (ADR 0020). The schedule then starts over: the latest slot runs again, or with catchup the whole history from start_date. With --deregister it removes the DAG artifact entirely.
+By default this clears the DAG's run history (runs, task instances and XCom) but keeps the DAG and its versions registered, the same as the UI's "Clear Dag history" action (ADR 0020). The schedule then starts over: the latest slot runs again, or with catchup the whole history from start_date, unless the server sets dag_clear_keeps_schedule. --keep-schedule keeps the schedule's place, so it continues after the newest cleared run, and --reset-schedule starts it over, whatever the server's setting. With --deregister it removes the DAG artifact entirely.
 
 Both refuse (409) while a task of the DAG is running: wait for it, or mark its run failed.
 
@@ -24,10 +24,12 @@ dexaflow dags delete <dag_id> [flags]
 ### Options
 
 ```
-      --deregister      remove the DAG artifact entirely, not just its run history
-  -h, --help            help for delete
-      --server string   control plane base URL (default: config server_url)
-      --token string    JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
+      --deregister       remove the DAG artifact entirely, not just its run history
+  -h, --help             help for delete
+      --keep-schedule    keep the schedule's place: it continues after the newest cleared run instead of starting over
+      --reset-schedule   start the schedule over, whatever the server's dag_clear_keeps_schedule
+      --server string    control plane base URL (default: config server_url)
+      --token string     JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 
 ### Options inherited from parent commands

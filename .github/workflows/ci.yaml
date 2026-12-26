@@ -412,7 +412,10 @@ jobs:
   integration:
     name: Integration tests
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # 30, not 20: green merge queue runs took 14 to 20 minutes on 2026-12-26
+    # (51939110867 needed 20m00s), and two were cancelled at the 20 minute
+    # limit with every finished package passing (51921856144, 51941705217).
+    timeout-minutes: 30
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:18

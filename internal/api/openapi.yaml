@@ -772,6 +772,19 @@ paths:
             its history. Read as a boolean (true, false, 1, 0); any other
             value is a 400.
           schema: { type: boolean, default: false }
+        - name: reset_schedule
+          in: query
+          required: false
+          description: >-
+            For a history clear: true starts the schedule over (the latest slot
+            runs again, or with catchup the whole history), false keeps its
+            place, so the scheduler continues after the newest cleared
+            scheduled run (never a date later than the clear; manual and
+            backfill runs do not count). Absent, the server's
+            dag_clear_keeps_schedule decides (default: start over). With
+            deregister=true it is a 400, since a deregister always starts
+            over. Read as a boolean; any other value is a 400.
+          schema: { type: boolean }
       responses:
         "204":
           description: The history was cleared, or the DAG deregistered
@@ -781,8 +794,13 @@ paths:
               schema:
                 type: string
                 enum: [history-cleared, deregistered]
+            Dexaflow-Schedule:
+              description: On a history clear, whether the schedule kept its place (kept) or starts over (reset).
+              schema:
+                type: string
+                enum: [kept, reset]
         "400":
-          description: deregister is not a boolean
+          description: deregister or reset_schedule is not a boolean, or reset_schedule is sent with deregister=true
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

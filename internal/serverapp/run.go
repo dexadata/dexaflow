@@ -772,7 +772,7 @@ func newServerRepository(ctx context.Context, cfg *config.ServerConfig, pg *stor
 	// A clear deletes the stored XCom of the attempts it clears, not just their
 	// index rows, since agents fetch values by key (#1131).
 	repo, err := storage.NewServerRepository(pg, append(secretOpts,
-		storage.WithXComBackend(xcomBackend), registrationOption(cfg), tenancyOption(cfg))...)
+		storage.WithXComBackend(xcomBackend), registrationOption(cfg), clearOption(cfg), tenancyOption(cfg))...)
 	if err != nil {
 		return nil, err
 	}
@@ -854,6 +854,13 @@ func replicaFallbackObserver(tel *observability.Telemetry) func(reason string, e
 // #1705). A DAG's own is_paused_upon_creation still wins over it.
 func registrationOption(cfg *config.ServerConfig) storage.Option {
 	return storage.WithDagsArePausedAtCreation(cfg.DagsArePausedAtCreation)
+}
+
+// clearOption is the setting a DAG history clear reads: whether it keeps the
+// schedule's place when the request does not say (dag_clear_keeps_schedule,
+// #2872).
+func clearOption(cfg *config.ServerConfig) storage.Option {
+	return storage.WithClearKeepsSchedule(cfg.DagClearKeepsSchedule)
 }
 
 // agentControlPlaneAddr is the address task agents dial: the configured
