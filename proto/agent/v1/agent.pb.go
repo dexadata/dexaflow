@@ -1788,10 +1788,11 @@ type ReportStateRequest struct {
 	// retry (AirflowFailException, or a sensor's AirflowSensorTimeout), as on
 	// Airflow. The control plane spends the retry budget in the same write.
 	Final bool `protobuf:"varint,7,opt,name=final,proto3" json:"final,omitempty"`
-	// What the task's process measured about its own work (ADR 0126), read
-	// from the file it wrote at DEXAFLOW_TASK_METRICS_PATH. Unset when it wrote
-	// none, which is every Python and Bash task today. Sent on a terminal or
-	// reschedule report only; an older control plane ignores the field.
+	// What this attempt cost (ADR 0126): cpu_seconds and peak_memory_bytes as
+	// the agent measured them for the task process, for every task kind, and
+	// rows and bytes from the file the process may write at
+	// DEXAFLOW_TASK_METRICS_PATH. Unset when nothing was measured. Sent on the
+	// reports after the process exited; an older control plane ignores it.
 	Metrics       *TaskOutcomeMetrics `protobuf:"bytes,8,opt,name=metrics,proto3" json:"metrics,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1883,8 +1884,7 @@ func (x *ReportStateRequest) GetMetrics() *TaskOutcomeMetrics {
 	return nil
 }
 
-// TaskOutcomeMetrics is the volume and cost a task's process reported for one
-// attempt (ADR 0126). Every field is optional: unset means not measured, which
+// TaskOutcomeMetrics is the volume and cost of one attempt (ADR 0126). Every field is optional: unset means not measured, which
 // is not the same as zero (an empty load read and wrote zero rows). Counts and
 // sizes are never negative.
 type TaskOutcomeMetrics struct {
@@ -1893,9 +1893,11 @@ type TaskOutcomeMetrics struct {
 	RowsWritten  *int64                 `protobuf:"varint,2,opt,name=rows_written,json=rowsWritten,proto3,oneof" json:"rows_written,omitempty"`
 	BytesRead    *int64                 `protobuf:"varint,3,opt,name=bytes_read,json=bytesRead,proto3,oneof" json:"bytes_read,omitempty"`
 	BytesWritten *int64                 `protobuf:"varint,4,opt,name=bytes_written,json=bytesWritten,proto3,oneof" json:"bytes_written,omitempty"`
-	// User plus system CPU time of the task's process, in seconds.
+	// User plus system CPU time of the task's process and the descendants it
+	// waited for, in seconds, from the kernel's accounting at wait.
 	CpuSeconds *float64 `protobuf:"fixed64,5,opt,name=cpu_seconds,json=cpuSeconds,proto3,oneof" json:"cpu_seconds,omitempty"`
-	// Peak resident memory of the task's process, in bytes.
+	// Peak resident memory of the largest single process among the task's
+	// process and the descendants it waited for, in bytes.
 	PeakMemoryBytes *int64 `protobuf:"varint,6,opt,name=peak_memory_bytes,json=peakMemoryBytes,proto3,oneof" json:"peak_memory_bytes,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache

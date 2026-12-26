@@ -115,7 +115,8 @@ func TestOutcomeMetricsReachTheUsageEventIntegration(t *testing.T) {
 	}
 }
 
-// An attempt whose process reported nothing, every Python and Bash task,
+// An attempt with nothing measured, a task an older agent ran or one that
+// never started,
 // has NULL metrics and no metrics row, and is served with none.
 func TestUsageEventWithoutMetricsIsNullIntegration(t *testing.T) {
 	// Arrange

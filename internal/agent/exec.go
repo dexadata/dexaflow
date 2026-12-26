@@ -208,6 +208,7 @@ func (r execRunner) Run(ctx context.Context, argv, env []string, stdout, stderr 
 	//
 	// This kills one process group. A descendant that called setsid() escapes
 	// it, which is the same gap WaitDelay exists for above.
+	recordProcessState(ctx, cmd.ProcessState)
 	return r.finishRun(cmd, err)
 }
 
@@ -281,6 +282,7 @@ func (r execRunner) runStoppingGracefully(ctx context.Context, argv, env []strin
 	err := cmd.Wait()
 	close(exited)
 	<-stopped
+	recordProcessState(ctx, cmd.ProcessState)
 	return r.finishRun(cmd, err)
 }
 

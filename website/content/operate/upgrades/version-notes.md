@@ -2192,8 +2192,11 @@ table and adds six nullable columns to `usage_events` (`rows_read`,
 `peak_memory_bytes`) in one short transaction; nothing is rewritten. The
 usage event trigger now copies an attempt's metrics into its event
 ([#2942](https://github.com/dexadata/dexaflow/issues/2942),
-[usage events](/operate/usage-events/#what-an-event-is)). Python and Bash
-tasks report none, so their events are unchanged. 0.6.3 neither reads nor
+[usage events](/operate/usage-events/#what-an-event-is)). Every attempt run
+by a 0.6.4 agent now carries the CPU seconds and peak memory of its process,
+Python and Bash included; rows and bytes come only from a process that
+reports them. A consumer that reads events with a closed schema should allow
+the six optional keys. 0.6.3 neither reads nor
 writes the new table or columns, so a rollback keeps working; the down
 migration restores the 0.6.3 trigger and drops both, losing only the
 measurements. The agent of a DAG image built before 0.6.4 sends no metrics,

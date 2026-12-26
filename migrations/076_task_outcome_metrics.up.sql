@@ -1,8 +1,8 @@
 -- 076_task_outcome_metrics.up.sql
--- What a task's process measured about its own work in one attempt (ADR 0126,
--- #2942): rows and bytes read and written, CPU seconds and peak memory. Only
--- a process that writes the metrics file reports them; Python and Bash tasks
--- report none, so no row is written for them.
+-- What one attempt of a task cost (ADR 0126, #2942): the CPU seconds and peak
+-- memory the agent measured for its process, and the rows and bytes read and
+-- written that a process such as the engine reports. An attempt with nothing
+-- measured (an older agent, a task that never started) writes no row.
 --
 -- - task_attempt_metrics has one row per attempt, (task_instance_id,
 --   try_number, attempt_epoch), the key of ADR 0096. The agent's report
