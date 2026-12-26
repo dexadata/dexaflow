@@ -681,7 +681,7 @@ CheckDockerfileWord refuses a value the Dockerfile format would split into new w
 The value is named in the error because a stray newline in YAML is invisible in the source.
 
 <a name="CheckEngineTasks"></a>
-## func [CheckEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L146>)
+## func [CheckEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L147>)
 
 ```go
 func CheckEngineTasks(enabled bool, d *DAGSpec) error
@@ -1621,7 +1621,7 @@ func (d *DAGSpec) DeclaresCallback(kind string) bool
 DeclaresCallback reports whether the DAG declares the DAG\-level callback kind \(DagCallbackOnFailure or DagCallbackOnSuccess\).
 
 <a name="DAGSpec.HasEngineTasks"></a>
-### func \(\*DAGSpec\) [HasEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L140>)
+### func \(\*DAGSpec\) [HasEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L141>)
 
 ```go
 func (d *DAGSpec) HasEngineTasks() bool
@@ -1659,7 +1659,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
 <a name="DAGSpec.TaskStreamJSON"></a>
-### func \(\*DAGSpec\) [TaskStreamJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L163>)
+### func \(\*DAGSpec\) [TaskStreamJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L164>)
 
 ```go
 func (d *DAGSpec) TaskStreamJSON(t TaskSpec) ([]byte, error)
@@ -3663,7 +3663,7 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.IsEngineTask"></a>
-### func \(TaskSpec\) [IsEngineTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L137>)
+### func \(TaskSpec\) [IsEngineTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L138>)
 
 ```go
 func (t TaskSpec) IsEngineTask() bool
