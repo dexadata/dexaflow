@@ -394,6 +394,12 @@ jobs:
         with:
           dockerfile: scripts/chaos/Dockerfile
           failure-threshold: warning
+      - name: hadolint engine/Dockerfile
+        if: ${{ !cancelled() }}
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: engine/Dockerfile
+          failure-threshold: warning
 
   # ─────────────────────────────────────────────────────────────────────
   # Integration tests (//go:build integration) against real Postgres + Redis.
