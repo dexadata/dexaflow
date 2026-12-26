@@ -16,6 +16,7 @@ package authn
 import (
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"time"
 )
@@ -70,6 +71,11 @@ type User struct {
 	// Scopes are the scopes a Scoped principal's token carries. Cleared with
 	// Scoped.
 	Scopes []string
+	// DagIDs, when set, limits the DAGs the principal may deploy to those
+	// whose dag_id matches one of these path.Match patterns, such as
+	// "team_a_*" (#2817). Empty leaves every DAG of the tenant, as its
+	// roles allow. It only narrows: an Authenticator may set it.
+	DagIDs []string
 	// DeployAudience marks a principal authenticated by a trusted-issuer
 	// bearer minted for auth.trusted_issuer.deploy_audience. Only the server
 	// sets it: it is cleared on a User a replaced Authenticator returns.
@@ -85,6 +91,20 @@ type User struct {
 // HasScope reports whether the principal's token carries scope.
 func (u *User) HasScope(scope string) bool {
 	return slices.Contains(u.Scopes, scope)
+}
+
+// MayDeployDAG reports whether the principal's DAG limit (DagIDs) allows
+// dagID; a principal with no limit may deploy every DAG.
+func (u *User) MayDeployDAG(dagID string) bool {
+	if len(u.DagIDs) == 0 {
+		return true
+	}
+	for _, p := range u.DagIDs {
+		if ok, err := path.Match(p, dagID); err == nil && ok {
+			return true
+		}
+	}
+	return false
 }
 
 // HasPermission reports whether the user may perform action on resource. The

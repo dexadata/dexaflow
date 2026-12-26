@@ -1583,6 +1583,11 @@ main() {
   # there; on a GA the dating below carries them into the version section.
   bash "$ROOT/scripts/changelog-fold.sh" "$cv" || die "folding changelog fragments failed"
   is_rc "$version" || date_the_changelog "$cv"
+  # A GA's row of the "what each release ships" table (#2836), from the pins
+  # of this commit; the notes of a GA without it fail.
+  if ! is_rc "$version"; then
+    bash "$ROOT/scripts/release-notes.sh" --add-ships-row "$tag" || die "writing the release's row of website/data/releases.yaml failed"
+  fi
   helm-docs --chart-search-root="$ROOT/helm" >/dev/null 2>&1 || die "helm-docs failed"
   run_gates "$tag" "$base" || die "mechanical gates failed — fix before cutting"
 
@@ -1591,6 +1596,7 @@ main() {
   # would merge the entries into the CHANGELOG and leave every fragment behind,
   # to be folded in a second time at the next cut.
   git add helm/dexaflow/Chart.yaml helm/dexaflow/README.md CHANGELOG.md
+  is_rc "$version" || git add website/data/releases.yaml
   git add -A .changes 2>/dev/null || true
   # A refused commit is not an empty one: the pre-commit hook runs on this
   # commit, and its failure used to surface as "nothing to commit", which hid

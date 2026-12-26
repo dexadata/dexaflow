@@ -3,6 +3,7 @@ package serverapp
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -79,12 +80,26 @@ func TestRotationOutcomeOnlyClaimsCompleteOnACleanPass(t *testing.T) {
 		{"nothing to do", storage.ReencryptResult{}, nil, false},
 		{"skipped", storage.ReencryptResult{Migrated: 2, Skipped: 1}, nil, false},
 		{"unreadable", storage.ReencryptResult{Migrated: 2, Unreadable: 1}, errors.New("x"), false},
+		{"format conversion only", storage.ReencryptResult{Converted: 3}, nil, false},
 	}
 	for _, c := range cases {
 		msg, _ := rotationOutcome(c.res, c.err)
 		if got := strings.Contains(msg, "complete"); got != c.complete {
 			t.Errorf("%s: message %q, claims complete=%v, want %v", c.name, msg, got, c.complete)
 		}
+	}
+}
+
+// A sweep that only converted the ciphertext format (#2808) moved no key, so
+// it says it converted them and never calls a key rotation complete.
+func TestRotationOutcomeReportsAFormatConversion(t *testing.T) {
+	msg, level := rotationOutcome(storage.ReencryptResult{Converted: 3}, nil)
+	if !strings.Contains(msg, "converted") || strings.Contains(msg, "remove the previous key") || level != slog.LevelInfo {
+		t.Errorf("format conversion: %q at %v, want an info line that says the values were converted", msg, level)
+	}
+	msg, _ = rotationOutcome(storage.ReencryptResult{Migrated: 1, Converted: 3}, nil)
+	if !strings.Contains(msg, "complete") {
+		t.Errorf("a key move with conversions: %q, want the rotation complete", msg)
 	}
 }
 

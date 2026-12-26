@@ -173,7 +173,7 @@ func (d *deployRun) ownDockerfile() (path, name string) {
 	if d.o.skipBuild || d.sourceMode.on() {
 		return "", ""
 	}
-	name, fromConfig := resolveDockerfileName(d.cmd, compileOptions{dockerfile: d.o.dockerfile}, d.cfg)
+	name, fromConfig := resolveDockerfileName(d.cmd, d.dir, compileOptions{dockerfile: d.o.dockerfile}, d.cfg)
 	if fromConfig && checkConfiguredDockerfile(d.dir, name) != nil {
 		return "", ""
 	}

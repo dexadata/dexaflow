@@ -108,7 +108,7 @@ func TestDeactivatedUserLosesRenewalAndAccessIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	scopes, _ := auth.APITokenScopes("deploy")
-	if _, err := repo.CreateAPIToken(ctx, tenant, user.ID, "ci", apiTokenHash, scopes, time.Now().Add(24*time.Hour)); err != nil {
+	if _, err := repo.CreateAPIToken(ctx, tenant, user.ID, "ci", apiTokenHash, scopes, nil, time.Now().Add(24*time.Hour)); err != nil {
 		t.Fatalf("creating an api token: %v", err)
 	}
 

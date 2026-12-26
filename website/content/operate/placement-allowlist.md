@@ -108,7 +108,11 @@ DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_IMAGES=registry.example.com/team-
 - `images`, when set, is the list of DAG images that may run. An entry is an
   exact image reference, or a prefix ending in `*` (`*` is allowed only at the
   end). Prefer a prefix that ends in `/` so `registry.example.com/team-a*` does
-  not also match `team-ab`.
+  not also match `team-ab`: the server logs a warning at boot for each entry
+  that ends in `*` with no `/`, `:` or `@` before it, global or per tenant.
+  It also warns when `deploy.defaults.registry` is set and no entry admits an
+  image under it, since every project that pushes there would be refused at
+  register.
   With [source mode](/operate/source-mode/) on, a DAG pushed in source mode
   runs on the runtime image, so list that image too or those DAGs are refused.
   With [warm pools](/operate/warm-pools/) on, a DAG version whose image is

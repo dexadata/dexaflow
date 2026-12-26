@@ -14,6 +14,7 @@ type Option func(*repoConfig)
 // can tell an option that was given its zero value from one never given.
 type repoConfig struct {
 	cipher           secrets.Cipher
+	format           secrets.Format
 	varEncryption    VariableEncryption
 	extCoverage      externalSecretCoverage
 	pausedAtCreation *bool
@@ -25,6 +26,7 @@ type repoConfig struct {
 // value, which is the documented default for each of them.
 func (r *Repository) apply(c repoConfig) {
 	r.cipher = c.cipher
+	r.format = c.format
 	r.varEncryption = c.varEncryption
 	r.extCoverage = c.extCoverage
 	r.pausedAtCreation = c.pausedAtCreation != nil && *c.pausedAtCreation
@@ -37,6 +39,14 @@ func (r *Repository) apply(c repoConfig) {
 // than storing plaintext.
 func WithCipher(c secrets.Cipher) Option {
 	return func(cfg *repoConfig) { cfg.cipher = c }
+}
+
+// WithCiphertextFormat sets the format secrets are written in and the boot
+// sweep converges them to (#2808): v2, bound to their row, or v1, bound to
+// nothing, which an operator sets before rolling back below the release that
+// reads v2. Without it, v2.
+func WithCiphertextFormat(f secrets.Format) Option {
+	return func(cfg *repoConfig) { cfg.format = f }
 }
 
 // WithVariableEncryption sets how Variable values are written and which way the

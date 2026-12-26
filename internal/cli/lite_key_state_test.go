@@ -31,6 +31,25 @@ func sealedValue(t *testing.T, key, label string) storage.SecretValue {
 	return storage.SecretValue{Column: storage.EncryptedColumns()[0], RowID: label, Label: label, Ciphertext: ct}
 }
 
+// boundValue is sealedValue in the v2 format, bound to its row (#2808): what
+// every secret saved since 0.6.4 is.
+func boundValue(t *testing.T, key, label string) storage.SecretValue {
+	t.Helper()
+	k, err := secrets.ParseKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := secrets.NewAESGCM(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := storage.SecretValue{Column: storage.EncryptedColumns()[0], RowID: label, Label: label, Tenant: "00000000-0000-0000-0000-000000000001"}
+	if v.Ciphertext, err = c.EncryptBound("v-"+label, v.Binding()); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 // The boot output of ADR 0065 section 5, state by state. A message may state
 // only what this boot just scanned; nothing here may claim a re-encryption, a
 // completion or a removed key.
@@ -84,6 +103,18 @@ func TestKeyStateMessagesGolden(t *testing.T) {
 			cfg:   liteKeyConfig{exists: true, secretKey: stOwnKey},
 			vals:  []storage.SecretValue{sealedValue(t, stOwnKey, "a")},
 			empty: true,
+		},
+		{
+			name:  "Migrated, values bound to their row",
+			cfg:   liteKeyConfig{exists: true, secretKey: stOwnKey},
+			vals:  []storage.SecretValue{boundValue(t, stOwnKey, "a"), sealedValue(t, stOwnKey, "b")},
+			empty: true,
+		},
+		{
+			name: "Stranded, a value bound to its row",
+			cfg:  liteKeyConfig{exists: true, secretKey: stOwnKey},
+			vals: []storage.SecretValue{boundValue(t, devSecretKey, "a"), boundValue(t, stOwnKey, "b")},
+			want: []string{"1 stored secret is under the published key", "dexaflow lite migrate-key", ds},
 		},
 		{
 			name:  "Migrated with no secrets",

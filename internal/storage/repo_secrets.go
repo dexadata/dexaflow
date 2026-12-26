@@ -46,7 +46,7 @@ func (r *Repository) ListVariablesFiltered(ctx context.Context, tenant, pattern,
 	}
 	out := make([]domain.Variable, 0, len(rows))
 	for _, v := range rows {
-		out = append(out, r.listVariable(v.Key, v.Value, v.Description))
+		out = append(out, r.listVariable(tid, v.Key, v.Value, v.Description))
 	}
 	return out, int(cnt), nil
 }
@@ -66,7 +66,7 @@ func (r *Repository) SecretVariables(ctx context.Context, tenantID string) (map[
 	}
 	out := make(map[string]string, len(rows))
 	for _, v := range rows {
-		r.deliverVariable(out, v.Key, v.Value)
+		r.deliverVariable(out, tid, v.Key, v.Value)
 	}
 	return out, nil
 }
@@ -90,13 +90,13 @@ func (r *Repository) SecretConnectionURIs(ctx context.Context, tenantID string) 
 		// different LEOFLOW_SECRET_KEY) must NOT blind the whole tenant: skip it
 		// with a warning and deliver the rest. The task that needs the bad
 		// connection still fails, correctly, but every other task keeps working.
-		pass, derr := r.decryptExtra(row.Password)
+		pass, derr := r.decryptExtra(row.Password, connAt(tid, row.ConnID, colPassword))
 		if derr != nil {
 			slog.Warn("skipping connection: password decrypt failed (key rotated or wrong DEXAFLOW_SECRET_KEY?)",
 				"conn_id", row.ConnID, "error", derr)
 			continue
 		}
-		extra, eerr := r.decryptExtra(row.Extra)
+		extra, eerr := r.decryptExtra(row.Extra, connAt(tid, row.ConnID, colExtra))
 		if eerr != nil {
 			slog.Warn("skipping connection: extra decrypt failed (key rotated or wrong DEXAFLOW_SECRET_KEY?)",
 				"conn_id", row.ConnID, "error", eerr)
@@ -131,7 +131,7 @@ func (r *Repository) SecretVariablesScoped(ctx context.Context, tenantID string,
 	}
 	out := make(map[string]string, len(rows))
 	for _, v := range rows {
-		r.deliverVariable(out, v.Key, v.Value)
+		r.deliverVariable(out, tid, v.Key, v.Value)
 	}
 	return out, nil
 }
@@ -157,13 +157,13 @@ func (r *Repository) SecretConnectionURIsScoped(ctx context.Context, tenantID st
 	}
 	out := make(map[string]string, len(rows))
 	for _, row := range rows {
-		pass, derr := r.decryptExtra(row.Password)
+		pass, derr := r.decryptExtra(row.Password, connAt(tid, row.ConnID, colPassword))
 		if derr != nil {
 			slog.Warn("skipping connection: password decrypt failed (key rotated or wrong DEXAFLOW_SECRET_KEY?)",
 				"conn_id", row.ConnID, "error", derr)
 			continue
 		}
-		extra, eerr := r.decryptExtra(row.Extra)
+		extra, eerr := r.decryptExtra(row.Extra, connAt(tid, row.ConnID, colExtra))
 		if eerr != nil {
 			slog.Warn("skipping connection: extra decrypt failed (key rotated or wrong DEXAFLOW_SECRET_KEY?)",
 				"conn_id", row.ConnID, "error", eerr)
@@ -197,11 +197,11 @@ func (r *Repository) AlertEndpoint(ctx context.Context, tenantID, connID string)
 	if err != nil {
 		return "", nil, mapNotFound(err)
 	}
-	endpointURL, err = r.alertURL(connID, row.Password, strOrEmpty(row.Host))
+	endpointURL, err = r.alertURL(tid, connID, row.Password, strOrEmpty(row.Host))
 	if err != nil {
 		return "", nil, err
 	}
-	headers, err = r.alertHeaders(connID, row.Extra)
+	headers, err = r.alertHeaders(tid, connID, row.Extra)
 	if err != nil {
 		return "", nil, err
 	}
@@ -228,7 +228,7 @@ func (r *Repository) validateAlertConnections(ctx context.Context, tid pgtype.UU
 			}
 			return fmt.Errorf("checking alert connection %q: %w", rule.Conn, err)
 		}
-		if _, err := r.alertURL(rule.Conn, row.Password, strOrEmpty(row.Host)); err != nil {
+		if _, err := r.alertURL(tid, rule.Conn, row.Password, strOrEmpty(row.Host)); err != nil {
 			return domain.Safef(domain.ErrValidation,
 				"dag %q: alerts rule %q: connection %q holds no http:// or https:// URL in its password (or, with an empty password, in its host)",
 				spec.DagID, rule.Type, rule.Conn)
@@ -240,9 +240,9 @@ func (r *Repository) validateAlertConnections(ctx context.Context, tid pgtype.UU
 // alertURL is the alert endpoint of a connection: its decrypted password, or,
 // when the password is absent or empty, a host that is a whole http(s) URL.
 // Any other scheme is refused, so a typo fails here and not in the sender.
-func (r *Repository) alertURL(connID string, password *string, host string) (string, error) {
+func (r *Repository) alertURL(tid pgtype.UUID, connID string, password *string, host string) (string, error) {
 	if password != nil {
-		u, err := r.decryptExtra(password)
+		u, err := r.decryptExtra(password, connAt(tid, connID, colPassword))
 		if err != nil {
 			return "", fmt.Errorf("decrypting connection %q secret: %w", connID, err)
 		}
@@ -272,9 +272,9 @@ func isHTTPURL(s string) bool {
 // object (a string→string map), the conventional Airflow HTTP-connection shape.
 // A nil/empty or headerless extra yields an empty map (not an error), so the
 // caller can range over it unconditionally.
-func (r *Repository) alertHeaders(connID string, enc *string) (map[string]string, error) {
+func (r *Repository) alertHeaders(tid pgtype.UUID, connID string, enc *string) (map[string]string, error) {
 	headers := map[string]string{}
-	extra, err := r.decryptExtra(enc)
+	extra, err := r.decryptExtra(enc, connAt(tid, connID, colExtra))
 	if err != nil {
 		return nil, fmt.Errorf("decrypting connection %q extra: %w", connID, err)
 	}
@@ -303,7 +303,7 @@ func (r *Repository) GetVariable(ctx context.Context, tenant, key string) (domai
 	if err != nil {
 		return domain.Variable{}, mapNotFound(err)
 	}
-	return r.toVariable(v.Key, v.Value, v.Description)
+	return r.toVariable(tid, v.Key, v.Value, v.Description)
 }
 
 // SetVariable creates or updates a variable, always overwriting the value and
@@ -311,11 +311,11 @@ func (r *Repository) GetVariable(ctx context.Context, tenant, key string) (domai
 // storage tests and internal callers use; the tri-state API write path goes
 // through SetVariablePatch.
 func (r *Repository) SetVariable(ctx context.Context, tenant string, v domain.Variable) error {
-	stored, err := r.sealVariable(v.Value)
-	if err != nil {
-		return err
-	}
 	return r.withTenantWrite(ctx, tenant, func(tid pgtype.UUID) error {
+		stored, err := r.sealVariable(v.Value, varAt(tid, v.Key))
+		if err != nil {
+			return err
+		}
 		if err := r.q.UpsertVariable(ctx, queries.UpsertVariableParams{
 			TenantID: tid, Key: v.Key, Value: stored, Description: strPtr(v.Description),
 		}); err != nil {
@@ -337,11 +337,11 @@ func (r *Repository) SetVariablePatch(ctx context.Context, tenant string, p doma
 	if p.Value != nil {
 		value = *p.Value
 	}
-	stored, err := r.sealVariable(value)
-	if err != nil {
-		return err
-	}
 	return r.withTenantWrite(ctx, tenant, func(tid pgtype.UUID) error {
+		stored, err := r.sealVariable(value, varAt(tid, p.Key))
+		if err != nil {
+			return err
+		}
 		if err := r.q.UpsertVariable(ctx, queries.UpsertVariableParams{
 			TenantID: tid, Key: p.Key, Value: stored, Description: p.Description,
 		}); err != nil {
@@ -368,11 +368,11 @@ func (r *Repository) DeleteVariable(ctx context.Context, tenant, key string) err
 }
 
 // encOrEmpty encrypts a non-empty value, returning a nil pointer for empty input.
-func (r *Repository) encOrEmpty(plain string) (*string, error) {
+func (r *Repository) encOrEmpty(plain string, b secrets.Binding) (*string, error) {
 	if plain == "" {
 		return nil, nil //nolint:nilnil // empty secret maps to a NULL column; no value and no error is correct
 	}
-	enc, err := r.cipher.Encrypt(plain)
+	enc, err := r.seal(plain, b)
 	if err != nil {
 		return nil, err
 	}
@@ -386,20 +386,20 @@ func (r *Repository) SetConnection(ctx context.Context, tenant string, c domain.
 	if r.cipher == nil {
 		return secrets.ErrNoKey
 	}
-	encPass, err := r.encOrEmpty(c.Password)
-	if err != nil {
-		return fmt.Errorf("encrypting password: %w", err)
-	}
-	encExtra, err := r.encOrEmpty(c.Extra)
-	if err != nil {
-		return fmt.Errorf("encrypting extra: %w", err)
-	}
 	var port *int32
 	if c.Port != nil {
 		p := toInt32(*c.Port)
 		port = &p
 	}
 	return r.withTenantWrite(ctx, tenant, func(tid pgtype.UUID) error {
+		encPass, err := r.encOrEmpty(c.Password, connAt(tid, c.ConnID, colPassword))
+		if err != nil {
+			return fmt.Errorf("encrypting password: %w", err)
+		}
+		encExtra, err := r.encOrEmpty(c.Extra, connAt(tid, c.ConnID, colExtra))
+		if err != nil {
+			return fmt.Errorf("encrypting extra: %w", err)
+		}
 		// An empty field preserves the stored one here (encOrEmpty, strPtr).
 		if verr := r.checkAlertConnectionWrite(ctx, tid, domain.ConnectionPatch{
 			ConnID: c.ConnID, Password: strPtr(c.Password), Host: strPtr(c.Host),
@@ -420,7 +420,7 @@ func (r *Repository) SetConnection(ctx context.Context, tenant string, c domain.
 // secret, so there is nothing to encrypt, and decryptExtra returns "" for it).
 // This differs from encOrEmpty, which collapses "" to NULL (preserve) and so
 // cannot express a clear.
-func (r *Repository) encPatch(p *string) (*string, error) {
+func (r *Repository) encPatch(p *string, b secrets.Binding) (*string, error) {
 	if p == nil {
 		return nil, nil //nolint:nilnil // nil param preserves the stored value via COALESCE
 	}
@@ -428,7 +428,7 @@ func (r *Repository) encPatch(p *string) (*string, error) {
 		empty := ""
 		return &empty, nil // explicit clear: overwrite with empty, not preserve
 	}
-	enc, err := r.cipher.Encrypt(*p)
+	enc, err := r.seal(*p, b)
 	if err != nil {
 		return nil, err
 	}
@@ -448,20 +448,20 @@ func (r *Repository) SetConnectionPatch(ctx context.Context, tenant string, p do
 	if r.cipher == nil {
 		return secrets.ErrNoKey
 	}
-	encPass, err := r.encPatch(p.Password)
-	if err != nil {
-		return fmt.Errorf("encrypting password: %w", err)
-	}
-	encExtra, err := r.encPatch(p.Extra)
-	if err != nil {
-		return fmt.Errorf("encrypting extra: %w", err)
-	}
 	var port *int32
 	if p.Port != nil {
 		pp := toInt32(*p.Port)
 		port = &pp
 	}
 	return r.withTenantWrite(ctx, tenant, func(tid pgtype.UUID) error {
+		encPass, err := r.encPatch(p.Password, connAt(tid, p.ConnID, colPassword))
+		if err != nil {
+			return fmt.Errorf("encrypting password: %w", err)
+		}
+		encExtra, err := r.encPatch(p.Extra, connAt(tid, p.ConnID, colExtra))
+		if err != nil {
+			return fmt.Errorf("encrypting extra: %w", err)
+		}
 		if verr := r.checkAlertConnectionWrite(ctx, tid, p); verr != nil {
 			return verr
 		}
@@ -493,7 +493,7 @@ func (r *Repository) checkAlertConnectionWrite(ctx context.Context, tid pgtype.U
 			return fmt.Errorf("reading connection %q: %w", p.ConnID, gerr)
 		}
 		if gerr == nil {
-			if password, err = r.decryptExtra(row.Password); err != nil {
+			if password, err = r.decryptExtra(row.Password, connAt(tid, p.ConnID, colPassword)); err != nil {
 				return fmt.Errorf("decrypting connection %q secret: %w", p.ConnID, err)
 			}
 			host = strOrEmpty(row.Host)
@@ -524,7 +524,7 @@ func (r *Repository) GetConnection(ctx context.Context, tenant, connID string) (
 	if err != nil {
 		return domain.Connection{}, mapNotFound(err)
 	}
-	return r.toConnection(domain.Connection{
+	return r.toConnection(tid, domain.Connection{
 		ConnID: row.ConnID, ConnType: row.ConnType, Host: strOrEmpty(row.Host),
 		Schema: strOrEmpty(row.ConnSchema), Login: strOrEmpty(row.Login),
 		Port: int32PtrToInt(row.Port), Description: strOrEmpty(row.Description),
@@ -563,7 +563,7 @@ func (r *Repository) ListConnectionsFiltered(ctx context.Context, tenant, patter
 	}
 	out := make([]domain.Connection, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, r.listConnection(domain.Connection{
+		out = append(out, r.listConnection(tid, domain.Connection{
 			ConnID: row.ConnID, ConnType: row.ConnType, Host: strOrEmpty(row.Host),
 			Schema: strOrEmpty(row.ConnSchema), Login: strOrEmpty(row.Login),
 			Port: int32PtrToInt(row.Port), Description: strOrEmpty(row.Description),
@@ -577,8 +577,8 @@ func (r *Repository) ListConnectionsFiltered(ctx context.Context, tenant, patter
 // extra no configured key opens is a domain.ErrValueUnreadable error whose
 // client message names the connection and the way out, the rule Variables
 // follow (toVariable).
-func (r *Repository) toConnection(c domain.Connection, extra *string) (domain.Connection, error) {
-	plain, err := r.decryptExtra(extra)
+func (r *Repository) toConnection(tid pgtype.UUID, c domain.Connection, extra *string) (domain.Connection, error) {
+	plain, err := r.decryptExtra(extra, connAt(tid, c.ConnID, colExtra))
 	if err != nil {
 		return domain.Connection{}, fmt.Errorf("%w: %w", domain.Safef(domain.ErrValueUnreadable,
 			"connection %q is encrypted with a secret key this server does not have; add that key back as a later secret key entry, or delete the connection and set it again", c.ConnID), err)
@@ -591,8 +591,8 @@ func (r *Repository) toConnection(c domain.Connection, extra *string) (domain.Co
 // key opens does not fail the listing (#1677): the connection is returned
 // marked ExtraUnreadable with no extra, and a warning is logged, the rule
 // delivery to task pods follows (SecretConnections).
-func (r *Repository) listConnection(c domain.Connection, extra *string) domain.Connection {
-	got, err := r.toConnection(c, extra)
+func (r *Repository) listConnection(tid pgtype.UUID, c domain.Connection, extra *string) domain.Connection {
+	got, err := r.toConnection(tid, c, extra)
 	if err != nil {
 		slog.Warn("listing connection without its extra: decrypt failed (key rotated or wrong DEXAFLOW_SECRET_KEY?)",
 			"conn_id", c.ConnID, "error", err)
@@ -603,13 +603,14 @@ func (r *Repository) listConnection(c domain.Connection, extra *string) domain.C
 	return got
 }
 
-// decryptExtra decrypts a stored extra blob, tolerating a nil cipher (returns
-// empty) and an empty value.
-func (r *Repository) decryptExtra(enc *string) (string, error) {
+// decryptExtra decrypts a stored connection secret stored at b, tolerating
+// a nil cipher (returns empty) and an empty value. A v2 value moved from
+// another row fails (#2808).
+func (r *Repository) decryptExtra(enc *string, b secrets.Binding) (string, error) {
 	if enc == nil || *enc == "" || r.cipher == nil {
 		return "", nil
 	}
-	plain, err := r.cipher.Decrypt(*enc)
+	plain, err := r.cipher.DecryptBound(*enc, b)
 	if err != nil {
 		return "", fmt.Errorf("decrypting extra: %w", err)
 	}

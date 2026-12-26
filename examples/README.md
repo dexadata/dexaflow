@@ -29,9 +29,9 @@ cluster (or runs the DAG in-process under `--executor=subprocess`), and
 re-registers the DAG on every save.
 
 The k3d mode writes a `Dockerfile` into the example directory, `FROM` the
-`leoflow-base` image Lite builds on your machine, and leaves it there. Delete it
-before a Pro deploy: a `Dockerfile` in the directory is built verbatim, and that
-base exists on no other builder.
+`leoflow-base` image Lite builds on your machine, and leaves it there. A Pro
+deploy leaves that file out with a note and builds with the generated
+Dockerfile, since that base exists on no other builder; you can delete it.
 
 ## Pro: the deploy loop
 

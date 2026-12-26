@@ -574,6 +574,16 @@ settings:
       entry at startup ([Rotating the encryption key](#rotating-the-encryption-key)).
       `dexaflow lite` sets it to `false`: Lite moves keys only through [`dexaflow
       lite migrate-key`](/reference/cli/dexaflow_lite_migrate-key/).
+  secret_ciphertext_format:
+    edition: both
+    description: >-
+      The format secrets are written in. `v2` (the default) binds each encrypted
+      connection secret and Variable value to its table, column, tenant and row as
+      AES-GCM additional data, so a value copied to another row or tenant does not
+      decrypt there. `v1` binds nothing, as releases before 0.6.4 wrote. Both are
+      read. With `secret_key_reencrypt_on_boot` the startup sweep rewrites stored
+      values into this format: set `v1` and start once before rolling back below
+      0.6.4, which cannot read `v2`.
   secret_key_migration_lock:
     edition: both
     description: >-
@@ -783,7 +793,8 @@ settings:
       `other`), the exact `issuer`, an optional `jwks_url` (discovered otherwise),
       the `audience` its tokens carry, the one `tenant` it deploys to, an optional
       `max_lifetime_seconds` (0 means 3600, at most 86400) and ordered `rules`, each
-      mapping `claims` patterns to a `role` and optional `scopes`. The tenant never
+      mapping `claims` patterns to a `role`, optional `scopes` and optional `dag_ids`
+      (the DAGs its sessions may deploy). The tenant never
       comes from a claim. In the configuration file, or as a JSON array of the same
       objects in this variable, which wins over the file. Empty (the default) leaves
       the exchange off. See [CI OIDC](/operate/cicd-deploy/credentials/#deploying-without-a-stored-token-ci-oidc).

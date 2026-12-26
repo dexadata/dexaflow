@@ -28,6 +28,23 @@ integration tests on 16.
 
 {{% compatibility "0.5.x" %}}
 
+## What each release ships
+
+The Airflow UI bundle embedded in the server, the Airflow Task SDK the
+runtime images install and the Airflow line it pairs with, and the Python
+lines of the runtime images and of their data variant, one row per release
+from 0.6.4 on. The UI bundle and the runtime are pinned independently (ADR
+0121), so compare a DAG environment with the row of the release you run. Each
+release's notes open with the same lines.
+
+{{< release-ships >}}
+
+The table renders
+[`website/data/releases.yaml`](https://github.com/dexadata/dexaflow/blob/main/website/data/releases.yaml).
+Its rows are not written by hand: the prepare commit of each GA writes the
+release's row from the pins of that commit (`scripts/release-notes.sh
+--add-ships-row`), and the notes of a GA without its row fail.
+
 ## Keeping this page true
 
 The tables above render

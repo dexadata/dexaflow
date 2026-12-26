@@ -69,7 +69,7 @@ DELETE FROM variables WHERE tenant_id = $1 AND key = $2;
 -- does not (sealed = false) start with the ciphertext tag (#507). It backs the
 -- variable_encryption boot sweeps, which seal plaintext rows ("on") or restore
 -- them ("decrypt"), and the key rotation sweep, which reads the sealed ones.
-SELECT id, key, value FROM variables
+SELECT id, tenant_id, key, value FROM variables
 WHERE starts_with(value, sqlc.arg(prefix)::text) = sqlc.arg(sealed)::boolean
 ORDER BY id;
 

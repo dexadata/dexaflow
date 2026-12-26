@@ -440,14 +440,31 @@ var scriptScanSkips = map[string]bool{
 }
 
 // projectDockerfile returns the project's own Dockerfile name when one exists
-// (the one the build would honor verbatim), else "".
+// (the one the build would honor verbatim), else "". A default Dockerfile
+// that `dexaflow lite` wrote is not the project's own (#2822).
 func projectDockerfile(dir string, cfg *domain.LeoflowConfig, dockerfile string) string {
+	name := liteDockerfileName(dir, cfg, dockerfile)
+	if name == "" || liteDockerfileLeft(dir, name, cfg.Build != nil && cfg.Build.Dockerfile != "") {
+		return ""
+	}
+	return name
+}
+
+// liteDockerfileName returns the Dockerfile name the project at dir builds
+// from when that file exists, Lite's own included, else "": what Lite, which
+// builds from the file it wrote, sees.
+func liteDockerfileName(dir string, cfg *domain.LeoflowConfig, dockerfile string) string {
 	name := dockerfile
 	if cfg.Build != nil && cfg.Build.Dockerfile != "" && (name == "" || name == "Dockerfile") {
 		name = cfg.Build.Dockerfile
 	}
 	if name == "" {
 		name = "Dockerfile"
+	}
+	// The generated Dockerfile is never the project's own, even when a build
+	// that did not clean up left one behind.
+	if name == generatedDockerfileName {
+		return ""
 	}
 	if st, err := os.Stat(filepath.Join(dir, name)); err == nil && st.Mode().IsRegular() {
 		return name

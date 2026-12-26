@@ -34,6 +34,7 @@ const (
 	reasonMissingPermission    = "missing_permission"
 	reasonMissingScope         = "missing_scope"
 	reasonDeployViaIssuer      = "deploy_requires_issuer"
+	reasonDAGOutsideCredential = "dag_outside_credential"
 	reasonBreakGlassNotAllowed = "break_glass_not_allowed"
 	reasonLoginRefused         = "bad_credentials"
 	reasonSessionLifetime      = "session_lifetime_exceeded"

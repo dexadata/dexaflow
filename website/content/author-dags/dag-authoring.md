@@ -656,6 +656,26 @@ separately below and are being turned into compile errors.
 Each entry names the workaround and, where support is planned, the tracking
 issue.
 
+A refusal met while `dag.py` is imported names the line that caused it, and
+its class says why it was refused, so a tool that reads only the class still
+knows what to do:
+
+```
+leoflow_parser.errors.UnsupportedConstructError: failed to import dag.py, line 13: dynamic task mapping (.expand/.partial/.expand_kwargs/.map/.zip): not supported by Dexaflow (...)
+```
+
+| Class | `code` | Cause |
+|---|---|---|
+| `UnsupportedConstructError` | `unsupported_construct` | A construct of this list, or an Airflow name or module Dexaflow does not provide |
+| `UnsupportedOperatorError` | `unsupported_operator` | A custom operator class, an unsupported form of branching, or a pre-Airflow-3 operator import |
+| `MissingModuleError` | `missing_module` | A module imported at the top of `dag.py` that is not installed where the DAG is compiled |
+| `ProviderNotAvailableError` | `provider_not_available` | An Airflow provider module that fails to import at the top of `dag.py` |
+
+All of them derive from `CompileError`, a `ValueError`, in
+`leoflow_parser.errors`; the `code` strings never change, so a caller can
+forward them without forwarding the message. An error in your own code, such
+as a `NameError`, is not a refusal and keeps its own class and traceback.
+
 **Control flow and structure**
 
 - **Other branch operators**: subclasses of `BranchPythonOperator`,

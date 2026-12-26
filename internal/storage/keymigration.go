@@ -22,7 +22,9 @@ type EncryptedColumn struct {
 	Column string
 	// IDColumn is the row's primary key, used to rewrite exactly one row.
 	IDColumn string
-	// LabelColumn is a human-readable name of the row (a conn_id), for messages.
+	// LabelColumn is a human-readable name of the row (a conn_id), for
+	// messages. It is also the row's key in its tenant, which a v2
+	// ciphertext is bound to (#2808).
 	LabelColumn string
 	// Prefix, when set, tags the values of the column that are ciphertext; a
 	// value without it is plaintext and not a secret value of the registry.
@@ -62,8 +64,15 @@ type SecretValue struct {
 	RowID string
 	// Label names the row for an operator (the conn_id).
 	Label string
+	// Tenant is the UUID of the row's tenant.
+	Tenant string
 	// Ciphertext is the stored value.
 	Ciphertext string
+}
+
+// Binding is where the value is stored, which a v2 ciphertext is bound to.
+func (v SecretValue) Binding() secrets.Binding {
+	return secrets.Binding{Table: v.Column.Table, Column: v.Column.Column, Tenant: v.Tenant, Key: v.Label}
 }
 
 // RowQuerier runs a query. *pgx.Conn, pgx.Tx and *pgxpool.Pool satisfy it.
@@ -94,7 +103,7 @@ func readColumn(ctx context.Context, q RowQuerier, c EncryptedColumn) ([]SecretV
 	}
 	// $1 is the ciphertext tag; an untagged column passes "", which every
 	// value starts with.
-	sql := fmt.Sprintf("SELECT %s::text, %s::text, %s FROM %s WHERE %s IS NOT NULL AND %s <> '' AND starts_with(%s, $1::text) ORDER BY %s::text",
+	sql := fmt.Sprintf("SELECT %s::text, %s::text, tenant_id::text, %s FROM %s WHERE %s IS NOT NULL AND %s <> '' AND starts_with(%s, $1::text) ORDER BY %s::text",
 		ident(c.IDColumn), ident(c.LabelColumn), ident(c.Column), ident(c.Table),
 		ident(c.Column), ident(c.Column), ident(c.Column), ident(c.IDColumn))
 	rows, err := q.Query(ctx, sql, c.Prefix)
@@ -105,7 +114,7 @@ func readColumn(ctx context.Context, q RowQuerier, c EncryptedColumn) ([]SecretV
 	var out []SecretValue
 	for rows.Next() {
 		v := SecretValue{Column: c}
-		if serr := rows.Scan(&v.RowID, &v.Label, &v.Ciphertext); serr != nil {
+		if serr := rows.Scan(&v.RowID, &v.Label, &v.Tenant, &v.Ciphertext); serr != nil {
 			return nil, fmt.Errorf("reading %s: %w", c, serr)
 		}
 		v.Ciphertext = strings.TrimPrefix(v.Ciphertext, c.Prefix)
@@ -144,7 +153,7 @@ func SecretValuesNotUnder(ctx context.Context, q RowQuerier, c secrets.Cipher) (
 	}
 	var left []SecretValue
 	for _, v := range vals {
-		if _, derr := c.Decrypt(v.Ciphertext); derr != nil {
+		if _, derr := c.DecryptBound(v.Ciphertext, v.Binding()); derr != nil {
 			left = append(left, v)
 		}
 	}
@@ -298,7 +307,7 @@ func openAll(ctx context.Context, tx pgx.Tx, enc secrets.Cipher, predecessors []
 	plain := make(map[string]string, len(vals))
 	var moves, unreadable []SecretValue
 	for _, v := range vals {
-		p, idx := secrets.OpenWith(all, v.Ciphertext)
+		p, idx := secrets.OpenWithBound(all, v.Ciphertext, v.Binding())
 		switch {
 		case idx < 0:
 			unreadable = append(unreadable, v)
@@ -314,9 +323,14 @@ func openAll(ctx context.Context, tx pgx.Tx, enc secrets.Cipher, predecessors []
 	return plain, moves, nil
 }
 
-// moveValue rewrites one value under enc, guarded on the ciphertext it read.
+// moveValue rewrites one value under enc, in the format it was stored in,
+// guarded on the ciphertext it read.
 func moveValue(ctx context.Context, tx pgx.Tx, enc secrets.Cipher, v SecretValue, plain string, res *KeyMigrationResult) error {
-	sealed, err := enc.Encrypt(plain)
+	format := secrets.FormatV1
+	if secrets.IsBound(v.Ciphertext) {
+		format = secrets.FormatV2
+	}
+	sealed, err := secrets.Seal(enc, format, plain, v.Binding())
 	if err != nil {
 		return fmt.Errorf("re-encrypting %s of %q: %w", v.Column.Column, v.Label, err)
 	}
@@ -349,7 +363,7 @@ func verifyUnder(ctx context.Context, tx pgx.Tx, enc secrets.Cipher, plain map[s
 	var bad []string
 	for _, v := range vals {
 		want, ok := plain[valueKey(v)]
-		got, derr := enc.Decrypt(v.Ciphertext)
+		got, derr := enc.DecryptBound(v.Ciphertext, v.Binding())
 		if !ok || derr != nil || got != want {
 			bad = append(bad, fmt.Sprintf("%s of %q", v.Column.Column, v.Label))
 			continue

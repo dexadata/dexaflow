@@ -345,6 +345,34 @@ of the datastore, back up `config.yaml` with it, and `dexaflow uninstall` warns
 before it removes the only copy.
 {{% /alert %}}
 
+### Secrets bound to their row
+
+Since 0.6.4 every encrypted connection secret and Variable value is written in
+the `v2` format: the ciphertext starts with `v2:` and carries its table, column,
+tenant and row (the `conn_id`, or the Variable key) as AES-GCM additional data.
+A value copied in the database to another connection, another column or another
+tenant no longer decrypts there, so someone who can write to the database but
+holds no key cannot move a credential to where another tenant's tasks read it.
+Such a value reads like one no configured key opens: the listing marks it, and
+delivery to a task pod skips it.
+
+Values written by earlier releases (`v1`, bound to nothing) keep working. With
+`secret_key_reencrypt_on_boot` (the default outside Lite) the startup sweep
+rewrites them as `v2` once, in the same pass as a key rotation; otherwise each
+is rewritten the next time it is saved. `dexaflow lite migrate-key` keeps the
+format of each value it moves.
+
+A release before 0.6.4 cannot read `v2` values. To roll back, set
+`DEXAFLOW_SECRET_CIPHERTEXT_FORMAT=v1` and start every replica once: the startup
+sweep rewrites the stored values as `v1` and logs how many it converted. Then
+roll the binary back. The same setting keeps 0.6.3 replicas reading every value
+during a rolling upgrade, until all replicas run 0.6.4 (see the
+[version notes](/operate/upgrades/version-notes/#upgrading-to-064-secrets-are-bound-to-their-row)).
+
+What the binding does not cover: a `v1` value still opens in any row until the
+sweep has rewritten it, an older ciphertext put back in its own row still
+opens, and the fields stored in clear (host, login, port) are not bound.
+
 ### Encrypting Variables
 
 Connection secrets are always encrypted at rest. Variables are stored in
@@ -620,7 +648,7 @@ and recording its metadata in Postgres.
 
 ### Auth (`auth.*`)
 
-<!-- BEGIN GENERATED configref settings auth. !auth.oidc. !auth.iap. secret_key secret_key_reencrypt_on_boot secret_key_migration_lock variable_encryption -->
+<!-- BEGIN GENERATED configref settings auth. !auth.oidc. !auth.iap. secret_key secret_key_reencrypt_on_boot secret_ciphertext_format secret_key_migration_lock variable_encryption -->
 
 | Variable | Key | Type | Default | Edition | Purpose |
 |---|---|---|---|---|---|
@@ -643,7 +671,7 @@ and recording its metadata in Postgres.
 | `DEXAFLOW_AUTH_TRUSTED_ISSUER_DEPLOY_AUDIENCE` | `auth.trusted_issuer.deploy_audience` | string | _(empty)_ | both | Makes the trusted issuer the only way to deploy: registering a DAG version, its dry run, setting the current version and deleting a DAG then take only a bearer the issuer minted for this audience alone with the `dexaflow:deploy` scope. See [Deploys through the issuer only](#deploys-through-the-issuer-only). Must differ from `DEXAFLOW_AUTH_TRUSTED_ISSUER_AUDIENCE` and every bearer audience; boot fails otherwise, or when the issuer is not set. Empty changes nothing. Helm: `auth.trustedIssuer.deployAudience`. |
 | `DEXAFLOW_AUTH_TRUSTED_ISSUER_HOST_PATTERN` | `auth.trusted_issuer.host_pattern` | string | _(empty)_ | both | Binds every browser session to its tenant's host, for an operator that serves each tenant on its own host in front of one Dexaflow, for example `{tenant}.example.com`. A handoff for a tenant is accepted only on that tenant's host, and a session cookie only on the host of the session's tenant. See [Binding sessions to tenant hosts](#binding-sessions-to-tenant-hosts). A host and optional port with exactly one `{tenant}`; boot fails otherwise, or when the issuer is not set. Empty binds nothing. Helm: `auth.trustedIssuer.hostPattern`. |
 | `DEXAFLOW_AUTH_CI_OIDC_SESSION_TTL_SECONDS` | `auth.ci_oidc.session_ttl_seconds` | int | `3600` | both | How long the session a CI token is exchanged for lives, 300 to 43200 seconds. It is not renewed: a later job exchanges again. Read only when an issuer is configured. Helm: `auth.ciOidc.sessionTtlSeconds`. |
-| `DEXAFLOW_AUTH_CI_OIDC_ISSUERS` | `auth.ci_oidc.issuers` | list | _(empty)_ | both | The CI OIDC issuers whose job tokens a pipeline exchanges for a deploy session, so it stores no deploy token ([ADR 0092](/project/adrs/0092-ci-deploys-with-oidc-tokens/)). Each entry has a `name`, a `provider` (`github`, `gitlab`, `cloudbuild` or `other`), the exact `issuer`, an optional `jwks_url` (discovered otherwise), the `audience` its tokens carry, the one `tenant` it deploys to, an optional `max_lifetime_seconds` (0 means 3600, at most 86400) and ordered `rules`, each mapping `claims` patterns to a `role` and optional `scopes`. The tenant never comes from a claim. In the configuration file, or as a JSON array of the same objects in this variable, which wins over the file. Empty (the default) leaves the exchange off. See [CI OIDC](/operate/cicd-deploy/credentials/#deploying-without-a-stored-token-ci-oidc). Helm: `auth.ciOidc.issuers`. |
+| `DEXAFLOW_AUTH_CI_OIDC_ISSUERS` | `auth.ci_oidc.issuers` | list | _(empty)_ | both | The CI OIDC issuers whose job tokens a pipeline exchanges for a deploy session, so it stores no deploy token ([ADR 0092](/project/adrs/0092-ci-deploys-with-oidc-tokens/)). Each entry has a `name`, a `provider` (`github`, `gitlab`, `cloudbuild` or `other`), the exact `issuer`, an optional `jwks_url` (discovered otherwise), the `audience` its tokens carry, the one `tenant` it deploys to, an optional `max_lifetime_seconds` (0 means 3600, at most 86400) and ordered `rules`, each mapping `claims` patterns to a `role`, optional `scopes` and optional `dag_ids` (the DAGs its sessions may deploy). The tenant never comes from a claim. In the configuration file, or as a JSON array of the same objects in this variable, which wins over the file. Empty (the default) leaves the exchange off. See [CI OIDC](/operate/cicd-deploy/credentials/#deploying-without-a-stored-token-ci-oidc). Helm: `auth.ciOidc.issuers`. |
 | `DEXAFLOW_AUTH_API_TOKENS_DISABLED` | `auth.api_tokens.disabled` | bool | `false` | both | `true` stops serving the [API tokens](/operate/users-roles-tokens/#api-tokens) a signed-in user mints for CI and scripts: `/api/v2/apiTokens` and the tokens screen are not served, and every API token is refused as an unknown bearer, including one minted before (it works again if they are served again before it expires). Turn it on when a platform in front of Dexaflow decides at each sign-in who may reach it, so no Dexaflow credential outlives that decision. `false` (the default) serves them. Helm: `auth.apiTokens.disabled`. |
 | `DEXAFLOW_AUTH_API_TOKENS_MAX_TTL` | `auth.api_tokens.max_ttl` | duration | `2160h` | both | Longest lifetime a new [API token](/operate/users-roles-tokens/#api-tokens) may ask for, as a duration such as `720h`. A create above it answers `400`, and a create that asks for no lifetime gets the shorter of 90 days and this value. From `1h` to `8760h` (365 days); the default is `2160h` (90 days). Tokens minted before a change keep their expiry. Helm: `auth.apiTokens.maxTtl`. |
 | `DEXAFLOW_AUTH_SERVICE_TOKEN` | `auth.service_token` | string | _(empty)_ | both | Turns on the [operator service API](#operator-service-api) under `/api/v2/service/` and is its bearer credential. At least 32 characters; boot fails on a shorter one. Keep it in a Secret. Empty leaves the API off and its routes absent. Helm: `auth.serviceToken`, or `auth.serviceTokenExistingSecret` naming a Secret with key `serviceToken`. |
@@ -659,6 +687,7 @@ and recording its metadata in Postgres.
 | `DEXAFLOW_AUTH_SESSION_COOKIE_NAME` | `auth.session_cookie_name` | string | `_token` | both | Name of the browser session cookie. Set it to a name starting with `__Host-` (for example `__Host-dexaflow`) on any deployment that serves several hosts under one parent domain, such as one host per tenant (`<tenant>.example.com`): a browser then accepts the cookie only when it is `Secure`, has `Path=/` and no `Domain`, so a page on a sibling host can no longer plant a session on this one (session fixation). The session cookie is always set that way, so the prefix needs nothing else. Boot fails on a name a browser would not accept, and on a `__Host-` or `__Secure-` name together with `DEXAFLOW_AUTH_SESSION_COOKIE_INSECURE`. Changing the name signs every browser out once: sessions under the old name are no longer read, and that cookie expires on its own. The bundled UI never reads the cookie from a script, so it works under any name. Helm: `auth.sessionCookieName`. |
 | `DEXAFLOW_SECRET_KEY` | `secret_key` | string | _(empty)_ | both | Key encrypting connection secrets at rest ([ADR 0019](/project/adrs/0019-secret-encryption-at-rest/)), and Variable values when `DEXAFLOW_VARIABLE_ENCRYPTION=on`. Raw 32 chars, 64-char hex, or base64. Empty disables connection writes. Accepts a **comma-separated list to rotate**: the first entry encrypts and decrypts, later entries only decrypt, and nothing is ever written under them. Same rule as Airflow's `fernet_key`. See [Rotating the encryption key](#rotating-the-encryption-key). |
 | `DEXAFLOW_SECRET_KEY_REENCRYPT_ON_BOOT` | `secret_key_reencrypt_on_boot` | bool | `true` | both | Re-encrypt stored connection secrets onto the first `DEXAFLOW_SECRET_KEY` entry at startup ([Rotating the encryption key](#rotating-the-encryption-key)). `dexaflow lite` sets it to `false`: Lite moves keys only through [`dexaflow lite migrate-key`](/reference/cli/dexaflow_lite_migrate-key/). |
+| `DEXAFLOW_SECRET_CIPHERTEXT_FORMAT` | `secret_ciphertext_format` | string | `v2` | both | The format secrets are written in. `v2` (the default) binds each encrypted connection secret and Variable value to its table, column, tenant and row as AES-GCM additional data, so a value copied to another row or tenant does not decrypt there. `v1` binds nothing, as releases before 0.6.4 wrote. Both are read. With `secret_key_reencrypt_on_boot` the startup sweep rewrites stored values into this format: set `v1` and start once before rolling back below 0.6.4, which cannot read `v2`. |
 | `DEXAFLOW_SECRET_KEY_MIGRATION_LOCK` | `secret_key_migration_lock` | bool | `false` | both | Hold the key-migration advisory lock for the server's lifetime: refuse to start while `dexaflow lite migrate-key` runs, and exit if the lock's database session is lost. `dexaflow lite` sets it to `true`; there is no reason to set it elsewhere. |
 | `DEXAFLOW_VARIABLE_ENCRYPTION` | `variable_encryption` | string | `off` | both | How Variable values are stored. `off` writes plaintext, as every earlier release did. `on` encrypts every Variable value with `DEXAFLOW_SECRET_KEY` (AES-256-GCM, the cipher connections use) and encrypts the stored plaintext rows at startup. `decrypt` writes plaintext and turns every encrypted row back into plaintext at startup, the step before rolling back to a release older than 0.5.4. `on` and `decrypt` refuse to start without a usable key. Every mode reads both forms. Config key `variable_encryption`. See [Encrypting Variables](#encrypting-variables). |
 
