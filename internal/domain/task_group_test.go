@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func groupedSpec(groups []TaskGroupSpec, tasks ...TaskSpec) *DAGSpec {
@@ -102,5 +103,53 @@ func TestTaskGroupRoots(t *testing.T) {
 	}
 	if (&DAGSpec{}).TaskGroupRoots() != nil {
 		t.Error("a DAG with no group has no roots map")
+	}
+}
+
+// TaskGroupLeaves is TaskGroupRoots read downstream: the tasks of the group or
+// of a group nested in it that no task of the group depends on (#2979).
+func TestTaskGroupLeaves(t *testing.T) {
+	d := DAGSpec{
+		TaskGroups: []TaskGroupSpec{{GroupID: "load"}, {GroupID: "load.inner", Parent: "load"}, {GroupID: "empty"}},
+		Tasks: []TaskSpec{
+			{TaskID: "gate"},
+			{TaskID: "load.a", TaskGroup: "load", DependsOn: []string{"gate"}},
+			{TaskID: "load.b", TaskGroup: "load", DependsOn: []string{"load.a"}},
+			{TaskID: "load.inner.c", TaskGroup: "load.inner", DependsOn: []string{"gate"}},
+			{TaskID: "load.inner.d", TaskGroup: "load.inner", DependsOn: []string{"load.a", "load.inner.c"}},
+			{TaskID: "after", DependsOn: []string{"load.b", "load.inner.d"}},
+		},
+	}
+	got := d.TaskGroupLeaves()
+	want := map[string][]string{
+		"load":       {"load.b", "load.inner.d"},
+		"load.inner": {"load.inner.d"},
+		"empty":      {},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("leaves = %v, want %v", got, want)
+	}
+	if (&DAGSpec{}).TaskGroupLeaves() != nil {
+		t.Error("a DAG with no group has no leaves map")
+	}
+}
+
+// Validation refuses a parent cycle, but the member walk must still end on
+// one: a spec read from an older store or built in a test can carry it.
+func TestTaskGroupMembersEndsOnAParentCycle(t *testing.T) {
+	d := DAGSpec{
+		TaskGroups: []TaskGroupSpec{{GroupID: "a", Parent: "b"}, {GroupID: "b", Parent: "a"}},
+		Tasks:      []TaskSpec{{TaskID: "a.t", TaskGroup: "a"}},
+	}
+	done := make(chan map[string][]string, 1)
+	go func() { done <- d.TaskGroupLeaves() }()
+	select {
+	case got := <-done:
+		want := map[string][]string{"a": {"a.t"}, "b": {"a.t"}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("leaves = %v, want %v", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the member walk did not end on a parent cycle")
 	}
 }

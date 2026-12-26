@@ -85,6 +85,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d \*DAGSpec\) DeclaresCallback\(kind string\) bool](<#DAGSpec.DeclaresCallback>)
   - [func \(d DAGSpec\) RunParams\(task TaskSpec, conf json.RawMessage\) \(json.RawMessage, error\)](<#DAGSpec.RunParams>)
   - [func \(d \*DAGSpec\) SecretReach\(kind, policy string\) SecretReach](<#DAGSpec.SecretReach>)
+  - [func \(d \*DAGSpec\) TaskGroupLeaves\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupLeaves>)
   - [func \(d \*DAGSpec\) TaskGroupRoots\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupRoots>)
   - [func \(d \*DAGSpec\) Validate\(\) error](<#DAGSpec.Validate>)
   - [func \(d \*DAGSpec\) ValidateSchedule\(\) error](<#DAGSpec.ValidateSchedule>)
@@ -1582,6 +1583,15 @@ func (d *DAGSpec) SecretReach(kind, policy string) SecretReach
 ```
 
 SecretReach is what this version's tasks receive of kind \(SecretKindVariables or SecretKindConnections\) under policy, mirroring the agent's delivery: off delivers the whole vault; permissive delivers it to a task that declares nothing of the kind, unless the version is marked declared\-only for it; enforce delivers only declared names. A task's own declaration wins over the DAG's, which it inherits when it declares none. The DAG\-level declaration counts as reached too: a privileged deploy declared it for the DAG, so a task may take it up later.
+
+<a name="DAGSpec.TaskGroupLeaves"></a>
+### func \(\*DAGSpec\) [TaskGroupLeaves](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_group.go#L101>)
+
+```go
+func (d *DAGSpec) TaskGroupLeaves() map[string][]string
+```
+
+TaskGroupLeaves maps each task group of the DAG to its leaf tasks, as Airflow's TaskGroup.leaves: the tasks in the group or in a group nested in it that no task of the group depends on, in the DAG's task order. The graph view joins a group's downstream edges on them. Nil when the DAG declares no group.
 
 <a name="DAGSpec.TaskGroupRoots"></a>
 ### func \(\*DAGSpec\) [TaskGroupRoots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_group.go#L67>)
