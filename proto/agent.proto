@@ -295,6 +295,26 @@ message ReportStateRequest {
     // retry (AirflowFailException, or a sensor's AirflowSensorTimeout), as on
     // Airflow. The control plane spends the retry budget in the same write.
     bool final = 7;
+    // What the task's process measured about its own work (ADR 0126), read
+    // from the file it wrote at DEXAFLOW_TASK_METRICS_PATH. Unset when it wrote
+    // none, which is every Python and Bash task today. Sent on a terminal or
+    // reschedule report only; an older control plane ignores the field.
+    TaskOutcomeMetrics metrics = 8;
+}
+
+// TaskOutcomeMetrics is the volume and cost a task's process reported for one
+// attempt (ADR 0126). Every field is optional: unset means not measured, which
+// is not the same as zero (an empty load read and wrote zero rows). Counts and
+// sizes are never negative.
+message TaskOutcomeMetrics {
+    optional int64 rows_read = 1;
+    optional int64 rows_written = 2;
+    optional int64 bytes_read = 3;
+    optional int64 bytes_written = 4;
+    // User plus system CPU time of the task's process, in seconds.
+    optional double cpu_seconds = 5;
+    // Peak resident memory of the task's process, in bytes.
+    optional int64 peak_memory_bytes = 6;
 }
 
 enum TaskState {

@@ -110,7 +110,8 @@ func (q *Queries) GetUsageEventsState(ctx context.Context) (GetUsageEventsStateR
 const listUsageEvents = `-- name: ListUsageEvents :many
 SELECT e.id, e.xid, COALESCE(t.name, '')::text AS tenant, COALESCE(d.dag_id, '')::text AS dag_id, COALESCE(r.run_id, '')::text AS run_id,
        e.task_instance_id, e.task_id, e.map_index, e.try_number, e.attempt_epoch, e.revision,
-       e.state, e.previous_state, e.pool_slots, e.started_at, e.ended_at, e.last_failure_kind, e.recorded_at
+       e.state, e.previous_state, e.pool_slots, e.started_at, e.ended_at, e.last_failure_kind, e.recorded_at,
+       e.rows_read, e.rows_written, e.bytes_read, e.bytes_written, e.cpu_seconds, e.peak_memory_bytes
 FROM usage_events e
 LEFT JOIN tenants t ON t.id = e.tenant_id
 LEFT JOIN dag_runs r ON r.id = e.dag_run_id
@@ -146,6 +147,12 @@ type ListUsageEventsRow struct {
 	EndedAt         pgtype.Timestamptz `json:"ended_at"`
 	LastFailureKind *string            `json:"last_failure_kind"`
 	RecordedAt      pgtype.Timestamptz `json:"recorded_at"`
+	RowsRead        *int64             `json:"rows_read"`
+	RowsWritten     *int64             `json:"rows_written"`
+	BytesRead       *int64             `json:"bytes_read"`
+	BytesWritten    *int64             `json:"bytes_written"`
+	CpuSeconds      *float64           `json:"cpu_seconds"`
+	PeakMemoryBytes *int64             `json:"peak_memory_bytes"`
 }
 
 // The events after the cursor in serving order, (xid, id), among those whose
@@ -181,6 +188,12 @@ func (q *Queries) ListUsageEvents(ctx context.Context, arg ListUsageEventsParams
 			&i.EndedAt,
 			&i.LastFailureKind,
 			&i.RecordedAt,
+			&i.RowsRead,
+			&i.RowsWritten,
+			&i.BytesRead,
+			&i.BytesWritten,
+			&i.CpuSeconds,
+			&i.PeakMemoryBytes,
 		); err != nil {
 			return nil, err
 		}

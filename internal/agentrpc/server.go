@@ -480,6 +480,9 @@ func (s *Server) ReportState(ctx context.Context, req *agentv1.ReportStateReques
 	if req.GetState() != agentv1.TaskState_TASK_STATE_RUNNING {
 		s.attemptSpecs.drop(*id)
 	}
+	// What the process measured goes first, so the usage event of the state
+	// write below can carry it (ADR 0126).
+	s.recordOutcomeMetrics(ctx, id, req)
 	// A reschedule-mode sensor reports up_for_reschedule + its next-poke time; route
 	// it to the dedicated store path that persists reschedule_at, instead of the
 	// generic state write (#380).

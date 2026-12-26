@@ -2414,6 +2414,25 @@ environment:
       Python runtime then writes each logging record and the task's error as
       one structured line, which the control plane stores with its level,
       logger, source and traceback for the log viewer.
+  - name: ATTEMPT_EPOCH
+    group: task
+    description: >-
+      Set by the agent on every task it runs, never by an operator: which
+      execution of the try this attempt is (0 for a credential minted before
+      epochs existed). With `LEOFLOW_TRY_NUMBER` it names the attempt, which
+      scopes a stream's staging files
+      ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)).
+  - name: TASK_METRICS_PATH
+    group: task
+    description: >-
+      Set by the agent on every task it runs, never by an operator: the file
+      a task process may write one JSON object of outcome metrics to
+      (`rows_read`, `rows_written`, `bytes_read`, `bytes_written`,
+      `cpu_seconds`, `peak_memory_bytes`). The agent reads it after the
+      process exits and sends it with the attempt's last report, and the
+      attempt's usage event carries it
+      ([usage events](/operate/usage-events/#what-an-event-is)). Python and
+      Bash tasks write none.
   - name: TASK_STOP_GRACE_SECONDS
     group: task
     default: "10"

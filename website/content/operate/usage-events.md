@@ -51,6 +51,25 @@ The size is `pool_slots` (the task's `size` in `dexaflow.yaml`). The run time
 is `ended_at` minus `started_at` when both are set; a task skipped or failed
 upstream never started.
 
+An attempt whose process measured its own work also carries what it
+measured: `rows_read`, `rows_written`, `bytes_read`, `bytes_written`,
+`cpu_seconds` (user plus system time of the process) and
+`peak_memory_bytes`. Only the native engine will report them
+([ADR 0126](/project/adrs/0126-native-engine-runtime/)); Python and Bash
+tasks report none, and their events have none of these keys. A key that is
+left out was not measured, which is not the same as `0`: an empty load read
+and wrote zero rows. A later revision of the attempt carries the same
+numbers again.
+
+A process reports them by writing one JSON object to the file named by
+`DEXAFLOW_TASK_METRICS_PATH` before it exits, with any of the six keys above.
+Counts and sizes are whole numbers from 0, `cpu_seconds` a number from 0.
+The agent reads the file after the process exits; a file it cannot trust (not
+an object, a negative or fractional count, a number written as a string, more
+than 4 KiB) is dropped whole and logged, and never changes the task's
+outcome. Unknown keys are ignored. `DEXAFLOW_ATTEMPT_EPOCH`, with
+`LEOFLOW_TRY_NUMBER`, names the attempt the process is.
+
 ## Read them
 
 `GET /api/v2/service/usage` with the service token returns pages of events

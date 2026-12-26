@@ -188,3 +188,46 @@ func TestServiceUsageNeedsTheServiceToken(t *testing.T) {
 		t.Errorf("status = %d (store read %v), want 401 without reading", rec.Code, usage.called)
 	}
 }
+
+// TestServiceUsageServesOutcomeMetrics covers ADR 0126: an attempt whose
+// process reported its work carries the fields it measured, zero included,
+// and leaves out the ones it did not; an attempt that reported nothing, every
+// Python and Bash task, has none of the keys, as before.
+func TestServiceUsageServesOutcomeMetrics(t *testing.T) {
+	// Arrange
+	rows, zero, cpu, peak := int64(1200), int64(0), 3.5, int64(1<<28)
+	usage := &fakeUsageReader{page: domain.UsagePage{Enabled: true, Events: []domain.UsageEvent{
+		{Cursor: domain.UsageCursor{Xid: 7, ID: 1}, TaskID: "load", State: domain.TaskStateSuccess, PreviousState: domain.TaskStateRunning,
+			Metrics: &domain.TaskOutcomeMetrics{RowsRead: &rows, RowsWritten: &zero, CPUSeconds: &cpu, PeakMemoryBytes: &peak}},
+		{Cursor: domain.UsageCursor{Xid: 7, ID: 2}, TaskID: "python", State: domain.TaskStateSuccess, PreviousState: domain.TaskStateRunning},
+	}}}
+	h := usageServer(t, usage)
+
+	// Act
+	rec := callService(h, http.MethodGet, "/api/v2/service/usage", testServiceToken, "")
+	var body struct {
+		Events []map[string]any `json:"events"`
+	}
+	err := json.Unmarshal(rec.Body.Bytes(), &body)
+
+	// Assert
+	if rec.Code != http.StatusOK || err != nil || len(body.Events) != 2 {
+		t.Fatalf("status = %d, err %v, body %s", rec.Code, err, rec.Body)
+	}
+	want := map[string]any{"rows_read": 1200.0, "rows_written": 0.0, "cpu_seconds": 3.5, "peak_memory_bytes": float64(1 << 28)}
+	for k, v := range want {
+		if got, ok := body.Events[0][k]; !ok || got != v {
+			t.Errorf("first event %s = %v (present %v), want %v", k, got, ok, v)
+		}
+	}
+	for _, k := range []string{"bytes_read", "bytes_written"} {
+		if got, ok := body.Events[0][k]; ok {
+			t.Errorf("first event has %s = %v, which its process did not measure", k, got)
+		}
+	}
+	for _, k := range []string{"rows_read", "rows_written", "bytes_read", "bytes_written", "cpu_seconds", "peak_memory_bytes"} {
+		if got, ok := body.Events[1][k]; ok {
+			t.Errorf("an attempt that reported nothing has %s = %v", k, got)
+		}
+	}
+}

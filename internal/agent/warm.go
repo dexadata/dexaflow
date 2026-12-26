@@ -1140,6 +1140,8 @@ func (w *WarmRunner) attemptRunner(sink LogSink) *Runner {
 		// AirflowFailException / AirflowSensorTimeout mark, cleared per attempt.
 		FinalFailurePath: filepath.Join(w.ScratchDir, "final_failure.txt"),
 		BranchPath:       filepath.Join(w.ScratchDir, "branch.json"),
+		// What the task process measured about its work (ADR 0126), cleared per attempt.
+		MetricsPath: filepath.Join(w.ScratchDir, "outcome_metrics.json"),
 		// A failing on_failure_callback, cleared before each attempt (#2565).
 		CallbackErrorPath: filepath.Join(w.ScratchDir, "callback_error.txt"),
 		// Large XCom inputs, wiped with the scratch like the rest (#2455).

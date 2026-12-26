@@ -273,6 +273,7 @@ holds, then re-run.
 | 073 (`triggered_by`) | 73 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 72; retry when `dag_runs` is quiet |
 | 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
 | 075 (`api_token_dag_ids`) | 75 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 74; retry when `api_tokens` is quiet |
+| 076 (`task_outcome_metrics`) | 76 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 75; retry when `task_instances` and `usage_events` are quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -2182,3 +2183,20 @@ upgrade, since a 0.6.3 replica refuses the sessions that rule mints.
 token that carries a DAG limit before it drops the column, since an older
 release would treat it as unlimited; create those tokens again after the
 rollback, without the limit or with a narrower scope.
+
+## Upgrading to 0.6.4: usage events can carry what a task measured
+
+Migration `076_task_outcome_metrics` creates the `task_attempt_metrics`
+table and adds six nullable columns to `usage_events` (`rows_read`,
+`rows_written`, `bytes_read`, `bytes_written`, `cpu_seconds`,
+`peak_memory_bytes`) in one short transaction; nothing is rewritten. The
+usage event trigger now copies an attempt's metrics into its event
+([#2942](https://github.com/dexadata/dexaflow/issues/2942),
+[usage events](/operate/usage-events/#what-an-event-is)). Python and Bash
+tasks report none, so their events are unchanged. 0.6.3 neither reads nor
+writes the new table or columns, so a rollback keeps working; the down
+migration restores the 0.6.3 trigger and drops both, losing only the
+measurements. The agent of a DAG image built before 0.6.4 sends no metrics,
+and a 0.6.3 server ignores the ones a newer agent sends. If the migration is
+interrupted, follow the 076 row of
+[An interrupted migration](#an-interrupted-migration).

@@ -39,6 +39,9 @@ type UsageEvent struct {
 	StartedAt, EndedAt *time.Time
 	LastFailureKind    string
 	RecordedAt         time.Time
+	// Metrics is what the attempt's process reported about its work (ADR
+	// 0126); nil when it reported nothing, as Python and Bash tasks do.
+	Metrics *TaskOutcomeMetrics
 }
 
 // UsagePage is one read of the usage events after a cursor.
