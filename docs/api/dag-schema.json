@@ -302,9 +302,10 @@
             "trigger_dag_run",
             "latest_only",
             "time_wait",
-            "time_branch"
+            "time_branch",
+            "stream"
           ],
-          "description": "latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one. time_wait is one of the standard time sensors, waited by the scheduler with no pod (ADR 0103 item 8, #2345). time_branch is BranchDateTimeOperator or BranchDayOfWeekOperator, answered by the scheduler with no pod (#2349)."
+          "description": "stream is a task of the experimental engine runtime (ADR 0126), refused at register unless the operator enables experimental.engine: the plan, data or commit task of a stream that extracts from a source connection and loads a sink connection. latest_only is Airflow's LatestOnlyOperator, answered by the scheduler with no pod (#2348): it succeeds at once, and skips its direct downstream when the run is not the latest scheduled one. time_wait is one of the standard time sensors, waited by the scheduler with no pod (ADR 0103 item 8, #2345). time_branch is BranchDateTimeOperator or BranchDayOfWeekOperator, answered by the scheduler with no pod (#2349)."
         },
         "external_wait": {
           "type": "object",
@@ -321,6 +322,49 @@
             "check_existence": { "type": "boolean", "description": "Checked on the wait's first look only." },
             "poke_interval_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 60; values under 30 wait 30 seconds." },
             "timeout_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Default 604800 (seven days), counted from the first deferral. At most ten years." }
+          }
+        },
+        "stream": {
+          "type": "object",
+          "description": "For type=stream: the stream this task belongs to and its part of the commit protocol (ADR 0126, ADR 0127, ADR 0128). Connection ids only, never credentials; both must be declared under connections.",
+          "required": ["name", "role", "source", "sink"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$", "description": "The stream's name, also the id of its task group." },
+            "role": { "type": "string", "enum": ["plan", "data", "commit"] },
+            "source": {
+              "type": "object",
+              "required": ["conn_id"],
+              "additionalProperties": false,
+              "properties": {
+                "conn_id": { "type": "string", "minLength": 1, "maxLength": 250 },
+                "table": { "type": "string", "maxLength": 1024 },
+                "query": { "type": "string", "maxLength": 1048576 }
+              }
+            },
+            "transform": {
+              "type": "object",
+              "required": ["sql"],
+              "additionalProperties": false,
+              "properties": {
+                "sql": { "type": "string", "minLength": 1, "maxLength": 1048576, "description": "The resolved SQL text: the compiler reads an inline, file or conventional SQL into it." }
+              }
+            },
+            "sink": {
+              "type": "object",
+              "required": ["conn_id", "path"],
+              "additionalProperties": false,
+              "properties": {
+                "conn_id": { "type": "string", "minLength": 1, "maxLength": 250 },
+                "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                "format": { "type": "string", "enum": ["parquet"], "description": "Default parquet." }
+              }
+            },
+            "mode": { "type": "string", "enum": ["replace", "append", "merge"], "description": "Default replace (ADR 0127 item 11)." },
+            "key": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 250 }, "description": "The merge key; required with mode merge and only with it." },
+            "cursor_column": { "type": "string", "maxLength": 250, "description": "Makes the stream incremental (ADR 0128 item 3); needs mode append or merge." },
+            "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "The longest time a source transaction may stay open (ADR 0128 item 3); only with cursor_column." },
+            "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "description": "Default fail (ADR 0128 item 7)." }
           }
         },
         "time_branch": {
@@ -734,6 +778,20 @@
           "then": {
             "required": [
               "time_branch"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "stream"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "stream"
             ]
           }
         }

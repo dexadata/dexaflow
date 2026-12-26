@@ -253,6 +253,10 @@ type TaskSpec struct {
 	// TimeBranch is what a time_branch task decides on (#2349); set only on
 	// that type.
 	TimeBranch *TimeBranchSpec `json:"time_branch,omitempty"`
+	// Stream is what a stream task extracts, transforms and loads, and which
+	// part of the commit protocol it performs (ADR 0126, ADR 0127); set only
+	// on that type.
+	Stream *StreamSpec `json:"stream,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -465,6 +469,11 @@ func (d *DAGSpec) Validate() error {
 	// a log line to say why (#2453); refuse it while the author is looking.
 	if _, err := ScheduleLocation(d.ScheduleTZ); err != nil {
 		return fmt.Errorf("invalid schedule_timezone: %w", err)
+	}
+	// A stream task is checked before the schema so a refusal names the task
+	// and the field in the words of dexaflow.yaml, not a JSON pointer.
+	if err := d.validateStreams(); err != nil {
+		return err
 	}
 	s, err := schemas()
 	if err != nil {
