@@ -381,3 +381,53 @@ func TestPostgresBackendSweepTruncatesExpiredSlotsIntegration(t *testing.T) {
 		t.Errorf("the expired row next to a live one was not deleted")
 	}
 }
+
+// A slot the sweep cannot read does not stop it: the later slots and
+// xcom_store are still swept, and the error comes back (#3012).
+func TestPostgresBackendSweepGoesOnPastAFailedSlotIntegration(t *testing.T) {
+	_, pool := openPGBackend(t)
+	ctx := context.Background()
+	// A pool whose statements give up on a lock after 200 ms, so the slot
+	// held below fails fast instead of waiting.
+	cfg := pool.Config().Copy()
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "200ms"
+	short, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(short.Close)
+	b := NewPostgresBackend(short)
+
+	legacy := testPrefix(t, pool) + ":d:r:t:legacy"
+	if _, err := pool.Exec(ctx, `INSERT INTO xcom_store (xcom_key, value, size_bytes, expires_at) VALUES ($1, 'x', 1, now() - interval '1 minute')`, legacy); err != nil {
+		t.Fatalf("seeding xcom_store: %v", err)
+	}
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }() //nolint:errcheck // releases the lock
+	if _, err := hold.Exec(ctx, `LOCK TABLE xcom_values_s03 IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := b.DeleteExpired(ctx); err == nil || !strings.Contains(err.Error(), "xcom_values_s03") {
+		t.Fatalf("DeleteExpired with slot 3 locked = %v, want an error naming xcom_values_s03", err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM xcom_store WHERE xcom_key = $1`, legacy).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Errorf("xcom_store still holds the expired value after a sweep that failed on slot 3")
+	}
+	_ = hold.Rollback(ctx) //nolint:errcheck // releases the lock
+
+	values, store, err := b.TableBytes(ctx)
+	if err != nil {
+		t.Fatalf("TableBytes: %v", err)
+	}
+	if values <= 0 || store <= 0 {
+		t.Errorf("TableBytes = %d, %d; want both above 0 (the tables and their indexes exist)", values, store)
+	}
+}

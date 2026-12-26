@@ -90,7 +90,7 @@ tests:
           count: 11
       - lengthEqual:
           path: spec.groups[1].rules
-          count: 11
+          count: 13
       - equal:
           path: spec.groups[0].rules[0].annotations.runbook_url
           value: https://dexaflow.dexadata.ai/operate/runbooks/schema-not-ready/

@@ -92,7 +92,26 @@ type PostgresTailer struct {
 	// pending joins the fragments of a long line, by channel and publisher.
 	// Only the listener goroutine touches it.
 	pending map[string][]byte
+
+	// observer, when set before Start, hears the listener's reconnects and
+	// the NOTIFY queue usage (#3012).
+	observer PostgresTailObserver
 }
+
+// PostgresTailObserver receives what the Postgres live tail can tell about
+// its own health (#3012): observability.Metrics implements it.
+type PostgresTailObserver interface {
+	// ListenReconnected is called each time the listening connection
+	// failed and is opened again.
+	ListenReconnected()
+	// NotifyQueueUsage is called every follower refresh with
+	// pg_notification_queue_usage(), 0 to 1.
+	NotifyQueueUsage(usage float64)
+}
+
+// SetObserver makes o hear the tailer's reconnects and NOTIFY queue usage.
+// Call it before Start.
+func (t *PostgresTailer) SetObserver(o PostgresTailObserver) { t.observer = o }
 
 // tailPayload is one NOTIFY payload: the publisher, a sequence number that
 // keeps two equal payloads of one transaction apart (Postgres folds them into

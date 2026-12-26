@@ -253,22 +253,47 @@ func (b *PostgresBackend) List(ctx context.Context, pattern string) ([]string, e
 // removed. It is the periodic sweep that replaces Redis's native key expiry.
 // A slot of xcom_values whose rows have all expired is truncated, which
 // leaves nothing to vacuum; a slot that still holds a live value, or whose
-// lock is busy, has its expired rows deleted. xcom_store, still written
-// until the contract step, is drained with DELETE.
+// lock is busy, has its expired rows deleted. xcom_store, which earlier
+// releases wrote, is drained with DELETE.
+//
+// A slot that fails does not stop the sweep: the next slots and xcom_store
+// are still swept, and the errors are returned joined, with the rows the
+// others removed (#3012). Stopping at the first error would starve every
+// later slot, in the same order on every cycle.
 func (b *PostgresBackend) DeleteExpired(ctx context.Context) (int64, error) {
 	var total int64
+	var errs []error
 	for slot := 0; slot < ExpirySlots; slot++ {
 		n, err := b.sweepSlot(ctx, fmt.Sprintf("xcom_values_s%02d", slot))
 		if err != nil {
-			return total, err
+			errs = append(errs, err)
+			if ctx.Err() != nil {
+				// Shutting down: the other slots would fail the same way.
+				return total, errors.Join(errs...)
+			}
+			continue
 		}
 		total += n
 	}
 	tag, err := b.db.Exec(ctx, `DELETE FROM xcom_store WHERE expires_at <= now()`)
 	if err != nil {
-		return total, fmt.Errorf("sweeping expired xcom: %w", err)
+		errs = append(errs, fmt.Errorf("sweeping expired xcom: %w", err))
+	} else {
+		total += tag.RowsAffected()
 	}
-	return total + tag.RowsAffected(), nil
+	return total, errors.Join(errs...)
+}
+
+// TableBytes returns the bytes on disk, indexes and TOAST included, of
+// xcom_values (all its partitions) and of xcom_store, for the XCom volume
+// gauge (#3012).
+func (b *PostgresBackend) TableBytes(ctx context.Context) (values, legacy int64, err error) {
+	if err := b.db.QueryRow(ctx,
+		`SELECT (SELECT coalesce(sum(pg_total_relation_size(inhrelid)), 0)::bigint FROM pg_inherits WHERE inhparent = 'xcom_values'::regclass),
+		        pg_total_relation_size('xcom_store')::bigint`).Scan(&values, &legacy); err != nil {
+		return 0, 0, fmt.Errorf("measuring the xcom tables: %w", err)
+	}
+	return values, legacy, nil
 }
 
 // sweepSlot empties one partition of its expired rows: TRUNCATE when none of

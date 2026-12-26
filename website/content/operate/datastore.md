@@ -74,6 +74,14 @@ partition at a time instead of row by row, and deleting a run deletes its
 values. The WAL and backups carry the same bytes as the table: size the
 database disk and the backup retention for them.
 
+`dexaflow_xcom_table_bytes` reports the size of the XCom tables after each
+sweep, and `dexaflow_xcom_sweep_failures_total` counts the sweep cycles that
+failed; the chart's [DexaflowXComSweepFailing](/operate/runbooks/xcom-sweep-failing/)
+alert fires after three failed cycles in a row. The live tail reports its
+reconnects in `dexaflow_log_tail_listen_reconnects_total` and the Postgres
+NOTIFY queue in `dexaflow_log_tail_notify_queue_usage`
+([DexaflowLogTailNotifyQueueFilling](/operate/runbooks/log-tail-notify-queue/)).
+
 ## Moving an install off Redis
 
 1. Upgrade to a release that ships the Postgres profile.
