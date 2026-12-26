@@ -1087,10 +1087,13 @@ func lastLines(s string, n int) string {
 }
 
 // pythonErrorRe matches a single Python exception-summary line of the form
-// `<CamelCaseName>Error: <message>` — the canonical last line of a traceback.
+// `<CamelCaseName>Error: <message>`, the canonical last line of a traceback.
 // The leading-uppercase + ending-in-Error shape filters out the noisy
-// `File "..."` and code-snippet lines that surround it.
-var pythonErrorRe = regexp.MustCompile(`^[A-Z][A-Za-z0-9_]*Error: .+$`)
+// `File "..."` and code-snippet lines that surround it. A class defined
+// outside builtins prints with its module path
+// (`leoflow_parser.errors.UnsupportedConstructError: ...`); the optional
+// lowercase dotted prefix accepts it, and the first group drops it.
+var pythonErrorRe = regexp.MustCompile(`^(?:[a-z_][a-z0-9_]*\.)*([A-Z][A-Za-z0-9_]*Error: .+)$`)
 
 // parserErrorSummary extracts the deepest Python exception summary
 // (`*Error: message`) from a parser traceback. The deepest line is the
@@ -1101,9 +1104,8 @@ var pythonErrorRe = regexp.MustCompile(`^[A-Z][A-Za-z0-9_]*Error: .+$`)
 func parserErrorSummary(stderr string) string {
 	var last string
 	for _, raw := range strings.Split(stderr, "\n") {
-		ln := strings.TrimSpace(raw)
-		if pythonErrorRe.MatchString(ln) {
-			last = ln
+		if m := pythonErrorRe.FindStringSubmatch(strings.TrimSpace(raw)); m != nil {
+			last = m[1]
 		}
 	}
 	return last

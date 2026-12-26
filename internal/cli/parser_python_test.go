@@ -66,7 +66,11 @@ func fakeParser(t *testing.T, dir, name, stderr string) string {
 // back to the configured parser once, with a warning; and every other case runs
 // the configured command alone.
 func TestParseForDeclaredPython(t *testing.T) {
-	const missing = "Traceback (most recent call last):\nValueError: failed to import dag.py: module 'pandas': not supported by Dexaflow (supported: Bash, Http, Python/@task; no dynamic task mapping or task groups)"
+	// The parser's report since #2451 names the module as not installed, and
+	// its class says so too; legacy is the older wording a configured parser
+	// from an earlier release may still print.
+	const missing = "Traceback (most recent call last):\nleoflow_parser.errors.MissingModuleError: failed to import dag.py, line 1: module 'pandas' is not installed in the Python that compiles the DAG: the compile runs dag.py to read its structure"
+	const legacy = "Traceback (most recent call last):\nValueError: failed to import dag.py: module 'pandas': not supported by Dexaflow (supported: Bash, Http, Python/@task; no dynamic task mapping or task groups)"
 	const syntax = "SyntaxError: Type parameter lists are only supported in Python 3.12 and greater"
 	run := func(t *testing.T, oldErr, newErr, declared string, defaulted bool) (calls, stderr string, err error) {
 		t.Helper()
@@ -121,6 +125,12 @@ func TestParseForDeclaredPython(t *testing.T) {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("warning lacks %q: %q", want, stderr)
 			}
+		}
+	})
+	t.Run("the older missing-module wording falls back too", func(t *testing.T) {
+		calls, _, err := run(t, "", legacy, "3.13", false)
+		if err != nil || calls != "python3.13\npython3.11" {
+			t.Errorf("calls = %q, err = %v; want python3.13 then python3.11, and success", calls, err)
 		}
 	})
 	t.Run("a module missing on both reports the declared minor's error", func(t *testing.T) {
