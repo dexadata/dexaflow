@@ -77,7 +77,8 @@ func TestStreamIsAccepted(t *testing.T) {
 // commit waits for every one of them.
 func fanOut(n int) *DAGSpec {
 	base := streamTasks()
-	tasks := []TaskSpec{base[0]}
+	tasks := make([]TaskSpec, 0, n+2)
+	tasks = append(tasks, base[0])
 	commit := base[2]
 	commit.DependsOn = nil
 	for i := range n {

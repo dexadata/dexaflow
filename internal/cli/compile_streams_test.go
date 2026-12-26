@@ -354,7 +354,7 @@ func TestCompileStreamFanOut(t *testing.T) {
 		t.Fatalf("dag.json does not validate: %v", err)
 	}
 	byID := map[string]domain.TaskSpec{}
-	var ids []string
+	ids := make([]string, 0, len(spec.Tasks))
 	for _, task := range spec.Tasks {
 		byID[task.TaskID] = task
 		ids = append(ids, task.TaskID)
