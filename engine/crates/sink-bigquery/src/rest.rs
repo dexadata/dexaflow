@@ -195,6 +195,14 @@ impl RestWarehouse {
         self
     }
 
+    /// Waits `interval` between two reads of a running job (default
+    /// 500 ms).
+    #[must_use]
+    pub fn with_poll_interval(mut self, interval: Duration) -> Self {
+        self.poll = interval;
+        self
+    }
+
     async fn send(&self, req: reqwest::RequestBuilder) -> Result<(u16, Value), Error> {
         let token = self.tokens.token().await?;
         let resp = req.bearer_auth(token).send().await.map_err(Error::store)?;
@@ -261,20 +269,34 @@ impl RestWarehouse {
         }
     }
 
+    /// Every row of a finished query, page by page.
     async fn results(&self, job_id: &str) -> Result<Vec<Vec<Option<String>>>, Error> {
-        let mut url = format!(
-            "{}/projects/{}/queries/{job_id}?maxResults=100",
-            self.endpoint, self.project
-        );
-        if let Some(l) = &self.location {
-            url.push_str("&location=");
-            url.push_str(l);
+        let mut all = Vec::new();
+        let mut page: Option<String> = None;
+        loop {
+            let mut req = self
+                .http
+                .get(format!(
+                    "{}/projects/{}/queries/{job_id}",
+                    self.endpoint, self.project
+                ))
+                .query(&[("maxResults", "1000")]);
+            if let Some(l) = &self.location {
+                req = req.query(&[("location", l)]);
+            }
+            if let Some(token) = &page {
+                req = req.query(&[("pageToken", token)]);
+            }
+            let (status, value) = self.send(req).await?;
+            if !(200..300).contains(&status) {
+                return Err(http_error(status, &value));
+            }
+            all.extend(rows(&value));
+            match value["pageToken"].as_str() {
+                Some(next) if !next.is_empty() => page = Some(next.to_owned()),
+                _ => return Ok(all),
+            }
         }
-        let (status, value) = self.send(self.http.get(url)).await?;
-        if !(200..300).contains(&status) {
-            return Err(http_error(status, &value));
-        }
-        Ok(rows(&value))
     }
 
     /// A read only or idempotent statement under a fresh job id.
