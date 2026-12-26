@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**The deploy journey says what deploy does** (#2828): every deploy prints the DAG''s page in the UI (`ui:`, and `ui_url` under `--output json`), with or without `--follow`; `dexaflow deploy --help` explains the deploy, how the target and the server are chosen, and shows examples; the README shows `dexaflow deploy` instead of `compile` and `push` alone, which built no image; and the first cluster DAG guide no longer says `--all` falls back to the git repository.'
+time: 2026-12-23T21:30:00.000000+00:00

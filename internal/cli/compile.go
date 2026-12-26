@@ -131,7 +131,7 @@ func newCompileCommand() *cobra.Command {
 	cmd.Flags().String("registry", "", registryFlagUsage)
 	cmd.Flags().StringVar(&o.parserCmd, "parser-cmd", "", "override the parser command (default from config)")
 	cmd.Flags().StringVar(&o.dagVersion, "dag-version", "", "DAG version label (default: c- and a hash of the DAG's content, which git does not change)")
-	cmd.Flags().BoolVar(&o.build, "build", false, "build the DAG container image (requires --image)")
+	cmd.Flags().BoolVar(&o.build, "build", false, "build the DAG container image (needs --image, or registry.url and registry.image_name in dexaflow.yaml)")
 	cmd.Flags().BoolVar(&o.push, "push", false, "push the built image to its registry and write its digest into dag.json (requires --build)")
 	cmd.Flags().BoolVar(&o.rebuild, "rebuild", false, "build the dependency image again even when the registry holds one for its key (with --push)")
 	cmd.Flags().StringVar(&o.builder, "builder", "docker", "image build tool to shell out to (e.g. docker, podman, nerdctl)")

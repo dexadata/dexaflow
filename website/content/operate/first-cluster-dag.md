@@ -191,6 +191,7 @@ Deployed first_cluster_dag -> https://cluster.example.com
   image ghcr.io/your-org/first_cluster_dag@sha256:9f2c…
   registered version 1a2b3c4
   execution  every task runs on a dedicated pod: warm pools off
+ui:         https://cluster.example.com/dags/first_cluster_dag
 next: first_cluster_dag is active and has no schedule; it runs only when triggered (`dexaflow runs trigger first_cluster_dag`).
   triggered run manual__1717525200
 Following run manual__1717525200 of first_cluster_dag (Ctrl-C stops following; the run keeps going)
@@ -325,7 +326,9 @@ dexaflow deploy --skip-build # register the image already in the registry (no bu
 ```
 
 The workspace is the folder holding `dexaflow.workspace.yaml` above the current
-folder, else the git repository around it. To keep many DAGs in one repository
+folder. `--all` needs one: in a git repository without it, the deploy stops and
+names `dexaflow workspace init <repo>` instead of deploying every DAG of the
+repository. To keep many DAGs in one repository
 with named control planes (`--target dev`, `--target prod`) and one shared
 registry, see [Workspaces and targets](/operate/workspaces-and-targets/).
 

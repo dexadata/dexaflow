@@ -94,7 +94,21 @@ func newDeployCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "deploy [path | dag_id]",
 		Short: "Build, push, and register a DAG to a control plane (Cluster).",
-		Args:  cobra.MaximumNArgs(1),
+		Long: "Builds the DAG image, pushes it to the registry, pins it by digest and registers the compiled DAG " +
+			"with the control plane, after a preflight (the server answers, the token may deploy, the registry " +
+			"accepts the push, the server's dry run of the register). The target is the project in the current " +
+			"folder, a path, a dag_id of the workspace, or --all for every DAG of the workspace " +
+			"(dexaflow.workspace.yaml). The server is --server, else --target or DEXAFLOW_TARGET, else " +
+			"DEXAFLOW_SERVER_URL, else the workspace's default target, else server_url from the config file. " +
+			"Content already deployed as the current version is not built or registered again; the default " +
+			"version label is a hash of the DAG's content (c-<hash>).",
+		Example: "  dexaflow deploy                               # the project in the current folder\n" +
+			"  dexaflow deploy etl --target prod             # one DAG of the workspace, to a named target\n" +
+			"  dexaflow deploy --all --yes                   # every DAG of the workspace, no prompt (CI)\n" +
+			"  dexaflow deploy --plan --all                  # what would be built, pushed and registered\n" +
+			"  dexaflow deploy --trigger --follow --timeout 30m\n" +
+			"  dexaflow deploy --skip-build --dag-version v1 # register an image a build job pushed",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("changed-since") && o.changedSince == "" {
 				return fmt.Errorf("--changed-since needs a git ref (a commit, branch or tag); it was given an empty value, as an unset CI variable gives")
