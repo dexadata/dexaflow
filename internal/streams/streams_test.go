@@ -249,3 +249,29 @@ func TestRenderDefaults(t *testing.T) {
 		t.Errorf("nested ids: %s %s %v", nested[2].TaskID, nested[2].Stream.Name, nested[1].DependsOn)
 	}
 }
+
+// Inline SQL and a source query are bounded like a file: each lives in
+// dag.json for every version.
+func TestInlineSQLAndQueryBound(t *testing.T) {
+	at := strings.Repeat("x", MaxSQLBytes)
+	inline := stream()
+	inline.Transform = &domain.StreamTransformConfig{SQL: at}
+	if _, err := ResolveSQL(t.TempDir(), "orders", inline); err != nil {
+		t.Fatalf("inline SQL at the limit: %v", err)
+	}
+	inline.Transform.SQL = at + "x"
+	if _, err := ResolveSQL(t.TempDir(), "orders", inline); err == nil ||
+		!errors.Is(err, domain.ErrInvalidStream) || !strings.Contains(err.Error(), "streams.orders.transform.sql is larger than") {
+		t.Fatalf("inline SQL past the limit: %v", err)
+	}
+	query := stream()
+	query.Source.Table, query.Source.Query = "", at
+	if err := CheckSize("orders", query); err != nil {
+		t.Fatalf("query at the limit: %v", err)
+	}
+	query.Source.Query = at + "x"
+	if err := CheckSize("orders", query); err == nil ||
+		!errors.Is(err, domain.ErrInvalidStream) || !strings.Contains(err.Error(), "streams.orders.source.query is larger than") {
+		t.Fatalf("query past the limit: %v", err)
+	}
+}

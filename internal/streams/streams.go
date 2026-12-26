@@ -54,6 +54,9 @@ func ResolveSQL(dir, name string, s *domain.StreamConfig) (string, error) {
 		if hasConvention {
 			return "", bothForms(field+".sql", conventionShown)
 		}
+		if err := checkBound(field+".sql", s.Transform.SQL); err != nil {
+			return "", err
+		}
 		return s.Transform.SQL, nil
 	case s.Transform != nil && s.Transform.SQLFile != "":
 		if hasConvention && filepath.Clean(s.Transform.SQLFile) != convention {
@@ -64,6 +67,19 @@ func ResolveSQL(dir, name string, s *domain.StreamConfig) (string, error) {
 		return readSQL(dir, convention, conventionShown)
 	}
 	return "", nil
+}
+
+// CheckSize refuses a source query larger than MaxSQLBytes: like the
+// transform, it is carried in dag.json for every version.
+func CheckSize(name string, s *domain.StreamConfig) error {
+	return checkBound("streams."+name+".source.query", s.Source.Query)
+}
+
+func checkBound(field, sql string) error {
+	if len(sql) > MaxSQLBytes {
+		return fmt.Errorf("%w: %s is larger than %d bytes", domain.ErrInvalidStream, field, MaxSQLBytes)
+	}
+	return nil
 }
 
 func bothForms(field, convention string) error {

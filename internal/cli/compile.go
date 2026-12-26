@@ -340,7 +340,7 @@ func runParserCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *dom
 	if eerr := expandDbtGroupsInFile(cmd, dir, o.output, cfg, o.local); eerr != nil {
 		return eerr
 	}
-	if eerr := expandStreamsInFile(dir, o.output, cfg); eerr != nil {
+	if eerr := expandStreamsInFile(cmd.ErrOrStderr(), dir, o.output, cfg); eerr != nil {
 		return eerr
 	}
 	if oerr := overlayProject(o.output, cfg); oerr != nil {

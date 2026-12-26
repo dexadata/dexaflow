@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 
@@ -89,9 +90,10 @@ func runStreamsCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *do
 }
 
 // expandStreamsInFile replaces the stream(name) placeholders of a parsed
-// dag.py with the streams' tasks (streams.Expand). It leaves the file
-// untouched when the project declares no stream and the DAG places none.
-func expandStreamsInFile(dir, output string, cfg *domain.LeoflowConfig) error {
+// dag.py with the streams' tasks (streams.Expand), and prints to w what a
+// placeholder sets that its tasks cannot honor. It leaves the file untouched
+// when the project declares no stream and the DAG places none.
+func expandStreamsInFile(w io.Writer, dir, output string, cfg *domain.LeoflowConfig) error {
 	data, err := os.ReadFile(output) //nolint:gosec // G304: operator-supplied output path.
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", output, err)
@@ -102,6 +104,11 @@ func expandStreamsInFile(dir, output string, cfg *domain.LeoflowConfig) error {
 	}
 	if len(cfg.Streams) == 0 && !streams.HasPlaceholders(&spec) {
 		return nil
+	}
+	for _, msg := range streams.Warnings(&spec) {
+		if _, werr := fmt.Fprintf(w, "warning: %s\n", msg); werr != nil {
+			return werr
+		}
 	}
 	if eerr := streams.Expand(dir, cfg, &spec); eerr != nil {
 		return fmt.Errorf("expanding streams: %w", eerr)
@@ -118,10 +125,8 @@ func checkStreamsResolve(dir string, cfg *domain.LeoflowConfig) error {
 	}
 	if !isStreamsOnly(dir, cfg) {
 		for _, name := range cfg.StreamNames() {
-			if err := streams.CheckSink(name, cfg.Streams[name]); err != nil {
-				return err
-			}
-			if _, err := streams.ResolveSQL(dir, name, cfg.Streams[name]); err != nil {
+			// The DAG file sets max_active_runs, so compile checks it.
+			if _, err := streams.Prepare(dir, name, cfg.Streams[name], 0); err != nil {
 				return err
 			}
 		}
