@@ -29,7 +29,7 @@ use common::{Db, full, read_all, rows};
 use dexaflow_source_postgres::contract::{ConnectionLimits, CursorValue, Mode, Window};
 use dexaflow_source_postgres::error::SchemaChange;
 use dexaflow_source_postgres::{
-    CostMode, Error, OnSchemaChange, PostgresSource, Source, Split, Tls, ViewKind,
+    CostMode, Error, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls, ViewKind,
 };
 
 fn one_conn() -> ConnectionLimits {
@@ -359,6 +359,77 @@ async fn empty_wide_and_large_inputs() {
         batches[0].column(1).as_string::<i32>().value(0).len(),
         64 << 20
     );
+    db.drop().await;
+}
+
+/// Reads every split through the core contract alone, as an engine driver
+/// that knows no connector would.
+async fn drive<S>(source: &S, request: &S::Request) -> (usize, usize, SourceCost)
+where
+    S: dexaflow_engine_core::Source,
+    S::Error: std::fmt::Debug,
+{
+    use dexaflow_engine_core::{Session as _, SourcePlan as _};
+    use futures_util::TryStreamExt;
+    let plan = source.plan(request).await.unwrap();
+    let session = source.open(&plan).await.unwrap();
+    let mut rows = 0;
+    for split in plan.splits() {
+        let batches: Vec<RecordBatch> = session
+            .read(split)
+            .await
+            .unwrap()
+            .try_collect()
+            .await
+            .unwrap();
+        rows += batches.iter().map(RecordBatch::num_rows).sum::<usize>();
+    }
+    (rows, plan.splits().len(), session.close().await.unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_core_contract_drives_a_parallel_read() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE driven (id int8, pad text);
+         INSERT INTO driven SELECT g, repeat('p', 100) FROM generate_series(1, 50000) g;
+         ANALYZE driven;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 3,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let (rows, splits, cost) = drive(&source, &full(db.table("driven"))).await;
+    assert_eq!(rows, 50_000);
+    assert_eq!(splits, 2);
+    assert_eq!(cost.unmeasured_connections, 0);
+    assert!(cost.statements >= 2, "{cost:?}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_read_never_looks_complete() {
+    use futures_util::StreamExt;
+    let Some(db) = Db::new().await else { return };
+    db.exec("CREATE TABLE bad (n numeric(10, 2)); INSERT INTO bad VALUES (1), ('NaN'), (2)")
+        .await;
+    let source = db.source(one_conn());
+    let plan = source.plan(&full(db.table("bad"))).await.unwrap();
+    let session = source.open(&plan).await.unwrap();
+    // As a stream: the error, then the end.
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    assert!(r.next().await.unwrap().is_err());
+    assert!(r.next().await.is_none());
+    drop(r);
+    // Batch by batch: the error, then the error again.
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    assert!(r.next_batch().await.is_err());
+    let again = r.next_batch().await.unwrap_err().to_string();
+    assert!(again.contains("failed earlier"), "{again}");
+    drop(r);
+    session.close().await.unwrap();
     db.drop().await;
 }
 
