@@ -751,10 +751,13 @@ dependencies = [
  "flate2",
  "futures-util",
  "mysql_common",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
+ "tokio-rustls",
+ "webpki-roots",
 ]
 
 [[package]]

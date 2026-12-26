@@ -19,9 +19,12 @@ dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 mysql_common = { version = "0.38.2", default-features = false }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["net", "io-util", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false }
+webpki-roots = "1.0.12"
 
 [dev-dependencies]
 arrow-select = { version = "60.3.0", default-features = false }

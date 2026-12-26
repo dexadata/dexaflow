@@ -8,9 +8,10 @@
 //! table ([`types`]), and reports the CPU the server spent where the
 //! Performance Schema counts it.
 //!
-//! Experimental: nothing in Dexaflow calls it yet. Only connections
-//! without TLS are supported for now; passwords travel scrambled or
-//! encrypted with the server's RSA key, never in clear.
+//! Connections use TLS and verify the server unless the connection says
+//! `ssl-mode=DISABLED` ([`tls`]); the password never travels in clear.
+//!
+//! Experimental: nothing in Dexaflow calls it yet.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod cost;
@@ -19,6 +20,7 @@ pub mod error;
 mod plan;
 pub mod source;
 pub mod sql;
+pub mod tls;
 pub mod types;
 pub mod wire;
 
@@ -32,4 +34,5 @@ pub use error::{Error, Result};
 pub use plan::Split;
 pub use source::{MySqlSession, MySqlSource, Plan, PlanRequest, Relation, SplitReader};
 pub use sql::TableRef;
+pub use tls::Tls;
 pub use wire::{Config, Conn};

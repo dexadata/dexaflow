@@ -24,12 +24,14 @@ use mysql_common::constants::{CapabilityFlags, ColumnType};
 use mysql_common::io::ParseBuf;
 use mysql_common::packets::{
     AuthMoreData, AuthPlugin, AuthSwitchRequest, Column, HandshakePacket, HandshakeResponse,
+    SslRequest,
 };
 use mysql_common::proto::{MyDeserialize, MySerialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::error::{Error, Result};
+use crate::tls::{Tls, Transport};
 
 /// Largest payload of one packet; a payload this long continues in the next.
 const MAX_PAYLOAD: usize = 0x00FF_FFFF;
@@ -56,7 +58,7 @@ const COM_STMT_EXECUTE: u8 = 0x17;
 const COM_STMT_CLOSE: u8 = 0x19;
 
 /// Where and as whom to connect.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Config {
     /// Host name or address.
     pub host: String,
@@ -74,6 +76,8 @@ pub struct Config {
     /// connected; a server that stays silent longer fails the statement
     /// with a timeout instead of holding the read forever.
     pub read_timeout: Duration,
+    /// TLS: required and verified unless disabled ([`crate::tls`]).
+    pub tls: Tls,
 }
 
 impl std::fmt::Debug for Config {
@@ -84,13 +88,14 @@ impl std::fmt::Debug for Config {
             .field("user", &self.user)
             .field("password", &"<redacted>")
             .field("database", &self.database)
+            .field("tls", &self.tls)
             .finish_non_exhaustive()
     }
 }
 
 impl Config {
-    /// A configuration for `user` at `host:port`, with no password and no
-    /// default database.
+    /// A configuration for `user` at `host:port`, with no password, no
+    /// default database, and TLS verified against the public roots.
     #[must_use]
     pub fn new(host: impl Into<String>, port: u16, user: impl Into<String>) -> Self {
         Self {
@@ -101,20 +106,29 @@ impl Config {
             database: None,
             connect_timeout: Duration::from_secs(10),
             read_timeout: Duration::from_mins(30),
+            tls: Tls::verify_identity(),
         }
     }
 
-    /// Parses `mysql://user[:password]@host[:port][/database]`. User and
-    /// password may be percent encoded.
+    /// Parses `mysql://user[:password]@host[:port][/database][?options]`.
+    /// User and password may be percent encoded. The options are
+    /// `ssl-mode`, `VERIFY_IDENTITY` (the default) or `DISABLED`, and
+    /// `ssl-ca`, the path of a PEM file of roots to verify the server with
+    /// instead of the public ones.
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidRequest`] when the URL does not have that shape.
+    /// [`Error::InvalidRequest`] when the URL does not have that shape, for
+    /// another `ssl-mode` or option, or when `ssl-ca` cannot be read.
     pub fn from_url(url: &str) -> Result<Self> {
         let bad = || {
-            Error::InvalidRequest("expected mysql://user[:password]@host[:port][/database]".into())
+            Error::InvalidRequest(
+                "expected mysql://user[:password]@host[:port][/database][?options]".into(),
+            )
         };
         let rest = url.strip_prefix("mysql://").ok_or_else(bad)?;
+        let (rest, options) = rest.split_once('?').unwrap_or((rest, ""));
+        let tls = tls_options(options)?;
         let (auth, rest) = rest.rsplit_once('@').ok_or_else(bad)?;
         let (user, password) = match auth.split_once(':') {
             Some((u, p)) => (percent_decode(u)?, percent_decode(p)?),
@@ -135,8 +149,46 @@ impl Config {
         Ok(Self {
             password,
             database,
+            tls,
             ..Self::new(host, port, user)
         })
+    }
+}
+
+/// The TLS of the `ssl-mode` and `ssl-ca` options of a URL.
+fn tls_options(options: &str) -> Result<Tls> {
+    let mut mode = None;
+    let mut ca = None;
+    for pair in options.split('&').filter(|p| !p.is_empty()) {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let v = percent_decode(v)?;
+        match k {
+            "ssl-mode" => mode = Some(v),
+            "ssl-ca" => ca = Some(v),
+            _ => {
+                return Err(Error::InvalidRequest(format!(
+                    "unknown connection option {k:?}: only ssl-mode and ssl-ca are read"
+                )));
+            }
+        }
+    }
+    match (mode.as_deref().unwrap_or("VERIFY_IDENTITY"), ca) {
+        ("DISABLED", None) => Ok(Tls::disabled()),
+        ("DISABLED", Some(_)) => Err(Error::InvalidRequest(
+            "ssl-ca needs ssl-mode=VERIFY_IDENTITY".into(),
+        )),
+        ("VERIFY_IDENTITY", None) => Ok(Tls::verify_identity()),
+        ("VERIFY_IDENTITY", Some(path)) => {
+            let pem = std::fs::read(&path).map_err(|e| {
+                Error::InvalidRequest(format!("ssl-ca {path:?} cannot be read: {e}"))
+            })?;
+            Tls::verify_identity_with_roots(&pem)
+        }
+        (other, _) => Err(Error::InvalidRequest(format!(
+            "ssl-mode={other} is not supported: use VERIFY_IDENTITY, or DISABLED on a \
+             network you trust (PREFERRED, REQUIRED and VERIFY_CA let someone on the path \
+             read or change the rows)"
+        ))),
     }
 }
 
@@ -196,7 +248,7 @@ enum At {
 /// One connection. The source uses it for every statement; it is public
 /// for tools and tests that need the control path (DDL, text queries).
 pub struct Conn {
-    stream: TcpStream,
+    stream: Transport,
     read_timeout: Duration,
     buf: Vec<u8>,
     start: usize,
@@ -222,6 +274,7 @@ impl std::fmt::Debug for Conn {
 struct AuthCtx<'a> {
     pass: &'a [u8],
     scramble: &'a [u8],
+    tls: bool,
 }
 
 impl Context for AuthCtx<'_> {
@@ -232,7 +285,7 @@ impl Context for AuthCtx<'_> {
         false
     }
     fn is_tls_transport(&self) -> bool {
-        false
+        self.tls
     }
     fn scramble(&self) -> &[u8] {
         self.scramble
@@ -242,6 +295,16 @@ impl Context for AuthCtx<'_> {
     fn server_key_pem(&self) -> Option<&[u8]> {
         None
     }
+}
+
+/// `mysql_clear_password` sends the password as is: only inside TLS.
+fn refuse_clear_password(plugin: &AuthPlugin<'_>, tls: bool) -> Result<()> {
+    if !tls && matches!(plugin, AuthPlugin::MysqlClearPassword) {
+        return Err(Error::Auth(
+            "the server asks for the password in clear on a connection without TLS".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn protocol(what: impl std::fmt::Display) -> Error {
@@ -268,7 +331,7 @@ impl Conn {
         })??;
         stream.set_nodelay(true)?;
         let mut conn = Self {
-            stream,
+            stream: Transport::Plain(stream),
             read_timeout: config.read_timeout,
             buf: vec![0; READ_BUFFER],
             start: 0,
@@ -331,12 +394,31 @@ impl Conn {
         self.server_version = version;
         // `HandshakeResponse` adds `CLIENT_CONNECT_WITH_DB` when a database
         // is given.
-        let caps = Self::client_caps() & server_caps;
+        let mut caps = Self::client_caps() & server_caps;
         if !(caps.contains(CapabilityFlags::CLIENT_PROTOCOL_41)
             && caps.contains(CapabilityFlags::CLIENT_PLUGIN_AUTH))
         {
             return Err(protocol("the server speaks a protocol older than 4.1"));
         }
+        if config.tls.is_enabled() {
+            if !server_caps.contains(CapabilityFlags::CLIENT_SSL) {
+                return Err(Error::InvalidRequest(format!(
+                    "{}:{} does not offer TLS; give it a certificate, or say \
+                     ssl-mode=DISABLED for a network you trust",
+                    config.host, config.port
+                )));
+            }
+            caps.insert(CapabilityFlags::CLIENT_SSL);
+            let mut request = Vec::new();
+            SslRequest::new(caps, 1 << 30, UTF8MB4_COLLATION).serialize(&mut request);
+            self.write_payload(&request).await?;
+            let Transport::Plain(tcp) = std::mem::replace(&mut self.stream, Transport::Upgrading)
+            else {
+                return Err(protocol("the connection is already encrypted"));
+            };
+            self.stream = config.tls.upgrade(tcp, &config.host).await?;
+        }
+        refuse_clear_password(&plugin, self.stream.is_tls())?;
         let pass = config.password.as_bytes();
         let mut proc = plugin.init().map_err(|e| Error::Auth(e.to_string()))?;
         let first = proc
@@ -344,6 +426,7 @@ impl Conn {
                 AuthCtx {
                     pass,
                     scramble: &nonce,
+                    tls: self.stream.is_tls(),
                 },
                 &nonce,
             )
@@ -378,6 +461,7 @@ impl Conn {
         mut nonce: Vec<u8>,
         pass: &[u8],
     ) -> Result<()> {
+        let tls = self.stream.is_tls();
         loop {
             let reply = {
                 let p = self.read_payload().await?;
@@ -388,6 +472,7 @@ impl Conn {
                         let sw = AuthSwitchRequest::deserialize((), &mut ParseBuf(p))
                             .map_err(|e| protocol(format!("auth switch: {e}")))?;
                         nonce = sw.plugin_data().to_vec();
+                        refuse_clear_password(&sw.auth_plugin(), tls)?;
                         proc = sw
                             .auth_plugin()
                             .init()
@@ -396,6 +481,7 @@ impl Conn {
                             AuthCtx {
                                 pass,
                                 scramble: &nonce,
+                                tls,
                             },
                             &nonce,
                         )
@@ -407,6 +493,7 @@ impl Conn {
                             AuthCtx {
                                 pass,
                                 scramble: &nonce,
+                                tls,
                             },
                             more.data(),
                         )
@@ -1010,15 +1097,15 @@ mod tests {
                         s.write_all(&framed).await.unwrap();
                     }
                     Step::Recv => {
-                        // A client that sends nothing ends the script, so
-                        // a test of a broken client fails instead of
-                        // hanging.
+                        // A client that sends nothing, or hangs up, ends
+                        // the script, so a test of a broken client fails
+                        // instead of hanging.
                         let mut h = [0u8; 4];
                         let read = s.read_exact(&mut h);
-                        if tokio::time::timeout(Duration::from_secs(5), read)
-                            .await
-                            .is_err()
-                        {
+                        if !matches!(
+                            tokio::time::timeout(Duration::from_secs(5), read).await,
+                            Ok(Ok(_))
+                        ) {
                             break;
                         }
                         let (len, at) = header(&h);
@@ -1034,6 +1121,7 @@ mod tests {
         let mut config = Config::new("127.0.0.1", port, "u");
         config.password = "pw".into();
         config.read_timeout = Duration::from_secs(10);
+        config.tls = Tls::disabled();
         (config, task)
     }
 
@@ -1296,6 +1384,139 @@ mod tests {
             matches!(&e, Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut),
             "{e}"
         );
+    }
+
+    #[test]
+    fn tls_options_of_a_url() {
+        let tls = |url: &str| Config::from_url(url).map(|c| c.tls.is_enabled());
+        assert!(tls("mysql://u@h").unwrap());
+        assert!(tls("mysql://u@h/db?ssl-mode=VERIFY_IDENTITY").unwrap());
+        assert!(!tls("mysql://u@h/db?ssl-mode=DISABLED").unwrap());
+        assert!(!tls("mysql://u@h?ssl-mode=DISABLED&").unwrap());
+        for (url, says) in [
+            ("mysql://u@h?ssl-mode=REQUIRED", "REQUIRED is not supported"),
+            (
+                "mysql://u@h?ssl-mode=VERIFY_CA",
+                "VERIFY_CA is not supported",
+            ),
+            (
+                "mysql://u@h?ssl-mode=PREFERRED",
+                "PREFERRED is not supported",
+            ),
+            ("mysql://u@h?sslmode=disable", "unknown connection option"),
+            (
+                "mysql://u@h?ssl-mode=DISABLED&ssl-ca=x",
+                "needs ssl-mode=VERIFY_IDENTITY",
+            ),
+            ("mysql://u@h?ssl-ca=/no/such/file", "cannot be read"),
+            ("mysql://u@h?ssl-ca=/dev/null", "no certificate"),
+            ("mysql://u@h?ssl-mode=%zz", "percent"),
+        ] {
+            let e = Config::from_url(url).unwrap_err().to_string();
+            assert!(e.contains(says), "{url}: {e}");
+        }
+        assert!(format!("{:?}", Config::new("h", 1, "u")).contains("Tls::VerifyIdentity"));
+        assert_eq!(format!("{:?}", Tls::disabled()), "Tls::Disabled");
+    }
+
+    #[tokio::test]
+    async fn tls_is_asked_for_and_never_skipped() {
+        // A server without TLS is refused when TLS is required.
+        let caps = CapabilityFlags::all().difference(CapabilityFlags::CLIENT_SSL);
+        let (mut config, _server) = scripted(vec![Step::Send(greeting(
+            caps,
+            b"mysql_native_password",
+            1,
+        ))])
+        .await;
+        config.tls = Tls::verify_identity();
+        let e = Conn::connect(&config).await.unwrap_err();
+        assert!(e.to_string().contains("does not offer TLS"), "{e}");
+        // A server that offers it gets the TLS request first, before any
+        // credential; here the script ends, so the TLS handshake fails.
+        let (mut config, server) = scripted(vec![
+            Step::Send(greeting(
+                CapabilityFlags::all(),
+                b"mysql_native_password",
+                1,
+            )),
+            Step::Recv,
+        ])
+        .await;
+        config.tls = Tls::verify_identity();
+        assert!(Conn::connect(&config).await.is_err());
+        let request = server.await.unwrap().remove(0);
+        assert_eq!(request.len(), 32);
+        assert!(caps_of(&request).contains(CapabilityFlags::CLIENT_SSL));
+        assert!(!request.windows(2).any(|w| w == b"pw"));
+    }
+
+    #[tokio::test]
+    async fn a_clear_password_is_refused_without_tls() {
+        let (config, _server) = scripted(vec![Step::Send(greeting(
+            CapabilityFlags::all(),
+            b"mysql_clear_password",
+            1,
+        ))])
+        .await;
+        let e = Conn::connect(&config).await.unwrap_err();
+        assert!(e.to_string().contains("in clear"), "{e}");
+        let mut switch = vec![0xFE];
+        switch.extend_from_slice(b"mysql_clear_password\0");
+        let (config, server) = scripted(vec![
+            Step::Send(greeting(
+                CapabilityFlags::all(),
+                b"mysql_native_password",
+                1,
+            )),
+            Step::Recv,
+            Step::Send(switch),
+            Step::Recv,
+        ])
+        .await;
+        let e = Conn::connect(&config).await.unwrap_err();
+        assert!(e.to_string().contains("in clear"), "{e}");
+        // Only the first response reached the server, never the password.
+        let got = server.await.unwrap();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(!got[0].windows(2).any(|w| w == b"pw"));
+    }
+
+    #[tokio::test]
+    async fn tls_to_a_real_server_verifies_its_name_and_root() {
+        let Some(config) = server() else { return };
+        let Ok(root) = std::env::var("DEXAFLOW_ENGINE_TEST_MYSQL_TLS_ROOT") else {
+            return;
+        };
+        let pem = std::fs::read(root).unwrap();
+        let mut tls = config.clone();
+        tls.host = "localhost".into();
+        tls.tls = Tls::verify_identity_with_roots(&pem).unwrap();
+        let mut c = Conn::connect(&tls).await.unwrap();
+        let rows = c
+            .query("SHOW SESSION STATUS LIKE 'Ssl_version'")
+            .await
+            .unwrap();
+        assert!(
+            rows[0][1].as_deref().is_some_and(|v| v.starts_with("TLS")),
+            "{rows:?}"
+        );
+        assert_eq!(
+            c.query("SELECT 1").await.unwrap(),
+            vec![vec![Some("1".into())]]
+        );
+        c.quit().await.unwrap();
+        // The public roots do not vouch for the test root.
+        let mut public = tls.clone();
+        public.tls = Tls::verify_identity();
+        assert!(matches!(Conn::connect(&public).await, Err(Error::Io(_))));
+        // The certificate names localhost, not the address.
+        let mut by_address = tls.clone();
+        by_address.host = "127.0.0.1".into();
+        assert!(matches!(
+            Conn::connect(&by_address).await,
+            Err(Error::Io(_))
+        ));
     }
 
     #[test]

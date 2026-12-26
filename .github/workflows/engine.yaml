@@ -83,18 +83,11 @@ jobs:
     # The conformance kits of the sources read real servers (ADR 0129 item
     # 7); their tests fail under CI when a server is missing. The Postgres
     # kit connects in plain text; its TLS test reaches the same server as
-    # localhost, with the root the first step makes. MySQL 8.4 is the long
-    # term release; the kit also passed on 9.7 when it was written. RustFS
+    # localhost, with the root the first step makes; the MySQL kit does the
+    # same. MySQL 8.4 is the long term release; the kit also passed on 9.7. RustFS
     # stands in for S3: the object storage kit runs on it and on a local
     # folder.
     services:
-      mysql:
-        image: mirror.gcr.io/library/mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
-        env:
-          MYSQL_ROOT_PASSWORD: root
-        ports: [3306:3306]
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot" --health-interval 5s --health-timeout 3s --health-retries 20
       s3:
         image: mirror.gcr.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
@@ -103,7 +96,7 @@ jobs:
         ports: [9000:9000]
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
-      DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306
+      DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED
       DEXAFLOW_ENGINE_TEST_S3: http://engine:engine-secret@127.0.0.1:9000/engine-test
     defaults:
       run:
@@ -145,6 +138,33 @@ jobs:
             sleep 2
           done
           docker logs engine-pg
+          exit 1
+
+      - name: Start a MySQL server with TLS for the conformance kit
+        working-directory: ${{ runner.temp }}
+        run: |
+          # As for Postgres: a service container cannot take server options.
+          # The kit connects in plain text; its TLS test reaches the same
+          # server as localhost, with a certificate a throwaway root signs.
+          mkdir mysql-tls && cd mysql-tls
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout root.key -out root.pem -days 1 -subj "/CN=engine CI root"
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout server.key -out server.csr -subj "/CN=localhost"
+          printf 'subjectAltName=DNS:localhost\n' > san.cnf
+          openssl x509 -req -in server.csr -CA root.pem -CAkey root.key -CAcreateserial \
+            -out server.crt -days 1 -extfile san.cnf
+          chmod 644 server.key
+          docker run -d --name engine-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root \
+            -v "$PWD:/certs:ro" \
+            mirror.gcr.io/library/mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea \
+            --ssl-ca=/certs/root.pem --ssl-cert=/certs/server.crt --ssl-key=/certs/server.key
+          echo "DEXAFLOW_ENGINE_TEST_MYSQL_TLS_ROOT=$PWD/root.pem" >> "$GITHUB_ENV"
+          for _ in $(seq 1 60); do
+            if docker exec engine-mysql mysqladmin ping -h 127.0.0.1 -proot --silent; then exit 0; fi
+            sleep 2
+          done
+          docker logs engine-mysql
           exit 1
 
       - name: Install the pinned toolchain

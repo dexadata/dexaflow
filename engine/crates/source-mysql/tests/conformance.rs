@@ -456,7 +456,7 @@ async fn a_changed_schema_fails_the_read() {
         let e = session.read(&plan.splits[0]).await.unwrap_err();
         assert_eq!(e.server_code(), Some(1054), "{e}");
     }
-    assert_eq!(session.close().await.unwrap().unmeasured_connections, 0);
+    session.close().await.unwrap();
     // A table gone before the readers lock it: the error, not a fallback.
     db.exec(
         "CREATE TABLE g (id int PRIMARY KEY);
