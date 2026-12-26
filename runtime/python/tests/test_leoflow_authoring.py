@@ -134,3 +134,23 @@ def test_leoflow_is_the_same_package():
 
     assert leoflow.dbt_group is dexaflow.dbt_group
     assert leoflow._DbtGroup is dexaflow._DbtGroup
+
+
+def test_stream_imports_and_wires_at_runtime():
+    """A dag.py that places a stream re-imports in the task pod for its python
+    tasks, so `from dexaflow import stream` must resolve there and wire like a
+    task (ADR 0126)."""
+    from dexaflow import stream
+
+    def extract(): ...
+
+    with DAG("lake", schedule="@daily") as dag:
+        pull = PythonOperator(task_id="extract", python_callable=extract)
+        load = stream("orders")
+        pull >> load
+
+    assert load.task_id == "orders"
+    assert load.stream_name == "orders"
+    assert dag.task_dict["extract"].downstream_task_ids == {"orders"}
+    with pytest.raises(RuntimeError, match="replaced at compile time"):
+        load.execute({})
