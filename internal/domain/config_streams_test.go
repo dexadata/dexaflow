@@ -1,0 +1,190 @@
+package domain
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func validStream() *StreamConfig {
+	return &StreamConfig{
+		Source: StreamSourceConfig{Connection: "pg", Table: "public.orders"},
+		Sink:   StreamSinkConfig{Connection: "lake", Path: "orders/", Format: "parquet"},
+	}
+}
+
+func streamsConfig(s *StreamConfig) *LeoflowConfig {
+	return &LeoflowConfig{DagID: "orders", Streams: map[string]*StreamConfig{"orders": s}}
+}
+
+func TestStreamConfigValidates(t *testing.T) {
+	if err := streamsConfig(validStream()).Validate(); err != nil {
+		t.Fatalf("valid stream rejected: %v", err)
+	}
+}
+
+func TestStreamConfigAcceptsAppendWithCursor(t *testing.T) {
+	lag := MaxStreamSafetyLagSeconds
+	s := validStream()
+	s.Mode = StreamModeAppend
+	s.CursorColumn = "updated_at"
+	s.SafetyLagSeconds = &lag
+	if err := streamsConfig(s).Validate(); err != nil {
+		t.Fatalf("valid stream rejected: %v", err)
+	}
+}
+
+func TestStreamConfigAcceptsEveryOptionalField(t *testing.T) {
+	lag := 300
+	s := validStream()
+	s.Source = StreamSourceConfig{Connection: "pg", Query: "select * from orders"}
+	s.Transform = &StreamTransformConfig{SQL: "select id from input"}
+	s.Mode = StreamModeMerge
+	s.Key = []string{"id"}
+	s.CursorColumn = "updated_at"
+	s.SafetyLagSeconds = &lag
+	s.OnSchemaChange = "add_columns"
+	if err := streamsConfig(s).Validate(); err != nil {
+		t.Fatalf("valid stream rejected: %v", err)
+	}
+}
+
+// Each refusal names the field, as streams.<name>.<field> or the schema's
+// instance location, so the author knows what to change.
+func TestStreamConfigRefusalsNameTheField(t *testing.T) {
+	lag := 10
+	cases := []struct {
+		name   string
+		mutate func(*StreamConfig)
+		want   string
+	}{
+		{"no source connection", func(s *StreamConfig) { s.Source.Connection = "" }, "/streams/orders/source"},
+		{"no table nor query", func(s *StreamConfig) { s.Source.Table = "" }, "/streams/orders/source"},
+		{"table and query", func(s *StreamConfig) { s.Source.Query = "select 1" }, "/streams/orders/source"},
+		{"no sink connection", func(s *StreamConfig) { s.Sink.Connection = "" }, "/streams/orders/sink"},
+		{"unknown format", func(s *StreamConfig) { s.Sink.Format = "csv" }, "/streams/orders/sink/format"},
+		{"unknown mode", func(s *StreamConfig) { s.Mode = "upsert" }, "/streams/orders/mode"},
+		{"unknown schema policy", func(s *StreamConfig) { s.OnSchemaChange = "drop" }, "/streams/orders/on_schema_change"},
+		{"negative lag", func(s *StreamConfig) {
+			s.Mode = StreamModeAppend
+			s.CursorColumn = "u"
+			n := -1
+			s.SafetyLagSeconds = &n
+		}, "/streams/orders/safety_lag_seconds"},
+		{"empty transform", func(s *StreamConfig) { s.Transform = &StreamTransformConfig{} }, "/streams/orders/transform"},
+		{"sql and sql_file", func(s *StreamConfig) {
+			s.Transform = &StreamTransformConfig{SQL: "select 1", SQLFile: "t.sql"}
+		}, "streams.orders.transform sets both sql and sql_file"},
+		{"sql_file outside", func(s *StreamConfig) {
+			s.Transform = &StreamTransformConfig{SQLFile: "../t.sql"}
+		}, "streams.orders.transform.sql_file"},
+		{"sql_file absolute", func(s *StreamConfig) {
+			s.Transform = &StreamTransformConfig{SQLFile: "/etc/t.sql"}
+		}, "streams.orders.transform.sql_file"},
+		{"merge without key", func(s *StreamConfig) { s.Mode = StreamModeMerge }, "streams.orders.key is required"},
+		{"key without merge", func(s *StreamConfig) { s.Mode = StreamModeAppend; s.Key = []string{"id"} }, "streams.orders.key applies only"},
+		{"key with default mode", func(s *StreamConfig) { s.Key = []string{"id"} }, "streams.orders.key applies only"},
+		{"no sink path", func(s *StreamConfig) { s.Sink.Path = "" }, "/streams/orders/sink"},
+		{"lag too large", func(s *StreamConfig) {
+			s.Mode = StreamModeAppend
+			s.CursorColumn = "u"
+			n := MaxStreamSafetyLagSeconds + 1
+			s.SafetyLagSeconds = &n
+		}, "/streams/orders/safety_lag_seconds"},
+		{"cursor with default mode", func(s *StreamConfig) { s.CursorColumn = "u" }, "streams.orders.cursor_column needs mode append or merge"},
+		{"cursor with replace", func(s *StreamConfig) { s.Mode = StreamModeReplace; s.CursorColumn = "u" }, "streams.orders.cursor_column needs mode append or merge"},
+		{"lag without cursor", func(s *StreamConfig) { s.SafetyLagSeconds = &lag }, "streams.orders.safety_lag_seconds needs cursor_column"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := validStream()
+			tc.mutate(s)
+			err := streamsConfig(s).Validate()
+			if err == nil {
+				t.Fatal("expected a refusal")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not name %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestStreamConfigRefusesBadName(t *testing.T) {
+	c := &LeoflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"a.b": validStream()}}
+	if err := c.Validate(); err == nil {
+		t.Fatal("a stream name with a dot must be refused: it is a task group id")
+	}
+}
+
+func TestStreamConfigRefusesNilEntry(t *testing.T) {
+	c := &LeoflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"orders": nil}}
+	err := c.validateStreams()
+	if !errors.Is(err, ErrInvalidStream) || !strings.Contains(err.Error(), "streams.orders") {
+		t.Fatalf("want ErrInvalidStream naming streams.orders, got %v", err)
+	}
+}
+
+// Several bad streams always report the same one, the first by name.
+func TestStreamConfigReportsFirstBadStreamByName(t *testing.T) {
+	bad := func() *StreamConfig { s := validStream(); s.Mode = StreamModeMerge; return s }
+	c := &LeoflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"zeta": bad(), "alpha": bad(), "mid": validStream()}}
+	for range 20 {
+		if err := c.validateStreams(); err == nil || !strings.Contains(err.Error(), "streams.alpha.") {
+			t.Fatalf("want streams.alpha first, got %v", err)
+		}
+	}
+}
+
+func TestDAGBlockValidates(t *testing.T) {
+	sched := "@daily"
+	off := false
+	c := &LeoflowConfig{DagID: "d", DAG: &DAGConfig{Schedule: &sched, StartDate: "2026-01-31", Catchup: &off, MaxActiveRuns: 2}}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid dag: block rejected: %v", err)
+	}
+}
+
+func TestDAGBlockRefusals(t *testing.T) {
+	cases := map[string]struct {
+		c    *LeoflowConfig
+		want string
+	}{
+		"bad start_date": {&LeoflowConfig{DagID: "d", DAG: &DAGConfig{StartDate: "yesterday"}}, "dag.start_date"},
+		"zero runs":      {&LeoflowConfig{DagID: "d", DAG: &DAGConfig{MaxActiveRuns: -1}}, "/dag/max_active_runs"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := tc.c.Validate()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want an error naming %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestNormalizeStartDate(t *testing.T) {
+	cases := map[string]string{
+		"2026-01-31":                "2026-01-31T00:00:00Z",
+		"2026-01-31T06:30:00Z":      "2026-01-31T06:30:00Z",
+		"2026-01-31T06:30:00-03:00": "2026-01-31T09:30:00Z",
+	}
+	for in, want := range cases {
+		got, err := NormalizeStartDate(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeStartDate(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "2026-13-01", "31/01/2026", "2026-01-31 06:30"} {
+		if _, err := NormalizeStartDate(bad); err == nil {
+			t.Errorf("NormalizeStartDate(%q) accepted", bad)
+		}
+	}
+}
+
+func TestStreamNamesSorted(t *testing.T) {
+	c := &LeoflowConfig{Streams: map[string]*StreamConfig{"b": nil, "a": nil, "c": nil}}
+	if got := strings.Join(c.StreamNames(), ","); got != "a,b,c" {
+		t.Fatalf("StreamNames = %s", got)
+	}
+}
