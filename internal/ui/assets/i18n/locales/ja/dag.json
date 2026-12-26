@@ -162,5 +162,8 @@
   "taskGroups": {
     "collapseAll": "タスクグループをすべて閉じる",
     "expandAll": "タスクグループをすべて展開"
+  },
+  "dagDetails": {
+    "bundleVersion": "バンドルバージョン"
   }
 }

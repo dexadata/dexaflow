@@ -263,5 +263,8 @@
       "never": "Nunca"
     },
     "title": "Almacenamiento de Estado de Tarea"
+  },
+  "dagDetails": {
+    "bundleVersion": "Versión del Bundle"
   }
 }

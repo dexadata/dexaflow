@@ -254,5 +254,8 @@
       "never": "कभी नहीं"
     },
     "title": "Task State Store"
+  },
+  "dagDetails": {
+    "bundleVersion": "बंडल संस्करण"
   }
 }

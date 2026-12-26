@@ -25,7 +25,8 @@
     "validation": {
       "datesRequired": "データ範囲の開始日と終了日は必須です",
       "startBeforeEnd": "データ範囲の開始日は終了日以前である必要があります"
-    }
+    },
+    "scheduleNotBackfillable": "Dexaflow はまだバックフィルを実行しません。過去の日付ごとに実行をトリガーするか、Dag に catchup=True を設定してください"
   },
   "banner": {
     "backfillInProgress": "過去分再実行中",

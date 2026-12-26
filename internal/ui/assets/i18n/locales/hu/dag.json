@@ -254,5 +254,8 @@
       "never": "Soha"
     },
     "title": "Feladat tároló"
+  },
+  "dagDetails": {
+    "bundleVersion": "Csomag verzió"
   }
 }

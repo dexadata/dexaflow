@@ -255,5 +255,8 @@
       "never": "Nooit"
     },
     "title": "Task State Store"
+  },
+  "dagDetails": {
+    "bundleVersion": "Bundle versie"
   }
 }

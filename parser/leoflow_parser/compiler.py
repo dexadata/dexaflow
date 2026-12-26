@@ -121,6 +121,11 @@ def compile_dag(
     params = _params(dag)
     if params:
         spec["params"] = params
+        # JSON objects carry no order once the server decodes them, so the
+        # declared order (what the trigger form shows, as in Airflow) goes in
+        # its own list. One param has no order to keep.
+        if len(params) > 1:
+            spec["param_order"] = list(params)
     # Scheduling/metadata attributes the domain + scheduler honor. Emitted only
     # when set, so a DAG that declares none keeps its compiled shape.
     description = getattr(dag, "description", None)

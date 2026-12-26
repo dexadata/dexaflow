@@ -267,5 +267,8 @@
       "never": "Nigdy"
     },
     "title": "Magazyn stanu zadania"
+  },
+  "dagDetails": {
+    "bundleVersion": "Wersja pakietu"
   }
 }

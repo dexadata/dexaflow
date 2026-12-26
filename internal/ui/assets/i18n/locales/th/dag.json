@@ -150,5 +150,8 @@
   "taskGroups": {
     "collapseAll": "ย่อกลุ่มงานทั้งหมด",
     "expandAll": "ขยายกลุ่มงานทั้งหมด"
+  },
+  "dagDetails": {
+    "bundleVersion": "เวอร์ชัน Bundle"
   }
 }

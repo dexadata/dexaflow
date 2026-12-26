@@ -262,5 +262,8 @@
       "never": "לעולם לא"
     },
     "title": "מאגר מצבי משימות"
+  },
+  "dagDetails": {
+    "bundleVersion": "גרסת החבילה"
   }
 }

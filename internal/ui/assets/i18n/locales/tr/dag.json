@@ -232,5 +232,8 @@
   "taskGroups": {
     "collapseAll": "Tüm görev gruplarını daralt",
     "expandAll": "Tüm görev gruplarını genişlet"
+  },
+  "dagDetails": {
+    "bundleVersion": "Paket Versiyonu"
   }
 }

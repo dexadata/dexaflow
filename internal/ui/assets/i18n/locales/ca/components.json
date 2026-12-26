@@ -14,7 +14,7 @@
     "permissionDenied": "Execució de prova fallida: l'usuari no té permís per crear reompliments.",
     "reprocessBehavior": "Comportament de reprocessament",
     "run": "Executar reompliment",
-    "scheduleNotBackfillable": "La programació d'aquest Dag no permet reompliments",
+    "scheduleNotBackfillable": "Dexaflow encara no executa reompliments: llanceu una execució per a cada data passada o poseu catchup=True al Dag",
     "schedulerPriorityHint": "Les execucions de Dag de reompliment s'ordenen després de les execucions de Dag que no són de reompliment en cada cicle del programador. Les execucions de reompliment poden romandre en cua més temps si hi ha altres execucions que no són de reompliment.",
     "selectDescription": "Executar aquest Dag per a un interval de dates",
     "selectLabel": "Reompliment",

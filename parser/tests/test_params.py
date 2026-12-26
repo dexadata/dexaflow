@@ -77,6 +77,31 @@ def test_mixed_params_bare_and_typed(monkeypatch, tmp_path):
     }
 
 
+def test_param_order_keeps_the_declared_order(monkeypatch, tmp_path):
+    # The trigger form lists params in the order the DAG declares them, as in
+    # Airflow; the server decodes params into an unordered map, so the order
+    # travels as its own list.
+    spec = _compile(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG, Param, task
+        @task
+        def a() -> None: ...
+        with DAG("g", params={"rows": 10, "mode": Param("fast"), "note": ""}):
+            a()
+    """)
+    assert spec["param_order"] == ["rows", "mode", "note"]
+
+
+def test_single_param_emits_no_param_order(monkeypatch, tmp_path):
+    spec = _compile(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG, task
+        @task
+        def a() -> None: ...
+        with DAG("g", params={"limit": 5}):
+            a()
+    """)
+    assert "param_order" not in spec
+
+
 def test_no_params_declared_emits_no_params_key(monkeypatch, tmp_path):
     spec = _compile(monkeypatch, tmp_path, """
         from airflow.sdk import DAG, task
