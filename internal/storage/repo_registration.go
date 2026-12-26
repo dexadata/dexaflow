@@ -244,19 +244,7 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 		BuildInfo:      buildInfo,
 	})
 	if err != nil {
-		// A collision on dag_versions_unique (dag_id, version) means the same
-		// version string was pushed with different content, the hash dedup above
-		// only short-circuits identical re-pushes. Versions are immutable, so this
-		// is a genuine conflict, not an overwrite: map it to domain.ErrConflict
-		// so the API answers 409 instead of 500 (#746, where it also leaked the
-		// raw 23505, which #961 closed for every code). Bump --dag-version to
-		// push new content.
-		if errors.Is(mapConflict(err), domain.ErrConflict) {
-			return registerOutcome{}, domain.Safef(domain.ErrConflict,
-				"version %q of dag %q is already registered with other content (another spec or image); versions are immutable, so register this content under a new label",
-				spec.DagVersion, spec.DagID)
-		}
-		return registerOutcome{}, fmt.Errorf("inserting version: %w", err)
+		return registerOutcome{}, insertVersionError(err, spec)
 	}
 	meta.ID, meta.TenantID = dag.ID, tid
 	if err := qtx.UpdateDagMetadata(ctx, meta); err != nil {
@@ -270,6 +258,22 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 	}
 	out.Created, out.wrote = true, true
 	return out, nil
+}
+
+// insertVersionError is the error of a failed version insert. A collision on
+// dag_versions_unique (dag_id, version) means the same version string was
+// pushed with different content, the hash dedup above only short-circuits
+// identical re-pushes. Versions are immutable, so this is a genuine conflict,
+// not an overwrite: it maps to domain.ErrConflict so the API answers 409
+// instead of 500 (#746, where it also leaked the raw 23505, which #961 closed
+// for every code). Bump --dag-version to push new content.
+func insertVersionError(err error, spec domain.DAGSpec) error {
+	if errors.Is(mapConflict(err), domain.ErrConflict) {
+		return domain.Safef(domain.ErrConflict,
+			"version %q of dag %q is already registered with other content (another spec or image); versions are immutable, so register this content under a new label",
+			spec.DagVersion, spec.DagID)
+	}
+	return fmt.Errorf("inserting version: %w", err)
 }
 
 // setPausedByRegister sets is_paused of an existing DAG for a register that
