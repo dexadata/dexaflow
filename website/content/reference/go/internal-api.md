@@ -212,7 +212,7 @@ BodyLimit caps the size of request bodies \(\#1613\): requestMax for every route
 A body whose Content\-Length is over the limit is refused with 413 before the handler runs. A body without one \(chunked\) is cut at the limit while the handler reads it; the handler then fails to decode it and answers a 4xx, which is replaced by the same 413 problem, so the client sees one answer whichever way the body arrived.
 
 <a name="CORS"></a>
-## func [CORS](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L118>)
+## func [CORS](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L119>)
 
 ```go
 func CORS(allowed []string) gin.HandlerFunc
@@ -221,7 +221,7 @@ func CORS(allowed []string) gin.HandlerFunc
 CORS allows the configured origins \(use "\*" to allow any\).
 
 <a name="DevBypassAuth"></a>
-## func [DevBypassAuth](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L181>)
+## func [DevBypassAuth](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L182>)
 
 ```go
 func DevBypassAuth() gin.HandlerFunc
@@ -230,7 +230,7 @@ func DevBypassAuth() gin.HandlerFunc
 DevBypassAuth authenticates EVERY request as a fixed admin user, with no token required. It exists solely for \`dexaflow lite\` \(the local, unsandboxed loop\) so a developer reaches the UI without logging in. It must only be wired under the explicit dev opt\-in \(config auth.dev\_no\_auth\); the server logs a prominent warning when it is active. NEVER enable this in production.
 
 <a name="DevLoopbackOnly"></a>
-## func [DevLoopbackOnly](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L199>)
+## func [DevLoopbackOnly](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L200>)
 
 ```go
 func DevLoopbackOnly() gin.HandlerFunc
@@ -257,7 +257,7 @@ Routes that return secrets, tokens or code \(variables, connections, XComs, auth
 A handler panic is passed on untouched: the held\-back response is dropped so gin.Recovery can still answer 500.
 
 <a name="JWTAuth"></a>
-## func [JWTAuth](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L255>)
+## func [JWTAuth](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L256>)
 
 ```go
 func JWTAuth(authn auth.Authenticator) gin.HandlerFunc
@@ -334,7 +334,7 @@ PrimaryReadsAfterWrites sends to the primary the reads of a request that writes 
 insecure is auth.session\_cookie\_insecure.
 
 <a name="RejectEncodedPathSeparators"></a>
-## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L615>)
+## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L640>)
 
 ```go
 func RejectEncodedPathSeparators() gin.HandlerFunc
@@ -343,7 +343,7 @@ func RejectEncodedPathSeparators() gin.HandlerFunc
 RejectEncodedPathSeparators refuses a request whose path carries a percent\-encoded slash \(%2F\) or backslash \(%5C\) with 400. gin routes on the decoded path, so /auth%2Ftoken is served as /auth/token, while a reverse proxy or load balancer in front of the server matches its rules on the raw path and would let it through a rule written for /auth/token. Refusing the encoded form keeps both sides reading the same path. The XCom key in the task instance route is the one exception \(see xcomEntriesSegment\).
 
 <a name="RequestID"></a>
-## func [RequestID](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L45>)
+## func [RequestID](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L46>)
 
 ```go
 func RequestID() gin.HandlerFunc
@@ -352,7 +352,7 @@ func RequestID() gin.HandlerFunc
 RequestID assigns a request id \(honoring an inbound X\-Request\-Id of a safe shape, see validRequestID\) and echoes it.
 
 <a name="RequireDeployPermission"></a>
-## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L488>)
+## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L489>)
 
 ```go
 func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -361,7 +361,7 @@ func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
 RequireDeployPermission guards the routes that deploy a DAG: registering a version and setting the current version \(ADR 0074\). deploy:dag, the deployer role's grant, allows them, and so does write:dag, so a role that deployed before deploy:dag existed, a custom one included, still does. A scoped token also needs dexaflow:deploy. With viaIssuer \(auth.trusted\_issuer.deploy\_audience, \#1773\) the principal must also be a trusted\-issuer bearer of the deploy audience: a session, a password login token, an API token or a bearer of another audience is refused with 403, whatever its roles and scopes.
 
 <a name="RequireDeployRead"></a>
-## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L521>)
+## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L522>)
 
 ```go
 func RequireDeployRead() gin.HandlerFunc
@@ -370,7 +370,7 @@ func RequireDeployRead() gin.HandlerFunc
 RequireDeployRead guards a DAG read that a deploy needs: the DAG list, a DAG, its details and its versions \(ADR 0074\). It needs read:dag, and a scoped token needs dexaflow:read or dexaflow:deploy, so a deploy token reads what it deploys and none of the other reads its owner may have.
 
 <a name="RequirePermission"></a>
-## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L456>)
+## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L457>)
 
 ```go
 func RequirePermission(action, resource string) gin.HandlerFunc
@@ -379,7 +379,7 @@ func RequirePermission(action, resource string) gin.HandlerFunc
 RequirePermission enforces an RBAC permission on a route. For a principal whose token carries scopes \(ADR 0067\), a read route also needs dexaflow:read, and any other route is refused: a write a scoped token may call names its scope with RequireScopedPermission, so a write nobody mapped fails closed.
 
 <a name="RequireScope"></a>
-## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L475>)
+## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L476>)
 
 ```go
 func RequireScope(scope string) gin.HandlerFunc
@@ -388,7 +388,7 @@ func RequireScope(scope string) gin.HandlerFunc
 RequireScope is the scope check alone, for a protected route that checks no role permission \(any signed\-in user may call it\) and that a scoped token may reach when it carries scope. Without it, jwtAuth refuses a scoped token on the route.
 
 <a name="RequireScopedPermission"></a>
-## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L467>)
+## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L468>)
 
 ```go
 func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
@@ -397,7 +397,7 @@ func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
 RequireScopedPermission is RequirePermission for a write route that a scoped token may call when it carries scope \(ADR 0067\). The role check still runs first: a scope narrows what roles allow and never widens it.
 
 <a name="RequireUndeployPermission"></a>
-## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L498>)
+## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L499>)
 
 ```go
 func RequireUndeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -415,7 +415,7 @@ func SchemaWaitHandler(registry *prometheus.Registry, reason func() string, opts
 SchemaWaitHandler is what a booting process serves while it waits for its database schema \(ADR 0090 decision 1\), on the API port and on the metrics port. /healthz answers 200, so liveness and the startup probe leave the pod up for diagnosis instead of restarting it into a crash loop. /readyz answers 503 with reason\(\), the fixed reason and what to do, which never carries the DSN or a host since the endpoint is unauthenticated. /metrics is served when registry is set, so the wait is visible. Every other request gets the same 503: no API route, and so no write path, exists before the schema is current.
 
 <a name="StructuredLogger"></a>
-## func [StructuredLogger](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L66>)
+## func [StructuredLogger](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L67>)
 
 ```go
 func StructuredLogger(logger *slog.Logger) gin.HandlerFunc
@@ -424,7 +424,7 @@ func StructuredLogger(logger *slog.Logger) gin.HandlerFunc
 StructuredLogger logs one structured line per request \(ADR 0010\).
 
 <a name="UserFromContext"></a>
-## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L442>)
+## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L443>)
 
 ```go
 func UserFromContext(c *gin.Context) (*auth.User, bool)
@@ -1624,13 +1624,13 @@ type TokenRenewer interface {
 ```
 
 <a name="TokenStore"></a>
-## type [TokenStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/api_tokens.go#L40-L44>)
+## type [TokenStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/api_tokens.go#L41-L45>)
 
 TokenStore keeps the API tokens of a tenant \(ADR 0074\). The store sees only the hash of a token. A user outside the tenant, or one holding too many live tokens, is domain.ErrValidation; a live token of the same owner and name is domain.ErrConflict; a token not found under the owner limit is domain.ErrNotFound.
 
 ```go
 type TokenStore interface {
-    CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes []string, expiresAt time.Time) (auth.APIToken, error)
+    CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs []string, expiresAt time.Time) (auth.APIToken, error)
     ListAPITokens(ctx context.Context, tenant, ownerID string, limit, offset int) ([]auth.APIToken, int, error)
     RevokeAPIToken(ctx context.Context, tenant, id, ownerID string) (auth.APIToken, error)
 }

@@ -37,7 +37,7 @@ func (tokenRepo) FindUserByID(context.Context, string) (found *auth.User, ok boo
 	return &auth.User{ID: "u1", TenantID: "acme", Roles: []string{"viewer"}}, true, nil
 }
 
-func (tokenRepo) CreateAPIToken(_ context.Context, tenant, userID, name, _ string, scopes []string, expiresAt time.Time) (auth.APIToken, error) {
+func (tokenRepo) CreateAPIToken(_ context.Context, tenant, userID, name, _ string, scopes, _ []string, expiresAt time.Time) (auth.APIToken, error) {
 	return auth.APIToken{ID: "t2", TenantID: tenant, UserID: userID, Name: name, Scopes: scopes, ExpiresAt: expiresAt}, nil
 }
 

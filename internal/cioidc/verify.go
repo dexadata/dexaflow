@@ -132,14 +132,20 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Identity, error) {
 	if !ok {
 		return nil, fail(fmt.Errorf("%w of issuer %s", ErrNoMatchingRule, e.cfg.Name), tok.Subject)
 	}
+	return identityFor(e, rule, tok.Subject), nil
+}
+
+// identityFor is what rule, the first rule of e that matched, allows the
+// job named subject.
+func identityFor(e *entry, rule Rule, subject string) *Identity {
 	scopes := rule.Scopes
 	if len(scopes) == 0 {
 		scopes = []string{auth.ScopeDeploy}
 	}
 	return &Identity{
-		Issuer: e.cfg.Name, Tenant: e.cfg.Tenant, Subject: tok.Subject,
-		Role: rule.Role, Scopes: slices.Clone(scopes), Fingerprint: e.fingerprint,
-	}, nil
+		Issuer: e.cfg.Name, Tenant: e.cfg.Tenant, Subject: subject,
+		Role: rule.Role, Scopes: slices.Clone(scopes), DagIDs: slices.Clone(rule.DagIDs), Fingerprint: e.fingerprint,
+	}
 }
 
 // entryFor returns the entry whose issuer is iss and whose audience is in

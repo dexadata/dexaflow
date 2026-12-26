@@ -185,7 +185,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) ClearImportError\(ctx context.Context, tenant, filename string\) error](<#Repository.ClearImportError>)
   - [func \(r \*Repository\) ClearTaskInstances\(ctx context.Context, tenant, dagID, runID string, taskIDs \[\]string, onlyFailed bool, opts domain.ClearOptions\) \(int, error\)](<#Repository.ClearTaskInstances>)
   - [func \(r \*Repository\) ConvergeVariableEncryption\(ctx context.Context\) \(VariableSweepResult, error\)](<#Repository.ConvergeVariableEncryption>)
-  - [func \(r \*Repository\) CreateAPIToken\(ctx context.Context, tenant, userID, name, hash string, scopes \[\]string, expiresAt time.Time\) \(auth.APIToken, error\)](<#Repository.CreateAPIToken>)
+  - [func \(r \*Repository\) CreateAPIToken\(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs \[\]string, expiresAt time.Time\) \(auth.APIToken, error\)](<#Repository.CreateAPIToken>)
   - [func \(r \*Repository\) CreateCLIDeviceAuthorization\(ctx context.Context, req auth.DeviceAuthorizationRequest\) \(auth.DeviceAuthorization, error\)](<#Repository.CreateCLIDeviceAuthorization>)
   - [func \(r \*Repository\) CreateDagRun\(ctx context.Context, tenant, dagID string, run domain.DagRun\) \(domain.DagRun, error\)](<#Repository.CreateDagRun>)
   - [func \(r \*Repository\) CreateOIDCUser\(ctx context.Context, tenant, email, provider, subject string, roles \[\]string\) \(\*auth.User, error\)](<#Repository.CreateOIDCUser>)
@@ -2322,7 +2322,7 @@ ConvergeVariableEncryption rewrites stored variable values into the form the mod
 ### func \(\*Repository\) [CreateAPIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/api_tokens.go#L32>)
 
 ```go
-func (r *Repository) CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes []string, expiresAt time.Time) (auth.APIToken, error)
+func (r *Repository) CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs []string, expiresAt time.Time) (auth.APIToken, error)
 ```
 
 CreateAPIToken stores a new API token for userID, a user of tenant, under name, keeping only hash \(ADR 0074\). It runs in one transaction that locks the user row, so the MaxLiveAPITokensPerUser cap holds under concurrent creates, and that first revokes the user's expired tokens of the same name, so an expired token does not hold its name. Each token it retires that way gets an api\_token.retire\_expired audit row in the same transaction, naming when it expired and the token that took its name \(\#1768\). A user outside the tenant, or one at the cap, is domain.ErrValidation; a live token of the same owner and name is domain.ErrConflict.

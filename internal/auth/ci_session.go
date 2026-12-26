@@ -38,6 +38,8 @@ type CISession struct {
 	// Role and Scopes are the matching rule's.
 	Role   string
 	Scopes []string
+	// DagIDs are the matching rule's DAG limit (User.DagIDs, #2817).
+	DagIDs []string
 }
 
 // ciClaims is the JWT payload of a CI session.
@@ -47,6 +49,7 @@ type ciClaims struct {
 	Fingerprint string   `json:"ci_fp"`
 	Role        string   `json:"role"`
 	Scopes      []string `json:"scopes"`
+	DagIDs      []string `json:"dag_ids,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -60,7 +63,7 @@ func IsCISession(token string) bool {
 func MintCISession(secret string, ttl time.Duration, now time.Time, s CISession) (string, time.Time, error) {
 	exp := now.Add(ttl).Truncate(time.Second)
 	c := ciClaims{
-		TenantID: s.Tenant, CIIssuer: s.Issuer, Fingerprint: s.Fingerprint, Role: s.Role, Scopes: s.Scopes,
+		TenantID: s.Tenant, CIIssuer: s.Issuer, Fingerprint: s.Fingerprint, Role: s.Role, Scopes: s.Scopes, DagIDs: s.DagIDs,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   s.Subject,
 			Issuer:    tokenIssuer,
@@ -156,5 +159,6 @@ func (a *CISessionAuthenticator) Authenticate(ctx context.Context, token string)
 		Permissions: perms,
 		Scoped:      true,
 		Scopes:      slices.Clone(c.Scopes),
+		DagIDs:      slices.Clone(c.DagIDs),
 	}, nil
 }

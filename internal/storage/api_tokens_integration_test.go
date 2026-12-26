@@ -47,7 +47,7 @@ func newStoredToken(t *testing.T, ctx context.Context, repo *storage.Repository,
 		t.Fatal(err)
 	}
 	scopes, _ := auth.APITokenScopes("deploy")
-	tok, err := repo.CreateAPIToken(ctx, tenant, userID, name, hash, scopes, time.Now().Add(24*time.Hour))
+	tok, err := repo.CreateAPIToken(ctx, tenant, userID, name, hash, scopes, nil, time.Now().Add(24*time.Hour))
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
@@ -133,24 +133,24 @@ func TestAPITokenNameAndCapIntegration(t *testing.T) {
 	_, hash, _ := auth.NewAPIToken()
 	scopes, _ := auth.APITokenScopes("read")
 	exp := time.Now().Add(time.Hour)
-	if _, err := repo.CreateAPIToken(ctx, "default", userID, "dup", hash, scopes, exp); !errors.Is(err, domain.ErrConflict) {
+	if _, err := repo.CreateAPIToken(ctx, "default", userID, "dup", hash, scopes, nil, exp); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("second live token named dup = %v, want ErrConflict", err)
 	}
 	if _, err := repo.RevokeAPIToken(ctx, "default", first.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.CreateAPIToken(ctx, "default", userID, "dup", hash, scopes, exp); err != nil {
+	if _, err := repo.CreateAPIToken(ctx, "default", userID, "dup", hash, scopes, nil, exp); err != nil {
 		t.Errorf("name of a revoked token not reusable: %v", err)
 	}
 
 	for i := 1; i < storage.MaxLiveAPITokensPerUser; i++ {
 		_, h, _ := auth.NewAPIToken()
-		if _, err := repo.CreateAPIToken(ctx, "default", userID, fmt.Sprintf("t%d", i), h, scopes, exp); err != nil {
+		if _, err := repo.CreateAPIToken(ctx, "default", userID, fmt.Sprintf("t%d", i), h, scopes, nil, exp); err != nil {
 			t.Fatalf("token %d: %v", i, err)
 		}
 	}
 	_, h, _ := auth.NewAPIToken()
-	if _, err := repo.CreateAPIToken(ctx, "default", userID, "one-too-many", h, scopes, exp); !errors.Is(err, domain.ErrValidation) {
+	if _, err := repo.CreateAPIToken(ctx, "default", userID, "one-too-many", h, scopes, nil, exp); !errors.Is(err, domain.ErrValidation) {
 		t.Errorf("token over the cap = %v, want ErrValidation", err)
 	}
 }
@@ -170,7 +170,7 @@ func TestAPITokensStayInTheirTenantIntegration(t *testing.T) {
 
 	_, hash, _ := auth.NewAPIToken()
 	scopes, _ := auth.APITokenScopes("deploy")
-	if _, err := repo.CreateAPIToken(ctx, other, userA, "cross", hash, scopes, time.Now().Add(time.Hour)); !errors.Is(err, domain.ErrValidation) {
+	if _, err := repo.CreateAPIToken(ctx, other, userA, "cross", hash, scopes, nil, time.Now().Add(time.Hour)); !errors.Is(err, domain.ErrValidation) {
 		t.Errorf("token for a user of another tenant = %v, want ErrValidation", err)
 	}
 
@@ -375,7 +375,7 @@ func TestAPITokenExpiredNameIsReusableIntegration(t *testing.T) {
 	// A live token of the same name still blocks the name.
 	_, h, _ := auth.NewAPIToken()
 	scopes, _ := auth.APITokenScopes("deploy")
-	if _, err := repo.CreateAPIToken(ctx, "default", userID, "nightly", h, scopes, time.Now().Add(time.Hour)); !errors.Is(err, domain.ErrConflict) {
+	if _, err := repo.CreateAPIToken(ctx, "default", userID, "nightly", h, scopes, nil, time.Now().Add(time.Hour)); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("name of a live token = %v, want ErrConflict", err)
 	}
 }
@@ -478,7 +478,7 @@ func TestAPITokenRetireRollsBackWithTheCreateIntegration(t *testing.T) {
 
 	_, h, _ := auth.NewAPIToken()
 	scopes, _ := auth.APITokenScopes("read")
-	if _, err := repo.CreateAPIToken(ctx, "default", userID, name, h, scopes, time.Now().Add(time.Hour)); err == nil {
+	if _, err := repo.CreateAPIToken(ctx, "default", userID, name, h, scopes, nil, time.Now().Add(time.Hour)); err == nil {
 		t.Fatal("create succeeded although its commit was made to fail")
 	}
 	var revoked *time.Time
@@ -526,7 +526,7 @@ func TestAPITokenCapHoldsUnderConcurrencyIntegration(t *testing.T) {
 	exp := time.Now().Add(time.Hour)
 	for i := 0; i < storage.MaxLiveAPITokensPerUser-2; i++ {
 		_, h, _ := auth.NewAPIToken()
-		if _, err := repo.CreateAPIToken(ctx, "default", userID, fmt.Sprintf("pre%d", i), h, scopes, exp); err != nil {
+		if _, err := repo.CreateAPIToken(ctx, "default", userID, fmt.Sprintf("pre%d", i), h, scopes, nil, exp); err != nil {
 			t.Fatalf("token %d: %v", i, err)
 		}
 	}
@@ -538,7 +538,7 @@ func TestAPITokenCapHoldsUnderConcurrencyIntegration(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			_, h, _ := auth.NewAPIToken()
-			_, err := repo.CreateAPIToken(ctx, "default", userID, fmt.Sprintf("race%d", i), h, scopes, exp)
+			_, err := repo.CreateAPIToken(ctx, "default", userID, fmt.Sprintf("race%d", i), h, scopes, nil, exp)
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -596,7 +596,7 @@ func TestAPITokenCreateSerializesOnTheOwnerIntegration(t *testing.T) {
 	go func() {
 		_, h, _ := auth.NewAPIToken()
 		scopes, _ := auth.APITokenScopes("read")
-		_, cerr := repo.CreateAPIToken(ctx, "default", userID, "serial", h, scopes, time.Now().Add(time.Hour))
+		_, cerr := repo.CreateAPIToken(ctx, "default", userID, "serial", h, scopes, nil, time.Now().Add(time.Hour))
 		done <- cerr
 	}()
 	select {
@@ -614,5 +614,37 @@ func TestAPITokenCreateSerializesOnTheOwnerIntegration(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("create still blocked after the holder committed")
+	}
+}
+
+// TestAPITokenKeepsItsDAGLimitIntegration: dag_ids is stored with the token
+// and read back by the per-request lookup and the list (#2817); a token
+// created without it has none.
+func TestAPITokenKeepsItsDAGLimitIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	owner, _ := apiTokenOwner(t, ctx, repo, "default", "deployer")
+	plain, hash, err := auth.NewAPIToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes, _ := auth.APITokenScopes("deploy")
+	tok, err := repo.CreateAPIToken(ctx, "default", owner, "limited", hash, scopes, []string{"team_a_*", "report"}, time.Now().Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	if !slices.Equal(tok.DagIDs, []string{"team_a_*", "report"}) {
+		t.Errorf("created dag_ids %v", tok.DagIDs)
+	}
+	found, err := repo.FindAPITokenByHash(ctx, auth.HashAPIToken(plain))
+	if err != nil || !slices.Equal(found.DagIDs, []string{"team_a_*", "report"}) {
+		t.Fatalf("lookup dag_ids %v (err %v), want the stored ones", found.DagIDs, err)
+	}
+	list, _, err := repo.ListAPITokens(ctx, "default", owner, 50, 0)
+	if err != nil || len(list) == 0 || !slices.Equal(list[0].DagIDs, []string{"team_a_*", "report"}) {
+		t.Errorf("list %+v (err %v), want dag_ids", list, err)
+	}
+	plainWide, _ := newStoredToken(t, ctx, repo, "default", owner, "wide")
+	if wide, ferr := repo.FindAPITokenByHash(ctx, auth.HashAPIToken(plainWide)); ferr == nil && len(wide.DagIDs) != 0 {
+		t.Errorf("a token without dag_ids reads %v", wide.DagIDs)
 	}
 }

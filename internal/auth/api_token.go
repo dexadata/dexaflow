@@ -30,11 +30,14 @@ var ErrAPITokenNotFound = errors.New("api token not found")
 type APIToken struct {
 	ID string
 	// TenantID is the tenant name of the owner, as in User.TenantID.
-	TenantID   string
-	UserID     string
-	UserEmail  string
-	Name       string
-	Scopes     []string
+	TenantID  string
+	UserID    string
+	UserEmail string
+	Name      string
+	Scopes    []string
+	// DagIDs limits the DAGs the token may deploy (User.DagIDs, #2817);
+	// empty is every DAG its owner may deploy.
+	DagIDs     []string
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	LastUsedAt *time.Time
@@ -147,6 +150,7 @@ func (a *APITokenAuthenticator) Authenticate(ctx context.Context, token string) 
 	}
 	user.Scoped = true
 	user.Scopes = append([]string(nil), rec.Scopes...)
+	user.DagIDs = append([]string(nil), rec.DagIDs...)
 	a.touch(ctx, rec, now)
 	return user, nil
 }

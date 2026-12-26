@@ -114,6 +114,7 @@ func rolesOrNone(roles []string) string {
 func newCreateTokenCommand() *cobra.Command {
 	var serverURL, username, password, token, scope, name, ttl string
 	var passwordStdin bool
+	var dagIDs []string
 	cmd := &cobra.Command{
 		Use:   "create-token",
 		Short: "Obtain a session JWT, or with --scope create a long-lived API token.",
@@ -123,6 +124,9 @@ func newCreateTokenCommand() *cobra.Command {
 			apiReq, ferr := apiTokenFlags(scope, name, ttl)
 			if ferr != nil {
 				return ferr
+			}
+			if err := dagIDsFlag(apiReq, dagIDs); err != nil {
+				return err
 			}
 			if apiReq != nil {
 				return runCreateAPIToken(cmd, serverURL, token, username, password, passwordStdin, apiReq)
@@ -151,6 +155,7 @@ func newCreateTokenCommand() *cobra.Command {
 	cmd.Flags().StringVar(&scope, "scope", "", "create a long-lived API token with this scope instead of a session JWT: deploy (register versions, set the current version, read DAGs) or read")
 	cmd.Flags().StringVar(&name, "name", "", "name of the API token, unique among your live tokens (with --scope)")
 	cmd.Flags().StringVar(&ttl, "ttl", "", "lifetime of the API token, in days (90d) or as a duration (12h), from 1h up to the server maximum, 90d unless configured (with --scope; default 90d)")
+	cmd.Flags().StringSliceVar(&dagIDs, "dag-ids", nil, "limit a deploy token to the DAGs whose dag_id matches one of these patterns, comma separated (team_a_*,report); the server refuses any other DAG (with --scope deploy; default: every DAG you may deploy)")
 	cmd.Flags().StringVar(&token, "token", "", tokenFlagHelp)
 	return cmd
 }
