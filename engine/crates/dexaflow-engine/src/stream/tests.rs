@@ -1,0 +1,301 @@
+//! Tests of the stream mode's side of the agent contract (ADR 0126 item 3,
+//! ADR 0129 item 5).
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use super::{
+    CONNECTIONS_FILE_ENV, ContractError, EXIT_CONTRACT, EXIT_UNSUPPORTED, Invocation, Mode, Role,
+    SchemaChange, TASK_FILE_ENV, run,
+};
+
+const SECRET: &str = "s3cr3t-p@ss";
+
+/// A directory of its own under the system temp dir, removed on drop.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "dexaflow-engine-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok(), "creating {}", dir.display());
+        Self(dir)
+    }
+
+    fn write(&self, name: &str, body: &str) -> String {
+        let path = self.0.join(name);
+        assert!(fs::write(&path, body).is_ok(), "writing {}", path.display());
+        path.display().to_string()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn task_json(stream: &str) -> String {
+    format!(
+        r#"{{"version":1,"task":{{"tenant_id":"t1","dag_id":"etl","dag_version":"v7","run_id":"r","airflow_run_id":"manual__x","task_id":"orders.data","try_number":2,"attempt_epoch":3,"logical_date":"2026-12-26T00:00:00Z","a_later_field":true}},"stream":{stream}}}"#
+    )
+}
+
+const STREAM: &str = r#"{"name":"orders","role":"data","source":{"conn_id":"pg_main","table":"public.orders"},"sink":{"conn_id":"lake","path":"raw/orders"}}"#;
+
+fn connections_json() -> String {
+    format!(
+        r#"{{"connections":{{"pg_main":{{"conn_type":"postgres","host":"db.internal","port":6432,"database":"sales","user":"loader","secret":"{SECRET}","extras":{{"sslmode":"require"}}}},"lake":{{"conn_type":"aws","user":"AKIA1","secret":"{SECRET}","extras":{{"region_name":"us-east-1","key":"{SECRET}"}}}}}}}}"#
+    )
+}
+
+fn env_of(scratch: &Scratch, task: &str, conns: &str) -> HashMap<String, String> {
+    HashMap::from([
+        (
+            TASK_FILE_ENV.to_owned(),
+            scratch.write("task.json", task),
+        ),
+        (
+            CONNECTIONS_FILE_ENV.to_owned(),
+            scratch.write("connections.json", conns),
+        ),
+    ])
+}
+
+fn load(env: &HashMap<String, String>) -> Result<Invocation, ContractError> {
+    Invocation::load(&|k| env.get(k).cloned())
+}
+
+#[test]
+fn loads_the_task_and_exactly_its_connections() {
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let inv = match load(&env) {
+        Ok(inv) => inv,
+        Err(e) => panic!("load: {e}"),
+    };
+    assert_eq!(inv.task.dag_id, "etl");
+    assert_eq!(inv.task.task_id, "orders.data");
+    assert_eq!(inv.task.try_number, 2);
+    assert_eq!(inv.task.attempt_epoch, 3);
+    assert_eq!(inv.stream.name, "orders");
+    assert_eq!(inv.stream.role, Role::Data);
+    assert_eq!(inv.stream.mode(), Mode::Replace);
+    assert_eq!(inv.stream.on_schema_change(), SchemaChange::Fail);
+    assert_eq!(inv.stream.source.table.as_deref(), Some("public.orders"));
+    let pg = inv.source_connection();
+    assert_eq!(pg.conn_type, "postgres");
+    assert_eq!(pg.host.as_deref(), Some("db.internal"));
+    assert_eq!(pg.port, Some(6432));
+    assert_eq!(pg.database.as_deref(), Some("sales"));
+    assert_eq!(pg.user.as_deref(), Some("loader"));
+    assert_eq!(pg.secret.as_ref().map(super::Secret::expose), Some(SECRET));
+    assert_eq!(
+        pg.extras.get("sslmode").and_then(|v| v.as_str()),
+        Some("require")
+    );
+    assert_eq!(inv.sink_connection().conn_type, "aws");
+}
+
+#[test]
+fn debug_output_never_shows_a_secret_or_an_extra_value() {
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let inv = match load(&env) {
+        Ok(inv) => inv,
+        Err(e) => panic!("load: {e}"),
+    };
+    let shown = format!("{inv:?} {:#?}", inv.sink_connection());
+    assert!(!shown.contains(SECRET), "{shown}");
+    assert!(!shown.contains("us-east-1"), "{shown}");
+    assert!(shown.contains("region_name"), "extras keys are shown: {shown}");
+}
+
+#[test]
+fn one_connection_as_source_and_sink_is_enough() {
+    let scratch = Scratch::new();
+    let stream = r#"{"name":"o","role":"plan","source":{"conn_id":"pg_main","query":"select 1"},"sink":{"conn_id":"pg_main","path":"p"}}"#;
+    let conns = r#"{"connections":{"pg_main":{"conn_type":"postgres"}}}"#;
+    let env = env_of(&scratch, &task_json(stream), conns);
+    assert!(load(&env).is_ok());
+}
+
+#[test]
+fn every_mode_and_schema_setting_reads() {
+    for (mode, extra, want) in [
+        ("append", r#","cursor_column":"id","safety_lag_seconds":0"#, Mode::Append),
+        ("merge", r#","key":["id"],"cursor_column":"id""#, Mode::Merge),
+        ("replace", "", Mode::Replace),
+    ] {
+        for (setting, want_change) in [
+            ("fail", SchemaChange::Fail),
+            ("add_columns", SchemaChange::AddColumns),
+            ("ignore_new", SchemaChange::IgnoreNew),
+        ] {
+            let scratch = Scratch::new();
+            let stream = format!(
+                r#"{{"name":"o","role":"commit","source":{{"conn_id":"pg_main","table":"t"}},"sink":{{"conn_id":"lake","path":"p","format":"parquet"}},"transform":{{"sql":"select 1"}},"mode":"{mode}","on_schema_change":"{setting}"{extra}}}"#
+            );
+            let env = env_of(&scratch, &task_json(&stream), &connections_json());
+            match load(&env) {
+                Ok(inv) => {
+                    assert_eq!(inv.stream.mode(), want);
+                    assert_eq!(inv.stream.on_schema_change(), want_change);
+                    assert_eq!(inv.stream.role, Role::Commit);
+                }
+                Err(e) => panic!("{mode} {setting}: {e}"),
+            }
+        }
+    }
+}
+
+fn refusal(task: &str, conns: &str) -> String {
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, task, conns);
+    match load(&env) {
+        Ok(_) => panic!("loaded, want a refusal"),
+        Err(e) => {
+            let text = e.to_string();
+            assert!(!text.contains(SECRET), "error shows a secret: {text}");
+            text
+        }
+    }
+}
+
+#[test]
+fn refuses_a_stream_the_go_side_also_refuses() {
+    let bad = [
+        (r#"{"name":"","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"}}"#, "name"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"","table":"t"},"sink":{"conn_id":"b","path":"p"}}"#, "source.conn_id"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a"},"sink":{"conn_id":"b","path":"p"}}"#, "exactly one of table or query"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t","query":"q"},"sink":{"conn_id":"b","path":"p"}}"#, "exactly one of table or query"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"","path":"p"}}"#, "sink.conn_id"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":""}}"#, "sink.path"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"merge"}"#, "key"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"key":["id"]}"#, "key"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"merge","key":[""]}"#, "key"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"cursor_column":"id"}"#, "cursor_column"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"append","safety_lag_seconds":5}"#, "safety_lag_seconds"),
+        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"transform":{"sql":""}}"#, "transform.sql"),
+    ];
+    let conns = r#"{"connections":{"a":{"conn_type":"postgres"},"b":{"conn_type":"aws"}}}"#;
+    for (stream, want) in bad {
+        let text = refusal(&task_json(stream), conns);
+        assert!(text.contains(want), "{stream}: {text} does not name {want}");
+    }
+}
+
+#[test]
+fn refuses_unknown_stream_fields_and_values() {
+    let conns = r#"{"connections":{"a":{"conn_type":"postgres"},"b":{"conn_type":"aws"}}}"#;
+    for stream in [
+        r#"{"name":"o","role":"load","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"}}"#,
+        r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"threads":4}"#,
+        r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","format":"csv"}}"#,
+        r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"upsert"}"#,
+    ] {
+        let text = refusal(&task_json(stream), conns);
+        assert!(text.contains("task file"), "{stream}: {text}");
+    }
+}
+
+#[test]
+fn refuses_a_task_file_of_another_version() {
+    let task = task_json(STREAM).replacen(r#""version":1"#, r#""version":2"#, 1);
+    let text = refusal(&task, &connections_json());
+    assert!(text.contains("version 2"), "{text}");
+}
+
+#[test]
+fn refuses_connections_the_stream_does_not_name_and_missing_ones() {
+    let extra = connections_json().replacen(
+        r#"{"connections":{"#,
+        r#"{"connections":{"other":{"conn_type":"postgres","secret":"x"},"#,
+        1,
+    );
+    assert!(refusal(&task_json(STREAM), &extra).contains(r#""other""#));
+    let missing = r#"{"connections":{"pg_main":{"conn_type":"postgres"}}}"#;
+    assert!(refusal(&task_json(STREAM), missing).contains(r#""lake""#));
+}
+
+#[test]
+fn a_malformed_connections_file_never_echoes_its_content() {
+    let conns = format!(r#"{{"connections":{{"pg_main":{{"conn_type":"postgres","port":"{SECRET}"}}}}}}"#);
+    let text = refusal(&task_json(STREAM), &conns);
+    assert!(text.contains("connections file"), "{text}");
+    assert!(text.contains("line 1"), "{text}");
+}
+
+#[test]
+fn a_missing_variable_or_file_is_named() {
+    let empty: HashMap<String, String> = HashMap::new();
+    match load(&empty) {
+        Err(e) => assert!(e.to_string().contains(TASK_FILE_ENV), "{e}"),
+        Ok(_) => panic!("loaded with no environment"),
+    }
+    let scratch = Scratch::new();
+    let mut env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    env.remove(CONNECTIONS_FILE_ENV);
+    match load(&env) {
+        Err(e) => assert!(e.to_string().contains(CONNECTIONS_FILE_ENV), "{e}"),
+        Ok(_) => panic!("loaded with no connections file"),
+    }
+    let gone = Path::new(&scratch.0).join("absent.json").display().to_string();
+    env.insert(CONNECTIONS_FILE_ENV.to_owned(), gone.clone());
+    match load(&env) {
+        Err(e) => assert!(e.to_string().contains(&gone), "{e}"),
+        Ok(_) => panic!("loaded from a missing file"),
+    }
+}
+
+fn run_with(env: &HashMap<String, String>) -> (u8, String) {
+    let mut stderr = Vec::new();
+    let code = run(&|k| env.get(k).cloned(), &mut stderr).unwrap_or(u8::MAX);
+    (code, String::from_utf8_lossy(&stderr).into_owned())
+}
+
+#[test]
+fn run_reports_a_contract_error_on_stderr_with_its_exit_code() {
+    let (code, err) = run_with(&HashMap::new());
+    assert_eq!(code, EXIT_CONTRACT);
+    assert!(err.starts_with("stream: "), "{err}");
+    assert!(err.contains(TASK_FILE_ENV), "{err}");
+}
+
+#[test]
+fn run_names_the_stream_and_the_connector_it_lacks_and_no_secret() {
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let (code, err) = run_with(&env);
+    assert_eq!(code, EXIT_UNSUPPORTED);
+    assert!(err.contains("stream orders: data task orders.data, try 2.3"), "{err}");
+    assert!(err.contains("source pg_main (postgres)"), "{err}");
+    assert!(err.contains("sink lake (aws)"), "{err}");
+    assert!(err.contains("no source connector for conn_type postgres"), "{err}");
+    assert!(!err.contains(SECRET), "{err}");
+}
+
+#[test]
+fn run_fails_when_stderr_is_closed() {
+    struct Closed;
+    impl std::io::Write for Closed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let empty: HashMap<String, String> = HashMap::new();
+    assert!(run(&|k| empty.get(k).cloned(), &mut Closed).is_err());
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    assert!(run(&|k| env.get(k).cloned(), &mut Closed).is_err());
+}
