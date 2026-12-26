@@ -21,7 +21,9 @@
 #      for the same package (one fact, one value), or an exact vX.Y.Z (or a Go
 #      pseudo-version, for modules with no tags such as golang.org/x/exp) when
 #      the Makefile does not install it;
-#   5. a workflow `npm install -g <pkg>@<ver>` names an exact X.Y.Z;
+#   5. a workflow `npm install -g <pkg>@<ver>` and a workflow
+#      `cargo install <crate>@<ver>` name an exact X.Y.Z, written in the line
+#      (a version passed in a variable cannot be read here);
 #   6. every `actions/checkout` step sets `persist-credentials` explicitly.
 #      `false` unless the job pushes with git: a token left in .git/config is
 #      readable by every later step, including third-party actions.
@@ -73,10 +75,13 @@ def code(line):
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s'\"#]+)['\"]?\s*(#.*)?$")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^#\s*v?\d+(\.\d+)*\S*\s*$")
-GO_INSTALL = re.compile(r"go install\s+(?:-\S+\s+(?:'[^']*'\s+|\"[^\"]*\"\s+|\S+\s+)?)*[\"']?([^\s@\"']+)@(\$\([^)]*\)|[^\s\"';)]+)")
+GO_INSTALL = re.compile(r"(?<![A-Za-z])go install\s+(?:-\S+\s+(?:'[^']*'\s+|\"[^\"]*\"\s+|\S+\s+)?)*[\"']?([^\s@\"']+)@(\$\([^)]*\)|[^\s\"';)]+)")
 # A version read from go.mod at run time is a pin: go.mod is reviewed, and
 # Dependabot bumps it.
 FROM_GO_MOD = re.compile(r"^\$\(go list -m ")
+# `cargo install [flags] <crate>[@<ver>]`. Flags that take a value are not
+# used with a crate name here; a new one needs a case in the self-test.
+CARGO_INSTALL = re.compile(r"cargo install\s+(?:--?[A-Za-z][\w-]*\s+)*[\"']?([^\s@\"'-][^\s@\"']*)(?:@([^\s\"';)]+))?")
 NPM_GLOBAL = re.compile(r"npm (?:install|i) +(?:-g|--global) +((?:@[^\s/]+/)?[^\s@]+)(?:@(\S+))?")
 # An exact vX.Y.Z, or a Go pseudo-version (vX.Y.Z-[pre.]yyyymmddhhmmss-<12 hex>):
 # it names one commit, so it is as fixed as a tag.
@@ -124,6 +129,9 @@ for path in files:
 				problems.append(f"  {where}\n    go install {pkg}@{ver}, the Makefile pins {want}")
 			elif want is None and not (EXACT_GO.match(ver) or FROM_GO_MOD.match(ver)):
 				problems.append(f"  {where}\n    go install {pkg}@{ver} is not an exact vX.Y.Z or a Go pseudo-version")
+		k = CARGO_INSTALL.search(c)
+		if k and not (k.group(2) and EXACT_NPM.match(k.group(2))):
+			problems.append(f"  {where}\n    cargo install without an exact X.Y.Z: {line.strip()}")
 		n = NPM_GLOBAL.search(c)
 		if n and not (n.group(2) and EXACT_NPM.match(n.group(2))):
 			problems.append(f"  {where}\n    npm global install without an exact X.Y.Z: {line.strip()}")
@@ -213,6 +221,11 @@ self_test() {
 	_unknown_pkg_exact() { _wf "$1" "      - run: go install -tags 'postgres' example.com/tool@v1.2.3"; }
 	_pseudo_version() { _wf "$1" "      - run: go install golang.org/x/exp/cmd/gorelease@v0.0.0-20250106191152-7588d65b2ba8"; }
 	_bad_pseudo_version() { _wf "$1" "      - run: go install golang.org/x/exp/cmd/gorelease@v0.0.0-2025-7588d65b"; }
+	_cargo_exact() { _wf "$1" "      - run: cargo install cargo-deny@0.22.3"; }
+	_cargo_exact_locked() { _wf "$1" "      - run: cargo install --locked cargo-deny@0.22.3"; }
+	_cargo_unversioned() { _wf "$1" "      - run: cargo install --locked cargo-deny"; }
+	_cargo_range() { _wf "$1" "      - run: cargo install --locked cargo-deny@^0.22"; }
+	_cargo_variable() { _wf "$1" "      - run: cargo install --locked \"\$2@\$3\""; }
 	_make_latest_var() { _makefile "$1" latest; }
 	_make_latest_literal() { printf 'tools:\n\tgo install example.com/tool@latest\n' >"$1/Makefile"; }
 	_commented_latest_is_fine() { _good_steps "$1"; printf '      # was: go install x@latest\n' >>"$1/.github/workflows/ci.yaml"; }
@@ -238,6 +251,11 @@ self_test() {
 	_case "an exact go install not in Make passes"    0 "every action is SHA-pinned" _unknown_pkg_exact
 	_case "a Go pseudo-version passes"                0 "every action is SHA-pinned" _pseudo_version
 	_case "a malformed pseudo-version is refused"     1 "gorelease@v0.0.0-2025-7588d65b is not an exact" _bad_pseudo_version
+	_case "an exact cargo install passes"             0 "every action is SHA-pinned" _cargo_exact
+	_case "cargo install is not read as go install"   0 "every action is SHA-pinned" _cargo_exact_locked
+	_case "cargo install with no version is refused"  1 "cargo install without an exact X.Y.Z" _cargo_unversioned
+	_case "cargo install with a range is refused"     1 "cargo install without an exact X.Y.Z" _cargo_range
+	_case "cargo install from a variable is refused"  1 "cargo install without an exact X.Y.Z" _cargo_variable
 	_case "a version read from go.mod passes"         0 "every action is SHA-pinned" _from_go_mod
 	_case "a Make hint naming the pin parses"         0 "every action is SHA-pinned" _make_echo_hint
 	_case "a Makefile VERSION ?= latest is refused"   1 "GOVULNCHECK_VERSION ?= latest" _make_latest_var
