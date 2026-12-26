@@ -369,3 +369,44 @@ func TestDagCallbackStatementsNeedTheOwningTenantIntegration(t *testing.T) {
 		t.Errorf("ParkDagCallback as the owner = %d, %v; want 1", n, err)
 	}
 }
+
+// TestInsertPoolIfAbsentIsPerTenantIntegration: the register's connection
+// pool insert (ADR 0128 item 4) keys on its tenant. Another tenant's insert of
+// the same name creates that tenant's own pool and leaves the owner's slots
+// alone; the owner's second insert changes nothing.
+func TestInsertPoolIfAbsentIsPerTenantIntegration(t *testing.T) {
+	f, _, ctx := newTenantPredicateFixture(t)
+	name := "connection:pred_" + f.dagIDTxt
+	slots := func(tenant pgtype.UUID) int32 {
+		t.Helper()
+		var n int32
+		if err := f.pg.Pool.QueryRow(ctx, `SELECT slots FROM pools WHERE tenant_id = $1 AND name = $2`, tenant, name).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	insert := func(tenant pgtype.UUID, n int32) int64 {
+		t.Helper()
+		rows, err := f.q.InsertPoolIfAbsent(ctx, queries.InsertPoolIfAbsentParams{TenantID: tenant, Name: name, Slots: n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	t.Cleanup(func() { f.exec(t, `DELETE FROM pools WHERE name = $1`, name) })
+	if rows := insert(f.owner, 3); rows != 1 {
+		t.Fatalf("owner insert rows = %d, want 1", rows)
+	}
+	if rows := insert(f.other, 9); rows != 1 {
+		t.Fatalf("other tenant insert rows = %d, want 1 (its own pool)", rows)
+	}
+	if rows := insert(f.owner, 7); rows != 0 {
+		t.Fatalf("owner's second insert rows = %d, want 0", rows)
+	}
+	if got := slots(f.owner); got != 3 {
+		t.Errorf("owner slots = %d, want 3", got)
+	}
+	if got := slots(f.other); got != 9 {
+		t.Errorf("other tenant slots = %d, want 9", got)
+	}
+}

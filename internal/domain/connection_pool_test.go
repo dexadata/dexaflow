@@ -1,0 +1,128 @@
+package domain
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The pool of a connection is the connection id under a fixed prefix (ADR
+// 0128 item 4), and only such a name is a connection pool.
+func TestConnectionPoolName(t *testing.T) {
+	if got := ConnectionPoolName("pg_main"); got != "connection:pg_main" {
+		t.Fatalf("ConnectionPoolName = %q, want connection:pg_main", got)
+	}
+	for name, want := range map[string]bool{
+		"connection:pg_main": true,
+		"connection:":        false, // the prefix alone names no connection
+		"connection":         false,
+		"pg_main":            false,
+		"default_pool":       false,
+		"":                   false,
+		"xconnection:pg":     false,
+	} {
+		if got := IsConnectionPool(name); got != want {
+			t.Errorf("IsConnectionPool(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// AssignConnectionPools puts every task that reads the source (plan and data)
+// in its source connection's pool, and leaves the commit task, a task that
+// already names that pool and every other task alone.
+func TestAssignConnectionPools(t *testing.T) {
+	tasks := streamTasks()
+	second := tasks[1]
+	second.TaskID, second.Pool = "orders.data_2", "connection:pg_main"
+	other := TaskSpec{TaskID: "notify", Type: TaskTypePython, Pool: "alerts"}
+	spec := streamDAG(append(tasks, second, other)...)
+
+	spec.AssignConnectionPools()
+
+	want := map[string]string{
+		"orders.plan":   "connection:pg_main",
+		"orders.data":   "connection:pg_main",
+		"orders.data_2": "connection:pg_main",
+		"orders.commit": "",
+		"notify":        "alerts",
+	}
+	for _, task := range spec.Tasks {
+		if task.Pool != want[task.TaskID] {
+			t.Errorf("task %s pool = %q, want %q", task.TaskID, task.Pool, want[task.TaskID])
+		}
+	}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("Validate() after AssignConnectionPools = %v, want nil", err)
+	}
+}
+
+// A task naming a stream the DAG does not define gets no pool: validation
+// reports the stream, not a pool.
+func TestAssignConnectionPoolsSkipsUnknownStream(t *testing.T) {
+	tasks := streamTasks()
+	tasks[1].Stream = &TaskStream{Name: "missing", Role: StreamRoleData}
+	spec := streamDAG(tasks...)
+	spec.AssignConnectionPools()
+	if spec.Tasks[1].Pool != "" {
+		t.Fatalf("pool = %q, want empty for an unknown stream", spec.Tasks[1].Pool)
+	}
+}
+
+// Two streams reading one connection share its pool; ConnectionPools lists
+// each pool once, sorted, and only for tasks that read.
+func TestConnectionPoolsAreDistinctAndSorted(t *testing.T) {
+	spec := streamDAG(streamTasks()...)
+	other := ordersStream()
+	other.Source.ConnID = "mysql_crm"
+	spec.Streams["customers"] = other
+	third := ordersStream()
+	spec.Streams["items"] = third // same source as orders
+	for _, name := range []string{"customers", "items"} {
+		for _, role := range []StreamRole{StreamRolePlan, StreamRoleData, StreamRoleCommit} {
+			spec.Tasks = append(spec.Tasks, TaskSpec{
+				TaskID: name + "." + string(role), Type: TaskTypeStream,
+				Stream: &TaskStream{Name: name, Role: role},
+			})
+		}
+	}
+	// Every stream writes to "lake", which no task reads: no pool for it.
+	spec.AssignConnectionPools()
+	got := spec.ConnectionPools()
+	want := []string{"connection:mysql_crm", "connection:pg_main"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ConnectionPools = %v, want %v", got, want)
+	}
+	if got := streamDAG(TaskSpec{TaskID: "a", Type: TaskTypePython}).ConnectionPools(); got != nil {
+		t.Fatalf("ConnectionPools of a DAG without streams = %v, want nil", got)
+	}
+}
+
+// A reading task that names any other pool would escape its connection's
+// limit, so validation refuses it, naming the pool it must use. The commit
+// task may name any pool.
+func TestStreamReaderPoolIsTheConnectionPool(t *testing.T) {
+	for _, role := range []StreamRole{StreamRolePlan, StreamRoleData} {
+		t.Run(string(role), func(t *testing.T) {
+			tasks := streamTasks()
+			for i := range tasks {
+				if tasks[i].Stream.Role == role {
+					tasks[i].Pool = "default_pool"
+				}
+			}
+			err := streamDAG(tasks...).Validate()
+			if err == nil {
+				t.Fatal("Validate() = nil, want a refusal for a reader outside its connection pool")
+			}
+			for _, part := range []string{`"orders.` + string(role) + `"`, `"default_pool"`, `"connection:pg_main"`} {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("error %q does not name %s", err, part)
+				}
+			}
+		})
+	}
+	tasks := streamTasks()
+	tasks[2].Pool = "lake_writes"
+	if err := streamDAG(tasks...).Validate(); err != nil {
+		t.Fatalf("Validate() with a commit task in its own pool = %v, want nil", err)
+	}
+}
