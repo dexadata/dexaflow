@@ -30,7 +30,9 @@ mod iceberg;
 mod layout;
 mod pointer;
 mod sink;
+mod staging;
 mod writer;
 
 pub use sink::{Clock, DEFAULT_RETENTION, MIN_RETENTION, ParquetSink, TableFile};
+pub use staging::ParquetStaging;
 pub use writer::{Codec, ParquetWriter, WriterOptions};

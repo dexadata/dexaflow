@@ -1,0 +1,299 @@
+//! The GoogleSQL the REST warehouse runs. Every name in it was checked by
+//! [`crate::TableId`] or [`crate::quote_column`]; every value that comes
+//! from the stream (commit id, cursor, generation) is a query parameter.
+
+use std::fmt::Write as _;
+
+use dexaflow_engine_core::{Expected, LoadMode};
+
+use crate::warehouse::{Publish, Tables};
+use crate::{TableId, quote_column};
+
+/// The message the publish raises when the precondition does not hold.
+pub(crate) const CONFLICT: &str = "dexaflow-conflict";
+
+/// The message the publish raises when the head table is not one row.
+pub(crate) const BAD_HEAD: &str = "dexaflow-head-is-not-one-row";
+
+/// How long an unpublished stage table lives.
+pub(crate) const STAGE_DAYS: u32 = 7;
+
+pub(crate) fn head(t: &Tables) -> String {
+    format!("SELECT commit_id, cursor FROM {}", t.head.sql())
+}
+
+pub(crate) fn committed(t: &Tables) -> String {
+    format!(
+        "SELECT COUNT(*) FROM {} WHERE commit_id = @commit_id",
+        t.log.sql()
+    )
+}
+
+pub(crate) fn prepare(t: &Tables, stage: Option<&TableId>) -> String {
+    let mut s = format!(
+        "CREATE TABLE IF NOT EXISTS {} AS SELECT CAST(NULL AS STRING) AS commit_id, \
+         CAST(NULL AS STRING) AS cursor, CAST(NULL AS TIMESTAMP) AS published_at;\n\
+         CREATE TABLE IF NOT EXISTS {} (commit_id STRING NOT NULL, stream STRING NOT NULL, \
+         generation STRING NOT NULL, cursor STRING, row_count INT64 NOT NULL, \
+         published_at TIMESTAMP NOT NULL);",
+        t.head.sql(),
+        t.log.sql()
+    );
+    if let Some(stage) = stage {
+        let _ = write!(
+            s,
+            "\nCREATE TABLE IF NOT EXISTS {} LIKE {};",
+            t.target.sql(),
+            stage.sql()
+        );
+    }
+    s
+}
+
+pub(crate) fn expire_stage(stage: &TableId) -> String {
+    format!(
+        "ALTER TABLE {} SET OPTIONS (expiration_timestamp = \
+         TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL {STAGE_DAYS} DAY))",
+        stage.sql()
+    )
+}
+
+pub(crate) fn drop_table(t: &TableId) -> String {
+    format!("DROP TABLE IF EXISTS {}", t.sql())
+}
+
+fn check(expected: &Expected) -> &'static str {
+    match expected {
+        Expected::Cursor(Some(_)) => "cursor = @expected",
+        Expected::Cursor(None) => "cursor IS NULL",
+        Expected::Replaces(Some(_)) => "commit_id = @expected",
+        Expected::Replaces(None) => "commit_id IS NULL",
+    }
+}
+
+/// The publish transaction (ADR 0127 item 6). Its last statement's single
+/// value is `applied` or `already_applied`.
+///
+/// # Errors
+///
+/// When a column name cannot be quoted.
+pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error> {
+    let t = &p.tables;
+    let mut s = format!(
+        "BEGIN TRANSACTION;\n\
+         IF EXISTS (SELECT 1 FROM {log} WHERE commit_id = @commit_id) THEN\n\
+         \x20 COMMIT TRANSACTION;\n\
+         \x20 SELECT 'already_applied' AS outcome;\n\
+         \x20 RETURN;\n\
+         END IF;\n\
+         IF (SELECT COUNT(*) FROM {head}) != 1 THEN\n\
+         \x20 ROLLBACK TRANSACTION;\n\
+         \x20 RAISE USING MESSAGE = '{BAD_HEAD}';\n\
+         END IF;\n\
+         IF NOT EXISTS (SELECT 1 FROM {head} WHERE {check}) THEN\n\
+         \x20 ROLLBACK TRANSACTION;\n\
+         \x20 RAISE USING MESSAGE = '{CONFLICT}';\n\
+         END IF;\n",
+        log = t.log.sql(),
+        head = t.head.sql(),
+        check = check(&p.expected),
+    );
+    if p.mode == LoadMode::Replace {
+        let _ = writeln!(s, "DELETE FROM {} WHERE TRUE;", t.target.sql());
+    }
+    if let Some(stage) = &p.stage {
+        let cols = p
+            .columns
+            .iter()
+            .map(|c| quote_column(c))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", ");
+        let _ = writeln!(
+            s,
+            "INSERT INTO {} ({cols}) SELECT {cols} FROM {};",
+            t.target.sql(),
+            stage.sql()
+        );
+    }
+    let cursor = if p.cursor_to.is_some() {
+        "@cursor_to"
+    } else {
+        "CAST(NULL AS STRING)"
+    };
+    let _ = write!(
+        s,
+        "UPDATE {head} SET commit_id = @commit_id, cursor = {cursor}, \
+         published_at = CURRENT_TIMESTAMP() WHERE TRUE;\n\
+         INSERT INTO {log} (commit_id, stream, generation, cursor, row_count, published_at) \
+         VALUES (@commit_id, @stream, @generation, {cursor}, @rows, CURRENT_TIMESTAMP());\n\
+         COMMIT TRANSACTION;\n\
+         SELECT 'applied' AS outcome;",
+        head = t.head.sql(),
+        log = t.log.sql(),
+    );
+    Ok(s)
+}
+
+/// The named parameters of [`publish`]: `(name, type, value)`.
+pub(crate) fn publish_params(p: &Publish) -> Vec<(&'static str, &'static str, String)> {
+    let mut v = vec![
+        ("commit_id", "STRING", p.commit_id.to_string()),
+        ("stream", "STRING", p.stream.clone()),
+        ("generation", "STRING", p.generation.clone()),
+        ("rows", "INT64", p.rows.to_string()),
+    ];
+    match &p.expected {
+        Expected::Cursor(Some(c)) => v.push(("expected", "STRING", c.0.clone())),
+        Expected::Replaces(Some(id)) => v.push(("expected", "STRING", id.to_string())),
+        Expected::Cursor(None) | Expected::Replaces(None) => {}
+    }
+    if let Some(c) = &p.cursor_to {
+        v.push(("cursor_to", "STRING", c.0.clone()));
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use dexaflow_engine_core::{CommitId, Cursor};
+
+    use super::*;
+
+    fn tables() -> Tables {
+        Tables::of(TableId::new("p", "d", "t").unwrap()).unwrap()
+    }
+
+    fn publish_of(mode: LoadMode, expected: Expected, stage: bool) -> Publish {
+        let t = tables();
+        let id = CommitId::parse(&"c".repeat(64)).unwrap();
+        Publish {
+            stage: stage.then(|| t.stage(&id).unwrap()),
+            tables: t,
+            columns: vec!["id".into(), "order total".into()],
+            mode,
+            expected,
+            commit_id: id,
+            cursor_to: Some(Cursor(r#"{"type":"integer","value":9}"#.into())),
+            stream: "a/b/c".into(),
+            generation: "g".into(),
+            rows: 3,
+        }
+    }
+
+    #[test]
+    fn an_incremental_append_checks_the_cursor_and_inserts_by_name() {
+        let p = publish_of(
+            LoadMode::Append,
+            Expected::Cursor(Some(Cursor("x".into()))),
+            true,
+        );
+        let sql = publish(&p).unwrap();
+        let stage = "`p.d._dexaflow_t_stage_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc`";
+        assert_eq!(
+            sql,
+            format!(
+                "BEGIN TRANSACTION;
+IF EXISTS (SELECT 1 FROM `p.d._dexaflow_t_log` WHERE commit_id = @commit_id) THEN
+  COMMIT TRANSACTION;
+  SELECT 'already_applied' AS outcome;
+  RETURN;
+END IF;
+IF (SELECT COUNT(*) FROM `p.d._dexaflow_t_head`) != 1 THEN
+  ROLLBACK TRANSACTION;
+  RAISE USING MESSAGE = 'dexaflow-head-is-not-one-row';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM `p.d._dexaflow_t_head` WHERE cursor = @expected) THEN
+  ROLLBACK TRANSACTION;
+  RAISE USING MESSAGE = 'dexaflow-conflict';
+END IF;
+INSERT INTO `p.d.t` (`id`, `order total`) SELECT `id`, `order total` FROM {stage};
+UPDATE `p.d._dexaflow_t_head` SET commit_id = @commit_id, cursor = @cursor_to, published_at = CURRENT_TIMESTAMP() WHERE TRUE;
+INSERT INTO `p.d._dexaflow_t_log` (commit_id, stream, generation, cursor, row_count, published_at) VALUES (@commit_id, @stream, @generation, @cursor_to, @rows, CURRENT_TIMESTAMP());
+COMMIT TRANSACTION;
+SELECT 'applied' AS outcome;"
+            )
+        );
+        let params = publish_params(&p);
+        assert!(params.contains(&("expected", "STRING", "x".into())));
+        assert!(params.contains(&("rows", "INT64", "3".into())));
+        assert!(params.contains(&(
+            "cursor_to",
+            "STRING",
+            r#"{"type":"integer","value":9}"#.into()
+        )));
+    }
+
+    #[test]
+    fn a_replace_deletes_in_the_same_transaction_and_checks_the_last_commit() {
+        let mut p = publish_of(LoadMode::Replace, Expected::Replaces(None), true);
+        p.cursor_to = None;
+        let sql = publish(&p).unwrap();
+        assert!(sql.contains("WHERE commit_id IS NULL) THEN"), "{sql}");
+        let delete = sql.find("DELETE FROM `p.d.t` WHERE TRUE;").unwrap();
+        let insert = sql.find("INSERT INTO `p.d.t`").unwrap();
+        let commit = sql.rfind("COMMIT TRANSACTION").unwrap();
+        assert!(delete < insert && insert < commit, "{sql}");
+        assert!(sql.contains("cursor = CAST(NULL AS STRING)"), "{sql}");
+        let params = publish_params(&p);
+        assert!(
+            params
+                .iter()
+                .all(|(n, _, _)| *n != "expected" && *n != "cursor_to")
+        );
+    }
+
+    #[test]
+    fn a_generation_without_rows_moves_only_the_head() {
+        let p = publish_of(LoadMode::Append, Expected::Cursor(None), false);
+        let sql = publish(&p).unwrap();
+        assert!(!sql.contains("INSERT INTO `p.d.t`"), "{sql}");
+        assert!(sql.contains("WHERE cursor IS NULL) THEN"), "{sql}");
+        let mut p = publish_of(
+            LoadMode::Replace,
+            Expected::Replaces(Some(CommitId::parse(&"e".repeat(64)).unwrap())),
+            false,
+        );
+        p.columns.clear();
+        let sql = publish(&p).unwrap();
+        assert!(sql.contains("DELETE FROM `p.d.t` WHERE TRUE;"), "{sql}");
+        assert!(sql.contains("WHERE commit_id = @expected) THEN"), "{sql}");
+        assert!(publish_params(&p).contains(&("expected", "STRING", "e".repeat(64))));
+    }
+
+    #[test]
+    fn a_column_that_cannot_be_quoted_is_refused() {
+        let mut p = publish_of(LoadMode::Append, Expected::Cursor(None), true);
+        p.columns.push("a`b".into());
+        assert!(publish(&p).is_err());
+    }
+
+    #[test]
+    fn preparation_creates_the_head_with_its_one_row_and_the_target_like_the_stage() {
+        let t = tables();
+        let stage = t.stage(&CommitId::parse(&"a".repeat(64)).unwrap()).unwrap();
+        let sql = prepare(&t, Some(&stage));
+        assert!(
+            sql.starts_with("CREATE TABLE IF NOT EXISTS `p.d._dexaflow_t_head` AS SELECT"),
+            "{sql}"
+        );
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS `p.d._dexaflow_t_log` ("));
+        assert!(sql.ends_with(&format!(
+            "CREATE TABLE IF NOT EXISTS `p.d.t` LIKE {};",
+            stage.sql()
+        )));
+        assert!(!prepare(&t, None).contains("LIKE"));
+        assert_eq!(
+            head(&t),
+            "SELECT commit_id, cursor FROM `p.d._dexaflow_t_head`"
+        );
+        assert_eq!(
+            committed(&t),
+            "SELECT COUNT(*) FROM `p.d._dexaflow_t_log` WHERE commit_id = @commit_id"
+        );
+        assert_eq!(
+            drop_table(&stage),
+            format!("DROP TABLE IF EXISTS {}", stage.sql())
+        );
+        assert!(expire_stage(&stage).contains("INTERVAL 7 DAY"));
+    }
+}
