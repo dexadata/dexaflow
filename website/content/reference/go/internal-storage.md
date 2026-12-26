@@ -206,6 +206,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) DeleteDagRun\(ctx context.Context, tenant, dagID, runID string\) error](<#Repository.DeleteDagRun>)
   - [func \(r \*Repository\) DeleteExpiredCLIDeviceAuthorizations\(ctx context.Context\) \(int64, error\)](<#Repository.DeleteExpiredCLIDeviceAuthorizations>)
   - [func \(r \*Repository\) DeletePool\(ctx context.Context, tenant, name string\) error](<#Repository.DeletePool>)
+  - [func \(r \*Repository\) DeleteTaskInstance\(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex int\) error](<#Repository.DeleteTaskInstance>)
   - [func \(r \*Repository\) DeleteVariable\(ctx context.Context, tenant, key string\) error](<#Repository.DeleteVariable>)
   - [func \(r \*Repository\) EnsureIssuerUser\(ctx context.Context, tenant, email, provider, subject string, roles \[\]string\) \(found \*auth.User, ok bool, err error\)](<#Repository.EnsureIssuerUser>)
   - [func \(r \*Repository\) EnsureTenant\(ctx context.Context, name, displayName string, defaultPoolSlots int, limits domain.TenantLimitsUpdate\) \(created bool, err error\)](<#Repository.EnsureTenant>)
@@ -2522,6 +2523,17 @@ func (r *Repository) DeletePool(ctx context.Context, tenant, name string) error
 
 DeletePool removes a pool. It returns domain.ErrNotFound when none matched and domain.ErrConflict when the target is the implicit default pool — Airflow parity: the fallback pool the gate resolves to must never be deleted.
 
+<a name="Repository.DeleteTaskInstance"></a>
+### func \(\*Repository\) [DeleteTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_instance_delete.go#L24>)
+
+```go
+func (r *Repository) DeleteTaskInstance(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex int) error
+```
+
+DeleteTaskInstance removes one task instance \(one map index\) of a run, the Delete Task Instance action of the UI \(\#2909\). Its attempt history, state store and usage rows go with it. When it was the task's last map index in the run, the task's XCom goes too, index and stored values.
+
+Airflow deletes the row whatever the run is doing and lets its scheduler create a missing task instance again. Here only a finished run \(success or failed\) gives one up, with domain.ErrConflict otherwise: a queued or running run that lost a task instance would never schedule that task, nor the tasks downstream of it. A clear of the run brings the deleted task back \(restoreDeletedTaskInstances\), as Airflow's does.
+
 <a name="Repository.DeleteVariable"></a>
 ### func \(\*Repository\) [DeleteVariable](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L355>)
 
@@ -3288,7 +3300,7 @@ func (r *Repository) SetCurrentDagVersionAs(ctx context.Context, tenant string, 
 SetCurrentDagVersionAs is SetCurrentDagVersion for req, whose RequireDigest, while warn or enforce, the audit entry records with whether the target's image is pinned by digest \(\#1703\).
 
 <a name="Repository.SetDagRunNote"></a>
-### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L763>)
+### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L768>)
 
 ```go
 func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
@@ -3297,7 +3309,7 @@ func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID str
 SetDagRunNote stores a user's note on a run, from the UI's note editor \(\#2755\); a nil note clears it.
 
 <a name="Repository.SetDagRunState"></a>
-### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L683>)
+### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L688>)
 
 ```go
 func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
@@ -3342,7 +3354,7 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 SetPool creates or updates a pool \(its slot cap and description\). The is\_default flag is not writable through this path: only the seed migration marks the implicit default pool.
 
 <a name="Repository.SetTaskInstanceNote"></a>
-### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L784>)
+### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L789>)
 
 ```go
 func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
@@ -3351,7 +3363,7 @@ func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, run
 SetTaskInstanceNote stores a user's note on a task instance, from the UI's note editor \(\#2755\): on the map index given, or on every map index of the task when mapIndex is nil. A nil note clears it. A task the run does not have is domain.ErrNotFound.
 
 <a name="Repository.SetTaskInstanceState"></a>
-### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L744>)
+### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L749>)
 
 ```go
 func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
@@ -3414,7 +3426,7 @@ func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.
 SuspendTenant suspends the tenant, or changes the mode or reason of its suspension \(\#2181\). From then on no new run is created for it, manual or scheduled; its DAGs keep their own paused flag. Under stop it also fails the tenant's queued and running task instances; the scheduler repeats that on every tick, so an attempt dispatched while this call ran is stopped too. An unknown tenant is ErrNotFound and a suspension the engine cannot apply is ErrValidation.
 
 <a name="Repository.TaskInstancesForRuns"></a>
-### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L812>)
+### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L817>)
 
 ```go
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
