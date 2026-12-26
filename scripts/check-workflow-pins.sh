@@ -213,6 +213,11 @@ self_test() {
 	_unknown_pkg_exact() { _wf "$1" "      - run: go install -tags 'postgres' example.com/tool@v1.2.3"; }
 	_pseudo_version() { _wf "$1" "      - run: go install golang.org/x/exp/cmd/gorelease@v0.0.0-20250106191152-7588d65b2ba8"; }
 	_bad_pseudo_version() { _wf "$1" "      - run: go install golang.org/x/exp/cmd/gorelease@v0.0.0-2025-7588d65b"; }
+	_cargo_exact() { _wf "$1" "      - run: cargo install cargo-deny@0.22.3"; }
+	_cargo_exact_locked() { _wf "$1" "      - run: cargo install --locked cargo-deny@0.22.3"; }
+	_cargo_unversioned() { _wf "$1" "      - run: cargo install --locked cargo-deny"; }
+	_cargo_range() { _wf "$1" "      - run: cargo install --locked cargo-deny@^0.22"; }
+	_cargo_variable() { _wf "$1" "      - run: cargo install --locked \"\$2@\$3\""; }
 	_make_latest_var() { _makefile "$1" latest; }
 	_make_latest_literal() { printf 'tools:\n\tgo install example.com/tool@latest\n' >"$1/Makefile"; }
 	_commented_latest_is_fine() { _good_steps "$1"; printf '      # was: go install x@latest\n' >>"$1/.github/workflows/ci.yaml"; }
@@ -238,6 +243,11 @@ self_test() {
 	_case "an exact go install not in Make passes"    0 "every action is SHA-pinned" _unknown_pkg_exact
 	_case "a Go pseudo-version passes"                0 "every action is SHA-pinned" _pseudo_version
 	_case "a malformed pseudo-version is refused"     1 "gorelease@v0.0.0-2025-7588d65b is not an exact" _bad_pseudo_version
+	_case "an exact cargo install passes"             0 "every action is SHA-pinned" _cargo_exact
+	_case "cargo install is not read as go install"   0 "every action is SHA-pinned" _cargo_exact_locked
+	_case "cargo install with no version is refused"  1 "cargo install without an exact X.Y.Z" _cargo_unversioned
+	_case "cargo install with a range is refused"     1 "cargo install without an exact X.Y.Z" _cargo_range
+	_case "cargo install from a variable is refused"  1 "cargo install without an exact X.Y.Z" _cargo_variable
 	_case "a version read from go.mod passes"         0 "every action is SHA-pinned" _from_go_mod
 	_case "a Make hint naming the pin parses"         0 "every action is SHA-pinned" _make_echo_hint
 	_case "a Makefile VERSION ?= latest is refused"   1 "GOVULNCHECK_VERSION ?= latest" _make_latest_var
