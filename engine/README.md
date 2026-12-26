@@ -4,8 +4,22 @@ The Rust workspace of Dexa Engine, the native runtime of Dexaflow for
 `stream` and `remote` tasks. The design is in ADR 0126 to ADR 0129 under
 `website/content/project/adrs/`.
 
-It is experimental and nothing in Dexaflow calls it yet. The binary,
-`dexaflow-engine`, reports its version and refuses every other invocation.
+It is experimental and off by default. The binary, `dexaflow-engine`,
+reports its version (`--version`) and runs the stream mode the agent starts
+for a `stream` task (`stream`); no connector is compiled in yet.
+
+## Running it in the Local edition
+
+```sh
+cargo build --release --manifest-path engine/Cargo.toml
+DEXAFLOW_EXPERIMENTAL_ENGINE=true dexaflow lite --engine-bin engine/target/release/dexaflow-engine dags/orders
+```
+
+Lite finds the binary from `--engine-bin`, `DEXAFLOW_ENGINE_BINARY`, beside
+the `dexaflow` binary, `~/.dexaflow/bin`, `PATH` or `./bin`, runs tasks as
+subprocesses, and passes `DEXAFLOW_ENGINE_MAX_CONNECTIONS`
+(`--engine-max-connections`, default 2) to the agent, which writes it into the
+task file as `limits.max_connections`.
 
 ## Working here
 

@@ -81,6 +81,30 @@ ports) so there is no split brain.
 - `dexaflow lite --executor=subprocess dags/hello` — fast host loop (no image build).
 - `dexaflow db migrate|reset` — manage the Lite database (Airflow-style).
 
+### Dexa Engine in Lite (experimental)
+
+Lite runs `stream` tasks on the same `dexaflow-engine` binary the cluster
+uses, started by the agent with the same contract
+([ADR 0126](/project/adrs/0126-native-engine-runtime/)). It is off by default;
+turn it on for a run with the server's own switch:
+
+```sh
+DEXAFLOW_EXPERIMENTAL_ENGINE=true dexaflow lite dags/orders
+```
+
+- **Where the binary comes from.** `--engine-bin`, then `DEXAFLOW_ENGINE_BINARY`,
+  then the places the other Dexaflow binaries come from: beside the
+  `dexaflow` binary, `~/.dexaflow/bin`, `PATH`, then `./bin`. Lite downloads
+  nothing. From a checkout, build it with
+  `cargo build --release --manifest-path engine/Cargo.toml`. Lite prints the
+  path and version it found, and warns when the version differs from the CLI's.
+- **Executor.** No task image carries the engine yet, so with the engine on,
+  `--executor auto` runs tasks as subprocesses and `--executor k8s` is refused.
+- **Connections.** Lite has no pool per connection, so the connections one
+  stream task opens to its source are bounded inside the task:
+  `--engine-max-connections` (default 2, a snapshot's holder and one reader;
+  1 to 1024).
+
 It is deliberately simple, which has security implications:
 
 {{% alert title="Run Lite on a trusted network only" color="warning" %}}
