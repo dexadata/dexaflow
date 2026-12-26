@@ -95,6 +95,27 @@ Encrypt sensitive connection fields at rest with **AES-256-GCM**, using a
   move them with the connection secrets. `variable_encryption: decrypt`
   restores plaintext before a rollback.
 
+  **Note (2026-12-23, #2808):** a ciphertext is now bound to where it is
+  stored. The `v2` format (`v2:` before the base64) seals each value with its
+  table, column, tenant UUID and row key (the `conn_id`, the Variable key) as
+  AES-GCM additional data, each part length-prefixed, so a value copied to
+  another row, column or tenant fails to open, as if no key opened it. Reads
+  accept `v1` (no additional data) and `v2`; writes produce `v2`, and the boot
+  sweep rewrites `v1` values with the key rotation. The natural key, not the
+  row id, is bound, because an upsert seals the value before the row exists.
+  `secret_ciphertext_format: v1` makes writes and the sweep go back to `v1`
+  before a rollback below the release that reads `v2`. A later release may
+  refuse `v1` once every supported release writes `v2`.
+
+  What `v2` does not stop: until `v1` is refused, a `v1` value (from a
+  backup taken before the sweep, or an install that keeps `v1`) still opens
+  in any row. A value moved within its own row is not detected either: an
+  older ciphertext of the same row put back, or a row deleted and created
+  again with the same key, still opens, since nothing binds a version or the
+  row id. The fields stored in clear (host, login, port, type) are not
+  bound, so a database writer can still point a connection at another host.
+  Database write access stays a trusted boundary for those.
+
 ## Alternatives considered
 
 - **Plaintext + masking (as Variables):** rejected for connections — a `password`

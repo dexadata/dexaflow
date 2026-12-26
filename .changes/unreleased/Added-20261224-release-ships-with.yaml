@@ -1,0 +1,3 @@
+kind: Added
+body: '**Each release says what it ships** (#2836): the release notes open with a "Ships with" block naming the embedded Airflow UI bundle, the Task SDK and the Airflow core it requires, and the Python lines of the runtime images and of the data variant, each linking its Airflow release notes or PyPI page. The compatibility page gains a "What each release ships" table, one row per GA from 0.6.4 on, written from the pins at the cut.'
+time: 2026-12-24T00:30:00.000000+00:00

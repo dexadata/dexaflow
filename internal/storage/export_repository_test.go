@@ -8,6 +8,7 @@ func (r *Repository) Configure(opts ...Option) {
 	paused, single := r.pausedAtCreation, r.singleTenant
 	c := repoConfig{
 		cipher:           r.cipher,
+		format:           r.format,
 		varEncryption:    r.varEncryption,
 		extCoverage:      r.extCoverage,
 		pausedAtCreation: &paused,

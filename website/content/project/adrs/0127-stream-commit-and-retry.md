@@ -1,0 +1,139 @@
+---
+title: "ADR 0127: a stream publishes through one idempotent commit, so a retry or a late pod never duplicates or loses rows"
+linkTitle: "0127 · Stream commit and retry"
+weight: 1270
+description: "ADR 0127: the commit protocol of a stream task. Data tasks write attempt scoped staging files, one commit task publishes a manifest under a deterministic commit id in a step the sink makes atomic, the publish is a compare and set on the sink's stored cursor, and the kill injection suite is the proof."
+---
+
+**Status:** Accepted (2026-12-26)
+**Date:** 2026-12-26
+**Relates:** ADR 0022 (per run staging volume), ADR 0031 (the database is the truth), ADR 0051 (attempt epoch fence), ADR 0123 (SIGTERM and grace), ADR 0124 (task state store), ADR 0126, ADR 0128, ADR 0129
+
+## Context
+
+A stream (ADR 0126) reads a source in one or more data tasks and loads a
+sink. Dexaflow retries tasks, can place the same try again after an
+infrastructure failure (same try number, higher attempt epoch, ADR 0051),
+and can lose a node without a signal. A pod whose attempt was superseded
+may keep running until its next heartbeat. Any of these, met by a naive
+writer, duplicates rows or publishes half a load.
+
+Two systems are involved in every load: the sink and Dexaflow's own
+database. No transaction spans both, and a task process cannot ask the
+control plane "am I still the live attempt" and then act on the answer
+atomically. So correctness cannot rest on a check in Dexaflow followed by
+a write in the sink. It has to rest on one atomic step in the sink.
+
+## Decision
+
+1. **Three roles.** A stream compiles to a plan task, one or more data
+   tasks, and one commit task. Only the commit task changes what a reader
+   of the sink can see.
+2. **Generation.** A generation is one plan: the triple (DAG run id, try
+   number of the plan attempt, attempt epoch of the plan attempt). The
+   plan task returns it, with the manifest location, as its return value,
+   and the data and commit tasks read it from there. Clearing the plan
+   task starts a new generation. Clearing only a data task or only the
+   commit task keeps the generation, so a rerun commit finds its id
+   applied and changes nothing. No clear counter is added to the control
+   plane.
+3. **Staging is attempt scoped.** A data task writes only under
+   `<staging>/<stream>/<generation>/<task>/<try>.<epoch>/`. Try and epoch
+   together are unique per pod; the agent exports the epoch to the engine
+   (an additive change). The task's last act is a small done marker
+   listing its files, row counts and checksums. A file without a marker is
+   never read.
+4. **Which attempt wins.** A data task returns the path of its done marker
+   as its return value. That push is already fenced by the attempt epoch,
+   so only the live attempt's marker is recorded. The commit task reads
+   those return values and no directory listing: the manifest holds the
+   files of exactly those markers, and every other file is an orphan.
+5. **Commit id.** The commit id is a deterministic hash of (tenant, DAG,
+   stream, generation). The sink records it in the same atomic step that
+   publishes the data.
+6. **The publish is a compare and set.** The manifest carries
+   `cursor_from` (the sink's cursor the plan read) and `cursor_to`. The
+   publish step applies only if, atomically: the commit id is not already
+   recorded, and the sink's stored cursor equals `cursor_from`. Then:
+   - commit id already recorded: the commit task succeeds without
+     applying, and still performs items 8 and 9;
+   - stored cursor differs: another generation published first. The commit
+     task fails without retry and the run needs a new plan. This is what
+     stops two active runs, or an old run cleared after a newer one, from
+     publishing the same window twice or moving the cursor backward.
+   A full refresh has no cursor; its compare is on the commit id of the
+   generation it replaces.
+7. **Sink classes.** A sink connector declares one class per load mode:
+   - *transactional*: data, commit id and cursor are written in one
+     transaction (a database, a table format snapshot with properties).
+   - *idempotent*: the publish is one conditional write that carries the
+     commit id (a manifest object written with a create only
+     precondition, a load job whose id is derived from the commit id and
+     the try, since a failed job id cannot be reused).
+   - *at least once*: neither. The connector must say so, the compiler
+     warns, merge and incremental modes are refused on it, and a
+     superseded commit attempt can apply twice.
+   The guarantee of this ADR is the sink's atomic step and nothing else.
+8. **Cursor cache.** The sink's stored cursor is the truth. Dexaflow keeps
+   a copy written by the commit task after the publish. The **plan** task
+   of every run reads the cursor from the sink, repairs the copy if the
+   two differ, and plans from the sink's value.
+9. **Orphans.** After a successful publish, or after finding its commit id
+   applied, the commit task deletes the staging of its generation. A
+   retention job deletes staging older than a fixed age. Nothing in
+   staging is ever part of a result.
+10. **Early exit, not a fence.** Before the publish the commit task makes
+    one fenced write to its task state store (ADR 0124 item 4) and stops
+    if the write is refused because the attempt is no longer live. This
+    saves work and narrows the window; it is not what makes the protocol
+    correct.
+11. **Clear after commit.** Clearing the plan of a committed stream makes
+    a new generation. What that rerun does is the load mode's rule:
+    replace modes swap the previous generation's files or partition;
+    merge modes are idempotent by key; append mode adds the rows again,
+    and the documentation says that clearing an append stream repeats its
+    window.
+12. **Stop.** On SIGTERM (ADR 0123) a data task finishes or abandons the
+    file it is writing, writes no marker, and exits. An abandoned
+    multipart upload is aborted on a best effort basis and expires by
+    bucket lifecycle.
+13. **Proof.** A kill injection suite runs each sink class with a process
+    kill before and after every step above, with two commit attempts
+    racing, with a data task retried after the commit, and with two runs
+    of the same stream active at once. It asserts the exact row multiset
+    of the planned view in the sink and a cursor that never moves
+    backward. No sink ships without passing it.
+
+## Consequences
+
+- Exactly once visibility is a property of the sink class, stated in the
+  documentation per sink and per load mode, not a blanket promise.
+- Staging needs object storage or the per run staging volume (ADR 0022,
+  opt in, needs a shared volume); a stream cannot run without one.
+- A load holds up to twice its data size while staging and sink both
+  exist.
+- The first sink, Parquet files on object storage, is *idempotent*. Final
+  files stay where the data tasks wrote them; the publish is one manifest
+  object per generation written with a create only precondition, plus a
+  pointer to the current manifest updated by compare and set. The
+  guarantee holds for readers that follow the manifest. A reader that
+  lists the prefix sees orphans and files of unpublished generations, and
+  the documentation says so.
+- Two active runs of one incremental stream cannot both commit. Streams
+  default to one active run.
+
+## Alternatives considered
+
+- **Write straight into the sink from each data task.** Fast and simple,
+  and every retry is a duplicate.
+- **Rename a temporary directory.** Rename is not atomic on object
+  storage.
+- **Keep the cursor only in Dexaflow's database.** A crash between the
+  sink commit and the cursor write then repeats or skips a window, and
+  nothing detects it.
+- **Fence the commit by asking the control plane first.** A check
+  followed by a write in another system is not atomic; the superseded pod
+  can pass the check and publish after it lost the attempt.
+- **A clear counter per stream as the generation.** It needs a change in
+  the clear path of the control plane; the plan attempt's identity gives
+  the same property with what exists.

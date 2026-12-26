@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/secrets"
 )
@@ -41,27 +43,27 @@ func TestParseVariableEncryption(t *testing.T) {
 // reading the same row sees exactly what it wrote.
 func TestSealVariableOffStoresPlaintext(t *testing.T) {
 	r := &Repository{cipher: variableTestCipher(t, 1)}
-	got, err := r.sealVariable("postgres://u:p@db/x")
+	got, err := r.sealVariable("postgres://u:p@db/x", testVar)
 	if err != nil || got != "postgres://u:p@db/x" {
 		t.Fatalf("off mode must store the value as is, got %q, %v", got, err)
 	}
 	// Without a key the default still works, as it does today.
 	r = &Repository{}
-	if got, err := r.sealVariable("v"); err != nil || got != "v" {
+	if got, err := r.sealVariable("v", testVar); err != nil || got != "v" {
 		t.Fatalf("off mode without a key: %q, %v", got, err)
 	}
 }
 
 func TestSealVariableOnEncrypts(t *testing.T) {
 	r := &Repository{cipher: variableTestCipher(t, 1), varEncryption: VariableEncryptionOn}
-	stored, err := r.sealVariable("sk_live_123")
+	stored, err := r.sealVariable("sk_live_123", testVar)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(stored, VariableCiphertextPrefix) || strings.Contains(stored, "sk_live_123") {
 		t.Fatalf("on mode must store tagged ciphertext, got %q", stored)
 	}
-	plain, enc, err := r.openVariable(stored)
+	plain, enc, err := r.openVariable(stored, testVar)
 	if err != nil || !enc || plain != "sk_live_123" {
 		t.Fatalf("openVariable = %q, %v, %v", plain, enc, err)
 	}
@@ -71,7 +73,7 @@ func TestSealVariableOnEncrypts(t *testing.T) {
 // storing plaintext under "on" would be a silent downgrade (ADR 0019).
 func TestSealVariableOnWithoutKeyRefuses(t *testing.T) {
 	r := &Repository{varEncryption: VariableEncryptionOn}
-	if _, err := r.sealVariable("x"); !errors.Is(err, secrets.ErrNoKey) {
+	if _, err := r.sealVariable("x", testVar); !errors.Is(err, secrets.ErrNoKey) {
 		t.Fatalf("want ErrNoKey, got %v", err)
 	}
 }
@@ -81,7 +83,7 @@ func TestSealVariableOnWithoutKeyRefuses(t *testing.T) {
 func TestSealVariableRejectsTheReservedPrefix(t *testing.T) {
 	for _, mode := range []VariableEncryption{VariableEncryptionOff, VariableEncryptionOn, VariableEncryptionDecrypt} {
 		r := &Repository{cipher: variableTestCipher(t, 1), varEncryption: mode}
-		if _, err := r.sealVariable(VariableCiphertextPrefix + "abc"); !errors.Is(err, domain.ErrValidation) {
+		if _, err := r.sealVariable(VariableCiphertextPrefix+"abc", testVar); !errors.Is(err, domain.ErrValidation) {
 			t.Errorf("%s: want ErrValidation, got %v", mode, err)
 		}
 	}
@@ -89,7 +91,7 @@ func TestSealVariableRejectsTheReservedPrefix(t *testing.T) {
 
 func TestOpenVariableLegacyPlaintext(t *testing.T) {
 	for _, r := range []*Repository{{}, {cipher: variableTestCipher(t, 1), varEncryption: VariableEncryptionOn}} {
-		plain, enc, err := r.openVariable("plain value")
+		plain, enc, err := r.openVariable("plain value", testVar)
 		if err != nil || enc || plain != "plain value" {
 			t.Fatalf("a legacy plaintext row must read as is: %q, %v, %v", plain, enc, err)
 		}
@@ -98,21 +100,21 @@ func TestOpenVariableLegacyPlaintext(t *testing.T) {
 
 func TestOpenVariableEncryptedNeedsTheKey(t *testing.T) {
 	writer := &Repository{cipher: variableTestCipher(t, 1), varEncryption: VariableEncryptionOn}
-	stored, err := writer.sealVariable("v")
+	stored, err := writer.sealVariable("v", testVar)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := (&Repository{}).openVariable(stored); !errors.Is(err, secrets.ErrNoKey) {
+	if _, _, err := (&Repository{}).openVariable(stored, testVar); !errors.Is(err, secrets.ErrNoKey) {
 		t.Errorf("no key: want ErrNoKey, got %v", err)
 	}
 	// Off mode still reads what an earlier "on" wrote: turning encryption off
 	// never makes a stored value unreadable.
 	off := &Repository{cipher: variableTestCipher(t, 1)}
-	if plain, enc, err := off.openVariable(stored); err != nil || !enc || plain != "v" {
+	if plain, enc, err := off.openVariable(stored, testVar); err != nil || !enc || plain != "v" {
 		t.Errorf("off mode read: %q, %v, %v", plain, enc, err)
 	}
 	wrong := &Repository{cipher: variableTestCipher(t, 99)}
-	if _, _, err := wrong.openVariable(stored); err == nil {
+	if _, _, err := wrong.openVariable(stored, testVar); err == nil {
 		t.Error("a wrong key must fail, never return the ciphertext as the value")
 	}
 }
@@ -122,21 +124,24 @@ func TestOpenVariableEncryptedNeedsTheKey(t *testing.T) {
 // ErrValueUnreadable error naming the key.
 func TestListVariableMarksAnUnreadableValue(t *testing.T) {
 	writer := &Repository{cipher: variableTestCipher(t, 1), varEncryption: VariableEncryptionOn}
-	stored, err := writer.sealVariable("v")
+	stored, err := writer.sealVariable("v", varAt(pgtype.UUID{}, "ok"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	desc := "a note"
 	wrong := &Repository{cipher: variableTestCipher(t, 99)}
-	got := wrong.listVariable("lost", stored, &desc)
+	got := wrong.listVariable(pgtype.UUID{}, "lost", stored, &desc)
 	want := domain.Variable{Key: "lost", Description: "a note", Encrypted: true, Unreadable: true}
 	if got != want {
 		t.Errorf("listVariable = %+v, want %+v", got, want)
 	}
-	if _, err := wrong.toVariable("lost", stored, &desc); !errors.Is(err, domain.ErrValueUnreadable) || !strings.Contains(err.Error(), `"lost"`) {
+	if _, err := wrong.toVariable(pgtype.UUID{}, "lost", stored, &desc); !errors.Is(err, domain.ErrValueUnreadable) || !strings.Contains(err.Error(), `"lost"`) {
 		t.Errorf("toVariable = %v, want ErrValueUnreadable naming the key", err)
 	}
-	if got := writer.listVariable("ok", stored, nil); got.Unreadable || got.Value != "v" {
+	if got := writer.listVariable(pgtype.UUID{}, "ok", stored, nil); got.Unreadable || got.Value != "v" {
 		t.Errorf("readable listVariable = %+v", got)
 	}
 }
+
+// testVar is where the unit tests store a variable.
+var testVar = varAt(pgtype.UUID{}, "k")

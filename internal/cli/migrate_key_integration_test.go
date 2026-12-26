@@ -143,6 +143,10 @@ func seedRow(t *testing.T, dsn, connID, pwKey, extraKey string, seeded map[strin
 		t.Fatal(err)
 	}
 	defer func() { _ = c.Close(ctx) }()
+	var tenant string
+	if err := c.QueryRow(ctx, `SELECT id::text FROM tenants WHERE name = 'default'`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
 	var pw, ex *string
 	if pwKey != "" {
 		s, _ := cipherFor(t, pwKey).Encrypt("pw-" + connID)
@@ -150,7 +154,10 @@ func seedRow(t *testing.T, dsn, connID, pwKey, extraKey string, seeded map[strin
 		seeded[dsn+"|connections.password/"+connID] = "pw-" + connID
 	}
 	if extraKey != "" {
-		s, _ := cipherFor(t, extraKey).Encrypt(`{"conn":"` + connID + `"}`)
+		// The extra is in the v2 format, bound to its row as a 0.6.4 server
+		// seals it (#2808), the password in v1: a migration meets both.
+		s, _ := cipherFor(t, extraKey).EncryptBound(`{"conn":"`+connID+`"}`,
+			secrets.Binding{Table: "connections", Column: "extra", Tenant: tenant, Key: connID})
 		ex = &s
 		seeded[dsn+"|connections.extra/"+connID] = `{"conn":"` + connID + `"}`
 	}
@@ -219,7 +226,7 @@ func assertInvariant(t *testing.T, stateDir string, dsns []string, seeded map[st
 		for _, v := range vals {
 			count++
 			key := dsn + "|" + v.Column.String() + "/" + v.Label
-			plain, idx := secrets.OpenWith(all, v.Ciphertext)
+			plain, idx := secrets.OpenWithBound(all, v.Ciphertext, v.Binding())
 			if idx < 0 {
 				t.Errorf("I1: %s opens under no key the config records", key)
 				continue
@@ -228,7 +235,7 @@ func assertInvariant(t *testing.T, stateDir string, dsns []string, seeded map[st
 				t.Errorf("I2: %s is %q, seeded %q", key, plain, seeded[key])
 			}
 			if final {
-				if _, derr := encC.Decrypt(v.Ciphertext); derr != nil {
+				if _, derr := encC.DecryptBound(v.Ciphertext, v.Binding()); derr != nil {
 					t.Errorf("I3: %s does not open under secret_key alone", key)
 				}
 			}
@@ -736,7 +743,7 @@ func assertBootCanRead(t *testing.T, state, dsn string, wantPending bool) {
 		t.Fatal(err)
 	}
 	for _, v := range vals {
-		if _, idx := secrets.OpenWith(ciphers, v.Ciphertext); idx < 0 {
+		if _, idx := secrets.OpenWithBound(ciphers, v.Ciphertext, v.Binding()); idx < 0 {
 			t.Errorf("a Lite boot in this state cannot read %s of %s", v.Column.Column, v.Label)
 		}
 	}

@@ -3,6 +3,8 @@ package storage
 import (
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // TestAlertURLFallsBackToAURLHost pins the Composer-shaped alert connection: an
@@ -12,16 +14,16 @@ import (
 func TestAlertURLFallsBackToAURLHost(t *testing.T) {
 	r := &Repository{}
 	const host = "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k1&token=t1"
-	got, err := r.alertURL("chat", nil, host)
+	got, err := r.alertURL(pgtype.UUID{}, "chat", nil, host)
 	if err != nil || got != host {
 		t.Fatalf("alertURL = %q, %v; want the host %q", got, err, host)
 	}
 	empty := ""
-	if got, err := r.alertURL("chat", &empty, host); err != nil || got != host {
+	if got, err := r.alertURL(pgtype.UUID{}, "chat", &empty, host); err != nil || got != host {
 		t.Fatalf("empty password: alertURL = %q, %v; want the host", got, err)
 	}
 	for _, h := range []string{"", "chat.googleapis.com", "ftp://x"} {
-		if _, err := r.alertURL("chat", nil, h); err == nil || !strings.Contains(err.Error(), "chat") {
+		if _, err := r.alertURL(pgtype.UUID{}, "chat", nil, h); err == nil || !strings.Contains(err.Error(), "chat") {
 			t.Errorf("host %q: want an error naming the connection, got %v", h, err)
 		}
 	}

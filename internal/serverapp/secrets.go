@@ -7,6 +7,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/agent/secretsource"
 	"github.com/dexadata/dexaflow/internal/config"
+	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -28,6 +29,10 @@ func secretOptions(cfg *config.ServerConfig, logger *slog.Logger) ([]storage.Opt
 	if err != nil {
 		return nil, "", err
 	}
+	format, err := secrets.ParseFormat(cfg.SecretCiphertextFormat)
+	if err != nil {
+		return nil, "", err
+	}
 	if mode != storage.VariableEncryptionOff && cipher == nil {
 		return nil, "", fmt.Errorf("variable_encryption=%s requires a usable DEXAFLOW_SECRET_KEY (or LEOFLOW_SECRET_KEY); "+
 			"set the key, or set variable_encryption=off", mode)
@@ -36,7 +41,7 @@ func secretOptions(cfg *config.ServerConfig, logger *slog.Logger) ([]storage.Opt
 	if err != nil {
 		return nil, "", err
 	}
-	return append(coverage, storage.WithCipher(cipher), storage.WithVariableEncryption(mode)), mode, nil
+	return append(coverage, storage.WithCipher(cipher), storage.WithCiphertextFormat(format), storage.WithVariableEncryption(mode)), mode, nil
 }
 
 // convergeSecrets runs the boot sweeps over the stored secrets: the key
@@ -103,7 +108,7 @@ func finishKeyRotation(ctx context.Context, repo *storage.Repository, logger *sl
 	if msg == "" {
 		return
 	}
-	attrs := []any{"re_encrypted", res.Migrated, "skipped", res.Skipped, "unreadable", res.Unreadable}
+	attrs := []any{"re_encrypted", res.Migrated, "converted", res.Converted, "skipped", res.Skipped, "unreadable", res.Unreadable}
 	if err != nil {
 		attrs = append(attrs, "error", err)
 	}
@@ -125,6 +130,10 @@ func rotationOutcome(res storage.ReencryptResult, err error) (string, slog.Level
 	case res.Migrated > 0:
 		return "secret key rotation complete for the stored connections; " +
 			"remove the previous key from DEXAFLOW_SECRET_KEY once no other replica needs it", slog.LevelInfo
+	case res.Converted > 0:
+		// Only the ciphertext format changed (#2808): no key moved, so
+		// nothing here says a previous key may go.
+		return "converted the stored secrets to the configured secret_ciphertext_format", slog.LevelInfo
 	default:
 		return "", slog.LevelInfo
 	}

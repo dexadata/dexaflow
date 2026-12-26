@@ -144,6 +144,14 @@ func (r *racingReader) DecryptStale(ct string) (string, bool, error) {
 	return r.StaleReader.DecryptStale(ct)
 }
 
+func (r *racingReader) DecryptBoundStale(ct string, b secrets.Binding) (string, bool, error) {
+	if !r.done {
+		r.done = true
+		r.race()
+	}
+	return r.StaleReader.DecryptBoundStale(ct, b)
+}
+
 // A row the optimistic guard skipped was not moved by this pass, so the pass
 // is not complete and its result must say so (ADR 0065 gap 1). It used to be
 // logged and dropped, and the caller printed "rotation complete".

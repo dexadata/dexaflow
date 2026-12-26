@@ -135,6 +135,10 @@ this page.
 - [ADR 0123: a stopped task gets SIGTERM and a grace before its process group is killed, so an operator's on_kill runs](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/) (Accepted)
 - [ADR 0124: a task instance has a state store that survives its retries, so a resumable operator reattaches to its external job](/project/adrs/0124-task-state-store/) (Accepted)
 - [ADR 0125: a source-mode version may carry a source package of the files beside its DAG source, checked at register and extracted by the agent of a dedicated pod](/project/adrs/0125-source-mode-packages/) (Proposed)
+- [ADR 0126: Dexa Engine, a native runtime beside the Python runtime, runs stream and remote tasks with no interpreter](/project/adrs/0126-native-engine-runtime/) (Accepted)
+- [ADR 0127: a stream publishes through one idempotent commit, so a retry or a late pod never duplicates or loses rows](/project/adrs/0127-stream-commit-and-retry/) (Accepted)
+- [ADR 0128: a stream reads one consistent view of its source and maps types by a written table, so splits and retries agree on the data](/project/adrs/0128-stream-read-consistency-and-types/) (Accepted)
+- [ADR 0129: one connector contract in Arrow batches with a conformance kit, so sources and sinks are added without changing the engine](/project/adrs/0129-connector-contract-and-conformance/) (Accepted)
 
 ## Template
 
