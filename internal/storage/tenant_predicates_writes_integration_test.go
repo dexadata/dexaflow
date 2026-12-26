@@ -3,6 +3,7 @@
 package storage_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -393,7 +394,7 @@ func TestInsertPoolIfAbsentIsPerTenantIntegration(t *testing.T) {
 		}
 		return rows
 	}
-	t.Cleanup(func() { f.exec(t, `DELETE FROM pools WHERE name = $1`, name) })
+	t.Cleanup(func() { _, _ = f.pg.Pool.Exec(context.Background(), `DELETE FROM pools WHERE name = $1`, name) })
 	if rows := insert(f.owner, 3); rows != 1 {
 		t.Fatalf("owner insert rows = %d, want 1", rows)
 	}

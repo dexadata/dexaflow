@@ -21,6 +21,14 @@ ON CONFLICT (tenant_id, name) DO UPDATE SET
     description = EXCLUDED.description,
     updated_at = now();
 
+-- name: InsertPoolIfAbsent :execrows
+-- The pool of a connection a new version's stream reads (ADR 0128 item 4),
+-- created by the register when the tenant has none. An existing pool is never
+-- changed: its slots are the operator's limit for that source.
+INSERT INTO pools (tenant_id, name, slots, description)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (tenant_id, name) DO NOTHING;
+
 -- name: DeletePool :execrows
 -- The implicit default pool is never deletable (Airflow parity): the guard is in
 -- the query so a direct call cannot orphan the fallback pool the gate resolves to.

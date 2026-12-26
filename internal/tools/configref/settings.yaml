@@ -1193,6 +1193,20 @@ settings:
       edition without pools, or to `true` to use pools on another edition. With
       pools off, `server.pools_read_only` and `scheduler.pool_starvation_threshold`
       have no effect. See [Pools](/operate/pools/).
+  scheduler.pools.connection_slots:
+    edition: Cluster
+    description: >-
+      The read limit of a connection a stream task reads, for a connection whose
+      pool does not exist yet ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)).
+      The plan and data tasks of a stream draw on the pool named
+      `connection:<conn_id>` of their source connection, a data task taking as many
+      slots as the connections it opens, so every stream on one source shares the
+      limit. Registering a version that reads a connection with no such pool creates
+      it with this many slots; an existing pool is never changed, so a source's
+      limit is set by editing its pool. `0` creates none, and the readers of an
+      undefined connection pool then share `default_pool` (they never run
+      unlimited). Negative fails boot. Only with `scheduler.pools.enabled` and
+      `experimental.engine`.
   scheduler.pool_starvation_threshold:
     edition: Cluster
     description: >-

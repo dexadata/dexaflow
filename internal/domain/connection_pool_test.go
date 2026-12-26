@@ -34,7 +34,7 @@ func TestAssignConnectionPools(t *testing.T) {
 	tasks := streamTasks()
 	second := tasks[1]
 	second.TaskID, second.Pool = "orders.data_2", "connection:pg_main"
-	other := TaskSpec{TaskID: "notify", Type: TaskTypePython, Pool: "alerts"}
+	other := TaskSpec{TaskID: "notify", Type: TaskTypePython, Entrypoint: "dag:notify", Pool: "alerts"}
 	spec := streamDAG(append(tasks, second, other)...)
 
 	spec.AssignConnectionPools()

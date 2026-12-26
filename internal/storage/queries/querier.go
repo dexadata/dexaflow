@@ -630,6 +630,10 @@ type Querier interface {
 	// (oidc_provider, oidc_subject) constraint makes a concurrent double-provision
 	// surface as a conflict rather than a duplicate identity.
 	InsertOIDCUser(ctx context.Context, arg InsertOIDCUserParams) (InsertOIDCUserRow, error)
+	// The pool of a connection a new version's stream reads (ADR 0128 item 4),
+	// created by the register when the tenant has none. An existing pool is never
+	// changed: its slots are the operator's limit for that source.
+	InsertPoolIfAbsent(ctx context.Context, arg InsertPoolIfAbsentParams) (int64, error)
 	// Service API (#1283): create a tenant by name, or do nothing when it exists.
 	// Zero rows affected means it already existed.
 	InsertTenantIfMissing(ctx context.Context, arg InsertTenantIfMissingParams) (int64, error)

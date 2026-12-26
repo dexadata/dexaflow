@@ -176,6 +176,8 @@ type specAdmission struct {
 	// engineTasks is experimental.engine: off, a version with an engine task
 	// is refused (domain.CheckEngineTasks).
 	engineTasks bool
+	// connectionPoolSlots is ExecutionDeps.ConnectionPoolSlots.
+	connectionPoolSlots int
 }
 
 // secretUseGate is the gate a register or rollback by the request's
@@ -338,6 +340,9 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 	}
 	// Only the register's secret-use gate marks a version declared-only.
 	spec.ClearServerStamps()
+	// A stream's readers draw on their source connection's pool (ADR 0128
+	// item 4), part of the spec the hash covers.
+	spec.AssignConnectionPools()
 	warnings, aerr := admission.checkWarn(&spec, tenantOf(c), stageRegister, dryRun != nil)
 	if aerr != nil {
 		AbortProblem(c, http.StatusBadRequest, "invalid dag spec", aerr.Error())
@@ -355,8 +360,9 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 	stamp, marked := secretStamp(admission.secretUseGate(c))
 	got, err := repo.RegisterDagVersionAs(c.Request.Context(), tenantOf(c), domain.DagRegistration{
 		Spec: spec, SpecHash: hash, ActorUserID: actorOf(c), IsPaused: paused, DryRun: dryRun != nil, PromotedFrom: promoted, BuildInfo: buildInfo,
-		RequireDigest: admission.digest.mode,
-		SecretGate:    stamp,
+		RequireDigest:       admission.digest.mode,
+		SecretGate:          stamp,
+		ConnectionPoolSlots: admission.connectionPoolSlots,
 	})
 	if err != nil {
 		handleRepoError(c, err)
@@ -364,6 +370,9 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 	}
 	if got.SpecHash != "" {
 		hash = got.SpecHash
+	}
+	for _, pool := range got.CreatedPools {
+		warnings = append(warnings, fmt.Sprintf("created pool %s with %d slots: it limits the concurrent reads of every stream on that connection; edit the pool to change the limit", pool, admission.connectionPoolSlots))
 	}
 	for _, kind := range *marked {
 		warnings = append(warnings, fmt.Sprintf("this version's tasks receive only the %s they declare: without use:%s a deploy cannot give the DAG the whole %s vault its current version does not receive", kind, strings.TrimSuffix(kind, "s"), strings.TrimSuffix(kind, "s")))

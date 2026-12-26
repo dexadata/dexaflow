@@ -23,6 +23,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/config"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/observability"
+	"github.com/dexadata/dexaflow/internal/secrets"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
@@ -42,7 +43,11 @@ func TestConnectionPoolSlotsWiringAgainstPostgres(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pg.Close)
-	repo := storage.NewRepository(pg)
+	cipher, err := secrets.NewAESGCM([]byte("connection-pool-wiring-key-0123!"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := storage.NewRepository(pg, storage.WithCipher(cipher))
 	suffix := time.Now().UnixNano()
 	email := fmt.Sprintf("connpool_%d@example.com", suffix)
 	const password = "conn-pool-wiring-pw-1"
