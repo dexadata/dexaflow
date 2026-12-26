@@ -219,3 +219,32 @@ func TestTokenFlagHelpPointsAwayFromArgv(t *testing.T) {
 		}
 	}
 }
+
+// TestCreateDeployTokenLimitedToDAGs: --dag-ids sends the patterns, so the
+// token deploys only those DAGs (#2817); it needs --scope deploy.
+func TestCreateDeployTokenLimitedToDAGs(t *testing.T) {
+	isolatedHome(t)
+	fake := &tokensServer{}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	if _, errOut, err := run(t, "auth", "create-token", "--server", srv.URL, "--token", "session-jwt",
+		"--scope", "deploy", "--name", "ci-a", "--dag-ids", "team_a_*,report"); err != nil {
+		t.Fatalf("create-token: %v (%s)", err, errOut)
+	}
+	ids, _ := fake.creates[0]["dag_ids"].([]any)
+	if len(ids) != 2 || ids[0] != "team_a_*" || ids[1] != "report" {
+		t.Errorf("create body = %v, want dag_ids", fake.creates[0])
+	}
+	for name, extra := range map[string][]string{
+		"without scope": {"--dag-ids", "etl"},
+		"read scope":    {"--scope", "read", "--name", "ci", "--dag-ids", "etl"},
+	} {
+		args := append([]string{"auth", "create-token", "--server", srv.URL, "--token", "t"}, extra...)
+		if _, _, err := run(t, args...); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+	if len(fake.creates) != 1 {
+		t.Errorf("a refused command reached the server: %v", fake.creates)
+	}
+}

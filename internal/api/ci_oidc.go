@@ -76,6 +76,7 @@ type ciTokenResponse struct {
 	Tenant      string    `json:"tenant"`
 	Role        string    `json:"role"`
 	Scopes      []string  `json:"scopes"`
+	DagIDs      []string  `json:"dag_ids,omitempty"`
 }
 
 // ciTokenDeps is what the exchange needs.
@@ -219,6 +220,7 @@ func (d *ciTokenDeps) issue(c *gin.Context, id *cioidc.Identity) {
 	ctx := c.Request.Context()
 	tok, exp, err := auth.MintCISession(d.secret, d.ttl, d.now(), auth.CISession{
 		Issuer: id.Issuer, Fingerprint: id.Fingerprint, Tenant: id.Tenant, Subject: id.Subject, Role: id.Role, Scopes: id.Scopes,
+		DagIDs: id.DagIDs,
 	})
 	if err != nil {
 		d.refuse(c, id, err)
@@ -226,11 +228,11 @@ func (d *ciTokenDeps) issue(c *gin.Context, id *cioidc.Identity) {
 	}
 	d.count(id.Issuer, ciOutcomeIssued)
 	d.logger.InfoContext(ctx, "ci oidc session issued", "issuer", id.Issuer, "tenant", id.Tenant, "subject", id.Subject,
-		"role", id.Role, "scopes", id.Scopes, "expires_at", exp)
+		"role", id.Role, "scopes", id.Scopes, "dag_ids", id.DagIDs, "expires_at", exp)
 	d.record(ctx, id.Tenant, id.Issuer, id.Subject, id.Role, "success", ciOutcomeIssued)
 	c.JSON(http.StatusOK, ciTokenResponse{
 		AccessToken: tok, TokenType: "Bearer", ExpiresIn: int(d.ttl / time.Second), ExpiresAt: exp,
-		Issuer: id.Issuer, Tenant: id.Tenant, Role: id.Role, Scopes: id.Scopes,
+		Issuer: id.Issuer, Tenant: id.Tenant, Role: id.Role, Scopes: id.Scopes, DagIDs: id.DagIDs,
 	})
 }
 

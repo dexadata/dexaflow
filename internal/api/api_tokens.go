@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +39,7 @@ var apiTokenName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 // name is domain.ErrConflict; a token not found under the owner limit is
 // domain.ErrNotFound.
 type TokenStore interface {
-	CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes []string, expiresAt time.Time) (auth.APIToken, error)
+	CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs []string, expiresAt time.Time) (auth.APIToken, error)
 	ListAPITokens(ctx context.Context, tenant, ownerID string, limit, offset int) ([]auth.APIToken, int, error)
 	RevokeAPIToken(ctx context.Context, tenant, id, ownerID string) (auth.APIToken, error)
 }
@@ -48,6 +49,9 @@ type createAPITokenBody struct {
 	Name             string `json:"name"`
 	Scope            string `json:"scope"`
 	ExpiresInSeconds *int64 `json:"expires_in_seconds"`
+	// DagIDs limits a deploy token to the DAGs matching these patterns
+	// (#2817); empty is every DAG its owner may deploy.
+	DagIDs []string `json:"dag_ids"`
 }
 
 // apiTokenDTO describes a token. Token is set only in the create response,
@@ -57,6 +61,7 @@ type apiTokenDTO struct {
 	Name       string   `json:"name"`
 	Scopes     []string `json:"scopes"`
 	OwnerEmail string   `json:"owner_email,omitempty"`
+	DagIDs     []string `json:"dag_ids,omitempty"`
 	CreatedAt  string   `json:"created_at"`
 	ExpiresAt  string   `json:"expires_at"`
 	LastUsedAt *string  `json:"last_used_at"`
@@ -70,7 +75,7 @@ type apiTokenCollectionDTO struct {
 
 func toAPITokenDTO(t auth.APIToken) apiTokenDTO {
 	out := apiTokenDTO{
-		ID: t.ID, Name: t.Name, Scopes: t.Scopes, OwnerEmail: t.UserEmail,
+		ID: t.ID, Name: t.Name, Scopes: t.Scopes, OwnerEmail: t.UserEmail, DagIDs: t.DagIDs,
 		CreatedAt: t.CreatedAt.UTC().Format(time.RFC3339),
 		ExpiresAt: t.ExpiresAt.UTC().Format(time.RFC3339),
 	}
@@ -131,20 +136,28 @@ func createAPITokenHandler(store TokenStore, audit AuthAuditWriter, maxTTL time.
 			AbortProblem(c, http.StatusForbidden, "forbidden", "your roles do not allow what a "+req.Scope+" token does")
 			return
 		}
+		if !withinDAGLimit(user, req.DagIDs) {
+			AbortProblem(c, http.StatusForbidden, "forbidden", "your credential deploys only the DAGs matching "+strings.Join(user.DagIDs, ", ")+": a token you create must name dag_ids among those")
+			return
+		}
 		plain, hash, err := auth.NewAPIToken()
 		if err != nil {
 			AbortProblemCause(c, http.StatusInternalServerError, "internal error", "the token could not be generated", err)
 			return
 		}
-		tok, err := store.CreateAPIToken(c.Request.Context(), user.TenantID, user.ID, req.Name, hash, scopes, time.Now().Add(ttl))
+		tok, err := store.CreateAPIToken(c.Request.Context(), user.TenantID, user.ID, req.Name, hash, scopes, req.DagIDs, time.Now().Add(ttl))
 		if err != nil {
 			handleRepoError(c, err)
 			return
 		}
-		recordTokenEvent(c, audit, user, "api_token.create", tok, map[string]string{
+		extra := map[string]string{
 			"token_owner_id": tok.UserID,
 			"scopes":         strings.Join(tok.Scopes, " "), "expires_at": tok.ExpiresAt.UTC().Format(time.RFC3339),
-		})
+		}
+		if len(tok.DagIDs) > 0 {
+			extra["dag_ids"] = strings.Join(tok.DagIDs, " ")
+		}
+		recordTokenEvent(c, audit, user, "api_token.create", tok, extra)
 		out := toAPITokenDTO(tok)
 		out.Token = plain
 		c.JSON(http.StatusCreated, out)
@@ -181,7 +194,32 @@ func parseCreateAPIToken(c *gin.Context, maxTTL time.Duration) (createAPITokenBo
 		}
 		ttl = time.Duration(secs) * time.Second
 	}
+	if len(req.DagIDs) > 0 && req.Scope != "deploy" {
+		return req, nil, 0, errors.New("dag_ids limits what a token deploys: it needs the deploy scope")
+	}
+	if err := auth.ValidateDagIDPatterns(req.DagIDs); err != nil {
+		return req, nil, 0, err
+	}
 	return req, scopes, ttl, nil
+}
+
+// withinDAGLimit reports whether a token limited to dagIDs stays inside the
+// DAG limit of user, who creates it: a caller with no limit may create any,
+// and a limited caller only one that names some of its own patterns, so a
+// token is never wider than the credential that made it.
+func withinDAGLimit(user *auth.User, dagIDs []string) bool {
+	if len(user.DagIDs) == 0 {
+		return true
+	}
+	if len(dagIDs) == 0 {
+		return false
+	}
+	for _, p := range dagIDs {
+		if !slices.Contains(user.DagIDs, p) {
+			return false
+		}
+	}
+	return true
 }
 
 // mayHoldScope reports whether user's roles allow what a token of scope

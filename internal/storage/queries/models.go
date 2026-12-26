@@ -163,6 +163,7 @@ type ApiToken struct {
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+	DagIds     []string           `json:"dag_ids"`
 }
 
 type AuditLog struct {

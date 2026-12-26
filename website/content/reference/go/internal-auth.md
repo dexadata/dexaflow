@@ -28,6 +28,7 @@ Package auth provides JWT authentication, password hashing, the RBAC permission 
 - [func NewAPIToken\(\) \(token, hash string, err error\)](<#NewAPIToken>)
 - [func RefuseLogin\(reason string\) error](<#RefuseLogin>)
 - [func SpendPasswordCheck\(password string\)](<#SpendPasswordCheck>)
+- [func ValidateDagIDPatterns\(patterns \[\]string\) error](<#ValidateDagIDPatterns>)
 - [func VerifyPassword\(hash, password string\) bool](<#VerifyPassword>)
 - [type APIToken](<#APIToken>)
 - [type APITokenAuthenticator](<#APITokenAuthenticator>)
@@ -177,6 +178,12 @@ const DevTokenSubject = "leoflow-dev"
 const LegacyAdminEmail = "admin@leoflow.local"
 ```
 
+<a name="MaxDagIDPatterns"></a>MaxDagIDPatterns bounds how many dag\_ids one credential may carry.
+
+```go
+const MaxDagIDPatterns = 50
+```
+
 <a name="MaxPasswordBytes"></a>MaxPasswordBytes is the longest password bcrypt hashes: it refuses a longer one rather than cutting it.
 
 ```go
@@ -294,7 +301,7 @@ var ErrUserNotFound = errors.New("user not found")
 ```
 
 <a name="APITokenScopes"></a>
-## func [APITokenScopes](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L67>)
+## func [APITokenScopes](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L70>)
 
 ```go
 func APITokenScopes(scope string) ([]string, bool)
@@ -321,7 +328,7 @@ func AddressBucket(ip string) string
 AddressBucket is the rate\-limit key of a client address: an IPv4 address \(or an IPv4\-mapped IPv6 one\) as is, and an IPv6 address by its /64, the smallest block one subscriber is usually given, so rotating addresses within it does not buy a fresh budget. Anything that does not parse is its own key.
 
 <a name="HashAPIToken"></a>
-## func [HashAPIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L89>)
+## func [HashAPIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L92>)
 
 ```go
 func HashAPIToken(token string) string
@@ -339,7 +346,7 @@ func HashPassword(password string) (string, error)
 HashPassword hashes a plaintext password with bcrypt.
 
 <a name="IsAPIToken"></a>
-## func [IsAPIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L95>)
+## func [IsAPIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L98>)
 
 ```go
 func IsAPIToken(token string) bool
@@ -348,7 +355,7 @@ func IsAPIToken(token string) bool
 IsAPIToken reports whether token has the API token form.
 
 <a name="IsCISession"></a>
-## func [IsCISession](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L54>)
+## func [IsCISession](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L57>)
 
 ```go
 func IsCISession(token string) bool
@@ -366,7 +373,7 @@ func LoginRefusalReason(err error) string
 LoginRefusalReason is the reason RefuseLogin attached to err, or "" when it carries none.
 
 <a name="MintCISession"></a>
-## func [MintCISession](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L60>)
+## func [MintCISession](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L63>)
 
 ```go
 func MintCISession(secret string, ttl time.Duration, now time.Time, s CISession) (string, time.Time, error)
@@ -393,7 +400,7 @@ func MintUserToken(secret string, ttl time.Duration, user User) (string, error)
 MintUserToken signs a user JWT directly, without checking credentials against a store. It is for trusted in\-process callers only, notably \`dexaflow lite\`, which runs its own control plane and must register DAGs without a login round\-trip. The token validates under Authenticate using the same secret.
 
 <a name="NewAPIToken"></a>
-## func [NewAPIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L77>)
+## func [NewAPIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L80>)
 
 ```go
 func NewAPIToken() (token, hash string, err error)
@@ -419,6 +426,15 @@ func SpendPasswordCheck(password string)
 
 SpendPasswordCheck runs one password comparison that always fails, against a hash of the same cost as a real one. A login for an address with no usable password calls it, so it takes as long as a wrong password for a real account and the time does not tell which addresses exist \(\#2690\).
 
+<a name="ValidateDagIDPatterns"></a>
+## func [ValidateDagIDPatterns](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/dag_scope.go#L23>)
+
+```go
+func ValidateDagIDPatterns(patterns []string) error
+```
+
+ValidateDagIDPatterns checks the DAG limit of a deploy credential \(User.DagIDs, \#2817\): each pattern is a path.Match pattern of a dag\_id, such as "etl" or "team\_a\_\*". An empty pattern, a malformed one, one with a slash or a space \(no dag\_id has them\) and one that is only wildcards \(which would limit nothing\) are refused, so a typo never widens the credential to every DAG. No patterns at all is valid: no limit.
+
 <a name="VerifyPassword"></a>
 ## func [VerifyPassword](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/password.go#L27>)
 
@@ -429,7 +445,7 @@ func VerifyPassword(hash, password string) bool
 VerifyPassword reports whether password matches the stored bcrypt hash.
 
 <a name="APIToken"></a>
-## type [APIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L30-L42>)
+## type [APIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L30-L45>)
 
 APIToken is the stored record of a long\-lived API token \(ADR 0074\). It never holds the token itself, only what describes it.
 
@@ -437,11 +453,14 @@ APIToken is the stored record of a long\-lived API token \(ADR 0074\). It never 
 type APIToken struct {
     ID  string
     // TenantID is the tenant name of the owner, as in User.TenantID.
-    TenantID   string
-    UserID     string
-    UserEmail  string
-    Name       string
-    Scopes     []string
+    TenantID  string
+    UserID    string
+    UserEmail string
+    Name      string
+    Scopes    []string
+    // DagIDs limits the DAGs the token may deploy (User.DagIDs, #2817);
+    // empty is every DAG its owner may deploy.
+    DagIDs     []string
     CreatedAt  time.Time
     ExpiresAt  time.Time
     LastUsedAt *time.Time
@@ -450,7 +469,7 @@ type APIToken struct {
 ```
 
 <a name="APITokenAuthenticator"></a>
-## type [APITokenAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L103-L108>)
+## type [APITokenAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L106-L111>)
 
 APITokenAuthenticator authenticates API tokens and hands every other token to the next Authenticator \(ADR 0074\). An API token resolves to its owner, reloaded from the store on every request like a JWT subject, narrowed to the token's scopes.
 
@@ -461,7 +480,7 @@ type APITokenAuthenticator struct {
 ```
 
 <a name="NewAPITokenAuthenticator"></a>
-### func [NewAPITokenAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L112>)
+### func [NewAPITokenAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L115>)
 
 ```go
 func NewAPITokenAuthenticator(next Authenticator, tokens APITokenStore, users UserStore) *APITokenAuthenticator
@@ -470,7 +489,7 @@ func NewAPITokenAuthenticator(next Authenticator, tokens APITokenStore, users Us
 NewAPITokenAuthenticator wraps next so that API tokens are checked against tokens and their owners reloaded from users.
 
 <a name="APITokenAuthenticator.Authenticate"></a>
-### func \(\*APITokenAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L126>)
+### func \(\*APITokenAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L129>)
 
 ```go
 func (a *APITokenAuthenticator) Authenticate(ctx context.Context, token string) (*User, error)
@@ -479,7 +498,7 @@ func (a *APITokenAuthenticator) Authenticate(ctx context.Context, token string) 
 Authenticate resolves an API token to its scoped owner, or delegates any other token. A token that is unknown, revoked or expired, or whose owner is missing, inactive or in another tenant, is ErrInvalidToken. A store failure is returned as it is, so the request answers 503 rather than 401.
 
 <a name="APITokenAuthenticator.IssueToken"></a>
-### func \(\*APITokenAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L118>)
+### func \(\*APITokenAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L121>)
 
 ```go
 func (a *APITokenAuthenticator) IssueToken(ctx context.Context, creds Credentials) (string, error)
@@ -488,7 +507,7 @@ func (a *APITokenAuthenticator) IssueToken(ctx context.Context, creds Credential
 IssueToken delegates to the next authenticator: API tokens are created through the API by a signed\-in user, never from a password.
 
 <a name="APITokenStore"></a>
-## type [APITokenStore](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L46-L54>)
+## type [APITokenStore](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/api_token.go#L49-L57>)
 
 APITokenStore resolves API tokens by the hash of their secret and records their use. storage implements it.
 
@@ -737,7 +756,7 @@ func (l BreakGlassList) Unscoped() []string
 Unscoped returns the addresses of the bare entries, which match in every tenant.
 
 <a name="CIIssuerFingerprints"></a>
-## type [CIIssuerFingerprints](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L82-L84>)
+## type [CIIssuerFingerprints](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L85-L87>)
 
 CIIssuerFingerprints answers the configuration fingerprint of a CI issuer entry by name, false when the entry is not configured. cioidc.Verifier implements it.
 
@@ -748,7 +767,7 @@ type CIIssuerFingerprints interface {
 ```
 
 <a name="CISession"></a>
-## type [CISession](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L28-L41>)
+## type [CISession](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L28-L43>)
 
 CISession is what a CI OIDC session acts as: the role a rule of a trusted CI issuer named, in that issuer's tenant \(ADR 0092\).
 
@@ -766,11 +785,13 @@ type CISession struct {
     // Role and Scopes are the matching rule's.
     Role   string
     Scopes []string
+    // DagIDs are the matching rule's DAG limit (User.DagIDs, #2817).
+    DagIDs []string
 }
 ```
 
 <a name="CISessionAuthenticator"></a>
-## type [CISessionAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L97-L103>)
+## type [CISessionAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L100-L106>)
 
 CISessionAuthenticator authenticates CI sessions and hands every other token to the next Authenticator \(ADR 0092\). A session resolves to the role it names in its tenant, read from the store on every request, narrowed to its scopes.
 
@@ -781,7 +802,7 @@ type CISessionAuthenticator struct {
 ```
 
 <a name="NewCISessionAuthenticator"></a>
-### func [NewCISessionAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L107>)
+### func [NewCISessionAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L110>)
 
 ```go
 func NewCISessionAuthenticator(next Authenticator, secret string, issuers CIIssuerFingerprints, roles RolePermissionStore) *CISessionAuthenticator
@@ -790,7 +811,7 @@ func NewCISessionAuthenticator(next Authenticator, secret string, issuers CIIssu
 NewCISessionAuthenticator wraps next so that CI sessions signed with secret are checked against the configured issuers and the tenant's roles.
 
 <a name="CISessionAuthenticator.AcceptPreviousSecrets"></a>
-### func \(\*CISessionAuthenticator\) [AcceptPreviousSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L114>)
+### func \(\*CISessionAuthenticator\) [AcceptPreviousSecrets](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L117>)
 
 ```go
 func (a *CISessionAuthenticator) AcceptPreviousSecrets(secrets []string)
@@ -799,7 +820,7 @@ func (a *CISessionAuthenticator) AcceptPreviousSecrets(secrets []string)
 AcceptPreviousSecrets lets the authenticator verify CI sessions signed with any of secrets during a rotation \(auth.jwt.previous\_secrets\). Call it before it serves.
 
 <a name="CISessionAuthenticator.Authenticate"></a>
-### func \(\*CISessionAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L128>)
+### func \(\*CISessionAuthenticator\) [Authenticate](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L131>)
 
 ```go
 func (a *CISessionAuthenticator) Authenticate(ctx context.Context, token string) (*User, error)
@@ -808,7 +829,7 @@ func (a *CISessionAuthenticator) Authenticate(ctx context.Context, token string)
 Authenticate resolves a CI session, or delegates any other token. A session that does not verify, is expired, names an entry that is gone or changed, names no tenant, or names a role its tenant does not have is ErrInvalidToken. A store failure is returned as it is \(503\).
 
 <a name="CISessionAuthenticator.IssueToken"></a>
-### func \(\*CISessionAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L120>)
+### func \(\*CISessionAuthenticator\) [IssueToken](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L123>)
 
 ```go
 func (a *CISessionAuthenticator) IssueToken(ctx context.Context, creds Credentials) (string, error)
@@ -1172,7 +1193,7 @@ func (r *RateLimiter) Share(counter SharedCounter, scope string) *RateLimiter
 Share makes the limiter count through counter under scope, which keeps the keys of each limiter apart \(login, renew, ...\), and returns it. A nil counter leaves the limiter in process.
 
 <a name="RolePermissionStore"></a>
-## type [RolePermissionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L88-L91>)
+## type [RolePermissionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ci_session.go#L91-L94>)
 
 RolePermissionStore reads the grants of one role of one tenant. storage implements it.
 

@@ -73,6 +73,23 @@ What a deploy token can do, and how it ends:
   again on every request. `--scope read` makes a token that reads everything
   its owner can read, so do not give one to CI. `deploy --trigger` needs to
   trigger a run, which a deploy token cannot do.
+- **DAGs.** `--dag-ids` limits a deploy token to some DAGs of the tenant, by
+  their `dag_id`: exact ids or patterns (`*` and `?`, `[a-z]` ranges),
+  comma separated. A pipeline that owns the `team_a_*` DAGs gets a token that
+  registers, switches and deletes only those:
+
+  ```bash
+  dexaflow auth create-token --scope deploy --name github-team-a \
+    --dag-ids 'team_a_*,shared_report' --ttl 90d
+  ```
+
+  Any other DAG answers `403`, with the patterns and the DAG in the detail
+  (auth reason `dag_outside_credential`). The limit covers everything the
+  token changes on a DAG, not only deploys: with the run scope too, it pauses,
+  triggers and clears only those DAGs. It still reads every DAG its owner can
+  read. A pattern that matches every DAG (`*`, `?*`, `[^~]*`) is refused:
+  leave `--dag-ids` out for no limit. A token is
+  never wider than the credential that creates it.
 - **Lifetime.** `--ttl` takes days (`90d`) or a duration (`12h`), from one hour
   up to the server's `auth.api_tokens.max_ttl`, 90 days unless the operator
   changes it; the default is 90 days. An expired token answers `401`.
@@ -213,7 +230,7 @@ refuses to start, naming the field, when one is wrong.
 | `max_lifetime_seconds` | The longest `exp - iat` a token may have, `0` (one hour) to 86400. GitHub and Cloud Build mint tokens for minutes; raise it for a GitLab job token that lives as long as a long job. |
 | `rules` | Which jobs may deploy, and as what. The first rule whose claims all match decides; a token that matches none is refused with `403`. |
 
-A rule has `claims`, a `role` and optional `scopes`:
+A rule has `claims`, a `role`, and optional `scopes` and `dag_ids`:
 
 - **`claims`** maps claim names to values. A value is matched against a string
   claim of the token, exactly or as a pattern (`*` and `?` within a segment, so
@@ -242,6 +259,13 @@ A rule has `claims`, a `role` and optional `scopes`:
 - **`scopes`** narrow the session, as the scopes of an API token do:
   `dexaflow:deploy` (the default), `dexaflow:run` (for `deploy --trigger` and
   `--paused`/`--active`) or `dexaflow:read`.
+- **`dag_ids`** limits the session to some DAGs of the tenant, as `--dag-ids`
+  limits an API token: exact ids or patterns, such as
+  `dag_ids: ["team_a_*"]`, so the repository of one team deploys only its
+  DAGs. Any other DAG answers `403` (auth reason `dag_outside_credential`).
+  A pattern that matches every DAG is refused at boot. Without it, the
+  session deploys every DAG its role allows. Changing a rule's `dag_ids`
+  refuses the sessions minted before, like any change to the entry.
 
 ## What the pipeline does
 

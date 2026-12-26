@@ -245,6 +245,9 @@ func (e ListDagRunsParamsState) Valid() bool {
 // APIToken defines model for APIToken.
 type APIToken struct {
 	CreatedAt time.Time `json:"created_at"`
+
+	// DagIds The DAG limit of a deploy token; absent when it has none.
+	DagIds    *[]string `json:"dag_ids,omitempty"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Id        string    `json:"id"`
 
@@ -367,6 +370,9 @@ type ConnectionCollection struct {
 
 // CreateAPITokenRequest defines model for CreateAPITokenRequest.
 type CreateAPITokenRequest struct {
+	// DagIds Limits a deploy token to the DAGs whose dag_id matches one of these patterns (path.Match: * ? and [ranges]), such as team_a_*. The deploy routes refuse any other DAG with 403. Only with the deploy scope; a pattern that matches every DAG is refused. Leave it out for no limit.
+	DagIds *[]string `json:"dag_ids,omitempty"`
+
 	// ExpiresInSeconds Lifetime of the token. Defaults to 7776000 (90 days).
 	ExpiresInSeconds *int64 `json:"expires_in_seconds,omitempty"`
 
@@ -395,6 +401,9 @@ type CreateUserRequest struct {
 // CreatedAPIToken defines model for CreatedAPIToken.
 type CreatedAPIToken struct {
 	CreatedAt time.Time `json:"created_at"`
+
+	// DagIds The DAG limit of a deploy token; absent when it has none.
+	DagIds    *[]string `json:"dag_ids,omitempty"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Id        string    `json:"id"`
 

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -486,7 +487,7 @@ func RequireScope(scope string) gin.HandlerFunc {
 // token, an API token or a bearer of another audience is refused with 403,
 // whatever its roles and scopes.
 func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc {
-	return permissionGate{action: "deploy", alt: "write", resource: "dag", scope: auth.ScopeDeploy, viaIssuer: viaIssuer}.check
+	return permissionGate{action: "deploy", alt: "write", resource: "dag", scope: auth.ScopeDeploy, viaIssuer: viaIssuer, dagLimited: true}.check
 }
 
 // RequireUndeployPermission guards deleting a DAG, which undeploys it. It
@@ -500,7 +501,7 @@ func RequireUndeployPermission(viaIssuer bool) gin.HandlerFunc {
 	if viaIssuer {
 		scope = auth.ScopeDeploy
 	}
-	return permissionGate{action: "write", resource: "dag", scope: scope, viaIssuer: viaIssuer}.check
+	return permissionGate{action: "write", resource: "dag", scope: scope, viaIssuer: viaIssuer, dagLimited: true}.check
 }
 
 // The header a deploy refused for not coming through the trusted issuer
@@ -532,10 +533,12 @@ func requirePermission(action, resource, scope string) gin.HandlerFunc {
 // scope means no scope grants the route. Its check is a method value rather
 // than a closure so jwtAuth can find it in a route's handler chain
 // (scopeGated). viaIssuer, when set, also requires a trusted-issuer bearer
-// of the deploy audience (RequireDeployPermission).
+// of the deploy audience (RequireDeployPermission). dagLimited, set on the
+// deploy and undeploy routes, also holds a principal with a DAG limit
+// (User.DagIDs, #2817) to the DAGs it names.
 type permissionGate struct {
 	action, alt, resource, scope, altScope string
-	viaIssuer                              bool
+	viaIssuer, dagLimited                  bool
 }
 
 // scopeAllows reports whether a scoped user's token carries the route's scope.
@@ -582,7 +585,29 @@ func (g permissionGate) check(c *gin.Context) {
 		abortAuth(c, http.StatusForbidden, reasonMissingScope, "forbidden", "missing scope "+g.scope, nil)
 		return
 	}
+	if g.limitsDAG(c) {
+		if dagID := c.Param("dag_id"); !user.MayDeployDAG(dagID) {
+			abortAuth(c, http.StatusForbidden, reasonDAGOutsideCredential, "forbidden",
+				fmt.Sprintf("this credential changes only the DAGs matching %s, not %q", strings.Join(user.DagIDs, ", "), dagID), nil)
+			return
+		}
+	}
 	c.Next()
+}
+
+// limitsDAG reports whether a credential's DAG limit (dag_ids, #2817)
+// applies to this request: on every deploy route, and on every other route
+// that changes one DAG (pause, trigger, clear, mark), so a credential limited
+// to some DAGs controls only those. Reads stay unlimited.
+func (g permissionGate) limitsDAG(c *gin.Context) bool {
+	if g.dagLimited {
+		return true
+	}
+	if g.action == "read" {
+		return false
+	}
+	_, onDAG := c.Params.Get("dag_id")
+	return onDAG
 }
 
 // scopedRouteRefusal is the detail of a 403 for a route no scope grants.

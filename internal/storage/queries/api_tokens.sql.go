@@ -47,7 +47,7 @@ func (q *Queries) CountLiveAPITokens(ctx context.Context, arg CountLiveAPITokens
 }
 
 const getAPITokenByHash = `-- name: GetAPITokenByHash :one
-SELECT k.id, t.name AS tenant, k.user_id, k.name, k.scopes, k.created_at,
+SELECT k.id, t.name AS tenant, k.user_id, k.name, k.scopes, k.dag_ids, k.created_at,
        k.expires_at, k.last_used_at, k.revoked_at
 FROM api_tokens k
 JOIN tenants t ON t.id = k.tenant_id
@@ -60,6 +60,7 @@ type GetAPITokenByHashRow struct {
 	UserID     pgtype.UUID        `json:"user_id"`
 	Name       string             `json:"name"`
 	Scopes     []string           `json:"scopes"`
+	DagIds     []string           `json:"dag_ids"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
@@ -77,6 +78,7 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash string) (GetA
 		&i.UserID,
 		&i.Name,
 		&i.Scopes,
+		&i.DagIds,
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
@@ -86,8 +88,8 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash string) (GetA
 }
 
 const insertAPIToken = `-- name: InsertAPIToken :one
-INSERT INTO api_tokens (tenant_id, user_id, name, token_hash, scopes, expires_at)
-VALUES ($1, $2, $3, $4, $5::text[], $6)
+INSERT INTO api_tokens (tenant_id, user_id, name, token_hash, scopes, dag_ids, expires_at)
+VALUES ($1, $2, $3, $4, $5::text[], $6::text[], $7)
 RETURNING id, created_at
 `
 
@@ -97,6 +99,7 @@ type InsertAPITokenParams struct {
 	Name      string             `json:"name"`
 	TokenHash string             `json:"token_hash"`
 	Scopes    []string           `json:"scopes"`
+	DagIds    []string           `json:"dag_ids"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 }
 
@@ -114,6 +117,7 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 		arg.Name,
 		arg.TokenHash,
 		arg.Scopes,
+		arg.DagIds,
 		arg.ExpiresAt,
 	)
 	var i InsertAPITokenRow
@@ -122,7 +126,7 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 }
 
 const listAPITokens = `-- name: ListAPITokens :many
-SELECT k.id, k.user_id, u.email AS user_email, k.name, k.scopes, k.created_at,
+SELECT k.id, k.user_id, u.email AS user_email, k.name, k.scopes, k.dag_ids, k.created_at,
        k.expires_at, k.last_used_at
 FROM api_tokens k
 JOIN users u ON u.id = k.user_id
@@ -145,6 +149,7 @@ type ListAPITokensRow struct {
 	UserEmail  string             `json:"user_email"`
 	Name       string             `json:"name"`
 	Scopes     []string           `json:"scopes"`
+	DagIds     []string           `json:"dag_ids"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
@@ -172,6 +177,7 @@ func (q *Queries) ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([
 			&i.UserEmail,
 			&i.Name,
 			&i.Scopes,
+			&i.DagIds,
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.LastUsedAt,

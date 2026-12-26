@@ -18,8 +18,8 @@ RETURNING id, expires_at;
 -- name: InsertAPIToken :one
 -- Stores a new API token (ADR 0074). The caller holds LockAPITokenOwner and
 -- has checked the cap in the same transaction.
-INSERT INTO api_tokens (tenant_id, user_id, name, token_hash, scopes, expires_at)
-VALUES (sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.arg(name), sqlc.arg(token_hash), sqlc.arg(scopes)::text[], sqlc.arg(expires_at))
+INSERT INTO api_tokens (tenant_id, user_id, name, token_hash, scopes, dag_ids, expires_at)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.arg(name), sqlc.arg(token_hash), sqlc.arg(scopes)::text[], sqlc.arg(dag_ids)::text[], sqlc.arg(expires_at))
 RETURNING id, created_at;
 
 -- name: CountLiveAPITokens :one
@@ -29,7 +29,7 @@ WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL AND expires_at > no
 -- name: GetAPITokenByHash :one
 -- The per-request lookup of an API token. Revoked and expired tokens are
 -- returned too, so the authenticator decides, and says why in one place.
-SELECT k.id, t.name AS tenant, k.user_id, k.name, k.scopes, k.created_at,
+SELECT k.id, t.name AS tenant, k.user_id, k.name, k.scopes, k.dag_ids, k.created_at,
        k.expires_at, k.last_used_at, k.revoked_at
 FROM api_tokens k
 JOIN tenants t ON t.id = k.tenant_id
@@ -45,7 +45,7 @@ WHERE id = sqlc.arg(id)
 -- name: ListAPITokens :many
 -- The tenant's unrevoked tokens, newest first; owner_id NULL lists every
 -- owner's. Never selects token_hash.
-SELECT k.id, k.user_id, u.email AS user_email, k.name, k.scopes, k.created_at,
+SELECT k.id, k.user_id, u.email AS user_email, k.name, k.scopes, k.dag_ids, k.created_at,
        k.expires_at, k.last_used_at
 FROM api_tokens k
 JOIN users u ON u.id = k.user_id
