@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -175,6 +176,38 @@ type DagRegistration struct {
 	// under the DAG's row lock (SecretUseGate.Stamp), and may mark it
 	// declared-only, which changes its hash. Nil admits every version.
 	SecretGate func(current *DAGSpec, next *DAGSpec) error
+	// ExpectedCurrent, when set, is the label of the version the client
+	// read as current before it built this one ("" for none): under the
+	// DAG's row lock the register is refused with CurrentVersionMovedError
+	// when another version became current since (#2816). Nil checks nothing.
+	ExpectedCurrent *string
+}
+
+// CurrentVersionMovedError refuses a register whose ExpectedCurrent is no
+// longer the DAG's current version: another register won in between. It is a
+// conflict (errors.Is ErrConflict). Current is the label current now, ""
+// for none.
+type CurrentVersionMovedError struct {
+	DagID    string
+	Current  string
+	Expected string
+}
+
+// Error names the version current now and the one the register expected.
+func (e *CurrentVersionMovedError) Error() string {
+	return fmt.Sprintf("the current version of %s is %s, not %s as this register expected: another deploy registered it in between",
+		e.DagID, labelOrNone(e.Current), labelOrNone(e.Expected))
+}
+
+// Unwrap makes the error a conflict.
+func (e *CurrentVersionMovedError) Unwrap() error { return ErrConflict }
+
+// labelOrNone is a version label for a message, "none" for the empty one.
+func labelOrNone(label string) string {
+	if label == "" {
+		return "none"
+	}
+	return fmt.Sprintf("%q", label)
 }
 
 // DagPromotion names where a promoted version came from: the source target's

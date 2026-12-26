@@ -82,7 +82,8 @@ type ServerDeps struct {
 	// MaxRequestBodyBytes (server.max_request_body_bytes) and
 	// MaxUploadBodyBytes (server.max_upload_body_bytes) cap request bodies,
 	// the second on the routes that take a DAG's code or spec (BodyLimit).
-	// Non-positive (the default) leaves those routes unlimited.
+	// Non-positive (the default) leaves those routes unlimited, except the
+	// register and its dry run, which read at most DefaultRegisterBodyBytes.
 	MaxRequestBodyBytes int64
 	MaxUploadBodyBytes  int64
 	// Pools registers the named-pool CRUD as real endpoints (ADR 0053). The
