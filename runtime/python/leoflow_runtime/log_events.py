@@ -195,7 +195,7 @@ def _structlog_error(event_dict: dict) -> BaseException | None:
     return None
 
 
-def _structlog_event(logger, method_name: str, event_dict: dict):
+def _structlog_event(_logger, method_name: str, event_dict: dict):
     """The last processor of the structlog pipeline: write the record as one
     event and drop it, so the renderer it replaces prints nothing. Fields
     beyond the record's own (a warning's ``category``, an operator's bound

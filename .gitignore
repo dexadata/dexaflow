@@ -120,6 +120,8 @@ share/python-wheels/
 .data/
 .postgres-data/
 .redis-data/
+# A redis-server started in the checkout writes its snapshot here.
+dump.rdb
 .minio-data/
 
 # Local helm overrides
