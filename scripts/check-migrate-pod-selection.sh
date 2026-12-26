@@ -177,27 +177,15 @@ check() {
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' RETURN
 
 	_case() { # <name> <want-exit> <want-substr> <manifest>
-		local name=$1 want=$2 substr=$3 manifest=$4 out rc
+		local name=$1 want=$2 substr=$3 manifest=$4
 		printf '%s' "$manifest" >"$tmp/m.yaml"
-		out=$(compare "$tmp/m.yaml" "self-test" 2>&1) && rc=0 || rc=$?
-		if [ "$rc" -ne "$want" ]; then
-			echo "self-test FAIL: $name — exit $rc, wanted $want"
-			echo "  $out"
-			fail=1
-			return
-		fi
-		case "$out" in
-		*"$substr"*) ;;
-		*)
-			echo "self-test FAIL: $name — output lacks \"$substr\""
-			echo "  $out"
-			fail=1
-			;;
-		esac
+		st_expect "$name" "$want" "$substr" compare "$tmp/m.yaml" "self-test"
 	}
 
 	# The shape #1055 shipped: identical maps.

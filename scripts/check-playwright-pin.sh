@@ -68,6 +68,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' RETURN
 
@@ -75,12 +77,7 @@ self_test() {
 		local name=$1 want=$2 substr=$3
 		printf '%s\n' "$4" > "$tmp/ci.yaml"
 		printf '%s\n' "$5" > "$tmp/package.json"
-		local out rc
-		out=$(check "$tmp/ci.yaml" "$tmp/package.json" 2>&1) && rc=0 || rc=$?
-		if [ "$rc" -ne "$want" ]; then
-			echo "self-test FAIL: $name: exit $rc, wanted $want"; echo "  $out"; fail=1; return
-		fi
-		case "$out" in *"$substr"*) ;; *) echo "self-test FAIL: $name: output lacks \"$substr\""; echo "  $out"; fail=1 ;; esac
+		st_expect "$name" "$want" "$substr" check "$tmp/ci.yaml" "$tmp/package.json"
 	}
 
 	local ci='env:
