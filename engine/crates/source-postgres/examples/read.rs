@@ -4,7 +4,7 @@
 //! to a reference tool reading the same relation into Arrow.
 //!
 //! ```sh
-//! cargo run --release --example read -- "host=127.0.0.1 user=postgres dbname=postgres" public trips 4
+//! cargo run --release --example read -- "host=127.0.0.1 user=postgres dbname=postgres sslmode=disable" public trips 4
 //! ```
 
 #![allow(clippy::print_stdout, clippy::print_stderr)]
@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use dexaflow_source_postgres::contract::{ConnectionLimits, Mode, PlanRequest};
-use dexaflow_source_postgres::{OnSchemaChange, PostgresSource, Source, TableRef};
+use dexaflow_source_postgres::{CostMode, OnSchemaChange, PostgresSource, Source, TableRef};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -49,7 +49,8 @@ async fn run(
             target_split_bytes: 64 << 20,
             ..ConnectionLimits::default()
         },
-    );
+    )
+    .with_cost_mode(CostMode::Measure);
     let plan = source
         .plan(&PlanRequest {
             table: TableRef::new(schema, table),
@@ -59,6 +60,7 @@ async fn run(
             on_schema_change: OnSchemaChange::Fail,
             previous_schema: None,
             split_key: None,
+            query: None,
         })
         .await?;
     let session = Arc::new(source.open(&plan).await?);

@@ -127,8 +127,15 @@ pub struct PlanRequest {
     /// The schema the previous plan of this stream recorded.
     pub previous_schema: Option<PlannedSchema>,
     /// An integer column with a btree index to cut key ranges on, for
-    /// relations without physical ranges.
+    /// relations without block ranges and for bounded windows. Its value must
+    /// not change under update, as a primary key's does not.
     pub split_key: Option<String>,
+    /// A query to read instead of `table` (`source.query` of a stream).
+    /// Not supported yet: a plan with one is refused, and the error says to
+    /// read a view that holds the query instead, which keeps the schema
+    /// checks, the lock and the splits of a relation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
 }
 
 /// Limits of one connection (ADR 0128 items 2 and 4).
