@@ -2,17 +2,24 @@
 //!
 //! # Views (ADR 0128 item 1)
 //!
-//! - *Session snapshot*: one data task. Each reader connection starts a
-//!   `REPEATABLE READ` transaction `WITH CONSISTENT SNAPSHOT`. MySQL cannot
-//!   share a snapshot between connections, so with more than one reader a
-//!   holder connection takes `LOCK TABLES ... READ` on the table first,
-//!   which waits for the writers in flight and holds new ones off while the
-//!   readers start; then it unlocks. Every reader then sees the same state
-//!   of the table. Writers wait for the few milliseconds the readers take to
-//!   start, at most the connection's lock wait. Without the `LOCK TABLES`
-//!   privilege, or when the lock cannot be had in time, the task reads on
-//!   one connection: slower and as correct. A snapshot holds back `InnoDB`'s
-//!   purge, so its age is bounded like Postgres's (ADR 0128 item 2).
+//! - *Session snapshot*: one data task, reading on one connection that
+//!   starts a `REPEATABLE READ` transaction `WITH CONSISTENT SNAPSHOT`. It
+//!   takes no table lock. MySQL cannot share a snapshot between
+//!   connections, so reading on several is opt in
+//!   ([`MySqlSource::with_synchronized_snapshot`]): a holder connection
+//!   takes `LOCK TABLES ... READ` on the table, which waits for the writers
+//!   in flight and holds new ones off while the readers start, then
+//!   unlocks. The lock waits at most a few seconds behind a long
+//!   transaction; without it in time, or without the `LOCK TABLES`
+//!   privilege, the task reads on one connection and says so. A snapshot
+//!   holds back `InnoDB`'s purge, so its age is bounded like Postgres's
+//!   (ADR 0128 item 2).
+//!
+//!   Every snapshot reader also holds a metadata lock on the table until
+//!   its transaction ends: a DDL statement on the table waits for the read,
+//!   and the writers queued behind that DDL wait too. This is inherent to
+//!   a consistent read in MySQL; the snapshot age limit bounds it, and the
+//!   docs of the connection should say so.
 //! - *Bounded window*: an incremental stream whose read does not fit the
 //!   snapshot age reads rows at or below the plan's upper bound, each split
 //!   in its own statement.
@@ -62,7 +69,7 @@ use crate::wire::{Config, Conn};
 const SYSTEM_SCHEMAS: &str = "'mysql', 'information_schema', 'performance_schema', 'sys'";
 
 /// Longest the holder waits for `LOCK TABLES`, in seconds.
-const LOCK_WAIT_SECONDS: u32 = 10;
+const LOCK_WAIT_SECONDS: u32 = 3;
 
 /// A table or view the source can read, with its columns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,6 +172,7 @@ pub struct MySqlSource {
     limits: ConnectionLimits,
     batch: BatchLimits,
     cost: CostMode,
+    synchronized_snapshot: bool,
 }
 
 impl MySqlSource {
@@ -176,6 +184,30 @@ impl MySqlSource {
             limits,
             batch: BatchLimits::default(),
             cost: CostMode::Measure,
+            synchronized_snapshot: false,
+        }
+    }
+
+    /// Lets a session snapshot read on several connections. They are lined
+    /// up by `LOCK TABLES t READ` on one more connection while each reader
+    /// starts its snapshot: writers to the table wait for that moment, and
+    /// the lock itself waits behind any long transaction on the table, at
+    /// most a few seconds, after which the read falls back to one
+    /// connection and says so. Off by default: a snapshot then reads on one
+    /// connection, which takes no lock at all.
+    #[must_use]
+    pub fn with_synchronized_snapshot(mut self, on: bool) -> Self {
+        self.synchronized_snapshot = on;
+        self
+    }
+
+    /// The connections a view may use: one for a snapshot unless the
+    /// readers may be synchronized.
+    fn max_connections(&self, view: ViewKind) -> usize {
+        if view == ViewKind::SessionSnapshot && !self.synchronized_snapshot {
+            1
+        } else {
+            self.limits.max_connections
         }
     }
 
@@ -275,8 +307,10 @@ impl MySqlSource {
         };
 
         let incremental = matches!(request.mode, Mode::Incremental { .. });
-        let readers_wanted =
-            reader_connections(ViewKind::SessionSnapshot, self.limits.max_connections);
+        let readers_wanted = reader_connections(
+            ViewKind::SessionSnapshot,
+            self.max_connections(ViewKind::SessionSnapshot),
+        );
         let estimate_secs =
             estimate_seconds(bytes, self.limits.read_bytes_per_second, readers_wanted);
         let view = choose_view(incremental, estimate_secs, self.limits.max_snapshot_age).map_err(
@@ -312,7 +346,7 @@ impl MySqlSource {
         };
         let nothing = incremental && window.is_none();
 
-        let readers = reader_connections(view, self.limits.max_connections);
+        let readers = reader_connections(view, self.max_connections(view));
         let count = split_count(bytes, self.limits.target_split_bytes, readers);
         let key = if wants_split_key(count, is_view) {
             split_key(&mut c, table, request.split_key.as_deref()).await?
@@ -340,7 +374,7 @@ impl MySqlSource {
                 ViewKind::SessionSnapshot => 1,
                 _ => splits.len().max(1),
             },
-            connections: task_connections(view, self.limits.max_connections, splits.len()),
+            connections: task_connections(view, self.max_connections(view), splits.len()),
             columns,
             view,
             window,
@@ -369,7 +403,7 @@ impl MySqlSource {
 
     async fn open_impl(&self, plan: &Plan) -> Result<MySqlSession> {
         let wanted =
-            reader_connections(plan.view, self.limits.max_connections).min(plan.splits.len());
+            reader_connections(plan.view, self.max_connections(plan.view)).min(plan.splits.len());
         let mut note = None;
         let snapshot = plan.view == ViewKind::SessionSnapshot;
         let mut conns = if snapshot && wanted > 1 {

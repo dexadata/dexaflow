@@ -47,7 +47,8 @@ async fn run(
             target_split_bytes: 64 << 20,
             ..ConnectionLimits::default()
         },
-    );
+    )
+    .with_synchronized_snapshot(max_connections > 1);
     let plan = source
         .plan(&PlanRequest::full(TableRef::new(database, table)))
         .await?;

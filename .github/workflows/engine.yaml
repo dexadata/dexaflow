@@ -89,14 +89,14 @@ jobs:
     # folder.
     services:
       mysql:
-        image: mirror.gcr.io/library/mysql:8.4
+        image: mirror.gcr.io/library/mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
         env:
           MYSQL_ROOT_PASSWORD: root
         ports: [3306:3306]
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1 -proot" --health-interval 5s --health-timeout 3s --health-retries 20
       s3:
-        image: mirror.gcr.io/rustfs/rustfs:1.1.0
+        image: mirror.gcr.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
           RUSTFS_ACCESS_KEY: engine
           RUSTFS_SECRET_KEY: engine-secret

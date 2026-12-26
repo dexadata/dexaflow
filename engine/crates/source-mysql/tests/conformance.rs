@@ -301,7 +301,7 @@ async fn a_session_snapshot_reads_one_state_under_concurrent_writes() {
         target_split_bytes: 1,
         ..ConnectionLimits::default()
     };
-    let source = db.source(limits);
+    let source = db.source(limits).with_synchronized_snapshot(true);
     let plan = source.plan(&full(db.table("acct"))).await.unwrap();
     assert_eq!(plan.view, ViewKind::SessionSnapshot);
     assert_eq!(plan.splits.len(), 4, "{}", plan.split_reason);
@@ -464,11 +464,13 @@ async fn a_changed_schema_fails_the_read() {
            SELECT i FROM n",
     )
     .await;
-    let many = db.source(ConnectionLimits {
-        max_connections: 4,
-        target_split_bytes: 1,
-        ..ConnectionLimits::default()
-    });
+    let many = db
+        .source(ConnectionLimits {
+            max_connections: 4,
+            target_split_bytes: 1,
+            ..ConnectionLimits::default()
+        })
+        .with_synchronized_snapshot(true);
     let plan = many.plan(&full(db.table("g"))).await.unwrap();
     assert_eq!(plan.view, ViewKind::SessionSnapshot);
     db.exec("DROP TABLE g").await;
@@ -651,7 +653,7 @@ async fn key_ranges_cover_every_row_once() {
         target_split_bytes: 1,
         ..ConnectionLimits::default()
     };
-    let source = db.source(limits);
+    let source = db.source(limits).with_synchronized_snapshot(true);
     let plan = source.plan(&full(db.table("k"))).await.unwrap();
     assert_eq!(plan.splits.len(), 3, "{}", plan.split_reason);
     assert!(matches!(&plan.splits[0], Split::KeyRange { low: None, .. }));
@@ -700,7 +702,7 @@ async fn reads_never_exceed_the_connection_limit() {
             target_split_bytes: 1,
             ..ConnectionLimits::default()
         };
-        let source = MySqlSource::new(config.clone(), limits);
+        let source = MySqlSource::new(config.clone(), limits).with_synchronized_snapshot(true);
         let plan = source.plan(&full(db.table("r"))).await.unwrap();
         assert!(plan.connections <= max, "{max}: {plan:?}");
         // Per reader: four batches of 16 MiB and the 1 MiB read buffer.
@@ -742,7 +744,7 @@ async fn a_user_without_lock_or_measure_privileges_still_reads() {
         target_split_bytes: 1,
         ..ConnectionLimits::default()
     };
-    let source = MySqlSource::new(config.clone(), limits);
+    let source = MySqlSource::new(config.clone(), limits).with_synchronized_snapshot(true);
     let plan = source.plan(&full(db.table("q"))).await.unwrap();
     assert!(plan.splits.len() > 1);
     let session = source.open(&plan).await.unwrap();
@@ -767,6 +769,15 @@ async fn a_user_without_lock_or_measure_privileges_still_reads() {
     assert_eq!(n, 3000);
     let cost = session.close().await.unwrap();
     assert_eq!(cost.unmeasured_connections, 1);
+    // By default a snapshot reads on one connection and takes no lock.
+    let default_source = MySqlSource::new(config.clone(), limits);
+    let plan = default_source.plan(&full(db.table("q"))).await.unwrap();
+    assert_eq!(plan.view, ViewKind::SessionSnapshot);
+    assert_eq!((plan.connections, plan.splits.len()), (1, 1), "{plan:?}");
+    let session = default_source.open(&plan).await.unwrap();
+    assert_eq!(session.readers(), 1);
+    assert!(session.note().is_none(), "{:?}", session.note());
+    session.close().await.unwrap();
     // Without a lock to take, nothing falls back: one snapshot reader, or
     // several readers outside a snapshot.
     let one = MySqlSource::new(
@@ -776,7 +787,8 @@ async fn a_user_without_lock_or_measure_privileges_still_reads() {
             target_split_bytes: 1,
             ..ConnectionLimits::default()
         },
-    );
+    )
+    .with_synchronized_snapshot(true);
     let plan = one.plan(&full(db.table("q"))).await.unwrap();
     let session = one.open(&plan).await.unwrap();
     assert_eq!(session.readers(), 1);

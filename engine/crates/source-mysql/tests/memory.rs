@@ -46,6 +46,7 @@ async fn peak_memory_stays_under_the_declared_budget() {
             target_split_bytes: 16 << 20,
             ..ConnectionLimits::default()
         })
+        .with_synchronized_snapshot(true)
         .with_batch_limits(BatchLimits {
             rows: 65_536,
             bytes: 512 << 10,
